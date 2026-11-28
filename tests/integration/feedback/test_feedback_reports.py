@@ -131,6 +131,8 @@ async def test_a_member_sends_feedback_and_an_operator_triages_it(
             assert shot.content == PNG
             assert shot.headers["content-type"] == "image/png"
             assert shot.headers["cache-control"] == "private, no-store"
+            assert shot.headers["x-content-type-options"] == "nosniff"
+            assert shot.headers["content-disposition"] == "inline"
 
             issue_url = "https://github.com/artpods56/grafY/issues/1"
             resolved = client.patch(
@@ -170,6 +172,7 @@ async def test_a_member_sends_feedback_and_an_operator_triages_it(
             [stored] = (tmp_path / "workspace").rglob(f"{report_id}.png")
             stored.unlink()
             assert client.get(f"{report_path}/screenshot").status_code == 404
+            stored.write_bytes(PNG)
 
             assert client.delete(report_path, headers=headers).status_code == 204
             assert client.get(report_path).status_code == 404

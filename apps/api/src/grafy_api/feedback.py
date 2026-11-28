@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import structlog
+
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.feedback import (
     FeedbackClient,
@@ -25,6 +27,8 @@ from grafy_core.domain.feedback import (
 from grafy_core.domain.identity import ActorContext, User, Workspace
 from grafy_core.ports.feedback import FeedbackUnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand
+
+logger = structlog.get_logger(__name__)
 
 MAX_SCREENSHOT_BYTES = 2 * 1024 * 1024
 REPORTS_PER_HOUR = 20
@@ -78,16 +82,9 @@ class FeedbackService:
                 raise FeedbackScreenshotError(
                     f"Screenshot declared as {content_type!r} is not a PNG or JPEG"
                 )
-        now = datetime.now(UTC)
         report_id = uuid4()
         async with self._uow_factory() as uow:
-            recent = await uow.feedback.count_by_reporter_since(
-                actor.user_id, now - timedelta(hours=1)
-            )
-            if recent >= REPORTS_PER_HOUR:
-                raise FeedbackRateLimitedError(
-                    f"User {actor.user_id} sent {recent} reports in the last hour"
-                )
+            await uow.feedback.lock_reporter(actor.user_id)
             if workspace_id is not None:
                 membership = await uow.identity.get_membership(
                     workspace_id=workspace_id, user_id=actor.user_id
@@ -95,6 +92,14 @@ class FeedbackService:
                 # A Workspace the reporter cannot see is reported as missing.
                 if membership is None or not membership.is_active:
                     raise NotFoundError("Workspace", str(workspace_id))
+            now = datetime.now(UTC)
+            recent = await uow.feedback.count_by_reporter_since(
+                actor.user_id, now - timedelta(hours=1)
+            )
+            if recent >= REPORTS_PER_HOUR:
+                raise FeedbackRateLimitedError(
+                    f"User {actor.user_id} sent {recent} reports in the last hour"
+                )
             stored = None
             if screenshot is not None:
                 content_type, data = screenshot
@@ -129,7 +134,13 @@ class FeedbackService:
             except Exception:
                 # The row never landed, so nothing will ever read or delete the object.
                 if stored is not None:
-                    await self._storage.delete(self._bucket, stored.path)
+                    try:
+                        await self._storage.delete(self._bucket, stored.path)
+                    except Exception:
+                        logger.exception(
+                            "feedback_screenshot_cleanup_failed",
+                            report_id=str(report_id),
+                        )
                 raise
         return report
 
@@ -208,9 +219,9 @@ class FeedbackService:
             if report is None:
                 raise NotFoundError("Feedback report", str(report_id))
             await uow.feedback.delete(report_id)
+            if report.screenshot is not None:
+                await self._storage.delete(self._bucket, report.screenshot.path)
             await uow.commit()
-        if report.screenshot is not None:
-            await self._storage.delete(self._bucket, report.screenshot.path)
 
     async def _view(
         self, uow: FeedbackUnitOfWorkPort, report: FeedbackReport
