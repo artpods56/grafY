@@ -8,6 +8,10 @@ from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
 
 class FeedbackRepositoryPort(Protocol):
+    async def lock_reporter(self, reporter_user_id: UUID) -> None:
+        """Serialize a reporter's rate check and insert until the transaction ends."""
+        ...
+
     async def add(self, report: FeedbackReport) -> None: ...
 
     async def get(self, report_id: UUID) -> FeedbackReport | None: ...

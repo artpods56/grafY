@@ -31,8 +31,9 @@ never carries operator authority, so feedback has no MCP tools.
 - Resolve and reopen. Reopening clears `resolved_at` and `resolved_by_user_id`.
 - Link an issue and unlink it. `github_issue_url: null` clears the link, and an
   absent field leaves it alone.
-- Delete removes the row and then the screenshot object. A failed insert deletes the
-  object it had just saved.
+- Delete removes the screenshot object and then commits the row's removal, so a
+  failed object delete keeps the report for another try rather than leaving an
+  object nothing points at. A failed insert deletes the object it had just saved.
 - A deleted User or Workspace sets the reference to NULL and keeps the report.
 
 ## The picker and the screenshot
@@ -60,4 +61,6 @@ leaves images, canvases and frames out. Large crops are drawn smaller and steppe
 down to JPEG to stay under the upload limit.
 
 The server accepts PNG or JPEG up to 2 MiB, checked by magic bytes, and at most 20
-reports per person per hour.
+reports per person per hour. The count and the insert run under a lock on the
+reporter's row (the database write lock on SQLite), because requests sent in
+parallel would otherwise all pass the count before any of them lands.

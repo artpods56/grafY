@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any, override
 from uuid import UUID
 
-from sqlalchemy import Row, delete, func, insert, select, update
+from sqlalchemy import Row, delete, func, insert, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from grafy_core.domain.feedback import (
@@ -12,7 +12,7 @@ from grafy_core.domain.feedback import (
     FeedbackStatus,
 )
 from grafy_core.ports.feedback import FeedbackRepositoryPort
-from grafy_persistence.schema import feedback_reports
+from grafy_persistence.schema import feedback_reports, users
 
 
 def _report_from_row(row: Row[Any]) -> FeedbackReport:
@@ -44,6 +44,17 @@ def _report_from_row(row: Row[Any]) -> FeedbackReport:
 class SqlFeedbackRepository(FeedbackRepositoryPort):
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    @override
+    async def lock_reporter(self, reporter_user_id: UUID) -> None:
+        # SQLite has no row locks: take the database write lock instead.
+        if self._session.get_bind().dialect.name == "sqlite":
+            if not self._session.in_transaction():
+                await self._session.execute(text("BEGIN IMMEDIATE"))
+            return
+        await self._session.execute(
+            select(users.c.id).where(users.c.id == reporter_user_id).with_for_update()
+        )
 
     @override
     async def add(self, report: FeedbackReport) -> None:
