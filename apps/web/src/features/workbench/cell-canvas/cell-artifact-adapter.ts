@@ -244,64 +244,10 @@ export function annotationHexFromToken(color: AnnotationColorToken): string {
   }
 }
 
-/**
- * Preview kind when a unit test hands the adapter an empty catalog.
- * A populated catalog is the source of truth, including a missing type.
- */
-function fallbackPreviewKind(artifactTypeId: string): ArtifactPreviewKind {
-  switch (artifactTypeId) {
-    case "file.tiff":
-      return "tiff";
-    case "ocr.tiff_text_regions":
-    case "ocr.tiff_recognized_text":
-      return "tiff-text";
-    case "html.page":
-      return "html-page";
-    case "text.markdown":
-      return "markdown";
-    case "geo.feature_collection":
-    case "geo.map_layer":
-    case "geo.map_document":
-      return "map";
-    case "table.data":
-      return "table";
-    case "scalar.text":
-    case "scalar.integer":
-    case "image.regions":
-    case "json.schema":
-    case "prompt.message":
-    case "llm.completion":
-    case "file.json":
-    case "file.geojson":
-    case "file.txt":
-      return "text";
-    default: {
-      const lower = artifactTypeId.toLowerCase();
-      if (
-        lower.startsWith("image.") ||
-        /^file\.(png|jpe?g|webp|bmp)$/.test(lower)
-      ) {
-        return "image";
-      }
-      if (lower.startsWith("table.") || lower.includes("tabular")) {
-        return "table";
-      }
-      if (lower.startsWith("geo.")) return "map";
-      if (lower.startsWith("text.") || lower.startsWith("prompt.")) {
-        return "markdown";
-      }
-      return "file";
-    }
-  }
-}
-
 function previewKindFor(
   artifactKey: ArtifactTypeKey | null,
   artifactTypes: readonly ArtifactTypeSpec[],
 ): ArtifactPreviewKind {
-  if (artifactTypes.length === 0) {
-    return fallbackPreviewKind(artifactKey?.id ?? "");
-  }
   if (!artifactKey) return "file";
   return (
     artifactTypeFor(

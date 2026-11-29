@@ -9,10 +9,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # CellCanvas checks
 
-- The standalone Artifact Viewer is deprecated. New artifact presentation uses
-  direct canvas cards from Library drops or materialized output-port drops. Do
-  not add viewer creation actions. Preserve saved viewer rendering and bindings
-  until an explicit document migration replaces them.
+- Artifact presentation uses direct canvas cards from Library drops or
+  materialized output-port drops. There is no standalone Artifact Viewer; do not
+  add viewer creation actions. `presentation.viewers` and
+  `artifacts/artifact-viewer.ts` are those cards under their old name, so
+  removing or renaming the field needs an explicit document migration.
 
 - When changing an artifact card's default size, update its drop placement and
   multi-card spacing. Verify a mixed selection lands without overlapping bodies.

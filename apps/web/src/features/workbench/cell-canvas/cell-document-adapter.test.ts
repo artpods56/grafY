@@ -1,6 +1,7 @@
 import { assert, describe, expect, it } from "vitest";
 
 import type {
+  ArtifactTypeSpec,
   NodeRegistry,
   NodeSpec,
   Port,
@@ -97,6 +98,20 @@ const apiKeyInput = {
   provider_kind: "openai_compatible",
   supports_verification: true,
 };
+const pictureType = (
+  id: string,
+  previewKind: ArtifactTypeSpec["preview_kind"],
+): ArtifactTypeSpec => ({
+  key: { id, schema_version: 1 },
+  title: `${id}@1`,
+  authorable: false,
+  preview_kind: previewKind,
+  bundle: { format: "inline-json", version: 1 },
+  export_formats: [],
+  field_projections: [],
+  payload_schema: {},
+});
+
 const registry: NodeRegistry = {
   packs: [],
   nodes: [
@@ -125,7 +140,13 @@ const registry: NodeRegistry = {
       ],
     },
   ],
-  artifact_types: [],
+  artifact_types: [
+    pictureType("file.png", "image"),
+    pictureType("file.jpeg", "image"),
+    pictureType("file.jpg", "image"),
+    pictureType("image.raster", "image"),
+    pictureType("file.tiff", "tiff"),
+  ],
   artifact_conversions: [],
   plugins: [],
 };

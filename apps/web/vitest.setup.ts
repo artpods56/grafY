@@ -19,10 +19,6 @@ vi.mock("@/lib/stylex/tokens.stylex", () => ({
  * application code calls them (see `grep -o 'stylex\.[a-z]' src`); without an
  * entry here the namespace member is `undefined` and the module under test
  * throws on import.
- *
- * One file overrides this mock on purpose:
- * `src/features/workbench/canvas/nodes/artifact-renderers.test.tsx` compares
- * raw `renderToStaticMarkup` strings, where any class name is a difference.
  */
 vi.mock("@stylexjs/stylex", () => ({
   create: <Styles extends Record<string, object>>(styles: Styles) =>
