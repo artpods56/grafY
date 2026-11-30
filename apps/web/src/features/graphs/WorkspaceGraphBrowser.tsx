@@ -4,11 +4,9 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
   ArrowUpRight,
-  FileText,
   Plus,
   RotateCcw,
   Search,
-  Table2,
   Upload,
   Workflow,
 } from "lucide-react";
@@ -34,16 +32,13 @@ import {
 } from "@/features/workbench/routes";
 import {
   useProjectSummaryRefresh,
-  useWorkspacePacks,
   useWorkspaceProjects,
 } from "@/hooks/use-api";
 import {
-  createStarterProject,
   importProject,
   type ImportProjectRequest,
   type ProjectImportWarning,
   type SavedGraphSummary,
-  type StarterId,
 } from "@/lib/api";
 
 import { GraphViewToggle } from "./GraphViewToggle";
@@ -51,30 +46,6 @@ import { browserStyles } from "./WorkspaceGraphBrowser.styles";
 import { useGraphBrowserFilters } from "./use-graph-browser-filters";
 
 const RECENT_GRAPH_LIMIT = 8;
-
-const RECIPES: readonly {
-  id: StarterId;
-  title: string;
-  path: string;
-}[] = [
-  {
-    id: "transcribe_page",
-    title: "Transcribe a scanned page",
-    path: "Scan or PDF → Document OCR → Text",
-  },
-  {
-    id: "extract_table",
-    title: "Extract a table from a scan",
-    path: "Scan → Document OCR → Spreadsheet table",
-  },
-];
-
-function recipeIcon(id: StarterId) {
-  if (id === "extract_table") {
-    return <Table2 size={16} aria-hidden="true" />;
-  }
-  return <FileText size={16} aria-hidden="true" />;
-}
 
 function projectStepLabel(count: number): string {
   return `${count} ${count === 1 ? "step" : "steps"}`;
@@ -159,14 +130,9 @@ function WorkspaceGraphBrowserContent() {
   const router = useRouter();
   const { workspace } = useWorkspaceContext();
   const { data, error, isLoading, mutate } = useWorkspaceProjects(workspace.id);
-  const { data: packs } = useWorkspacePacks(workspace.id);
   const refreshProjects = useProjectSummaryRefresh();
   const { query, view, setQuery, setView, searchFieldRef } =
     useGraphBrowserFilters();
-  const [startingRecipe, setStartingRecipe] = React.useState<StarterId | null>(
-    null,
-  );
-  const [recipeError, setRecipeError] = React.useState<string | null>(null);
   const importInputRef = React.useRef<HTMLInputElement | null>(null);
   const [importing, setImporting] = React.useState(false);
   const [importError, setImportError] = React.useState<string | null>(null);
@@ -181,9 +147,6 @@ function WorkspaceGraphBrowserContent() {
   const workspaceBadgeLabel =
     workspace.kind === "personal" ? "Personal" : workspaceName;
   const canCreate = workspace.capabilities.includes("create_project");
-  const documentOcrReady =
-    packs?.some((pack) => pack.slug === "document_ocr" && pack.subscribed) ??
-    false;
   const graphs = React.useMemo(
     () => filterGraphsByQuery(sortGraphsByRecency(data?.projects ?? []), query),
     [data, query],
@@ -252,25 +215,6 @@ function WorkspaceGraphBrowserContent() {
     } finally {
       setImporting(false);
     }
-  };
-
-  const openRecipe = (starterId: StarterId) => {
-    if (!canCreate || startingRecipe) return;
-    setRecipeError(null);
-    setStartingRecipe(starterId);
-    void createStarterProject(workspace.id, starterId)
-      .then(async (project) => {
-        await refreshProjects(workspace.id);
-        router.push(workbenchProjectPath(workspace.slug, project.id));
-      })
-      .catch((caught: unknown) => {
-        setRecipeError(
-          caught instanceof Error
-            ? caught.message
-            : "The project could not be started.",
-        );
-        setStartingRecipe(null);
-      });
   };
 
   return (
@@ -387,48 +331,6 @@ function WorkspaceGraphBrowserContent() {
             </div>
           </Notice>
         ) : null}
-        {canCreate && documentOcrReady ? (
-          <section
-            aria-label="Start from a recipe"
-            {...stylex.props(browserStyles.recipes)}
-          >
-            <h2 {...stylex.props(browserStyles.recipeHeading)}>
-              Start from a recipe
-            </h2>
-            <div {...stylex.props(browserStyles.recipeRow)}>
-              {RECIPES.map((recipe) => (
-                <button
-                  key={recipe.id}
-                  type="button"
-                  disabled={startingRecipe !== null}
-                  {...stylex.props(browserStyles.recipe)}
-                  onClick={() => openRecipe(recipe.id)}
-                >
-                  <span
-                    {...stylex.props(browserStyles.recipeIcon)}
-                    aria-hidden="true"
-                  >
-                    {recipeIcon(recipe.id)}
-                  </span>
-                  <span {...stylex.props(browserStyles.recipeBody)}>
-                    <span {...stylex.props(browserStyles.recipeTitle)}>
-                      {recipe.title}
-                    </span>
-                    <span {...stylex.props(browserStyles.recipePath)}>
-                      {recipe.path}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-            {recipeError ? (
-              <Notice tone="danger" variant="inline">
-                {recipeError}
-              </Notice>
-            ) : null}
-          </section>
-        ) : null}
-
         <section
           aria-label="Workspace projects"
           {...stylex.props(browserStyles.card)}

@@ -22,7 +22,6 @@ async function renderStarter(
   props: Partial<React.ComponentProps<typeof EmptyCanvasStarter>> = {},
 ) {
   const onFiles = vi.fn();
-  const onSample = vi.fn();
   const onBrowseSteps = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
@@ -33,13 +32,12 @@ async function renderStarter(
       <EmptyCanvasStarter
         status={null}
         onFiles={onFiles}
-        onSample={onSample}
         onBrowseSteps={onBrowseSteps}
         {...props}
       />,
     );
   });
-  return { container, onFiles, onSample, onBrowseSteps };
+  return { container, onFiles, onBrowseSteps };
 }
 
 function buttonNamed(container: ParentNode, name: string): HTMLButtonElement {
@@ -53,12 +51,11 @@ function buttonNamed(container: ParentNode, name: string): HTMLButtonElement {
 }
 
 describe("EmptyCanvasStarter", () => {
-  it("offers a drop, the sample page, and the step list", async () => {
+  it("offers a drop and the step list", async () => {
     const { container } = await renderStarter();
     expect(container.textContent).toContain(
       "Drop a scanned page, PDF, or spreadsheet here",
     );
-    expect(container.textContent).toContain("Try a sample historical page");
     expect(container.textContent).toContain("Browse steps");
     expect(container.textContent).not.toContain("Create artifact");
   });
@@ -73,9 +70,8 @@ describe("EmptyCanvasStarter", () => {
     expect(onCreateArtifact).toHaveBeenCalledTimes(1);
   });
 
-  it("sends a chosen file, the sample, and a request to browse steps", async () => {
-    const { container, onFiles, onSample, onBrowseSteps } =
-      await renderStarter();
+  it("sends a chosen file and a request to browse steps", async () => {
+    const { container, onFiles, onBrowseSteps } = await renderStarter();
     const file = new File(["scan"], "page.png", { type: "image/png" });
     const input =
       container.querySelector<HTMLInputElement>('input[type="file"]');
@@ -95,38 +91,27 @@ describe("EmptyCanvasStarter", () => {
     expect(onFiles).toHaveBeenCalledWith([file]);
 
     await act(async () => {
-      buttonNamed(container, "Try a sample historical page").click();
-    });
-    expect(onSample).toHaveBeenCalledOnce();
-
-    await act(async () => {
       buttonNamed(container, "Browse steps").click();
     });
     expect(onBrowseSteps).toHaveBeenCalledOnce();
   });
 
-  it("keeps Browse steps available while a sample is on its way", async () => {
-    const { container, onFiles, onSample, onBrowseSteps } = await renderStarter(
-      {
-        samplePending: true,
-      },
-    );
+  it("keeps Browse steps available while an upload is in progress", async () => {
+    const { container, onFiles, onBrowseSteps } = await renderStarter({
+      status: "Uploading page.png",
+    });
     const drop = buttonNamed(
       container,
       "Drop a scanned page, PDF, or spreadsheet here",
     );
-    const sample = buttonNamed(container, "Try a sample historical page");
     const browse = buttonNamed(container, "Browse steps");
 
     expect(drop.disabled).toBe(true);
-    expect(sample.disabled).toBe(true);
     expect(browse.disabled).toBe(false);
 
     await act(async () => {
-      sample.click();
       browse.click();
     });
-    expect(onSample).not.toHaveBeenCalled();
     expect(onBrowseSteps).toHaveBeenCalledOnce();
     expect(onFiles).not.toHaveBeenCalled();
   });
