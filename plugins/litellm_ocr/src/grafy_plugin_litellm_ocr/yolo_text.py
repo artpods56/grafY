@@ -1,7 +1,9 @@
 """YOLO26-Text word detection through the deployment's scoped LiteLLM route."""
 
+from asyncio import AbstractEventLoop, Semaphore, get_running_loop
 from base64 import b64encode
 from typing import Self, final, override
+from weakref import WeakValueDictionary
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import (
@@ -43,6 +45,24 @@ YOLO_TEXT_MODEL = (
     ";ultralytics@8.4.216"
 )
 _MAX_RESPONSE_BYTES = 4 * 1024**2
+_MAX_IN_FLIGHT_WINDOWS = 2
+_slots: WeakValueDictionary[AbstractEventLoop, Semaphore] = WeakValueDictionary()
+
+
+def _detector_slot() -> Semaphore:
+    """Keep at most two YOLO26 windows in flight per event loop.
+
+    The YOLO26 service runs a 2-worker prepare pool ahead of a 1-worker GPU
+    inference pool and returns HTTP 429 once its pending queue fills. Bounding
+    in-flight requests here keeps the GPU fed without triggering 429s when many
+    sheets scan in parallel.
+    """
+    loop = get_running_loop()
+    slot = _slots.get(loop)
+    if slot is None:
+        slot = Semaphore(_MAX_IN_FLIGHT_WINDOWS)
+        _slots[loop] = slot
+    return slot
 
 
 class YoloTextResponse(BaseModel):
@@ -104,6 +124,7 @@ class YoloTextDetector(TextBoxDetector):
                 attempts=self._attempts,
                 timeout_seconds=self._timeout_seconds,
                 max_response_bytes=_MAX_RESPONSE_BYTES,
+                slot=_detector_slot,
             )
         )
         try:
