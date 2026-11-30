@@ -22,5 +22,10 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
         ("gis.map.raster_mosaic", 1),
         ("gis.map.wms_layer", 1),
         ("gis.map.compose", 1),
+        ("eval.geo_points", 1),
+        ("eval.scorer.geo_distance", 1),
     }
+    by_id = {registration.key[0]: registration for registration in GIS.nodes}
+    assert by_id["eval.scorer.geo_distance"].role == "provider"
+    assert by_id["eval.geo_points"].role == "operator"
     assert "grafy-core==0.1.0" in (requires("grafy-plugin-gis") or [])
