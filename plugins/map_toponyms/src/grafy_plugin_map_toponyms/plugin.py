@@ -1,4 +1,5 @@
 from grafy_plugin_map_toponyms import (
+    eval_nodes,
     georeference,
     jev_filter,
     label_nodes,
@@ -13,6 +14,7 @@ from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 
 # Importing the node modules registers their operators.
 _ = (
+    eval_nodes,
     georeference,
     jev_filter,
     label_nodes,

@@ -1,3 +1,5 @@
+from grafy_core.contracts.eval import RegionDetectionScorer, TextScorer
+from grafy_core.eval_contracts import EVAL_ITEM_RESULT
 from grafy_core.artifact_contracts import MARKDOWN, TEXT_VALUE
 from grafy_core.contracts.ocr import CropTextReader, TextBoxDetector
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
@@ -19,3 +21,6 @@ MAP_TOPONYMS.register_artifact_type_dependency(TIFF_FILE)
 MAP_TOPONYMS.register_artifact_type_dependency(TABLE_DATA)
 MAP_TOPONYMS.register_artifact_type_dependency(MARKDOWN)
 MAP_TOPONYMS.register_artifact_type_dependency(TEXT_VALUE)
+MAP_TOPONYMS.register_artifact_type_dependency(EVAL_ITEM_RESULT)
+MAP_TOPONYMS.register_service_contract_dependency(RegionDetectionScorer)
+MAP_TOPONYMS.register_service_contract_dependency(TextScorer)

@@ -1,5 +1,6 @@
 from grafy_api.services.families import build_application_registry
 from grafy_core.artifacts import ArtifactTypeKey
+from grafy_core.contracts.eval import RegionDetectionScorer, TextScorer
 from grafy_core.contracts.ocr import CropTextReader, TextBoxDetector
 from grafy_plugin_map_toponyms import MAP_TOPONYMS
 
@@ -9,8 +10,13 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
     assert MAP_TOPONYMS.slug == "external.map_toponyms"
     assert {
         contract.protocol for contract in MAP_TOPONYMS.service_contract_dependencies
-    } == {TextBoxDetector, CropTextReader}
+    } == {TextBoxDetector, CropTextReader, RegionDetectionScorer, TextScorer}
     assert {node.key for node in MAP_TOPONYMS.nodes} == {
+        ("ocr.detect_tiff_text_in_windows", 1),
+        ("eval.tiff_regions", 1),
+        ("eval.tiff_ocr", 1),
+        ("eval.scorer.obb_iou", 1),
+        ("eval.scorer.cyrillic_place", 1),
         ("ocr.detect_tiff_text", 1),
         ("ocr.recognize_tiff_text", 1),
         ("ocr.prepare_tiff_labels", 1),
@@ -27,7 +33,12 @@ def test_catalog_keeps_the_map_operators_and_artifact_types() -> None:
         ("text.transliterate_cyrillic", 1),
     }
     for node in MAP_TOPONYMS.nodes:
-        assert registry.node_registration(*node.key).plugin_slug == MAP_TOPONYMS.slug
+        registration = registry.node_registration(*node.key)
+        assert registration.plugin_slug == MAP_TOPONYMS.slug
+        assert registration.node_class.__dict__.get("__doc__")
+        if node.key[0].startswith("eval.scorer."):
+            assert not registration.node_class.input_contract.ports
+            assert set(registration.node_class.output_contract.ports) == {"scorer"}
     for key in ("ocr.tiff_text_regions", "ocr.tiff_recognized_text"):
         assert (
             registry.artifact_type_owner(ArtifactTypeKey(key, 1)) == MAP_TOPONYMS.slug

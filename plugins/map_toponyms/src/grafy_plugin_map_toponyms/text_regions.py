@@ -180,3 +180,80 @@ class DetectTiffTextNode(Node[DetectTextConfig, DetectTextInput, DetectTextOutpu
                 regions=regions,
             )
         )
+
+
+class DetectInWindowsConfig(NodeConfig):
+    strategy: Literal["Automatic", "Single crop"] = Field(
+        default="Automatic",
+        title="Window strategy",
+        json_schema_extra=field_ui(widget="segmented"),
+    )
+
+
+class DetectInWindowsInput(NodeInput):
+    reference: TiffTextRegions = Field(
+        title="Reference regions",
+        description="Provides the source TIFF and pixel window to scan.",
+    )
+    detector: TextBoxDetector = Field(title="Detector")
+
+
+class DetectInWindowsOutput(NodeOutput):
+    regions: TiffTextRegions = Field(title="Text regions")
+
+
+@MAP_TOPONYMS.node(
+    operator_id="ocr.detect_tiff_text_in_windows",
+    version=1,
+    title="Detect text in reference windows",
+    factory=lambda context: DetectTiffTextInWindowsNode(
+        context.open_tiff_page,
+        cache=context.provider_cache,
+        cache_ttl_seconds=context.provider_cache_ttl_seconds,
+    ),
+)
+@final
+class DetectTiffTextInWindowsNode(
+    Node[DetectInWindowsConfig, DetectInWindowsInput, DetectInWindowsOutput]
+):
+    """Scan the TIFF page and window supplied by the reference regions."""
+
+    def __init__(
+        self,
+        open_page: TiffPageOpener | None,
+        *,
+        cache: ProviderCache | None = None,
+        cache_ttl_seconds: int = 30 * 24 * 60 * 60,
+    ) -> None:
+        self._open_page = open_page
+        self._cache = cache
+        self._cache_ttl_seconds = cache_ttl_seconds
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: DetectInWindowsConfig,
+        inputs: DetectInWindowsInput,
+        /,
+    ) -> DetectInWindowsOutput:
+        if self._open_page is None:
+            raise UserFacingNodeError("TIFF window reading is unavailable")
+        w = inputs.reference.window
+        page = await self._open_page(
+            context.workspace_id, inputs.reference.source.artifact_id, page=w.page
+        )
+        regions = await detect_area(
+            context,
+            page,
+            inputs.detector,
+            Window(w.col, w.row, w.width, w.height),
+            single=config.strategy == "Single crop",
+            cache=self._cache,
+            cache_ttl_seconds=self._cache_ttl_seconds,
+        )
+        return DetectInWindowsOutput(
+            regions=TiffTextRegions(
+                source=inputs.reference.source, window=w, regions=regions
+            )
+        )
