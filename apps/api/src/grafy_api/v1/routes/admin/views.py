@@ -3,7 +3,7 @@
 These routes are platform-wide, not Workspace-scoped: disabling a user signs them
 out of every Workspace. They accept browser sessions only, because a PAT is bound
 to one Workspace and never carries operator authority, and the service refuses
-anyone whose verified email is not in `GRAFY_OPERATOR_EMAILS`.
+anyone whose email is not in `GRAFY_OPERATOR_EMAILS`.
 """
 
 from typing import Annotated

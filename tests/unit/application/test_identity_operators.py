@@ -169,19 +169,9 @@ async def test_an_operator_disables_and_re_enables_a_user(database: Database) ->
     assert stored_session is not None and stored_session.is_revoked
 
 
-@pytest.mark.parametrize(
-    ("email", "email_verified"),
-    [
-        ("member@example.test", True),
-        ("ops@example.test", False),
-    ],
-    ids=["not-listed", "listed-but-unverified"],
-)
-async def test_only_a_verified_listed_operator_may_act(
-    database: Database, email: str, email_verified: bool
-) -> None:
+async def test_only_a_listed_operator_may_act(database: Database) -> None:
     service = _service(database)
-    caller = await _user(service, "caller", email, email_verified=email_verified)
+    caller = await _user(service, "caller", "member@example.test")
     target = await _user(service, "target", "target@example.test")
 
     with pytest.raises(OperatorRequiredError):
@@ -195,6 +185,18 @@ async def test_only_a_verified_listed_operator_may_act(
 
     assert await _is_active(database, target)
     assert await _audit(database, "user.disable") == []
+
+
+async def test_a_listed_operator_does_not_need_a_verified_email(
+    database: Database,
+) -> None:
+    service = _service(database)
+    operator = await _user(service, "ops", "ops@example.test", email_verified=False)
+    target = await _user(service, "target", "target@example.test")
+
+    await service.disable_user(actor=_actor(operator), user_id=target.user.id)
+
+    assert not await _is_active(database, target)
 
 
 async def test_a_workspace_pat_never_carries_operator_authority(

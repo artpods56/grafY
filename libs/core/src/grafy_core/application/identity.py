@@ -109,7 +109,8 @@ class IdentityService:
         self._default_workspace_pack_slugs = tuple(default_workspace_pack_slugs)
         self._domain_workspace_grants = tuple(domain_workspace_grants)
         # Deployment operators may disable and re-enable any user. An operator is
-        # recognised by a verified, issuer-asserted email on an active account.
+        # recognised by the issuer-asserted email on an active account; the
+        # `email_verified` claim is not required.
         self._operator_emails = frozenset(
             normalize_user_email(email) for email in operator_emails
         )
@@ -989,7 +990,6 @@ class IdentityService:
         return (
             user is not None
             and user.active
-            and user.email_verified
             and user.normalized_email in self._operator_emails
         )
 

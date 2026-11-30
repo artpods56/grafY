@@ -52,8 +52,8 @@ class AuthConfig(BaseSettings):
     # leaf package, so the grants stay raw strings here and the API parses them
     # with grafy_core.domain.identity.parse_oidc_domain_workspace_grants.
     oidc_domain_workspaces: Annotated[tuple[str, ...], NoDecode] = ()
-    # Verified, issuer-asserted emails of deployment operators: the accounts that
-    # may disable and re-enable any user. Empty means nobody can.
+    # Issuer-asserted emails of deployment operators: the accounts that may
+    # disable and re-enable any user. Empty means nobody can.
     operator_emails: Annotated[tuple[str, ...], NoDecode] = ()
     auth_rate_window_seconds: int = Field(default=60, ge=1, le=3600)
     auth_login_start_rate_limit: int = Field(default=10, ge=1)

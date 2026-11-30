@@ -84,7 +84,8 @@ GRAFY_OIDC_DOMAIN_WORKSPACES=ihpan.edu.pl:ihpan:IHPAN
 ```
 
 To let an account disable and re-enable other users through
-`POST /api/v1/admin/users/{id}/disable` and `/enable`, list its verified email:
+`POST /api/v1/admin/users/{id}/disable` and `/enable`, list the email your OIDC
+provider sends for it (`email_verified` is not required):
 
 ```dotenv
 GRAFY_OPERATOR_EMAILS=you@example.org
