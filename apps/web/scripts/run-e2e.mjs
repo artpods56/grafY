@@ -1,35 +1,13 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const WEB_ROOT = resolve(import.meta.dirname, "..");
 const REPO_ROOT = resolve(WEB_ROOT, "..", "..");
-const COMPOSE_FILE = join(
-  REPO_ROOT,
-  "infra",
-  "docker",
-  "compose.keycloak.smoke.yaml",
-);
-const COMMITTED_REALM = join(
-  REPO_ROOT,
-  "infra",
-  "keycloak",
-  "realm-import",
-  "grafy-realm.json",
-);
-const OIDC_CLIENT_ID = "grafy-web";
-const REALM_ID = "grafy";
-
 function requirePath(label, path) {
   if (!existsSync(path)) throw new Error(`Missing ${label} at ${path}`);
 }
@@ -76,63 +54,6 @@ function run(label, command, args, options) {
   return result.stdout ?? "";
 }
 
-function deriveRealm(callbackUrl, origin) {
-  const realm = JSON.parse(readFileSync(COMMITTED_REALM, "utf8"));
-  realm.bruteForceProtected = false;
-  realm.registrationAllowed = false;
-  realm.resetPasswordAllowed = false;
-  const clients = (realm.clients ?? []).map((client) =>
-    client.clientId === OIDC_CLIENT_ID
-      ? { ...client, redirectUris: [callbackUrl], webOrigins: [origin] }
-      : client,
-  );
-  if (!clients.some((client) => client.clientId === OIDC_CLIENT_ID)) {
-    throw new Error(`Committed realm has no ${OIDC_CLIENT_ID} client`);
-  }
-  return { ...realm, clients };
-}
-
-async function postForm(url, fields) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(fields),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(
-      `${url} responded ${response.status}: ${JSON.stringify(body)}`,
-    );
-  }
-  return body;
-}
-
-async function importRealm(issuer, adminUser, adminPassword, realm) {
-  const token = await postForm(
-    `${issuer}/realms/master/protocol/openid-connect/token`,
-    {
-      grant_type: "password",
-      client_id: "admin-cli",
-      username: adminUser,
-      password: adminPassword,
-    },
-  );
-  const response = await fetch(`${issuer}/admin/realms`, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${token.access_token}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(realm),
-  });
-  if (response.status !== 201) {
-    const detail = await response.text();
-    throw new Error(
-      `Importing the e2e realm responded ${response.status}: ${detail}`,
-    );
-  }
-}
-
 async function main() {
   const python = join(REPO_ROOT, ".venv", "bin", "python");
   const alembicIni = join(REPO_ROOT, "alembic.ini");
@@ -169,46 +90,20 @@ async function main() {
     throw new Error(`Service readiness timed out: ${url}`);
   };
 
-  const docker = spawnSync(
-    "docker",
-    ["version", "--format", "{{.Server.Version}}"],
-    {
-      encoding: "utf8",
-    },
-  );
-  if (docker.status !== 0) {
-    const detail = (
-      docker.stderr ||
-      docker.stdout ||
-      docker.error?.message ||
-      ""
-    ).trim();
-    throw new Error(
-      `The e2e pilot serves OIDC from a container and could not reach a Docker daemon: ${detail || "docker version exited without output"}`,
-    );
-  }
-
-  const [webPort, apiPort, issuerPort] = await Promise.all([
-    freePort(),
-    freePort(),
-    freePort(),
-  ]);
+  const [webPort, apiPort] = await Promise.all([freePort(), freePort()]);
   const origin = `http://127.0.0.1:${webPort}`;
   const apiOrigin = `http://127.0.0.1:${apiPort}`;
-  const issuer = `http://127.0.0.1:${issuerPort}`;
-  const callbackUrl = `${origin}/api/v1/auth/oidc/callback`;
-  const project = `grafy-e2e-pilot-${process.pid}`;
-  const adminUser = "e2e-pilot-admin";
-  const adminPassword = randomBytes(18).toString("base64url");
-
   const runtimeRoot = mkdtempSync(join(tmpdir(), "grafy-e2e-pilot-"));
 
+  // The pilot adds a Text input, which only an opt-in Pack lists.
+  const catalogConfig = join(runtimeRoot, "catalog.toml");
+  writeFileSync(catalogConfig, '[defaults]\nworkspace_packs = ["subgraphs"]\n');
+
   const stackEnv = stackEnvironment({
+    GRAFY_CATALOG_CONFIG: catalogConfig,
     GRAFY_COMMAND_HMAC_KEY: randomBytes(32).toString("hex"),
     GRAFY_CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
-    GRAFY_OIDC_AUTH_WRAPPING_KEY: randomBytes(32).toString("base64url"),
-    GRAFY_OIDC_CLIENT_ID: OIDC_CLIENT_ID,
-    GRAFY_OIDC_ISSUER: `${issuer}/realms/${REALM_ID}`,
+    GRAFY_AUTH_DEV_LOGIN: "true",
     GRAFY_PUBLIC_ORIGIN: origin,
     GRAFY_CORS_ORIGINS: origin,
     GRAFY_AUTH_COOKIE_SECURE: "false",
@@ -218,24 +113,6 @@ async function main() {
     E2E_TELEMETRY_DISABLED: "1",
     E2E_STACK_ORIGIN: origin,
   });
-
-  const compose = (args) =>
-    run(
-      `docker compose ${args.join(" ")}`,
-      "docker",
-      ["compose", "--project-name", project, "--file", COMPOSE_FILE, ...args],
-      {
-        cwd: REPO_ROOT,
-        encoding: "utf8",
-        env: stackEnvironment({
-          KEYCLOAK_PROJECT: project,
-          KEYCLOAK_HOSTNAME: issuer,
-          KEYCLOAK_PORT: String(issuerPort),
-          KEYCLOAK_ADMIN_USER: adminUser,
-          KEYCLOAK_ADMIN_PASSWORD: adminPassword,
-        }),
-      },
-    );
 
   const keep = process.env.E2E_STACK_KEEP === "1";
   const problems = [];
@@ -288,25 +165,11 @@ async function main() {
       }
     }
     if (keep) {
-      let provider = `project ${project}`;
-      try {
-        const id = compose(["ps", "-q"]).trim().split("\n")[0];
-        if (id) provider = `container ${id} of project ${project}`;
-      } catch (error) {
-        provider = `${provider} (${error.message})`;
-      }
       console.log(
-        `[e2e pilot] kept ${provider}\n` +
-          `[e2e pilot] kept ${runtimeRoot}\n` +
-          `[e2e pilot] remove both with: docker compose --project-name ${project} ` +
-          `--file ${COMPOSE_FILE} down --volumes --remove-orphans && rm -rf ${runtimeRoot}`,
+        `[e2e pilot] kept ${runtimeRoot}\n` +
+          `[e2e pilot] remove it with: rm -rf ${runtimeRoot}`,
       );
       return;
-    }
-    try {
-      compose(["down", "--volumes", "--remove-orphans"]);
-    } catch (error) {
-      problems.push(`the e2e Keycloak was not removed: ${error.message}`);
     }
     rmSync(runtimeRoot, { recursive: true, force: true });
   };
@@ -326,12 +189,6 @@ async function main() {
   }
 
   try {
-    const realm = deriveRealm(callbackUrl, origin);
-    writeFileSync(
-      join(runtimeRoot, "realm.json"),
-      `${JSON.stringify(realm, null, 2)}\n`,
-    );
-
     run(
       "alembic upgrade head",
       python,
@@ -341,9 +198,6 @@ async function main() {
         env: stackEnv,
       },
     );
-
-    compose(["up", "--detach", "--wait"]);
-    await importRealm(issuer, adminUser, adminPassword, realm);
 
     const api = startService(
       python,
@@ -382,16 +236,12 @@ async function main() {
     );
     await ready(`${origin}/`, web, 240_000);
 
-    testRun = spawn(
-      "node",
-      [e2eCli, "run", ...process.argv.slice(2)],
-      {
-        cwd: WEB_ROOT,
-        env: stackEnv,
-        stdio: "inherit",
-        detached: true,
-      },
-    );
+    testRun = spawn("node", [e2eCli, "run", ...process.argv.slice(2)], {
+      cwd: WEB_ROOT,
+      env: stackEnv,
+      stdio: "inherit",
+      detached: true,
+    });
     const status = await new Promise((resolved, rejected) => {
       testRun.once("error", rejected);
       testRun.once("exit", (code, signal) =>

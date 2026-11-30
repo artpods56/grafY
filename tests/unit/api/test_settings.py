@@ -46,12 +46,6 @@ CONFIG_SECTIONS: tuple[type, ...] = (
     EgressConfig,
 )
 
-# Advertised by .env.example but owned by nothing: a stale entry with no reader
-# anywhere in the tree. Deleting it is an operator-facing documentation change and
-# deliberately out of scope here, so the environment-binding test names it instead
-# of pretending it resolves.
-ADVERTISED_BUT_UNOWNED_VARIABLES = frozenset({"GRAFY_OIDC_BOOTSTRAP_SUBJECT"})
-
 
 def test_no_setting_field_is_owned_by_more_than_one_section() -> None:
     # A field in two sections would bind one GRAFY_ variable twice and let one section
@@ -74,7 +68,7 @@ def test_every_advertised_environment_variable_resolves_to_one_section() -> None
             for section in CONFIG_SECTIONS
             if name.removeprefix("GRAFY_").lower() in section.model_fields
         )
-        for name in (advertised - ADVERTISED_BUT_UNOWNED_VARIABLES)
+        for name in advertised
     }
 
     assert {name for name, count in owner_counts.items() if count != 1} == set()
@@ -476,7 +470,7 @@ def test_catalog_config_binds_deployment_path(
     path = tmp_path / "catalog.toml"
     path.write_text(
         '[defaults]\nworkspace_packs = ["maps"]\n'
-        '[packs]\nlabel_studio = false\n'
+        "[packs]\nlabel_studio = false\n"
         '[operators]\n"ocr.filter_tiff_jev" = false\n'
     )
     monkeypatch.setenv("GRAFY_CATALOG_CONFIG", str(path))

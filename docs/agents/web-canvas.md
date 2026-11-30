@@ -3,7 +3,7 @@
 Run `bun install` in `apps/web` in a fresh worktree. Run `just lab-web 3301`
 from the repo root. Choose a free loopback port per worktree. The recipe sets
 `NEXT_PUBLIC_GRAFY_DEV_SESSION=1`, so the sandbox renders with its recorded
-registry and skips the API session request and Keycloak.
+registry and skips the API session request.
 
 ```text
 http://127.0.0.1:3301/sandbox/cell-canvas?nodes=ask-model,schema-builder&tab=nodes&lab=1:well:punched,fill:72&sel=ask-model&theme=dark&freeze=1&inspect=1

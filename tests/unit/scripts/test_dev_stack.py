@@ -11,7 +11,6 @@ from scripts import dev_stack
 WEB = dev_stack.Service("web", ("just", "web", "3000"), 3000, "/")
 API = dev_stack.Service("api", ("just", "api"), 8000, "/ready")
 TILER = dev_stack.Service("tiler", ("just", "tiler"), 8100, "/health")
-KEYCLOAK = dev_stack.Service("keycloak", ("just", "keycloak-up"), 8081, "/health/ready")
 APPS = (WEB, API, TILER)
 
 
@@ -25,14 +24,12 @@ async def test_occupied_port_prevents_all_launches(
     start = Mock()
     monkeypatch.setattr(dev_stack, "start", start)
 
-    assert await dev_stack.supervise(APPS, KEYCLOAK, asyncio.Event()) == 1
+    assert await dev_stack.supervise(APPS, asyncio.Event()) == 1
     start.assert_not_called()
     assert capsys.readouterr().err == "[dev] http://localhost:8000 is already in use\n"
 
 
-@pytest.mark.parametrize("keycloak_ready", [True, False])
 async def test_starts_apps_and_reports_urls_after_health_checks(
-    keycloak_ready: bool,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -42,8 +39,7 @@ async def test_starts_apps_and_reports_urls_after_health_checks(
 
     async def start(service: dev_stack.Service) -> dev_stack.Child:
         launched.append(service)
-        returncode = 0 if service == KEYCLOAK else None
-        return dev_stack.Child(service, Mock(returncode=returncode), Mock())
+        return dev_stack.Child(service, Mock(returncode=None), Mock())
 
     async def shutdown(children: list[dev_stack.Child]) -> None:
         stopped.extend(child.service for child in children)
@@ -59,9 +55,7 @@ async def test_starts_apps_and_reports_urls_after_health_checks(
         calls += 1
 
     def healthy(service: dev_stack.Service) -> bool:
-        if service == KEYCLOAK:
-            return keycloak_ready
-        assert tuple(launched[-3:]) == APPS
+        assert tuple(launched) == APPS
         return calls > 0 or service != TILER
 
     monkeypatch.setattr(dev_stack, "start", start)
@@ -70,9 +64,8 @@ async def test_starts_apps_and_reports_urls_after_health_checks(
     monkeypatch.setattr(dev_stack, "healthy", healthy)
     monkeypatch.setattr(dev_stack, "poll_until_stopped", poll)
 
-    assert await dev_stack.supervise(APPS, KEYCLOAK, stopping) == 0
-    expected = list(APPS) if keycloak_ready else [KEYCLOAK, *APPS]
-    assert launched == stopped == expected
+    assert await dev_stack.supervise(APPS, stopping) == 0
+    assert launched == stopped == list(APPS)
     assert capsys.readouterr().out == (
         "Grafy is ready\n"
         "  web  http://localhost:3000\n"
@@ -81,16 +74,14 @@ async def test_starts_apps_and_reports_urls_after_health_checks(
     )
 
 
-@pytest.mark.parametrize("failed_service", [KEYCLOAK, API])
 async def test_child_failure_cleans_up_launched_services(
-    failed_service: dev_stack.Service,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     stopped: list[dev_stack.Service] = []
 
     async def start(service: dev_stack.Service) -> dev_stack.Child:
-        returncode = 12 if service == failed_service else None
+        returncode = 12 if service == API else None
         return dev_stack.Child(service, Mock(returncode=returncode), Mock())
 
     async def shutdown(children: list[dev_stack.Child]) -> None:
@@ -99,13 +90,13 @@ async def test_child_failure_cleans_up_launched_services(
     monkeypatch.setattr(dev_stack, "start", start)
     monkeypatch.setattr(dev_stack, "shutdown", shutdown)
     monkeypatch.setattr(dev_stack, "port_in_use", Mock(return_value=False))
-    monkeypatch.setattr(dev_stack, "healthy", Mock(return_value=failed_service == API))
+    monkeypatch.setattr(dev_stack, "healthy", Mock(return_value=True))
 
-    assert await dev_stack.supervise(APPS, KEYCLOAK, asyncio.Event()) == 1
+    assert await dev_stack.supervise(APPS, asyncio.Event()) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "exited with status 12" in captured.err
-    assert stopped == ([KEYCLOAK] if failed_service == KEYCLOAK else list(APPS))
+    assert "api exited with status 12" in captured.err
+    assert stopped == list(APPS)
 
 
 async def test_shutdown_signals_grandchild_and_drains_its_logs(

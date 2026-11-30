@@ -46,7 +46,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
   files to make a spike render. Sandbox may import `features/`; never the reverse.
 - Register spikes in `src/sandbox/catalog.ts` and `src/sandbox/SpikeHost.tsx`.
   See `src/sandbox/README.md`.
-- Run `just lab-web` for render fixtures without an API or Keycloak. See the
+- Run `just lab-web` for render fixtures without an API. See the
   [Canvas lab reference](../../docs/agents/web-canvas.md) for URL options and geometry hooks.
 
 ## Routing
@@ -202,7 +202,7 @@ cannot resolve, which `tsc` and Vitest both pass.
   takes its accessible name from that element, so a double that ignores
   `render` drops the name.
 - `bun --bun run test` runs the Vitest suite (`vitest run`).
-- The single real-backend e2e pilot uses a disposable API, Keycloak, and Next
+- The single real-backend e2e pilot uses a disposable API in dev login and a Next
   server. Run `bun run test:e2e`; see `docs/how-to-run-e2e.md` at the repo root.
 - Run it serially and stop this checkout's `just web` first. Never reuse another
   checkout's server or kill processes by pattern.

@@ -66,10 +66,9 @@ elsewhere. Walk this list and say which entries applied:
 ## Local development
 
 Use `just dev` to start the native stack when its ports are free. Ctrl-C stops
-its native processes. `just keycloak-down` stops the separate Keycloak
-container. For local scripts, `just dev-pat` issues a scoped PAT after the
-imported `owner` signs in once. See [local development](docs/how-to-run-local.md)
-for setup and token revocation.
+it. Local sign-in uses `GRAFY_AUTH_DEV_LOGIN`. For local scripts, `just dev-pat`
+issues a scoped PAT after the `dev` user signs in once. See
+[local development](docs/how-to-run-local.md) for setup and token revocation.
 
 ## Verifying
 

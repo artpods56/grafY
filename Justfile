@@ -15,11 +15,11 @@ install:
     cd apps/web && bun run next typegen
     uv run prek install
 
-# Start Keycloak as needed and supervise the native development services.
+# Supervise the native development services.
 dev:
     @exec uv run --no-project --python 3.14 python scripts/dev_stack.py
 
-# Mint a scoped PAT for the local Keycloak owner.
+# Mint a scoped PAT for the local dev-login user.
 [positional-arguments]
 dev-pat *args:
     @uv run --no-sync python scripts/dev_pat.py "$@"
@@ -67,7 +67,7 @@ web-prod port="":
     GRAFY_API_UPSTREAM="${GRAFY_API_UPSTREAM:-http://127.0.0.1:8000}" bun run --cwd apps/web --bun build
     GRAFY_API_UPSTREAM="${GRAFY_API_UPSTREAM:-http://127.0.0.1:8000}" bun run --cwd apps/web --bun start {{ if port != "" {"--port=" + port} else {""} }}
 
-# Start the sandbox on a free loopback port without API or Keycloak.
+# Start the sandbox on a free loopback port without an API.
 lab-web port="3301":
     NEXT_PUBLIC_GRAFY_DEV_SESSION=1 bun run --cwd apps/web --bun dev --hostname 127.0.0.1 --port={{port}}
 
@@ -159,14 +159,6 @@ docker-up:
 # Stop the local Docker stack.
 docker-down:
     docker compose -f infra/docker/compose.yaml down
-
-# Start the local Keycloak stack.
-keycloak-up:
-    docker compose -f infra/docker/compose.keycloak.yaml up -d --wait
-
-# Stop the local Keycloak stack.
-keycloak-down:
-    docker compose -f infra/docker/compose.keycloak.yaml down
 
 # Run Docker Compose against the production Grafy configuration.
 prod *args:

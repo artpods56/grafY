@@ -37,14 +37,9 @@ test("real TIFF artifacts on a saved canvas", async ({ page }) => {
   await mkdir(evidence, { recursive: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Continue with SSO" }).click();
-  await page.getByRole("textbox", { name: "Username or email" }).fill("owner");
-  await page
-    .getByRole("textbox", { name: "Password", exact: true })
-    .fill("owner");
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
   await expect(
     page.locator(".grafy-workspace-rail__account-email"),
-  ).toContainText("owner@grafy.local");
+  ).toContainText("dev@grafy.local");
   const response = await page.request.get("/api/v1/workspaces");
   expect(response.ok()).toBeTruthy();
   const workspaces: Schemas["WorkspaceResponse"][] = await response.json();

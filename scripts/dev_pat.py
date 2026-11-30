@@ -1,8 +1,7 @@
-"""Mint a personal Workspace PAT for the imported local Keycloak owner."""
+"""Mint a personal Workspace PAT for the local dev-login user."""
 
 import argparse
 import asyncio
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
@@ -14,6 +13,7 @@ from pydantic_settings import SettingsError
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 
+from grafy_api.auth.service import DEV_LOGIN_DEFAULT_USER, DEV_LOGIN_ISSUER
 from grafy_api.auth.sessions import issue_personal_access_token
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.errors import GrafyCoreError
@@ -27,8 +27,6 @@ from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, AuthConfig
 
 
-# The fixed OIDC subject in infra/keycloak/realm-import/grafy-realm.json.
-DEV_OWNER_SUBJECT = "11111111-1111-4111-8111-111111111111"
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -36,13 +34,7 @@ class DevPatError(RuntimeError):
     pass
 
 
-@dataclass(frozen=True)
-class DevTarget:
-    database_url: str
-    issuer: str
-
-
-def local_endpoint(value: str, *, hosts: set[str], path: str) -> bool:
+def is_loopback_origin(value: str) -> bool:
     try:
         url = urlsplit(value)
         port = url.port
@@ -50,27 +42,24 @@ def local_endpoint(value: str, *, hosts: set[str], path: str) -> bool:
         return False
     return (
         url.scheme == "http"
-        and url.hostname in hosts
+        and url.hostname in LOOPBACK_HOSTS
         and url.username is None
         and (port is None or port > 0)
-        and url.path.rstrip("/") == path
+        and url.path.rstrip("/") == ""
         and not url.query
         and not url.fragment
     )
 
 
-def dev_target(app: AppConfig, auth: AuthConfig) -> DevTarget:
+def dev_database_url(app: AppConfig, auth: AuthConfig) -> str:
+    """The local SQLite database, once the settings prove this is a dev setup."""
+
     if app.environment != "development":
         raise DevPatError("GRAFY_ENVIRONMENT must be development")
-    if not local_endpoint(app.public_origin, hosts=LOOPBACK_HOSTS, path=""):
+    if not is_loopback_origin(app.public_origin):
         raise DevPatError("GRAFY_PUBLIC_ORIGIN must be a loopback HTTP origin")
-    issuer = auth.oidc_issuer
-    if issuer is None or not local_endpoint(
-        issuer, hosts=LOOPBACK_HOSTS | {"keycloak.localhost"}, path="/realms/grafy"
-    ):
-        raise DevPatError(
-            "GRAFY_OIDC_ISSUER must use the local HTTP Keycloak grafy realm"
-        )
+    if not auth.auth_dev_login:
+        raise DevPatError("GRAFY_AUTH_DEV_LOGIN must be true")
 
     try:
         url = make_url(app.resolved_database_url)
@@ -96,48 +85,46 @@ def dev_target(app: AppConfig, auth: AuthConfig) -> DevTarget:
     if not path.is_relative_to(app.workspace.resolve()):
         raise DevPatError("The SQLite file must be inside GRAFY_WORKSPACE")
     if not path.is_file():
-        raise DevPatError(
-            "Local SQLite database is missing. Start Grafy and sign in as owner."
-        )
-    return DevTarget(database_url=f"sqlite+aiosqlite:///{path}", issuer=issuer)
+        raise DevPatError("Local SQLite database is missing. Start Grafy and sign in.")
+    return f"sqlite+aiosqlite:///{path}"
 
 
 async def mint(
-    target: DevTarget,
+    database_url: str,
     *,
     name: str,
     scopes: tuple[WorkspaceCapability, ...],
     expires_at: datetime,
 ) -> tuple[str, str]:
-    database = create_database(target.database_url)
+    database = create_database(database_url)
 
     def uow_factory() -> SqlAlchemyUnitOfWork:
         return SqlAlchemyUnitOfWork(database.sessions, cleanups=database.cleanups)
 
     try:
         async with uow_factory() as uow:
-            owner = await uow.identity.get_oidc_identity(
-                issuer=target.issuer, subject=DEV_OWNER_SUBJECT
+            identity = await uow.identity.get_oidc_identity(
+                issuer=DEV_LOGIN_ISSUER, subject=DEV_LOGIN_DEFAULT_USER
             )
-            if owner is None:
-                raise DevPatError(
-                    "Local owner is missing. Sign in as owner in Grafy first."
-                )
-            workspace = await uow.identity.get_personal_workspace(owner.user_id)
+            if identity is None:
+                raise DevPatError("The dev user is missing. Sign in to Grafy first.")
+            workspace = await uow.identity.get_personal_workspace(identity.user_id)
             if workspace is None:
                 raise DevPatError(
-                    "Local owner has no personal Workspace. Sign in as owner first."
+                    "The dev user has no personal Workspace. Sign in to Grafy first."
                 )
 
         token, raw_token = issue_personal_access_token(
-            user_id=owner.user_id,
+            user_id=identity.user_id,
             workspace_id=workspace.id,
             label=name,
             scopes=scopes,
             expires_at=expires_at,
         )
         await IdentityService(uow_factory).create_personal_access_token(
-            actor=ActorContext(user_id=owner.user_id, credential_reference="dev-pat"),
+            actor=ActorContext(
+                user_id=identity.user_id, credential_reference="dev-pat"
+            ),
             token=token,
         )
         return raw_token, str(workspace.id)
@@ -171,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         app = AppConfig()
         auth = AuthConfig()
-        target = dev_target(app, auth)
+        database_url = dev_database_url(app, auth)
         if not 1 <= len(name) <= 160:
             raise DevPatError("--name must contain 1 to 160 characters")
         now = datetime.now(UTC)
@@ -185,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         expires_at = now + timedelta(days=days)
         token, workspace_id = asyncio.run(
-            mint(target, name=name, scopes=scopes, expires_at=expires_at)
+            mint(database_url, name=name, scopes=scopes, expires_at=expires_at)
         )
     except DevPatError as exc:
         print(f"dev-pat: {exc}", file=sys.stderr)
@@ -201,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except GrafyCoreError:
         print(
-            "dev-pat: Owner is inactive or cannot grant the requested scopes",
+            "dev-pat: The dev user is inactive or cannot grant the requested scopes",
             file=sys.stderr,
         )
         return 1
