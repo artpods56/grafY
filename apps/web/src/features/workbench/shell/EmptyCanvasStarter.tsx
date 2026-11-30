@@ -15,21 +15,17 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
  */
 export function EmptyCanvasStarter({
   status,
-  samplePending = false,
   onFiles,
-  onSample,
   onBrowseSteps,
   onCreateArtifact,
 }: {
   status: string | null;
-  samplePending?: boolean;
   onFiles: (files: readonly File[]) => void;
-  onSample: () => void;
   onBrowseSteps: () => void;
   onCreateArtifact?: () => void;
 }) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
-  const busy = status !== null || samplePending;
+  const busy = status !== null;
 
   const takeFiles = (files: readonly File[]) => {
     if (busy || files.length === 0) return;
@@ -72,15 +68,6 @@ export function EmptyCanvasStarter({
         }}
       />
       <div {...stylex.props(styles.actions)}>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={busy}
-          onClick={onSample}
-        >
-          Try a sample historical page
-        </Button>
         <Button type="button" variant="ghost" size="sm" onClick={onBrowseSteps}>
           Browse steps
         </Button>

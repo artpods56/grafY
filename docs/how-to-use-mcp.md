@@ -8,8 +8,9 @@ that Workspace from the token, never from an argument. See ADR 0023.
 
 ## Get a token
 
-Locally, once the owner has signed in to this database, run `just dev-pat`. It mints a
-new PAT for the owner's personal Workspace and prints it with the workspace id. It
+Locally, once you have signed in to this database through dev login, run
+`just dev-pat`. It mints a new PAT for the `dev` user's personal Workspace and prints
+it with the workspace id. It
 defaults to the `view_project` scope and a one-day lifetime; repeat `--scope` for more
 capabilities and `--name` labels it in the UI. Run it from the same checkout and with
 the same settings as the API.

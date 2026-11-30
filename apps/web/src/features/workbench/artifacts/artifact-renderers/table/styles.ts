@@ -339,6 +339,14 @@ export const s = stylex.create({
     textAlign: "center",
     whiteSpace: "nowrap",
   },
+  jsonCode: {
+    margin: 0,
+    fontFamily: MONO,
+    fontSize: "10px",
+    lineHeight: 1.55,
+    whiteSpace: "pre-wrap",
+    wordBreak: "break-word",
+  },
   columnPickerCount: {
     color: tokens.colorSubtle,
     fontFamily: MONO,

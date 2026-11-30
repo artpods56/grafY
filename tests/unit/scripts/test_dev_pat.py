@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 
 from grafy_api.auth.secrets import digest_secret
+from grafy_api.auth.service import DEV_LOGIN_DEFAULT_USER, DEV_LOGIN_ISSUER
 from grafy_api.auth.sessions import parse_personal_access_token
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import ActorContext, WorkspaceCapability
@@ -15,10 +16,6 @@ from grafy_persistence.orm import metadata
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig, AuthConfig
 from scripts import dev_pat
-
-
-ISSUER = "http://keycloak.localhost:8081/realms/grafy"
-OWNER_SUBJECT = "11111111-1111-4111-8111-111111111111"
 
 
 @pytest.fixture
@@ -32,9 +29,7 @@ def database_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         "PUBLIC_ORIGIN": "http://localhost:3000",
         "WORKSPACE": str(workspace),
         "DATABASE_URL": database_url,
-        "OIDC_ISSUER": ISSUER,
-        "OIDC_CLIENT_ID": "grafy-web",
-        "OIDC_AUTH_WRAPPING_KEY": "test-wrapping-key",
+        "AUTH_DEV_LOGIN": "true",
         "PERSONAL_ACCESS_TOKEN_MAX_LIFETIME_SECONDS": "2592000",
     }.items():
         monkeypatch.setenv(f"GRAFY_{name}", value)
@@ -46,15 +41,11 @@ def database_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     [
         ("ENVIRONMENT", "production", "GRAFY_ENVIRONMENT must be development"),
         ("PUBLIC_ORIGIN", "https://grafy.example", "must be a loopback HTTP origin"),
+        ("AUTH_DEV_LOGIN", "false", "GRAFY_AUTH_DEV_LOGIN must be true"),
         (
-            "OIDC_ISSUER",
-            "http://keycloak.localhost.evil/realms/grafy",
-            "local HTTP Keycloak",
-        ),
-        (
-            "OIDC_ISSUER",
-            "http://localhost:8081/realms/production",
-            "local HTTP Keycloak",
+            "PUBLIC_ORIGIN",
+            "http://localhost.evil.example:3000",
+            "must be a loopback HTTP origin",
         ),
         (
             "DATABASE_URL",
@@ -105,7 +96,7 @@ def test_refuses_symlink_outside_workspace(database_url: str, tmp_path: Path) ->
     database = Path(database_url.removeprefix("sqlite+aiosqlite:///"))
     database.symlink_to(outside)
     with pytest.raises(dev_pat.DevPatError, match="inside GRAFY_WORKSPACE"):
-        dev_pat.dev_target(AppConfig(), AuthConfig())
+        dev_pat.dev_database_url(AppConfig(), AuthConfig())
 
 
 def test_missing_db_is_not_created(
@@ -118,8 +109,11 @@ def test_missing_db_is_not_created(
     assert not Path(database_url.removeprefix("sqlite+aiosqlite:///")).exists()
 
 
-async def seed_owner(
-    database_url: str, *, subject: str = OWNER_SUBJECT
+async def seed_dev_user(
+    database_url: str,
+    *,
+    issuer: str = DEV_LOGIN_ISSUER,
+    subject: str = DEV_LOGIN_DEFAULT_USER,
 ) -> tuple[UUID, UUID]:
     database = create_database(database_url)
     try:
@@ -128,10 +122,10 @@ async def seed_owner(
         enrolled = await IdentityService(
             lambda: SqlAlchemyUnitOfWork(database.sessions)
         ).provision_oidc_identity(
-            issuer=ISSUER,
+            issuer=issuer,
             subject=subject,
-            email="owner@grafy.local",
-            display_name="Grafy Owner",
+            email="dev@grafy.local",
+            display_name="dev",
             email_verified=True,
         )
         return enrolled.user.id, enrolled.personal_workspace.id
@@ -139,14 +133,24 @@ async def seed_owner(
         await database.dispose()
 
 
-def test_matches_owner_by_subject(
-    database_url: str, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("issuer", "subject"),
+    [
+        (DEV_LOGIN_ISSUER, "someone-else"),
+        ("https://idp.example", DEV_LOGIN_DEFAULT_USER),
+    ],
+)
+def test_mints_only_for_the_dev_login_user(
+    database_url: str,
+    issuer: str,
+    subject: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    asyncio.run(seed_owner(database_url, subject="different-subject"))
+    asyncio.run(seed_dev_user(database_url, issuer=issuer, subject=subject))
     assert dev_pat.main([]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "Sign in as owner" in captured.err
+    assert "The dev user is missing" in captured.err
 
 
 @pytest.mark.parametrize("days", ["0", "-1", "31"])
@@ -163,7 +167,7 @@ def test_refuses_invalid_lifetime(
 def test_mints_authenticatable_workspace_pat(
     database_url: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    user_id, workspace_id = asyncio.run(seed_owner(database_url))
+    user_id, workspace_id = asyncio.run(seed_dev_user(database_url))
     before = datetime.now(UTC)
     assert (
         dev_pat.main(
@@ -233,7 +237,7 @@ def test_mints_authenticatable_workspace_pat(
 def test_plain_output_contains_only_a_new_token(
     database_url: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    asyncio.run(seed_owner(database_url))
+    asyncio.run(seed_dev_user(database_url))
     tokens: set[str] = set()
     for _ in range(2):
         assert dev_pat.main([]) == 0

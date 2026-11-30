@@ -33,9 +33,7 @@ const browserState = vi.hoisted(() => ({
 
 const apiMocks = vi.hoisted(() => ({
   useWorkspaceProjects: vi.fn(),
-  useWorkspacePacks: vi.fn(),
   useProjectSummaryRefresh: vi.fn(),
-  createStarterProject: vi.fn(),
   importProject: vi.fn(),
 }));
 
@@ -59,7 +57,6 @@ vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
 
 vi.mock("@/hooks/use-api", () => ({
   useWorkspaceProjects: apiMocks.useWorkspaceProjects,
-  useWorkspacePacks: apiMocks.useWorkspacePacks,
   useProjectSummaryRefresh: apiMocks.useProjectSummaryRefresh,
 }));
 
@@ -67,7 +64,6 @@ vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return {
     ...actual,
-    createStarterProject: apiMocks.createStarterProject,
     importProject: apiMocks.importProject,
   };
 });
@@ -241,9 +237,7 @@ beforeEach(() => {
     isLoading: browserState.isLoading,
     mutate: browserState.mutate,
   }));
-  apiMocks.useWorkspacePacks.mockReturnValue({ data: undefined });
   apiMocks.useProjectSummaryRefresh.mockReturnValue(async () => undefined);
-  apiMocks.createStarterProject.mockReset();
 });
 
 afterEach(async () => {
@@ -343,42 +337,6 @@ describe("workspace graph browser", () => {
     if (!strip) throw new Error("Refresh failure was not announced");
     await click(button(strip, "Retry"));
     expect(browserState.mutate).toHaveBeenCalledOnce();
-  });
-
-  it("hides starter recipes until Document OCR is subscribed", async () => {
-    const container = await renderBrowser();
-    expect(container.textContent).not.toContain("Start from a recipe");
-  });
-
-  it("starts a transcription project from a recipe", async () => {
-    apiMocks.useWorkspacePacks.mockReturnValue({
-      data: [{ slug: "document_ocr", subscribed: true }],
-    });
-    apiMocks.createStarterProject.mockResolvedValue({
-      id: "project-transcription",
-      name: "Transcribe a scanned page",
-      created_at: "2026-08-12T10:00:00Z",
-      updated_at: "2026-08-12T10:00:00Z",
-    });
-    const container = await renderBrowser();
-
-    expect(container.textContent).toContain("Start from a recipe");
-    expect(container.textContent).toContain(
-      "Scan or PDF → Document OCR → Text",
-    );
-    expect(container.textContent).toContain(
-      "Scan → Document OCR → Spreadsheet table",
-    );
-
-    await click(button(container, "Transcribe a scanned page"));
-
-    expect(apiMocks.createStarterProject).toHaveBeenCalledWith(
-      "workspace-atlas",
-      "transcribe_page",
-    );
-    expect(browserState.push).toHaveBeenCalledWith(
-      "/workspaces/atlas/projects/project-transcription",
-    );
   });
 
   it("shows Personal badge and step count without repeating the workspace column on rows", async () => {

@@ -55,9 +55,9 @@ Visibility in `/v1/workspaces/{workspace_id}/nodes` is governed by two layers:
 
 **Discovery-only invariant:** Packs and `catalog.toml` only toggle `catalog_visible` (`listed`). Every registered node remains present in `/v1/workspaces/{workspace_id}/nodes` so existing saved Projects always hydrate, render, and execute cleanly without turning into `runnable: false` placeholders. Pack state never enters node fingerprints, execution signatures, or stored results.
 
-### 4. Separate provider cards with auto-prompted connection and seeded starter Projects
+### 4. Separate provider cards with auto-prompted connection
 
-Provider nodes remain separate canvas objects because each provider owns independent configuration and Vault credential selection. When a user locally places a consumer with an unsatisfied required service input, the workbench auto-wires (and writes the Shared credential binding when applicable) only when a single enabled provider is unambiguously auto-bindable (0 secrets, deployment default, or 1 matching Shared Workspace credential), opens the contextual engine picker beside the port otherwise, or shows an empty-state port affordance when no provider is enabled. Starter OCR recipes are created as ordinary copied Projects (ADR 0016) referencing a bundled public-domain sample scan stored at the Workspace Library root (no server-created folders, honoring ADR 0010) rather than a separate template aggregate.
+Provider nodes remain separate canvas objects because each provider owns independent configuration and Vault credential selection. When a user locally places a consumer with an unsatisfied required service input, the workbench auto-wires (and writes the Shared credential binding when applicable) only when a single enabled provider is unambiguously auto-bindable (0 secrets, deployment default, or 1 matching Shared Workspace credential), opens the contextual engine picker beside the port otherwise, or shows an empty-state port affordance when no provider is enabled.
 
 ## Consequences
 

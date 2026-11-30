@@ -132,26 +132,6 @@ async def poll_until_stopped(stopping: asyncio.Event) -> None:
         pass
 
 
-async def ensure_keycloak(
-    service: Service, children: list[Child], stopping: asyncio.Event
-) -> None:
-    if await asyncio.to_thread(healthy, service) or stopping.is_set():
-        return
-    child = await start(service)
-    children.append(child)
-    deadline = asyncio.get_running_loop().time() + STARTUP_TIMEOUT
-    while not stopping.is_set():
-        if child.process.returncode == 0:
-            return  # keycloak-up uses Compose's --wait health check.
-        if child.process.returncode is not None:
-            raise StartupError(
-                f"keycloak-up exited with status {child.process.returncode}"
-            )
-        if asyncio.get_running_loop().time() >= deadline:
-            raise StartupError("Timed out waiting for keycloak-up")
-        await poll_until_stopped(stopping)
-
-
 def check_running(children: list[Child]) -> None:
     for child in children:
         if child.process.returncode is not None:
@@ -160,9 +140,7 @@ def check_running(children: list[Child]) -> None:
             )
 
 
-async def supervise(
-    services: tuple[Service, ...], keycloak: Service, stopping: asyncio.Event
-) -> int:
+async def supervise(services: tuple[Service, ...], stopping: asyncio.Event) -> int:
     children: list[Child] = []
     try:
         for service in services:
@@ -171,25 +149,21 @@ async def supervise(
             if await asyncio.to_thread(port_in_use, service.port):
                 raise StartupError(f"{service.url} is already in use")
 
-        await ensure_keycloak(keycloak, children, stopping)
-        apps: list[Child] = []
         for service in services:
             if stopping.is_set():
                 return 0
-            child = await start(service)
-            children.append(child)
-            apps.append(child)
+            children.append(await start(service))
 
         loop = asyncio.get_running_loop()
         deadline = loop.time() + STARTUP_TIMEOUT
         ready = False
         while not stopping.is_set():
-            check_running(apps)
+            check_running(children)
             if not ready:
                 health = await asyncio.gather(
                     *(asyncio.to_thread(healthy, service) for service in services)
                 )
-                check_running(apps)
+                check_running(children)
                 if stopping.is_set():
                     break
                 if all(health):
@@ -226,9 +200,8 @@ def configured_port(name: str, default: int) -> int:
 async def main() -> int:
     try:
         tiler_port = configured_port("TILER_PORT", 8100)
-        keycloak_port = configured_port("KEYCLOAK_PORT", 8081)
-        if len({3000, 8000, tiler_port, keycloak_port}) != 4:
-            raise StartupError("Web, API, tiler, and Keycloak need distinct ports")
+        if len({3000, 8000, tiler_port}) != 3:
+            raise StartupError("Web, API, and tiler need distinct ports")
     except StartupError as exc:
         print(f"[dev] {exc}", file=sys.stderr)
         return 1
@@ -238,14 +211,11 @@ async def main() -> int:
         Service("api", ("just", "api"), 8000, "/ready"),
         Service("tiler", ("just", "tiler"), tiler_port, "/health"),
     )
-    keycloak = Service(
-        "keycloak", ("just", "keycloak-up"), keycloak_port, "/health/ready"
-    )
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stopping.set)
-    return await supervise(services, keycloak, stopping)
+    return await supervise(services, stopping)
 
 
 if __name__ == "__main__":

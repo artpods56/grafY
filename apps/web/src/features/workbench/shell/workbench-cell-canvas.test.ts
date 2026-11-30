@@ -2,6 +2,7 @@ import { assert, describe, expect, it } from "vitest";
 
 import {
   artifactInlineContentUrl,
+  type ArtifactTypeSpec,
   type NodeRegistry,
   type NodeSpec,
   type PlacedLibraryItem,
@@ -85,10 +86,30 @@ const spec: NodeSpec = {
   inputs: [input],
   outputs: [output],
 };
+const pictureType = (
+  id: string,
+  previewKind: ArtifactTypeSpec["preview_kind"],
+): ArtifactTypeSpec => ({
+  key: { id, schema_version: 1 },
+  title: `${id}@1`,
+  authorable: false,
+  preview_kind: previewKind,
+  bundle: { format: "inline-json", version: 1 },
+  export_formats: [],
+  field_projections: [],
+  payload_schema: {},
+});
+
 const registry: NodeRegistry = {
   packs: [],
   nodes: [spec],
-  artifact_types: [],
+  artifact_types: [
+    pictureType("file.png", "image"),
+    pictureType("file.jpeg", "image"),
+    pictureType("file.tiff", "tiff"),
+    pictureType("ocr.tiff_recognized_text", "tiff-text"),
+    pictureType("ocr.tiff_text_regions", "tiff-text"),
+  ],
   artifact_conversions: [],
   plugins: [],
 };

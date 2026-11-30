@@ -16,9 +16,7 @@ Execute every task whose class is `mechanical`. Leave every `needs-design` task 
 
 ## Onboarding shipped with the historian copy pass
 
-A Workspace with Document OCR turned on shows two recipes above the project list: Transcribe a scanned page, and Extract a table from a scan. Each recipe creates a Project that starts from the bundled public-domain register page, runs Document OCR, and, for the table recipe, extracts a spreadsheet table. When one visible Document OCR engine has a single matching shared credential, that engine and credential are already bound, so Run is ready on first open. When an engine is visible and the credential is ambiguous, the engine is wired and the canvas asks for the key. When no Document OCR engine is enabled, the engine slot stays empty.
-
-A blank editable canvas shows three ways in, centered, until a file, sample, step, or note is on the canvas: drop a scanned page, PDF, or spreadsheet; try the sample historical page; or browse steps. A file card with one output offers + Next step, which opens the same downstream list as dragging that output.
+A blank editable canvas offers its ways in, centered, until a file, step, or note is on the canvas: drop a scanned page, PDF, or spreadsheet; browse steps; or create an artifact. A file card with one output offers + Next step, which opens the same downstream list as dragging that output.
 
 Browser and shell copy says Projects. The workbench rail says Library and Results. The step picker’s folded card hides the raw schema words string, boolean, and integer. Those words stay inside Technical details.
 

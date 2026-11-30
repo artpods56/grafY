@@ -207,7 +207,7 @@ stays open while a provider is being waited on, and a cache write has to commit 
 moment the answer arrives rather than whenever the enclosing transaction does.
 
 Docker definitions under `infra/docker` compose the gateway, API, web, and optional
-PostgreSQL and Keycloak services. Local and S3 object stores are
+PostgreSQL services. Local and S3 object stores are
 alternative adapters.
 
 ## Enforcement and verification

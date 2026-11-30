@@ -28,7 +28,6 @@ import {
   type ArtifactViewerInteractionContext,
 } from "../artifact-interactions";
 
-import { sharedStyles } from "./styles";
 import {
   CELL_VIEW_LABEL,
   cellViews,
@@ -634,7 +633,7 @@ function TableArtifactRendererState({
       </div>
       <div {...stylex.props(s.tableStage, canvas ? s.tableCanvasStage : null)}>
         {mode === "raw" ? (
-          <pre {...stylex.props(sharedStyles.jsonCode)}>
+          <pre {...stylex.props(s.jsonCode)}>
             {JSON.stringify(page, null, 2)}
           </pre>
         ) : (

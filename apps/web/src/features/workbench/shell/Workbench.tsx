@@ -9,7 +9,6 @@ import {
   artifactInlineContentUrl,
   libraryFoldersApi,
   saveArtifactToLibrary,
-  seedStarterSample,
   uploadFile,
   saveUploadedArtifactToLibrary,
   type PlacedLibraryItem,
@@ -572,7 +571,6 @@ function WorkbenchBody({
     setPendingFolderDrop,
     requestCanvasRefit,
   } = authoring;
-  const [samplePending, setSamplePending] = React.useState(false);
   const [artifactEditor, setArtifactEditor] =
     React.useState<ArtifactEditorSession | null>(null);
   const [inlineEditingCardId, setInlineEditingCardId] = React.useState<
@@ -2020,46 +2018,6 @@ function WorkbenchBody({
       setArtifactEditor,
     ],
   );
-
-  const placeStarterSample = React.useCallback(async () => {
-    if (samplePending || !localAuthoringEnabledRef.current) return;
-    const initiating = canvasTargetRef.current;
-    setSamplePending(true);
-    try {
-      const item = await seedStarterSample(workspaceId);
-      void mutateCache(["library-tree", workspaceId]);
-      if (
-        mayPlaceOnInitiatingCanvas({
-          authoringEnabled: localAuthoringEnabledRef.current,
-          active: canvasTargetRef.current,
-          initiating,
-        })
-      ) {
-        placeArtifactGroups(
-          artifactDropGroups([
-            { ...item, folder_id: item.folder_id ?? null },
-          ]).map(artifactDropPayload),
-          canvasCenter({ x: 80, y: 80 }),
-        );
-      }
-    } catch (error) {
-      setRunError(
-        error instanceof Error
-          ? error.message
-          : "The sample page could not be added.",
-      );
-    } finally {
-      setSamplePending(false);
-    }
-  }, [
-    canvasCenter,
-    mutateCache,
-    placeArtifactGroups,
-    samplePending,
-    setRunError,
-    setSamplePending,
-    workspaceId,
-  ]);
 
   /**
    * The data a freshly placed catalog node starts with. A Graph's boundary node
@@ -4096,15 +4054,11 @@ function WorkbenchBody({
             <div {...stylex.props(s.emptyCanvas)}>
               <EmptyCanvasStarter
                 status={canvasUpload}
-                samplePending={samplePending}
                 onFiles={(files) => {
                   void uploadFilesOntoCanvas(
                     files,
                     canvasCenter({ x: 80, y: 80 }),
                   );
-                }}
-                onSample={() => {
-                  void placeStarterSample();
                 }}
                 onBrowseSteps={() => setLibraryOpen(true)}
                 onCreateArtifact={() => openCreateArtifact()}

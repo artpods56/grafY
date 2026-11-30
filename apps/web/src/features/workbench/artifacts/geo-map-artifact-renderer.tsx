@@ -161,7 +161,7 @@ function GeoMapRendererState({
 export function GeoMapArtifactRenderer({
   artifact,
   ...props
-}: GeoMapRendererProps & { payload?: unknown }) {
+}: GeoMapRendererProps) {
   return (
     <GeoMapRendererState
       key={artifact.artifact_id}
