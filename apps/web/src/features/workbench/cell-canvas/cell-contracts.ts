@@ -172,6 +172,12 @@ export interface CellConnectDropEmptyEvent {
   worldPoint: WorldPoint;
   targetCell: CellCoord;
   clientPoint: WorldPoint;
+  /**
+   * `chooser`: the person asked the port chooser for a new node, so nothing
+   * was dropped and `clientPoint` is a suggestion beside the card, not a spot
+   * the finger left on empty canvas.
+   */
+  trigger?: "drop" | "chooser";
 }
 
 // --- Real Grafy Card Surface Data (zero DOM measurement contracts) ---------

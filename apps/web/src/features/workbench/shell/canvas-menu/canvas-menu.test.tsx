@@ -256,11 +256,11 @@ describe("useCanvasMenuTrigger", () => {
       React.act(() => void vi.advanceTimersByTime(600));
       expect(onOpen).not.toHaveBeenCalled();
 
-      // A finger that moves while held is panning.
+      // At eight pixels the canvas starts a pan, even if the finger rests afterward.
       pointer(pane, "pointerdown", { x: 50, y: 50, ...touch });
-      pointer(document.body, "pointermove", { x: 90, y: 50, ...touch });
+      pointer(document.body, "pointermove", { x: 58, y: 50, ...touch });
       React.act(() => void vi.advanceTimersByTime(600));
-      pointer(document.body, "pointerup", { x: 90, y: 50, ...touch });
+      pointer(document.body, "pointerup", { x: 58, y: 50, ...touch });
       expect(onOpen).not.toHaveBeenCalled();
 
       // A finger held still, then lifted.

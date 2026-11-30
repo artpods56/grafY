@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 
 import "./globals.css";
 import { Providers } from "@/components/providers";
@@ -30,6 +30,18 @@ export const metadata: Metadata = {
     ],
   },
   manifest: "/assets/favicon/site.webmanifest",
+};
+
+/**
+ * `viewportFit: "cover"` lets the page run under a notch, the Dynamic Island,
+ * and the home bar, which is what makes `env(safe-area-inset-*)` report real
+ * insets; without it every inset the phone shell pads by is 0px. Page zoom
+ * stays on: the canvas refuses it on its own root, nowhere else.
+ */
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 const themeScript = `

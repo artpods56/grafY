@@ -48,32 +48,59 @@ export const workbenchStyles = stylex.create({
     zIndex: 1,
   },
   canvas: { position: "absolute", inset: 0 },
-  /* Canvas tools dock over the canvas; the left edge belongs to app navigation. */
+  /*
+   * Canvas tools dock over the canvas; the left edge belongs to app navigation.
+   * On a phone the dock hugs the bottom-left corner at its content width, so the
+   * rest of the bottom edge stays canvas: upright, the zoom column stands above
+   * it on the right; sideways, the zoom pill shares its row, which is why the
+   * short layout caps the dock's width at what that pill leaves
+   * (CanvasZoomControls.tsx keeps the matching geometry).
+   */
   toolDock: {
     position: "absolute",
     zIndex: 20,
     bottom: {
       default: "18px",
-      "@media (max-width: 720px)": "max(12px, env(safe-area-inset-bottom))",
+      "@media (max-width: 720px) and (min-height: 501px)":
+        "max(12px, env(safe-area-inset-bottom))",
+      "@media (max-height: 500px)": "max(8px, env(safe-area-inset-bottom))",
     },
+    // Centred, unless the canvas is too narrow for the centred dock to clear
+    // the zoom pill (195px from the right edge, plus a gap and half the widest
+    // dock, ~165px): then it slides left just enough. A docked side panel can
+    // narrow a desktop canvas to that width.
     left: {
-      default: "50%",
+      default: "min(50%, calc(100% - 368px))",
       "@media (max-width: 720px)":
         "calc(12px + env(safe-area-inset-left, 0px))",
+      "@media (max-height: 500px)":
+        "calc(12px + env(safe-area-inset-left, 0px))",
     },
-    right: {
-      default: "auto",
-      "@media (max-width: 720px)":
-        "calc(12px + env(safe-area-inset-right, 0px))",
+    right: "auto",
+    maxWidth: {
+      default: "none",
+      "@media (max-width: 720px) and (min-height: 501px)":
+        "calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))",
+      "@media (max-height: 500px)":
+        "calc(100% - 248px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))",
     },
     display: "flex",
     alignItems: "center",
-    gap: "4px",
+    gap: {
+      default: "4px",
+      "@media (max-width: 720px)": "0px",
+      "@media (max-height: 500px)": "0px",
+    },
     paddingBlock: "5px",
-    paddingInline: "6px",
+    paddingInline: {
+      default: "6px",
+      "@media (max-width: 720px)": "4px",
+      "@media (max-height: 500px)": "4px",
+    },
     overflowX: {
       default: "visible",
       "@media (max-width: 720px)": "auto",
+      "@media (max-height: 500px)": "auto",
     },
     overscrollBehaviorX: "contain",
     scrollbarWidth: "none",
@@ -89,6 +116,42 @@ export const workbenchStyles = stylex.create({
     transform: {
       default: "translateX(-50%)",
       "@media (max-width: 720px)": "none",
+      "@media (max-height: 500px)": "none",
+    },
+  },
+  /*
+   * The dock's own 44px family: `phoneTouch.rail` (720px) plus a phone held
+   * sideways, which is wider than 720px but has no more room for a fingertip.
+   * Replaces `phoneTouch.rail` on dock buttons; never compose the two.
+   */
+  dockTouch: {
+    minWidth: {
+      default: "unset",
+      "@media (max-width: 720px)": "44px",
+      "@media (max-height: 500px)": "44px",
+    },
+    minHeight: {
+      default: "unset",
+      "@media (max-width: 720px)": "44px",
+      "@media (max-height: 500px)": "44px",
+    },
+  },
+  /*
+   * Duplicate and Delete act on a selection. On a phone they leave the dock while
+   * there is nothing to act on, so the dock fits without scrolling; selecting a
+   * card brings them back.
+   */
+  dockSelectionAction: {
+    display: {
+      default: "inline-flex",
+      "@media (max-width: 720px)": {
+        default: "inline-flex",
+        ":disabled": "none",
+      },
+      "@media (max-height: 500px)": {
+        default: "inline-flex",
+        ":disabled": "none",
+      },
     },
   },
   dockButton: {
@@ -134,7 +197,8 @@ export const workbenchStyles = stylex.create({
     flexShrink: 0,
     marginInline: {
       default: "4px",
-      "@media (max-width: 720px)": "2px",
+      "@media (max-width: 720px)": "0px",
+      "@media (max-height: 500px)": "0px",
     },
     backgroundColor: tokens.colorDivider,
   },
@@ -143,18 +207,24 @@ export const workbenchStyles = stylex.create({
     display: "flex",
   },
   shapesMenu: {
+    // Leaves the phone dock, which scrolls and would clip it.
     position: {
       default: "absolute",
       "@media (max-width: 720px)": "fixed",
+      "@media (max-height: 500px)": "fixed",
     },
     left: {
       default: 0,
       "@media (max-width: 720px)":
         "calc(var(--grafy-rail-width, 0px) + 12px + env(safe-area-inset-left, 0px))",
+      "@media (max-height: 500px)":
+        "calc(var(--grafy-rail-width, 0px) + 12px + env(safe-area-inset-left, 0px))",
     },
     bottom: {
       default: "calc(100% + 8px)",
-      "@media (max-width: 720px)": "calc(80px + env(safe-area-inset-bottom))",
+      "@media (max-width: 720px) and (min-height: 501px)":
+        "calc(80px + env(safe-area-inset-bottom))",
+      "@media (max-height: 500px)": "calc(72px + env(safe-area-inset-bottom))",
     },
     zIndex: 45,
     display: "grid",
@@ -203,10 +273,14 @@ export const workbenchStyles = stylex.create({
   },
   cellSelectionToolbar: {
     position: "absolute",
+    // On a phone, below the Graph switcher (its 44px targets make a 52px bar,
+    // plus an 8px gap), and below the app header where there is one (the
+    // shell's 620px); a wider phone has no header to clear.
     top: {
       default: "14px",
-      "@media (max-width: 720px)":
-        "calc(var(--grafy-mobile-overlay-top, 68px) + env(safe-area-inset-top) + 46px)",
+      "@media (max-width: 720px)": "74px",
+      "@media (max-width: 620px)":
+        "calc(var(--grafy-mobile-overlay-top, 68px) + env(safe-area-inset-top) + 60px)",
     },
     left: "50%",
     transform: "translateX(-50%)",

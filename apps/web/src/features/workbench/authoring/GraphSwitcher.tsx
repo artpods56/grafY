@@ -50,13 +50,21 @@ export interface GraphSwitcherProps {
   onBackFromCall?: () => void;
 }
 
+/*
+ * A fingertip target on a phone, upright (the workbench's 720px) or sideways
+ * (short, and often wider than 720px), the same family as the canvas dock.
+ */
+const PHONE = "@media (max-width: 720px)";
+const SHORT = "@media (max-height: 500px)";
+
 const s = stylex.create({
   root: {
     position: "absolute",
-    // On a phone the app's own header sits over the canvas; stay below it.
+    // The app's own header sits over the canvas only at the shell's 620px;
+    // stay below it there, and at the top edge everywhere else.
     top: {
       default: "14px",
-      "@media (max-width: 720px)":
+      "@media (max-width: 620px)":
         "calc(var(--grafy-mobile-overlay-top, 68px) + env(safe-area-inset-top))",
     },
     left: "14px",
@@ -163,6 +171,14 @@ const s = stylex.create({
       ":hover:not(:disabled)": tokens.colorText,
     },
   },
+  /* The kit sets `width`/`height`; this sets `min-*` only, so it never fights it. */
+  touch: {
+    minWidth: { default: "unset", [PHONE]: "44px", [SHORT]: "44px" },
+    minHeight: { default: "unset", [PHONE]: "44px", [SHORT]: "44px" },
+  },
+  tabTouch: {
+    minHeight: { default: "unset", [PHONE]: "44px", [SHORT]: "44px" },
+  },
   divider: {
     width: "1px",
     height: "16px",
@@ -207,10 +223,15 @@ export function GraphSwitcher({
       : null;
 
   return (
-    <div {...stylex.props(s.root)}>
+    <div data-canvas-fit-clearance="true" {...stylex.props(s.root)}>
       {backTo !== undefined && onBackFromCall !== undefined ? (
         <div {...stylex.props(s.backRow)}>
-          <Button variant="ghost" size="xs" onClick={onBackFromCall}>
+          <Button
+            variant="ghost"
+            size="xs"
+            xstyle={s.tabTouch}
+            onClick={onBackFromCall}
+          >
             <ArrowLeft size={12} />
             Back to “{backTo.name}”
           </Button>
@@ -235,6 +256,7 @@ export function GraphSwitcher({
                 aria-selected={selected}
                 {...stylex.props(
                   s.tab,
+                  s.tabTouch,
                   selected ? s.tabSelected : s.tabUnselected,
                 )}
                 onClick={() => {
@@ -247,12 +269,18 @@ export function GraphSwitcher({
           })}
         </div>
         <span aria-hidden="true" {...stylex.props(s.divider)} />
-        <IconButton label="Add Graph" disabled={!canEdit} onClick={onAdd}>
+        <IconButton
+          label="Add Graph"
+          disabled={!canEdit}
+          xstyle={s.touch}
+          onClick={onAdd}
+        >
           <Plus size={14} />
         </IconButton>
         <IconButton
           label="Rename Graph"
           disabled={!canEdit || openGraph === null}
+          xstyle={s.touch}
           onClick={() => {
             if (openGraph === null) return;
             const answer = window.prompt("Rename Graph", openGraph.name);
@@ -268,6 +296,7 @@ export function GraphSwitcher({
           variant="danger"
           label="Delete Graph"
           disabled={!canEdit || openGraph === null}
+          xstyle={s.touch}
           onClick={() => {
             if (openGraph === null) return;
             const reason = graphDeleteRefusal(graphs, openGraph.id);
@@ -289,6 +318,7 @@ export function GraphSwitcher({
         {selectedCall && onOpenCall ? (
           <IconButton
             label={`Open call to “${selectedCall.calleeName}”`}
+            xstyle={s.touch}
             onClick={() => {
               onOpenCall(selectedCall.nodeId, selectedCall.calleeGraphId);
             }}

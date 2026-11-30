@@ -27,6 +27,7 @@ import { CellArtifactSequenceSpread } from "./cards/CellArtifactSequenceSpread";
 import { CellOperatorCard } from "./cards/CellOperatorCard";
 import { CellStackTuckLayer, type StackTuck } from "./cards/CellStackTuckLayer";
 import { CellSelectionLinkLayer } from "./CellSelectionLinkLayer";
+import { CellPortChooser } from "./CellPortChooser";
 import {
   useSelectionLinksContext,
   type SelectionLinkLine,
@@ -64,6 +65,7 @@ import {
   type CellCanvasInteractionAction,
   type CellCanvasInteractionEffect,
   type CellCardMove,
+  type CellTouchDownAction,
   type CellConnectionEnds,
   type GraphIndex,
   type OpenSpreadSnapshot,
@@ -98,10 +100,18 @@ import {
   cellPortKey,
 } from "./cell-model";
 import { solvePipeAttachmentAnchors } from "./cell-pipe-attachments";
+import { portChooserSources } from "./cell-port-chooser";
+import { DEFAULT_NODE_WIDTH } from "../authoring/node-layout";
 import { routeCellGraph } from "./cell-router";
 import { createCellInteractionStore } from "./cell-store";
+import type { ScreenBox } from "./cell-fit-clearance";
 import { shouldAnimateMotion } from "./cell-transitions";
-import { useCellViewport, type WorldBounds } from "./use-cell-viewport";
+import {
+  MAX_CELL_ZOOM,
+  MIN_CELL_ZOOM,
+  useCellViewport,
+  type WorldBounds,
+} from "./use-cell-viewport";
 import { useRemoteCellDrag } from "./use-remote-cell-drag";
 
 export type { CellCardMove, CellConnectionEnds };
@@ -168,6 +178,8 @@ export interface CellCanvasHandle {
     screenY?: number,
   ): StageViewport;
   cancelGesture(): void;
+  /** Opens the port chooser on a card: wiring by name instead of a drag. */
+  openPortChooser(cardId: string): void;
 }
 
 export interface CellCanvasProps extends InlineArtifactEditingProps {
@@ -184,6 +196,8 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   remotePeers?: readonly CellRemotePeerState[];
   remoteDragScope?: string | null;
   fitLeftClearance?: number;
+  /** See `UseCellViewportOptions.getFitObstacles`. */
+  getFitObstacles?: () => readonly ScreenBox[] | null;
   autoFitOnMount?: boolean;
   dataGraph?: string;
   exposeDebugApi?: boolean;
@@ -295,6 +309,8 @@ const EMPTY_PORT_IDS: ReadonlySet<string> = new Set();
 const EMPTY_PIPES: readonly StagePipe[] = [];
 const EMPTY_WELLS: readonly StageWell[] = [];
 const EMPTY_REMOTE_PEERS: readonly CellRemotePeerState[] = [];
+/** Cells between a card and the node the port chooser adds beside it. */
+const CHOOSER_NODE_GAP_CELLS = 3;
 const NO_SELECTION_LINK_LINES: readonly SelectionLinkLine[] = [];
 
 const s = stylex.create({
@@ -307,6 +323,13 @@ const s = stylex.create({
     color: tokens.colorText,
     cursor: "default",
     touchAction: "none",
+    // iOS Safari: an edge drag must not rubber-band or pull to refresh, and a
+    // long press must not raise the text loupe or the link callout. Inputs,
+    // editable text, and bodies that set `user-select: text` keep selection.
+    overscrollBehavior: "none",
+    userSelect: "none",
+    WebkitUserSelect: "none",
+    WebkitTouchCallout: "none",
   },
   rootPanning: { cursor: "grabbing" },
   world: {
@@ -383,6 +406,98 @@ function detachGestureListeners(slot: {
   slot.current = null;
 }
 
+/**
+ * What a finger on a card's plate leaves to the element under it: form
+ * controls, buttons, links, and embedded viewers (maps, scans, scrolled
+ * bodies) that pan and zoom themselves. A button marked
+ * `data-cell-touch-pan` — a row in a list that fills a card's body — is not
+ * owned: a finger pans from it, and a tap still clicks it.
+ */
+const TOUCH_OWNED_SELECTOR = [
+  "input:not(:disabled)",
+  // An unfocused textarea on a card plate yields one-finger drags to canvas
+  // panning; once focused, it keeps native scrolling and cursor gestures.
+  "textarea:not(:disabled):focus",
+  "select:not(:disabled)",
+  "button:not(:disabled):not([data-cell-touch-pan])",
+  "a[href]",
+  '[contenteditable]:not([contenteditable="false"])',
+  ...["button", "slider", "switch", "checkbox", "tab", "menuitem"].map(
+    (role) => `[role="${role}"]:not([aria-disabled="true"])`,
+  ),
+  ".nodrag",
+  ".nopan",
+  "[data-cell-interactive-viewport]",
+].join(", ");
+
+/** The part of a card a finger moves it by; everywhere else a finger pans. */
+const TOUCH_DRAG_HANDLE_SELECTOR =
+  '[data-card-header="true"], [data-annotation-label="true"]';
+
+/** How long a lifted finger's click may trail its `pointerup`. */
+const TAP_CLICK_GRACE_MS = 600;
+
+/**
+ * Swallows the click a finger's lift still owes the page. The chooser opens
+ * on that lift, so the click lands on its fresh backdrop, and a modal that
+ * closes on an outside click would shut the moment it opened — unless the
+ * port happened to sit under the dialog.
+ */
+function swallowTapClick(): void {
+  const swallow = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    stop();
+  };
+  const timer = window.setTimeout(() => stop(), TAP_CLICK_GRACE_MS);
+  const stop = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("click", swallow, true);
+  };
+  window.addEventListener("click", swallow, true);
+}
+
+function isTouch(event: React.PointerEvent): boolean {
+  return event.pointerType === "touch";
+}
+
+/** The element under `target`, inside `card`, that matches `selector`. */
+function closestInside(
+  target: EventTarget,
+  card: Element,
+  selector: string,
+): Element | null {
+  if (!(target instanceof Element)) return null;
+  const found = target.closest(selector);
+  return found && card.contains(found) ? found : null;
+}
+
+/**
+ * Whether a finger at `target` lands in a part of `card` the browser scrolls:
+ * a body that overflows and lets the person scroll it. Such a press belongs to
+ * the browser, which takes it back with `pointercancel` once it starts
+ * scrolling, so the canvas must not pan in the moves before that.
+ */
+function inScrollableRegion(target: EventTarget, card: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  for (
+    let element: Element | null = target;
+    element && element !== card;
+    element = element.parentElement
+  ) {
+    const style = window.getComputedStyle(element);
+    if (style.touchAction === "none") continue;
+    const scrollsY =
+      (style.overflowY === "auto" || style.overflowY === "scroll") &&
+      element.scrollHeight > element.clientHeight + 1;
+    const scrollsX =
+      (style.overflowX === "auto" || style.overflowX === "scroll") &&
+      element.scrollWidth > element.clientWidth + 1;
+    if (scrollsY || scrollsX) return true;
+  }
+  return false;
+}
+
 function cancelDragFrame(frameRef: { current: number }): void {
   if (frameRef.current === 0) return;
   cancelAnimationFrame(frameRef.current);
@@ -402,6 +517,7 @@ export function CellCanvas({
   remotePeers = EMPTY_REMOTE_PEERS,
   remoteDragScope,
   fitLeftClearance = 0,
+  getFitObstacles,
   autoFitOnMount = true,
   dataGraph,
   exposeDebugApi = false,
@@ -456,6 +572,8 @@ export function CellCanvas({
   const {
     viewport,
     panBy,
+    scheduleViewport,
+    getViewport,
     flushPan,
     zoomAtCenter,
     zoomBy,
@@ -466,7 +584,7 @@ export function CellCanvas({
     viewAt,
     screenToWorld,
     worldToScreen,
-  } = useCellViewport(containerRef, { fitLeftClearance });
+  } = useCellViewport(containerRef, { fitLeftClearance, getFitObstacles });
 
   const [store] = React.useState(createCellInteractionStore);
   const selection = React.useSyncExternalStore(
@@ -520,6 +638,11 @@ export function CellCanvas({
     corners: look.corners,
   });
   const lastDropEmptyRef = React.useRef<CellConnectDropEmptyEvent | null>(null);
+  /** The card the port chooser is open on, and the port a finger tapped. */
+  const [portChooserAt, setPortChooserAt] = React.useState<{
+    cardId: string;
+    portKey: string | null;
+  } | null>(null);
   const onMoveCardsRef = React.useRef(onMoveCards);
   const onDragCardsProgressRef = React.useRef(onDragCardsProgress);
   const onResizeCardRef = React.useRef(onResizeCard);
@@ -541,6 +664,7 @@ export function CellCanvas({
   const onViewportZoomChangeRef = React.useRef(onViewportZoomChange);
   const onStatsChangeRef = React.useRef(onStatsChange);
   const panByRef = React.useRef(panBy);
+  const scheduleViewportRef = React.useRef(scheduleViewport);
   const flushPanRef = React.useRef(flushPan);
   const dragProgressActiveRef = React.useRef(false);
   const screenToWorldRef = React.useRef(screenToWorld);
@@ -566,10 +690,42 @@ export function CellCanvas({
       switch (effect.kind) {
         case "attachWindowGesture": {
           detachGestureListeners(gestureListenersRef);
+          if (effect.gesture === "pinch") {
+            const pointerIds = effect.pointerIds;
+            const move = (event: PointerEvent) => {
+              if (!pointerIds.includes(event.pointerId)) return;
+              dispatchAction({
+                kind: "pinchMove",
+                pointerId: event.pointerId,
+                clientPoint: { x: event.clientX, y: event.clientY },
+              });
+            };
+            const up = (event: PointerEvent) => {
+              if (!pointerIds.includes(event.pointerId)) return;
+              dispatchAction({
+                kind: "pinchEnd",
+                pointerId: event.pointerId,
+                isCancel: event.type === "pointercancel",
+              });
+            };
+            gestureListenersRef.current = { move, up };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+            window.addEventListener("pointercancel", up);
+            return;
+          }
           const pointerId = effect.pointerId;
           const move = (event: PointerEvent) => {
             if (event.pointerId !== pointerId) return;
             const clientPoint = { x: event.clientX, y: event.clientY };
+            if (effect.gesture === "touchPress") {
+              dispatchAction({
+                kind: "touchPressMove",
+                pointerId,
+                clientPoint,
+              });
+              return;
+            }
             if (effect.gesture === "pan") {
               dispatchAction({ kind: "panMove", pointerId, clientPoint });
               return;
@@ -613,6 +769,15 @@ export function CellCanvas({
           };
           const up = (event: PointerEvent) => {
             if (event.pointerId !== pointerId) return;
+            if (effect.gesture === "touchPress") {
+              dispatchAction({
+                kind: "touchPressEnd",
+                pointerId,
+                isCancel: event.type === "pointercancel",
+                now: performance.now(),
+              });
+              return;
+            }
             if (effect.gesture === "pan") {
               dispatchAction({ kind: "panEnd", pointerId });
               return;
@@ -671,6 +836,9 @@ export function CellCanvas({
         case "panViewportBy":
           panByRef.current(effect.dx, effect.dy);
           return;
+        case "setViewport":
+          scheduleViewportRef.current(effect.viewport);
+          return;
         case "setStoreMarquee":
           store.setMarquee(effect.rect);
           return;
@@ -727,6 +895,12 @@ export function CellCanvas({
           return;
         case "commitConnect":
           onConnectRef.current?.(effect.ends);
+          return;
+        case "openPortChooser":
+          // Without `onConnect` the chooser could lay nothing.
+          if (!editableRef.current || !onConnectRef.current) return;
+          swallowTapClick();
+          setPortChooserAt({ cardId: effect.cardId, portKey: effect.portKey });
           return;
         case "notifyConnectDropEmpty":
           lastDropEmptyRef.current = effect.event;
@@ -965,6 +1139,7 @@ export function CellCanvas({
     };
     lastDropEmptyRef.current = lastConnectDropEmpty;
     panByRef.current = panBy;
+    scheduleViewportRef.current = scheduleViewport;
     flushPanRef.current = flushPan;
     screenToWorldRef.current = screenToWorld;
 
@@ -1034,6 +1209,70 @@ export function CellCanvas({
     onSelectionChangeRef.current?.(store.getSelection());
   }, [store]);
 
+  // Safari's own pinch: iOS and macOS Safari raise `gesture*` events for two
+  // fingers or a trackpad pinch, and left alone they zoom the whole page. On
+  // the canvas root only, that page zoom is refused; elsewhere the page still
+  // zooms. A touch screen's pinch already reaches the camera as two pointers.
+  // A Mac trackpad's may arrive only as these events, so on a device without
+  // touch points they drive the camera around the fingers — unless the same
+  // pinch also sends Ctrl-wheel, which the wheel zoom already follows.
+  React.useEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    type SafariGesture = Event & {
+      scale: number;
+      clientX: number;
+      clientY: number;
+    };
+    const trackpad = navigator.maxTouchPoints === 0;
+    let start: { zoom: number; world: WorldPoint } | null = null;
+    let ctrlWheelAt = Number.NEGATIVE_INFINITY;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) ctrlWheelAt = event.timeStamp;
+    };
+    const onStart = (event: Event) => {
+      event.preventDefault();
+      if (!trackpad) return;
+      const { clientX, clientY } = event as SafariGesture;
+      start = {
+        zoom: getViewport().zoom,
+        world: screenToWorld(clientX, clientY),
+      };
+    };
+    const onChange = (event: Event) => {
+      event.preventDefault();
+      if (!start || event.timeStamp - ctrlWheelAt < 200) return;
+      const { scale, clientX, clientY } = event as SafariGesture;
+      const box = root.getBoundingClientRect();
+      viewAt(
+        start.world.x,
+        start.world.y,
+        start.zoom * scale,
+        clientX - box.left,
+        clientY - box.top,
+      );
+    };
+    const onEnd = (event: Event) => {
+      event.preventDefault();
+      start = null;
+    };
+    const listeners = [
+      ["gesturestart", onStart],
+      ["gesturechange", onChange],
+      ["gestureend", onEnd],
+    ] as const;
+    root.addEventListener("wheel", onWheel, { capture: true, passive: true });
+    for (const [kind, listener] of listeners) {
+      root.addEventListener(kind, listener, { passive: false });
+    }
+    return () => {
+      root.removeEventListener("wheel", onWheel, { capture: true });
+      for (const [kind, listener] of listeners) {
+        root.removeEventListener(kind, listener);
+      }
+    };
+  }, [getViewport, screenToWorld, viewAt]);
+
   // Sync controlled selection props into store without re-emitting onSelectionChange.
   React.useEffect(() => {
     if (selectedCardIds === undefined && selectedPipeIds === undefined) return;
@@ -1084,6 +1323,95 @@ export function CellCanvas({
     fitRect(cellGraphBounds(effectiveGraph.cards));
   }, [autoFitOnMount, effectiveGraph.cards, fitRect]);
 
+  const openPortChooser = React.useCallback((cardId: string) => {
+    if (!editableRef.current) return;
+    setPortChooserAt({ cardId, portKey: null });
+  }, []);
+
+  /**
+   * The chooser's "New node for…": what a drag released on empty canvas
+   * reports, with the release point set beside the card on the port's side —
+   * right of an output, a node's width left of an input — so the new node
+   * lands next to the card it wires to.
+   */
+  const addNodeFromChooser = React.useCallback(
+    (cardId: string, port: CellPort) => {
+      setPortChooserAt(null);
+      const card = graphRef.current.cards.find(({ id }) => id === cardId);
+      if (!card) return;
+      const anchor = portAnchorCenter(card, port, punchedRef.current);
+      const gap = CHOOSER_NODE_GAP_CELLS * CELL_SIZE;
+      const worldPoint = {
+        x:
+          port.direction === "output"
+            ? (card.col + card.widthCells) * CELL_SIZE + gap
+            : card.col * CELL_SIZE - gap - DEFAULT_NODE_WIDTH,
+        y: anchor.y,
+      };
+      const event: CellConnectDropEmptyEvent = {
+        sourceCardId: card.id,
+        sourcePortId: port.id,
+        direction: port.direction === "output" ? "downstream" : "upstream",
+        worldPoint,
+        targetCell: {
+          col: Math.floor(worldPoint.x / CELL_SIZE),
+          row: Math.floor(worldPoint.y / CELL_SIZE),
+        },
+        clientPoint: worldToScreen(worldPoint),
+        trigger: "chooser",
+      };
+      lastDropEmptyRef.current = event;
+      if (window.__cellCanvas) window.__cellCanvas.lastConnectDropEmpty = event;
+      onConnectDropEmptyRef.current?.(event);
+    },
+    [worldToScreen],
+  );
+
+  /**
+   * Lays a chosen pipe the way a drag's drop does, then shows it: a far end
+   * off screen brings both ends into view, or, when no zoom fits both, the far
+   * end alone at the zoom the person had.
+   */
+  const connectFromChooser = React.useCallback(
+    (ends: CellConnectionEnds) => {
+      setPortChooserAt(null);
+      onConnectRef.current?.(ends);
+      const box = containerRef.current?.getBoundingClientRect();
+      if (!box) return;
+      const onScreen = (card: CellCardModel) => {
+        const topLeft = worldToScreen({
+          x: card.col * CELL_SIZE,
+          y: card.row * CELL_SIZE,
+        });
+        const bottomRight = worldToScreen({
+          x: (card.col + card.widthCells) * CELL_SIZE,
+          y: (card.row + card.heightCells) * CELL_SIZE,
+        });
+        return (
+          topLeft.x >= box.left &&
+          topLeft.y >= box.top &&
+          bottomRight.x <= box.right &&
+          bottomRight.y <= box.bottom
+        );
+      };
+      const pipeEnds = graphRef.current.cards.filter(
+        (card) =>
+          card.id === ends.sourceCardId || card.id === ends.targetCardId,
+      );
+      const offScreen = pipeEnds.find((card) => !onScreen(card));
+      if (!offScreen) return;
+      const { zoom } = getViewport();
+      fitCards([ends.sourceCardId, ends.targetCardId]);
+      if (pipeEnds.every(onScreen)) return;
+      viewAt(
+        (offScreen.col + offScreen.widthCells / 2) * CELL_SIZE,
+        (offScreen.row + offScreen.heightCells / 2) * CELL_SIZE,
+        zoom,
+      );
+    },
+    [fitCards, getViewport, viewAt, worldToScreen],
+  );
+
   const handle = React.useMemo<CellCanvasHandle>(
     () => ({
       viewportHandle: {
@@ -1103,8 +1431,10 @@ export function CellCanvas({
       resetZoom,
       viewAt,
       cancelGesture: () => dispatch({ kind: "cancelGesture" }),
+      openPortChooser,
     }),
     [
+      openPortChooser,
       dispatch,
       fitCards,
       fitGraph,
@@ -1267,10 +1597,54 @@ export function CellCanvas({
     startStackTucksRef.current = startStackTucks;
   });
 
+  /** A finger press as the reducer reads it: where, and the viewport now. */
+  const touchDownAction = React.useCallback(
+    (event: React.PointerEvent, cardId: string | null): CellTouchDownAction => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      return {
+        kind: "touchDown",
+        pointerId: event.pointerId,
+        clientPoint: { x: event.clientX, y: event.clientY },
+        cardId,
+        now: performance.now(),
+        viewport: getViewport(),
+        origin: { x: rect?.left ?? 0, y: rect?.top ?? 0 },
+        minZoom: MIN_CELL_ZOOM,
+        maxZoom: MAX_CELL_ZOOM,
+      };
+    },
+    [getViewport],
+  );
+
   const onCardPointerDown = React.useCallback(
     (cardId: string, event: React.PointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
       event.stopPropagation();
+      const touch = isTouch(event);
+      const card = event.currentTarget;
+      // A finger on a control, an embedded viewer, or a body that scrolls,
+      // header or plate, leaves the press to it; the card is still picked so
+      // its controls wake.
+      if (
+        touch &&
+        (closestInside(event.target, card, TOUCH_OWNED_SELECTOR) ||
+          inScrollableRegion(event.target, card))
+      ) {
+        if (!store.getSelection().cardIds.has(cardId)) {
+          commitSelectionRef.current({ cardIds: [cardId], pipeIds: [] });
+        }
+        return;
+      }
+      if (
+        touch &&
+        (!editableRef.current ||
+          !closestInside(event.target, card, TOUCH_DRAG_HANDLE_SELECTOR))
+      ) {
+        // The plate, and a header that cannot move its card, is inert under
+        // a finger: it taps or pans, never drags.
+        dispatch(touchDownAction(event, cardId));
+        return;
+      }
       const indexAtPickup = indexRef.current;
       const docking = dockingRef.current;
       const layout = layoutRef.current;
@@ -1283,6 +1657,9 @@ export function CellCanvas({
         clientPoint: { x: event.clientX, y: event.clientY },
         worldPoint: screenToWorld(event.clientX, event.clientY),
         shiftKey: event.shiftKey,
+        touch,
+        now: touch ? performance.now() : undefined,
+        asSecondFinger: touch ? touchDownAction(event, cardId) : undefined,
         wasSelectedBefore: selectedCardIds.has(cardId),
         selectedCardIds,
         editable: editableRef.current,
@@ -1303,7 +1680,7 @@ export function CellCanvas({
           onInsertArtifactCardIntoSequenceRef.current !== undefined,
       });
     },
-    [dispatch, screenToWorld, store],
+    [dispatch, screenToWorld, store, touchDownAction],
   );
 
   const onPortPointerDown = React.useCallback(
@@ -1324,9 +1701,12 @@ export function CellCanvas({
         surfaces: surfaceByIdRef.current,
         punched: punchedRef.current,
         canConnect: onCanConnectRef.current,
+        asSecondFinger: isTouch(event)
+          ? touchDownAction(event, cardId)
+          : undefined,
       });
     },
-    [dispatch, screenToWorld],
+    [dispatch, screenToWorld, touchDownAction],
   );
 
   const onResizeStart = React.useCallback(
@@ -1347,9 +1727,12 @@ export function CellCanvas({
         edge,
         startWorld: screenToWorld(event.clientX, event.clientY),
         editable: true,
+        asSecondFinger: isTouch(event)
+          ? touchDownAction(event, cardId)
+          : undefined,
       });
     },
-    [dispatch, screenToWorld],
+    [dispatch, screenToWorld, touchDownAction],
   );
 
   const onResizeMove = React.useCallback(
@@ -1391,6 +1774,11 @@ export function CellCanvas({
   const onRootPointerDown = React.useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (event.button !== 0 && event.button !== 1) return;
+      if (isTouch(event)) {
+        // Selection survives a finger pan; only a tap clears it.
+        dispatch(touchDownAction(event, null));
+        return;
+      }
       if (event.button === 1) event.preventDefault();
       if (event.shiftKey && event.button === 0) {
         event.preventDefault();
@@ -1412,7 +1800,7 @@ export function CellCanvas({
         clientPoint: { x: event.clientX, y: event.clientY },
       });
     },
-    [dispatch, screenToWorld],
+    [dispatch, screenToWorld, touchDownAction],
   );
 
   const connectionPreview = React.useMemo<LiveConnectionPreview | null>(() => {
@@ -1646,6 +2034,33 @@ export function CellCanvas({
     [],
   );
 
+  const portChooserCard = portChooserAt
+    ? (graph.cards.find((card) => card.id === portChooserAt.cardId) ?? null)
+    : null;
+  const portChooser =
+    portChooserCard && editable ? (
+      <CellPortChooser
+        key={`${portChooserCard.id}:${portChooserAt?.portKey ?? ""}`}
+        card={portChooserCard}
+        sources={portChooserSources(
+          portChooserCard,
+          graph.cards,
+          surfaceById,
+          onCanConnect,
+          index.connectedPortIdsByCardId,
+          graph.pipes,
+        )}
+        onConnect={connectFromChooser}
+        onAddNode={
+          onConnectDropEmpty
+            ? (port) => addNodeFromChooser(portChooserCard.id, port)
+            : undefined
+        }
+        initialPortKey={portChooserAt?.portKey ?? null}
+        onClose={() => setPortChooserAt(null)}
+      />
+    ) : null;
+
   const renderCard = (card: CellCardModel) => {
     const isMoving = movingCardIds.has(card.id);
     const remotePosition = remoteCardPositions.get(card.id);
@@ -1695,6 +2110,7 @@ export function CellCanvas({
       onResizeMove: editable ? onResizeMove : undefined,
       onResizeEnd: editable ? onResizeEnd : undefined,
       onRemove: editable ? onRemoveSingleCard : undefined,
+      onConnectPorts: editable && onConnect ? openPortChooser : undefined,
     };
 
     switch (surface.kind) {
@@ -1961,6 +2377,8 @@ export function CellCanvas({
         </CellViewportLayer>
         {children}
       </div>
+      {/* Outside the root: a press on its portalled backdrop must not pan. */}
+      {portChooser}
     </CellCanvasProvider>
   );
 }

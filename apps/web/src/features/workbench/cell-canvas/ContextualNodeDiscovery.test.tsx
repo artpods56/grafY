@@ -610,4 +610,36 @@ describe("ContextualNodeDiscovery", () => {
     expect(document.body.textContent).toContain("Annotate text");
     expect(document.body.textContent).not.toContain("Transform text");
   });
+
+  it("reserves bottom dock clearance on short landscape viewports", async () => {
+    const prevWidth = window.innerWidth;
+    const prevHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 844,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 390,
+    });
+    try {
+      await renderDiscovery();
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      const top = Number.parseFloat(dialog!.style.top);
+      const maxHeight = Number.parseFloat(dialog!.style.maxHeight);
+      expect(top).toBe(12);
+      expect(maxHeight).toBe(306);
+      expect(top + maxHeight).toBeLessThanOrEqual(318);
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: prevWidth,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: prevHeight,
+      });
+    }
+  });
 });

@@ -99,7 +99,13 @@ const s = stylex.create({
   notice: {
     position: "absolute",
     zIndex: 35,
-    top: "16px",
+    // The shell starts under the fixed phone header. Keep the 16px inset, but
+    // measure it from the header token plus the safe area.
+    top: {
+      default: "16px",
+      "@media (max-width: 620px)":
+        "calc(var(--grafy-mobile-header-height) + 16px + env(safe-area-inset-top))",
+    },
     left: "50%",
     width: "min(680px, calc(100% - 32px))",
     display: "flex",
