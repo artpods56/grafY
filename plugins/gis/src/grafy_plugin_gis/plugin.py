@@ -1,7 +1,7 @@
-from grafy_plugin_gis import (  # noqa: F401
-    nodes,  # registers the gis.* operators and artifact declarations on GIS
-)
+import grafy_plugin_gis.eval_nodes as eval_nodes
+import grafy_plugin_gis.nodes as nodes
 from grafy_plugin_gis.declaration import GIS
 
+_ = (eval_nodes.__name__, nodes.__name__)
 
 __all__ = ["GIS"]
