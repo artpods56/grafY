@@ -895,6 +895,27 @@ const PREVIEWS: Record<ArtifactPreviewKind, ArtifactCardSurfaceData> = {
     typeLabel: "Text",
     previewText: "plain words",
   },
+  "eval-result": {
+    kind: "artifact",
+    previewKind: "eval-result",
+    artifactTypeId: "eval.item_result",
+    typeLabel: "Evaluation result",
+    filename: "page-12.json",
+  },
+  "eval-summary": {
+    kind: "artifact",
+    previewKind: "eval-summary",
+    artifactTypeId: "eval.summary",
+    typeLabel: "Evaluation summary",
+    filename: "ocr-run.json",
+  },
+  "eval-comparison": {
+    kind: "artifact",
+    previewKind: "eval-comparison",
+    artifactTypeId: "eval.comparison",
+    typeLabel: "Evaluation comparison",
+    filename: "ocr-vs-baseline.json",
+  },
 };
 
 const PREVIEW_TEXT: Record<ArtifactPreviewKind, readonly string[]> = {
@@ -907,6 +928,9 @@ const PREVIEW_TEXT: Record<ArtifactPreviewKind, readonly string[]> = {
   "tiff-text": ["regions.json", "TIFF text"],
   "html-page": ["page.html", "HTML page"],
   text: ["plain words"],
+  "eval-result": ["page-12.json", "Evaluation result"],
+  "eval-summary": ["ocr-run.json", "Evaluation summary"],
+  "eval-comparison": ["ocr-vs-baseline.json", "Evaluation comparison"],
 };
 
 function renderArtifact(
