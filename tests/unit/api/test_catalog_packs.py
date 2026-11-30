@@ -70,7 +70,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 44
+    assert len(registry.nodes) == 45
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
@@ -79,7 +79,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         ("document_ocr", 3, 3),
         ("ai", 4, 0),
         ("maps", 9, 0),
-        ("map_toponyms", 12, 3),
+        ("map_toponyms", 12, 4),
         ("label_studio", 2, 0),
         ("subgraphs", 2, 0),
     ]
@@ -162,7 +162,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             return {node["operator_id"]: node for node in response.json()["nodes"]}
 
         before = get_nodes()
-        assert len(before) == 44
+        assert len(before) == 45
         assert before["table.import"]["catalog_visible"]
         assert before["mistral.ocr.provider"]["catalog_visible"]
         assert not before["text.input"]["catalog_visible"]
@@ -207,6 +207,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
         assert all(node["runnable"] for node in after.values())
         assert after["text.input"]["catalog_visible"]
         assert after["ocr.craft_provider"]["catalog_visible"]
+        assert after["ocr.yolo26_text_provider"]["catalog_visible"]
         assert not after["ocr.filter_tiff_jev"]["catalog_visible"]
         assert not after["ocr.export_label_studio"]["catalog_visible"]
         assert not after["ocr.read_document"]["catalog_visible"]
