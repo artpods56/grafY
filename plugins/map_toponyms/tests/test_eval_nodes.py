@@ -205,7 +205,7 @@ async def test_spatial_blank_specificity_and_missed_readings() -> None:
     assert result.result.item_key == f"{SOURCE.artifact_id}:p2:10,20,64,32"
     for pred, expected in [(recognized(), 1.0), (recognized((0, "extra")), 0.0)]:
         empty = await evaluate(ev.EvalTiffOcrConfig(), scorer, pred, recognized())
-        assert empty.result.primary_metric == "blank_specificity"
+        assert empty.result.primary_metric == "region_exact_match"
         assert empty.result.metrics["blank_specificity"].value == expected
 
 
@@ -226,13 +226,22 @@ async def test_index_pairing_pools_character_denominators() -> None:
         recognized((0, "")),
         recognized((0, "abc")),
     )
+    blank = await evaluate(
+        config.model_copy(update={"item_key": "blank"}),
+        scorer,
+        recognized((0, "")),
+        recognized((0, "")),
+    )
     summary = (
         await AggregateEvalNode().run(
             CTX,
             AggregateEvalConfig(),
-            AggregateEvalInput(results=[first.result, second.result]),
+            AggregateEvalInput(results=[blank.result, first.result, second.result]),
         )
     ).summary
+    assert summary.scorer == "eval.scorer.text_cer"
+    assert summary.micro_metrics["region_exact_match"].value == 0.5
+    assert summary.macro_metrics["cer"].count == 2
     assert isclose(summary.micro_metrics["cer"].value, 4 / 8)
     with pytest.raises(UserFacingNodeError, match="equal"):
         await evaluate(config, scorer, recognized(), recognized((0, "x")))
@@ -249,3 +258,11 @@ async def test_optimal_assignment_beats_greedy_for_competing_detections() -> Non
         pred, gold
     )
     assert sum(r.status == "tp" for r in greedy.matches) == 1
+
+
+async def test_optimal_matching_prioritizes_two_valid_pairs_over_one_perfect_pair() -> (
+    None
+):
+    scorer = ev.ObbIouRegionScorer(ev.ObbIouConfig(iou_threshold=0.24))
+    result = await scorer.score([box(10, 20), box(16, 26)], [box(10, 20), box(4, 14)])
+    assert result.metrics["f1"].value == 1.0

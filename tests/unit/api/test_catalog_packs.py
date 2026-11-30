@@ -70,7 +70,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 53
+    assert len(registry.nodes) == 60
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
@@ -79,10 +79,10 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         ("document_ocr", 3, 3),
         ("ai", 4, 0),
         ("maps", 9, 0),
-        ("map_toponyms", 12, 4),
+        ("map_toponyms", 13, 4),
         ("label_studio", 2, 0),
         ("subgraphs", 2, 0),
-        ("evaluation", 4, 4),
+        ("evaluation", 7, 7),
     ]
     with pytest.raises(ValueError, match="Duplicate catalog pack slug"):
         CatalogPolicy(registry, overrides, (*PACKS, PACKS[0]))
@@ -164,7 +164,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             return {node["operator_id"]: node for node in response.json()["nodes"]}
 
         before = get_nodes()
-        assert len(before) == 53
+        assert len(before) == 60
         assert not before["eval.text"]["catalog_visible"]
         assert not before["eval.scorer.text_cer"]["catalog_visible"]
         assert before["table.import"]["catalog_visible"]
@@ -219,6 +219,16 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
         assert not after["ocr.export_label_studio"]["catalog_visible"]
         assert not after["ocr.read_document"]["catalog_visible"]
         assert not after["mistral.ocr.provider"]["catalog_visible"]
+
+        for operator_id in ("eval.tiff_regions", "eval.tiff_ocr", "eval.geo_points"):
+            assert after[operator_id]["pack_slugs"] == ["evaluation"]
+            assert after[operator_id]["catalog_visible"]
+        assert after["ocr.detect_tiff_text_in_windows"]["catalog_visible"]
+        response = client.put(f"{packs_url}/evaluation", json={"subscribed": False})
+        assert response.status_code == 200
+        hidden = get_nodes()["eval.tiff_ocr"]
+        assert not hidden["catalog_visible"]
+        assert hidden["runnable"]
 
         actor = ActorContext(user_id=viewer_id)
         assert client.get(packs_url).status_code == 200

@@ -239,10 +239,9 @@ class ArtifactTypeSpec:
                 "Artifact references currently require the inline-json bundle"
             )
         validate_extension_claims(self.key.id, self.extensions)
-        if not isinstance(self.preview_kind, ArtifactPreviewKind):
-            raise ValueError(
-                f"Unsupported artifact preview kind {self.preview_kind!r}"
-            )
+        # Plugins can construct this dataclass from untyped Python.
+        if not isinstance(self.preview_kind, ArtifactPreviewKind):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise ValueError(f"Unsupported artifact preview kind {self.preview_kind!r}")
 
 
 class ArtifactRef(BaseModel):

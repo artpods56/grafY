@@ -7,7 +7,7 @@ from statistics import mean
 from typing import ClassVar, Literal, final, override
 
 from pydantic import Field, StrictStr
-from shapely import Polygon, make_valid  # pyright: ignore[reportUnknownVariableType]
+from shapely import Polygon, STRtree, make_valid  # pyright: ignore[reportUnknownVariableType]
 from shapely.geometry.base import BaseGeometry
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
@@ -29,6 +29,7 @@ from grafy_core.eval_contracts import (
     MetricValue,
     PrCountsAggregable,
     RatioAggregable,
+    evaluation_item_key,
 )
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
@@ -51,10 +52,25 @@ _ = (_eval_plugin, _table_plugin, _text_nodes)
 
 
 def _optimal_assignment(weights: list[list[float]]) -> list[tuple[int, int]]:
-    """Rectangular Hungarian assignment with one augmenting path per row."""
+    """Maximize matched pairs, then total IoU, by rectangular Hungarian assignment."""
     if not weights or not weights[0]:
         return []
+    eligible = [
+        (i, j)
+        for i, row in enumerate(weights)
+        for j, weight in enumerate(row)
+        if weight > 0
+    ]
+    active_rows = sorted({i for i, _ in eligible})
+    active_cols = sorted({j for _, j in eligible})
+    if len(active_rows) == len(active_cols) == len(eligible):
+        return eligible
     rows, cols = len(weights), len(weights[0])
+    if len(active_rows) < rows or len(active_cols) < cols:
+        compact = [[weights[i][j] for j in active_cols] for i in active_rows]
+        return [
+            (active_rows[i], active_cols[j]) for i, j in _optimal_assignment(compact)
+        ]
     if rows > cols:
         return sorted(
             (g, p)
@@ -62,6 +78,8 @@ def _optimal_assignment(weights: list[list[float]]) -> list[tuple[int, int]]:
                 [list(col) for col in zip(*weights, strict=True)]
             )
         )
+    # Each eligible edge outweighs the total possible IoU gain across all rows.
+    cardinality_bonus = rows + 1
     # Column zero represents the unmatched row at the root of each search.
     row_price = [0.0] * (rows + 1)
     col_price = [0.0] * (cols + 1)
@@ -78,7 +96,10 @@ def _optimal_assignment(weights: list[list[float]]) -> list[tuple[int, int]]:
             for j in range(1, cols + 1):
                 if j in visited:
                     continue
-                cost = -weights[current - 1][j - 1] - row_price[current] - col_price[j]
+                weight = weights[current - 1][j - 1]
+                if weight > 0:
+                    weight += cardinality_bonus
+                cost = -weight - row_price[current] - col_price[j]
                 if cost < slack[j]:
                     slack[j], parent[j] = cost, col
             col = min(
@@ -137,6 +158,20 @@ def _overlap(pred: BaseGeometry, gold: BaseGeometry) -> tuple[float, float, floa
     )
 
 
+def _overlap_matrix(
+    predictions: list[BaseGeometry], references: list[BaseGeometry]
+) -> list[list[tuple[float, float, float]]]:
+    tree = STRtree(references)
+    rows: list[list[tuple[float, float, float]]] = []
+    for prediction in predictions:
+        row = [(0.0, 0.0, 0.0)] * len(references)
+        for index in tree.query(prediction):
+            j = int(index)
+            row[j] = _overlap(prediction, references[j])
+        rows.append(row)
+    return rows
+
+
 class ObbIouConfig(NodeConfig):
     iou_threshold: float = Field(default=0.5, gt=0.0, le=1.0, title="IoU threshold")
     use_oriented_bbox: bool = Field(
@@ -176,7 +211,7 @@ class ObbIouRegionScorer(RegionDetectionScorer):
         cfg = self.config
         preds = [_polygon(r, cfg.use_oriented_bbox) for r in predicted]
         golds = [_polygon(r, cfg.use_oriented_bbox) for r in reference]
-        overlap = [[_overlap(p, g) for g in golds] for p in preds]
+        overlap = _overlap_matrix(preds, golds)
         iou = [[v[0] for v in row] for row in overlap]
         pairs = (
             _greedy_assignment(iou, cfg.iou_threshold)
@@ -325,6 +360,7 @@ class CyrillicPlaceConfig(NodeConfig):
 
 
 class CyrillicPlaceTextScorer(TextScorer):
+    scorer_name = "eval.scorer.cyrillic_place@1"
     features: ClassVar[frozenset[TextScorerFeature]] = frozenset()
 
     def __init__(self, config: CyrillicPlaceConfig) -> None:
@@ -365,7 +401,7 @@ class CyrillicPlaceTextScorer(TextScorer):
             metrics[k] = MetricValue(value=float(v), unit="ratio")
             aggregables[k] = RatioAggregable(numerator=float(v), denominator=1)
         return TextScoreResult(
-            scorer_name="eval.scorer.cyrillic_place@1",
+            scorer_name=self.scorer_name,
             primary_metric="similarity",
             metrics=metrics,
             aggregables=aggregables,
@@ -411,6 +447,7 @@ class EvalTiffRegionsConfig(NodeConfig):
 
 def _item_identity(
     config: EvalTiffRegionsConfig,
+    index: int | None,
     predicted: TiffTextRegions | TiffRecognizedText,
     reference: TiffTextRegions | TiffRecognizedText,
 ) -> tuple[str, str]:
@@ -423,8 +460,11 @@ def _item_identity(
             "Predicted and reference regions must have the same source TIFF and pixel window."
         )
     return (
-        config.item_key
-        or f"{reference.source.artifact_id}:p{w.page}:{w.col},{w.row},{w.width},{w.height}",
+        evaluation_item_key(
+            config.item_key,
+            index,
+            f"{reference.source.artifact_id}:p{w.page}:{w.col},{w.row},{w.width},{w.height}",
+        ),
         config.item_label
         if config.item_label is not None
         else f"p{w.page} ({w.col},{w.row} {w.width}x{w.height})",
@@ -466,7 +506,9 @@ class EvalTiffRegionsNode(
         inputs: EvalTiffRegionsInput,
         /,
     ) -> EvalTiffRegionsOutput:
-        key, label = _item_identity(config, inputs.predicted, inputs.reference)
+        key, label = _item_identity(
+            config, _context.invocation_index, inputs.predicted, inputs.reference
+        )
         score = await inputs.scorer.score(
             inputs.predicted.regions, inputs.reference.regions
         )
@@ -542,7 +584,7 @@ def _ocr_pairs(
             (i, i, _overlap(p, g)[0])
             for i, (p, g) in enumerate(zip(preds, golds, strict=True))
         ]
-    weights = [[_overlap(p, g)[0] for g in golds] for p in preds]
+    weights = [[cell[0] for cell in row] for row in _overlap_matrix(preds, golds)]
     pairs = _optimal_assignment(
         [[v if v >= config.iou_threshold else 0.0 for v in row] for row in weights]
     )
@@ -597,16 +639,19 @@ class EvalTiffOcrNode(Node[EvalTiffOcrConfig, EvalTiffOcrInput, EvalTiffOcrOutpu
         inputs: EvalTiffOcrInput,
         /,
     ) -> EvalTiffOcrOutput:
-        key, label = _item_identity(config, inputs.predicted, inputs.reference)
+        key, label = _item_identity(
+            config, _context.invocation_index, inputs.predicted, inputs.reference
+        )
         rows: list[dict[str, TableValue]] = []
         groups: dict[str, list[MetricValue]] = defaultdict(list)
         pooled: dict[str, EvalAggregable] = {}
-        blank_tn = blank_fp = scored = 0
+        blank_tn = blank_fp = scored = exact_pairs = 0
         primary = "blank_specificity"
-        scorer_name = type(inputs.scorer).__name__
+        scorer_name = inputs.scorer.scorer_name
         for p, g, iou in _ocr_pairs(config, inputs):
             pred = _region_text(inputs.predicted.regions[p]) if p is not None else ""
             ref = _region_text(inputs.reference.regions[g]) if g is not None else ""
+            exact_pairs += int(pred == ref)
             value = None
             if ref:
                 score = await inputs.scorer.score(pred, ref)
@@ -656,6 +701,14 @@ class EvalTiffOcrNode(Node[EvalTiffOcrConfig, EvalTiffOcrInput, EvalTiffOcrOutpu
             pooled["blank_specificity"] = RatioAggregable(
                 numerator=blank_tn, denominator=blanks, title="Blank specificity"
             )
+        metrics["region_exact_match"] = MetricValue(
+            value=exact_pairs / len(rows) if rows else 1.0,
+            unit="ratio",
+            title="Region exact match",
+        )
+        pooled["region_exact_match"] = RatioAggregable(
+            numerator=exact_pairs, denominator=len(rows), title="Region exact match"
+        )
         metrics["scored_regions"] = MetricValue(
             value=scored, direction="neutral", unit="count"
         )
@@ -664,7 +717,7 @@ class EvalTiffOcrNode(Node[EvalTiffOcrConfig, EvalTiffOcrInput, EvalTiffOcrOutpu
             scorer=scorer_name,
             item_key=key,
             item_label=label,
-            primary_metric=primary,
+            primary_metric="region_exact_match",
             metrics=metrics,
             aggregables=pooled,
         )

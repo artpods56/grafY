@@ -26,6 +26,7 @@ from grafy_core.eval_contracts import (
     MetricValue,
     PrCountsAggregable,
     RatioAggregable,
+    evaluation_item_key,
 )
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.spatial_contracts import GeoFeatureCollection
@@ -764,7 +765,9 @@ def _item_result(
     score: GeoPointScoreResult,
 ) -> EvalItemResult:
     item_index = 0 if context.invocation_index is None else context.invocation_index
-    item_key = config.item_key if config.item_key.strip() else f"item:{item_index}"
+    item_key = evaluation_item_key(
+        config.item_key, context.invocation_index, f"item:{item_index}"
+    )
     return EvalItemResult(
         evaluator="eval.geo_points",
         scorer=score.scorer_name,

@@ -636,8 +636,8 @@ export function EvalSummaryView({ data }: { data: EvalSummary }) {
   const microKey =
     data.primary_metric in data.micro_metrics
       ? data.primary_metric
-      : "micro_f1" in data.micro_metrics
-        ? "micro_f1"
+      : `micro_${data.primary_metric}` in data.micro_metrics
+        ? `micro_${data.primary_metric}`
         : null;
   const primaryMicro = microKey ? data.micro_metrics[microKey] : null;
   const primaryUnit = primaryMacro?.unit ?? primaryMicro?.unit ?? "raw";
@@ -703,9 +703,7 @@ export function EvalSummaryView({ data }: { data: EvalSummary }) {
             <span {...stylex.props(s.kpiLabel)}>Pass rate</span>
             <span {...stylex.props(s.kpiAside)}>
               {formatMetricValue(data.pass_rate, "ratio")}
-              {data.pass_count !== null
-                ? ` (${data.pass_count}/${data.item_count})`
-                : ""}
+              {data.pass_count !== null ? ` (${data.pass_count} passed)` : ""}
             </span>
           </div>
         ) : null}

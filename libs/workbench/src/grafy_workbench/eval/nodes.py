@@ -13,7 +13,12 @@ from grafy_core.contracts.eval import (
     TextScorer,
     TextScorerFeature,
 )
-from grafy_core.eval_contracts import EvalComparison, EvalItemResult, EvalSummary
+from grafy_core.eval_contracts import (
+    EvalComparison,
+    EvalItemResult,
+    EvalSummary,
+    evaluation_item_key,
+)
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -51,7 +56,9 @@ def _item_result(
     return EvalItemResult(
         evaluator=evaluator,
         scorer=score.scorer_name,
-        item_key=config.item_key if config.item_key.strip() else f"item:{item_index}",
+        item_key=evaluation_item_key(
+            config.item_key, context.invocation_index, f"item:{item_index}"
+        ),
         item_label=config.item_label,
         primary_metric=score.primary_metric,
         metrics=score.metrics,

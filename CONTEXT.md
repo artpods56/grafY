@@ -47,6 +47,16 @@ may be inline or stored as content. Its artifact type and schema version are
 always explicit. Authoring an edit creates a new immutable artifact in the
 same Workspace and can record a reference to the prior artifact as provenance.
 
+### Evaluation
+
+An evaluation node compares a prediction with a reference using a typed scorer
+provider. Mapped inputs pair by position. Give each item a stable key when
+comparing runs. An evaluation summary keeps the per-item scores for paired
+comparisons and pools the scorer's counts for dataset-level metrics. TIFF OCR
+uses region exact match as its primary metric across text and blank tiles.
+Only regions with reference text contribute to transcription scores such as
+character error rate. Blank specificity counts spurious readings separately.
+
 ### Artifact type
 
 The contract for an artifact payload. It owns the stable type id, schema

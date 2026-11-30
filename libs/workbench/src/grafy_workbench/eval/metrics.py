@@ -147,6 +147,10 @@ def _micro_metrics(
                 sum(value.fp for value in pr_counts),
                 sum(value.fn for value in pr_counts),
             )
+            if key == "positive" and not any(
+                value.tp + value.fp + value.fn for value in pr_counts
+            ):
+                scores = (0.0, 0.0, 0.0)
             prefix = "micro" if key == "pr" else key
             for name, score in zip(("precision", "recall", "f1"), scores, strict=True):
                 metrics[f"{prefix}_{name}"] = MetricValue(value=score, unit="ratio")
@@ -154,8 +158,10 @@ def _micro_metrics(
             ratios = [value for value in values if isinstance(value, RatioAggregable)]
             numerator = sum(value.numerator for value in ratios)
             denominator = sum(value.denominator for value in ratios)
+            if not denominator:
+                continue
             metrics[key] = MetricValue(
-                value=numerator / denominator if denominator else 0.0,
+                value=numerator / denominator,
                 direction=first.direction,
                 unit=first.unit,
                 title=first.title,
@@ -306,6 +312,12 @@ def _headline_metrics(summary: EvalSummary) -> dict[str, MetricValue]:
         if key not in summary.micro_metrics
     }
     metrics.update(summary.micro_metrics)
+    pooled_primary = summary.micro_metrics.get(f"micro_{summary.primary_metric}")
+    if (
+        pooled_primary is not None
+        and summary.primary_metric not in summary.micro_metrics
+    ):
+        metrics[summary.primary_metric] = pooled_primary
     return metrics
 
 
@@ -340,7 +352,8 @@ def _paired_deltas(
     direction: MetricDirection,
 ) -> list[PairedItemDelta]:
     deltas: list[PairedItemDelta] = []
-    for key, item in {item.item_key: item for item in items}.items():
+    for item in items:
+        key = item.item_key
         previous = baseline.get(key)
         if previous is None:
             continue
@@ -378,6 +391,11 @@ def compare_eval_summaries(
     paired: list[PairedItemDelta] = []
     win_tie_loss: dict[str, WinTieLoss] = {}
     for index, summary in enumerate(summaries):
+        if len({item.item_key for item in summary.items}) != len(summary.items):
+            raise UserFacingNodeError(
+                f"Run {summary.run_label!r} contains duplicate item keys. "
+                "Give each item a unique key before comparing runs."
+            )
         if summary.primary_metric != primary_metric:
             raise UserFacingNodeError(
                 "Evaluation summaries must share the same primary_metric."

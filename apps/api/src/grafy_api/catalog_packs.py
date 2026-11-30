@@ -82,6 +82,7 @@ PACKS = (
         "Read, match, and georeference place names on historical maps.",
         operators=(
             "ocr.detect_tiff_text",
+            "ocr.detect_tiff_text_in_windows",
             "ocr.prepare_tiff_labels",
             "ocr.postprocess_tiff_regions",
             "ocr.recognize_tiff_text",
@@ -119,6 +120,9 @@ PACKS = (
         operators=(
             "eval.text",
             "eval.table",
+            "eval.tiff_regions",
+            "eval.tiff_ocr",
+            "eval.geo_points",
             "eval.aggregate",
             "eval.compare",
         ),

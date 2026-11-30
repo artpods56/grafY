@@ -264,6 +264,7 @@ async def test_eval_text_requires_reference_for_exact_scorer() -> None:
 
 
 class _RationaleScorer(TextScorer):
+    scorer_name = "test.rationale"
     features: ClassVar[frozenset[TextScorerFeature]] = frozenset(
         {TextScorerFeature.RATIONALE}
     )
@@ -272,7 +273,7 @@ class _RationaleScorer(TextScorer):
         self, predicted: str, reference: str | None = None
     ) -> TextScoreResult:
         return TextScoreResult(
-            scorer_name="test.rationale",
+            scorer_name=self.scorer_name,
             primary_metric="exact_match",
             metrics={"exact_match": MetricValue(value=float(predicted == reference))},
             rationale="The texts agree.",
@@ -359,7 +360,7 @@ async def test_classification_joins_by_key_and_scores_positive_class() -> None:
         == result.metrics["unmatched_rows"].value
         == 2.0
     )
-    assert result.aggregables["positive_class"] == PrCountsAggregable(tp=1, fp=1, fn=0)
+    assert result.aggregables["positive"] == PrCountsAggregable(tp=1, fp=1, fn=0)
     assert result.aggregables["confusion"] == ConfusionMatrixAggregable(
         labels=["no", "yes"],
         counts=[[0, 1], [0, 1]],
@@ -372,6 +373,27 @@ async def test_classification_joins_by_key_and_scores_positive_class() -> None:
         ("missing", "missing_pred", False),
         ("extra", "extra_pred", False),
     ]
+
+
+async def test_empty_positive_classes_do_not_improve_pooled_f1() -> None:
+    scorer = ClassificationTableScorer(
+        ClassificationTableScorerConfig(positive_class="yes")
+    )
+    items: list[EvalItemResult] = []
+    for index, reference in enumerate(("yes", "no")):
+        output = await EvalTableNode().run(
+            NodeExecutionContext(workspace_id=WORKSPACE_ID),
+            EvalItemConfig(item_key=str(index)),
+            EvalTableInput(
+                predicted=_labels(("1", "no")),
+                reference=_labels(("1", reference)),
+                scorer=scorer,
+            ),
+        )
+        items.append(output.result)
+    summary, _ = aggregate_eval_results(items, run_label="", worst_k=2)
+    assert summary.micro_metrics["positive_f1"].value == 0
+    assert summary.macro_metrics["positive_f1"].mean == 0
 
 
 async def test_classification_aligns_by_index_and_reports_missing_columns() -> None:
@@ -497,6 +519,47 @@ def test_aggregate_and_compare_reject_mismatched_primary_metrics() -> None:
         compare_eval_summaries([baseline, candidate], top_k_deltas=1)
 
 
+def test_comparison_primary_f1_ranks_runs_by_pooled_counts() -> None:
+    def run(label: str, big: int, small: int) -> EvalSummary:
+        items = [
+            _item(
+                key,
+                tp / total,
+                primary_metric="f1",
+                aggregables={
+                    "pr": PrCountsAggregable(tp=tp, fp=total - tp, fn=total - tp)
+                },
+            )
+            for key, tp, total in [("big", big, 100), ("small", small, 1)]
+        ]
+        return aggregate_eval_results(items, run_label=label, worst_k=1)[0]
+
+    comparison, _, _ = compare_eval_summaries(
+        [run("A", 100, 0), run("B", 60, 1)], top_k_deltas=1
+    )
+    assert comparison.best_by_metric["f1"] == "A"
+    assert comparison.candidates[0].metrics["f1"].value == 100 / 101
+
+
+def test_zero_reference_characters_have_no_pooled_error_rate() -> None:
+    item = _item(
+        "blank",
+        1.0,
+        primary_metric="cer",
+        aggregables={"cer": RatioAggregable(numerator=3, denominator=0)},
+    )
+    summary, _ = aggregate_eval_results([item], run_label="", worst_k=1)
+    assert "cer" not in summary.micro_metrics
+    assert summary.macro_metrics["cer"].mean == 1.0
+
+
+def test_comparison_rejects_ambiguous_item_pairs() -> None:
+    item = _item("repeated", 1.0)
+    summary, _ = aggregate_eval_results([item, item], run_label="run", worst_k=1)
+    with pytest.raises(UserFacingNodeError, match="duplicate item keys"):
+        compare_eval_summaries([summary, summary], top_k_deltas=1)
+
+
 async def test_compare_materializes_ordered_instance_plugs(
     values: ArtifactValues,
 ) -> None:
@@ -616,7 +679,7 @@ async def test_lockstep_map_persists_evaluation_results_for_aggregation(
             registration=registry.node_registration("eval.text", 1),
             resolved_contracts=eval_contracts,
             invocation=invocation,
-            config={},
+            config={"item_key": "tile"},
             artifact_type_bindings={},
             ports=(),
             slots=(),
@@ -646,7 +709,7 @@ async def test_lockstep_map_persists_evaluation_results_for_aggregation(
     results = [
         await _resolve(values, ref, EvalItemResult) for ref in sequence.item_refs
     ]
-    assert [result.item_key for result in results] == ["item:0", "item:1", "item:2"]
+    assert [result.item_key for result in results] == ["tile:0", "tile:1", "tile:2"]
     assert [result.metrics["cer"].value for result in results] == [1.0, 2 / 6, 0.0]
 
     output = await runtime.run_node(

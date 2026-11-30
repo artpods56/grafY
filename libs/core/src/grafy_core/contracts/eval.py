@@ -32,6 +32,7 @@ class TextScoreResult(BaseModel):
 @service_contract("eval.text_scorer", version=1, title="Text scorer")
 @runtime_checkable
 class TextScorer(Protocol):
+    scorer_name: ClassVar[str]
     features: ClassVar[frozenset[TextScorerFeature]] = frozenset()
 
     async def score(

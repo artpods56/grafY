@@ -96,6 +96,12 @@ EvalAggregable = Annotated[
 ]
 
 
+def evaluation_item_key(configured: str, index: int | None, default: str) -> str:
+    if not configured.strip():
+        return default
+    return configured if index is None else f"{configured}:{index}"
+
+
 class EvalSubjectRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

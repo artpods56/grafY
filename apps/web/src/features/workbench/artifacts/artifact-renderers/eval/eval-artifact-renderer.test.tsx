@@ -351,7 +351,7 @@ describe("eval scorecards", () => {
     expect(html).toContain("88.0%");
     expect(html).toContain("84.0% ± 12.0%");
     expect(html).toContain("40 items");
-    expect(html).toContain("75.0% (30/40)");
+    expect(html).toContain("75.0% (30 passed)");
     expect(html).toContain("Micro Precision");
     expect(html).toContain("1.23 km");
     // Confusion matrix.
@@ -363,6 +363,15 @@ describe("eval scorecards", () => {
     expect(html).toContain("Worst examples");
     expect(html).toContain("page-3");
     expect(html).toContain("Merged two columns");
+  });
+
+  it("keeps an unrelated pooled F1 out of the primary metric", () => {
+    const data = parsed(
+      parseEvalSummary({ ...SUMMARY, primary_metric: "distance" }),
+    );
+    const html = renderToStaticMarkup(<EvalSummaryView data={data} />);
+    expect(html).not.toContain("Distance · micro");
+    expect(html).toContain("1.23 km");
   });
 
   it("leaves out a matrix and worst list the summary does not carry", () => {

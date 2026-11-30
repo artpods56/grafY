@@ -64,6 +64,7 @@ def _normalize_pair(
 
 
 class ExactTextScorer(TextScorer):
+    scorer_name = "eval.scorer.text_exact"
     features: ClassVar[frozenset[TextScorerFeature]] = frozenset()
 
     def __init__(self, config: TextNormalizationConfig) -> None:
@@ -75,7 +76,7 @@ class ExactTextScorer(TextScorer):
         predicted, reference = _normalize_pair(predicted, reference, self._config)
         exact = float(predicted == reference)
         return TextScoreResult(
-            scorer_name="eval.scorer.text_exact",
+            scorer_name=self.scorer_name,
             primary_metric="exact_match",
             metrics={
                 "exact_match": MetricValue(
@@ -127,6 +128,7 @@ def _error_rate(edits: int, reference_length: int) -> float:
 
 
 class CerTextScorer(TextScorer):
+    scorer_name = "eval.scorer.text_cer"
     features: ClassVar[frozenset[TextScorerFeature]] = frozenset()
 
     def __init__(self, config: CerTextScorerConfig) -> None:
@@ -145,7 +147,7 @@ class CerTextScorer(TextScorer):
         exact = float(predicted == reference)
         threshold = self._config.pass_cer_threshold
         return TextScoreResult(
-            scorer_name="eval.scorer.text_cer",
+            scorer_name=self.scorer_name,
             primary_metric="cer",
             metrics={
                 "cer": MetricValue(
@@ -215,6 +217,7 @@ class FuzzyTextScorerConfig(TextNormalizationConfig):
 
 
 class FuzzyTextScorer(TextScorer):
+    scorer_name = "eval.scorer.text_fuzzy"
     features: ClassVar[frozenset[TextScorerFeature]] = frozenset()
 
     def __init__(self, config: FuzzyTextScorerConfig) -> None:
@@ -226,7 +229,7 @@ class FuzzyTextScorer(TextScorer):
         predicted, reference = _normalize_pair(predicted, reference, self._config)
         similarity = SequenceMatcher(None, predicted, reference).ratio()
         return TextScoreResult(
-            scorer_name="eval.scorer.text_fuzzy",
+            scorer_name=self.scorer_name,
             primary_metric="similarity",
             metrics={
                 "similarity": MetricValue(
@@ -407,7 +410,9 @@ class ClassificationTableScorer(TableScorer):
             tp, fp, fn = (
                 (per_class.tp, per_class.fp, per_class.fn) if per_class else (0, 0, 0)
             )
-            precision, recall, f1 = compute_pr_metrics(tp, fp, fn)
+            precision, recall, f1 = (
+                compute_pr_metrics(tp, fp, fn) if tp + fp + fn else (0.0, 0.0, 0.0)
+            )
             primary_metric = "positive_f1"
             metrics.update(
                 positive_precision=MetricValue(
@@ -418,7 +423,7 @@ class ClassificationTableScorer(TableScorer):
                 ),
                 positive_f1=MetricValue(value=f1, unit="ratio", title="Positive F1"),
             )
-            aggregables["positive_class"] = PrCountsAggregable(tp=tp, fp=fp, fn=fn)
+            aggregables["positive"] = PrCountsAggregable(tp=tp, fp=fp, fn=fn)
         return TableScoreResult(
             scorer_name="eval.scorer.table_classification",
             primary_metric=primary_metric,
