@@ -1026,3 +1026,86 @@ async def test_craft_detector_sends_configured_thresholds_with_each_window():
         0.4,
         0.4,
     )
+
+
+def _yolo_answer(**overrides: object) -> dict[str, object]:
+    from grafy_plugin_litellm_ocr.yolo_text import YOLO_TEXT_MODEL
+
+    return {
+        "width": 2,
+        "height": 2,
+        "model": YOLO_TEXT_MODEL,
+        "polygons": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]],
+        "scores": [0.42],
+    } | overrides
+
+
+async def test_yolo_text_detector_sends_its_options_and_keeps_scores():
+    from grafy_plugin_litellm_ocr.yolo_text import (
+        YOLO_TEXT_URL,
+        YoloTextConfig,
+        YoloTextDetector,
+    )
+
+    captured: list[httpx.Request] = []
+
+    def yolo(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, json=_yolo_answer())
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(yolo))
+    with serve_client(client):
+        detector = YoloTextDetector(
+            SecretStr("scoped-test-key"),
+            timeout_ms=5_000,
+            max_retries=0,
+            confidence=0.3,
+            scale=0.75,
+        )
+        regions = await detector.detect(_png(), width=2, height=2)
+
+    assert [(region.polygon, region.score) for region in regions] == [
+        ([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], 0.42)
+    ]
+    assert [str(request.url) for request in captured] == [YOLO_TEXT_URL]
+    assert json.loads(captured[0].content) == {
+        "image_base64": b64encode(_png()).decode("ascii"),
+        "confidence": 0.3,
+        "scale": 0.75,
+    }
+    assert detector.cache_identity().options_payload() == {
+        "confidence": 0.3,
+        "scale": 0.75,
+    }
+    defaults = YoloTextConfig()
+    assert (defaults.confidence, defaults.scale) == (0.1, 0.5)
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        ({"scores": []}, "invalid text regions"),
+        ({"width": 3}, "different image dimensions"),
+        ({"model": "yolo26n-text"}, "unexpected model revision"),
+    ],
+)
+async def test_yolo_text_detector_refuses_an_answer_it_cannot_trust(
+    answer: dict[str, object], message: str
+):
+    from grafy_plugin_litellm_ocr.yolo_text import YoloTextDetector
+
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json=_yolo_answer(**answer))
+        )
+    )
+    with serve_client(client):
+        detector = YoloTextDetector(
+            SecretStr("scoped-test-key"),
+            timeout_ms=5_000,
+            max_retries=0,
+            confidence=0.1,
+            scale=0.5,
+        )
+        with pytest.raises(UserFacingNodeError, match=message):
+            await detector.detect(_png(), width=2, height=2)

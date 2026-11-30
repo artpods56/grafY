@@ -1,6 +1,7 @@
 from grafy_plugin_litellm_ocr import (
     craft,
     paddle_recognizer,
+    yolo_text,
 )
 from grafy_plugin_litellm_ocr.declaration import LITELLM_OCR
 
@@ -8,6 +9,7 @@ from grafy_plugin_litellm_ocr.declaration import LITELLM_OCR
 _ = (
     craft,
     paddle_recognizer,
+    yolo_text,
 )
 
 __all__ = ["LITELLM_OCR"]
