@@ -41,6 +41,10 @@ from pydantic import (
 import grafy_plugin_llm.prompt as _prompt
 from grafy_plugin_llm.artifacts import COMPLETION, CompletionPayload
 from grafy_plugin_llm.declaration import LLM
+from grafy_plugin_llm.reasoning import (
+    REASONING_EFFORT_LABELS,
+    ReasoningEffortChoice,
+)
 
 _ = (_prompt.__name__, _schema_nodes.__name__)  # notes classes before these ports
 
@@ -102,6 +106,19 @@ class OpenAICompatibleConfig(NodeConfig):
         le=2.0,
         description="Sampling temperature passed to the provider.",
         json_schema_extra=field_ui(advanced=True, widget="slider"),
+    )
+    reasoning_effort: ReasoningEffortChoice = Field(
+        default="default",
+        title="Reasoning level",
+        description=(
+            "How much a reasoning model may think before answering. Default sends "
+            "no level and leaves the model's own setting alone. More thinking "
+            "costs time and tokens, and a model that cannot reason rejects the "
+            "levels."
+        ),
+        json_schema_extra=field_ui(
+            advanced=True, widget="segmented", enum_labels=REASONING_EFFORT_LABELS
+        ),
     )
     max_completion_tokens: int = Field(
         default=2_048,

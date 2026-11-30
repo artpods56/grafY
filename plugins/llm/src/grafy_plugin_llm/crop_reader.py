@@ -22,6 +22,10 @@ from grafy_plugin_llm.crop_sheet import SHEET_FORMAT_VERSION
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.ocr import OCR_API_KEY
 from grafy_plugin_llm.openai_compatible import validate_openai_base_url
+from grafy_plugin_llm.reasoning import (
+    REASONING_EFFORT_LABELS,
+    ReasoningEffortChoice,
+)
 
 _DEFAULT_SYSTEM_PROMPT = (
     "Transcribe each numbered text crop verbatim. "
@@ -68,6 +72,19 @@ class VisionLlmCropReaderConfig(NodeConfig):
         title="Temperature",
         description="Sampling temperature passed to the provider.",
         json_schema_extra=field_ui(advanced=True, widget="slider"),
+    )
+    reasoning_effort: ReasoningEffortChoice = Field(
+        default="default",
+        title="Reasoning level",
+        description=(
+            "How much a reasoning model may think about each contact sheet. "
+            "Default sends no level and leaves the model's own setting alone. More "
+            "thinking costs time and tokens on every sheet, and a model that "
+            "cannot reason rejects the levels."
+        ),
+        json_schema_extra=field_ui(
+            advanced=True, widget="segmented", enum_labels=REASONING_EFFORT_LABELS
+        ),
     )
     max_completion_tokens: int = Field(
         default=4_096,
@@ -178,19 +195,25 @@ class VisionLlmCropTextReader(CropTextReader):
         )
 
     def cache_identity(self) -> ServiceCacheIdentity:
+        options: dict[str, object] = {
+            "base_url": self._config.base_url,
+            "model": self._config.model,
+            "system_prompt": self._config.system_prompt,
+            "user_prompt": self._config.user_prompt,
+            "temperature": self._config.temperature,
+            "max_completion_tokens": self._config.max_completion_tokens,
+            "max_sheet_crops": self._config.max_sheet_crops,
+            "max_sheet_edge": self._config.max_sheet_edge,
+        }
+        # A level changes what the model writes, so it belongs in the identity. It
+        # joins only once an author names one, which keeps readings cached before
+        # the knob existed reusable.
+        if self._config.reasoning_effort != "default":
+            options["reasoning_effort"] = self._config.reasoning_effort
         return ServiceCacheIdentity(
             deployment="llm.crop_reader",
             revision=_cache_revision(self._config.model),
-            options={
-                "base_url": self._config.base_url,
-                "model": self._config.model,
-                "system_prompt": self._config.system_prompt,
-                "user_prompt": self._config.user_prompt,
-                "temperature": self._config.temperature,
-                "max_completion_tokens": self._config.max_completion_tokens,
-                "max_sheet_crops": self._config.max_sheet_crops,
-                "max_sheet_edge": self._config.max_sheet_edge,
-            },
+            options=options,
         )
 
     async def recognize(self, crops: Sequence[bytes]) -> list[TextReading]:

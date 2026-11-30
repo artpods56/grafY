@@ -52,6 +52,7 @@ from grafy_plugin_llm.openai_compatible import (
     OpenAICompatibleProviderError,
     OpenAICompatibleProviderResponse,
 )
+from grafy_plugin_llm.reasoning import reasoning_effort_param
 from grafy_plugin_llm.prompt_images import (
     PromptImageDataError,
     PromptImageDataLoader,
@@ -223,6 +224,9 @@ class OpenAICompatibleSdkProvider(OpenAICompatibleProvider):
             "temperature": config.temperature,
             "max_completion_tokens": config.max_completion_tokens,
         }
+        level = reasoning_effort_param(config.reasoning_effort)
+        if level is not None:
+            request["reasoning_effort"] = level
         if json_schema is not None:
             schema_object = parse_json_schema(
                 json_schema,
@@ -280,8 +284,8 @@ class OpenAICompatibleSdkProvider(OpenAICompatibleProvider):
             if exc.status_code == 400:
                 guidance = (
                     "The provider rejected the request. Check whether the model "
-                    "supports the supplied messages, including images, and "
-                    "strict JSON Schema response formatting."
+                    "supports the supplied messages, including images, the chosen "
+                    "reasoning level, and strict JSON Schema response formatting."
                 )
             elif exc.status_code == 401:
                 guidance = "The provider did not accept the configured API key."
