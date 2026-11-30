@@ -70,7 +70,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 45
+    assert len(registry.nodes) == 53
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
@@ -82,6 +82,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         ("map_toponyms", 12, 4),
         ("label_studio", 2, 0),
         ("subgraphs", 2, 0),
+        ("evaluation", 4, 4),
     ]
     with pytest.raises(ValueError, match="Duplicate catalog pack slug"):
         CatalogPolicy(registry, overrides, (*PACKS, PACKS[0]))
@@ -150,6 +151,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             "maps",
             "map_toponyms",
             "subgraphs",
+            "evaluation",
         ]
         assert [pack["slug"] for pack in packs if pack["subscribed"]] == [
             "essentials",
@@ -162,7 +164,9 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             return {node["operator_id"]: node for node in response.json()["nodes"]}
 
         before = get_nodes()
-        assert len(before) == 45
+        assert len(before) == 53
+        assert not before["eval.text"]["catalog_visible"]
+        assert not before["eval.scorer.text_cer"]["catalog_visible"]
         assert before["table.import"]["catalog_visible"]
         assert before["mistral.ocr.provider"]["catalog_visible"]
         assert not before["text.input"]["catalog_visible"]
@@ -195,6 +199,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             ("ai", True),
             ("map_toponyms", True),
             ("document_ocr", False),
+            ("evaluation", True),
         ):
             response = client.put(
                 f"{packs_url}/{slug}", json={"subscribed": subscribed}
@@ -205,6 +210,8 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
         after = get_nodes()
         assert after.keys() == before.keys()
         assert all(node["runnable"] for node in after.values())
+        assert after["eval.text"]["catalog_visible"]
+        assert after["eval.scorer.text_cer"]["catalog_visible"]
         assert after["text.input"]["catalog_visible"]
         assert after["ocr.craft_provider"]["catalog_visible"]
         assert after["ocr.yolo26_text_provider"]["catalog_visible"]

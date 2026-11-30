@@ -112,6 +112,23 @@ PACKS = (
         operators=("text.input", "value.integer"),
         includes_project_graphs=True,
     ),
+    PackDefinition(
+        "evaluation",
+        "Evaluation",
+        "Score predictions against reference data, aggregate metrics, and compare models.",
+        operators=(
+            "eval.text",
+            "eval.table",
+            "eval.aggregate",
+            "eval.compare",
+        ),
+        include_providers_for=(
+            ServiceContractKey("eval.text_scorer", 1),
+            ServiceContractKey("eval.table_scorer", 1),
+            ServiceContractKey("eval.region_scorer", 1),
+            ServiceContractKey("eval.geo_point_scorer", 1),
+        ),
+    ),
 )
 
 

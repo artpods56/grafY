@@ -208,6 +208,9 @@ class ArtifactPreviewKind(StrEnum):
     MARKDOWN = "markdown"
     TEXT = "text"
     FILE = "file"
+    EVAL_RESULT = "eval-result"
+    EVAL_SUMMARY = "eval-summary"
+    EVAL_COMPARISON = "eval-comparison"
 
 
 @dataclass(frozen=True, slots=True)

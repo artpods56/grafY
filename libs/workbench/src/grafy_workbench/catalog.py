@@ -7,6 +7,7 @@ from grafy_core.plugins import (
     PluginRegistry,
 )
 
+from grafy_workbench.eval import EVAL
 from grafy_workbench.file import FILES
 from grafy_workbench.image import IMAGES
 from grafy_workbench.ocr import OCR
@@ -26,6 +27,7 @@ BUILTIN_FAMILIES: tuple[Plugin, ...] = (
     TABLES,
     FILES,
     OCR,
+    EVAL,
 )
 
 

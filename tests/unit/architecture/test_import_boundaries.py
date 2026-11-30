@@ -27,6 +27,7 @@ WORKBENCH_FAMILIES = (
     "schema",
     "table",
     "ocr",
+    "eval",
 )
 SYSTEM_PLUGIN_FAMILIES = PUBLISHED_PLUGIN_FAMILIES
 SYSTEM_PLUGIN_IMPORTS = tuple(
