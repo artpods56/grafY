@@ -62,6 +62,18 @@ import {
 
 /** Screen pixels a pointer travels before a press on a card becomes a drag. */
 export const DRAG_THRESHOLD_PX = 3;
+/**
+ * Screen pixels a finger travels on the background or a card's plate before
+ * the press stops being a tap and pans the canvas. A fingertip wobbles more
+ * than a mouse, so this is wider than {@link DRAG_THRESHOLD_PX}.
+ */
+export const TOUCH_SLOP_PX = 8;
+/**
+ * A finger held this long is a long press, not a tap: its lift belongs to the
+ * canvas menu, which opens then, so it neither clears nor narrows the
+ * selection. The menu trigger uses the same threshold.
+ */
+export const TOUCH_LONG_PRESS_MS = 500;
 /** How close, in flow units, the cursor must come to a port to wire to it. */
 export const WIRE_SNAP_RADIUS = 22;
 
@@ -181,8 +193,13 @@ export interface DragFrameSource {
 interface DraggingCardsPhase {
   readonly kind: "draggingCards";
   readonly pointerId: number;
+  /** A finger drags from the card's header; a second finger turns it into a pinch. */
+  readonly touch: boolean;
+  /** When the press began, to tell a finger's tap from its long press. */
+  readonly pressedAt: number;
   readonly anchorCardId: string;
   readonly startClient: WorldPoint;
+  readonly lastClient: WorldPoint;
   readonly movedBeyondClick: boolean;
   readonly pointerReleased: boolean;
   readonly shiftPressed: boolean;
@@ -214,13 +231,55 @@ interface DraggingCardsPhase {
   readonly hasInsertCallback: boolean;
 }
 
+/** The canvas viewport, as `useCellViewport` holds it. */
+export interface CellViewportSnapshot {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+}
+
+export interface TouchPoint {
+  readonly pointerId: number;
+  readonly client: WorldPoint;
+}
+
+interface PinchingPhase {
+  readonly kind: "pinching";
+  readonly a: TouchPoint;
+  readonly b: TouchPoint;
+  /** Container's client-space top-left when the pinch began. */
+  readonly origin: WorldPoint;
+  readonly startDistance: number;
+  readonly startZoom: number;
+  /** World point under the fingers' midpoint when the pinch began. */
+  readonly anchorWorld: WorldPoint;
+  readonly minZoom: number;
+  readonly maxZoom: number;
+}
+
 export type CellCanvasGesturePhase =
   | { readonly kind: "idle" }
   | {
       readonly kind: "panning";
       readonly pointerId: number;
       readonly lastClient: WorldPoint;
+      /** A finger pan keeps the selection and can grow into a pinch. */
+      readonly touch: boolean;
     }
+  | {
+      /**
+       * A finger is down on the background or a card's inert plate and has
+       * not yet travelled {@link TOUCH_SLOP_PX}: lifting it is a tap, moving
+       * it pans.
+       */
+      readonly kind: "touchPress";
+      readonly pointerId: number;
+      readonly cardId: string | null;
+      readonly startClient: WorldPoint;
+      readonly lastClient: WorldPoint;
+      readonly pressedAt: number;
+    }
+  | PinchingPhase
   | {
       readonly kind: "marquee";
       readonly pointerId: number;
@@ -242,6 +301,11 @@ export type CellCanvasGesturePhase =
       readonly fromPort: CellPort;
       readonly cursor: WorldPoint;
       readonly target: WireTarget | null;
+      /**
+       * Where a finger pressed the port, or `null` for a mouse or pen. A
+       * finger lifted within {@link TOUCH_SLOP_PX} of it tapped the port.
+       */
+      readonly touchStartClient: WorldPoint | null;
     };
 
 export interface CellCanvasInteractionState {
@@ -251,7 +315,26 @@ export interface CellCanvasInteractionState {
   readonly rerouteCount: number;
 }
 
+/**
+ * A finger landing on the background (`cardId: null`) or on a card's plate.
+ * The first finger starts a press; a second one during a finger press, pan,
+ * or header drag starts a pinch.
+ */
+export interface CellTouchDownAction {
+  readonly kind: "touchDown";
+  readonly pointerId: number;
+  readonly clientPoint: WorldPoint;
+  readonly cardId: string | null;
+  readonly now: number;
+  readonly viewport: CellViewportSnapshot;
+  /** Container's client-space top-left. */
+  readonly origin: WorldPoint;
+  readonly minZoom: number;
+  readonly maxZoom: number;
+}
+
 export type CellCanvasInteractionAction =
+  | CellTouchDownAction
   | {
       readonly kind: "startPan";
       readonly pointerId: number;
@@ -263,6 +346,27 @@ export type CellCanvasInteractionAction =
       readonly clientPoint: WorldPoint;
     }
   | { readonly kind: "panEnd"; readonly pointerId: number }
+  | {
+      readonly kind: "touchPressMove";
+      readonly pointerId: number;
+      readonly clientPoint: WorldPoint;
+    }
+  | {
+      readonly kind: "touchPressEnd";
+      readonly pointerId: number;
+      readonly isCancel: boolean;
+      readonly now: number;
+    }
+  | {
+      readonly kind: "pinchMove";
+      readonly pointerId: number;
+      readonly clientPoint: WorldPoint;
+    }
+  | {
+      readonly kind: "pinchEnd";
+      readonly pointerId: number;
+      readonly isCancel: boolean;
+    }
   | {
       readonly kind: "startMarquee";
       readonly pointerId: number;
@@ -285,6 +389,15 @@ export type CellCanvasInteractionAction =
       readonly clientPoint: WorldPoint;
       readonly worldPoint: WorldPoint;
       readonly shiftKey: boolean;
+      /** The press is a finger on the card's header. */
+      readonly touch?: boolean;
+      /** When the press began; read only for a finger. */
+      readonly now?: number;
+      /**
+       * Set when the press is a finger: if another finger already pans or
+       * drags, this press is the second finger of a pinch instead.
+       */
+      readonly asSecondFinger?: CellTouchDownAction;
       readonly wasSelectedBefore: boolean;
       readonly selectedCardIds: ReadonlySet<string>;
       readonly editable: boolean;
@@ -324,6 +437,11 @@ export type CellCanvasInteractionAction =
       readonly edge: CellResizeEdge;
       readonly startWorld: WorldPoint;
       readonly editable: boolean;
+      /**
+       * Set when the press is a finger: if another finger already pans or
+       * drags, this press is the second finger of a pinch instead.
+       */
+      readonly asSecondFinger?: CellTouchDownAction;
     }
   | {
       readonly kind: "resizeMove";
@@ -347,6 +465,12 @@ export type CellCanvasInteractionAction =
       readonly surfaces: Readonly<Record<string, CellCardSurfaceData>>;
       readonly punched: boolean;
       readonly canConnect?: (candidate: CellConnectionEnds) => boolean;
+      /**
+       * Set when the press is a finger: if another finger already pans or
+       * drags, this press is the second finger of a pinch instead. A finger
+       * that lifts without travelling taps the port instead of wiring it.
+       */
+      readonly asSecondFinger?: CellTouchDownAction;
     }
   | {
       readonly kind: "connectMove";
@@ -368,13 +492,19 @@ export type CellCanvasInteractionAction =
 export type CellCanvasInteractionEffect =
   | {
       readonly kind: "attachWindowGesture";
-      readonly gesture: "pan" | "marquee" | "drag" | "connect";
+      readonly gesture: "pan" | "marquee" | "drag" | "connect" | "touchPress";
       readonly pointerId: number;
+    }
+  | {
+      readonly kind: "attachWindowGesture";
+      readonly gesture: "pinch";
+      readonly pointerIds: readonly [number, number];
     }
   | { readonly kind: "detachWindowGesture" }
   | { readonly kind: "scheduleDragFrame" }
   | { readonly kind: "cancelDragFrame" }
   | { readonly kind: "panViewportBy"; readonly dx: number; readonly dy: number }
+  | { readonly kind: "setViewport"; readonly viewport: CellViewportSnapshot }
   | { readonly kind: "setStoreMarquee"; readonly rect: CellMarqueeRect | null }
   | {
       readonly kind: "commitSelection";
@@ -429,6 +559,13 @@ export type CellCanvasInteractionEffect =
   | { readonly kind: "setStoreActivePortKey"; readonly key: string | null }
   | { readonly kind: "commitConnect"; readonly ends: CellConnectionEnds }
   | {
+      /** A finger tapped a port: offer its pipes by name. */
+      readonly kind: "openPortChooser";
+      readonly cardId: string;
+      /** The tapped port, as `cellPortKey` names it. */
+      readonly portKey: string;
+    }
+  | {
       readonly kind: "notifyConnectDropEmpty";
       readonly event: CellConnectDropEmptyEvent;
     };
@@ -480,7 +617,8 @@ export function wellKey(
   return `${cardId}:${cellPortKey(direction, portId)}`;
 }
 
-function allCardPorts(
+/** Every port a pipe can land on: the card's own and its added plugs. */
+export function allCardPorts(
   card: CellCardModel,
   surface: CellCardSurfaceData | undefined,
 ): readonly CellPort[] {
@@ -895,6 +1033,36 @@ export function previewPoints(
   return [start, { x, y: start.y }, { x, y: end.y }, end];
 }
 
+/**
+ * The ports on other cards that a pipe from `fromPort` could join, in card
+ * order. The one validity check for wiring: a drag snaps only to one of these,
+ * and the port chooser lists exactly these.
+ */
+export function wireCandidates(
+  fromCardId: string,
+  fromPort: CellPort,
+  cards: readonly CellCardModel[],
+  surfaces: Readonly<Record<string, CellCardSurfaceData>>,
+  canConnect: ((candidate: CellConnectionEnds) => boolean) | undefined,
+): { card: CellCardModel; port: CellPort; ends: CellConnectionEnds }[] {
+  const wanted = fromPort.direction === "output" ? "input" : "output";
+  const found: {
+    card: CellCardModel;
+    port: CellPort;
+    ends: CellConnectionEnds;
+  }[] = [];
+  for (const other of cards) {
+    if (other.id === fromCardId) continue;
+    for (const candidate of allCardPorts(other, surfaces[other.id])) {
+      if (candidate.direction !== wanted) continue;
+      const ends = connectionEnds(fromCardId, fromPort, other.id, candidate);
+      if (canConnect && !canConnect(ends)) continue;
+      found.push({ card: other, port: candidate, ends });
+    }
+  }
+  return found;
+}
+
 export function findWireTarget(
   fromCardId: string,
   fromPort: CellPort,
@@ -904,25 +1072,20 @@ export function findWireTarget(
   punched: boolean,
   canConnect: ((candidate: CellConnectionEnds) => boolean) | undefined,
 ): WireTarget | null {
-  const wanted = fromPort.direction === "output" ? "input" : "output";
   let target: WireTarget | null = null;
   let nearest = WIRE_SNAP_RADIUS;
-  for (const other of cards) {
-    if (other.id === fromCardId) continue;
-    for (const candidate of allCardPorts(other, surfaces[other.id])) {
-      if (candidate.direction !== wanted) continue;
-      if (
-        canConnect &&
-        !canConnect(connectionEnds(fromCardId, fromPort, other.id, candidate))
-      ) {
-        continue;
-      }
-      const centre = portAnchorCenter(other, candidate, punched);
-      const distance = Math.hypot(centre.x - cursor.x, centre.y - cursor.y);
-      if (distance <= nearest) {
-        nearest = distance;
-        target = { cardId: other.id, port: candidate, centre };
-      }
+  for (const { card, port } of wireCandidates(
+    fromCardId,
+    fromPort,
+    cards,
+    surfaces,
+    canConnect,
+  )) {
+    const centre = portAnchorCenter(card, port, punched);
+    const distance = Math.hypot(centre.x - cursor.x, centre.y - cursor.y);
+    if (distance <= nearest) {
+      nearest = distance;
+      target = { cardId: card.id, port, centre };
     }
   }
   return target;
@@ -1070,6 +1233,8 @@ function cancelActive(state: State, exec: Exec): State {
     case "idle":
       return state;
     case "panning":
+    case "touchPress":
+    case "pinching":
       exec({ kind: "detachWindowGesture" });
       return { ...state, phase: IDLE_PHASE };
     case "marquee":
@@ -1111,6 +1276,7 @@ function onStartPan(
       kind: "panning",
       pointerId: action.pointerId,
       lastClient: action.clientPoint,
+      touch: false,
     },
   };
 }
@@ -1235,6 +1401,9 @@ function onCardPointerDown(
   action: Extract<CellCanvasInteractionAction, { kind: "cardPointerDown" }>,
   exec: Exec,
 ): State {
+  if (action.asSecondFinger && firstFingerOf(state.phase) !== null) {
+    return onTouchDown(state, action.asSecondFinger, exec);
+  }
   const base = cancelActive(state, exec);
   const card = action.index.cardsById.get(action.cardId);
   if (!card) return base;
@@ -1278,8 +1447,11 @@ function onCardPointerDown(
   const phase: DraggingCardsPhase = {
     kind: "draggingCards",
     pointerId: action.pointerId,
+    touch: action.touch ?? false,
+    pressedAt: action.now ?? 0,
     anchorCardId: action.cardId,
     startClient: action.clientPoint,
+    lastClient: action.clientPoint,
     movedBeyondClick: false,
     pointerReleased: false,
     shiftPressed: action.shiftKey,
@@ -1479,14 +1651,19 @@ function onDragMove(
   ) {
     return state;
   }
-  let next = state.phase;
+  let next: DraggingCardsPhase = state.phase.touch
+    ? { ...state.phase, lastClient: action.clientPoint }
+    : state.phase;
   let activated = false;
   if (!next.movedBeyondClick) {
     const travelled = Math.hypot(
       action.clientPoint.x - next.startClient.x,
       action.clientPoint.y - next.startClient.y,
     );
-    if (travelled < DRAG_THRESHOLD_PX) return state;
+    if (travelled < DRAG_THRESHOLD_PX) {
+      // Only a finger's resting point matters, for a pinch that may follow.
+      return next === state.phase ? state : { ...state, phase: next };
+    }
     next = activateDrag(next);
     activated = true;
     exec({ kind: "notifyDragProgress", moves: movesFrom(next) });
@@ -1550,7 +1727,9 @@ function onDragUp(
   if (!phase.movedBeyondClick) {
     exec({ kind: "detachWindowGesture" });
     exec({ kind: "cancelDragFrame" });
-    if (!phase.shiftPressed && phase.wasSelectedBefore) {
+    const longPress =
+      phase.touch && action.now - phase.pressedAt >= TOUCH_LONG_PRESS_MS;
+    if (!phase.shiftPressed && phase.wasSelectedBefore && !longPress) {
       exec({
         kind: "commitSelection",
         selection: { cardIds: [phase.anchorCardId], pipeIds: [] },
@@ -1648,6 +1827,9 @@ function onStartResize(
   action: Extract<CellCanvasInteractionAction, { kind: "startResize" }>,
   exec: Exec,
 ): State {
+  if (action.asSecondFinger && firstFingerOf(state.phase) !== null) {
+    return onTouchDown(state, action.asSecondFinger, exec);
+  }
   if (!action.editable) return state;
   const base = cancelActive(state, exec);
   const preview: CellResizeCommit = {
@@ -1735,6 +1917,9 @@ function onStartConnect(
   action: Extract<CellCanvasInteractionAction, { kind: "startConnect" }>,
   exec: Exec,
 ): State {
+  if (action.asSecondFinger && firstFingerOf(state.phase) !== null) {
+    return onTouchDown(state, action.asSecondFinger, exec);
+  }
   const base = cancelActive(state, exec);
   const target = findWireTarget(
     action.fromCardId,
@@ -1760,6 +1945,7 @@ function onStartConnect(
       fromPort: action.fromPort,
       cursor: action.cursor,
       target,
+      touchStartClient: action.asSecondFinger?.clientPoint ?? null,
     },
   };
 }
@@ -1817,6 +2003,21 @@ function onConnectEnd(
   exec({ kind: "detachWindowGesture" });
   exec({ kind: "setStoreActivePortKey", key: null });
   if (action.isCancel) return { ...state, phase: IDLE_PHASE };
+  // A port is a few pixels wide under a fingertip, and a tap on it draws no
+  // pipe: it opens the port chooser on that port.
+  const start = phase.touchStartClient;
+  if (
+    start !== null &&
+    Math.hypot(action.clientPoint.x - start.x, action.clientPoint.y - start.y) <
+      TOUCH_SLOP_PX
+  ) {
+    exec({
+      kind: "openPortChooser",
+      cardId: phase.fromCardId,
+      portKey: cellPortKey(phase.fromPort.direction, phase.fromPort.id),
+    });
+    return { ...state, phase: IDLE_PHASE };
+  }
   if (phase.target === null) {
     const event: CellConnectDropEmptyEvent = {
       sourceCardId: phase.fromCardId,
@@ -1845,6 +2046,236 @@ function onConnectEnd(
   return { ...state, phase: IDLE_PHASE };
 }
 
+// ---------------------------------------------------------------------------
+// Touch: a finger on the background or a card's plate taps or pans, two
+// fingers pinch. A card moves only from a deliberate drag on its header.
+
+/** Where the first finger is when a second one lands, or `null` if it cannot pinch. */
+function firstFingerOf(phase: CellCanvasGesturePhase): TouchPoint | null {
+  switch (phase.kind) {
+    case "touchPress":
+      return { pointerId: phase.pointerId, client: phase.lastClient };
+    case "panning":
+      if (!phase.touch) return null;
+      return { pointerId: phase.pointerId, client: phase.lastClient };
+    case "draggingCards":
+      if (!phase.touch || phase.pointerReleased) return null;
+      return { pointerId: phase.pointerId, client: phase.lastClient };
+    default:
+      return null;
+  }
+}
+
+function midpoint(a: WorldPoint, b: WorldPoint): WorldPoint {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function onTouchDown(
+  state: State,
+  action: CellTouchDownAction,
+  exec: Exec,
+): State {
+  const first = firstFingerOf(state.phase);
+  if (first === null) {
+    // A third finger during a pinch, or a finger during a mouse gesture or
+    // wiring, leaves the gesture alone.
+    if (state.phase.kind !== "idle") return state;
+    exec({
+      kind: "attachWindowGesture",
+      gesture: "touchPress",
+      pointerId: action.pointerId,
+    });
+    return {
+      ...state,
+      phase: {
+        kind: "touchPress",
+        pointerId: action.pointerId,
+        cardId: action.cardId,
+        startClient: action.clientPoint,
+        lastClient: action.clientPoint,
+        pressedAt: action.now,
+      },
+    };
+  }
+  if (first.pointerId === action.pointerId) return state;
+  // A header drag that turns into a pinch puts its cards back.
+  const base = cancelActive(state, exec);
+  const second: TouchPoint = {
+    pointerId: action.pointerId,
+    client: action.clientPoint,
+  };
+  const centre = midpoint(first.client, second.client);
+  const view = action.viewport;
+  const anchorWorld = {
+    x: (centre.x - action.origin.x - view.x) / view.zoom,
+    y: (centre.y - action.origin.y - view.y) / view.zoom,
+  };
+  exec({
+    kind: "attachWindowGesture",
+    gesture: "pinch",
+    pointerIds: [first.pointerId, second.pointerId],
+  });
+  return {
+    ...base,
+    phase: {
+      kind: "pinching",
+      a: first,
+      b: second,
+      origin: action.origin,
+      startDistance: Math.max(
+        Math.hypot(
+          first.client.x - second.client.x,
+          first.client.y - second.client.y,
+        ),
+        1,
+      ),
+      startZoom: view.zoom,
+      anchorWorld,
+      minZoom: action.minZoom,
+      maxZoom: action.maxZoom,
+    },
+  };
+}
+
+function onTouchPressMove(
+  state: State,
+  action: Extract<CellCanvasInteractionAction, { kind: "touchPressMove" }>,
+  exec: Exec,
+): State {
+  const phase = state.phase;
+  if (phase.kind !== "touchPress" || phase.pointerId !== action.pointerId) {
+    return state;
+  }
+  const travelled = Math.hypot(
+    action.clientPoint.x - phase.startClient.x,
+    action.clientPoint.y - phase.startClient.y,
+  );
+  if (travelled < TOUCH_SLOP_PX) {
+    return { ...state, phase: { ...phase, lastClient: action.clientPoint } };
+  }
+  // The slop is paid back at once, so the canvas stays under the finger.
+  exec({ kind: "detachWindowGesture" });
+  exec({
+    kind: "panViewportBy",
+    dx: action.clientPoint.x - phase.startClient.x,
+    dy: action.clientPoint.y - phase.startClient.y,
+  });
+  exec({
+    kind: "attachWindowGesture",
+    gesture: "pan",
+    pointerId: action.pointerId,
+  });
+  return {
+    ...state,
+    phase: {
+      kind: "panning",
+      pointerId: action.pointerId,
+      lastClient: action.clientPoint,
+      touch: true,
+    },
+  };
+}
+
+function onTouchPressEnd(
+  state: State,
+  action: Extract<CellCanvasInteractionAction, { kind: "touchPressEnd" }>,
+  exec: Exec,
+): State {
+  const phase = state.phase;
+  if (phase.kind !== "touchPress" || phase.pointerId !== action.pointerId) {
+    return state;
+  }
+  exec({ kind: "detachWindowGesture" });
+  if (action.isCancel) return { ...state, phase: IDLE_PHASE };
+  // The canvas menu opens on this lift; a tap here would close it again.
+  if (action.now - phase.pressedAt >= TOUCH_LONG_PRESS_MS) {
+    return { ...state, phase: IDLE_PHASE };
+  }
+  if (phase.cardId === null) {
+    exec({ kind: "clearSelection" });
+    exec({ kind: "invokePaneClick" });
+  } else {
+    exec({
+      kind: "commitSelection",
+      selection: { cardIds: [phase.cardId], pipeIds: [] },
+    });
+  }
+  return { ...state, phase: IDLE_PHASE };
+}
+
+function onPinchMove(
+  state: State,
+  action: Extract<CellCanvasInteractionAction, { kind: "pinchMove" }>,
+  exec: Exec,
+): State {
+  const phase = state.phase;
+  if (phase.kind !== "pinching") return state;
+  const moved = { pointerId: action.pointerId, client: action.clientPoint };
+  let next: PinchingPhase;
+  if (phase.a.pointerId === action.pointerId) {
+    next = { ...phase, a: moved };
+  } else if (phase.b.pointerId === action.pointerId) {
+    next = { ...phase, b: moved };
+  } else {
+    return state;
+  }
+  const distance = Math.hypot(
+    next.a.client.x - next.b.client.x,
+    next.a.client.y - next.b.client.y,
+  );
+  const zoom = Math.min(
+    Math.max((next.startZoom * distance) / next.startDistance, next.minZoom),
+    next.maxZoom,
+  );
+  // The world point first under the midpoint follows the midpoint, so two
+  // fingers moving together also pan.
+  const centre = midpoint(next.a.client, next.b.client);
+  exec({
+    kind: "setViewport",
+    viewport: {
+      x: centre.x - next.origin.x - next.anchorWorld.x * zoom,
+      y: centre.y - next.origin.y - next.anchorWorld.y * zoom,
+      zoom,
+    },
+  });
+  return { ...state, phase: next };
+}
+
+function onPinchEnd(
+  state: State,
+  action: Extract<CellCanvasInteractionAction, { kind: "pinchEnd" }>,
+  exec: Exec,
+): State {
+  const phase = state.phase;
+  if (phase.kind !== "pinching") return state;
+  let remaining: TouchPoint;
+  if (phase.a.pointerId === action.pointerId) {
+    remaining = phase.b;
+  } else if (phase.b.pointerId === action.pointerId) {
+    remaining = phase.a;
+  } else {
+    return state;
+  }
+  exec({ kind: "detachWindowGesture" });
+  // The browser took the touch: nothing continues under the other finger.
+  if (action.isCancel) return { ...state, phase: IDLE_PHASE };
+  // The finger left down keeps panning from where it is, with no jump.
+  exec({
+    kind: "attachWindowGesture",
+    gesture: "pan",
+    pointerId: remaining.pointerId,
+  });
+  return {
+    ...state,
+    phase: {
+      kind: "panning",
+      pointerId: remaining.pointerId,
+      lastClient: remaining.client,
+      touch: true,
+    },
+  };
+}
+
 export const cellCanvasInteractionReducer: EffectReducer<
   CellCanvasInteractionState,
   CellCanvasInteractionAction,
@@ -1857,6 +2288,16 @@ export const cellCanvasInteractionReducer: EffectReducer<
       return onPanMove(state, action, exec);
     case "panEnd":
       return onPanEnd(state, action, exec);
+    case "touchDown":
+      return onTouchDown(state, action, exec);
+    case "touchPressMove":
+      return onTouchPressMove(state, action, exec);
+    case "touchPressEnd":
+      return onTouchPressEnd(state, action, exec);
+    case "pinchMove":
+      return onPinchMove(state, action, exec);
+    case "pinchEnd":
+      return onPinchEnd(state, action, exec);
     case "startMarquee":
       return onStartMarquee(state, action, exec);
     case "marqueeMove":

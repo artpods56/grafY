@@ -22,6 +22,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Toast } from "@base-ui/react/toast";
 import {
   Bot,
+  Cable,
   Circle,
   Copy,
   FilePlus2,
@@ -97,6 +98,7 @@ import type {
 } from "../authoring/node-catalog";
 import { Button, IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
+import type { ScreenBox } from "../cell-canvas/cell-fit-clearance";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import { artifactGroupingDisabledReason } from "../artifacts/artifact-grouping";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
@@ -235,6 +237,7 @@ import {
 } from "../authoring/node-catalog";
 import { workbenchProjectPath } from "../routes";
 import { useNodeRegistry } from "@/hooks/use-api";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   artifactDropRowAt,
   artifactDropTargetFitsNode,
@@ -331,6 +334,48 @@ const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
   maxZoom: 0.88,
 };
+
+/** The phone layouts, matching the chrome's own breakpoints. */
+const COMPACT_CANVAS_QUERY = "(max-width: 720px), (max-height: 500px)";
+
+/**
+ * What floats over the canvas on a phone, as it is laid out now: everything
+ * tagged `data-canvas-fit-clearance`, plus the app's fixed mobile header. There
+ * the chrome covers a third of the canvas, so a fit must keep clear of it; on a
+ * larger screen the fit's padding already does, and this returns null.
+ */
+function compactCanvasChrome(): ScreenBox[] | null {
+  if (!window.matchMedia(COMPACT_CANVAS_QUERY).matches) return null;
+  const boxes: ScreenBox[] = [];
+  const chrome = document.querySelectorAll(
+    '[data-canvas-fit-clearance="true"], header',
+  );
+  for (const element of chrome) {
+    if (
+      element.tagName === "HEADER" &&
+      window.getComputedStyle(element).position !== "fixed"
+    ) {
+      continue;
+    }
+    const rect = element.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) continue;
+    boxes.push({
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+    });
+  }
+  return boxes;
+}
+
+function deleteSelectionTitle(nodeCount: number, pipeCount: number): string {
+  const parts: string[] = [];
+  if (nodeCount) parts.push(`${nodeCount} node${nodeCount === 1 ? "" : "s"}`);
+  if (pipeCount) parts.push(`${pipeCount} pipe${pipeCount === 1 ? "" : "s"}`);
+  if (parts.length === 0) return "Select nodes or pipes to delete";
+  return `Delete the selected ${parts.join(" and ")}`;
+}
 
 interface WorkbenchProps {
   workspaceId: string;
@@ -2188,6 +2233,7 @@ function WorkbenchBody({
       meta,
       clientPoint,
       flowPosition,
+      askForNode = false,
     }: {
       fromNode: WorkflowNode;
       port: Port;
@@ -2196,6 +2242,12 @@ function WorkbenchBody({
       meta: PortMeta;
       clientPoint: XYPosition;
       flowPosition: XYPosition;
+      /**
+       * The port chooser asked for a node by name: nothing was released, so
+       * the point is not hit-tested and a list output opens discovery rather
+       * than laying an artifact card.
+       */
+      askForNode?: boolean;
     }) => {
       if (!registry) return;
       const upstream = meta.direction === "input";
@@ -2208,6 +2260,7 @@ function WorkbenchBody({
           : null;
       if (
         !upstream &&
+        !askForNode &&
         outputReleasePlacesArtifactCard({
           onCanvas: canvasAtPoint(clientPoint.x, clientPoint.y),
           // The released handle is the ball on screen. A mapped output is a
@@ -2271,7 +2324,7 @@ function WorkbenchBody({
               registry,
               nodes: catalogNodes,
             });
-      if (!canvasAtPoint(clientPoint.x, clientPoint.y)) return;
+      if (!askForNode && !canvasAtPoint(clientPoint.x, clientPoint.y)) return;
       if (!candidates.length) {
         if (!upstream) placeOutputCard(fromNode.id, port.name, flowPosition);
         return;
@@ -2737,6 +2790,25 @@ function WorkbenchBody({
     canvasReady,
     removeCellElements,
     running,
+    selectedNodeIds,
+    setPendingConnectionRoute,
+    setRunError,
+  ]);
+
+  // The dock's Delete takes the pipes too: on a phone a selected pipe has no
+  // Delete key, and its pill's remove control is a 16px target.
+  const selectedPipeCount = selectedEdgeIdSet.size;
+  const deleteSelection = React.useCallback(() => {
+    if (!canvasReady || running) return;
+    if (!selectedNodeIds.length && !selectedEdgeIdSet.size) return;
+    setPendingConnectionRoute(null);
+    setRunError(null);
+    removeCellElements(selectedNodeIds, [...selectedEdgeIdSet]);
+  }, [
+    canvasReady,
+    removeCellElements,
+    running,
+    selectedEdgeIdSet,
     selectedNodeIds,
     setPendingConnectionRoute,
     setRunError,
@@ -3680,6 +3752,22 @@ function WorkbenchBody({
     () => new Set(selectedNodeIds),
     [selectedNodeIds],
   );
+  // On a phone a port is a few pixels wide: one selected card with ports gets
+  // a "Connect" button here, at the dock's breakpoints (`s.dockTouch`: 720px
+  // wide, or a phone on its side), which opens the canvas's port chooser. A
+  // desktop keeps the card's "⋯ → Connect…".
+  const phoneCanvas = useMediaQuery("(max-width: 720px), (max-height: 500px)");
+  const [onlySelectedCardId] = selectedNodeIds;
+  const connectCardId =
+    phoneCanvas &&
+    localAuthoringEnabled &&
+    selectedNodeIds.length === 1 &&
+    onlySelectedCardId !== undefined &&
+    cellScene?.graph.cards.some(
+      (card) => card.id === onlySelectedCardId && card.ports.length > 0,
+    )
+      ? onlySelectedCardId
+      : null;
   const moveCellCards: NonNullable<CellCanvasProps["onMoveCards"]> = (
     moves,
   ) => {
@@ -3748,15 +3836,17 @@ function WorkbenchBody({
     closeContextualDiscovery();
     closeInspectedPipe();
     if (!canEditProject || !localAuthoringEnabledRef.current) return;
-    const target = document.elementFromPoint(
-      event.clientPoint.x,
-      event.clientPoint.y,
-    );
+    // The chooser names a spot beside the card; only a release is hit-tested.
+    const askForNode = event.trigger === "chooser";
+    const target = askForNode
+      ? null
+      : document.elementFromPoint(event.clientPoint.x, event.clientPoint.y);
     if (
-      !target?.closest('[data-cell-canvas="true"]') ||
-      target.closest(
-        '[data-cell-card="true"], [data-cell-canvas-chrome="true"]',
-      )
+      !askForNode &&
+      (!target?.closest('[data-cell-canvas="true"]') ||
+        target.closest(
+          '[data-cell-card="true"], [data-cell-canvas-chrome="true"]',
+        ))
     )
       return;
     if (
@@ -3783,6 +3873,7 @@ function WorkbenchBody({
       ...resolved,
       clientPoint: event.clientPoint,
       flowPosition: event.worldPoint,
+      askForNode,
     });
   };
 
@@ -3906,7 +3997,7 @@ function WorkbenchBody({
       : collectsIntoSequence;
   const showTidySelection = selectedForegroundCount > 1;
   const selectionToolbar =
-    showArtifactCollect || showTidySelection ? (
+    showArtifactCollect || showTidySelection || connectCardId ? (
       <>
         <span {...stylex.props(s.selectionLabel)}>
           {selectedNodeCount} selected
@@ -3925,7 +4016,7 @@ function WorkbenchBody({
                 collectionDisabledReason ??
                 `Collect ${selectedCollectionSources.length} selected artifacts into one collection`
               }
-              xstyle={phoneTouch.rail}
+              xstyle={s.dockTouch}
               onClick={collectSelectedArtifacts}
             >
               <Layers size={13} />
@@ -3950,11 +4041,24 @@ function WorkbenchBody({
                   : `Collect ${selectedArtifactCards.length} selected artifacts into an ordered sequence`
                 : "Select artifacts of the same type to collect")
             }
-            xstyle={phoneTouch.rail}
+            xstyle={s.dockTouch}
             onClick={collectSelectedArtifacts}
           >
             <Layers size={13} />
             Collect
+          </Button>
+        ) : null}
+        {connectCardId ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            title="Connect a port on this card by name"
+            xstyle={s.dockTouch}
+            onClick={() => cellCanvasHandle?.openPortChooser(connectCardId)}
+          >
+            <Cable size={13} />
+            Connect
           </Button>
         ) : null}
         {showTidySelection ? (
@@ -3964,7 +4068,7 @@ function WorkbenchBody({
             size="sm"
             disabled={!canTidySelection}
             title="Resize and arrange the selected cards left to right"
-            xstyle={phoneTouch.rail}
+            xstyle={s.dockTouch}
             onClick={() => runCanvasCleanup("selected")}
           >
             <LayoutGrid size={13} />
@@ -4083,6 +4187,7 @@ function WorkbenchBody({
                 selectedPipeIds={selectedEdgeIdSet}
                 inspectedPipeId={activeInspectedPipe?.pipe.edge.id ?? null}
                 autoFitOnMount={false}
+                getFitObstacles={compactCanvasChrome}
                 exposeDebugApi={process.env.NODE_ENV !== "production"}
                 onHandleReady={setCellCanvasHandle}
                 onViewportZoomChange={setViewportZoom}
@@ -4196,6 +4301,7 @@ function WorkbenchBody({
                 {selectionToolbar ? (
                   <div
                     data-cell-canvas-chrome="true"
+                    data-canvas-fit-clearance="true"
                     {...stylex.props(
                       s.selectionToolbar,
                       s.cellSelectionToolbar,
@@ -4285,7 +4391,11 @@ function WorkbenchBody({
         />
       )}
 
-      <aside aria-label="Canvas actions" {...stylex.props(s.toolDock)}>
+      <aside
+        aria-label="Canvas actions"
+        data-canvas-fit-clearance="true"
+        {...stylex.props(s.toolDock)}
+      >
         <IconButton
           size="lg"
           variant="ghost"
@@ -4294,7 +4404,7 @@ function WorkbenchBody({
           aria-pressed={libraryOpen}
           disabled={!registry || !localAuthoringEnabled}
           xstyle={[
-            phoneTouch.rail,
+            s.dockTouch,
             s.dockButton,
             libraryOpen && s.dockButtonActive,
           ]}
@@ -4313,7 +4423,7 @@ function WorkbenchBody({
           label="Create artifact"
           title="Create artifact"
           disabled={!localAuthoringEnabled}
-          xstyle={[phoneTouch.rail, s.dockButton]}
+          xstyle={[s.dockTouch, s.dockButton]}
           {...firefoxDynamicButtonProps}
           onClick={() => {
             closeGraphBrowser();
@@ -4335,7 +4445,7 @@ function WorkbenchBody({
             aria-expanded={shapesMenuOpen}
             aria-haspopup="menu"
             xstyle={[
-              phoneTouch.rail,
+              s.dockTouch,
               s.dockButton,
               shapesMenuOpen && s.dockButtonActive,
             ]}
@@ -4392,7 +4502,7 @@ function WorkbenchBody({
           label="Add Agent"
           title="Add an Agent to chat with on the canvas"
           disabled={!canEditProject}
-          xstyle={[phoneTouch.rail, s.dockButton]}
+          xstyle={[s.dockTouch, s.dockButton]}
           {...firefoxDynamicButtonProps}
           onClick={() => {
             const id = createUuid();
@@ -4428,7 +4538,7 @@ function WorkbenchBody({
               : "Save the Project to browse its Runs"
           }
           disabled={!projectId}
-          xstyle={[phoneTouch.rail, s.dockButton]}
+          xstyle={[s.dockTouch, s.dockButton]}
           onClick={(event) => {
             setLibraryOpen(false);
             setLabPanelOpen(false);
@@ -4454,7 +4564,7 @@ function WorkbenchBody({
             aria-haspopup="dialog"
             disabled={!canCleanUpCanvas}
             xstyle={[
-              phoneTouch.rail,
+              s.dockTouch,
               s.dockButton,
               cleanupPanelOpen && s.dockButtonActive,
             ]}
@@ -4496,7 +4606,7 @@ function WorkbenchBody({
             (!selectedWorkflowCount && !selectedViewerCount) ||
             !localAuthoringEnabled
           }
-          xstyle={[phoneTouch.rail, s.dockButton]}
+          xstyle={[s.dockTouch, s.dockButton, s.dockSelectionAction]}
           onClick={duplicateSelectedNodes}
         >
           <Copy size={14} />
@@ -4505,16 +4615,14 @@ function WorkbenchBody({
           size="lg"
           variant="danger"
           label="Delete"
-          title={
-            selectedNodeCount
-              ? `Delete ${selectedNodeCount} selected node${selectedNodeCount === 1 ? "" : "s"}`
-              : "Select one or more nodes to delete"
-          }
+          title={deleteSelectionTitle(selectedNodeCount, selectedPipeCount)}
           disabled={
-            !canvasReady || !selectedNodeCount || !localAuthoringEnabled
+            !canvasReady ||
+            (!selectedNodeCount && !selectedPipeCount) ||
+            !localAuthoringEnabled
           }
-          xstyle={[phoneTouch.rail, s.dockDangerButton]}
-          onClick={deleteSelectedNodes}
+          xstyle={[s.dockTouch, s.dockDangerButton, s.dockSelectionAction]}
+          onClick={deleteSelection}
         >
           <Trash2 size={14} />
         </IconButton>

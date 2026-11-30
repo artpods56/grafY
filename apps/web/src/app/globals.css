@@ -19,7 +19,9 @@
   --font-geist-sans: Geist, Inter, ui-sans-serif, system-ui, sans-serif;
   --font-geist-mono:
     "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --grafy-rail-width: 220px;
+  /* A phone on its side puts its notch at the left edge; the rail grows by the
+   * inset (0 everywhere else) and pads its column clear of it. */
+  --grafy-rail-width: calc(220px + env(safe-area-inset-left, 0px));
   --grafy-rail-transition: 180ms;
   /* The workbench side panel is the second pane of the sidebar: the shell gives
    * up this width and the panel paints it. Closed means 0, so the canvas takes
@@ -32,7 +34,7 @@
 }
 
 :root[data-rail-collapsed="true"] {
-  --grafy-rail-width: 64px;
+  --grafy-rail-width: calc(64px + env(safe-area-inset-left, 0px));
 }
 
 :root.grafy-rail-resizing {
@@ -306,7 +308,7 @@ body.grafy-side-panel-resizing {
 
 @media (max-width: 860px) {
   :root {
-    --grafy-rail-width: 64px;
+    --grafy-rail-width: calc(64px + env(safe-area-inset-left, 0px));
   }
 }
 
@@ -596,7 +598,8 @@ body.grafy-side-panel-resizing {
     display: flex;
     flex-direction: column;
     gap: 20px;
-    padding: 20px var(--grafy-rail-pad) 14px;
+    padding: 20px var(--grafy-rail-pad) 14px
+      calc(var(--grafy-rail-pad) + env(safe-area-inset-left, 0px));
     overflow: hidden;
     border-right: 1px solid light-dark(#d9d9d9, #2a2a2a);
     background: light-dark(#ffffff, #111111);

@@ -34,7 +34,9 @@ export const railStyles = stylex.create({
     },
     "@media (max-width: 620px)": {
       position: "fixed",
-      zIndex: 80,
+      // Above the open phone rail (85) so the bar stays visible, under the
+      // side-panel drawer (90) and dialogs (100).
+      zIndex: 88,
       top: 0,
       right: 0,
       left: 0,
@@ -105,6 +107,8 @@ export const railStyles = stylex.create({
   },
   mobileBackdropOpen: {
     "@media (max-width: 620px)": {
+      // With the rail, above app toasts (80) and under the rail itself (85).
+      zIndex: 84,
       opacity: 1,
       pointerEvents: "auto",
     },
@@ -135,7 +139,8 @@ export const railStyles = stylex.create({
     display: "flex",
     flexDirection: "column",
     gap: "16px",
-    padding: "16px var(--grafy-rail-pad) 12px",
+    padding:
+      "16px var(--grafy-rail-pad) 12px calc(var(--grafy-rail-pad) + env(safe-area-inset-left, 0px))",
     overflow: "hidden",
     borderRightWidth: "1px",
     borderRightStyle: "solid",
@@ -177,6 +182,10 @@ export const railStyles = stylex.create({
   },
   railMobileOpen: {
     "@media (max-width: 620px)": {
+      // App toasts are 80. The scrim is 84, this rail is 85, the phone header
+      // is 88, a portaled rail menu is 89, the side-panel drawer is 90, and
+      // dialogs stay at 100. Desktop keeps the rail at 50.
+      zIndex: 85,
       transform: "translateX(0)",
       visibility: "visible",
       transitionDelay: "0s",
@@ -707,7 +716,11 @@ export const railStyles = stylex.create({
   },
 
   accountPositioner: {
-    zIndex: 80,
+    zIndex: {
+      default: 80,
+      // Portaled to the document, so on a phone it has to clear the open rail.
+      "@media (max-width: 620px)": 89,
+    },
   },
   accountMenu: {
     minWidth: "212px",

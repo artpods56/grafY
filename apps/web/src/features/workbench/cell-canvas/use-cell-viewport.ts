@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { fitAroundObstacles, type ScreenBox } from "./cell-fit-clearance";
 import type { StageViewport } from "./cell-glass-stage";
 import type { WorldPoint } from "./cell-model";
 
@@ -32,6 +33,12 @@ export interface UseCellViewportOptions {
    * e.g. for a docked floating inspector panel on the left. Default `0`.
    */
   fitLeftClearance?: number;
+  /**
+   * The floating chrome over the canvas, in client coordinates, read at each
+   * fit. When it returns boxes, a fit keeps the graph clear of all of them
+   * instead of honouring `fitLeftClearance`; `null` keeps the plain fit.
+   */
+  getFitObstacles?: () => readonly ScreenBox[] | null;
 }
 
 export interface UseCellViewportResult {
@@ -39,6 +46,13 @@ export interface UseCellViewportResult {
   panning: boolean;
   setViewport: React.Dispatch<React.SetStateAction<StageViewport>>;
   panBy: (dx: number, dy: number) => void;
+  /**
+   * Sets the viewport on the next animation frame, coalescing calls within
+   * one frame, for a pinch that reports every pointer move.
+   */
+  scheduleViewport: (next: StageViewport) => void;
+  /** The latest viewport, including a pan or pinch not yet rendered. */
+  getViewport: () => StageViewport;
   flushPan: (commit?: boolean) => void;
   zoomAtCenter: (nextZoom: number) => void;
   zoomBy: (factor: number) => void;
@@ -128,7 +142,12 @@ export function useCellViewport(
     maxZoom = MAX_CELL_ZOOM,
     initialViewport,
     fitLeftClearance = 0,
+    getFitObstacles,
   } = options;
+  const getFitObstaclesRef = React.useRef(getFitObstacles);
+  React.useEffect(() => {
+    getFitObstaclesRef.current = getFitObstacles;
+  });
   const [viewport, setViewportState] = React.useState<StageViewport>(
     () => initialViewport ?? DEFAULT_VIEWPORT,
   );
@@ -154,20 +173,30 @@ export function useCellViewport(
     setViewportState(next);
   }, []);
 
-  const panBy = React.useCallback((dx: number, dy: number) => {
-    if (dx === 0 && dy === 0) return;
-    const current = viewportRef.current;
-    viewportRef.current = {
-      ...current,
-      x: current.x + dx,
-      y: current.y + dy,
-    };
+  const schedule = React.useCallback((next: StageViewport) => {
+    viewportRef.current = next;
     if (panFrameRef.current !== null) return;
     panFrameRef.current = window.requestAnimationFrame(() => {
       panFrameRef.current = null;
       setViewportState(viewportRef.current);
     });
   }, []);
+
+  const panBy = React.useCallback(
+    (dx: number, dy: number) => {
+      if (dx === 0 && dy === 0) return;
+      const current = viewportRef.current;
+      schedule({ ...current, x: current.x + dx, y: current.y + dy });
+    },
+    [schedule],
+  );
+
+  const scheduleViewport = React.useCallback(
+    (next: StageViewport) => schedule({ ...next, zoom: clampZoom(next.zoom) }),
+    [schedule, clampZoom],
+  );
+
+  const getViewport = React.useCallback(() => viewportRef.current, []);
 
   const flushPan = React.useCallback((commit = true) => {
     if (panFrameRef.current === null) return;
@@ -357,6 +386,31 @@ export function useCellViewport(
       const box = containerBox(containerRef.current);
       const width = box?.width ?? FALLBACK_WIDTH;
       const height = box?.height ?? FALLBACK_HEIGHT;
+      const obstacles = box ? getFitObstaclesRef.current?.() : null;
+      if (box && obstacles) {
+        const frame = fitAroundObstacles(
+          box,
+          obstacles.map((o) => ({
+            left: o.left - box.left,
+            top: o.top - box.top,
+            right: o.right - box.left,
+            bottom: o.bottom - box.top,
+          })),
+          bounds,
+          paddingRatio,
+          fitMaxZoom,
+        );
+        if (frame) {
+          viewAt(
+            bounds.x + bounds.width / 2,
+            bounds.y + bounds.height / 2,
+            frame.zoom,
+            frame.screenX,
+            frame.screenY,
+          );
+          return;
+        }
+      }
       // On a wide canvas, honor any left clearance (such as a floating panel).
       const wide = width > WIDE_CANVAS;
       const left = wide ? fitLeftClearance : 0;
@@ -409,6 +463,8 @@ export function useCellViewport(
     panning,
     setViewport,
     panBy,
+    scheduleViewport,
+    getViewport,
     flushPan,
     zoomAtCenter,
     zoomBy,

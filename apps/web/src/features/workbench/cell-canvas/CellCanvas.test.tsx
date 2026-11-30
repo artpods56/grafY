@@ -292,6 +292,299 @@ describe("CellCanvas", () => {
     }
   });
 
+  describe("touch", () => {
+    const touch = (
+      type: string,
+      pointerId: number,
+      clientX: number,
+      clientY: number,
+    ) => {
+      // The suite's PointerEvent shim is a bare MouseEvent: give the event the
+      // two fields the canvas reads off a finger.
+      const event = new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        clientX,
+        clientY,
+      });
+      Object.defineProperties(event, {
+        pointerId: { value: pointerId },
+        pointerType: { value: "touch" },
+      });
+      return event;
+    };
+    const transformOf = (container: HTMLElement) =>
+      container.querySelector<HTMLElement>("[data-cell-viewport]")!.style
+        .transform;
+
+    it("taps a plate to select its card and pans the plate without moving it", () => {
+      const onSelectionChange = vi.fn();
+      const onMoveCards = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        selectedCardIds: new Set(["source"]),
+        selectedPipeIds: new Set(),
+        onSelectionChange,
+        onMoveCards,
+      });
+      const sinkPlate = container.querySelector(
+        '[data-card-id="sink"] article',
+      )!;
+      React.act(() => {
+        sinkPlate.dispatchEvent(touch("pointerdown", 4, 500, 120));
+      });
+      // Nothing changes until the finger lifts or travels.
+      expect(onSelectionChange).not.toHaveBeenCalled();
+      React.act(() => {
+        window.dispatchEvent(touch("pointerup", 4, 502, 121));
+      });
+      expect([...onSelectionChange.mock.calls[0]![0].cardIds]).toEqual([
+        "sink",
+      ]);
+
+      onSelectionChange.mockClear();
+      const before = transformOf(container);
+      React.act(() => {
+        sinkPlate.dispatchEvent(touch("pointerdown", 5, 500, 120));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 5, 540, 150));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointerup", 5, 540, 150));
+      });
+      expect(transformOf(container)).not.toBe(before);
+      expect(transformOf(container)).toBe(
+        "translate3d(40px, 30px, 0) scale(1)",
+      );
+      expect(onMoveCards).not.toHaveBeenCalled();
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("drags a card by its header", () => {
+      const onDragCardsProgress = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        onDragCardsProgress,
+      });
+      const header = container.querySelector(
+        '[data-card-id="sink"] [data-card-header="true"]',
+      )!;
+      React.act(() => {
+        header.dispatchEvent(touch("pointerdown", 6, 500, 60));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 6, 600, 60));
+      });
+      expect(onDragCardsProgress).toHaveBeenCalledWith([
+        expect.objectContaining({ cardId: "sink" }),
+      ]);
+      React.act(() => {
+        window.dispatchEvent(touch("pointerup", 6, 600, 60));
+      });
+      expect(transformOf(container)).toBe("translate3d(0px, 0px, 0) scale(1)");
+    });
+
+    it("pans from a header that cannot move its card", () => {
+      const onDragCardsProgress = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        editable: false,
+        onDragCardsProgress,
+      });
+      const header = container.querySelector(
+        '[data-card-id="sink"] [data-card-header="true"]',
+      )!;
+      React.act(() => {
+        header.dispatchEvent(touch("pointerdown", 6, 500, 60));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 6, 530, 80));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointerup", 6, 530, 80));
+      });
+      expect(onDragCardsProgress).not.toHaveBeenCalled();
+      expect(transformOf(container)).toBe(
+        "translate3d(30px, 20px, 0) scale(1)",
+      );
+    });
+
+    it("keeps the selection through a background pan and clears it on a tap", () => {
+      const onSelectionChange = vi.fn();
+      const onPaneClick = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        selectedCardIds: new Set(["source"]),
+        selectedPipeIds: new Set(),
+        onSelectionChange,
+        onPaneClick,
+      });
+      const canvas = container.querySelector("[data-cell-canvas]")!;
+      React.act(() => {
+        canvas.dispatchEvent(touch("pointerdown", 1, 900, 600));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 1, 930, 600));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointercancel", 1, 930, 600));
+      });
+      expect(onSelectionChange).not.toHaveBeenCalled();
+      expect(onPaneClick).not.toHaveBeenCalled();
+
+      React.act(() => {
+        canvas.dispatchEvent(touch("pointerdown", 2, 900, 600));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointerup", 2, 900, 600));
+      });
+      expect(onPaneClick).toHaveBeenCalledTimes(1);
+      expect([...onSelectionChange.mock.calls[0]![0].cardIds]).toEqual([]);
+    });
+
+    it("pinches about the midpoint and keeps panning with the finger left down", () => {
+      const onSelectionChange = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        selectedCardIds: new Set(["source"]),
+        selectedPipeIds: new Set(),
+        onSelectionChange,
+      });
+      const canvas = container.querySelector("[data-cell-canvas]")!;
+      React.act(() => {
+        canvas.dispatchEvent(touch("pointerdown", 1, 1000, 600));
+      });
+      React.act(() => {
+        canvas.dispatchEvent(touch("pointerdown", 2, 1100, 600));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 2, 1150, 600));
+        window.dispatchEvent(touch("pointermove", 1, 950, 600));
+      });
+      // Frames are batched; lifting a finger commits the pinch.
+      React.act(() => {
+        window.dispatchEvent(touch("pointerup", 1, 950, 600));
+      });
+      // World (1050, 600) stays under the midpoint at zoom 2.
+      expect(transformOf(container)).toBe(
+        "translate3d(-1050px, -600px, 0) scale(2)",
+      );
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 2, 1160, 610));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointerup", 2, 1160, 610));
+      });
+      expect(transformOf(container)).toBe(
+        "translate3d(-1040px, -590px, 0) scale(2)",
+      );
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("leaves a press on a control inside the plate to the control", () => {
+      const onMoveCards = vi.fn();
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        onMoveCards,
+      });
+      const plate = container.querySelector('[data-card-id="sink"] article')!;
+      const control = document.createElement("div");
+      control.className = "nopan";
+      plate.append(control);
+      const before = transformOf(container);
+      React.act(() => {
+        control.dispatchEvent(touch("pointerdown", 3, 500, 120));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 3, 560, 160));
+        window.dispatchEvent(touch("pointerup", 3, 560, 160));
+      });
+      expect(transformOf(container)).toBe(before);
+      expect(onMoveCards).not.toHaveBeenCalled();
+      expect(
+        container
+          .querySelector('[data-card-id="sink"]')
+          ?.getAttribute("data-selected"),
+      ).toBe("true");
+    });
+
+    it("pans from a list row a finger may pan from, though it is a button", () => {
+      const { container } = mountCanvas({ autoFitOnMount: false });
+      const plate = container.querySelector('[data-card-id="sink"] article')!;
+      const row = document.createElement("button");
+      row.setAttribute("data-cell-touch-pan", "true");
+      plate.append(row);
+      React.act(() => {
+        row.dispatchEvent(touch("pointerdown", 6, 500, 120));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 6, 540, 150));
+        window.dispatchEvent(touch("pointerup", 6, 540, 150));
+      });
+      expect(transformOf(container)).toBe(
+        "translate3d(40px, 30px, 0) scale(1)",
+      );
+    });
+
+    it("pans from an unfocused textarea and yields once focused", () => {
+      const { container } = mountCanvas({ autoFitOnMount: false });
+      const plate = container.querySelector('[data-card-id="sink"] article')!;
+      const area = document.createElement("textarea");
+      plate.append(area);
+      React.act(() => {
+        area.dispatchEvent(touch("pointerdown", 11, 500, 120));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 11, 548, 130));
+        window.dispatchEvent(touch("pointerup", 11, 548, 130));
+      });
+      expect(transformOf(container)).toBe(
+        "translate3d(48px, 10px, 0) scale(1)",
+      );
+
+      area.focus();
+      const beforeFocusedDrag = transformOf(container);
+      React.act(() => {
+        area.dispatchEvent(touch("pointerdown", 12, 500, 120));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointermove", 12, 560, 160));
+        window.dispatchEvent(touch("pointerup", 12, 560, 160));
+      });
+      expect(transformOf(container)).toBe(beforeFocusedDrag);
+    });
+
+    it("keeps the chooser a port tap opened through the click the lift still owes", () => {
+      const { container } = mountCanvas({
+        autoFitOnMount: false,
+        editable: true,
+        onConnect: () => {},
+      });
+      const port = container.querySelector(
+        '[data-port-id="in"][data-port-direction="input"]',
+      )!;
+      React.act(() => {
+        port.dispatchEvent(touch("pointerdown", 8, 300, 100));
+      });
+      React.act(() => {
+        window.dispatchEvent(touch("pointerup", 8, 300, 100));
+      });
+      expect(document.querySelector("[data-port-chooser-row]")).not.toBeNull();
+      // The tap's click arrives after the dialog, on its backdrop.
+      const backdrop = document.body;
+      const click = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+      });
+      React.act(() => {
+        backdrop.dispatchEvent(click);
+      });
+      expect(click.defaultPrevented).toBe(true);
+      expect(document.querySelector("[data-port-chooser-row]")).not.toBeNull();
+    });
+  });
+
   it("renders cards, emits selection changes on click, and syncs controlled selection without loops", () => {
     const onSelectionChange = vi.fn();
     const { container, render } = mountCanvas({

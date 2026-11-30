@@ -22,20 +22,41 @@ export interface CanvasZoomControlsProps {
   onFitView: () => void;
 }
 
+/*
+ * Three layouts share one control set:
+ *  - desktop: a horizontal pill in the bottom-right corner;
+ *  - phone portrait (≤720px wide): a vertical column on the right edge, stacked
+ *    above the canvas dock so a thumb reaches Fit without leaving the corner;
+ *  - short landscape (≤500px tall): a horizontal pill in the dock's row, so it
+ *    spends no extra height.
+ * The two phone queries never overlap, and both give every control a 44px target.
+ * `PHONE_DOCK_CLEARANCE` is the dock's phone height (44px target, 5px padding,
+ * 1px border) plus an 8px gap, mirroring `toolDock` in Workbench.styles.ts.
+ */
+const PORTRAIT = "@media (max-width: 720px) and (min-height: 501px)";
+const SHORT = "@media (max-height: 500px)";
+const PHONE_DOCK_CLEARANCE = "64px";
+
 const s = stylex.create({
   root: {
     position: "absolute",
-    right: "18px",
-    bottom: "18px",
-    zIndex: 20,
-    display: {
-      default: "flex",
-      "@media (max-width: 720px)": "none",
+    right: {
+      default: "18px",
+      [PORTRAIT]: "calc(12px + env(safe-area-inset-right, 0px))",
+      [SHORT]: "calc(12px + env(safe-area-inset-right, 0px))",
     },
+    bottom: {
+      default: "18px",
+      [PORTRAIT]: `calc(max(12px, env(safe-area-inset-bottom)) + ${PHONE_DOCK_CLEARANCE})`,
+      [SHORT]: "max(8px, env(safe-area-inset-bottom))",
+    },
+    zIndex: 20,
+    display: "flex",
+    flexDirection: { default: "row", [PORTRAIT]: "column" },
     alignItems: "center",
     gap: "2px",
-    paddingBlock: "5px",
-    paddingInline: "6px",
+    paddingBlock: { default: "5px", [PORTRAIT]: "4px" },
+    paddingInline: { default: "6px", [PORTRAIT]: "4px", [SHORT]: "5px" },
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: "light-dark(rgba(15, 23, 42, 0.1), rgba(255, 255, 255, 0.15))",
@@ -46,6 +67,11 @@ const s = stylex.create({
     WebkitBackdropFilter: "blur(12px)",
     boxShadow: tokens.shadowNodeRaised,
   },
+  /* One owner for the phone target: the kit sets `width`/`height`, these set `min-*`. */
+  touch: {
+    minWidth: { default: "unset", [PORTRAIT]: "44px", [SHORT]: "44px" },
+    minHeight: { default: "unset", [PORTRAIT]: "44px", [SHORT]: "44px" },
+  },
   iconButton: {
     color: {
       default: tokens.colorText,
@@ -54,9 +80,11 @@ const s = stylex.create({
     },
   },
   zoomReset: {
-    minWidth: "50px",
-    paddingInline: "7px",
-    fontSize: tokens.fontSizeSm,
+    minWidth: { default: "50px", [PORTRAIT]: "44px", [SHORT]: "50px" },
+    minHeight: { default: "unset", [PORTRAIT]: "44px", [SHORT]: "44px" },
+    paddingInline: { default: "7px", [PORTRAIT]: "0px" },
+    fontSize: { default: tokens.fontSizeSm, [PORTRAIT]: tokens.fontSizeXs },
+    order: { default: 0, [PORTRAIT]: -1 },
     fontWeight: 500,
     fontVariantNumeric: "tabular-nums",
     color: {
@@ -65,17 +93,22 @@ const s = stylex.create({
       ":disabled": "light-dark(#9CA3AF, #687385)",
     },
   },
+  /* The column reads top to bottom as + / % / − / Fit, the map convention. */
+  zoomInSlot: { order: { default: 0, [PORTRAIT]: -2 } },
   divider: {
-    width: "1px",
-    height: "18px",
+    width: { default: "1px", [PORTRAIT]: "24px" },
+    height: { default: "18px", [PORTRAIT]: "1px", [SHORT]: "24px" },
     flexShrink: 0,
-    marginInline: "4px",
+    marginInline: { default: "4px", [PORTRAIT]: "0px", [SHORT]: "2px" },
+    marginBlock: { default: "0px", [PORTRAIT]: "3px" },
     backgroundColor: tokens.colorDivider,
   },
 });
 
 /**
- * Floating bottom-right zoom and fit control pill for the cell canvas.
+ * Floating zoom and fit controls for the cell canvas: a bottom-right pill on a
+ * desktop, a thumb-height column on a phone held upright, and a pill in the
+ * dock's row on a phone held sideways.
  */
 export function CanvasZoomControls({
   zoom,
@@ -96,6 +129,7 @@ export function CanvasZoomControls({
     <div
       role="group"
       aria-label="Canvas zoom controls"
+      data-canvas-fit-clearance="true"
       {...stylex.props(s.root)}
     >
       <IconButton
@@ -104,7 +138,7 @@ export function CanvasZoomControls({
         label="Zoom out"
         title="Zoom out"
         disabled={disabled || atMinZoom}
-        xstyle={s.iconButton}
+        xstyle={[s.iconButton, s.touch]}
         onClick={onZoomOut}
       >
         <Minus size={14} />
@@ -127,7 +161,7 @@ export function CanvasZoomControls({
         label="Zoom in"
         title="Zoom in"
         disabled={disabled || atMaxZoom}
-        xstyle={s.iconButton}
+        xstyle={[s.iconButton, s.touch, s.zoomInSlot]}
         onClick={onZoomIn}
       >
         <Plus size={14} />
@@ -139,7 +173,7 @@ export function CanvasZoomControls({
         label="Fit view"
         title="Fit workflow"
         disabled={disabled}
-        xstyle={s.iconButton}
+        xstyle={[s.iconButton, s.touch]}
         onClick={onFitView}
       >
         <Maximize2 size={14} />

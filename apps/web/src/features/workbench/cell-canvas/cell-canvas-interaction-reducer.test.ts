@@ -20,6 +20,8 @@ import {
 import { routeCellGraph } from "./cell-router";
 import {
   DRAG_THRESHOLD_PX,
+  TOUCH_LONG_PRESS_MS,
+  TOUCH_SLOP_PX,
   WIRE_SNAP_RADIUS,
   cellCanvasInteractionReducer,
   createInitialCellCanvasInteractionState,
@@ -28,6 +30,7 @@ import {
   type CellCanvasInteractionAction,
   type CellCanvasInteractionEffect,
   type CellCanvasInteractionState,
+  type CellTouchDownAction,
   type OpenSpreadSnapshot,
 } from "./cell-canvas-interaction-reducer";
 
@@ -168,6 +171,7 @@ describe("pan", () => {
       kind: "panning",
       pointerId: 7,
       lastClient: { x: 0, y: 0 },
+      touch: false,
     });
     expect(kinds(started.effects)).toEqual([
       "clearSelection",
@@ -193,6 +197,7 @@ describe("pan", () => {
     expect(moved.state.phase).toMatchObject({
       kind: "panning",
       lastClient: { x: 20, y: 10 },
+      touch: false,
     });
 
     const ended = act(moved.state, { kind: "panEnd", pointerId: 7 });
@@ -784,6 +789,77 @@ describe("connect", () => {
     });
   }
 
+  function fingerOnPort(x: number, y: number) {
+    return act(initial, {
+      kind: "startConnect",
+      pointerId: 5,
+      fromCardId: "source",
+      fromPort,
+      cursor: { x: 0, y: 0 },
+      cards,
+      surfaces: {},
+      punched: false,
+      asSecondFinger: finger(5, x, y, { cardId: "source" }),
+    });
+  }
+
+  it("opens the port chooser when a finger taps a port, even beside a target", () => {
+    const down = fingerOnPort(100, 100);
+    // A target in reach of the tap must not be wired by accident.
+    const near = act(down.state, {
+      kind: "connectMove",
+      pointerId: 5,
+      cursor: sinkCentre,
+      cards,
+      surfaces: {},
+      punched: false,
+    });
+    const lifted = act(near.state, {
+      kind: "connectEnd",
+      pointerId: 5,
+      clientPoint: { x: 100 + TOUCH_SLOP_PX - 1, y: 100 },
+      isCancel: false,
+    });
+    expect(lifted.state.phase).toEqual({ kind: "idle" });
+    expect(lifted.effects).toContainEqual({
+      kind: "openPortChooser",
+      cardId: "source",
+      portKey: "output:out",
+    });
+    expect(kinds(lifted.effects)).not.toContain("commitConnect");
+    expect(kinds(lifted.effects)).not.toContain("notifyConnectDropEmpty");
+  });
+
+  it("wires a finger that drags past the slop, as a mouse does", () => {
+    const down = fingerOnPort(100, 100);
+    const near = act(down.state, {
+      kind: "connectMove",
+      pointerId: 5,
+      cursor: sinkCentre,
+      cards,
+      surfaces: {},
+      punched: false,
+    });
+    const lifted = act(near.state, {
+      kind: "connectEnd",
+      pointerId: 5,
+      clientPoint: { x: 100 + TOUCH_SLOP_PX, y: 100 },
+      isCancel: false,
+    });
+    expect(kinds(lifted.effects)).toContain("commitConnect");
+    expect(kinds(lifted.effects)).not.toContain("openPortChooser");
+  });
+
+  it("never opens the chooser for a mouse click on a port", () => {
+    const lifted = act(begin().state, {
+      kind: "connectEnd",
+      pointerId: 5,
+      clientPoint: { x: 0, y: 0 },
+      isCancel: false,
+    });
+    expect(kinds(lifted.effects)).not.toContain("openPortChooser");
+  });
+
   it("snaps to a port inside the radius and commits that connection", () => {
     expect(WIRE_SNAP_RADIUS).toBe(22);
     const far = begin();
@@ -950,5 +1026,286 @@ describe("exclusive gestures", () => {
     expect(ticked.state).toBe(pressed.state);
     expect(ticked.state.dragFrame).toBeNull();
     expect(ticked.effects).toEqual([]);
+  });
+});
+
+function finger(
+  pointerId: number,
+  x: number,
+  y: number,
+  patch: Partial<CellTouchDownAction> = {},
+): CellTouchDownAction {
+  return {
+    kind: "touchDown",
+    pointerId,
+    clientPoint: { x, y },
+    cardId: null,
+    now: 0,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    origin: { x: 0, y: 0 },
+    minZoom: 0.15,
+    maxZoom: 2,
+    ...patch,
+  };
+}
+
+describe("touch", () => {
+  it("clears the selection only when a background tap lifts", () => {
+    const down = act(initial, finger(3, 50, 50));
+    expect(down.state.phase).toMatchObject({
+      kind: "touchPress",
+      cardId: null,
+    });
+    expect(kinds(down.effects)).toEqual(["attachWindowGesture"]);
+    expect(down.effects[0]).toMatchObject({ gesture: "touchPress" });
+
+    const wobble = act(down.state, {
+      kind: "touchPressMove",
+      pointerId: 3,
+      clientPoint: { x: 50 + TOUCH_SLOP_PX - 1, y: 50 },
+    });
+    expect(wobble.effects).toEqual([]);
+
+    const lifted = act(wobble.state, {
+      kind: "touchPressEnd",
+      pointerId: 3,
+      isCancel: false,
+      now: 120,
+    });
+    expect(lifted.state.phase).toEqual({ kind: "idle" });
+    expect(kinds(lifted.effects)).toEqual([
+      "detachWindowGesture",
+      "clearSelection",
+      "invokePaneClick",
+    ]);
+  });
+
+  it("selects a card whose plate is tapped", () => {
+    const down = act(initial, finger(3, 50, 50, { cardId: "loose" }));
+    const lifted = act(down.state, {
+      kind: "touchPressEnd",
+      pointerId: 3,
+      isCancel: false,
+      now: 120,
+    });
+    expect(lifted.effects).toEqual([
+      { kind: "detachWindowGesture" },
+      {
+        kind: "commitSelection",
+        selection: { cardIds: ["loose"], pipeIds: [] },
+      },
+    ]);
+  });
+
+  it("pans past the slop without touching the selection or jumping", () => {
+    const down = act(initial, finger(3, 50, 50, { cardId: "loose" }));
+    const panned = runEffectSequence(cellCanvasInteractionReducer, down.state, [
+      { kind: "touchPressMove", pointerId: 3, clientPoint: { x: 62, y: 55 } },
+      { kind: "panMove", pointerId: 3, clientPoint: { x: 70, y: 55 } },
+      { kind: "panEnd", pointerId: 3 },
+    ]);
+    expect(panned.effects).toEqual([
+      { kind: "detachWindowGesture" },
+      { kind: "panViewportBy", dx: 12, dy: 5 },
+      { kind: "attachWindowGesture", gesture: "pan", pointerId: 3 },
+      { kind: "panViewportBy", dx: 8, dy: 0 },
+      { kind: "detachWindowGesture" },
+    ]);
+    expect(panned.state.phase).toEqual({ kind: "idle" });
+  });
+
+  it("leaves a long press's lift to the canvas menu", () => {
+    for (const cardId of [null, "loose"]) {
+      const down = act(initial, finger(3, 50, 50, { cardId, now: 1000 }));
+      const lifted = act(down.state, {
+        kind: "touchPressEnd",
+        pointerId: 3,
+        isCancel: false,
+        now: 1000 + TOUCH_LONG_PRESS_MS,
+      });
+      expect(lifted.state.phase).toEqual({ kind: "idle" });
+      expect(kinds(lifted.effects)).toEqual(["detachWindowGesture"]);
+    }
+  });
+
+  it("keeps a multi-selection under a long press on a header", () => {
+    const solo = sceneOf([card("loose", 4, 2), card("stack", 20, 2)]);
+    const action = press(solo, "loose", {
+      touch: true,
+      now: 1000,
+      wasSelectedBefore: true,
+      selectedCardIds: new Set(["loose", "stack"]),
+    });
+    const held = act(act(initial, action).state, {
+      kind: "dragUp",
+      pointerId: 1,
+      now: 1000 + TOUCH_LONG_PRESS_MS,
+    });
+    expect(kinds(held.effects)).not.toContain("commitSelection");
+    const tapped = act(act(initial, action).state, {
+      kind: "dragUp",
+      pointerId: 1,
+      now: 1100,
+    });
+    expect(kinds(tapped.effects)).toContain("commitSelection");
+  });
+
+  it("recovers from a cancelled press without a tap", () => {
+    const down = act(initial, finger(3, 50, 50));
+    const cancelled = act(down.state, {
+      kind: "touchPressEnd",
+      pointerId: 3,
+      isCancel: true,
+      now: 120,
+    });
+    expect(cancelled.state.phase).toEqual({ kind: "idle" });
+    expect(kinds(cancelled.effects)).toEqual(["detachWindowGesture"]);
+  });
+
+  it("pinches about the first midpoint and hands the pan to the finger left down", () => {
+    const view = { x: 100, y: 40, zoom: 1 };
+    const one = act(initial, finger(1, 100, 100, { viewport: view }));
+    const two = act(
+      one.state,
+      finger(2, 200, 100, { viewport: view, origin: { x: 0, y: 0 } }),
+    );
+    expect(two.state.phase).toMatchObject({
+      kind: "pinching",
+      startDistance: 100,
+      anchorWorld: { x: 50, y: 60 },
+    });
+    expect(kinds(two.effects)).toEqual([
+      "detachWindowGesture",
+      "attachWindowGesture",
+    ]);
+    expect(two.effects[1]).toMatchObject({
+      gesture: "pinch",
+      pointerIds: [1, 2],
+    });
+
+    // Spread to twice the distance: zoom doubles about the midpoint (150, 100),
+    // which still shows world (50, 60).
+    const spread = act(two.state, {
+      kind: "pinchMove",
+      pointerId: 2,
+      clientPoint: { x: 250, y: 100 },
+    });
+    const wide = act(spread.state, {
+      kind: "pinchMove",
+      pointerId: 1,
+      clientPoint: { x: 50, y: 100 },
+    });
+    expect(wide.effects).toEqual([
+      { kind: "setViewport", viewport: { x: 50, y: -20, zoom: 2 } },
+    ]);
+
+    // Spreading further holds at the zoom ceiling and keeps the anchor.
+    const beyond = act(wide.state, {
+      kind: "pinchMove",
+      pointerId: 2,
+      clientPoint: { x: 450, y: 100 },
+    });
+    expect(beyond.effects[0]).toMatchObject({
+      viewport: { zoom: 2 },
+    });
+
+    const lifted = act(beyond.state, {
+      kind: "pinchEnd",
+      pointerId: 1,
+      isCancel: false,
+    });
+    expect(lifted.state.phase).toEqual({
+      kind: "panning",
+      pointerId: 2,
+      lastClient: { x: 450, y: 100 },
+      touch: true,
+    });
+    expect(kinds(lifted.effects)).not.toContain("clearSelection");
+    const continued = act(lifted.state, {
+      kind: "panMove",
+      pointerId: 2,
+      clientPoint: { x: 455, y: 101 },
+    });
+    expect(continued.effects).toEqual([
+      { kind: "panViewportBy", dx: 5, dy: 1 },
+    ]);
+  });
+
+  it("starts a pinch from a finger pan, and ends it whole on pointercancel", () => {
+    const panning = runEffectSequence(cellCanvasInteractionReducer, initial, [
+      finger(1, 0, 0),
+      { kind: "touchPressMove", pointerId: 1, clientPoint: { x: 20, y: 0 } },
+    ]).state;
+    expect(panning.phase).toMatchObject({ kind: "panning", touch: true });
+    const pinching = act(panning, finger(2, 120, 0));
+    expect(pinching.state.phase).toMatchObject({
+      kind: "pinching",
+      a: { pointerId: 1, client: { x: 20, y: 0 } },
+    });
+    expect(act(pinching.state, finger(5, 300, 300)).state).toBe(pinching.state);
+    const cancelled = act(pinching.state, {
+      kind: "pinchEnd",
+      pointerId: 2,
+      isCancel: true,
+    });
+    expect(cancelled.state.phase).toEqual({ kind: "idle" });
+    expect(kinds(cancelled.effects)).toEqual(["detachWindowGesture"]);
+  });
+
+  it("does not pinch from a mouse pan", () => {
+    const mousePan = act(initial, {
+      kind: "startPan",
+      pointerId: 1,
+      clientPoint: { x: 0, y: 0 },
+    }).state;
+    expect(act(mousePan, finger(2, 10, 10)).state).toBe(mousePan);
+  });
+
+  it("puts a header drag back when a second finger pinches", () => {
+    const solo = sceneOf([card("loose", 4, 2)]);
+    const pressed = act(initial, press(solo, "loose", { touch: true }));
+    const dragged = act(pressed.state, {
+      kind: "dragMove",
+      pointerId: 1,
+      clientPoint: { x: 40, y: 0 },
+      worldPoint: { x: 40, y: 0 },
+      now: 10,
+      openSpread: null,
+    });
+    expect(dragPhase(dragged.state).movedBeyondClick).toBe(true);
+    const pinch = act(
+      dragged.state,
+      press(solo, "loose", {
+        pointerId: 2,
+        touch: true,
+        asSecondFinger: finger(2, 140, 0, { cardId: "loose" }),
+      }),
+    );
+    expect(pinch.state.phase).toMatchObject({
+      kind: "pinching",
+      a: { pointerId: 1, client: { x: 40, y: 0 } },
+      b: { pointerId: 2 },
+    });
+    expect(pinch.state.dragFrame).toBeNull();
+    expect(kinds(pinch.effects)).toEqual(
+      expect.arrayContaining([
+        "setStoreDraggingCards",
+        "notifyDragProgress",
+        "attachWindowGesture",
+      ]),
+    );
+    expect(kinds(pinch.effects)).not.toContain("commitMoveCards");
+  });
+
+  it("lets a first finger on a header press start an ordinary drag", () => {
+    const solo = sceneOf([card("loose", 4, 2)]);
+    const pressed = act(
+      initial,
+      press(solo, "loose", {
+        touch: true,
+        asSecondFinger: finger(1, 0, 0, { cardId: "loose" }),
+      }),
+    );
+    expect(dragPhase(pressed.state)).toMatchObject({ touch: true });
   });
 });

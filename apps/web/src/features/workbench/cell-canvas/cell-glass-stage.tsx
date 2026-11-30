@@ -318,6 +318,13 @@ const s = stylex.create({
   },
   pipes: { zIndex: 1 },
   glass: { zIndex: 2 },
+  // Unbroken frost: the viewport, not the transformed 200000×200000 sheet.
+  // Same paint as that sheet's rect (colorBg at `frost`).
+  veil: {
+    position: "absolute",
+    inset: 0,
+    pointerEvents: "none",
+  },
   movingOver: { zIndex: 3 },
   // Over the frost and any under-card frame, under the cards: a pipe being
   // wired slides under a card it crosses, as a laid pipe does.
@@ -900,22 +907,24 @@ const RestingUnderlay = React.memo(function RestingUnderlay({
           </svg>
         ) : null}
       </div>
-      {DEPTHS_DEEPEST_FIRST.map((depth) => (
-        <div
-          key={depth}
-          aria-hidden="true"
-          {...stylex.props(s.plane, s.pipes)}
-          style={{
-            transform,
-            filter: depthFilter(blur, liquid, depth),
-            opacity: DEPTH_OPACITY[depth],
-          }}
-        >
-          <svg {...stylex.props(s.planeSvg)}>
-            <PipeLayer pipes={layers[depth]} design={design} depth={depth} />
-          </svg>
-        </div>
-      ))}
+      {DEPTHS_DEEPEST_FIRST.map((depth) =>
+        layers[depth].length === 0 ? null : (
+          <div
+            key={depth}
+            aria-hidden="true"
+            {...stylex.props(s.plane, s.pipes)}
+            style={{
+              transform,
+              filter: depthFilter(blur, liquid, depth),
+              opacity: DEPTH_OPACITY[depth],
+            }}
+          >
+            <svg {...stylex.props(s.planeSvg)}>
+              <PipeLayer pipes={layers[depth]} design={design} depth={depth} />
+            </svg>
+          </div>
+        ),
+      )}
     </>
   );
 });
@@ -1134,6 +1143,19 @@ const RestingGlassPlane = React.memo(function RestingGlassPlane({
     wipedPipeId !== null && wipedIntensity > 0
       ? pipes.find((pipe) => pipe.id === wipedPipeId)
       : undefined;
+  // Nothing is cut out of the frost and no well art is drawn. A viewport veil
+  // matches the masked rect and skips the sheet's GPU-sized masks.
+  if (wells.length === 0 && wiped === undefined) {
+    if (frost <= 0) return null;
+    return (
+      <div
+        aria-hidden="true"
+        data-cell-frost-veil="true"
+        {...stylex.props(s.veil, s.glass)}
+        style={{ backgroundColor: tokens.colorBg, opacity: frost }}
+      />
+    );
+  }
   return (
     <div
       aria-hidden="true"
@@ -1368,34 +1390,36 @@ export function CellGlassStage({
       />
       {/* Pipes of a dragged card, in their own blurred plane under the frost,
           so a drag frame leaves the resting layers alone. */}
-      <div
-        aria-hidden="true"
-        {...stylex.props(s.plane, s.pipes)}
-        style={{ transform, filter: depthFilter(look.blur, liquid, 0) }}
-      >
-        <svg {...stylex.props(s.planeSvg)}>
-          {movingDrawn.map((pipe) => (
-            <g
-              key={pipe.id}
-              data-pipe={pipe.id}
-              data-pipe-disabled={pipe.disabled ? "true" : undefined}
-              opacity={
-                pipe.disabled
-                  ? DEPTH_OPACITY[pipe.depth] * 0.45
-                  : DEPTH_OPACITY[pipe.depth]
-              }
-              strokeDasharray={pipe.disabled ? "7 5" : undefined}
-            >
-              <PipeBody
-                design={design}
-                {...pipe.paths}
-                color={pipe.color}
-                girth={DEPTH_GIRTH[pipe.depth]}
-              />
-            </g>
-          ))}
-        </svg>
-      </div>
+      {movingDrawn.length > 0 ? (
+        <div
+          aria-hidden="true"
+          {...stylex.props(s.plane, s.pipes)}
+          style={{ transform, filter: depthFilter(look.blur, liquid, 0) }}
+        >
+          <svg {...stylex.props(s.planeSvg)}>
+            {movingDrawn.map((pipe) => (
+              <g
+                key={pipe.id}
+                data-pipe={pipe.id}
+                data-pipe-disabled={pipe.disabled ? "true" : undefined}
+                opacity={
+                  pipe.disabled
+                    ? DEPTH_OPACITY[pipe.depth] * 0.45
+                    : DEPTH_OPACITY[pipe.depth]
+                }
+                strokeDasharray={pipe.disabled ? "7 5" : undefined}
+              >
+                <PipeBody
+                  design={design}
+                  {...pipe.paths}
+                  color={pipe.color}
+                  girth={DEPTH_GIRTH[pipe.depth]}
+                />
+              </g>
+            ))}
+          </svg>
+        </div>
+      ) : null}
       <RestingGlassPlane
         x={x}
         y={y}
@@ -1411,29 +1435,31 @@ export function CellGlassStage({
       />
       {/* Wells of a dragged card, drawn over the frost so a drag frame leaves
           the sheet's masks and the resting wells untouched. */}
-      <div
-        aria-hidden="true"
-        {...stylex.props(s.plane, s.movingOver)}
-        style={{ transform }}
-      >
-        <svg {...stylex.props(s.planeSvg)}>
-          <DragGradients />
-          {stageMovingWells.map((well) =>
-            flat ? (
-              <OpenWell key={well.key} well={well} design={design} />
-            ) : (
-              <RecessedWell
-                key={well.key}
-                well={well}
-                liquid={liquid}
-                design={design}
-                prefix={DRAG_PREFIX}
-                withFloor
-              />
-            ),
-          )}
-        </svg>
-      </div>
+      {stageMovingWells.length > 0 ? (
+        <div
+          aria-hidden="true"
+          {...stylex.props(s.plane, s.movingOver)}
+          style={{ transform }}
+        >
+          <svg {...stylex.props(s.planeSvg)}>
+            <DragGradients />
+            {stageMovingWells.map((well) =>
+              flat ? (
+                <OpenWell key={well.key} well={well} design={design} />
+              ) : (
+                <RecessedWell
+                  key={well.key}
+                  well={well}
+                  liquid={liquid}
+                  design={design}
+                  prefix={DRAG_PREFIX}
+                  withFloor
+                />
+              ),
+            )}
+          </svg>
+        </div>
+      ) : null}
       <PipeHitPlane
         x={x}
         y={y}

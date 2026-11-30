@@ -6,7 +6,6 @@ import { Search } from "lucide-react";
 
 import { CellViewportLayer } from "./CellCanvasContext";
 import { Button } from "@/components/ui/button";
-import { phoneTouch } from "@/components/ui/touch-target";
 import type { NodeRegistry } from "@/lib/api";
 import { FINE_POINTER_QUERY, useMediaQuery } from "@/hooks/use-media-query";
 import { overlay } from "@/lib/stylex/overlay.stylex";
@@ -166,6 +165,7 @@ const s = stylex.create({
     top: {
       default: "10px",
       "@media (max-width: 620px)": "14px",
+      "@media (pointer: coarse)": "14px",
     },
     left: "11px",
     color: tokens.colorSubtle,
@@ -265,6 +265,18 @@ const s = stylex.create({
     borderTopWidth: 1,
     borderTopStyle: "solid",
     borderTopColor: tokens.colorBorder,
+  },
+  /**
+   * The phone's 44px floor, and a finger's at any width: a phone on its side is
+   * wider than 620px yet still a thumb on glass. Local rather than
+   * `phoneTouch.on` plus a second rule, because both would set `min-height`.
+   */
+  touchTarget: {
+    minHeight: {
+      default: "unset",
+      "@media (max-width: 620px)": "44px",
+      "@media (pointer: coarse)": "44px",
+    },
   },
   hint: {
     alignSelf: "center",
@@ -535,17 +547,25 @@ export function CellContextualNodeDiscovery({
   const popupTopOffset = compactViewport
     ? viewport.mobileOverlayTop
     : POPUP_MARGIN;
+  const popupBottomMargin =
+    !compactViewport && viewport.visualHeight <= 520 ? 72 : POPUP_MARGIN;
   const popupTopMargin = viewport.visualTop + popupTopOffset;
   const popupHeight = Math.max(
     0,
-    Math.min(POPUP_MAX_HEIGHT, viewportBottom - popupTopMargin - POPUP_MARGIN),
+    Math.min(
+      POPUP_MAX_HEIGHT,
+      viewportBottom - popupTopMargin - popupBottomMargin,
+    ),
   );
   const unclampedPosition = popupPositionBesidePreview(
     previewBox,
     session.clientAnchor,
     popupWidth,
     popupHeight,
-    { width: viewport.layoutWidth, height: viewportBottom },
+    {
+      width: viewport.layoutWidth,
+      height: viewportBottom - (popupBottomMargin - POPUP_MARGIN),
+    },
   );
   const position = {
     left: unclampedPosition.left,
@@ -682,7 +702,7 @@ export function CellContextualNodeDiscovery({
                 aria-label="Search compatible nodes"
                 value={query}
                 placeholder="Search compatible nodes…"
-                {...stylex.props(s.search, phoneTouch.on)}
+                {...stylex.props(s.search, s.touchTarget)}
                 onChange={(event) => {
                   setQuery(event.currentTarget.value);
                   setPreviewedKey(null);
@@ -697,6 +717,7 @@ export function CellContextualNodeDiscovery({
             size="sm"
             variant="ghost"
             disabled={!canInsert}
+            xstyle={s.touchTarget}
             onClick={onPlaceOutputCard}
           >
             Place output card on canvas
@@ -827,7 +848,7 @@ export function CellContextualNodeDiscovery({
             <Button
               variant="ghost"
               size="sm"
-              xstyle={phoneTouch.on}
+              xstyle={s.touchTarget}
               onClick={() => {
                 setPendingCandidate(null);
                 setHoveredChoiceIndex(0);
@@ -839,7 +860,7 @@ export function CellContextualNodeDiscovery({
             <Button
               variant="ghost"
               size="sm"
-              xstyle={phoneTouch.on}
+              xstyle={s.touchTarget}
               onClick={onClose}
             >
               Cancel

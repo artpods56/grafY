@@ -62,30 +62,42 @@ const formatPx = (cells: number) => `${cells * CELL_SIZE}`;
 
 const s = stylex.create({
   panel: {
+    // In a phone's scrolling dock an absolute popover would be clipped, so it
+    // leaves the dock: full width when upright, beside the rail when sideways.
     position: {
       default: "absolute",
       "@media (max-width: 720px)": "fixed",
+      "@media (max-height: 500px)": "fixed",
     },
     right: {
       default: 0,
-      "@media (max-width: 720px)":
+      "@media (max-width: 720px) and (min-height: 501px)":
         "calc(12px + env(safe-area-inset-right, 0px))",
+      "@media (max-height: 500px)": "auto",
     },
     left: {
       default: "auto",
       "@media (max-width: 720px)":
         "calc(var(--grafy-rail-width, 0px) + 12px + env(safe-area-inset-left, 0px))",
+      "@media (max-height: 500px)":
+        "calc(var(--grafy-rail-width, 0px) + 12px + env(safe-area-inset-left, 0px))",
     },
     bottom: {
       default: "calc(100% + 10px)",
-      "@media (max-width: 720px)": "calc(80px + env(safe-area-inset-bottom))",
+      "@media (max-width: 720px) and (min-height: 501px)":
+        "calc(80px + env(safe-area-inset-bottom))",
+      "@media (max-height: 500px)": "calc(72px + env(safe-area-inset-bottom))",
     },
     zIndex: 45,
     width: {
       default: "296px",
-      "@media (max-width: 720px)": "auto",
+      "@media (max-width: 720px) and (min-height: 501px)": "auto",
+      "@media (max-height: 500px)": "296px",
     },
-    maxHeight: "min(520px, calc(100svh - 110px))",
+    maxHeight: {
+      default: "min(520px, calc(100svh - 110px))",
+      "@media (max-height: 500px)": "calc(100svh - 84px)",
+    },
     display: "flex",
     flexDirection: "column",
     borderWidth: 1,

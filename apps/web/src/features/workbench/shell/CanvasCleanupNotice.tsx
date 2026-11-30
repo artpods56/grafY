@@ -12,9 +12,23 @@ const s = stylex.create({
   viewport: {
     position: "fixed",
     zIndex: 80,
-    right: "24px",
-    bottom: "24px",
-    width: "min(420px, calc(100vw - 48px))",
+    right: {
+      default: "24px",
+      "@media (max-width: 720px)":
+        "calc(12px + env(safe-area-inset-right, 0px))",
+    },
+    // On a phone the canvas dock owns the bottom edge; sit above it.
+    bottom: {
+      default: "24px",
+      "@media (max-width: 720px) and (min-height: 501px)":
+        "calc(80px + env(safe-area-inset-bottom))",
+      "@media (max-height: 500px)": "calc(72px + env(safe-area-inset-bottom))",
+    },
+    width: {
+      default: "min(420px, calc(100vw - 48px))",
+      "@media (max-width: 720px)":
+        "calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))",
+    },
     outline: "none",
     pointerEvents: "none",
   },

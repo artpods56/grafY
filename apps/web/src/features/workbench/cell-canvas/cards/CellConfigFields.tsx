@@ -180,7 +180,21 @@ const s = stylex.create({
    * row; lists and tuples are the only places it is taken down.
    */
   rowControl: { height: "22px" },
-  textarea: { height: "78px", minHeight: 0 },
+  textarea: {
+    height: "78px",
+    minHeight: 0,
+    touchAction: {
+      default: "none",
+      ":focus": "auto",
+    },
+  },
+  /** Unfocused multiline fields yield touch drags to the canvas; once focused they scroll normally. */
+  touchTextarea: {
+    touchAction: {
+      default: "none",
+      ":focus": "auto",
+    },
+  },
   /** One control row tall, so a boolean shares a shelf row with a select. */
   toggleRow: {
     minWidth: 0,
@@ -1745,6 +1759,7 @@ function PlainFieldControl({
             rows={2}
             value={text}
             placeholder={field.placeholder}
+            xstyle={s.touchTextarea}
             onChange={(event) => onChange(event.target.value)}
           />
         </Field>

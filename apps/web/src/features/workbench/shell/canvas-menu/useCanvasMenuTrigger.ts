@@ -3,6 +3,10 @@
 import * as React from "react";
 
 import {
+  TOUCH_LONG_PRESS_MS,
+  TOUCH_SLOP_PX,
+} from "../../cell-canvas/cell-canvas-interaction-reducer";
+import {
   canvasMenuTarget,
   wantsNativeMenu,
   type CanvasMenuRequest,
@@ -10,9 +14,6 @@ import {
 
 /** A right button that moves further than this was a pan, not a click. */
 const CLICK_SLOP_PX = 5;
-/** How long a finger rests before it asks for the menu. */
-const LONG_PRESS_MS = 500;
-const LONG_PRESS_SLOP_PX = 10;
 
 type Point = { x: number; y: number };
 
@@ -40,7 +41,7 @@ function swallowTapMouseEvents(): void {
     for (const type of types) {
       document.removeEventListener(type, swallow, true);
     }
-  }, LONG_PRESS_MS);
+  }, TOUCH_LONG_PRESS_MS);
 }
 
 /**
@@ -120,7 +121,7 @@ export function useCanvasMenuTrigger(
     const timer = window.setTimeout(() => {
       armed = true;
       navigator.vibrate?.(10);
-    }, LONG_PRESS_MS);
+    }, TOUCH_LONG_PRESS_MS);
     // Every way a press ends also ends its timer.
     const end = () => {
       window.clearTimeout(timer);
@@ -133,7 +134,7 @@ export function useCanvasMenuTrigger(
         ((move: PointerEvent) => {
           if (move.pointerId !== pointerId) return;
           const moved = { x: move.clientX, y: move.clientY };
-          if (distance(start, moved) > LONG_PRESS_SLOP_PX) end();
+          if (distance(start, moved) >= TOUCH_SLOP_PX) end();
         }) as EventListener,
       ],
       [

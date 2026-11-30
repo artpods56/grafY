@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import {
   AlertCircle,
   ArrowUpRight,
+  Cable,
   Check,
   ChevronDown,
   Copy,
@@ -78,6 +79,7 @@ import {
 } from "../punched-port";
 
 import { CellConfigBand } from "./CellConfigFields";
+import { useOverflowsY } from "./use-overflows-y";
 import { CellCredentialsDialog } from "./CellCredentialsDialog";
 
 /**
@@ -138,6 +140,8 @@ export interface CellCardBaseProps {
   onResizeEnd?: CellResizeHandler;
   /** Adds "Remove" to the card's "⋯" menu. */
   onRemove?: (cardId: string) => void;
+  /** Adds "Connect…" to the menu: wiring by name, for a thumb or a far card. */
+  onConnectPorts?: (cardId: string) => void;
 }
 
 /** One action in a card's "⋯" menu, after what the card is. */
@@ -864,6 +868,7 @@ const s = stylex.create({
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
+    touchAction: "none",
     margin: 0,
     paddingInline: "6px",
     paddingTop: 0,
@@ -962,6 +967,7 @@ const s = stylex.create({
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
+    touchAction: "none",
     margin: 0,
     paddingInline: "10px",
     paddingBottom: "2px",
@@ -973,10 +979,16 @@ const s = stylex.create({
     userSelect: "text",
     cursor: "text",
   },
+  /** See `useOverflowsY`: a body a finger can scroll, once it overflows. */
+  touchScrollY: {
+    touchAction: "pan-y",
+    overscrollBehavior: "contain",
+  },
   appendixPreview: {
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
+    touchAction: "none",
     margin: 0,
     paddingInline: "10px",
     paddingBottom: "2px",
@@ -1052,6 +1064,15 @@ export function clippedBandHeight(
 
 /** A pointer press on a control stays on the control, never starting a card drag. */
 export function stopCardDrag(event: React.PointerEvent): void {
+  event.stopPropagation();
+}
+
+/**
+ * A mouse press on a region of controls stays there; a finger goes on to the
+ * plate, which leaves each control its own press and pans from the gaps.
+ */
+function stopMouseCardDrag(event: React.PointerEvent): void {
+  if (event.pointerType === "touch") return;
   event.stopPropagation();
 }
 
@@ -1139,6 +1160,7 @@ export function CellCardShell({
   onResizeMove,
   onResizeEnd,
   onRemove,
+  onConnectPorts,
   headerExtra,
   headerMeta,
   headerLive,
@@ -1167,6 +1189,14 @@ export function CellCardShell({
   const plateFill = cardPlateFill(material, cardFill);
   const showHeaderActions = (selected && !dragging) || menuOpen;
   const items: CellCardMenuItem[] = [...menuItems];
+  if (onConnectPorts && card.ports.length > 0) {
+    items.push({
+      id: "connect",
+      label: "Connect…",
+      icon: <Cable size={13} />,
+      onSelect: () => onConnectPorts(card.id),
+    });
+  }
   if (onRemove) {
     items.push({
       id: "remove",
@@ -1954,6 +1984,9 @@ function CellExecutionAppendix({
   const [copiedErrorText, setCopiedErrorText] = React.useState<string | null>(
     null,
   );
+  const [errorBodyRef, errorBodyScrolls] = useOverflowsY<HTMLDivElement>();
+  const [outputsRef, outputsScroll] = useOverflowsY<HTMLUListElement>();
+  const [previewRef, previewScrolls] = useOverflowsY<HTMLUListElement>();
   const copied = copiedErrorText === errorMessage;
   const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -2129,19 +2162,24 @@ function CellExecutionAppendix({
         ) : null
       ) : isError ? (
         <div
+          ref={errorBodyRef}
           data-appendix-error-text="true"
-          onPointerDown={stopCardDrag}
+          onPointerDown={stopMouseCardDrag}
           onWheel={stopWheelIfScrollable}
-          {...stylex.props(s.appendixErrorBody)}
+          {...stylex.props(
+            s.appendixErrorBody,
+            errorBodyScrolls && s.touchScrollY,
+          )}
         >
           {errorMessage}
         </div>
       ) : outputs.length > 0 ? (
         <ul
+          ref={outputsRef}
           data-appendix-outputs="true"
-          onPointerDown={stopCardDrag}
+          onPointerDown={stopMouseCardDrag}
           onWheel={stopWheelIfScrollable}
-          {...stylex.props(s.appendixOutputs)}
+          {...stylex.props(s.appendixOutputs, outputsScroll && s.touchScrollY)}
         >
           {outputs.map((output) => {
             const showTypeHint = Boolean(
@@ -2199,8 +2237,9 @@ function CellExecutionAppendix({
                   <button
                     type="button"
                     data-appendix-output-action={output.port}
+                    data-cell-touch-pan="true"
                     title={rowTooltip}
-                    onPointerDown={stopCardDrag}
+                    onPointerDown={stopMouseCardDrag}
                     onClick={() => onOutputPortClick(cardId, output)}
                     {...stylex.props(
                       s.appendixOutputRow,
@@ -2233,10 +2272,14 @@ function CellExecutionAppendix({
           ) : null}
           {appendix.previewLines?.length ? (
             <ul
+              ref={previewRef}
               data-appendix-preview="true"
-              onPointerDown={stopCardDrag}
+              onPointerDown={stopMouseCardDrag}
               onWheel={stopWheelIfScrollable}
-              {...stylex.props(s.appendixPreview)}
+              {...stylex.props(
+                s.appendixPreview,
+                previewScrolls && s.touchScrollY,
+              )}
             >
               {appendix.previewLines.map((line, index) => (
                 <li key={index} {...stylex.props(s.ellipsis)}>
@@ -2576,7 +2619,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
             layout.configBand.heightCells,
           )}
           className={stylex.props(s.band).className}
-          onPointerDown={stopCardDrag}
+          onPointerDown={stopMouseCardDrag}
           onChange={
             onConfigChange
               ? (fieldId, value) => onConfigChange(card.id, fieldId, value)
