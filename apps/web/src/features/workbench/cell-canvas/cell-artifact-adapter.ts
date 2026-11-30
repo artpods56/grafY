@@ -267,6 +267,8 @@ function defaultCardPixels(previewKind: ArtifactPreviewKind): {
 } {
   switch (previewKind) {
     case "table":
+    case "eval-summary":
+    case "eval-comparison":
       return {
         width: DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
         height: DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,

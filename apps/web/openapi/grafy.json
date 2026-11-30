@@ -934,7 +934,10 @@
           "html-page",
           "markdown",
           "text",
-          "file"
+          "file",
+          "eval-result",
+          "eval-summary",
+          "eval-comparison"
         ],
         "title": "ArtifactPreviewKind",
         "type": "string"

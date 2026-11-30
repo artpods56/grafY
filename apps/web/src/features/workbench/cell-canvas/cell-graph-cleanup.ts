@@ -590,6 +590,11 @@ function canonicalViewerLayout(
         : { width: profile.proseWidthPx, bodyHeight: profile.proseHeightPx };
     case "file":
       return { width: profile.fileWidthPx, bodyHeight: profile.fileHeightPx };
+    case "eval-result":
+      return { width: profile.proseWidthPx, bodyHeight: profile.proseHeightPx };
+    case "eval-summary":
+    case "eval-comparison":
+      return { width: profile.tableWidthPx, bodyHeight: profile.tableHeightPx };
     case null:
       return null;
   }

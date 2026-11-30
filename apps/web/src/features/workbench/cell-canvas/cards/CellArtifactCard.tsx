@@ -35,6 +35,7 @@ import {
   formatCardText,
 } from "../../artifacts/artifact-renderers/card-text";
 import { CardTextBody } from "../../artifacts/artifact-renderers/card-text-body";
+import { EvalArtifactRenderer } from "../../artifacts/artifact-renderers/eval/eval-artifact-renderer";
 import { HtmlPageFill } from "../../artifacts/artifact-renderers/html-page-fill";
 import { useHtmlPage } from "../../artifacts/artifact-renderers/html-page";
 import { ImageCardPreview } from "../../artifacts/artifact-renderers/image-card-preview";
@@ -1552,6 +1553,23 @@ function ArtifactPreview({
         );
       }
       return <ReadingPreview text={previewText ?? ""} />;
+    }
+    case "eval-result":
+    case "eval-summary":
+    case "eval-comparison": {
+      const { workspaceId, artifact } = surface;
+      if (workspaceId && artifact) {
+        return (
+          <EvalArtifactRenderer
+            workspaceId={workspaceId}
+            artifactId={artifact.artifact_id}
+            previewKind={surface.previewKind}
+            plateHeight={plateHeight}
+            interactive={interactive && selected}
+          />
+        );
+      }
+      return <FileTile card={card} surface={surface} />;
     }
     case "file":
       return <FileTile card={card} surface={surface} />;

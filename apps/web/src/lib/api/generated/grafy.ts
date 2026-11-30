@@ -2321,7 +2321,7 @@ export interface components {
          * @description Which canvas card preview renderer presents an artifact of this type.
          * @enum {string}
          */
-        readonly ArtifactPreviewKind: "image" | "tiff" | "tiff-text" | "table" | "map" | "html-page" | "markdown" | "text" | "file";
+        readonly ArtifactPreviewKind: "image" | "tiff" | "tiff-text" | "table" | "map" | "html-page" | "markdown" | "text" | "file" | "eval-result" | "eval-summary" | "eval-comparison";
         /** ArtifactRef */
         readonly ArtifactRef: {
             /**
