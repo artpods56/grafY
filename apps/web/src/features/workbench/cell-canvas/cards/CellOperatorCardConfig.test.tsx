@@ -484,9 +484,9 @@ describe("CellOperatorCard credentials dialog", () => {
     openAdd(dialog, "openrouter");
     expect(dialog.querySelector('[aria-label="Credential scope"]')).toBeNull();
     // A preset's endpoint is filled in and kept out of the way.
-    expect(
-      only(dialog, '[data-credential-url="collapsed"]').textContent,
-    ).toContain("https://openrouter.ai/api/v1");
+    expect(only(dialog, '[data-credential-url="fixed"]').textContent).toContain(
+      "https://openrouter.ai/api/v1",
+    );
     expect(
       dialog.querySelector<HTMLInputElement>('input[name="value"]')
         ?.placeholder,

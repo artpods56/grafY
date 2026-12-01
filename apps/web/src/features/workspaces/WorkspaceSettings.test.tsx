@@ -496,7 +496,7 @@ describe("WorkspaceSettings", () => {
       form?.querySelector('[aria-label="Who can use this key"]'),
     ).toBeNull();
     expect(
-      form?.querySelector('[data-credential-url="collapsed"]')?.textContent,
+      form?.querySelector('[data-credential-url="fixed"]')?.textContent,
     ).toContain("https://openrouter.ai/api/v1");
   });
 

@@ -36,7 +36,7 @@ export interface ProviderPreset {
   baseUrl: string | null;
   /** What the provider's keys start with, as the key field's placeholder. */
   keyHint?: string;
-  /** Open the endpoint field from the start: a local server or any endpoint. */
+  /** The endpoint is typed in: a local server or any endpoint. Otherwise the preset's endpoint is fixed. */
   editUrl: boolean;
 }
 

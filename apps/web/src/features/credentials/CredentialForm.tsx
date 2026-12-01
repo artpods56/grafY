@@ -145,18 +145,16 @@ const styles = stylex.create({
   /** One column: a narrow dialog, where a URL needs the whole line. */
   fieldsStack: { gridTemplateColumns: "minmax(0, 1fr)" },
   wide: { gridColumn: "1 / -1" },
-  /** A preset's fixed endpoint, said quietly with a way to change it. */
+  /**
+   * A preset's endpoint, said as plain text: it is the provider's own and is
+   * not edited. Another endpoint is a Custom key.
+   */
   url: {
     gridColumn: "1 / -1",
     minWidth: 0,
     display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    paddingBlock: "6px",
-    paddingInline: "9px",
-    borderRadius: tokens.radiusSm,
-    backgroundColor: tokens.colorSurfaceSunken,
-    boxShadow: `inset 0 1px 2px light-dark(rgba(15, 23, 42, 0.05), rgba(0, 0, 0, 0.35)), inset 0 0 0 1px ${tokens.colorBorder}`,
+    alignItems: "baseline",
+    gap: "8px",
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,
   },
@@ -382,7 +380,6 @@ export function CredentialForm({
     { flush: "sync" },
   );
   const [choiceId, setChoiceId] = React.useState<string>();
-  const [urlOpen, setUrlOpen] = React.useState(false);
   const [scope, setScope] = React.useState<CredentialScope>();
   const choice =
     choices.find((item) => item.id === choiceId) ?? choices[0] ?? null;
@@ -431,7 +428,6 @@ export function CredentialForm({
         onBack={onCancel ? undefined : close}
         onChoose={(next) => {
           setChoiceId(next.id);
-          setUrlOpen(next.preset.editUrl);
           dispatch({ kind: "choose" });
         }}
       />
@@ -447,7 +443,7 @@ export function CredentialForm({
     (state.kind === "failed" && state.canSave) || checkAllowsSaveAnyway(check);
   const canTest = provider.supportsVerification !== false;
   const presetUrl = preset.baseUrl || provider.defaults?.[BASE_URL_FIELD];
-  const showUrlInput = urlOpen || preset.editUrl || !presetUrl;
+  const showUrlInput = preset.editUrl || !presetUrl;
 
   return (
     <form
@@ -538,7 +534,7 @@ export function CredentialForm({
             return (
               <div
                 key={field}
-                data-credential-url="collapsed"
+                data-credential-url="fixed"
                 {...stylex.props(styles.url)}
               >
                 <input type="hidden" name={field} value={presetUrl} />
@@ -546,16 +542,6 @@ export function CredentialForm({
                 <span title={presetUrl} {...stylex.props(styles.urlValue)}>
                   {presetUrl}
                 </span>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy}
-                  aria-label="Edit endpoint"
-                  onClick={() => setUrlOpen(true)}
-                >
-                  Edit
-                </Button>
               </div>
             );
           }

@@ -76,7 +76,7 @@ describe("CredentialForm", () => {
     expect(key?.hasAttribute("data-1p-ignore")).toBe(true);
   });
 
-  it("lays every provider out as a tile and keeps a preset's endpoint quiet until asked", async () => {
+  it("lays every provider out as a tile and fixes a preset's endpoint", async () => {
     const container = mount([
       { kind: "mistral", fields: [] },
       { kind: "openai_compatible", fields: [] },
@@ -104,12 +104,9 @@ describe("CredentialForm", () => {
     expect(hidden?.value).toBe(
       "https://generativelanguage.googleapis.com/v1beta/openai",
     );
-    click(container.querySelector('[aria-label="Edit endpoint"]'));
-    const url = container.querySelector<HTMLInputElement>(
-      'input[name="base_url"]',
-    );
-    expect(url?.type).toBe("url");
-    type(url, "https://gateway.example.org/v1beta/openai");
+    // A known provider's endpoint is its own: there is nothing to edit.
+    expect(container.querySelector('[aria-label="Edit endpoint"]')).toBeNull();
+    expect(container.querySelector('input[type="url"]')).toBeNull();
     type(container.querySelector<HTMLInputElement>('input[name="value"]'), "k");
 
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
@@ -125,7 +122,7 @@ describe("CredentialForm", () => {
       "/api/v1/me/credentials/verify",
       expect.objectContaining({
         body: expect.stringContaining(
-          '"base_url":"https://gateway.example.org/v1beta/openai"',
+          '"base_url":"https://generativelanguage.googleapis.com/v1beta/openai"',
         ),
       }),
     );
