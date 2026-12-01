@@ -177,6 +177,8 @@ export interface CellCanvasHandle {
     screenX?: number,
     screenY?: number,
   ): StageViewport;
+  /** The world point at the middle of the canvas, and the zoom: what `viewAt` restores. */
+  viewCenter(): StageViewport;
   cancelGesture(): void;
   /** Opens the port chooser on a card: wiring by name instead of a drag. */
   openPortChooser(cardId: string): void;
@@ -582,6 +584,7 @@ export function CellCanvas({
     resetZoom,
     fitRect,
     viewAt,
+    viewCenter,
     screenToWorld,
     worldToScreen,
   } = useCellViewport(containerRef, { fitLeftClearance, getFitObstacles });
@@ -1430,6 +1433,7 @@ export function CellCanvas({
       zoomOut,
       resetZoom,
       viewAt,
+      viewCenter,
       cancelGesture: () => dispatch({ kind: "cancelGesture" }),
       openPortChooser,
     }),
@@ -1442,6 +1446,7 @@ export function CellCanvas({
       resetZoom,
       screenToWorld,
       viewAt,
+      viewCenter,
       worldToScreen,
       zoomAtCenter,
       zoomBy,

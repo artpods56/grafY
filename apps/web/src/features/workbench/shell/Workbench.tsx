@@ -103,6 +103,7 @@ import { createUuid } from "@/features/workbench/authoring/uuid";
 import { artifactGroupingDisabledReason } from "../artifacts/artifact-grouping";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { usePublishWorkbenchChrome } from "./WorkbenchChromeContext";
+import { useSharedViewLink } from "./useSharedViewLink";
 import { renameProjectRemote } from "@/features/workspaces/graph-actions";
 import type { Port, SavedGraphSummary } from "@/lib/api";
 import {
@@ -1074,6 +1075,22 @@ function WorkbenchBody({
     );
     return () => window.cancelAnimationFrame(frame);
   }, [canvasReady, fitCanvasView, fitRevision]);
+
+  const showToast = React.useCallback(
+    (toast: { title: string; description?: string; type: string }) =>
+      toastManager.add(toast),
+    [toastManager],
+  );
+  // Declared after the refit above so a shared camera lands after it, not under it.
+  const { copyViewLink } = useSharedViewLink({
+    canvas: cellCanvasHandle,
+    projectId,
+    projectHead: projectRoom.head,
+    openGraphId,
+    loading: openingGraphId !== null,
+    openGraph: openProjectGraph,
+    notify: showToast,
+  });
 
   /** The call node a person could step into: exactly one node is selected and it is a call. */
   const selectedCall = React.useMemo(() => {
@@ -3629,6 +3646,7 @@ function WorkbenchBody({
     },
     cleanUpCanvas: () => runCanvasCleanup("all"),
     fitView: () => fitCanvasView(WORKBENCH_FIT_VIEW),
+    copyViewLink: copyViewLink ?? undefined,
     openCanvasLab: canvasLabEnabled ? () => setLabPanelOpen(true) : undefined,
     runSelection: () => void runWorkflow("selected"),
     collect: collectSelectedArtifacts,

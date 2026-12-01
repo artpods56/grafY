@@ -71,6 +71,8 @@ export interface UseCellViewportResult {
     screenX?: number,
     screenY?: number,
   ) => StageViewport;
+  /** The world point at the middle of the canvas, and the zoom: what `viewAt` restores. */
+  viewCenter: () => StageViewport;
   screenToWorld: (clientX: number, clientY: number) => WorldPoint;
   worldToScreen: (world: WorldPoint) => WorldPoint;
   onBackgroundPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
@@ -350,6 +352,14 @@ export function useCellViewport(
     [containerRef, apply, clampZoom],
   );
 
+  const viewCenter = React.useCallback((): StageViewport => {
+    const box = containerBox(containerRef.current);
+    const sx = box ? box.width / 2 : 700;
+    const sy = box ? box.height / 2 : 430;
+    const { x, y, zoom } = viewportRef.current;
+    return { x: (sx - x) / zoom, y: (sy - y) / zoom, zoom };
+  }, [containerRef]);
+
   const zoomAtCenter = React.useCallback(
     (nextZoom: number) => {
       const box = containerBox(containerRef.current);
@@ -473,6 +483,7 @@ export function useCellViewport(
     resetZoom,
     fitRect,
     viewAt,
+    viewCenter,
     screenToWorld,
     worldToScreen,
     onBackgroundPointerDown,

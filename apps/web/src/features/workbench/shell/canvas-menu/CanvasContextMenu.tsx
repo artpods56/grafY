@@ -10,6 +10,7 @@ import {
   Grid3x3,
   Layers,
   LayoutGrid,
+  Link as LinkIcon,
   Maximize,
   Play,
   Plus,
@@ -71,6 +72,8 @@ export interface CanvasMenuActions {
   selectAll: () => void;
   cleanUpCanvas: () => void;
   fitView: () => void;
+  /** Present once a saved Graph is open: copies a link to this Graph at this view. */
+  copyViewLink?: () => void;
   openCanvasLab?: () => void;
   runSelection: () => void;
   collect: () => void;
@@ -336,6 +339,13 @@ function PaneItems({
         onClick={actions.cleanUpCanvas}
       />
       <Item icon={Maximize} label="Fit view" onClick={actions.fitView} />
+      {actions.copyViewLink && (
+        <Item
+          icon={LinkIcon}
+          label="Copy link to this view"
+          onClick={actions.copyViewLink}
+        />
+      )}
       {actions.openCanvasLab && (
         <>
           <MenuSeparator />
