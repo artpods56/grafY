@@ -34,7 +34,9 @@ import type {
   OperatorCardSurfaceData,
 } from "../cell-contracts";
 import {
+  ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
+  PUNCHED_ARTIFACT_CORNER_RADIUS,
   artifactCardOutputRow,
   type CellCardModel,
   type CellPort,
@@ -48,6 +50,7 @@ import {
   artifactMenuItems,
   CellArtifactCard,
   CellCollectionCard,
+  isFullBleedArtifactPreview,
 } from "./CellArtifactCard";
 import { CellOperatorCard } from "./CellOperatorCard";
 import { buildOperatorCardsAndSurfaces } from "../cell-operator-adapter";
@@ -2011,11 +2014,15 @@ function socketOf(html: string, portId: string): string {
 }
 
 describe("punched wells", () => {
-  it("pins an artifact card's punched output 22px in from its right and bottom edges", () => {
+  it("pins an artifact card's punched ports concentrically to its top-left and bottom-right corners", () => {
     const card: CellCardModel = {
       ...ARTIFACT_CARD,
       ports: [
-        ARTIFACT_CARD.ports[0]!,
+        {
+          ...ARTIFACT_CARD.ports[0]!,
+          id: ARTIFACT_CARD_INPUT_PORT_ID,
+          rowOffset: 2,
+        },
         {
           id: ARTIFACT_CARD_OUTPUT_PORT_ID,
           name: "artifact",
@@ -2027,16 +2034,80 @@ describe("punched wells", () => {
       ],
     };
     const punched = renderArtifact(PREVIEWS.image, { card, well: "punched" });
+    expect(PUNCHED_ARTIFACT_CORNER_RADIUS).toBe(18);
+    expect(punched).toContain("border-radius:18px");
     const hole = portTag(punched, ARTIFACT_CARD_OUTPUT_PORT_ID);
     expect(hole).toContain('data-port-well="punched"');
     // (250 - 22, 200 - 22), less half the 30px hit target.
     expect(hole).toContain("left:213px");
     expect(hole).toContain("top:163px");
-    // The input keeps its row midline.
-    expectPortPunched(punched, card.ports[0]!, 10);
-    // Recessed, the output stays on its row's gutter cell.
+    const feed = portTag(punched, ARTIFACT_CARD_INPUT_PORT_ID);
+    // (22, 26 + 18 = 44), less half the 30px hit target.
+    expect(feed).toContain("left:7px");
+    expect(feed).toContain("top:29px");
+    // Recessed, both stay on their row's gutter cells with standard 12px radius.
     const recessed = renderArtifact(PREVIEWS.image, { card });
-    expectPortPinned(recessed, card.ports[1]!, 10);
+    expect(recessed).toContain("border-radius:12px");
+    for (const port of card.ports) expectPortPinned(recessed, port, 10);
+  });
+
+  it("insets punched text/data artifact previews per port side while keeping visual media full-bleed", () => {
+    const twoPortCard: CellCardModel = {
+      ...ARTIFACT_CARD,
+      ports: [
+        {
+          ...ARTIFACT_CARD.ports[0]!,
+          id: ARTIFACT_CARD_INPUT_PORT_ID,
+          rowOffset: 2,
+        },
+        {
+          id: ARTIFACT_CARD_OUTPUT_PORT_ID,
+          name: "artifact",
+          direction: "output",
+          rowOffset: artifactCardOutputRow(ARTIFACT_CARD.heightCells),
+          artifactTypeId: "scalar.text",
+          shape: "one",
+        },
+      ],
+    };
+    const outputOnlyCard: CellCardModel = {
+      ...ARTIFACT_CARD,
+      ports: [twoPortCard.ports[1]!],
+    };
+    for (const surface of Object.values(PREVIEWS)) {
+      const html = renderArtifact(surface, {
+        card: twoPortCard,
+        well: "punched",
+      });
+      const preview = tagWith(
+        html,
+        "data-artifact-preview",
+        surface.previewKind,
+      );
+      if (isFullBleedArtifactPreview(surface.previewKind)) {
+        expect(preview).not.toContain(`left:${PUNCHED_LABEL_INSET}px`);
+        expect(preview).not.toContain(`right:${PUNCHED_LABEL_INSET}px`);
+      } else {
+        expect(preview).toContain(`left:${PUNCHED_LABEL_INSET}px`);
+        expect(preview).toContain(`right:${PUNCHED_LABEL_INSET}px`);
+      }
+    }
+    // Standalone output-only text/data card only insets the right side.
+    const standaloneFile = tagWith(
+      renderArtifact(PREVIEWS.file, { card: outputOnlyCard, well: "punched" }),
+      "data-artifact-preview",
+      "file",
+    );
+    expect(standaloneFile).not.toContain("left:");
+    expect(standaloneFile).toContain(`right:${PUNCHED_LABEL_INSET}px`);
+    // In gutter wells, text/data previews fill the plate.
+    const recessedFile = tagWith(
+      renderArtifact(PREVIEWS.file, { card: twoPortCard }),
+      "data-artifact-preview",
+      "file",
+    );
+    expect(recessedFile).not.toContain("left:");
+    expect(recessedFile).not.toContain("right:");
   });
 
   it("drills every operator port through the plate, with no stem", () => {

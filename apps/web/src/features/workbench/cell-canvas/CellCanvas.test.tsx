@@ -15,6 +15,7 @@ import type {
   CellRemotePeerState,
 } from "./cell-contracts";
 import {
+  ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   artifactCardOutputRow,
   portAnchorCenter,
@@ -1778,7 +1779,7 @@ describe("punched pipe geometry", () => {
     ).toEqual([source, { x: 362.5, y: 112.5 }, { x: 362.5, y: 162.5 }, target]);
   });
 
-  it("pins an artifact card's output hole 22px in from its right and bottom", () => {
+  it("pins an artifact card's holes concentrically in its top-left and bottom-right corners", () => {
     const card = {
       id: "photo",
       kind: "artifact" as const,
@@ -1798,7 +1799,7 @@ describe("punched pipe geometry", () => {
       artifactTypeId: "image.jpeg",
       shape: "one" as const,
     };
-    // Card box 50..300 × 100..300: the hole sits 22px in from both corners.
+    // Card box 50..300 × 100..300: output sits 22px in from right and bottom.
     expect(punchedPortCardCentre(card, output)).toEqual({ x: 228, y: 178 });
     expect(punchedPortWorldCenter(card, output)).toEqual({ x: 278, y: 278 });
     expect(portAnchorCenter(card, output, true)).toEqual({ x: 278, y: 278 });
@@ -1811,6 +1812,15 @@ describe("punched pipe geometry", () => {
       x: 312.5,
       y: 262.5,
     });
+    // The feed's hole takes the top-left corner: 18px in from plate top (26) and left (4).
+    expect(
+      punchedPortCardCentre(card, {
+        ...output,
+        id: ARTIFACT_CARD_INPUT_PORT_ID,
+        direction: "input",
+        rowOffset: 2,
+      }),
+    ).toEqual({ x: 22, y: 44 });
     // Any other output stays on its row midline.
     expect(
       punchedPortWorldCenter(card, { ...output, id: "out", rowOffset: 3 }),
