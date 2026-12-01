@@ -352,9 +352,12 @@ describe("CellOperatorCard credentials dialog", () => {
     expect(
       container.querySelector('[data-credentials-trigger="configured"]'),
     ).not.toBeNull();
-    // The dialog names what it holds; the node is only context.
+    // The dialog says what it holds and which providers a key can be.
     expect(dialog.querySelector("h2")?.textContent).toBe("Provider key");
-    expect(dialog.textContent).toContain("Ask a model");
+    expect(dialog.textContent).toContain(
+      "Works with OpenRouter, OpenAI, Gemini, Ollama and other compatible providers",
+    );
+    expect(dialog.textContent).not.toContain("Ask a model");
     // One key: no per-key heading, no summary box above the list.
     expect(dialog.querySelector("[data-vault-credential] h3")).toBeNull();
     expect(
@@ -363,31 +366,28 @@ describe("CellOperatorCard credentials dialog", () => {
       ),
     ).toBe("shared_credential");
 
-    // My runs first: they follow the graph default until I pick a key.
+    // For me first: I run everyone's default until I pick another key.
     const list = only(dialog, '[aria-label="Choose API key"]');
     expect(list.getAttribute("data-connection-scope")).toBe("personal");
     expect(
       [...list.querySelectorAll("[data-connection-group]")].map(
         (group) => group.textContent,
       ),
-    ).toEqual(["Workspace", "Personal"]);
-    const follow = row(list, "none");
-    expect(follow?.getAttribute("aria-checked")).toBe("true");
-    expect(follow?.textContent).toContain("Follow graph default");
-    expect(follow?.textContent).toContain("Team gateway");
+    ).toEqual(["Shared in workspace", "Only you"]);
+    const team = row(list, "credential:vault-key");
+    expect(team?.getAttribute("aria-checked")).toBe("true");
+    // One line: the name, that everyone runs it, and which provider it is.
+    expect(team?.textContent).toBe("Team gatewayeveryone's defaultOpenRouter");
+    expect(team?.getAttribute("title")).toBe("openrouter.ai  ••••1234");
+    expect(
+      team?.querySelector('[data-provider-icon="openrouter"]'),
+    ).not.toBeNull();
     // The chosen row carries what runs: its verification, and re-verify.
     expect(
-      follow?.querySelector('[data-verification-dot="valid"]'),
+      team?.querySelector('[data-verification-dot="valid"]'),
     ).not.toBeNull();
     expect(
       dialog.querySelector('[aria-label="Re-verify API key"]'),
-    ).not.toBeNull();
-    const team = row(list, "credential:vault-key");
-    // One line: the name, and the key's tail to tell keys apart.
-    expect(team?.textContent).toBe("Team gateway••••1234");
-    expect(team?.getAttribute("title")).toBe("openrouter.ai");
-    expect(
-      team?.querySelector('[data-provider-icon="openrouter"]'),
     ).not.toBeNull();
     expect(
       row(list, "credential:my-gemini")?.querySelector(
@@ -401,8 +401,8 @@ describe("CellOperatorCard credentials dialog", () => {
       binding: { mode: "credential", credential_id: "my-gemini" },
     });
 
-    // The graph default for everyone: Workspace and Server keys only.
-    click(tab(dialog, "Graph default"));
+    // For everyone: Workspace and Server keys only.
+    click(tab(dialog, "For everyone"));
     const graph = only(dialog, '[aria-label="Choose API key"]');
     expect(graph.getAttribute("data-connection-scope")).toBe("shared");
     expect(
@@ -410,7 +410,7 @@ describe("CellOperatorCard credentials dialog", () => {
     ).toBe("true");
     expect(row(graph, "credential:my-gemini")).toBeNull();
     expect(row(graph, "personal")?.textContent).toContain(
-      "Each person uses their own",
+      "Each person picks their own",
     );
     await React.act(async () => row(graph, "personal")?.click());
     expect(input.vault?.select).toHaveBeenLastCalledWith({
@@ -419,11 +419,11 @@ describe("CellOperatorCard credentials dialog", () => {
     });
   });
 
-  it("has no tabs for someone who cannot set the graph default", () => {
+  it("has no tabs for someone who cannot set the default for everyone", () => {
     const { dialog } = openDialog([
       vaultInput({}, { canEditShared: false, settingsHref: "/settings" }),
     ]);
-    expect(tab(dialog, "Graph default")).toBeNull();
+    expect(tab(dialog, "For everyone")).toBeNull();
     expect(
       only(dialog, '[aria-label="Choose API key"]').getAttribute(
         "data-connection-scope",
@@ -436,7 +436,7 @@ describe("CellOperatorCard credentials dialog", () => {
     ).toBe("/settings");
   });
 
-  it("offers the server's key and clears my override back to the graph default", async () => {
+  it("offers the server's key and goes back to everyone's default", async () => {
     const input = vaultInput({
       effective_source: "deployment_default",
       effective_credential_id: null,
@@ -446,34 +446,34 @@ describe("CellOperatorCard credentials dialog", () => {
     });
     const { dialog } = openDialog([input]);
     const list = only(dialog, '[aria-label="Choose API key"]');
+    const server = row(list, "deployment_default");
     expect(
-      row(list, "deployment_default")?.querySelector(
-        '[data-provider-icon="server"]',
-      ),
+      server?.querySelector('[data-provider-icon="server"]'),
     ).not.toBeNull();
-    expect(row(list, "deployment_default")?.getAttribute("aria-checked")).toBe(
-      "true",
-    );
-    expect(row(list, "none")?.getAttribute("aria-checked")).toBe("false");
-    await React.act(async () => row(list, "none")?.click());
+    expect(server?.textContent).toContain("Set up by your admin");
+    expect(server?.getAttribute("aria-checked")).toBe("true");
+    const team = row(list, "credential:vault-key");
+    expect(team?.getAttribute("aria-checked")).toBe("false");
+    // Picking everyone's default drops my own pick.
+    await React.act(async () => team?.click());
     expect(input.vault?.select).toHaveBeenCalledWith({
       scope: "personal",
       binding: { mode: "none" },
     });
   });
 
-  it("names a graph default that points at a removed key", () => {
+  it("names a default for everyone that points at a removed key", () => {
     const { dialog } = openDialog([
       vaultInput(
         { shared_credential_id: "gone", shared_credential_missing: true },
         { canSelectPersonal: false },
       ),
     ]);
-    expect(dialog.textContent).toContain("Graph default key missing");
-    // Without a personal pick, the list edits the graph default only.
-    expect(tab(dialog, "My runs")).toBeNull();
+    expect(dialog.textContent).toContain("Everyone's default key is gone");
+    // Without a personal pick, the list edits the default for everyone only.
+    expect(tab(dialog, "For me")).toBeNull();
     const missing = row(dialog, "credential:missing");
-    expect(missing?.textContent).toContain("Shared key unavailable");
+    expect(missing?.textContent).toContain("Key unavailable");
     expect(missing?.getAttribute("aria-checked")).toBe("true");
     expect(missing?.disabled).toBe(true);
     expect(buttonNamed(dialog, "New key")).toBeNull();

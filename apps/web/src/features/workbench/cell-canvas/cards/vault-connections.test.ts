@@ -52,32 +52,52 @@ describe("connectionRows", () => {
       scope: "personal",
       status: {
         ...status,
+        shared_binding_mode: "credential",
+        shared_credential_id: "team",
         personal_override_mode: "credential",
         personal_credential_id: "mine",
       },
       credentials,
     });
     expect(rows.map((row) => [row.group, row.id, row.active])).toEqual([
-      ["default", "none", false],
       ["workspace", "credential:team", false],
       ["workspace", "credential:broken", false],
       ["personal", "credential:mine", true],
     ]);
-    expect(rows[1]).toMatchObject({
+    // Each key says which provider it is for; host and tail go to the tooltip.
+    expect(rows[0]).toMatchObject({
       icon: "openrouter",
-      detail: "openrouter.ai",
-      keyHint: "••••1111",
+      aside: "OpenRouter",
+      tooltip: "openrouter.ai  ••••1111",
+      everyonesDefault: true,
+      // Picking everyone's default is following it.
+      selection: { scope: "personal", binding: { mode: "none" } },
     });
     // An OpenAI-compatible key saved without an endpoint runs against OpenAI.
-    expect(rows[3]).toMatchObject({
+    expect(rows[2]).toMatchObject({
       icon: "openai",
-      detail: "api.openai.com",
-      keyHint: "••••1111",
+      aside: "OpenAI",
+      everyonesDefault: false,
     });
-    expect(rows[2]?.disabled).toBe(true);
+    expect(rows[1]?.disabled).toBe(true);
   });
 
-  it("sets the graph default from shared and server keys only", () => {
+  it("chooses everyone's default for someone who has not picked", () => {
+    const rows = connectionRows({
+      scope: "personal",
+      status: {
+        ...status,
+        shared_binding_mode: "credential",
+        shared_credential_id: "team",
+      },
+      credentials,
+    });
+    expect(rows.filter((row) => row.active).map((row) => row.id)).toEqual([
+      "credential:team",
+    ]);
+  });
+
+  it("sets the default for everyone from shared and server keys only", () => {
     const rows = connectionRows({
       scope: "shared",
       status: {

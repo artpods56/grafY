@@ -9,7 +9,6 @@ import {
   Plus,
   RefreshCw,
   User,
-  Workflow,
 } from "lucide-react";
 
 import { Button, ButtonLink, IconButton } from "@/components/ui/button";
@@ -133,6 +132,19 @@ const styles = stylex.create({
       ":hover:not(:disabled)": "transparent",
     },
   },
+  rowName: {
+    minWidth: 0,
+    display: "flex",
+    alignItems: "baseline",
+    gap: "8px",
+  },
+  /** Said after the name, quieter than it: not a pill. */
+  rowNote: {
+    flexShrink: 0,
+    color: tokens.colorSubtle,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 400,
+  },
   rowLabel: {
     minWidth: 0,
     overflow: "hidden",
@@ -150,7 +162,6 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  mono: { fontFamily: MONO_FONT, letterSpacing: "0.04em" },
   /** A mark that is not a provider: a quiet glyph in a provider's space. */
   plainIcon: {
     display: "inline-grid",
@@ -189,8 +200,8 @@ const styles = stylex.create({
 });
 
 const SCOPE_TABS = [
-  { value: "personal", label: "My runs" },
-  { value: "shared", label: "Graph default" },
+  { value: "personal", label: "For me" },
+  { value: "shared", label: "For everyone" },
 ] as const;
 
 type Operation =
@@ -199,9 +210,8 @@ type Operation =
   | { kind: "adopt"; credential: Credential };
 
 function RowIcon({ icon }: { icon: ConnectionIcon }) {
-  if (icon === "graph" || icon === "user" || icon === "none") {
-    const Icon =
-      icon === "graph" ? Workflow : icon === "user" ? User : CircleDashed;
+  if (icon === "user" || icon === "none") {
+    const Icon = icon === "user" ? User : CircleDashed;
     return (
       <span aria-hidden="true" {...stylex.props(styles.plainIcon)}>
         <Icon size={20} strokeWidth={1.6} />
@@ -215,7 +225,7 @@ function RowIcon({ icon }: { icon: ConnectionIcon }) {
  * One vault-backed key of a node, as one list of the keys it could run with:
  * the Workspace's, the person's own, and the server's. The chosen row is the
  * answer and carries the key's verification. Someone who may set the graph's
- * default switches between "My runs" and "Graph default"; "New key" swaps the
+ * default switches between "For me" and "For everyone"; "New key" swaps the
  * list for the two-step add flow.
  */
 export function CellVaultCredential({
@@ -420,14 +430,24 @@ export function CellVaultCredential({
         />
       )}
 
+      {input.ready && canPick && !rows.some((row) => row.active) && (
+        <p {...stylex.props(styles.helper)}>
+          {status.effective_source === "inline_legacy"
+            ? "Runs with a key saved on this node. Pick one below to replace it."
+            : activeScope === "shared"
+              ? "No key for everyone yet. Pick one below."
+              : "No key picked yet. Pick one below to run this node."}
+        </p>
+      )}
       {!input.ready && (
         <p {...stylex.props(styles.helper)}>
           Save the node settings to change its key.
         </p>
       )}
       {status.shared_credential_missing && (
-        <CredentialCallout tone="danger" title="Graph default key missing">
-          The key the graph runs with was removed or is no longer shared.
+        <CredentialCallout tone="danger" title="Everyone's default key is gone">
+          The key this node ran with for everyone was removed or is no longer
+          shared.
         </CredentialCallout>
       )}
       {saved && (
@@ -486,22 +506,28 @@ export function CellVaultCredential({
                       role="radio"
                       aria-checked={row.active}
                       data-connection={row.id}
-                      title={row.reason ?? row.detail ?? undefined}
+                      title={row.reason ?? row.tooltip ?? undefined}
                       disabled={unavailable || row.disabled}
                       xstyle={[styles.row, row.active && styles.rowActive]}
                       onClick={() => pick(row)}
                     >
                       <RowIcon icon={row.icon} />
-                      <span {...stylex.props(styles.rowLabel)}>
-                        {row.label}
-                      </span>
-                      {row.keyHint ? (
-                        <span {...stylex.props(styles.rowAside, styles.mono)}>
-                          {row.keyHint}
+                      <span {...stylex.props(styles.rowName)}>
+                        <span {...stylex.props(styles.rowLabel)}>
+                          {row.label}
                         </span>
-                      ) : row.group === "default" && row.detail ? (
+                        {row.everyonesDefault && (
+                          <span
+                            data-everyones-default="true"
+                            {...stylex.props(styles.rowNote)}
+                          >
+                            everyone&apos;s default
+                          </span>
+                        )}
+                      </span>
+                      {row.aside ? (
                         <span {...stylex.props(styles.rowAside)}>
-                          {row.detail}
+                          {row.aside}
                         </span>
                       ) : (
                         <span />

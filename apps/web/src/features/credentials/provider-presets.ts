@@ -131,6 +131,19 @@ export function providerPresets(kind: string): readonly ProviderPreset[] {
     : [kindPreset(kind)];
 }
 
+/**
+ * Which providers a key of this kind can be, said to someone choosing one:
+ * `Works with OpenRouter, OpenAI, Gemini, Ollama and other compatible
+ * providers`, or just the provider's name.
+ */
+export function providerSummary(kind: string): string {
+  const names = providerPresets(kind)
+    .filter((preset) => preset.id !== "custom")
+    .map((preset) => preset.name);
+  if (kind !== OPENAI_COMPATIBLE) return names[0] ?? providerDisplayName(kind);
+  return `Works with ${names.join(", ")} and other compatible providers`;
+}
+
 /** `https://openrouter.ai/api/v1` → `openrouter.ai`; nothing for a bad URL. */
 export function credentialHost(baseUrl: string | null | undefined) {
   if (!baseUrl) return null;

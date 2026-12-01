@@ -11,6 +11,7 @@ import type {
 import {
   CellCredentialsBody,
   CellCredentialsDialog,
+  credentialsSubtitle,
   credentialsTitle,
 } from "@/features/workbench/cell-canvas/cards/CellCredentialsDialog";
 import type { CellSecretInputSpec } from "@/features/workbench/cell-canvas/cell-contracts";
@@ -408,7 +409,7 @@ export function CredentialsSpike() {
         </div>
         <div {...stylex.props(s.frame)}>
           <h2 {...stylex.props(s.frameTitle)}>{credentialsTitle(inputs)}</h2>
-          <p {...stylex.props(s.frameNote)}>Ask a model</p>
+          <p {...stylex.props(s.frameNote)}>{credentialsSubtitle(inputs)}</p>
           <CellCredentialsBody
             cardId="ask-model"
             inputs={inputs}

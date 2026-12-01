@@ -11,10 +11,15 @@ import type {
 import type { NodeCredentialSelection } from "../../authoring/node-secrets";
 
 /**
- * The rows of a node's connection picker, as data: which keys a person can
- * run the node with, grouped by who owns them, and which one is chosen in the
- * scope they are editing — their own runs, or the graph's default for
- * everyone. Pure, so the picker draws it and a test reads it directly.
+ * The rows of a node's key picker, as data: which keys a person can run the
+ * node with, grouped by who owns them, and which one is chosen for the choice
+ * they are making — for their own runs, or for everyone. Pure, so the picker
+ * draws it and a test reads it directly.
+ *
+ * "For me" has no separate "follow the default" row. The key everyone runs is
+ * marked on its own row, and picking it clears the person's own pick, so they
+ * keep following the default when it changes. A person who has not picked a
+ * key sees the default's row chosen.
  */
 
 /** Whose choice the picker edits: this person's override, or the graph default. */
@@ -22,19 +27,21 @@ export type ConnectionScope = "personal" | "shared";
 
 export type ConnectionGroup = "default" | "workspace" | "personal" | "server";
 
-export type ConnectionIcon = ProviderIconName | "graph" | "user" | "none";
+export type ConnectionIcon = ProviderIconName | "user" | "none";
 
 export interface ConnectionRow {
   id: string;
   group: ConnectionGroup;
   label: string;
-  /** The endpoint's host, or what the row means. */
-  detail: string | null;
-  /** The key's last characters, drawn apart from the detail. */
-  keyHint: string | null;
+  /** Right-aligned: which provider the key is for, or what the row means. */
+  aside: string | null;
+  /** The host and the key's last characters, for the row's tooltip. */
+  tooltip: string | null;
   icon: ConnectionIcon;
   verification: CredentialVerificationStatus | null;
   active: boolean;
+  /** "For me": this is the key everyone runs unless they pick their own. */
+  everyonesDefault: boolean;
   disabled: boolean;
   /** Why a row cannot be picked, for its tooltip. */
   reason?: string;
@@ -45,9 +52,9 @@ export const CONNECTION_GROUP_LABEL: Record<
   Exclude<ConnectionGroup, "default">,
   string
 > = {
-  workspace: "Workspace",
-  personal: "Personal",
-  server: "Server",
+  workspace: "Shared in workspace",
+  personal: "Only you",
+  server: "Built in",
 };
 
 /** `openrouter.ai`: the host a key is sent to, when it has one. */
@@ -56,6 +63,13 @@ export function credentialEndpoint(credential: Credential): string | null {
   if (host) return host;
   if (credential.provider_kind !== "openai_compatible") return null;
   return credentialHost(inferPreset(credential.provider_kind, null).baseUrl);
+}
+
+/** `OpenRouter`; a Custom endpoint says its host instead. */
+function providerName(credential: Credential): string {
+  const preset = inferPreset(credential.provider_kind, credential.base_url);
+  if (preset.id !== "custom") return preset.name;
+  return credentialEndpoint(credential) ?? preset.name;
 }
 
 type CommonBinding =
@@ -70,62 +84,20 @@ function selectionFor(
   return scope === "shared" ? { scope, binding } : { scope, binding };
 }
 
-function credentialRow(
-  credential: Credential,
-  scope: ConnectionScope,
-  activeId: string | null,
-): ConnectionRow {
-  const reason = credential.usable
-    ? undefined
-    : "This server cannot read this key.";
-  return {
-    id: `credential:${credential.id}`,
-    group: credential.scope === "shared" ? "workspace" : "personal",
-    label: credential.label,
-    detail: credentialEndpoint(credential),
-    keyHint: credential.key_hint ?? null,
-    icon: inferPreset(credential.provider_kind, credential.base_url).icon,
-    verification: credential.verification_status,
-    active: credential.id === activeId,
-    disabled: reason !== undefined,
-    ...(reason ? { reason } : {}),
-    selection: selectionFor(scope, {
-      mode: "credential",
-      credential_id: credential.id,
-    }),
-  };
-}
-
-function missingRow(label: string): ConnectionRow {
+function missingRow(): ConnectionRow {
   return {
     id: "credential:missing",
     group: "default",
-    label,
-    detail: "Removed or no longer shared",
-    keyHint: null,
+    label: "Key unavailable",
+    aside: "Removed or no longer shared",
+    tooltip: null,
     icon: "none",
     verification: null,
     active: true,
+    everyonesDefault: false,
     disabled: true,
     selection: null,
   };
-}
-
-/** What the graph's default is now, in words for the "Follow graph default" row. */
-function graphDefaultDetail(status: NodeCredentialStatus): string {
-  if (status.effective_source === "inline_legacy") {
-    return "Key saved on this node";
-  }
-  switch (status.shared_binding_mode) {
-    case "credential":
-      return status.shared_credential_label ?? "A shared key";
-    case "deployment_default":
-      return "Server key";
-    case "personal":
-      return "Each person uses their own";
-    default:
-      return "Not set";
-  }
 }
 
 export function connectionRows({
@@ -138,41 +110,33 @@ export function connectionRows({
   credentials: readonly Credential[];
 }): ConnectionRow[] {
   const rows: ConnectionRow[] = [];
-  const mode =
-    scope === "personal"
-      ? status.personal_override_mode
-      : status.shared_binding_mode;
+  const shared = status.shared_binding_mode;
+  const sharedKeyId =
+    shared === "credential" ? (status.shared_credential_id ?? null) : null;
+  // A legacy "use the shared binding" override means the same as none.
+  const following =
+    scope === "personal" &&
+    (status.personal_override_mode === "none" ||
+      status.personal_override_mode === "shared");
+  const mode = scope === "personal" ? status.personal_override_mode : shared;
   const chosenId =
-    mode !== "credential"
-      ? null
-      : scope === "personal"
+    mode === "credential"
+      ? scope === "personal"
         ? (status.personal_credential_id ?? null)
-        : (status.shared_credential_id ?? null);
+        : sharedKeyId
+      : null;
 
-  if (scope === "personal") {
-    rows.push({
-      id: "none",
-      group: "default",
-      label: "Follow graph default",
-      detail: graphDefaultDetail(status),
-      keyHint: null,
-      icon: "graph",
-      verification: null,
-      // A legacy "use the shared binding" override means the same thing.
-      active: mode === "none" || mode === "shared",
-      disabled: false,
-      selection: selectionFor(scope, { mode: "none" }),
-    });
-  } else {
+  if (scope === "shared") {
     rows.push({
       id: "personal",
       group: "default",
-      label: "Each person uses their own",
-      detail: "Runs with the key of whoever starts the run",
-      keyHint: null,
+      label: "Each person picks their own",
+      aside: null,
+      tooltip: "Runs with the key of whoever starts the run",
       icon: "user",
       verification: null,
-      active: mode === "personal",
+      active: shared === "personal",
+      everyonesDefault: false,
       disabled: false,
       selection: { scope, binding: { mode: "personal" } },
     });
@@ -180,15 +144,8 @@ export function connectionRows({
 
   // The chosen key is gone: say so where the choice is, above the keys left.
   const known = credentials.some((credential) => credential.id === chosenId);
-  if (mode === "credential" && !known) {
-    rows.push(
-      missingRow(
-        scope === "shared"
-          ? "Shared key unavailable"
-          : "Selected key unavailable",
-      ),
-    );
-  }
+  if (mode === "credential" && !known) rows.push(missingRow());
+
   // A personal key can only run its owner's runs, so it is never a default.
   const groups =
     scope === "shared"
@@ -197,26 +154,58 @@ export function connectionRows({
   for (const group of groups) {
     for (const credential of credentials) {
       const owner = credential.scope === "shared" ? "workspace" : "personal";
-      if (owner === group)
-        rows.push(credentialRow(credential, scope, chosenId));
+      if (owner !== group) continue;
+      const everyonesDefault =
+        scope === "personal" && credential.id === sharedKeyId;
+      const reason = credential.usable
+        ? undefined
+        : "This server cannot read this key.";
+      rows.push({
+        id: `credential:${credential.id}`,
+        group,
+        label: credential.label,
+        aside: providerName(credential),
+        tooltip:
+          [credentialEndpoint(credential), credential.key_hint]
+            .filter(Boolean)
+            .join("  ") || null,
+        icon: inferPreset(credential.provider_kind, credential.base_url).icon,
+        verification: credential.verification_status,
+        active: credential.id === chosenId || (following && everyonesDefault),
+        everyonesDefault,
+        disabled: reason !== undefined,
+        ...(reason ? { reason } : {}),
+        // Picking everyone's default is following it.
+        selection: everyonesDefault
+          ? selectionFor(scope, { mode: "none" })
+          : selectionFor(scope, {
+              mode: "credential",
+              credential_id: credential.id,
+            }),
+      });
     }
   }
 
   const serverChosen = mode === "deployment_default";
+  const serverIsDefault =
+    scope === "personal" && shared === "deployment_default";
   if (status.deployment_default_available || serverChosen) {
     rows.push({
       id: "deployment_default",
       group: "server",
       label: "Server key",
-      detail: status.deployment_default_available
-        ? "The deployment's own key"
-        : "Not available on this server",
-      keyHint: null,
+      aside: status.deployment_default_available
+        ? "Set up by your admin"
+        : "No longer available",
+      tooltip: null,
       icon: "server",
       verification: null,
-      active: serverChosen,
+      active: serverChosen || (following && serverIsDefault),
+      everyonesDefault: serverIsDefault,
       disabled: !status.deployment_default_available,
-      selection: selectionFor(scope, { mode: "deployment_default" }),
+      selection: selectionFor(scope, {
+        mode: serverIsDefault ? "none" : "deployment_default",
+      }),
     });
   }
   return rows;

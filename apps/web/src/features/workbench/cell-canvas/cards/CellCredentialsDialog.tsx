@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { TextInput } from "@/components/ui/field";
 import { nodeCredentialTone } from "@/features/credentials/credential-display";
+import { providerSummary } from "@/features/credentials/provider-presets";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { CellVaultCredential } from "./CellVaultCredential";
@@ -286,6 +287,18 @@ const DOT_STYLE = {
   pending: s.dotPending,
 } as const;
 
+/**
+ * What the dialog's keys are for: the providers a key can come from. Several
+ * keys, or keys saved on the node, need no line here: each one names itself.
+ */
+export function credentialsSubtitle(
+  inputs: readonly CellSecretInputSpec[],
+): string | null {
+  const [only] = inputs;
+  if (inputs.length !== 1 || !only?.vault) return null;
+  return providerSummary(only.vault.provider.kind);
+}
+
 /** The dialog's title: what it holds, never the node's name. */
 export function credentialsTitle(
   inputs: readonly CellSecretInputSpec[],
@@ -504,6 +517,7 @@ export function CellCredentialsDialog({
   );
   if (inputs.length === 0) return null;
   const tone = credentialsTone(inputs);
+  const subtitle = credentialsSubtitle(inputs);
   const name = `Credentials for ${cardTitle}`;
 
   return (
@@ -538,7 +552,7 @@ export function CellCredentialsDialog({
         >
           <DialogHeader>
             <DialogTitle>{credentialsTitle(inputs)}</DialogTitle>
-            <DialogDescription>{cardTitle}</DialogDescription>
+            {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
           </DialogHeader>
           <DialogBody>
             {state.discardAsked && (
