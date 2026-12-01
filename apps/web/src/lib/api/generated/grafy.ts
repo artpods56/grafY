@@ -2754,6 +2754,8 @@ export interface components {
         };
         /** CredentialResponse */
         readonly CredentialResponse: {
+            /** Base Url */
+            readonly base_url?: string | null;
             /**
              * Created At
              * Format: date-time

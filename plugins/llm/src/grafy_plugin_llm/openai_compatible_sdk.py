@@ -47,6 +47,7 @@ from grafy_plugin_llm.completion_response import (
     parse_chat_completion,
 )
 from grafy_plugin_llm.openai_compatible import (
+    DEFAULT_OPENAI_BASE_URL,
     OpenAICompatibleConfig,
     OpenAICompatibleProvider,
     OpenAICompatibleProviderError,
@@ -130,6 +131,7 @@ class OpenAICompatibleSdkProvider(OpenAICompatibleProvider):
         /,
         *,
         workspace_id: UUID,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
     ) -> OpenAICompatibleProviderResponse:
         image_count = sum(len(message.image_refs) for message in messages)
         if image_count > OPENAI_COMPATIBLE_MAX_IMAGES:
@@ -242,7 +244,7 @@ class OpenAICompatibleSdkProvider(OpenAICompatibleProvider):
             }
             request["response_format"] = response_format
 
-        endpoint = f"{config.base_url}/chat/completions"
+        endpoint = f"{base_url}/chat/completions"
         api_key_value = api_key.get_secret_value()
         default_headers = safe_default_headers(api_key_value)
 
@@ -261,7 +263,7 @@ class OpenAICompatibleSdkProvider(OpenAICompatibleProvider):
                     organization="",
                     project="",
                     webhook_secret="",
-                    base_url=config.base_url,
+                    base_url=base_url,
                     timeout=config.timeout_ms / 1_000,
                     max_retries=config.max_retries,
                     default_headers=cast(dict[str, str], default_headers),

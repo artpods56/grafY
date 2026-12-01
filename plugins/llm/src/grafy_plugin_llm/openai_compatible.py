@@ -19,7 +19,6 @@ from grafy_core.nodes import (
 )
 from grafy_core.plugins import (
     NodeHttpEgressContract,
-    NodeHttpEgressInput,
     NodeSecretInput,
     PluginRuntimeContext,
 )
@@ -35,7 +34,7 @@ from pydantic import (
     SecretStr,
     StrictStr,
     TypeAdapter,
-    field_validator,
+    model_validator,
 )
 
 import grafy_plugin_llm.prompt as _prompt
@@ -50,6 +49,26 @@ _ = (_prompt.__name__, _schema_nodes.__name__)  # notes classes before these por
 
 
 LLM.register(inline_model_artifact(COMPLETION, CompletionPayload))
+
+
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+
+
+def drop_legacy_base_url(data: object) -> object:
+    """Ignore legacy node-level ``base_url`` in saved graph documents."""
+
+    if isinstance(data, Mapping) and "base_url" in data:
+        return {key: value for key, value in data.items() if key != "base_url"}
+    return data
+
+
+def resolve_openai_base_url(config: Mapping[str, JsonValue]) -> str:
+    """Extract and validate the credential's bound ``base_url``."""
+
+    raw = config.get("base_url", DEFAULT_OPENAI_BASE_URL)
+    if not isinstance(raw, str):
+        raise ValueError("Credential base_url must be a string")
+    return validate_openai_base_url(raw)
 
 
 def validate_openai_base_url(value: str) -> str:
@@ -89,12 +108,6 @@ def validate_openai_base_url(value: str) -> str:
 
 
 class OpenAICompatibleConfig(NodeConfig):
-    base_url: StrictStr = Field(
-        default="https://api.openai.com/v1",
-        min_length=1,
-        description="OpenAI-compatible API base URL, including its version path.",
-        json_schema_extra=field_ui(advanced=True),
-    )
     model: StrictStr = Field(
         default="gpt-4.1-mini",
         min_length=1,
@@ -160,10 +173,10 @@ class OpenAICompatibleConfig(NodeConfig):
         ),
     )
 
-    @field_validator("base_url")
+    @model_validator(mode="before")
     @classmethod
-    def validate_base_url(cls, value: str) -> str:
-        return validate_openai_base_url(value)
+    def _ignore_legacy_base_url(cls, data: object) -> object:
+        return drop_legacy_base_url(data)
 
 
 class OpenAICompatibleInput(NodeInput):
@@ -212,6 +225,7 @@ class OpenAICompatibleProvider(Protocol):
         /,
         *,
         workspace_id: UUID,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
     ) -> OpenAICompatibleProviderResponse: ...
 
 
@@ -285,14 +299,11 @@ async def verify_openai_compatible_api_key(
             description=(
                 "Write-only bearer credential for the configured API base URL."
             ),
-            config_dependencies=("base_url",),
             provider_kind="openai_compatible",
             verifier=verify_openai_compatible_api_key,
         ),
     ),
-    http_egress=NodeHttpEgressContract(
-        configured_inputs=(NodeHttpEgressInput(config_field="base_url"),),
-    ),
+    http_egress=NodeHttpEgressContract(dynamic_destinations=True),
 )
 @final
 class OpenAICompatibleNode(
@@ -323,22 +334,23 @@ class OpenAICompatibleNode(
     ) -> OpenAICompatibleOutput:
         try:
             if context.secrets.workspace_id is not None:
-                api_key = await context.secrets.require("api_key")
+                resolved = await context.secrets.require_with_config("api_key")
             else:
-                api_key = await self._node_secrets.resolve_secret(
+                resolved = await self._node_secrets.resolve_secret_with_config(
                     workspace_id=context.workspace_id,
                     project_id=context.project_id,
                     graph_id=context.graph_id,
                     node_id=context.node_id,
                     name="api_key",
-                    dependencies={"base_url": config.base_url},
+                    dependencies={},
                     actor_user_id=context.actor_user_id,
                 )
+            api_key = resolved.value
+            base_url = resolve_openai_base_url(resolved.config)
         except Exception as exc:
             raise OpenAICompatibleExecutionError(
                 "OpenAI-compatible completion could not resolve its API key for "
-                f"node {context.node_id!r}, model {config.model!r}, and base URL "
-                f"{config.base_url!r}"
+                f"node {context.node_id!r} and model {config.model!r}"
             ) from exc
 
         schema_text = None if inputs.json_schema is None else inputs.json_schema.value
@@ -356,6 +368,7 @@ class OpenAICompatibleNode(
                     config,
                     api_key,
                     workspace_id=context.workspace_id,
+                    base_url=base_url,
                 )
             await context.progress("Parsing response…")
             return OpenAICompatibleOutput(
@@ -363,7 +376,7 @@ class OpenAICompatibleNode(
                     content=response.content,
                     structured_value=response.structured_value,
                     model=response.model,
-                    base_url=config.base_url,
+                    base_url=base_url,
                     response_id=response.response_id,
                     finish_reason=response.finish_reason,
                     message_count=len(inputs.messages),
@@ -391,5 +404,5 @@ class OpenAICompatibleNode(
             raise OpenAICompatibleExecutionError(
                 "OpenAI-compatible completion failed for "
                 f"{structured_context}, model {config.model!r}, base URL "
-                f"{config.base_url!r}, and {len(inputs.messages)} messages"
+                f"{base_url!r}, and {len(inputs.messages)} messages"
             ) from exc

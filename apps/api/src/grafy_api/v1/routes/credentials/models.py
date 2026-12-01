@@ -37,6 +37,7 @@ class CredentialResponse(CredentialApiModel):
     verified_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    base_url: str | None = None
 
 
 class CredentialListResponse(CredentialApiModel):

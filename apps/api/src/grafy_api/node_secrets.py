@@ -11,7 +11,7 @@ from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from pydantic import AnyHttpUrl, SecretStr, TypeAdapter, ValidationError
+from pydantic import SecretStr, ValidationError
 
 from grafy_shared.config import ProviderSecretsConfig
 
@@ -43,6 +43,7 @@ from grafy_core.ports.node_secrets import (
     NodeSecretResolverPort,
     NodeSecretUnavailableError,
     NodeSecretUnitOfWorkPort,
+    ResolvedNodeSecret,
 )
 from grafy_api.credential_keys import (
     CredentialKeyConfigurationError,
@@ -463,12 +464,15 @@ class NodeSecretService(NodeSecretResolverPort):
         async with self._uow_factory() as uow:
             head = await self._head(uow, workspace_id, project_id)
             binding = await self._binding(head, graph_id, node_id, name)
+            verify_config: dict[str, JsonValue] = dict(binding.dependencies)
             if value is None:
-                value = await self._resolve_binding(uow, binding, actor_user_id)
+                resolved = await self._resolve_binding(uow, binding, actor_user_id)
+                value = resolved.value
+                verify_config.update(resolved.config)
         return await credentials.verify_candidate(
             provider_kind=binding.declaration.provider_kind,
             value=value,
-            config=binding.dependencies,
+            config=verify_config,
         )
 
     async def _validate_selection(
@@ -676,7 +680,7 @@ class NodeSecretService(NodeSecretResolverPort):
         uow: NodeSecretUnitOfWorkPort,
         binding: _NodeSecretBinding,
         actor_user_id: UUID | None,
-    ) -> SecretStr:
+    ) -> ResolvedNodeSecret:
         shared, override, records = await self._load_selection(
             uow, binding, actor_user_id
         )
@@ -684,16 +688,19 @@ class NodeSecretService(NodeSecretResolverPort):
             binding, shared, override, records, actor_user_id
         )
         if isinstance(selected, EncryptedCredential):
-            return self._credential_service().unseal_record(
+            value, saved_config = self._credential_service().unseal_record_with_config(
                 selected, dependencies=binding.dependencies
             )
+            return ResolvedNodeSecret(value=value, config=saved_config)
         if selected is None:
             record = await self._legacy_record(uow, binding)
             if record is not None:
-                return self._unseal_legacy(binding, record)
+                return ResolvedNodeSecret(
+                    value=self._unseal_legacy(binding, record), config={}
+                )
         return self._required_default(binding)
 
-    def _required_default(self, binding: _NodeSecretBinding) -> SecretStr:
+    def _required_default(self, binding: _NodeSecretBinding) -> ResolvedNodeSecret:
         default = self._deployment_default(
             binding.operator_id, binding.name, binding.dependencies
         )
@@ -762,6 +769,28 @@ class NodeSecretService(NodeSecretResolverPort):
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
+        resolved = await self.resolve_secret_with_config(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            name=name,
+            dependencies=dependencies,
+            actor_user_id=actor_user_id,
+        )
+        return resolved.value
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
         async with self._uow_factory() as uow:
             binding = await self._validated_binding(
                 uow, workspace_id, project_id, graph_id, node_id, name, dependencies
@@ -848,7 +877,8 @@ class NodeSecretService(NodeSecretResolverPort):
                 binding.operator_id,
                 binding.name,
                 binding.dependencies,
-                default.get_secret_value(),
+                dict(default.config),
+                default.value.get_secret_value(),
             ],
             ensure_ascii=False,
             allow_nan=False,
@@ -889,10 +919,12 @@ class NodeSecretService(NodeSecretResolverPort):
 
     def _deployment_default(
         self, operator_id: str, name: str, dependencies: Mapping[str, JsonValue]
-    ) -> SecretStr | None:
+    ) -> ResolvedNodeSecret | None:
+        del dependencies
         if name != "api_key":
             return None
         config = self._provider_secrets
+        bound_config: dict[str, JsonValue] = {}
         if operator_id == "reducto.ocr.provider":
             key = config.reducto_api_key
         elif operator_id == "mistral.ocr.provider":
@@ -902,21 +934,15 @@ class NodeSecretService(NodeSecretResolverPort):
             "llm.ocr.provider",
             "llm.crop_reader.provider",
         }:
-            endpoint = dependencies.get("base_url")
-            if config.openai_base_url is None or not isinstance(endpoint, str):
-                return None
-            try:
-                parsed = TypeAdapter(AnyHttpUrl).validate_python(endpoint)
-            except ValidationError:
-                return None
-            if str(parsed).rstrip("/") != str(config.openai_base_url).rstrip("/"):
+            if config.openai_base_url is None:
                 return None
             key = config.openai_api_key
+            bound_config = {"base_url": str(config.openai_base_url).rstrip("/")}
         else:
             return None
         if key is None or not key.get_secret_value().strip():
             return None
-        return key
+        return ResolvedNodeSecret(value=key, config=bound_config)
 
     @staticmethod
     async def _head(

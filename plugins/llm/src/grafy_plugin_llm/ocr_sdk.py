@@ -39,6 +39,7 @@ from grafy_plugin_llm.ocr import (
     VisionLlmOcrProvider,
     VisionLlmOcrProviderError,
 )
+from grafy_plugin_llm.openai_compatible import DEFAULT_OPENAI_BASE_URL
 from grafy_plugin_llm.openai_compatible_sdk import egress_rejection, safe_default_headers
 from grafy_plugin_llm.reasoning import reasoning_effort_param
 
@@ -199,6 +200,7 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
         config: VisionLlmOcrConfig,
         api_key: SecretStr,
         workspace_id: UUID,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
     ) -> DocumentOcrResult:
         del workspace_id
         if isinstance(document, PdfFile):
@@ -224,7 +226,7 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
         level = reasoning_effort_param(config.reasoning_effort)
         if level is not None:
             request["reasoning_effort"] = level
-        endpoint = f"{config.base_url}/chat/completions"
+        endpoint = f"{base_url}/chat/completions"
         api_key_value = api_key.get_secret_value()
 
         try:
@@ -242,7 +244,7 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
                     organization="",
                     project="",
                     webhook_secret="",
-                    base_url=config.base_url,
+                    base_url=base_url,
                     timeout=config.timeout_ms / 1_000,
                     max_retries=config.max_retries,
                     default_headers=cast(dict[str, str], safe_default_headers(api_key_value)),

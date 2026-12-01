@@ -21,8 +21,11 @@ from grafy_core.nodes import (
     bind_node_secret_config,
     bind_node_secrets,
 )
-from grafy_core.plugins import NodeHttpEgressInput
-from grafy_core.ports.node_secrets import JsonValue, NodeSecretUnitOfWorkPort
+from grafy_core.ports.node_secrets import (
+    JsonValue,
+    NodeSecretUnitOfWorkPort,
+    ResolvedNodeSecret,
+)
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.ocr import (
     OCR_API_KEY,
@@ -33,7 +36,10 @@ from grafy_plugin_llm.ocr import (
     VisionLlmOcrReader,
 )
 from grafy_plugin_llm.ocr_sdk import VisionLlmOcrSdkProvider
-from grafy_plugin_llm.openai_compatible import verify_openai_compatible_api_key
+from grafy_plugin_llm.openai_compatible import (
+    validate_openai_base_url,
+    verify_openai_compatible_api_key,
+)
 from grafy_plugin_llm.plugin import LLM as LOADED_LLM
 from grafy_plugin_llm.reasoning import ReasoningEffortLevel
 from grafy_shared.config.catalog import CatalogOverrides
@@ -125,8 +131,11 @@ class Reporter:
 
 
 class FakeNodeSecrets:
-    def __init__(self, value: SecretStr) -> None:
+    def __init__(
+        self, value: SecretStr, config: Mapping[str, JsonValue] | None = None
+    ) -> None:
         self._value = value
+        self._config: Mapping[str, JsonValue] = config or {}
         self.name: str | None = None
         self.dependencies: Mapping[str, JsonValue] | None = None
         self.workspace_id: UUID | None = None
@@ -142,11 +151,33 @@ class FakeNodeSecrets:
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
+        resolved = await self.resolve_secret_with_config(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            name=name,
+            dependencies=dependencies,
+            actor_user_id=actor_user_id,
+        )
+        return resolved.value
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
         del project_id, graph_id, node_id, actor_user_id
         self.workspace_id = workspace_id
         self.name = name
         self.dependencies = dependencies
-        return self._value
+        return ResolvedNodeSecret(value=self._value, config=self._config)
 
     async def cache_revision(
         self,
@@ -166,6 +197,7 @@ class FakeProvider:
     def __init__(self, markdown: str) -> None:
         self._markdown = markdown
         self.api_key: SecretStr | None = None
+        self.base_url: str | None = None
 
     async def process(
         self,
@@ -174,10 +206,12 @@ class FakeProvider:
         config: VisionLlmOcrConfig,
         api_key: SecretStr,
         workspace_id: UUID,
+        base_url: str = "https://api.openai.com/v1",
     ) -> DocumentOcrResult:
         del document, config
         assert workspace_id == WORKSPACE_ID
         self.api_key = api_key
+        self.base_url = base_url
         return DocumentOcrResult(
             markdown=MarkdownValue(markdown=self._markdown),
             blocks=None,
@@ -260,7 +294,7 @@ def _image_data_url(parts: list[object]) -> str:
 
 def test_config_defaults_and_prompt_fields_use_textareas() -> None:
     config = VisionLlmOcrConfig()
-    assert config.base_url == "https://api.openai.com/v1"
+    assert "base_url" not in VisionLlmOcrConfig.model_fields
     assert config.model == "gpt-4.1-mini"
     assert config.user_prompt == "Transcribe this document page into clean Markdown."
     assert "clean Markdown" in config.system_prompt
@@ -272,12 +306,12 @@ def test_config_defaults_and_prompt_fields_use_textareas() -> None:
     assert config.max_retries == 0
 
     properties = VisionLlmOcrConfig.model_json_schema()["properties"]
+    assert "base_url" not in properties
     assert properties["system_prompt"]["title"] == "System instructions"
     assert properties["system_prompt"]["x-grafy-widget"] == "textarea"
     assert properties["user_prompt"]["title"] == "User instructions"
     assert properties["user_prompt"]["x-grafy-widget"] == "textarea"
     assert properties["model"]["title"] == "Model"
-    assert properties["base_url"]["x-grafy-advanced"] is True
     assert properties["temperature"] == {
         **properties["temperature"],
         "x-grafy-advanced": True,
@@ -302,15 +336,15 @@ def test_config_defaults_and_prompt_fields_use_textareas() -> None:
 
 def test_config_accepts_https_and_loopback_http() -> None:
     assert (
-        VisionLlmOcrConfig(base_url="https://Example.COM/v1/").base_url
+        validate_openai_base_url("https://Example.COM/v1/")
         == "https://example.com/v1"
     )
     assert (
-        VisionLlmOcrConfig(base_url="http://localhost:4000/v1/").base_url
+        validate_openai_base_url("http://localhost:4000/v1/")
         == "http://localhost:4000/v1"
     )
     assert (
-        VisionLlmOcrConfig(base_url="http://127.0.0.1:4000/v1").base_url
+        validate_openai_base_url("http://127.0.0.1:4000/v1")
         == "http://127.0.0.1:4000/v1"
     )
 
@@ -326,8 +360,8 @@ def test_config_accepts_https_and_loopback_http() -> None:
     ],
 )
 def test_config_rejects_unsafe_base_urls(base_url: str) -> None:
-    with pytest.raises(ValidationError):
-        VisionLlmOcrConfig(base_url=base_url)
+    with pytest.raises(ValueError):
+        validate_openai_base_url(base_url)
 
 
 @pytest.mark.parametrize("effort", ["none", "minimal", "xhigh", "off", ""])
@@ -355,9 +389,8 @@ def test_provider_node_is_markdown_only_and_reuses_the_openai_verifier() -> None
         PluginRuntimeCapability.NODE_SECRETS,
     )
     assert registration.http_egress is not None
-    assert registration.http_egress.configured_inputs == (
-        NodeHttpEgressInput(config_field="base_url"),
-    )
+    assert registration.http_egress.configured_inputs == ()
+    assert registration.http_egress.dynamic_destinations is True
     chat = next(
         item
         for item in LLM.nodes
@@ -368,10 +401,12 @@ def test_provider_node_is_markdown_only_and_reuses_the_openai_verifier() -> None
 
 async def test_ocr_node_returns_markdown_without_blocks_or_regions() -> None:
     secret = SecretStr(API_KEY)
-    secrets = FakeNodeSecrets(secret)
+    secrets = FakeNodeSecrets(secret, config={"base_url": "https://gateway.example/v1/"})
     provider = FakeProvider("# Invoice")
     node = VisionLlmOcrProviderNode(provider=provider, node_secrets=secrets)
-    config = VisionLlmOcrConfig(base_url="https://gateway.example/v1/")
+    config = VisionLlmOcrConfig.model_validate(
+        {"base_url": "https://legacy.example/v1/"}
+    )
     supplied = await node.run(
         NodeExecutionContext(workspace_id=WORKSPACE_ID, node_id="vision-ocr"),
         config,
@@ -379,7 +414,7 @@ async def test_ocr_node_returns_markdown_without_blocks_or_regions() -> None:
     )
 
     assert secrets.name == "api_key"
-    assert secrets.dependencies == {"base_url": "https://gateway.example/v1"}
+    assert secrets.dependencies == {}
     assert supplied.engine.features == frozenset()
     output = await OcrNode().run(
         NodeExecutionContext(workspace_id=WORKSPACE_ID, node_id="read"),
@@ -387,6 +422,7 @@ async def test_ocr_node_returns_markdown_without_blocks_or_regions() -> None:
         OcrInput(document=_image(b"png-bytes", "image/png"), engine=supplied.engine),
     )
     assert provider.api_key is secret
+    assert provider.base_url == "https://gateway.example/v1"
     assert output.markdown.markdown == "# Invoice"
     assert output.blocks is None
     assert output.regions is None
@@ -412,7 +448,7 @@ async def test_bound_secret_is_read_with_require() -> None:
         provider=FakeProvider("ok"), node_secrets=secrets
     )
     await node.run(context, config, VisionLlmOcrProviderInput())
-    assert secrets.dependencies == {"base_url": config.base_url}
+    assert secrets.dependencies == {}
 
 
 async def test_sdk_posts_prompts_and_image_and_reports_progress(
@@ -429,7 +465,6 @@ async def test_sdk_posts_prompts_and_image_and_reports_progress(
     raw = _png_bytes()
     document = _image(raw, "image/png", "scan.png")
     config = VisionLlmOcrConfig(
-        base_url="https://gateway.example/v1/",
         model="vision-model",
         temperature=0.0,
         max_completion_tokens=512,
@@ -443,6 +478,7 @@ async def test_sdk_posts_prompts_and_image_and_reports_progress(
             config=config,
             api_key=SecretStr(API_KEY),
             workspace_id=WORKSPACE_ID,
+            base_url="https://gateway.example/v1",
         )
 
     assert result.markdown.markdown == "# Transcribed"
@@ -759,7 +795,7 @@ async def test_timeout_and_connection_errors_are_safe(
 async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
     body = completion_response(content="# Local").content
     async with loopback_http_listener(body=body) as listener:
-        config = VisionLlmOcrConfig(base_url=f"{listener.base_url}/v1")
+        config = VisionLlmOcrConfig()
         document = _image(_png_bytes(), "image/png")
 
         async def read(policy: object) -> str:
@@ -771,6 +807,7 @@ async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
                 config=config,
                 api_key=SecretStr(API_KEY),
                 workspace_id=WORKSPACE_ID,
+                base_url=f"{listener.base_url}/v1",
             )
             return result.markdown.markdown
 
@@ -813,7 +850,7 @@ def _deployment_default(
     operator_id: str,
     dependencies: Mapping[str, JsonValue],
     name: str = "api_key",
-) -> SecretStr | None:
+) -> ResolvedNodeSecret | None:
     return service._deployment_default(  # pyright: ignore[reportPrivateUsage]
         operator_id, name, dependencies
     )
@@ -822,27 +859,17 @@ def _deployment_default(
 def test_deployment_default_treats_vision_ocr_like_chat_completion() -> None:
     endpoint = "https://llm.example/v1"
     service = _deployment_service("default-key", endpoint)
-    dependencies = {"base_url": "https://llm.example/v1/"}
+    dependencies: dict[str, JsonValue] = {}
     ocr_key = _deployment_default(service, "llm.ocr.provider", dependencies)
     chat_key = _deployment_default(
         service, "llm.openai_compatible.chat_completion", dependencies
     )
     assert ocr_key is not None
     assert chat_key is not None
-    assert ocr_key.get_secret_value() == "default-key"
-    assert chat_key.get_secret_value() == ocr_key.get_secret_value()
-    assert (
-        _deployment_default(
-            service,
-            "llm.ocr.provider",
-            {"base_url": "https://other.example/v1"},
-        )
-        is None
-    )
-    assert (
-        _deployment_default(service, "llm.ocr.provider", {"base_url": "not a url"})
-        is None
-    )
+    assert ocr_key.value.get_secret_value() == "default-key"
+    assert ocr_key.config == {"base_url": endpoint}
+    assert chat_key.value.get_secret_value() == ocr_key.value.get_secret_value()
+    assert chat_key.config == {"base_url": endpoint}
     assert _deployment_default(service, "llm.ocr.provider", dependencies, name="other") is None
     assert _deployment_default(service, "mistral.ocr.provider", dependencies) is None
     assert (

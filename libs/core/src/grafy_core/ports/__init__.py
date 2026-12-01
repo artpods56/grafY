@@ -16,6 +16,7 @@ from grafy_core.ports.node_secrets import (
     NodeSecretResolverPort,
     NodeSecretUnavailableError,
     NodeSecretUnitOfWorkPort,
+    ResolvedNodeSecret,
     UnavailableNodeSecretResolver,
 )
 from grafy_core.ports.identity import (
@@ -46,6 +47,7 @@ __all__ = [
     "NodeSecretUnavailableError",
     "SecurityAuditRepositoryPort",
     "NodeSecretUnitOfWorkPort",
+    "ResolvedNodeSecret",
     "SaveFileCommand",
     "ProjectRepositoryPort",
     "ProjectUnitOfWorkPort",

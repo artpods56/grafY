@@ -48,6 +48,7 @@ from grafy_plugin_llm.crop_reader import (
     VisionLlmCropReaderProvider,
 )
 from grafy_plugin_llm.crop_sheet import CropSheetError, PackedCropSheet, pack_crop_sheets
+from grafy_plugin_llm.openai_compatible import DEFAULT_OPENAI_BASE_URL
 from grafy_plugin_llm.openai_compatible_sdk import egress_rejection, safe_default_headers
 from grafy_plugin_llm.reasoning import ReasoningEffortLevel, reasoning_effort_param
 
@@ -245,6 +246,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
         config: VisionLlmCropReaderConfig,
         api_key: SecretStr,
         workspace_id: UUID,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
     ) -> list[TextReading]:
         del workspace_id
         if not crops:
@@ -265,7 +267,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
         semaphore = asyncio.Semaphore(config.max_concurrency)
         structured_mode = _StructuredOutputMode()
         context = active_node_context()
-        endpoint = f"{config.base_url}/chat/completions"
+        endpoint = f"{base_url}/chat/completions"
         api_key_value = api_key.get_secret_value()
 
         await emit_node_progress(
@@ -318,7 +320,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                 organization="",
                 project="",
                 webhook_secret="",
-                base_url=config.base_url,
+                base_url=base_url,
                 timeout=config.timeout_ms / 1_000,
                 max_retries=config.max_retries,
                 default_headers=cast(dict[str, str], safe_default_headers(api_key_value)),

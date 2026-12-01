@@ -7,7 +7,6 @@ from pydantic import SecretStr
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import NodeExecutionContext, PortShape
-from grafy_core.plugins import NodeHttpEgressInput
 from grafy_core.artifact_contracts import RASTER_IMAGE
 from grafy_core.prompt_contracts import (
     PROMPT_MESSAGE,
@@ -15,7 +14,7 @@ from grafy_core.prompt_contracts import (
     PromptMessageRole,
 )
 from grafy_core.schema_contracts import JSON_SCHEMA
-from grafy_core.ports.node_secrets import JsonValue
+from grafy_core.ports.node_secrets import JsonValue, ResolvedNodeSecret
 from grafy_plugin_llm.artifacts import COMPLETION
 from grafy_workbench.schema.values import JsonSchemaText
 from grafy_plugin_llm.declaration import LLM
@@ -37,9 +36,11 @@ class FakeNodeSecrets:
         self,
         value: SecretStr,
         error: Exception | None = None,
+        config: Mapping[str, JsonValue] | None = None,
     ) -> None:
         self._value = value
         self._error = error
+        self._config: Mapping[str, JsonValue] = config or {}
         self.project_id: UUID | None = None
         self.graph_id: str | None = None
         self.node_id: str | None = None
@@ -57,6 +58,29 @@ class FakeNodeSecrets:
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
+        resolved = await self.resolve_secret_with_config(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            name=name,
+            dependencies=dependencies,
+            actor_user_id=actor_user_id,
+        )
+        return resolved.value
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
+        del actor_user_id
         self.project_id = project_id
         assert workspace_id == WORKSPACE_ID
         self.graph_id = graph_id
@@ -65,7 +89,7 @@ class FakeNodeSecrets:
         self.dependencies = dependencies
         if self._error is not None:
             raise self._error
-        return self._value
+        return ResolvedNodeSecret(value=self._value, config=self._config)
 
     async def cache_revision(
         self,
@@ -93,6 +117,7 @@ class FakeProvider:
         self.json_schema: str | None = None
         self.config: OpenAICompatibleConfig | None = None
         self.api_key: SecretStr | None = None
+        self.base_url: str | None = None
 
     async def complete(
         self,
@@ -103,11 +128,13 @@ class FakeProvider:
         /,
         *,
         workspace_id: UUID,
+        base_url: str = "https://api.openai.com/v1",
     ) -> OpenAICompatibleProviderResponse:
         self.messages = messages
         self.json_schema = json_schema
         self.config = config
         self.api_key = api_key
+        self.base_url = base_url
         assert workspace_id == WORKSPACE_ID
         if self._error is not None:
             raise self._error
@@ -147,24 +174,23 @@ def test_node_declares_many_messages_optional_schema_and_write_only_key() -> Non
         if contribution.key == (OpenAICompatibleNode.operator_id, 1)
     )
     assert registration.secret_inputs[0].name == "api_key"
-    assert registration.secret_inputs[0].config_dependencies == ("base_url",)
+    assert registration.secret_inputs[0].config_dependencies == ()
     assert "api_key" not in OpenAICompatibleConfig.model_fields
+    assert "base_url" not in OpenAICompatibleConfig.model_fields
 
     assert registration.required_capabilities == (
         PluginRuntimeCapability.NETWORK_EGRESS,
         PluginRuntimeCapability.NODE_SECRETS,
     )
     assert registration.http_egress is not None
-    assert registration.http_egress.configured_inputs == (
-        NodeHttpEgressInput(config_field="base_url"),
-    )
-    assert registration.http_egress.dynamic_destinations is False
+    assert registration.http_egress.configured_inputs == ()
+    assert registration.http_egress.dynamic_destinations is True
 
 
 async def test_node_resolves_bound_secret_and_builds_completion_artifact() -> None:
     project_id = uuid4()
     secret = SecretStr("secret-provider-key")
-    secrets = FakeNodeSecrets(secret)
+    secrets = FakeNodeSecrets(secret, config={"base_url": "https://gateway.example/v1/"})
     provider = FakeProvider(
         OpenAICompatibleProviderResponse(
             content="The answer is 42.",
@@ -185,9 +211,11 @@ async def test_node_resolves_bound_secret_and_builds_completion_artifact() -> No
             text="What is 6 times 7?",
         ),
     ]
-    config = OpenAICompatibleConfig(
-        base_url="https://gateway.example/v1/",
-        model="vendor/model",
+    config = OpenAICompatibleConfig.model_validate(
+        {
+            "base_url": "https://legacy.example/v1/",
+            "model": "vendor/model",
+        }
     )
 
     output = await node.run(
@@ -205,11 +233,12 @@ async def test_node_resolves_bound_secret_and_builds_completion_artifact() -> No
     assert secrets.graph_id == "drafts"
     assert secrets.node_id == "completion-1"
     assert secrets.name == "api_key"
-    assert secrets.dependencies == {"base_url": "https://gateway.example/v1"}
+    assert secrets.dependencies == {}
     assert provider.messages == messages
     assert provider.json_schema is None
     assert provider.config == config
     assert provider.api_key is secret
+    assert provider.base_url == "https://gateway.example/v1"
     serialized = output.completion.model_dump(mode="json", by_alias=True)
     assert serialized == {
         "content": "The answer is 42.",
@@ -446,12 +475,15 @@ async def test_node_uses_sdk_egress_guard_for_private_destination() -> None:
                 storage=FakeStorage(),
                 egress_policy=no_grants(),
             ),
-            node_secrets=FakeNodeSecrets(SecretStr("graph-provider-key")),
+            node_secrets=FakeNodeSecrets(
+                SecretStr("graph-provider-key"),
+                config={"base_url": f"{listener.base_url}/v1"},
+            ),
         )
         with pytest.raises(OpenAICompatibleExecutionError, match="may not be dialed"):
             await node.run(
                 NodeExecutionContext(workspace_id=WORKSPACE_ID, node_id="completion-1"),
-                OpenAICompatibleConfig(base_url=f"{listener.base_url}/v1"),
+                OpenAICompatibleConfig(),
                 OpenAICompatibleInput(
                     messages=[PromptMessage(role=PromptMessageRole.USER, text="Hello")]
                 ),

@@ -22,8 +22,11 @@ from grafy_core.nodes import (
     bind_node_secret_config,
     bind_node_secrets,
 )
-from grafy_core.plugins import NodeHttpEgressInput
-from grafy_core.ports.node_secrets import JsonValue, NodeSecretUnitOfWorkPort
+from grafy_core.ports.node_secrets import (
+    JsonValue,
+    NodeSecretUnitOfWorkPort,
+    ResolvedNodeSecret,
+)
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
 from grafy_plugin_llm.crop_reader import (
     VisionLlmCropReaderConfig,
@@ -40,7 +43,10 @@ from grafy_plugin_llm.crop_sheet import (
 )
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.ocr import OCR_API_KEY
-from grafy_plugin_llm.openai_compatible import verify_openai_compatible_api_key
+from grafy_plugin_llm.openai_compatible import (
+    validate_openai_base_url,
+    verify_openai_compatible_api_key,
+)
 from grafy_plugin_llm.plugin import LLM as LOADED_LLM
 from grafy_plugin_llm.reasoning import ReasoningEffortChoice, ReasoningEffortLevel
 from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
@@ -134,8 +140,11 @@ class Reporter:
 
 
 class FakeNodeSecrets:
-    def __init__(self, value: SecretStr) -> None:
+    def __init__(
+        self, value: SecretStr, config: Mapping[str, JsonValue] | None = None
+    ) -> None:
         self._value = value
+        self._config: Mapping[str, JsonValue] = config or {}
         self.name: str | None = None
         self.dependencies: Mapping[str, JsonValue] | None = None
 
@@ -150,10 +159,32 @@ class FakeNodeSecrets:
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
+        resolved = await self.resolve_secret_with_config(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            graph_id=graph_id,
+            node_id=node_id,
+            name=name,
+            dependencies=dependencies,
+            actor_user_id=actor_user_id,
+        )
+        return resolved.value
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
         del workspace_id, project_id, graph_id, node_id, actor_user_id
         self.name = name
         self.dependencies = dependencies
-        return self._value
+        return ResolvedNodeSecret(value=self._value, config=self._config)
 
     async def cache_revision(
         self,
@@ -173,6 +204,7 @@ class FakeCropProvider:
     def __init__(self, readings: list[str]) -> None:
         self._readings = readings
         self.api_key: SecretStr | None = None
+        self.base_url: str | None = None
         self.calls: list[int] = []
 
     async def recognize(
@@ -182,9 +214,11 @@ class FakeCropProvider:
         config: VisionLlmCropReaderConfig,
         api_key: SecretStr,
         workspace_id: UUID,
+        base_url: str = "https://api.openai.com/v1",
     ) -> list[TextReading]:
         assert workspace_id == WORKSPACE_ID
         self.api_key = api_key
+        self.base_url = base_url
         self.calls.append(len(crops))
         return [
             TextReading(
@@ -261,7 +295,7 @@ def _image_data_url(payload: Mapping[str, object]) -> str:
 
 def test_config_defaults_and_ui_metadata() -> None:
     config = VisionLlmCropReaderConfig()
-    assert config.base_url == "https://api.openai.com/v1"
+    assert "base_url" not in VisionLlmCropReaderConfig.model_fields
     assert config.model == "gpt-4.1-mini"
     assert config.temperature == 0.0
     assert config.reasoning_effort == "default"
@@ -273,9 +307,9 @@ def test_config_defaults_and_ui_metadata() -> None:
     assert config.max_retries == 0
 
     properties = VisionLlmCropReaderConfig.model_json_schema()["properties"]
+    assert "base_url" not in properties
     assert properties["system_prompt"]["x-grafy-widget"] == "textarea"
     assert properties["user_prompt"]["x-grafy-widget"] == "textarea"
-    assert properties["base_url"]["x-grafy-advanced"] is True
     assert properties["temperature"]["x-grafy-widget"] == "slider"
     assert properties["temperature"]["x-grafy-advanced"] is True
     assert properties["reasoning_effort"]["x-grafy-advanced"] is True
@@ -303,8 +337,8 @@ def test_config_defaults_and_ui_metadata() -> None:
     ],
 )
 def test_config_rejects_unsafe_base_urls(base_url: str) -> None:
-    with pytest.raises(ValidationError):
-        VisionLlmCropReaderConfig(base_url=base_url)
+    with pytest.raises(ValueError):
+        validate_openai_base_url(base_url)
 
 
 @pytest.mark.parametrize("effort", ["none", "minimal", "xhigh", ""])
@@ -331,9 +365,8 @@ def test_node_contract_registration_pack_and_deployment_default() -> None:
         PluginRuntimeCapability.NODE_SECRETS,
     )
     assert registration.http_egress is not None
-    assert registration.http_egress.configured_inputs == (
-        NodeHttpEgressInput(config_field="base_url"),
-    )
+    assert registration.http_egress.configured_inputs == ()
+    assert registration.http_egress.dynamic_destinations is True
 
     registry = build_application_registry()
     policy = CatalogPolicy(registry, CatalogOverrides(), PACKS)
@@ -357,10 +390,11 @@ def test_node_contract_registration_pack_and_deployment_default() -> None:
     resolved = secret_service._deployment_default(  # pyright: ignore[reportPrivateUsage]
         "llm.crop_reader.provider",
         "api_key",
-        {"base_url": "https://llm.example/v1/"},
+        {},
     )
     assert resolved is not None
-    assert resolved.get_secret_value() == "default-crop-key"
+    assert resolved.value.get_secret_value() == "default-crop-key"
+    assert resolved.config == {"base_url": endpoint}
 
 
 def test_pack_crop_sheets_packs_rows_splits_by_budget_and_handles_edge_sizes() -> None:
@@ -476,12 +510,14 @@ def test_a_named_reasoning_level_busts_the_crop_reading_cache() -> None:
 
 async def test_node_resolves_secret_and_supports_bound_context() -> None:
     secret = SecretStr(API_KEY)
-    secrets = FakeNodeSecrets(secret)
+    secrets = FakeNodeSecrets(secret, config={"base_url": "https://gateway.example/v1/"})
     provider = FakeCropProvider(["Минск"])
-    config = VisionLlmCropReaderConfig(
-        base_url="https://gateway.example/v1/",
-        max_sheet_crops=12,
-        max_concurrency=3,
+    config = VisionLlmCropReaderConfig.model_validate(
+        {
+            "base_url": "https://legacy.example/v1/",
+            "max_sheet_crops": 12,
+            "max_concurrency": 3,
+        }
     )
 
     node = VisionLlmCropReaderNode(provider=provider, node_secrets=secrets)
@@ -491,11 +527,12 @@ async def test_node_resolves_secret_and_supports_bound_context() -> None:
         VisionLlmCropReaderInput(),
     )
     assert secrets.name == "api_key"
-    assert secrets.dependencies == {"base_url": "https://gateway.example/v1"}
+    assert secrets.dependencies == {}
     assert output.recognizer.preferred_batch_size == 36
 
     readings = await output.recognizer.recognize([_crop_png()])
     assert provider.api_key is secret
+    assert provider.base_url == "https://gateway.example/v1"
     assert readings == [TextReading(text="Минск", confidence=None, model=config.model)]
 
     registration = next(
@@ -856,7 +893,7 @@ async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
         content=json.dumps({"readings": [{"id": 1, "text": "Полоцк"}]})
     ).content
     async with loopback_http_listener(body=body) as listener:
-        config = VisionLlmCropReaderConfig(base_url=f"{listener.base_url}/v1")
+        config = VisionLlmCropReaderConfig()
 
         async def run(policy: object) -> list[TextReading]:
             provider = VisionLlmCropReaderSdkProvider(
@@ -867,6 +904,7 @@ async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
                 config=config,
                 api_key=SecretStr(API_KEY),
                 workspace_id=WORKSPACE_ID,
+                base_url=f"{listener.base_url}/v1",
             )
 
         readings = await run(trusted_loopback_destination())

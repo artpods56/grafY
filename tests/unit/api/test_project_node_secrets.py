@@ -17,7 +17,7 @@ from grafy_plugin_llm.openai_compatible import LLM
 
 WORKSPACE = UUID(int=301)
 PROJECT = UUID(int=302)
-DEPENDENCIES = {"base_url": "https://provider.example/v1"}
+DEPENDENCIES: dict[str, object] = {}
 
 
 class SecretUow:

@@ -171,10 +171,21 @@ type Operation =
   | { kind: "select"; selection: NodeCredentialSelection }
   | { kind: "adopt"; credential: Credential };
 
-/** An option's words: its label, its key's last characters, and a warning. */
+function credentialHost(baseUrl: string | null | undefined): string | null {
+  if (!baseUrl) return null;
+  try {
+    return new URL(baseUrl).host || null;
+  } catch {
+    return null;
+  }
+}
+
+/** An option's words: its label, its key's last characters, its host, and a warning. */
 function credentialOption(credential: Credential): string {
   const parts = [credential.label];
   if (credential.key_hint) parts.push(credential.key_hint);
+  const host = credentialHost(credential.base_url);
+  if (host) parts.push(host);
   if (!credential.usable) parts.push("unavailable");
   else if (
     credential.verification_status === "invalid" ||

@@ -1010,20 +1010,26 @@ async def test_deployment_default_resolves_and_node_override_wins(
         graph_id=MAIN_GRAPH_ID,
         node_id="llm",
         name="api_key",
-        dependencies={"base_url": "https://llm.example/v1"},
+        dependencies={},
     )
     assert (
         (await current.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID))
         .secrets[0]
         .configured
     )
-    assert (await current.resolve_secret(**args)).get_secret_value() == "default-key"
+    resolved = await current.resolve_secret_with_config(**args)
+    assert resolved.value.get_secret_value() == "default-key"
+    assert resolved.config == {"base_url": "https://llm.example/v1"}
     revision = await current.cache_revision(**args)
     assert revision.startswith("default:")
     assert revision == await current.cache_revision(**args)
     assert revision != await service("changed").cache_revision(**args)
-    with pytest.raises(NodeSecretUnavailableError):
-        await service("default-key", "https://other.example/v1").resolve_secret(**args)
+    assert (
+        revision
+        != await service("default-key", "https://other.example/v1").cache_revision(
+            **args
+        )
+    )
     await current.configure(
         workspace_id=WORKSPACE_ID,
         project_id=project_id,

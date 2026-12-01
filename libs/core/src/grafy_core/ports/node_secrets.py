@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
@@ -23,6 +24,14 @@ class NodeSecretUnavailableError(RuntimeError):
     pass
 
 
+@dataclass(frozen=True, slots=True)
+class ResolvedNodeSecret:
+    """A resolved node secret together with its non-secret bound config."""
+
+    value: SecretStr
+    config: Mapping[str, JsonValue] = field(default_factory=dict[str, JsonValue])
+
+
 class NodeSecretResolverPort(Protocol):
     """Resolves one node secret by where the node sits in a Project.
 
@@ -41,6 +50,18 @@ class NodeSecretResolverPort(Protocol):
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr: ...
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret: ...
 
     async def cache_revision(
         self,
@@ -66,6 +87,28 @@ class UnavailableNodeSecretResolver(NodeSecretResolverPort):
         dependencies: Mapping[str, JsonValue],
         actor_user_id: UUID | None = None,
     ) -> SecretStr:
+        del (
+            workspace_id,
+            project_id,
+            graph_id,
+            node_id,
+            name,
+            dependencies,
+            actor_user_id,
+        )
+        raise NodeSecretUnavailableError("Node secrets are unavailable in this runtime")
+
+    async def resolve_secret_with_config(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID | None,
+        graph_id: str | None,
+        node_id: str | None,
+        name: str,
+        dependencies: Mapping[str, JsonValue],
+        actor_user_id: UUID | None = None,
+    ) -> ResolvedNodeSecret:
         del (
             workspace_id,
             project_id,

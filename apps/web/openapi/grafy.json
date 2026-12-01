@@ -1929,6 +1929,17 @@
       "CredentialResponse": {
         "additionalProperties": false,
         "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",

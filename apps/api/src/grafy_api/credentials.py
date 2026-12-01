@@ -82,6 +82,7 @@ class CredentialView:
     verified_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    base_url: str | None = None
 
 
 class _VerificationOptions(TypedDict, total=False):
@@ -529,13 +530,19 @@ class CredentialService:
             record.provider_kind,
         )
 
+    def _bound_fields(self, provider_kind: str) -> set[str]:
+        fields = set(self._dependencies.get(provider_kind, ()))
+        if provider_kind == "openai_compatible":
+            fields.add("base_url")
+        return fields
+
     def _bound_config(
         self, provider_kind: str, config: Mapping[str, JsonValue]
     ) -> dict[str, JsonValue]:
         # Authorize the endpoint at vault write time. Graph editors can select a
         # shared key but must never be able to change where a bearer key is sent.
         bound: dict[str, JsonValue] = {}
-        for field in self._dependencies.get(provider_kind, ()):
+        for field in sorted(self._bound_fields(provider_kind)):
             value = config.get(field)
             if (
                 field == "base_url"
@@ -588,14 +595,14 @@ class CredentialService:
                 "Saved credential cannot be decrypted by this server"
             ) from None
 
-    def unseal_record(
+    def unseal_record_with_config(
         self,
         record: EncryptedCredential,
         *,
         dependencies: Mapping[str, JsonValue] | None = None,
-    ) -> SecretStr:
+    ) -> tuple[SecretStr, dict[str, JsonValue]]:
         value, saved_config = self._unseal(record)
-        if dependencies is not None:
+        if dependencies is not None and self._dependencies.get(record.provider_kind):
             try:
                 matches = (
                     self._bound_config(record.provider_kind, dependencies)
@@ -607,6 +614,15 @@ class CredentialService:
                 raise NodeSecretUnavailableError(
                     "Saved credential does not match the node endpoint"
                 )
+        return value, saved_config
+
+    def unseal_record(
+        self,
+        record: EncryptedCredential,
+        *,
+        dependencies: Mapping[str, JsonValue] | None = None,
+    ) -> SecretStr:
+        value, _ = self.unseal_record_with_config(record, dependencies=dependencies)
         return value
 
     def usable(self, record: EncryptedCredential) -> bool:
@@ -615,6 +631,16 @@ class CredentialService:
         except CredentialKeyConfigurationError:
             return False
         return record.key_id == key_id
+
+    def _saved_base_url(self, record: EncryptedCredential) -> str | None:
+        if not self.usable(record):
+            return None
+        try:
+            _, saved_config = self._unseal(record)
+        except NodeSecretUnavailableError:
+            return None
+        base_url = saved_config.get("base_url")
+        return base_url if isinstance(base_url, str) else None
 
     def _view(self, record: EncryptedCredential) -> CredentialView:
         return CredentialView(
@@ -631,4 +657,5 @@ class CredentialService:
             verified_at=record.verified_at,
             created_at=record.created_at,
             updated_at=record.updated_at,
+            base_url=self._saved_base_url(record),
         )
