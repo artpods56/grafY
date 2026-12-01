@@ -65,12 +65,14 @@ describe("connectionRows", () => {
     ]);
     expect(rows[1]).toMatchObject({
       icon: "openrouter",
-      detail: "openrouter.ai · ••••1111",
+      detail: "openrouter.ai",
+      keyHint: "••••1111",
     });
     // An OpenAI-compatible key saved without an endpoint runs against OpenAI.
     expect(rows[3]).toMatchObject({
       icon: "openai",
-      detail: "api.openai.com · ••••1111",
+      detail: "api.openai.com",
+      keyHint: "••••1111",
     });
     expect(rows[2]?.disabled).toBe(true);
   });
@@ -85,16 +87,13 @@ describe("connectionRows", () => {
       },
       credentials,
     });
+    // A personal key can never be everyone's default, so it is not offered.
     expect(rows.map((row) => row.id)).toEqual([
-      "none",
       "personal",
       "credential:team",
       "credential:broken",
-      "credential:mine",
       "deployment_default",
     ]);
-    const mine = rows.find((row) => row.id === "credential:mine");
-    expect(mine?.disabled).toBe(true);
     expect(rows.at(-1)).toMatchObject({
       active: true,
       selection: { scope: "shared", binding: { mode: "deployment_default" } },

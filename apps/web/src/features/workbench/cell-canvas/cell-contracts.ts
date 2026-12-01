@@ -256,6 +256,8 @@ export interface CellSecretInputSpec {
     canManageShared: boolean;
     canEditShared: boolean;
     canSelectPersonal: boolean;
+    /** Where the Workspace's keys are managed: its settings page. */
+    settingsHref?: string;
     credentials: readonly Credential[];
     status: NodeCredentialStatus;
     provider: CredentialProvider;

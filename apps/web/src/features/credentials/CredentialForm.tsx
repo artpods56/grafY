@@ -90,25 +90,26 @@ const styles = stylex.create({
   },
   tiles: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))",
     gap: "8px",
-    padding: "6px",
-    borderRadius: tokens.radiusLg,
-    backgroundColor: tokens.colorSurfaceSunken,
-    boxShadow: `inset 0 1px 2px light-dark(rgba(15, 23, 42, 0.06), rgba(0, 0, 0, 0.45)), inset 0 0 0 1px ${tokens.colorBorder}`,
   },
+  /** One preset: the provider's mark large and bare, its name beside it. */
   tile: {
     height: "auto",
     minWidth: 0,
     justifyContent: "flex-start",
-    gap: "10px",
-    paddingBlock: "10px",
-    paddingInline: "10px",
-    borderRadius: tokens.radiusMd,
-    backgroundColor: tokens.colorSurfaceElevated,
+    gap: "12px",
+    paddingBlock: "12px",
+    paddingInline: "12px",
+    borderWidth: 0,
+    borderRadius: tokens.radiusLg,
+    backgroundColor: {
+      default: tokens.colorSurface,
+      ":hover:not(:disabled)": tokens.colorSurfaceRaised,
+    },
     boxShadow: {
-      default: `inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.14)), inset 0 0 0 1px ${tokens.colorBorder}, ${tokens.shadowNode}`,
-      ":hover": `inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.2)), inset 0 0 0 1px ${tokens.colorBorderStrong}, ${tokens.shadowNodeRaised}`,
+      default: `inset 0 0 0 1px ${tokens.colorBorder}`,
+      ":hover:not(:disabled)": `inset 0 0 0 1px ${tokens.colorBorderStrong}`,
     },
     whiteSpace: "normal",
     textAlign: "start",
@@ -248,7 +249,9 @@ function CheckCallout({ check }: { check: CredentialCheck }) {
       tone={credentialStatusTone(status)}
       title={credentialStatusLabel[status]}
     >
-      {[message, account_hint].filter(Boolean).join(" · ")}
+      {message}
+      {message && account_hint ? <br /> : null}
+      {account_hint}
     </CredentialCallout>
   );
 }
@@ -299,7 +302,7 @@ function ProviderStep({
             xstyle={styles.tile}
             onClick={() => onChoose(choice)}
           >
-            <ProviderIcon name={choice.preset.icon} size="md" framed />
+            <ProviderIcon name={choice.preset.icon} size="lg" />
             <span {...stylex.props(styles.tileText)}>
               <span {...stylex.props(styles.tileName)}>
                 {choice.preset.name}
@@ -318,7 +321,7 @@ function ProviderStep({
 /**
  * Adds one provider key to the personal or the shared vault, in two steps:
  * which provider (skipped when there is only one), then the key, its endpoint
- * and its scope. "Test key" checks the pasted key without saving it; "Verify &
+ * and its scope. "Test" checks the pasted key without saving it; "Verify &
  * save" checks it and saves it, and "Save anyway" keeps a key the provider
  * could not be asked about.
  */
@@ -482,7 +485,7 @@ export function CredentialForm({
       }}
     >
       <div {...stylex.props(styles.header)}>
-        <ProviderIcon name={preset.icon} size="md" framed />
+        <ProviderIcon name={preset.icon} size="lg" />
         <div {...stylex.props(styles.headerText)}>
           <h4 {...stylex.props(styles.title)}>{preset.name}</h4>
           <p {...stylex.props(styles.subtitle)}>{preset.description}</p>
@@ -583,12 +586,12 @@ export function CredentialForm({
         <div {...stylex.props(styles.scope)}>
           <SegmentedControl
             size="md"
-            aria-label="Credential scope"
+            aria-label="Who can use this key"
             value={activeScope}
             disabled={busy}
             options={scopes.map((option) => ({
               value: option,
-              label: option === "personal" ? "Personal" : "Shared",
+              label: option === "personal" ? "Only me" : "Workspace",
             }))}
             onValueChange={setScope}
           />
@@ -657,19 +660,21 @@ export function CredentialForm({
             ) : (
               <FlaskConical size={ICON_SIZE} aria-hidden="true" />
             )}
-            {testing ? "Testing…" : "Test key"}
+            {testing ? "Testing…" : "Test"}
           </Button>
         )}
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          xstyle={styles.push}
-          onClick={close}
-        >
-          Cancel
-        </Button>
+        {!bare && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            xstyle={styles.push}
+            onClick={close}
+          >
+            Cancel
+          </Button>
+        )}
       </div>
     </form>
   );

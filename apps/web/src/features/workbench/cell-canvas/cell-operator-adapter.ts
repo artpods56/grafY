@@ -149,6 +149,7 @@ export interface CellNodeSecretState {
     canManageShared: boolean;
     canEditShared: boolean;
     canSelectPersonal: boolean;
+    settingsHref?: string;
   };
 }
 
@@ -189,6 +190,9 @@ function nodeSecretSurface(
               canManageShared: vault.canManageShared,
               canEditShared: vault.canEditShared,
               canSelectPersonal: vault.canSelectPersonal,
+              ...(vault.settingsHref
+                ? { settingsHref: vault.settingsHref }
+                : {}),
               credentials: vault.credentials.filter(
                 (credential) => credential.provider_kind === input.providerKind,
               ),

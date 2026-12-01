@@ -501,6 +501,7 @@ function WorkbenchBody({
   const managePacksHref = workspace.capabilities.includes("manage_packs")
     ? `/workspaces/${encodeURIComponent(workspaceSlug)}/settings#tool-packs`
     : undefined;
+  const credentialsSettingsHref = `/workspaces/${encodeURIComponent(workspaceSlug)}/settings#credentials`;
   const canManageSecrets = workspace.capabilities.includes("manage_secrets");
   const canEditProject = workspace.capabilities.includes("edit_project");
   const canStartRun = workspace.capabilities.includes("start_run");
@@ -3109,6 +3110,7 @@ function WorkbenchBody({
                 canManageShared: canManageSecrets,
                 canEditShared: canEditProject,
                 canSelectPersonal: canStartRun,
+                settingsHref: credentialsSettingsHref,
                 credentials,
                 refreshCredentials,
                 selectCredential,
@@ -3156,6 +3158,7 @@ function WorkbenchBody({
       canEditProject,
       canManageSecrets,
       canStartRun,
+      credentialsSettingsHref,
       credentials,
       refreshCredentials,
       selectCredential,

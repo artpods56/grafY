@@ -28,8 +28,10 @@ export interface ConnectionRow {
   id: string;
   group: ConnectionGroup;
   label: string;
-  /** The endpoint's host and the key's last characters, or what the row means. */
+  /** The endpoint's host, or what the row means. */
   detail: string | null;
+  /** The key's last characters, drawn apart from the detail. */
+  keyHint: string | null;
   icon: ConnectionIcon;
   verification: CredentialVerificationStatus | null;
   active: boolean;
@@ -48,17 +50,12 @@ export const CONNECTION_GROUP_LABEL: Record<
   server: "Server",
 };
 
-/** `openrouter.ai · ••••1234`: where a key goes and which key it is. */
-export function credentialDetail(credential: Credential): string | null {
-  const host =
-    credentialHost(credential.base_url) ??
-    (credential.provider_kind === "openai_compatible"
-      ? credentialHost(inferPreset(credential.provider_kind, null).baseUrl)
-      : null);
-  const parts = [host, credential.key_hint].filter((part): part is string =>
-    Boolean(part),
-  );
-  return parts.length > 0 ? parts.join(" · ") : null;
+/** `openrouter.ai`: the host a key is sent to, when it has one. */
+export function credentialEndpoint(credential: Credential): string | null {
+  const host = credentialHost(credential.base_url);
+  if (host) return host;
+  if (credential.provider_kind !== "openai_compatible") return null;
+  return credentialHost(inferPreset(credential.provider_kind, null).baseUrl);
 }
 
 type CommonBinding =
@@ -78,17 +75,15 @@ function credentialRow(
   scope: ConnectionScope,
   activeId: string | null,
 ): ConnectionRow {
-  const personalOnly = scope === "shared" && credential.scope === "personal";
-  const reason = !credential.usable
-    ? "This server cannot read this key."
-    : personalOnly
-      ? "A personal key can only run your own runs."
-      : undefined;
+  const reason = credential.usable
+    ? undefined
+    : "This server cannot read this key.";
   return {
     id: `credential:${credential.id}`,
     group: credential.scope === "shared" ? "workspace" : "personal",
     label: credential.label,
-    detail: credentialDetail(credential),
+    detail: credentialEndpoint(credential),
+    keyHint: credential.key_hint ?? null,
     icon: inferPreset(credential.provider_kind, credential.base_url).icon,
     verification: credential.verification_status,
     active: credential.id === activeId,
@@ -107,6 +102,7 @@ function missingRow(label: string): ConnectionRow {
     group: "default",
     label,
     detail: "Removed or no longer shared",
+    keyHint: null,
     icon: "none",
     verification: null,
     active: true,
@@ -115,15 +111,18 @@ function missingRow(label: string): ConnectionRow {
   };
 }
 
-/** What the graph's default is now, in words for the personal "Graph default" row. */
+/** What the graph's default is now, in words for the "Follow graph default" row. */
 function graphDefaultDetail(status: NodeCredentialStatus): string {
+  if (status.effective_source === "inline_legacy") {
+    return "Key saved on this node";
+  }
   switch (status.shared_binding_mode) {
     case "credential":
       return status.shared_credential_label ?? "A shared key";
     case "deployment_default":
       return "Server key";
     case "personal":
-      return "Each person's own key";
+      return "Each person uses their own";
     default:
       return "Not set";
   }
@@ -154,8 +153,9 @@ export function connectionRows({
     rows.push({
       id: "none",
       group: "default",
-      label: "Graph default",
+      label: "Follow graph default",
       detail: graphDefaultDetail(status),
+      keyHint: null,
       icon: "graph",
       verification: null,
       // A legacy "use the shared binding" override means the same thing.
@@ -164,30 +164,18 @@ export function connectionRows({
       selection: selectionFor(scope, { mode: "none" }),
     });
   } else {
-    rows.push(
-      {
-        id: "none",
-        group: "default",
-        label: "No graph default",
-        detail: "Everyone picks their own key",
-        icon: "none",
-        verification: null,
-        active: mode === "none",
-        disabled: false,
-        selection: selectionFor(scope, { mode: "none" }),
-      },
-      {
-        id: "personal",
-        group: "default",
-        label: "Each person's own key",
-        detail: "Runs with whoever starts the run",
-        icon: "user",
-        verification: null,
-        active: mode === "personal",
-        disabled: false,
-        selection: { scope, binding: { mode: "personal" } },
-      },
-    );
+    rows.push({
+      id: "personal",
+      group: "default",
+      label: "Each person uses their own",
+      detail: "Runs with the key of whoever starts the run",
+      keyHint: null,
+      icon: "user",
+      verification: null,
+      active: mode === "personal",
+      disabled: false,
+      selection: { scope, binding: { mode: "personal" } },
+    });
   }
 
   // The chosen key is gone: say so where the choice is, above the keys left.
@@ -201,7 +189,12 @@ export function connectionRows({
       ),
     );
   }
-  for (const group of ["workspace", "personal"] as const) {
+  // A personal key can only run its owner's runs, so it is never a default.
+  const groups =
+    scope === "shared"
+      ? (["workspace"] as const)
+      : (["workspace", "personal"] as const);
+  for (const group of groups) {
     for (const credential of credentials) {
       const owner = credential.scope === "shared" ? "workspace" : "personal";
       if (owner === group)
@@ -218,6 +211,7 @@ export function connectionRows({
       detail: status.deployment_default_available
         ? "The deployment's own key"
         : "Not available on this server",
+      keyHint: null,
       icon: "server",
       verification: null,
       active: serverChosen,

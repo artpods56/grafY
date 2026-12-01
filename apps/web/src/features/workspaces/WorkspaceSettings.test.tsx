@@ -492,7 +492,9 @@ describe("WorkspaceSettings", () => {
     const form = personal.querySelector('form[aria-label="Add credential"]');
     expect(form?.getAttribute("data-provider-preset")).toBe("openrouter");
     // One scope per list: the scope control stays out of the way.
-    expect(form?.querySelector('[aria-label="Credential scope"]')).toBeNull();
+    expect(
+      form?.querySelector('[aria-label="Who can use this key"]'),
+    ).toBeNull();
     expect(
       form?.querySelector('[data-credential-url="collapsed"]')?.textContent,
     ).toContain("https://openrouter.ai/api/v1");

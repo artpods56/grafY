@@ -12,7 +12,7 @@ export interface CredentialProvider {
   kind: string;
   fields: readonly string[];
   defaults?: Readonly<Record<string, string>>;
-  /** Whether the provider can check a key; hides "Test key" when it cannot. */
+  /** Whether the provider can check a key; hides "Test" when it cannot. */
   supportsVerification?: boolean;
 }
 

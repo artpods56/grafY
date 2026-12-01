@@ -5,7 +5,7 @@ import type {
   CredentialVerification,
 } from "@/lib/api";
 
-/** What a "Test key" press found, shown until the form is edited again. */
+/** What a "Test" press found, shown until the form is edited again. */
 export type CredentialCheck =
   | { kind: "verified"; verification: CredentialVerification }
   | { kind: "error"; message: string };

@@ -143,32 +143,21 @@ const s = stylex.create({
     textTransform: "capitalize",
     whiteSpace: "nowrap",
   },
-  badge: {
+  /** A key's state, said in words after a dot of its tone: never a pill. */
+  status: {
     flexShrink: 0,
     display: "inline-flex",
     alignItems: "center",
-    height: "20px",
-    paddingInline: "8px",
-    borderRadius: "9999px",
+    gap: "6px",
+    color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
-    fontWeight: 600,
+    fontWeight: 500,
     whiteSpace: "nowrap",
   },
-  badgeConfigured: {
-    backgroundColor: `color-mix(in oklab, ${tokens.colorSuccess} 14%, transparent)`,
-    color: tokens.colorSuccess,
-  },
-  badgeNeeded: {
-    backgroundColor: tokens.colorWarningSoft,
-    color: tokens.colorWarning,
-  },
-  badgeError: {
-    backgroundColor: `color-mix(in oklab, ${tokens.colorDanger} 14%, transparent)`,
-    color: tokens.colorDanger,
-  },
-  badgePending: {
-    backgroundColor: tokens.colorHover,
-    color: tokens.colorSubtle,
+  statusDot: {
+    width: "7px",
+    height: "7px",
+    borderRadius: "9999px",
   },
   control: {
     display: "grid",
@@ -297,25 +286,11 @@ const DOT_STYLE = {
   pending: s.dotPending,
 } as const;
 
-const BADGE_STYLE = {
-  configured: s.badgeConfigured,
-  needed: s.badgeNeeded,
-  error: s.badgeError,
-  pending: s.badgePending,
-} as const;
-
-/** What the dialog's own subtitle says about the keys it holds. */
-export function credentialsIntro(
+/** The dialog's title: what it holds, never the node's name. */
+export function credentialsTitle(
   inputs: readonly CellSecretInputSpec[],
 ): string {
-  const vaulted = inputs.filter((input) => input.vault).length;
-  if (vaulted === 0) {
-    return "Saved write-only for this node. A saved key cannot be read back.";
-  }
-  if (vaulted === inputs.length) {
-    return "Choose whose key runs this node. A saved key is never shown again.";
-  }
-  return "Some of these keys come from the workspace vault and some are saved on this node. A saved key is never shown again.";
+  return inputs.length > 1 ? "Provider keys" : "Provider key";
 }
 
 export type ApplySecret = (name: string, value: string) => Promise<boolean>;
@@ -350,8 +325,7 @@ function SecretInputRow({
       ? "Paste a key for the current settings."
       : input.state === "error"
         ? (input.message ?? "The key could not be saved.")
-        : (input.description ??
-          "Write-only · a saved key cannot be read back.");
+        : (input.description ?? "Write-only: a saved key cannot be read back.");
   const titleId = React.useId();
 
   React.useEffect(() => {
@@ -378,8 +352,12 @@ function SecretInputRow({
         <span
           role="status"
           data-secret-status={input.state}
-          {...stylex.props(s.badge, BADGE_STYLE[badge.tone])}
+          {...stylex.props(s.status)}
         >
+          <span
+            aria-hidden="true"
+            {...stylex.props(s.statusDot, DOT_STYLE[badge.tone])}
+          />
           {badge.label}
         </span>
       </div>
@@ -463,7 +441,7 @@ export function CellCredentialsBody({
             key={`${input.name}:${input.revision}`}
             {...stylex.props(s.vaultSlot)}
           >
-            <CellVaultCredential input={input} />
+            <CellVaultCredential input={input} heading={inputs.length > 1} />
             {input.vault.canManageShared &&
               input.vault.status.effective_source === "inline_legacy" && (
                 <details {...stylex.props(s.legacy)}>
@@ -559,8 +537,8 @@ export function CellCredentialsDialog({
           onPointerDown={stopPointer}
         >
           <DialogHeader>
-            <DialogTitle>Credentials · {cardTitle}</DialogTitle>
-            <DialogDescription>{credentialsIntro(inputs)}</DialogDescription>
+            <DialogTitle>{credentialsTitle(inputs)}</DialogTitle>
+            <DialogDescription>{cardTitle}</DialogDescription>
           </DialogHeader>
           <DialogBody>
             {state.discardAsked && (

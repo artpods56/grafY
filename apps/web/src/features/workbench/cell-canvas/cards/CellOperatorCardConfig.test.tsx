@@ -319,12 +319,23 @@ describe("CellOperatorCard credentials dialog", () => {
     return element;
   }
 
+  /** A "My runs" or "Graph default" tab, when the person may set the default. */
+  function tab(root: ParentNode, text: string) {
+    return (
+      [
+        ...root.querySelectorAll<HTMLElement>(
+          '[aria-label="Who API key is chosen for"] [role="radio"]',
+        ),
+      ].find((radio) => radio.textContent === text) ?? null
+    );
+  }
+
   function row(root: ParentNode, id: string) {
     return root.querySelector<HTMLButtonElement>(`[data-connection="${id}"]`);
   }
 
   function openAdd(dialog: HTMLElement, preset: string) {
-    click(buttonNamed(dialog, "Add connection"));
+    click(buttonNamed(dialog, "New key"));
     expect(dialog.querySelector('[data-vault-view="add"]')).not.toBeNull();
     // The picker steps aside while the add flow is open.
     expect(dialog.querySelector('[role="radiogroup"]')).toBeNull();
@@ -335,74 +346,93 @@ describe("CellOperatorCard credentials dialog", () => {
     );
   }
 
-  it("leads with the connection that runs the node and lists every key by owner", async () => {
+  it("lists every key by owner and marks the chosen one with its status", async () => {
     const input = vaultInput();
     const { container, dialog } = openDialog([input]);
     expect(
       container.querySelector('[data-credentials-trigger="configured"]'),
     ).not.toBeNull();
-    const summary = dialog.querySelector("[data-credential-source]");
-    expect(summary?.getAttribute("data-credential-source")).toBe(
-      "shared_credential",
-    );
-    expect(summary?.textContent).toContain("Shared");
-    expect(summary?.textContent).toContain("Team gateway");
-    expect(summary?.textContent).toContain("openrouter.ai · ••••1234");
+    // The dialog names what it holds; the node is only context.
+    expect(dialog.querySelector("h2")?.textContent).toBe("Provider key");
+    expect(dialog.textContent).toContain("Ask a model");
+    // One key: no per-key heading, no summary box above the list.
+    expect(dialog.querySelector("[data-vault-credential] h3")).toBeNull();
     expect(
-      summary?.querySelector('[data-provider-icon="openrouter"]'),
-    ).not.toBeNull();
-    expect(
-      summary?.querySelector('[data-verification="valid"]')?.textContent,
-    ).toBe("Verified");
-    expect(dialog.textContent).toContain("OpenAI-compatible");
-    expect(
-      dialog.querySelector('[aria-label="Re-verify API key"]'),
-    ).not.toBeNull();
+      only(dialog, "[data-credential-source]").getAttribute(
+        "data-credential-source",
+      ),
+    ).toBe("shared_credential");
 
     // My runs first: they follow the graph default until I pick a key.
-    const list = only(dialog, '[aria-label="API key connection"]');
+    const list = only(dialog, '[aria-label="Choose API key"]');
     expect(list.getAttribute("data-connection-scope")).toBe("personal");
     expect(
       [...list.querySelectorAll("[data-connection-group]")].map(
         (group) => group.textContent,
       ),
     ).toEqual(["Workspace", "Personal"]);
-    expect(row(list, "none")?.getAttribute("aria-checked")).toBe("true");
-    expect(row(list, "none")?.textContent).toContain("Team gateway");
-    expect(row(list, "credential:my-gemini")?.textContent).toContain(
-      "generativelanguage.googleapis.com",
-    );
+    const follow = row(list, "none");
+    expect(follow?.getAttribute("aria-checked")).toBe("true");
+    expect(follow?.textContent).toContain("Follow graph default");
+    expect(follow?.textContent).toContain("Team gateway");
+    // The chosen row carries what runs: its verification, and re-verify.
+    expect(
+      follow?.querySelector('[data-verification-dot="valid"]')?.textContent,
+    ).toBe("Verified");
+    expect(
+      dialog.querySelector('[aria-label="Re-verify API key"]'),
+    ).not.toBeNull();
+    const team = row(list, "credential:vault-key");
+    expect(team?.textContent).toContain("openrouter.ai");
+    expect(team?.textContent).toContain("••••1234");
+    expect(
+      team?.querySelector('[data-provider-icon="openrouter"]'),
+    ).not.toBeNull();
     expect(
       row(list, "credential:my-gemini")?.querySelector(
         '[data-provider-icon="gemini"]',
       ),
     ).not.toBeNull();
-    expect(dialog.textContent).toContain(
-      "Your pick applies to your own runs only.",
-    );
+    expect(dialog.textContent).not.toContain("·");
     await React.act(async () => row(list, "credential:my-gemini")?.click());
     expect(input.vault?.select).toHaveBeenLastCalledWith({
       scope: "personal",
       binding: { mode: "credential", credential_id: "my-gemini" },
     });
 
-    // The same list, now setting the graph default for everyone.
-    click(dialog.querySelector('[role="checkbox"]'));
-    const graph = only(dialog, '[aria-label="API key connection"]');
+    // The graph default for everyone: Workspace and Server keys only.
+    click(tab(dialog, "Graph default"));
+    const graph = only(dialog, '[aria-label="Choose API key"]');
     expect(graph.getAttribute("data-connection-scope")).toBe("shared");
     expect(
       row(graph, "credential:vault-key")?.getAttribute("aria-checked"),
     ).toBe("true");
-    // A personal key cannot be everyone's default.
-    expect(row(graph, "credential:my-gemini")?.disabled).toBe(true);
-    expect(dialog.textContent).toContain(
-      "Default for everyone who runs this graph",
+    expect(row(graph, "credential:my-gemini")).toBeNull();
+    expect(row(graph, "personal")?.textContent).toContain(
+      "Each person uses their own",
     );
     await React.act(async () => row(graph, "personal")?.click());
     expect(input.vault?.select).toHaveBeenLastCalledWith({
       scope: "shared",
       binding: { mode: "personal" },
     });
+  });
+
+  it("has no tabs for someone who cannot set the graph default", () => {
+    const { dialog } = openDialog([
+      vaultInput({}, { canEditShared: false, settingsHref: "/settings" }),
+    ]);
+    expect(tab(dialog, "Graph default")).toBeNull();
+    expect(
+      only(dialog, '[aria-label="Choose API key"]').getAttribute(
+        "data-connection-scope",
+      ),
+    ).toBe("personal");
+    expect(
+      [...dialog.querySelectorAll("a")]
+        .find((link) => link.textContent === "Manage in Settings")
+        ?.getAttribute("href"),
+    ).toBe("/settings");
   });
 
   it("offers the server's key and clears my override back to the graph default", async () => {
@@ -414,12 +444,12 @@ describe("CellOperatorCard credentials dialog", () => {
       deployment_default_available: true,
     });
     const { dialog } = openDialog([input]);
-    const summary = only(dialog, "[data-credential-source]");
-    expect(summary.textContent).toContain("Server key");
+    const list = only(dialog, '[aria-label="Choose API key"]');
     expect(
-      summary.querySelector('[data-provider-icon="server"]'),
+      row(list, "deployment_default")?.querySelector(
+        '[data-provider-icon="server"]',
+      ),
     ).not.toBeNull();
-    const list = only(dialog, '[aria-label="API key connection"]');
     expect(row(list, "deployment_default")?.getAttribute("aria-checked")).toBe(
       "true",
     );
@@ -438,14 +468,14 @@ describe("CellOperatorCard credentials dialog", () => {
         { canSelectPersonal: false },
       ),
     ]);
-    expect(dialog.textContent).toContain("Shared key missing");
+    expect(dialog.textContent).toContain("Graph default key missing");
     // Without a personal pick, the list edits the graph default only.
-    expect(dialog.querySelector('[role="checkbox"]')).toBeNull();
+    expect(tab(dialog, "My runs")).toBeNull();
     const missing = row(dialog, "credential:missing");
     expect(missing?.textContent).toContain("Shared key unavailable");
     expect(missing?.getAttribute("aria-checked")).toBe("true");
     expect(missing?.disabled).toBe(true);
-    expect(buttonNamed(dialog, "Add connection")).toBeNull();
+    expect(buttonNamed(dialog, "New key")).toBeNull();
   });
 
   it("saves an unreachable Personal key anyway and selects it for my runs", async () => {
@@ -549,9 +579,9 @@ describe("CellOperatorCard credentials dialog", () => {
     openAdd(dialog, "openai");
     const shared = [
       ...dialog.querySelectorAll(
-        '[aria-label="Credential scope"] [role="radio"]',
+        '[aria-label="Who can use this key"] [role="radio"]',
       ),
-    ].find((radio) => radio.textContent === "Shared");
+    ].find((radio) => radio.textContent === "Workspace");
     click(shared ?? null);
     // No name: the key takes its provider's.
     expect(
@@ -595,7 +625,7 @@ describe("CellOperatorCard credentials dialog", () => {
 
   it("goes back from either step without saving", () => {
     const { dialog } = openDialog([vaultInput()]);
-    click(buttonNamed(dialog, "Add connection"));
+    click(buttonNamed(dialog, "New key"));
     expect(dialog.querySelectorAll("[data-provider-choice]").length).toBe(5);
     click(
       dialog.querySelector('[data-provider-choice="openai_compatible:custom"]'),
@@ -628,7 +658,7 @@ describe("CellOperatorCard credentials dialog", () => {
     );
     vi.stubGlobal("fetch", fetcher);
     try {
-      await React.act(async () => buttonNamed(dialog, "Test key")?.click());
+      await React.act(async () => buttonNamed(dialog, "Test")?.click());
       expect(fetcher).toHaveBeenCalledWith(
         "/api/v1/me/credentials/verify",
         expect.objectContaining({
@@ -638,7 +668,7 @@ describe("CellOperatorCard credentials dialog", () => {
       expect(
         dialog.querySelector('[data-credential-callout="success"]')
           ?.textContent,
-      ).toBe("Verified · 42 models available");
+      ).toBe("Verified42 models available");
       // Renaming keeps the result; a new key clears it.
       type(dialog.querySelector<HTMLInputElement>('input[name="label"]'), "A");
       expect(dialog.querySelector("[data-credential-callout]")).not.toBeNull();
@@ -685,7 +715,7 @@ describe("CellOperatorCard credentials dialog", () => {
     expect(
       container.querySelector('[data-credentials-trigger="configured"]'),
     ).not.toBeNull();
-    expect(dialog.textContent).toContain("Credentials");
+    expect(dialog.querySelector("h2")?.textContent).toBe("Provider key");
     expect(dialog.textContent).toContain("API key");
     expect(
       dialog.querySelector('[data-secret-status="configured"]')?.textContent,
@@ -804,6 +834,13 @@ describe("CellOperatorCard credentials dialog", () => {
     expect(
       dialog.querySelector('[data-vault-credential="s3_secret_key"]'),
     ).not.toBeNull();
+    // Several keys: the dialog says so, and each one is named.
+    expect(dialog.querySelector("h2")?.textContent).toBe("Provider keys");
+    expect(
+      [...dialog.querySelectorAll("[data-vault-credential] h3")].map(
+        (heading) => heading.textContent,
+      ),
+    ).toEqual(["Label Studio API token", "MinIO / S3 secret access key"]);
   });
 
   it("asks before discarding a typed key and keeps it when told not to", () => {

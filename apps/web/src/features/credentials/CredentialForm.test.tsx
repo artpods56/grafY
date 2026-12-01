@@ -120,7 +120,7 @@ describe("CredentialForm", () => {
       }),
     );
     vi.stubGlobal("fetch", fetcher);
-    await React.act(async () => button(container, "Test key")?.click());
+    await React.act(async () => button(container, "Test")?.click());
     expect(fetcher).toHaveBeenCalledWith(
       "/api/v1/me/credentials/verify",
       expect.objectContaining({

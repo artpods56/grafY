@@ -11,7 +11,7 @@ import type {
 import {
   CellCredentialsBody,
   CellCredentialsDialog,
-  credentialsIntro,
+  credentialsTitle,
 } from "@/features/workbench/cell-canvas/cards/CellCredentialsDialog";
 import type { CellSecretInputSpec } from "@/features/workbench/cell-canvas/cell-contracts";
 import type { WorkflowNodeSecretState } from "@/features/workbench/authoring/node-secrets";
@@ -159,6 +159,7 @@ function vault(
     canEditShared: true,
     canSelectPersonal: true,
     canManageShared: false,
+    settingsHref: "/workspaces/sandbox/settings#credentials",
     credentials: [sharedKey, sharedOpenAiKey, personalKey, personalOllama],
     provider: { kind: "openai_compatible", fields: [] },
     select: never,
@@ -196,9 +197,9 @@ interface Variant {
 const VARIANTS: readonly Variant[] = [
   {
     id: "vault-shared",
-    label: "Vault · shared key",
+    label: "Shared key",
     caption:
-      "A provider-shaped node in a Workspace with a shared key: the slot leads with the connection that runs the node, then one list of Workspace, Personal and Server keys. The checkbox switches the list between your own runs and the graph default; “Add connection” swaps in the two-step add flow.",
+      "A provider-shaped node in a Workspace with a shared key. One list of Workspace, Personal and Server keys; the chosen row carries its verification. “My runs” and “Graph default” switch what the list sets; “New key” swaps in the two-step add flow.",
     initial: "configured",
     inputs: () => [
       {
@@ -209,9 +210,9 @@ const VARIANTS: readonly Variant[] = [
   },
   {
     id: "vault-empty",
-    label: "Vault · no keys yet",
+    label: "No keys yet",
     caption:
-      "Nothing saved and no graph default: the list offers only the graph default, and “Add connection” starts at the provider tiles.",
+      "Nothing saved and no graph default: the list offers only the graph default, and “New key” starts at the provider tiles.",
     initial: "unconfigured",
     inputs: () => [
       {
@@ -234,7 +235,7 @@ const VARIANTS: readonly Variant[] = [
   },
   {
     id: "vault-invalid",
-    label: "Vault · invalid key",
+    label: "Invalid key",
     caption:
       "A key the provider refused is an error on the card, not merely “not set”. The personal override shows as the active row.",
     initial: "configured",
@@ -254,7 +255,7 @@ const VARIANTS: readonly Variant[] = [
   },
   {
     id: "vault-missing",
-    label: "Vault · shared key gone",
+    label: "Default key gone",
     caption:
       "The graph points at a shared key that was revoked, so the node cannot run until someone picks another.",
     initial: "configured",
@@ -274,7 +275,7 @@ const VARIANTS: readonly Variant[] = [
   },
   {
     id: "vault-manage",
-    label: "Vault · manage shared",
+    label: "Inline key",
     caption:
       "With permission to manage the shared key, the dialog also offers the legacy inline key behind a disclosure.",
     initial: "configured",
@@ -290,7 +291,7 @@ const VARIANTS: readonly Variant[] = [
   },
   {
     id: "vault-multi",
-    label: "Vault · two secrets",
+    label: "Two keys",
     caption:
       "ocr.export_label_studio declares two keys. Both stack in one dialog, each naming its own endpoint; a single non-preset provider skips the provider step.",
     initial: "configured",
@@ -406,8 +407,8 @@ export function CredentialsSpike() {
           </div>
         </div>
         <div {...stylex.props(s.frame)}>
-          <h2 {...stylex.props(s.frameTitle)}>Credentials · Ask a model</h2>
-          <p {...stylex.props(s.frameNote)}>{credentialsIntro(inputs)}</p>
+          <h2 {...stylex.props(s.frameTitle)}>{credentialsTitle(inputs)}</h2>
+          <p {...stylex.props(s.frameNote)}>Ask a model</p>
           <CellCredentialsBody
             cardId="ask-model"
             inputs={inputs}
