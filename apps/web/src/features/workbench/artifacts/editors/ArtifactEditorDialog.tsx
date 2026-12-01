@@ -12,10 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Select } from "@/components/ui/select";
 import {
   createArtifact,
   createdArtifactToRef,
@@ -26,6 +24,7 @@ import {
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { artifactTypeKey } from "../artifact-type-key";
 import { formatArtifactTypeLabel } from "../artifact-type-label";
 import {
   initialArtifactEditorDialogState,
@@ -53,6 +52,14 @@ const s = stylex.create({
     alignItems: "center",
     gap: tokens.space3,
     flexWrap: "wrap",
+  },
+  typeList: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
+    gap: tokens.space2,
+  },
+  typeChoice: {
+    justifyContent: "flex-start",
   },
 });
 
@@ -250,43 +257,38 @@ function ArtifactEditorDialogSession({
                 This workspace has no authorable artifact types yet.
               </Notice>
             ) : (
-              <Field label="Artifact type">
-                <Select
-                  block
-                  defaultValue=""
-                  onChange={(event) => {
-                    const [id, version] = event.target.value.split("@");
-                    const schemaVersion = Number(version);
-                    if (!id || !Number.isFinite(schemaVersion)) return;
-                    dispatch({
-                      type: "select-type",
-                      artifactType: id,
-                      schemaVersion,
-                      payload: getDefaultPayloadForType(
-                        id,
-                        schemaVersion,
-                        artifactTypes.find(
-                          (candidate) =>
-                            candidate.key.id === id &&
-                            candidate.key.schema_version === schemaVersion,
+              // Not a <select>: when its long popup fits neither above nor
+              // below, Chromium can open it over the control, and releasing the
+              // click picks whichever option landed under the pointer.
+              <div
+                role="group"
+                aria-label="Artifact type"
+                {...stylex.props(s.typeList)}
+              >
+                {authorable.map((type) => (
+                  <Button
+                    key={artifactTypeKey(type.key)}
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    xstyle={s.typeChoice}
+                    onClick={() =>
+                      dispatch({
+                        type: "select-type",
+                        artifactType: type.key.id,
+                        schemaVersion: type.key.schema_version,
+                        payload: getDefaultPayloadForType(
+                          type.key.id,
+                          type.key.schema_version,
+                          type,
                         ),
-                      ),
-                    });
-                  }}
-                >
-                  <option value="" disabled>
-                    Choose a type
-                  </option>
-                  {authorable.map((type) => (
-                    <option
-                      key={`${type.key.id}@${type.key.schema_version}`}
-                      value={`${type.key.id}@${type.key.schema_version}`}
-                    >
-                      {formatArtifactTypeLabel(type.key, artifactTypes)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+                      })
+                    }
+                  >
+                    {formatArtifactTypeLabel(type.key, artifactTypes)}
+                  </Button>
+                ))}
+              </div>
             )}
             <Button
               type="button"
