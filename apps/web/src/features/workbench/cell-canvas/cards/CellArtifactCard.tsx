@@ -49,10 +49,14 @@ import {
 
 import type {
   ArtifactCardSurfaceData,
+  ArtifactPreviewKind,
   CollectionCardSurfaceData,
   InlineArtifactEditingProps,
 } from "../cell-contracts";
-import { cellCornerRadius, type CellStackStyle } from "../cell-glass-stage";
+import {
+  artifactPlateCornerRadius,
+  type CellStackStyle,
+} from "../cell-glass-stage";
 import {
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   artifactCardOutputRow,
@@ -81,10 +85,25 @@ import {
  * Artifact and collection cards on the cell canvas. Both are whole-cell
  * boxes with the shared card shell: their ports sit on the card's own edges,
  * in the glass stage's wells, with no rail floating outside the card. With
- * punched wells the shell drills each port through the plate instead: over an
- * artifact's preview the hole is cut clean through, so the canvas shows in
- * it, and a collection's rows start past it.
+ * punched wells the shell drills each port through the plate instead: an
+ * artifact card's two holes sit concentrically in its top-left (input) and
+ * bottom-right (output) corners, visual media previews bleed under them,
+ * structured/text previews keep per-port side gutters clear of them, and a
+ * collection's rows start past its holes.
  */
+
+/**
+ * Visual media previews bleed to the plate's edges under punched holes;
+ * structured and reading previews keep per-port side gutters clear of them.
+ */
+export function isFullBleedArtifactPreview(kind: ArtifactPreviewKind): boolean {
+  return (
+    kind === "image" ||
+    kind === "tiff" ||
+    kind === "tiff-text" ||
+    kind === "map"
+  );
+}
 
 const MONO_FONT =
   "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
@@ -246,7 +265,8 @@ const s = stylex.create({
     fontSize: "10px",
     whiteSpace: "nowrap",
   },
-  // Every kind fills the plate: no strip sits above it.
+  // Every kind fills the plate (with side gutters for punched text/data cards):
+  // no strip sits above it.
   preview: {
     position: "absolute",
     inset: 0,
@@ -734,6 +754,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         card={card}
         surface={surface}
         selected={state.selected}
+        punched={props.well === "punched"}
         interaction={
           (surface.itemCount ?? 1) <= 1
             ? selectionLinks?.interactionFor(card.id)
@@ -1015,7 +1036,10 @@ export function ArtifactStackBacks({
   const clampedScale = Math.max(0, Math.min(1, depthScale));
   const { plateWidth, plateHeight } = stackBackGeometry(card);
   const output = stackOutputPort(card);
-  const radius = cellCornerRadius(corners);
+  const radius = artifactPlateCornerRadius(
+    corners,
+    punched ? "punched" : undefined,
+  );
   const holeOrigin = { x: CARD_PLATE_INSET_X, y: CARD_PLATE_TOP };
   // The farthest back paints first, so the nearer one covers it.
   const slots = Array.from({ length: drawn }, (_, index) => index).reverse();
@@ -1217,6 +1241,7 @@ export function ArtifactPlatePreview({
   card,
   surface,
   selected,
+  punched = false,
   interactive = true,
   interaction,
   onImageLoad,
@@ -1227,6 +1252,11 @@ export function ArtifactPlatePreview({
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
   selected: boolean;
+  /**
+   * Punched text/data cards inset each side that carries a port so content
+   * stays clear of the corner holes; visual media stays full-bleed.
+   */
+  punched?: boolean;
   /**
    * False for non-interactive spread faces (side stacks, under-cards, tuck
    * animations): disables pointer hit-testing and tab stops so the outer
@@ -1240,12 +1270,24 @@ export function ArtifactPlatePreview({
   ) => void;
 } & InlineArtifactEditingProps) {
   const image = surface.previewKind === "image";
+  const plateHeight =
+    card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
+  const sideInsets: React.CSSProperties = {};
+  if (punched && !isFullBleedArtifactPreview(surface.previewKind)) {
+    if (card.ports.some((port) => port.direction === "input")) {
+      sideInsets.left = PUNCHED_LABEL_INSET;
+    }
+    if (card.ports.some((port) => port.direction === "output")) {
+      sideInsets.right = PUNCHED_LABEL_INSET;
+    }
+  }
   return (
     <>
       <div
         data-artifact-preview={surface.previewKind}
         inert={!interactive}
-        {...stylex.props(
+        {...styled(
+          sideInsets,
           s.preview,
           image && s.checker,
           surface.previewKind === "map" && s.map,
@@ -1255,6 +1297,7 @@ export function ArtifactPlatePreview({
         <ArtifactPreview
           card={card}
           surface={surface}
+          height={plateHeight}
           selected={interactive && selected}
           interactive={interactive}
           interaction={interaction}
@@ -1278,6 +1321,7 @@ export function ArtifactPlatePreview({
 function ArtifactPreview({
   card,
   surface,
+  height,
   selected,
   interactive = true,
   interaction,
@@ -1288,6 +1332,8 @@ function ArtifactPreview({
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
+  /** The height the preview has to fill. */
+  height: number;
   selected: boolean;
   interactive?: boolean;
   interaction?: ArtifactViewerInteractionContext;
@@ -1296,8 +1342,6 @@ function ArtifactPreview({
     size: { width: number; height: number },
   ) => void;
 } & InlineArtifactEditingProps) {
-  const plateHeight =
-    card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
   const alt = surface.filename ?? card.title;
   switch (surface.previewKind) {
     case "image":
@@ -1355,7 +1399,7 @@ function ArtifactPreview({
           <TiffTextArtifact
             url={tiffText.url}
             workspaceId={workspaceId}
-            height={plateHeight}
+            height={height}
             linkedWindow={tiffText.linkedWindow}
             recognized={tiffText.recognized}
             placeholder={<FileTile card={card} surface={surface} />}
@@ -1416,7 +1460,7 @@ function ArtifactPreview({
               }}
               mode="table"
               presentation="canvas"
-              availableHeight={plateHeight}
+              availableHeight={height}
               interaction={interaction}
             />
           </div>
@@ -1472,7 +1516,7 @@ function ArtifactPreview({
               mode="map"
               autoLoad
               presentation="canvas"
-              availableHeight={Math.max(120, plateHeight - 2)}
+              availableHeight={Math.max(120, height - 2)}
               interaction={interaction}
             />
           </div>
@@ -1507,7 +1551,7 @@ function ArtifactPreview({
           <LiveHtmlPage
             workspaceId={workspaceId}
             artifactId={artifact.artifact_id}
-            plateHeight={plateHeight}
+            plateHeight={height}
             selected={selected}
           />
         );
@@ -1522,7 +1566,7 @@ function ArtifactPreview({
           <LiveCardText
             workspaceId={workspaceId}
             artifact={artifact}
-            plateHeight={plateHeight}
+            plateHeight={height}
             selected={selected}
             rendered={surface.previewKind === "markdown"}
           />
@@ -1540,7 +1584,7 @@ function ArtifactPreview({
             workspaceId={workspaceId}
             artifactId={artifact.artifact_id}
             previewKind={surface.previewKind}
-            plateHeight={plateHeight}
+            plateHeight={height}
             interactive={interactive && selected}
           />
         );

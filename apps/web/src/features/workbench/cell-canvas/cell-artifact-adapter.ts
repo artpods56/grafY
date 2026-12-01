@@ -53,6 +53,8 @@ import {
   snapPixelsToCell,
 } from "./cell-adapter-shared";
 import {
+  ARTIFACT_CARD_INPUT_PORT_ID,
+  ARTIFACT_CARD_OUTPUT_PORT_ID,
   CARD_PLATE_BOTTOM_INSET,
   CARD_PLATE_INSET_X,
   CARD_PLATE_TOP,
@@ -412,17 +414,6 @@ export function buildViewerCardsAndSurfaces(
             candidate.key.schema_version === artifactKey.schema_version,
         )
       : undefined;
-    const viewerPorts: CellPort[] = [];
-    if (feedLink || !ref) {
-      viewerPorts.push({
-        id: "artifact-viewer-input",
-        name: "feed",
-        direction: "input",
-        rowOffset: STRIP_FIRST_PORT_ROW,
-        artifactTypeId,
-        shape: "one",
-      });
-    }
     const images = options.viewerImages?.get(viewer.id);
     const minHeightCells = feedLink
       ? STRIP_FIRST_PORT_ROW + 2
@@ -452,9 +443,20 @@ export function buildViewerCardsAndSurfaces(
         };
     const widthCells = rawCells.widthCells;
     const heightCells = Math.max(minHeightCells, rawCells.heightCells);
+    const viewerPorts: CellPort[] = [];
+    if (feedLink || !ref) {
+      viewerPorts.push({
+        id: ARTIFACT_CARD_INPUT_PORT_ID,
+        name: "feed",
+        direction: "input",
+        rowOffset: STRIP_FIRST_PORT_ROW,
+        artifactTypeId,
+        shape: "one",
+      });
+    }
     if (ref || liveOutput) {
       viewerPorts.push({
-        id: "artifact-card-output",
+        id: ARTIFACT_CARD_OUTPUT_PORT_ID,
         name: "artifact",
         direction: "output",
         rowOffset: artifactCardOutputRow(heightCells),
