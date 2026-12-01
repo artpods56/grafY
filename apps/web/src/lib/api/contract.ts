@@ -286,6 +286,7 @@ export type FeedbackReceipt = Schemas["FeedbackReceiptResponse"];
 export type FeedbackReport = Schemas["FeedbackReportResponse"];
 export type FeedbackReportList = Schemas["FeedbackReportListResponse"];
 export type FeedbackReportUpdate = Schemas["FeedbackReportUpdate"];
+export type FeedbackIssueRequest = Schemas["FeedbackIssueRequest"];
 export type AdminOperatorStatus = Schemas["AdminOperatorStatusResponse"];
 
 /**

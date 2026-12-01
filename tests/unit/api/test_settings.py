@@ -14,6 +14,7 @@ from grafy_shared.config import (
     CatalogConfig,
     EgressConfig,
     ExecutionConfig,
+    FeedbackConfig,
     KeysConfig,
     ProviderCacheConfig,
     ProviderSecretsConfig,
@@ -44,6 +45,7 @@ CONFIG_SECTIONS: tuple[type, ...] = (
     TilerConfig,
     UploadConfig,
     EgressConfig,
+    FeedbackConfig,
 )
 
 
@@ -210,6 +212,56 @@ def test_oidc_domain_workspaces_treat_empty_environment_as_unset(
     monkeypatch.setenv("GRAFY_OIDC_DOMAIN_WORKSPACES", "")
 
     assert AuthConfig(_env_file=None).oidc_domain_workspaces == ()  # pyright: ignore[reportCallIssue]
+
+
+def test_feedback_github_repository_and_token_are_required_together(
+    monkeypatch: pytest.MonkeyPatch,  # pyright: ignore[reportCallIssue]
+) -> None:
+    monkeypatch.delenv("GRAFY_FEEDBACK_GITHUB_REPOSITORY", raising=False)
+    monkeypatch.delenv("GRAFY_FEEDBACK_GITHUB_TOKEN", raising=False)
+
+    monkeypatch.setenv("GRAFY_FEEDBACK_GITHUB_REPOSITORY", "octo/private")
+    with pytest.raises(ValidationError, match="GRAFY_FEEDBACK_GITHUB"):
+        FeedbackConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    monkeypatch.delenv("GRAFY_FEEDBACK_GITHUB_REPOSITORY")
+    monkeypatch.setenv("GRAFY_FEEDBACK_GITHUB_TOKEN", "token")
+    with pytest.raises(ValidationError, match="GRAFY_FEEDBACK_GITHUB"):
+        FeedbackConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    monkeypatch.setenv("GRAFY_FEEDBACK_GITHUB_REPOSITORY", "octo/private")
+    config = FeedbackConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
+    assert config.feedback_github_repository == "octo/private"
+    assert config.feedback_github_token is not None
+    assert config.feedback_github_token.get_secret_value() == "token"
+
+
+def test_feedback_github_empty_strings_count_as_unset(
+    monkeypatch: pytest.MonkeyPatch,  # pyright: ignore[reportCallIssue]
+) -> None:
+    monkeypatch.setenv("GRAFY_FEEDBACK_GITHUB_REPOSITORY", "")
+    monkeypatch.setenv("GRAFY_FEEDBACK_GITHUB_TOKEN", "")
+
+    config = FeedbackConfig(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert config.feedback_github_repository is None
+    assert config.feedback_github_token is None
+    # An empty token next to a repository is one half set, so it is refused too.
+    with pytest.raises(ValidationError, match="GRAFY_FEEDBACK_GITHUB"):
+        FeedbackConfig(  # pyright: ignore[reportCallIssue]
+            _env_file=None,  # pyright: ignore[reportCallIssue]
+            feedback_github_repository="octo/private",
+            feedback_github_token=SecretStr(""),
+        )
+
+
+def test_feedback_github_repository_must_be_an_owner_and_a_name() -> None:
+    with pytest.raises(ValidationError):
+        FeedbackConfig(  # pyright: ignore[reportCallIssue]
+            _env_file=None,  # pyright: ignore[reportCallIssue]
+            feedback_github_repository="not-a-repository",
+            feedback_github_token=SecretStr("token"),
+        )
 
 
 def test_oidc_domain_workspaces_reject_malformed_grants() -> None:

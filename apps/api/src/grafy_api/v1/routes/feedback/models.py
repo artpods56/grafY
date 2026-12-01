@@ -108,6 +108,23 @@ class FeedbackReportResponse(BaseModel):
 class FeedbackReportListResponse(BaseModel):
     items: list[FeedbackReportResponse]
     next_before: datetime | None
+    issue_repository: str | None = Field(
+        description="owner/name reports can be sent to; null when none is configured"
+    )
+
+
+class FeedbackIssueRequest(BaseModel):
+    """The issue exactly as the operator previewed it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)
+    ]
+    body: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)
+    ]
+    include_screenshot: bool
 
 
 class FeedbackReportUpdate(BaseModel):

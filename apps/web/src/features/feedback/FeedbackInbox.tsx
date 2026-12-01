@@ -7,6 +7,7 @@ import {
   CircleCheck,
   ExternalLink,
   RotateCcw,
+  Send,
   Trash2,
   Unlink,
 } from "lucide-react";
@@ -29,11 +30,15 @@ import {
   deleteFeedbackReport,
   feedbackReportsPath,
   feedbackScreenshotUrl,
+  sendFeedbackIssue,
   updateFeedbackReport,
 } from "@/lib/api/feedback";
+import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { githubIssueUrl } from "./github-issue";
+import { agentIssueDraft, githubIssueUrl } from "./github-issue";
+import { SendIssueDialog } from "./SendIssueDialog";
+import { CLOSED_SEND_ISSUE, sendIssueReducer } from "./send-issue-reducer";
 
 const PAGE_SIZE = 25;
 
@@ -213,9 +218,12 @@ function reporterName(report: FeedbackReport): string {
 
 function FeedbackReportRow({
   report,
+  issueRepository,
   onChanged,
 }: {
   report: FeedbackReport;
+  /** "owner/name" of the private feedback repository, null when not configured. */
+  issueRepository: string | null;
   onChanged: () => Promise<unknown>;
 }) {
   const [open, setOpen] = React.useState(false);
@@ -223,6 +231,31 @@ function FeedbackReportRow({
   const [failure, setFailure] = React.useState<string | null>(null);
   const [issueUrl, setIssueUrl] = React.useState("");
   const detailsId = React.useId();
+
+  const [sendState, dispatchSend] = useEffectReducer(
+    sendIssueReducer,
+    CLOSED_SEND_ISSUE,
+    (effect, dispatch) => {
+      if (effect.type === "send") {
+        void sendFeedbackIssue(report.id, effect.request).then(
+          () => {
+            // Refresh the list, then close the dialog.
+            void Promise.resolve(onChanged()).finally(() =>
+              dispatch({ type: "sent" }),
+            );
+          },
+          (error: unknown) =>
+            dispatch({
+              type: "failed",
+              message:
+                error instanceof ApiError && error.detail
+                  ? error.detail
+                  : "The report could not be sent. Try again.",
+            }),
+        );
+      }
+    },
+  );
 
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -415,16 +448,37 @@ function FeedbackReportRow({
               </>
             ) : (
               <>
-                <ButtonLink
-                  href={githubIssueUrl(report)}
-                  target="_blank"
-                  rel="noreferrer"
-                  variant="secondary"
-                  size="sm"
-                >
-                  <ExternalLink size={13} aria-hidden="true" />
-                  Draft GitHub issue
-                </ButtonLink>
+                {issueRepository ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      const draft = agentIssueDraft(report);
+                      dispatchSend({
+                        type: "open",
+                        title: draft.title,
+                        body: draft.body,
+                        includeScreenshot: Boolean(report.screenshot),
+                      });
+                    }}
+                  >
+                    <Send size={13} aria-hidden="true" />
+                    Send to agent
+                  </Button>
+                ) : (
+                  <ButtonLink
+                    href={githubIssueUrl(report)}
+                    target="_blank"
+                    rel="noreferrer"
+                    variant="secondary"
+                    size="sm"
+                  >
+                    <ExternalLink size={13} aria-hidden="true" />
+                    Draft GitHub issue
+                  </ButtonLink>
+                )}
                 <form
                   {...stylex.props(s.linkForm)}
                   onSubmit={(event) => {
@@ -463,7 +517,9 @@ function FeedbackReportRow({
               onClick={() => {
                 if (
                   !window.confirm(
-                    "Delete this report and its screenshot? This cannot be undone.",
+                    report.github_issue_url
+                      ? "Delete this report and its screenshot? This cannot be undone. The linked GitHub issue and anything in it stay on GitHub."
+                      : "Delete this report and its screenshot? This cannot be undone.",
                   )
                 ) {
                   return;
@@ -476,6 +532,21 @@ function FeedbackReportRow({
             </Button>
           </div>
         </div>
+      ) : null}
+
+      {issueRepository ? (
+        <SendIssueDialog
+          report={report}
+          repository={issueRepository}
+          state={
+            sendState.phase === "editing" || sendState.phase === "sending"
+              ? sendState
+              : null
+          }
+          onEdit={(draft) => dispatchSend({ type: "edit", draft })}
+          onSubmit={() => dispatchSend({ type: "submit" })}
+          onCancel={() => dispatchSend({ type: "cancel" })}
+        />
       ) : null}
     </article>
   );
@@ -548,6 +619,7 @@ export function FeedbackInbox() {
           <FeedbackReportRow
             key={report.id}
             report={report}
+            issueRepository={data?.[0]?.issue_repository ?? null}
             onChanged={() => mutate()}
           />
         ))}

@@ -1,6 +1,7 @@
 import { API_BASE, request } from "./client";
 import type {
   AdminOperatorStatus,
+  FeedbackIssueRequest,
   FeedbackReceipt,
   FeedbackReport,
   FeedbackReportSubmission,
@@ -55,6 +56,22 @@ export function deleteFeedbackReport(reportId: string) {
   return request<void>(
     "DELETE",
     `/v1/admin/feedback/${encodeURIComponent(reportId)}`,
+  );
+}
+
+/**
+ * File one report as an issue in the deployment's private feedback repository.
+ * The body is exactly what the operator previewed; the server appends the
+ * screenshot itself when `include_screenshot` is set.
+ */
+export function sendFeedbackIssue(
+  reportId: string,
+  body: FeedbackIssueRequest,
+) {
+  return request<FeedbackReport>(
+    "POST",
+    `/v1/admin/feedback/${encodeURIComponent(reportId)}/github-issue`,
+    { body },
   );
 }
 

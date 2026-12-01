@@ -25,6 +25,7 @@ from grafy_shared.config import (
     CatalogConfig,
     EgressConfig,
     ExecutionConfig,
+    FeedbackConfig,
     KeysConfig,
     ProviderCacheConfig,
     ProviderSecretsConfig,
@@ -70,6 +71,7 @@ class Settings(BaseModel):
     tiler: TilerConfig = Field(default_factory=TilerConfig)
     uploads: UploadConfig = Field(default_factory=UploadConfig)
     egress: EgressConfig = Field(default_factory=EgressConfig)
+    feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)
 
     @model_validator(mode="after")
     def _refuse_dev_login_in_production(self) -> "Settings":

@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -42,4 +43,36 @@ class FeedbackUnitOfWorkPort(IdentityUnitOfWorkPort, Protocol):
     def feedback(self) -> FeedbackRepositoryPort: ...
 
 
-__all__ = ["FeedbackRepositoryPort", "FeedbackUnitOfWorkPort"]
+@dataclass(frozen=True, slots=True)
+class FeedbackIssueScreenshot:
+    """The screenshot to publish beside an issue; ``filename`` is stable per report."""
+
+    filename: str
+    data: bytes
+
+
+class FeedbackIssueTrackerPort(Protocol):
+    """The private tracker an operator hands a report to, for an agent to pick up."""
+
+    @property
+    def repository(self) -> str:
+        """``owner/name`` of the tracker, shown to the operator before sending."""
+        ...
+
+    async def file_issue(
+        self,
+        *,
+        title: str,
+        body: str,
+        screenshot: FeedbackIssueScreenshot | None,
+    ) -> str:
+        """File one issue and return its web URL."""
+        ...
+
+
+__all__ = [
+    "FeedbackIssueScreenshot",
+    "FeedbackIssueTrackerPort",
+    "FeedbackRepositoryPort",
+    "FeedbackUnitOfWorkPort",
+]

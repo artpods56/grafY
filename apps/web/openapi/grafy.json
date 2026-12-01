@@ -2311,6 +2311,35 @@
         "title": "FeedbackElement",
         "type": "object"
       },
+      "FeedbackIssueRequest": {
+        "additionalProperties": false,
+        "description": "The issue exactly as the operator previewed it.",
+        "properties": {
+          "body": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "include_screenshot": {
+            "title": "Include Screenshot",
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "include_screenshot"
+        ],
+        "title": "FeedbackIssueRequest",
+        "type": "object"
+      },
       "FeedbackKind": {
         "enum": [
           "bug",
@@ -2374,6 +2403,18 @@
       },
       "FeedbackReportListResponse": {
         "properties": {
+          "issue_repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "owner/name reports can be sent to; null when none is configured",
+            "title": "Issue Repository"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/FeedbackReportResponse"
@@ -2396,7 +2437,8 @@
         },
         "required": [
           "items",
-          "next_before"
+          "next_before",
+          "issue_repository"
         ],
         "title": "FeedbackReportListResponse",
         "type": "object"
@@ -9840,6 +9882,64 @@
           }
         ],
         "summary": "Update Feedback Report",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/feedback/{report_id}/github-issue": {
+      "post": {
+        "operationId": "send_feedback_report_to_github_v1_admin_feedback__report_id__github_issue_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIssueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "summary": "Send Feedback Report To Github",
         "tags": [
           "admin"
         ]
