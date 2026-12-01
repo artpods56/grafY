@@ -42,8 +42,9 @@ than treating them as distinct screens.
 
 ## Query strings
 
-Only the graph browser puts state in the address, and only three parameters are
-its own. `apps/web/src/features/graphs/browser-filters.ts` owns reading and
+Two surfaces put state in the address: the graph browser's filters, below, and
+the workbench canvas's [focus view](#focus-view-focus). The browser owns three
+parameters. `apps/web/src/features/graphs/browser-filters.ts` owns reading and
 writing them, so no route parses `q` by hand.
 
 | Parameter  | Values                                           | Omitted when                                |
@@ -76,6 +77,25 @@ from the address can be written back to a value the person already typed past,
 which is how keystrokes get lost. `use-graph-browser-filters.ts` writes the
 field only when the _address_ moved (reload, Back, Forward, a control such as
 Clear search), never while a keystroke of the person's own is still in flight.
+
+### Focus view (`focus`)
+
+The workbench canvas can lift one card, or two side by side, into a full-viewport
+focus view. Which cards are focused is per-viewer navigation, not document state,
+so it lives in the address: `?focus=<cardId>` or `?focus=<a>,<b>`.
+`features/workbench/cell-canvas/use-card-focus.ts` owns it and writes it with the
+native History API, which Next keeps in step with `useSearchParams`.
+
+- **Opening pushes one entry**, so Back (a phone's back swipe) closes the view.
+- **Changing the panes while open replaces** that entry: comparing, swapping or
+  dropping a card does not stack history.
+- **Closing goes back over the entry it pushed.** A view the page was opened on (a
+  shared link) has no entry under it, so closing that one replaces.
+- **Ids that name no card on the canvas are ignored**, so a link to a card a peer
+  has removed opens the plain canvas.
+- Every other parameter travels through untouched, and the graph lifecycle's
+  history handling compares only the pathname, so a `focus` entry never asks to
+  switch graphs.
 
 ## Navigation mechanisms
 

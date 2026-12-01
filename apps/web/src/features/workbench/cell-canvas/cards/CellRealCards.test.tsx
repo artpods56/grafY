@@ -712,6 +712,32 @@ describe("CellOperatorCard", () => {
     expect(selected).toContain('data-cell-resize-grip="se"');
   });
 
+  it("offers Focus in the selected header when the canvas can focus", () => {
+    const without = renderOperator(operatorSurface(), { selected: true }).html;
+    expect(without).not.toContain("data-card-focus");
+
+    const html = renderOperator(operatorSurface(), {
+      selected: true,
+      onFocusCard: () => {},
+    }).html;
+    expect(html).toContain('data-card-focus="true"');
+    expect(html).toContain('aria-label="Focus Merge"');
+  });
+
+  it("draws the focused copy with its header actions and ports, no grip or Focus", () => {
+    const html = renderOperator(operatorSurface(), {
+      focused: true,
+      selected: true,
+      onFocusCard: () => {},
+    }).html;
+    expect(html).toContain('data-focused="true"');
+    expect(html).toContain('data-card-header-actions="true"');
+    expect(html).toContain('data-card-menu="true"');
+    expect(html).not.toContain("data-card-focus");
+    expect(html).toContain('data-port-id="result"');
+    expect(html).not.toContain("data-cell-resize-grip");
+  });
+
   it("emits drop attrs on non-service inputs, status semantics, and avoids composite plug duplicates", () => {
     const servicePort: CellPort = {
       id: "service",

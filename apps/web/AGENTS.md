@@ -30,6 +30,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
   and give stale target coordinates.
 - After changing canvas pointer/touch handlers, manually verify touch pan, pinch,
   cancellation, deselection, node dragging, port wiring, and mouse selection.
+- The focus view (`cell-canvas/CellFocusView.tsx`) draws a card a second time
+  through `renderCard(card, focusCells)`, at col/row 0 with the pane's size, held,
+  and with no drag, wiring, resize or remove handlers; its ports still draw. Anything a card kind does
+  with its world position or with a canvas-only gesture (a sequence spread,
+  + Next step) must be skipped when `focused` is set.
 
 <!-- END:grafy-workbench-rules -->
 
@@ -135,10 +140,11 @@ cannot resolve, which `tsc` and Vitest both pass.
 - These stay unlayered, which is what lets them beat StyleX:
   - `@font-face`, `@keyframes`, and `:root` / `[data-*]` custom properties, including
     the breakpoint overrides of `--grafy-rail-width`.
-  - Dialog and toast motion (`.grafy-dialog-backdrop`, `.grafy-dialog-popup`,
-    `.grafy-workbench-toast`) and `.grafy-dialog-stack`'s 12px rhythm. The motion
-    rules supply `transform` while `data-starting-style`, `data-ending-style`, or
-    `data-swiping` is set. The stack rule supplies the gap above `Notice`'s margin.
+  - Dialog, focus-view and toast motion (`.grafy-dialog-backdrop`,
+    `.grafy-dialog-popup`, `.grafy-focus-stage`, `.grafy-workbench-toast`) and
+    `.grafy-dialog-stack`'s 12px rhythm. The motion rules supply `transform` while
+    `data-starting-style`, `data-ending-style`, or `data-swiping` is set. The stack
+    rule supplies the gap above `Notice`'s margin.
   - MapLibre cursor overrides, `[data-canvas-lab-frozen]`, and the lab panel's 44px
     floor (`max-width: 620px` together with `pointer: coarse`).
 - Member-form and member-row selects are the kit `Select` with `xstyle={phoneTouch.on}`.
