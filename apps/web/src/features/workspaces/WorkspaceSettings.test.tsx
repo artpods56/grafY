@@ -403,6 +403,45 @@ describe("WorkspaceSettings", () => {
     ).toContain("No personal keys yet.");
   });
 
+  it("fills a new credential's endpoint with the provider's default", async () => {
+    const registry = {
+      nodes: [
+        {
+          config_schema: {
+            properties: {
+              base_url: {
+                type: "string",
+                default: "https://api.openai.com/v1",
+              },
+            },
+          },
+          secret_inputs: [
+            {
+              name: "api_key",
+              title: "API key",
+              provider_kind: "openai_compatible",
+              config_dependencies: ["base_url"],
+              supports_verification: true,
+            },
+          ],
+        },
+      ],
+    };
+    const container = await renderSettings(
+      new Map([["/v1/workspaces/workspace-1/nodes", { data: registry }]]),
+    );
+    const panel = container.querySelector(
+      '[aria-labelledby="credentials-personal-heading"]',
+    )!;
+    const add = [...panel.querySelectorAll("button")].find(
+      (button) => button.textContent === "Add credential",
+    );
+    await React.act(async () => add?.click());
+    expect(
+      panel.querySelector<HTMLInputElement>('input[name="base_url"]')?.value,
+    ).toBe("https://api.openai.com/v1");
+  });
+
   it("creates, reveals, copies, and revokes a graph automation PAT", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-02T12:00:00Z"));

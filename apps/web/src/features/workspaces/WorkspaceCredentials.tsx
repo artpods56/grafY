@@ -35,6 +35,7 @@ import {
   credentialListReducer,
   type CredentialListState,
 } from "@/features/credentials/credential-list-state";
+import { defaultNodeConfig } from "@/features/workbench/authoring/types";
 import { useNodeRegistry } from "@/hooks/use-api";
 import {
   deleteCredential,
@@ -652,15 +653,22 @@ export function WorkspaceCredentials({
   const { data: registry } = useNodeRegistry(workspaceId);
   const byKind = new Map<string, CredentialProvider>();
   for (const node of registry?.nodes ?? []) {
+    const config = defaultNodeConfig(node);
     for (const input of node.secret_inputs ?? []) {
       const known = byKind.get(input.provider_kind);
       const fields = new Set([
         ...(known?.fields ?? []),
         ...input.config_dependencies,
       ]);
+      const defaults = { ...known?.defaults };
+      for (const field of input.config_dependencies) {
+        const value = config[field];
+        if (typeof value === "string") defaults[field] = value;
+      }
       byKind.set(input.provider_kind, {
         kind: input.provider_kind,
         fields: [...fields],
+        defaults,
         supportsVerification:
           (known?.supportsVerification ?? false) || input.supports_verification,
       });
