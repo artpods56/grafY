@@ -377,14 +377,15 @@ describe("CellOperatorCard credentials dialog", () => {
     expect(follow?.textContent).toContain("Team gateway");
     // The chosen row carries what runs: its verification, and re-verify.
     expect(
-      follow?.querySelector('[data-verification-dot="valid"]')?.textContent,
-    ).toBe("Verified");
+      follow?.querySelector('[data-verification-dot="valid"]'),
+    ).not.toBeNull();
     expect(
       dialog.querySelector('[aria-label="Re-verify API key"]'),
     ).not.toBeNull();
     const team = row(list, "credential:vault-key");
-    expect(team?.textContent).toContain("openrouter.ai");
-    expect(team?.textContent).toContain("••••1234");
+    // One line: the name, and the key's tail to tell keys apart.
+    expect(team?.textContent).toBe("Team gateway••••1234");
+    expect(team?.getAttribute("title")).toBe("openrouter.ai");
     expect(
       team?.querySelector('[data-provider-icon="openrouter"]'),
     ).not.toBeNull();

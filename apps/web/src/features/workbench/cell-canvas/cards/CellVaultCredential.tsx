@@ -26,7 +26,11 @@ import {
 } from "@/features/credentials/credential-display";
 import { ProviderIcon } from "@/features/credentials/ProviderIcon";
 import { useCredentialAction } from "@/features/credentials/useCredentialAction";
-import { reverifyCredential, type Credential } from "@/lib/api";
+import {
+  reverifyCredential,
+  type Credential,
+  type CredentialVerificationStatus,
+} from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { NodeCredentialSelection } from "../../authoring/node-secrets";
 import type { CellSecretInputSpec } from "../cell-contracts";
@@ -82,24 +86,16 @@ const styles = stylex.create({
     fontSize: tokens.fontSizeXs,
     lineHeight: 1.45,
   },
-  /** Every key the node could run with, in one recessed well. */
-  well: {
-    minWidth: 0,
-    display: "grid",
-    gap: "2px",
-    padding: "4px",
-    borderRadius: tokens.radiusLg,
-    backgroundColor: tokens.colorSurfaceSunken,
-    boxShadow: `inset 0 1px 2px light-dark(rgba(15, 23, 42, 0.06), rgba(0, 0, 0, 0.4)), inset 0 0 0 1px ${tokens.colorBorder}`,
-  },
+  /** Every key the node could run with: plain rows on the dialog's surface. */
+  list: { minWidth: 0, display: "grid", gap: "2px" },
   groupLabel: {
     margin: 0,
-    paddingBlock: "10px 4px",
+    paddingBlock: "12px 4px",
     paddingInline: "10px",
     color: tokens.colorSubtle,
-    fontSize: "10px",
-    fontWeight: 600,
-    letterSpacing: "0.06em",
+    fontSize: "10.5px",
+    fontWeight: 500,
+    letterSpacing: "0.05em",
     textTransform: "uppercase",
   },
   rowWrap: {
@@ -107,28 +103,29 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) auto",
     alignItems: "center",
-    borderRadius: "9px",
+    borderRadius: tokens.radiusMd,
   },
-  /** The one key that is chosen: the only thing raised in the well. */
+  /** The chosen key: a soft fill, nothing raised. */
   rowWrapActive: {
-    paddingInlineEnd: "6px",
-    backgroundColor: tokens.colorSurfaceElevated,
-    boxShadow: `inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.08)), 0 0 0 1px ${tokens.colorBorder}, ${tokens.shadowNode}`,
+    paddingInlineEnd: "4px",
+    backgroundColor: tokens.colorSurfaceRaised,
   },
   row: {
     height: "auto",
     minWidth: 0,
     width: "100%",
     display: "grid",
-    gridTemplateColumns: "28px minmax(0, 1fr) auto auto",
+    gridTemplateColumns: "28px minmax(0, 1fr) auto 8px",
     alignItems: "center",
     columnGap: "12px",
-    paddingBlock: "8px",
+    paddingBlock: "7px",
     paddingInline: "10px",
-    borderRadius: "9px",
+    borderRadius: tokens.radiusMd,
+    color: tokens.colorText,
+    fontSize: tokens.fontSizeMd,
+    fontWeight: 500,
     textAlign: "start",
     lineHeight: 1.3,
-    whiteSpace: "normal",
   },
   rowActive: {
     backgroundColor: {
@@ -136,19 +133,16 @@ const styles = stylex.create({
       ":hover:not(:disabled)": "transparent",
     },
   },
-  rowText: { minWidth: 0, display: "grid", gap: "2px" },
   rowLabel: {
     minWidth: 0,
     overflow: "hidden",
-    color: tokens.colorText,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 500,
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  rowLabelActive: { color: tokens.colorTextEmphasis, fontWeight: 600 },
-  rowDetail: {
+  /** What tells two rows apart: a key's tail, or the key a default runs. */
+  rowAside: {
     minWidth: 0,
+    maxWidth: "160px",
     overflow: "hidden",
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,
@@ -156,16 +150,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  /** The key's tail, aligned on the right so keys of one provider differ. */
-  keyHint: {
-    color: tokens.colorSubtle,
-    fontFamily: MONO_FONT,
-    fontSize: tokens.fontSizeXs,
-    fontWeight: 400,
-    letterSpacing: "0.04em",
-    whiteSpace: "nowrap",
-  },
-  mono: { fontFamily: MONO_FONT },
+  mono: { fontFamily: MONO_FONT, letterSpacing: "0.04em" },
   /** A mark that is not a provider: a quiet glyph in a provider's space. */
   plainIcon: {
     display: "inline-grid",
@@ -174,7 +159,12 @@ const styles = stylex.create({
     height: "28px",
     color: tokens.colorMuted,
   },
+  /** Under a dashed rule, apart from the keys. */
   footer: {
+    paddingTop: "10px",
+    borderTopWidth: "1px",
+    borderTopStyle: "dashed",
+    borderTopColor: tokens.colorBorder,
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
@@ -330,6 +320,14 @@ export function CellVaultCredential({
     });
   }
 
+  /** The chosen row always says how its key stands; others only if badly. */
+  function showDot(
+    row: ConnectionRow,
+    verification: CredentialVerificationStatus,
+  ) {
+    return row.active || credentialStatusTone(verification) !== "success";
+  }
+
   /** The chosen row's status: what runs for me, or the default's own key. */
   function activeVerification(row: ConnectionRow) {
     if (activeScope === "shared") return row.verification;
@@ -458,7 +456,7 @@ export function CellVaultCredential({
           aria-label={`Choose ${input.title}`}
           aria-disabled={unavailable || undefined}
           data-connection-scope={activeScope}
-          {...stylex.props(styles.well)}
+          {...stylex.props(styles.list)}
         >
           {groups.map(({ group, rows }) => (
             <React.Fragment key={group}>
@@ -488,44 +486,28 @@ export function CellVaultCredential({
                       role="radio"
                       aria-checked={row.active}
                       data-connection={row.id}
-                      title={row.reason}
+                      title={row.reason ?? row.detail ?? undefined}
                       disabled={unavailable || row.disabled}
                       xstyle={[styles.row, row.active && styles.rowActive]}
                       onClick={() => pick(row)}
                     >
                       <RowIcon icon={row.icon} />
-                      <span {...stylex.props(styles.rowText)}>
-                        <span
-                          {...stylex.props(
-                            styles.rowLabel,
-                            row.active && styles.rowLabelActive,
-                          )}
-                        >
-                          {row.label}
-                        </span>
-                        {row.detail && (
-                          <span
-                            {...stylex.props(
-                              styles.rowDetail,
-                              row.keyHint !== null && styles.mono,
-                            )}
-                          >
-                            {row.detail}
-                          </span>
-                        )}
+                      <span {...stylex.props(styles.rowLabel)}>
+                        {row.label}
                       </span>
                       {row.keyHint ? (
-                        <span {...stylex.props(styles.keyHint)}>
+                        <span {...stylex.props(styles.rowAside, styles.mono)}>
                           {row.keyHint}
+                        </span>
+                      ) : row.group === "default" && row.detail ? (
+                        <span {...stylex.props(styles.rowAside)}>
+                          {row.detail}
                         </span>
                       ) : (
                         <span />
                       )}
-                      {verification ? (
-                        <VerificationDot
-                          status={verification}
-                          labelled={row.active}
-                        />
+                      {verification && showDot(row, verification) ? (
+                        <VerificationDot status={verification} />
                       ) : (
                         <span />
                       )}
