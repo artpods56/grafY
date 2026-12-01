@@ -28,7 +28,14 @@ const mocks = vi.hoisted(() => ({
   revokeToken: vi.fn(),
   clipboardWrite: vi.fn(),
   workspace: null as Workspace | null,
+  push: vi.fn(),
+  lastOpenProjectIds: new Map<string, string>(),
 }));
+
+vi.mock("next/navigation", () => {
+  const router = { push: mocks.push };
+  return { useRouter: () => router };
+});
 
 vi.mock("@/lib/api", () => ({
   workspacePacksPath: (id: string) => `/v1/workspaces/${id}/packs`,
@@ -49,6 +56,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
 }));
 
 vi.mock("./WorkspaceLayout", () => ({
+  lastOpenProjectIds: mocks.lastOpenProjectIds,
   useWorkspaceContext: () => ({ workspace: mocks.workspace }),
   workspaceCanManageMembers: (workspace: Workspace) =>
     workspace.capabilities.includes("manage_members"),
@@ -164,6 +172,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.useRealTimers();
   vi.clearAllMocks();
+  mocks.lastOpenProjectIds.clear();
 });
 
 beforeEach(() => {
@@ -210,7 +219,111 @@ function packSwitch(container: HTMLElement, title: string): HTMLElement {
   return control;
 }
 
+function projectListCache(...names: string[]) {
+  const projects = names.map((name) => ({ id: name, name }));
+  return new Map<string, { data?: unknown }>([
+    ["/v1/workspaces/workspace-1/projects", { data: { projects } }],
+  ]);
+}
+
+async function pressEscape(
+  target: Element = document.body,
+  init: KeyboardEventInit = {},
+) {
+  await React.act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      }),
+    );
+  });
+}
+
+function exitLink(container: HTMLElement): HTMLAnchorElement {
+  const link = container.querySelector<HTMLAnchorElement>(
+    "a[aria-keyshortcuts='Escape']",
+  );
+  if (!link) throw new Error("Expected the control that closes Settings");
+  return link;
+}
+
 describe("WorkspaceSettings", () => {
+  it("leads back to the Project last open, by its control and by Escape", async () => {
+    mocks.lastOpenProjectIds.set("workspace-1", "survey");
+    const container = await renderSettings(projectListCache("atlas", "survey"));
+    const href = "/workspaces/operations/projects/survey";
+
+    expect(exitLink(container).textContent).toBe("Back to project");
+    expect(exitLink(container).getAttribute("href")).toBe(href);
+
+    await pressEscape();
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith(href);
+  });
+
+  it.each([
+    ["no Project was open", undefined],
+    ["the open Project is no longer listed", "removed"],
+  ])("leads to all projects when %s", async (_case, lastId) => {
+    if (lastId) mocks.lastOpenProjectIds.set("workspace-1", lastId);
+    const container = await renderSettings(projectListCache("atlas"));
+    const href = "/workspaces/operations/projects";
+
+    expect(exitLink(container).textContent).toBe("All projects");
+    expect(exitLink(container).getAttribute("href")).toBe(href);
+
+    await pressEscape();
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith(href);
+  });
+
+  it("leaves Escape to the field, dialog, or handler that owns it", async () => {
+    const container = await renderSettings();
+    const field = container.querySelector("form input");
+    const formButton = container.querySelector("form button[type='submit']");
+    if (!field || !formButton) throw new Error("Token form was not rendered");
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const dialogButton = dialog.appendChild(document.createElement("button"));
+    const handled = document.body.appendChild(document.createElement("div"));
+    handled.addEventListener("keydown", (event) => event.preventDefault());
+    document.body.append(dialog);
+
+    await pressEscape(field);
+    await pressEscape(formButton);
+    await pressEscape(dialogButton);
+    await pressEscape(handled);
+    await pressEscape(document.body, { repeat: true });
+
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("keeps Settings open on Escape until a new token has been copied", async () => {
+    mocks.createToken.mockResolvedValue({
+      ...token({ id: "token-2" }),
+      token: "nrt_created.secret-value",
+    });
+    const container = await renderSettings();
+    const form = container.querySelector("#access-tokens form");
+    if (!form) throw new Error("Token form was not rendered");
+    await React.act(async () => {
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+
+    await pressEscape();
+    expect(mocks.push).not.toHaveBeenCalled();
+
+    const copyButton = container.querySelector<HTMLButtonElement>(
+      "[aria-label='Copy personal access token']",
+    );
+    await React.act(async () => copyButton?.click());
+    await pressEscape();
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+  });
+
   it("updates a Pack subscription and refreshes the Workspace node registry", async () => {
     mocks.listPacks.mockResolvedValue([essentials, maps]);
     mocks.setPack.mockImplementation(async () => {

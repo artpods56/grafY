@@ -9,6 +9,7 @@ import type { Session, Workspace } from "@/lib/api";
 
 import {
   WorkspaceRail,
+  lastOpenProjectIds,
   resolveSelectedWorkspace,
   sessionDisplayName,
   sessionInitials,
@@ -122,6 +123,7 @@ afterEach(async () => {
   testState.logout.mockClear();
   testState.savedProjects = [];
   testState.chrome = null;
+  lastOpenProjectIds.clear();
   window.localStorage.clear();
   delete document.documentElement.dataset.railCollapsed;
   vi.unstubAllGlobals();
@@ -374,6 +376,15 @@ describe("workspace rail route lifecycle", () => {
     await rerender();
     await chooseAtlas();
     expect(testState.push).toHaveBeenCalledWith("/workspaces/atlas/projects");
+  });
+
+  it("remembers the open Project after leaving it for settings", async () => {
+    const { rerender } = await renderWorkspaceRail();
+    expect(lastOpenProjectIds.get("workspace-1")).toBe("graph-a");
+
+    testState.pathname = "/workspaces/operations/settings";
+    await rerender();
+    expect(lastOpenProjectIds.get("workspace-1")).toBe("graph-a");
   });
 
   it("opens settings for the active workspace", async () => {
