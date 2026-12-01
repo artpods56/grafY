@@ -5,6 +5,7 @@ import {
   getArtifactEditor,
   getDefaultPayloadForType,
   JSON_EDITOR,
+  MARKDOWN_EDITOR,
   TABLE_EDITOR,
   TEXT_EDITOR,
 } from "./registry";
@@ -16,6 +17,9 @@ describe("getArtifactEditor", () => {
     );
     expect(getArtifactEditor("table.data", 1)?.typeKey).toBe(
       TABLE_EDITOR.typeKey,
+    );
+    expect(getArtifactEditor("text.markdown", 1)?.typeKey).toBe(
+      MARKDOWN_EDITOR.typeKey,
     );
   });
 
@@ -36,6 +40,9 @@ describe("getArtifactEditor", () => {
 describe("getDefaultPayloadForType", () => {
   it("returns the specialized starter JSON for known types", () => {
     expect(getDefaultPayloadForType("scalar.text", 1)).toEqual({ value: "" });
+    expect(getDefaultPayloadForType("text.markdown", 1)).toEqual({
+      markdown: "",
+    });
     expect(getDefaultPayloadForType("scalar.integer", 1)).toEqual({
       value: 0,
     });

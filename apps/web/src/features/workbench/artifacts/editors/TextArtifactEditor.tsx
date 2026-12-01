@@ -22,8 +22,12 @@ const s = stylex.create({
   },
 });
 
-export function textPayloadValue(payload: Record<string, unknown>): string {
-  return typeof payload.value === "string" ? payload.value : "";
+export function textPayloadValue(
+  payload: Record<string, unknown>,
+  field: "value" | "markdown",
+): string {
+  const value = payload[field];
+  return typeof value === "string" ? value : "";
 }
 
 export function textCounts(value: string): {
@@ -37,6 +41,7 @@ export function textCounts(value: string): {
 }
 
 export function TextArtifactEditor({
+  artifactType,
   initialPayload,
   saving = false,
   error = null,
@@ -44,13 +49,15 @@ export function TextArtifactEditor({
   onCancel,
   onDraftChange,
 }: ArtifactEditorProps) {
-  const initialValue = textPayloadValue(initialPayload);
+  // `text.markdown` names its string `markdown`; `scalar.text` names it `value`.
+  const field = artifactType === "text.markdown" ? "markdown" : "value";
+  const initialValue = textPayloadValue(initialPayload, field);
   const [value, setValue] = React.useState(initialValue);
   const counts = textCounts(value);
 
   const update = (next: string) => {
     setValue(next);
-    onDraftChange?.({ value: next });
+    onDraftChange?.({ [field]: next });
   };
 
   return (
@@ -71,7 +78,7 @@ export function TextArtifactEditor({
         saving={saving}
         onReset={() => update(initialValue)}
         onCancel={onCancel}
-        onSave={() => void onSave({ value })}
+        onSave={() => void onSave({ [field]: value })}
       />
     </div>
   );

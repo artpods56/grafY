@@ -23,6 +23,13 @@ export const TEXT_EDITOR: ArtifactEditorRegistration = {
   Component: TextArtifactEditor,
 };
 
+export const MARKDOWN_EDITOR: ArtifactEditorRegistration = {
+  typeKey: "text.markdown@1",
+  label: "Text",
+  createDefaultPayload: () => ({ markdown: "" }),
+  Component: TextArtifactEditor,
+};
+
 export const TABLE_EDITOR: ArtifactEditorRegistration = {
   typeKey: "table.data@1",
   label: "Table",
@@ -35,6 +42,7 @@ export const TABLE_EDITOR: ArtifactEditorRegistration = {
  */
 export const SPECIALIZED_EDITORS: readonly ArtifactEditorRegistration[] = [
   TEXT_EDITOR,
+  MARKDOWN_EDITOR,
   TABLE_EDITOR,
 ];
 
