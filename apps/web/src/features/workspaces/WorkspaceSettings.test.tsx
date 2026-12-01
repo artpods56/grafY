@@ -419,6 +419,85 @@ describe("WorkspaceSettings", () => {
     expect(panel?.textContent).toContain("Verified Mistral key.");
   });
 
+  it("adds a credential from provider tiles built from the node registry", async () => {
+    const secret = (provider_kind: string) => ({
+      name: "api_key",
+      title: "API key",
+      provider_kind,
+      config_dependencies: [],
+      supports_verification: true,
+    });
+    const cache = new Map<string, { data?: unknown }>();
+    cache.set("/v1/workspaces/workspace-1/nodes", {
+      data: {
+        packs: [],
+        plugins: [],
+        nodes: [
+          {
+            operator_id: "llm.ask",
+            secret_inputs: [secret("openai_compatible")],
+          },
+          { operator_id: "ocr.mistral", secret_inputs: [secret("mistral")] },
+        ],
+        artifact_types: [],
+        artifact_conversions: [],
+      },
+    });
+    mocks.listCredentials.mockImplementation(
+      ({ scope }: { scope: Credential["scope"] }) =>
+        Promise.resolve(
+          scope === "shared"
+            ? [credential({ base_url: "https://openrouter.ai/api/v1" })]
+            : [],
+        ),
+    );
+    const container = await renderSettings(cache);
+    const shared = container.querySelector(
+      '[aria-labelledby="credentials-shared-heading"]',
+    )!;
+    // A saved key names the preset its endpoint belongs to.
+    const row = shared.querySelector('[data-credential-row="team-key"]');
+    expect(
+      row?.querySelector('[data-provider-icon="openrouter"]'),
+    ).not.toBeNull();
+    expect(row?.textContent).toContain("OpenRouter");
+    expect(row?.textContent).toContain("openrouter.ai");
+
+    const personal = container.querySelector(
+      '[aria-labelledby="credentials-personal-heading"]',
+    )!;
+    const add = [...personal.querySelectorAll("button")].find(
+      (button) => button.textContent === "Add credential",
+    );
+    await React.act(async () => add?.click());
+    expect(
+      [...personal.querySelectorAll("[data-provider-choice]")].map((tile) =>
+        tile.getAttribute("data-provider-choice"),
+      ),
+    ).toEqual([
+      "mistral:mistral",
+      "openai_compatible:openrouter",
+      "openai_compatible:openai",
+      "openai_compatible:gemini",
+      "openai_compatible:ollama",
+      "openai_compatible:custom",
+    ]);
+    await React.act(async () =>
+      personal
+        .querySelector<HTMLButtonElement>(
+          '[data-provider-choice="openai_compatible:openrouter"]',
+        )
+        ?.click(),
+    );
+    const form = personal.querySelector('form[aria-label="Add credential"]');
+    expect(form?.getAttribute("data-provider-preset")).toBe("openrouter");
+    // One scope per list: the scope control stays out of the way.
+    expect(form?.querySelector('[aria-label="Credential scope"]')).toBeNull();
+    expect(
+      form?.querySelector('[data-credential-url="collapsed"]')?.textContent,
+    ).toContain("https://openrouter.ai/api/v1");
+  });
+
   it("deletes a credential only after an inline confirm", async () => {
     mocks.listCredentials.mockImplementation(
       ({ scope }: { scope: Credential["scope"] }) =>

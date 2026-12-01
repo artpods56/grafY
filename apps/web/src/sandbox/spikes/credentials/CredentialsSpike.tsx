@@ -96,14 +96,37 @@ const sharedKey: Credential = {
   verified_at: "2026-09-01T10:00:00Z",
   created_at: "2026-09-01T10:00:00Z",
   updated_at: "2026-09-01T10:00:00Z",
+  base_url: "https://openrouter.ai/api/v1",
+};
+
+const sharedOpenAiKey: Credential = {
+  ...sharedKey,
+  id: "vault-openai",
+  label: "OpenAI production",
+  key_hint: "••••a7f2",
+  base_url: "https://api.openai.com/v1",
+  verification_status: "unreachable",
+  verification_message: "The provider could not be reached.",
 };
 
 const personalKey: Credential = {
   ...sharedKey,
   id: "personal-key",
   scope: "personal",
-  label: "My laptop key",
+  label: "My Gemini key",
   key_hint: "••••9876",
+  base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+};
+
+const personalOllama: Credential = {
+  ...sharedKey,
+  id: "personal-ollama",
+  scope: "personal",
+  label: "Laptop Ollama",
+  key_hint: "••••0000",
+  base_url: "http://localhost:11434/v1",
+  verification_status: "unverified",
+  verification_message: null,
 };
 
 const baseStatus: NodeCredentialStatus = {
@@ -136,12 +159,8 @@ function vault(
     canEditShared: true,
     canSelectPersonal: true,
     canManageShared: false,
-    credentials: [sharedKey, personalKey],
-    provider: {
-      kind: "openai_compatible",
-      fields: ["base_url"],
-      defaults: { base_url: "https://api.openai.com/v1" },
-    },
+    credentials: [sharedKey, sharedOpenAiKey, personalKey, personalOllama],
+    provider: { kind: "openai_compatible", fields: [] },
     select: never,
     verify: async (): Promise<CredentialVerification> => ({
       status: "valid",
@@ -216,15 +235,45 @@ const VARIANTS: readonly Variant[] = [
     id: "vault-shared",
     label: "Vault · shared key",
     caption:
-      "A provider-shaped node in a Workspace with a shared key: the dialog leads with the key that actually runs the node, names the endpoint it is bound to, then the personal override.",
+      "A provider-shaped node in a Workspace with a shared key: the slot leads with the connection that runs the node, then one list of Workspace, Personal and Server keys. The checkbox switches the list between your own runs and the graph default; “Add connection” swaps in the two-step add flow.",
     initial: "configured",
-    inputs: () => [{ ...inline("configured"), vault: vault({}) }],
+    inputs: () => [
+      {
+        ...inline("configured"),
+        vault: vault({ deployment_default_available: true }),
+      },
+    ],
+  },
+  {
+    id: "vault-empty",
+    label: "Vault · no keys yet",
+    caption:
+      "Nothing saved and no graph default: the list offers only the graph default, and “Add connection” starts at the provider tiles.",
+    initial: "unconfigured",
+    inputs: () => [
+      {
+        ...inline("unconfigured"),
+        vault: vault(
+          {
+            configured: false,
+            effective_source: "none",
+            effective_credential_id: null,
+            effective_credential_label: null,
+            effective_verification_status: null,
+            shared_binding_mode: "none",
+            shared_credential_id: null,
+            shared_credential_label: null,
+          },
+          { credentials: [], canManageShared: true },
+        ),
+      },
+    ],
   },
   {
     id: "vault-invalid",
     label: "Vault · invalid key",
     caption:
-      "A key the provider refused is an error on the card, not merely “not set”.",
+      "A key the provider refused is an error on the card, not merely “not set”. The personal override shows as the active row.",
     initial: "configured",
     inputs: () => [
       {
@@ -280,7 +329,7 @@ const VARIANTS: readonly Variant[] = [
     id: "vault-multi",
     label: "Vault · two secrets",
     caption:
-      "ocr.export_label_studio declares two keys. Both stack in one dialog, each naming its own endpoint.",
+      "ocr.export_label_studio declares two keys. Both stack in one dialog, each naming its own endpoint; a single non-preset provider skips the provider step.",
     initial: "configured",
     inputs: () => [
       {
@@ -291,9 +340,18 @@ const VARIANTS: readonly Variant[] = [
           {
             name: "label_studio_token",
             provider_kind: "label_studio",
+            effective_credential_label: "Labelling service",
             shared_credential_label: "Labelling service",
           },
           {
+            credentials: [
+              {
+                ...sharedKey,
+                provider_kind: "label_studio",
+                label: "Labelling service",
+                base_url: null,
+              },
+            ],
             provider: {
               kind: "label_studio",
               fields: ["label_studio_url"],
@@ -319,6 +377,16 @@ const VARIANTS: readonly Variant[] = [
             personal_credential_id: personalKey.id,
           },
           {
+            credentials: [
+              {
+                ...personalKey,
+                provider_kind: "s3",
+                label: "Bucket writer",
+                base_url: null,
+                supports_verification: false,
+                verification_status: "unsupported",
+              },
+            ],
             provider: { kind: "s3", fields: [] },
           },
         ),

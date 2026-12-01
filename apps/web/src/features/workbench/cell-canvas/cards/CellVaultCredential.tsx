@@ -3,22 +3,23 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
+  ArrowLeft,
+  Check,
   CircleDashed,
-  KeyRound,
   LoaderCircle,
+  Plus,
   RefreshCw,
-  Server,
   User,
-  Users,
+  Workflow,
 } from "lucide-react";
 
-import { IconButton } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Select } from "@/components/ui/select";
+import { Button, IconButton } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   CredentialBadge,
   CredentialCallout,
   VerificationBadge,
+  VerificationDot,
 } from "@/features/credentials/CredentialBadge";
 import { CredentialForm } from "@/features/credentials/CredentialForm";
 import {
@@ -26,9 +27,11 @@ import {
   credentialSourceDescription,
   credentialSourceLabel,
   credentialStatusLabel,
+  credentialStatusTone,
   providerDisplayName,
-  type CredentialSource,
 } from "@/features/credentials/credential-display";
+import { inferPreset } from "@/features/credentials/provider-presets";
+import { ProviderIcon } from "@/features/credentials/ProviderIcon";
 import { useCredentialAction } from "@/features/credentials/useCredentialAction";
 import {
   reverifyCredential,
@@ -38,6 +41,14 @@ import {
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { NodeCredentialSelection } from "../../authoring/node-secrets";
 import type { CellSecretInputSpec } from "../cell-contracts";
+import {
+  CONNECTION_GROUP_LABEL,
+  connectionRows,
+  credentialDetail,
+  type ConnectionIcon,
+  type ConnectionRow,
+  type ConnectionScope,
+} from "./vault-connections";
 
 const spin = stylex.keyframes({
   from: { transform: "rotate(0deg)" },
@@ -45,7 +56,7 @@ const spin = stylex.keyframes({
 });
 
 const styles = stylex.create({
-  slot: { display: "grid", gap: "12px", minWidth: 0 },
+  slot: { display: "grid", gap: "10px", minWidth: 0 },
   header: {
     minWidth: 0,
     display: "flex",
@@ -62,26 +73,20 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  /** The key that runs this node now: the answer the dialog leads with. */
-  summary: {
+  /** The connection that runs this node now: the answer the slot leads with. */
+  active: {
     minWidth: 0,
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
+    gridTemplateColumns: "auto minmax(0, 1fr) auto",
     alignItems: "center",
-    columnGap: "8px",
-    rowGap: "5px",
-    padding: "10px 10px 10px 12px",
+    columnGap: "10px",
+    padding: "10px 10px 10px 10px",
     borderRadius: tokens.radiusMd,
     backgroundColor: tokens.colorHover,
     boxShadow: `inset 0 0 0 1px ${tokens.colorDivider}`,
   },
-  summaryMain: {
-    minWidth: 0,
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-  },
-  summaryLabel: {
+  activeText: { minWidth: 0, display: "grid", gap: "3px" },
+  activeLabel: {
     minWidth: 0,
     overflow: "hidden",
     color: tokens.colorTextEmphasis,
@@ -90,20 +95,18 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  summaryLabelEmpty: { color: tokens.colorMuted, fontWeight: 500 },
-  summaryAside: {
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-  },
-  summaryDetail: {
-    gridColumn: "1 / -1",
+  activeLabelEmpty: { color: tokens.colorMuted, fontWeight: 500 },
+  activeDetail: {
     minWidth: 0,
     margin: 0,
+    overflow: "hidden",
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,
-    lineHeight: 1.45,
+    lineHeight: 1.4,
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
+  activeAside: { display: "flex", alignItems: "center", gap: "4px" },
   /** The config the stored key is bound to, read-only above the picker. */
   binding: {
     margin: 0,
@@ -112,29 +115,78 @@ const styles = stylex.create({
     lineHeight: 1.45,
     overflowWrap: "anywhere",
   },
-  hint: {
+  mono: {
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
     letterSpacing: "0.02em",
   },
-  picker: { display: "grid", gap: "8px", minWidth: 0 },
-  scopeLabel: {
+  list: {
+    minWidth: 0,
+    display: "grid",
+    gap: "1px",
+    padding: "4px",
+    borderRadius: tokens.radiusMd,
+    boxShadow: `inset 0 0 0 1px ${tokens.colorBorder}`,
+  },
+  groupLabel: {
     margin: 0,
+    paddingBlock: "8px 3px",
+    paddingInline: "8px",
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
     fontWeight: 600,
+    letterSpacing: "0.02em",
   },
+  row: {
+    height: "auto",
+    minWidth: 0,
+    width: "100%",
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr) auto 14px",
+    alignItems: "center",
+    columnGap: "10px",
+    paddingBlock: "6px",
+    paddingInline: "8px",
+    borderRadius: tokens.radiusSm,
+    textAlign: "start",
+    lineHeight: 1.3,
+    whiteSpace: "normal",
+  },
+  rowActive: { backgroundColor: tokens.colorAccentSoft },
+  rowText: { minWidth: 0, display: "grid", gap: "1px" },
+  rowLabel: {
+    minWidth: 0,
+    overflow: "hidden",
+    color: tokens.colorText,
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 500,
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  rowDetail: {
+    minWidth: 0,
+    overflow: "hidden",
+    color: tokens.colorSubtle,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 400,
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  rowMark: { display: "inline-grid", placeItems: "center", width: "14px" },
+  defaultIcon: {
+    display: "inline-grid",
+    placeItems: "center",
+    width: "24px",
+    height: "24px",
+    color: tokens.colorMuted,
+  },
+  scope: { display: "grid", gap: "3px" },
   helper: {
     margin: 0,
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,
     lineHeight: 1.45,
   },
-  note: {
-    margin: 0,
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeXs,
-    lineHeight: 1.45,
-  },
+  addHeader: { display: "flex", alignItems: "center", gap: "6px" },
   spinner: {
     animationName: spin,
     animationDuration: {
@@ -146,24 +198,10 @@ const styles = stylex.create({
   },
 });
 
-const SOURCE_ICON: Record<CredentialSource, typeof User> = {
-  personal_credential: User,
-  shared_credential: Users,
-  deployment_default: Server,
-  inline_legacy: KeyRound,
-  none: CircleDashed,
-};
-
-type PickerScope = "personal" | "shared";
-
-const SCOPE_TAB: Record<PickerScope, string> = {
-  personal: "My run",
-  shared: "Graph default",
-};
-
-const SCOPE_HELP: Record<PickerScope, string> = {
-  personal: "Overrides only your runs.",
-  shared: "Default for everyone who runs this graph.",
+const SCOPE_HELP: Record<ConnectionScope, string> = {
+  personal: "Your pick applies to your own runs only.",
+  shared:
+    "Default for everyone who runs this graph, unless they pick their own.",
 };
 
 type Operation =
@@ -171,46 +209,26 @@ type Operation =
   | { kind: "select"; selection: NodeCredentialSelection }
   | { kind: "adopt"; credential: Credential };
 
-function credentialHost(baseUrl: string | null | undefined): string | null {
-  if (!baseUrl) return null;
-  try {
-    return new URL(baseUrl).host || null;
-  } catch {
-    return null;
+function RowIcon({ icon }: { icon: ConnectionIcon }) {
+  if (icon === "graph" || icon === "user" || icon === "none") {
+    const Icon =
+      icon === "graph" ? Workflow : icon === "user" ? User : CircleDashed;
+    return (
+      <span aria-hidden="true" {...stylex.props(styles.defaultIcon)}>
+        <Icon size={14} />
+      </span>
+    );
   }
+  return <ProviderIcon name={icon} framed />;
 }
 
-/** An option's words: its label, its key's last characters, its host, and a warning. */
-function credentialOption(credential: Credential): string {
-  const parts = [credential.label];
-  if (credential.key_hint) parts.push(credential.key_hint);
-  const host = credentialHost(credential.base_url);
-  if (host) parts.push(host);
-  if (!credential.usable) parts.push("unavailable");
-  else if (
-    credential.verification_status === "invalid" ||
-    credential.verification_status === "egress_blocked"
-  ) {
-    parts.push(credentialStatusLabel[credential.verification_status]);
-  }
-  return parts.join(" · ");
-}
-
-function bindingValue(
-  mode: string,
-  credentialId: string | null | undefined,
-): string {
-  return mode === "credential"
-    ? `credential:${credentialId ?? "missing"}`
-    : mode;
-}
-
-function summaryLabel(status: NodeCredentialStatus): string | null {
-  if (status.effective_credential_label)
+function activeLabel(status: NodeCredentialStatus): string | null {
+  if (status.effective_credential_label) {
     return status.effective_credential_label;
+  }
   switch (status.effective_source) {
     case "deployment_default":
-      return "Server's own key";
+      return "Server key";
     case "inline_legacy":
       return "Key saved on this node";
     case "none":
@@ -220,16 +238,39 @@ function summaryLabel(status: NodeCredentialStatus): string | null {
   }
 }
 
+function activeIcon(
+  status: NodeCredentialStatus,
+  effective: Credential | undefined,
+  ready: boolean,
+): ConnectionIcon {
+  if (!ready) return "none";
+  if (effective)
+    return inferPreset(effective.provider_kind, effective.base_url).icon;
+  switch (status.effective_source) {
+    case "deployment_default":
+      return "server";
+    case "inline_legacy":
+      return "key";
+    case "none":
+      return "none";
+    default:
+      return inferPreset(status.provider_kind, null).icon;
+  }
+}
+
 /**
- * One vault-backed key of a node: which key runs it now and whose it is, the
- * picker for the person's own runs or the graph's default, and an inline form
- * that adds a key and selects it in one go.
+ * One vault-backed key of a node: the connection that runs it now, one list of
+ * every connection it could run with — the workspace's, the person's own, and
+ * the server's — and a switch between picking for one's own runs and setting
+ * the graph's default. "Add connection" swaps the list for the add flow.
  */
 export function CellVaultCredential({ input }: { input: CellSecretInputSpec }) {
   const vault = input.vault;
-  const [tab, setTab] = React.useState<PickerScope>(
+  const [scope, setScope] = React.useState<ConnectionScope>(
     vault && !vault.canSelectPersonal ? "shared" : "personal",
   );
+  const [view, setView] = React.useState<"pick" | "add">("pick");
+  const [saved, setSaved] = React.useState<Credential | null>(null);
   const [state, dispatch] = useCredentialAction(
     async (operation: Operation) => {
       if (!vault) return;
@@ -293,98 +334,151 @@ export function CellVaultCredential({ input }: { input: CellSecretInputSpec }) {
   const effective = credentials.find(
     (credential) => credential.id === status.effective_credential_id,
   );
-  const personal = credentials.filter(
-    (credential) => credential.scope === "personal",
-  );
-  const shared = credentials.filter(
-    (credential) => credential.scope === "shared",
-  );
-  const sharedValue = bindingValue(
-    status.shared_binding_mode,
-    status.shared_credential_id,
-  );
-  const personalValue = bindingValue(
-    status.personal_override_mode,
-    status.personal_credential_id,
-  );
-  const scopes: PickerScope[] = [
-    ...(vault.canSelectPersonal ? (["personal"] as const) : []),
-    ...(vault.canEditShared ? (["shared"] as const) : []),
-  ];
-  const activeTab = scopes.includes(tab) ? tab : scopes[0];
+  const canPickScope = vault.canEditShared && vault.canSelectPersonal;
+  const activeScope: ConnectionScope = !vault.canEditShared
+    ? "personal"
+    : !vault.canSelectPersonal
+      ? "shared"
+      : scope;
+  const canPick = vault.canSelectPersonal || vault.canEditShared;
+  const rows = connectionRows({ scope: activeScope, status, credentials });
   const source = status.effective_source;
-  const SourceIcon = SOURCE_ICON[source];
-  const label = input.ready ? summaryLabel(status) : null;
+  const label = input.ready ? activeLabel(status) : null;
+  const detail = !input.ready
+    ? "Save the node settings to change its credential."
+    : [
+        effective ? credentialDetail(effective) : null,
+        credentialSourceLabel[source],
+      ]
+        .filter(Boolean)
+        .join(" · ");
   const canReverify =
     input.ready &&
     vault.canSelectPersonal &&
     status.configured &&
     status.supports_verification;
-  const graphDefault =
-    status.shared_binding_mode === "credential"
-      ? status.shared_credential_label
-      : status.shared_binding_mode === "deployment_default"
-        ? "server"
-        : status.shared_binding_mode === "personal"
-          ? "your own key"
-          : null;
+  const canAdd = input.ready && vault.canSelectPersonal;
 
   const boundFields = Object.entries(vault.provider.defaults ?? {}).filter(
     ([, value]) => value.trim().length > 0,
   );
 
-  function change(selection: NodeCredentialSelection) {
+  function pick(row: ConnectionRow) {
+    if (!row.selection || row.active || row.disabled) return;
     dispatch({
       kind: "start",
-      id: selection.scope,
-      operation: { kind: "select", selection },
+      id: row.selection.scope,
+      operation: { kind: "select", selection: row.selection },
     });
   }
+
+  const header = (
+    <div {...stylex.props(styles.header)}>
+      <span {...stylex.props(styles.title)}>{input.title}</span>
+      <CredentialBadge tone="outline">
+        {providerDisplayName(vault.provider.kind)}
+      </CredentialBadge>
+    </div>
+  );
+
+  if (view === "add" && canAdd) {
+    return (
+      <section
+        aria-label={input.title}
+        data-vault-credential={input.name}
+        data-vault-view="add"
+        {...stylex.props(styles.slot)}
+      >
+        <div {...stylex.props(styles.addHeader)}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setView("pick")}
+          >
+            <ArrowLeft size={13} aria-hidden="true" />
+            Back
+          </Button>
+          <span {...stylex.props(styles.title)}>
+            New connection · {input.title}
+          </span>
+        </div>
+        <CredentialForm
+          layout="stack"
+          startOpen
+          workspaceId={vault.workspaceId}
+          keyLabel={input.title}
+          providers={[
+            {
+              ...vault.provider,
+              supportsVerification: status.supports_verification,
+            },
+          ]}
+          scopes={vault.canManageShared ? ["personal", "shared"] : ["personal"]}
+          onCancel={() => setView("pick")}
+          onSaved={async (credential) => {
+            setSaved(credential);
+            setView("pick");
+            dispatch({
+              kind: "start",
+              id: "adopt",
+              operation: { kind: "adopt", credential },
+            });
+          }}
+        />
+      </section>
+    );
+  }
+
+  const groups = (["default", "workspace", "personal", "server"] as const)
+    .map((group) => ({
+      group,
+      rows: rows.filter((row) => row.group === group),
+    }))
+    .filter(({ rows }) => rows.length > 0);
 
   return (
     <section
       aria-label={input.title}
       data-vault-credential={input.name}
+      data-vault-view="pick"
       {...stylex.props(styles.slot)}
     >
-      <div {...stylex.props(styles.header)}>
-        <span {...stylex.props(styles.title)}>{input.title}</span>
-        <CredentialBadge tone="outline">
-          {providerDisplayName(vault.provider.kind)}
-        </CredentialBadge>
-      </div>
+      {header}
       {boundFields.length > 0 && (
         <p data-credential-bindings="true" {...stylex.props(styles.binding)}>
           {boundFields.map(([field, value], index) => (
             <React.Fragment key={field}>
               {index > 0 ? " · " : null}
               {credentialFieldLabel(field)}:{" "}
-              <span {...stylex.props(styles.hint)}>{value}</span>
+              <span {...stylex.props(styles.mono)}>{value}</span>
             </React.Fragment>
           ))}
         </p>
       )}
 
-      <div data-credential-source={source} {...stylex.props(styles.summary)}>
-        <div {...stylex.props(styles.summaryMain)}>
-          <CredentialBadge
-            tone="outline"
-            title={credentialSourceDescription[source]}
-            icon={<SourceIcon size={11} aria-hidden="true" />}
-          >
-            {input.ready ? credentialSourceLabel[source] : "Settings changed"}
-          </CredentialBadge>
+      <div data-credential-source={source} {...stylex.props(styles.active)}>
+        <RowIcon icon={activeIcon(status, effective, input.ready)} />
+        <div {...stylex.props(styles.activeText)}>
           <span
             title={label ?? undefined}
             {...stylex.props(
-              styles.summaryLabel,
-              label ? null : styles.summaryLabelEmpty,
+              styles.activeLabel,
+              label ? null : styles.activeLabelEmpty,
             )}
           >
             {label ?? (input.ready ? "No key selected" : "Save node first")}
           </span>
+          <p
+            title={
+              input.ready ? credentialSourceDescription[source] : undefined
+            }
+            {...stylex.props(styles.activeDetail)}
+          >
+            {detail}
+          </p>
         </div>
-        <div {...stylex.props(styles.summaryAside)}>
+        <div {...stylex.props(styles.activeAside)}>
           {input.ready && status.effective_verification_status && (
             <VerificationBadge status={status.effective_verification_status} />
           )}
@@ -415,24 +509,20 @@ export function CellVaultCredential({ input }: { input: CellSecretInputSpec }) {
             </IconButton>
           )}
         </div>
-        <p {...stylex.props(styles.summaryDetail)}>
-          {!input.ready ? (
-            "Save the node settings to change its credential."
-          ) : effective?.key_hint ? (
-            <>
-              <span {...stylex.props(styles.hint)}>{effective.key_hint}</span>
-              {" · "}
-              {credentialSourceDescription[source]}
-            </>
-          ) : (
-            credentialSourceDescription[source]
-          )}
-        </p>
       </div>
 
       {status.shared_credential_missing && (
         <CredentialCallout tone="danger" title="Shared key missing">
           The graph&apos;s shared key was removed or is unavailable.
+        </CredentialCallout>
+      )}
+      {saved && (
+        <CredentialCallout
+          tone={credentialStatusTone(saved.verification_status)}
+          title={`Saved “${saved.label}”`}
+        >
+          {saved.verification_message ??
+            credentialStatusLabel[saved.verification_status]}
         </CredentialCallout>
       )}
       {state.kind === "failed" && (
@@ -441,179 +531,96 @@ export function CellVaultCredential({ input }: { input: CellSecretInputSpec }) {
         </CredentialCallout>
       )}
       {state.kind === "complete" && (
-        <p role="status" {...stylex.props(styles.note)}>
+        <p role="status" {...stylex.props(styles.helper)}>
           {state.message}
         </p>
       )}
 
-      {activeTab && (
-        <div {...stylex.props(styles.picker)}>
-          {scopes.length > 1 ? (
-            <SegmentedControl
-              size="md"
-              aria-label={`${input.title} selection scope`}
-              value={activeTab}
-              options={scopes.map((scope) => ({
-                value: scope,
-                label: SCOPE_TAB[scope],
-              }))}
-              onValueChange={setTab}
+      {canPick && (
+        <div {...stylex.props(styles.scope)}>
+          {canPickScope && (
+            <Checkbox
+              size="sm"
+              label="Set as graph default for everyone"
+              checked={activeScope === "shared"}
+              onCheckedChange={(checked) =>
+                setScope(checked ? "shared" : "personal")
+              }
             />
-          ) : (
-            <p {...stylex.props(styles.scopeLabel)}>{SCOPE_TAB[activeTab]}</p>
           )}
-          {activeTab === "personal" ? (
-            <Select
-              aria-label={`${input.title} personal selection`}
-              value={personalValue}
-              disabled={unavailable}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                if (
-                  value === "none" ||
-                  value === "shared" ||
-                  value === "deployment_default"
-                ) {
-                  change({ scope: "personal", binding: { mode: value } });
-                } else if (value.startsWith("credential:")) {
-                  change({
-                    scope: "personal",
-                    binding: {
-                      mode: "credential",
-                      credential_id: value.slice(11),
-                    },
-                  });
-                }
-              }}
-            >
-              <optgroup label="Default">
-                <option value="none">
-                  {graphDefault
-                    ? `Use graph default · ${graphDefault}`
-                    : "Use graph default"}
-                </option>
-                {personalValue === "shared" && (
-                  <option value="shared">Use shared binding</option>
-                )}
-                <option
-                  value="deployment_default"
-                  disabled={!status.deployment_default_available}
-                >
-                  Server default
-                  {status.deployment_default_available ? "" : " · unavailable"}
-                </option>
-              </optgroup>
-              {personalValue === "credential:missing" && (
-                <option value={personalValue} disabled>
-                  Selected key unavailable
-                </option>
-              )}
-              {personal.length > 0 && (
-                <optgroup label="Personal (only you)">
-                  {personal.map((credential) => (
-                    <option
-                      key={credential.id}
-                      value={`credential:${credential.id}`}
-                      disabled={!credential.usable}
-                    >
-                      {credentialOption(credential)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {shared.length > 0 && (
-                <optgroup label="Shared (workspace)">
-                  {shared.map((credential) => (
-                    <option
-                      key={credential.id}
-                      value={`credential:${credential.id}`}
-                      disabled={!credential.usable}
-                    >
-                      {credentialOption(credential)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </Select>
-          ) : (
-            <Select
-              aria-label={`${input.title} graph binding`}
-              value={sharedValue}
-              disabled={unavailable}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                if (
-                  value === "none" ||
-                  value === "personal" ||
-                  value === "deployment_default"
-                ) {
-                  change({ scope: "shared", binding: { mode: value } });
-                } else if (value.startsWith("credential:")) {
-                  change({
-                    scope: "shared",
-                    binding: {
-                      mode: "credential",
-                      credential_id: value.slice(11),
-                    },
-                  });
-                }
-              }}
-            >
-              <optgroup label="Default">
-                <option value="none">No graph default</option>
-                <option value="personal">Each person&apos;s own key</option>
-                <option
-                  value="deployment_default"
-                  disabled={!status.deployment_default_available}
-                >
-                  Server default
-                  {status.deployment_default_available ? "" : " · unavailable"}
-                </option>
-              </optgroup>
-              {sharedValue === "credential:missing" && (
-                <option value={sharedValue} disabled>
-                  Shared key unavailable
-                </option>
-              )}
-              {shared.length > 0 && (
-                <optgroup label="Shared (workspace)">
-                  {shared.map((credential) => (
-                    <option
-                      key={credential.id}
-                      value={`credential:${credential.id}`}
-                      disabled={!credential.usable}
-                    >
-                      {credentialOption(credential)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </Select>
-          )}
-          <p {...stylex.props(styles.helper)}>{SCOPE_HELP[activeTab]}</p>
+          <p {...stylex.props(styles.helper)}>{SCOPE_HELP[activeScope]}</p>
         </div>
       )}
 
-      {input.ready && vault.canSelectPersonal && (
-        <CredentialForm
-          layout="stack"
-          workspaceId={vault.workspaceId}
-          keyLabel={input.title}
-          providers={[
-            {
-              ...vault.provider,
-              supportsVerification: status.supports_verification,
-            },
-          ]}
-          scopes={vault.canManageShared ? ["personal", "shared"] : ["personal"]}
-          onSaved={async (credential) => {
-            dispatch({
-              kind: "start",
-              id: "adopt",
-              operation: { kind: "adopt", credential },
-            });
+      {canPick && (
+        <div
+          role="radiogroup"
+          aria-label={`${input.title} connection`}
+          aria-disabled={unavailable || undefined}
+          data-connection-scope={activeScope}
+          {...stylex.props(styles.list)}
+        >
+          {groups.map(({ group, rows }) => (
+            <React.Fragment key={group}>
+              {group !== "default" && (
+                <p
+                  data-connection-group={group}
+                  {...stylex.props(styles.groupLabel)}
+                >
+                  {CONNECTION_GROUP_LABEL[group]}
+                </p>
+              )}
+              {rows.map((row) => (
+                <Button
+                  key={row.id}
+                  type="button"
+                  variant="ghost"
+                  role="radio"
+                  aria-checked={row.active}
+                  data-connection={row.id}
+                  title={row.reason}
+                  disabled={unavailable || row.disabled}
+                  xstyle={[styles.row, row.active && styles.rowActive]}
+                  onClick={() => pick(row)}
+                >
+                  <RowIcon icon={row.icon} />
+                  <span {...stylex.props(styles.rowText)}>
+                    <span {...stylex.props(styles.rowLabel)}>{row.label}</span>
+                    {row.detail && (
+                      <span {...stylex.props(styles.rowDetail)}>
+                        {row.detail}
+                      </span>
+                    )}
+                  </span>
+                  {row.verification ? (
+                    <VerificationDot status={row.verification} />
+                  ) : (
+                    <span />
+                  )}
+                  <span {...stylex.props(styles.rowMark)}>
+                    {row.active ? <Check size={14} aria-hidden="true" /> : null}
+                  </span>
+                </Button>
+              ))}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+
+      {canAdd && (
+        <Button
+          type="button"
+          size="sm"
+          variant="dashed"
+          block
+          onClick={() => {
+            setSaved(null);
+            setView("add");
           }}
-        />
+        >
+          <Plus size={13} aria-hidden="true" />
+          Add connection
+        </Button>
       )}
     </section>
   );

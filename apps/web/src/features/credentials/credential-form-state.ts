@@ -12,6 +12,9 @@ export type CredentialCheck =
 
 export type CredentialFormState =
   | { kind: "closed" }
+  /** Step 1 of adding a key: which provider it is for. */
+  | { kind: "choosing" }
+  /** Step 2: the key, its endpoint and its scope. */
   | { kind: "editing"; check?: CredentialCheck }
   | { kind: "testing" }
   | { kind: "saving" }
@@ -25,7 +28,12 @@ export interface CredentialCandidate {
 }
 
 export type CredentialFormAction =
-  | { kind: "open" }
+  /** Start adding a key, at the provider step when there is a choice to make. */
+  | { kind: "open"; choose: boolean }
+  /** A provider was picked: on to the key. */
+  | { kind: "choose" }
+  /** Back from the key to the provider step. */
+  | { kind: "change-provider" }
   | { kind: "close" }
   /** A field changed; a key check is stale unless only the label did. */
   | { kind: "edit"; field: string }
@@ -67,7 +75,14 @@ export function credentialFormReducer(
 ): CredentialFormState {
   switch (action.kind) {
     case "open":
-      return busy(state) ? state : { kind: "editing" };
+      if (busy(state)) return state;
+      return action.choose ? { kind: "choosing" } : { kind: "editing" };
+    case "choose":
+      return state.kind === "choosing" ? { kind: "editing" } : state;
+    case "change-provider":
+      return state.kind === "editing" || state.kind === "failed"
+        ? { kind: "choosing" }
+        : state;
     case "edit":
       if (state.kind === "failed") return { kind: "editing" };
       if (state.kind === "editing" && state.check && action.field !== "label") {

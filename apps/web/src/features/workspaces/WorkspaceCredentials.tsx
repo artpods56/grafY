@@ -27,6 +27,11 @@ import {
   type CredentialProvider,
 } from "@/features/credentials/CredentialForm";
 import {
+  credentialHost,
+  inferPreset,
+} from "@/features/credentials/provider-presets";
+import { ProviderIcon } from "@/features/credentials/ProviderIcon";
+import {
   credentialStatusLabel,
   credentialStatusTone,
   providerDisplayName,
@@ -396,18 +401,27 @@ function CredentialRow({
   const detail = [row.verification_hint, row.verification_message]
     .filter(Boolean)
     .join(" · ");
+  const preset = inferPreset(row.provider_kind, row.base_url);
+  const host = credentialHost(row.base_url);
 
   return (
     <li data-credential-row={row.id} {...stylex.props(styles.row)}>
       <div {...stylex.props(styles.rowMain)}>
         <div {...stylex.props(styles.description)}>
           <div {...stylex.props(styles.identity)}>
+            <ProviderIcon name={preset.icon} framed />
             <strong title={row.label} {...stylex.props(styles.label)}>
               {row.label}
             </strong>
-            <CredentialBadge tone="outline">
-              {providerDisplayName(row.provider_kind)}
+            <CredentialBadge
+              tone="outline"
+              title={providerDisplayName(row.provider_kind)}
+            >
+              {preset.id === "custom"
+                ? providerDisplayName(row.provider_kind)
+                : preset.name}
             </CredentialBadge>
+            {host && <span {...stylex.props(styles.meta)}>{host}</span>}
             {row.key_hint && (
               <code {...stylex.props(styles.hint)}>{row.key_hint}</code>
             )}

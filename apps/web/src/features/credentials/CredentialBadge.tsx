@@ -111,6 +111,38 @@ export function VerificationBadge({
   );
 }
 
+const dot = stylex.create({
+  root: {
+    flexShrink: 0,
+    display: "inline-block",
+    width: "7px",
+    height: "7px",
+    borderRadius: "9999px",
+  },
+  success: { backgroundColor: tokens.colorSuccess },
+  warning: { backgroundColor: tokens.colorWarning },
+  danger: { backgroundColor: tokens.colorDanger },
+  neutral: { backgroundColor: tokens.colorSubtle },
+});
+
+/** A verification result as a toned dot, for a dense row that names it in a tooltip. */
+export function VerificationDot({
+  status,
+}: {
+  status: CredentialVerificationStatus;
+}) {
+  const words = `${credentialStatusLabel[status]}: ${credentialStatusDescription[status]}`;
+  return (
+    <span
+      role="img"
+      aria-label={credentialStatusLabel[status]}
+      title={words}
+      data-verification-dot={status}
+      {...stylex.props(dot.root, dot[credentialStatusTone(status)])}
+    />
+  );
+}
+
 const callout = stylex.create({
   root: {
     display: "grid",

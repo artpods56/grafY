@@ -60,6 +60,34 @@ describe("credentialFormReducer", () => {
     ).toBe(saving);
   });
 
+  it("walks provider → key and back, skipping the provider step when there is no choice", () => {
+    const step = (
+      state: Parameters<typeof credentialFormReducer>[0],
+      action: Parameters<typeof credentialFormReducer>[1],
+    ) => runEffectReducer(credentialFormReducer, state, action).state;
+    const closed = { kind: "closed" } as const;
+    expect(step(closed, { kind: "open", choose: false })).toEqual({
+      kind: "editing",
+    });
+    const choosing = step(closed, { kind: "open", choose: true });
+    expect(choosing).toEqual({ kind: "choosing" });
+    const editing = step(choosing, { kind: "choose" });
+    expect(editing).toEqual({ kind: "editing" });
+    expect(step(editing, { kind: "change-provider" })).toEqual({
+      kind: "choosing",
+    });
+    expect(
+      step(
+        { kind: "failed", message: "No.", canSave: false },
+        { kind: "change-provider" },
+      ),
+    ).toEqual({ kind: "choosing" });
+    // A request in flight keeps the form where it is.
+    const saving = { kind: "saving" } as const;
+    expect(step(saving, { kind: "change-provider" })).toBe(saving);
+    expect(step(saving, { kind: "open", choose: true })).toBe(saving);
+  });
+
   it("holds the saved credential once the save resolves", () => {
     const saved = { id: "c", label: "Key" } as Credential;
     expect(
