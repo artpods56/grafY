@@ -237,7 +237,8 @@ import {
   upstreamCandidatesFromInput,
 } from "../authoring/node-catalog";
 import { workbenchProjectPath } from "../routes";
-import { useNodeRegistry } from "@/hooks/use-api";
+import { useNodeRegistry, useOperatorStatus } from "@/hooks/use-api";
+import { useOptionalAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   artifactDropRowAt,
@@ -438,9 +439,13 @@ function isInlineEditableTiffRegions(ref: ArtifactRef): boolean {
 }
 
 export function Workbench(props: WorkbenchProps) {
+  // An Operator gets the Canvas lab in production too, to try appearance
+  // and routing on real graphs; it only changes their own view.
+  const userId = useOptionalAuthSession()?.session?.user_id;
+  const { data: operatorStatus } = useOperatorStatus(userId);
   return (
     <React.Suspense fallback={null}>
-      <CanvasLabProvider>
+      <CanvasLabProvider operator={operatorStatus?.is_operator === true}>
         <WorkbenchBody {...props} />
       </CanvasLabProvider>
     </React.Suspense>

@@ -35,8 +35,9 @@ CSS pixels after zoom. The DOM hooks are `data-cell-card`, `data-card-id`,
 `data-port-id`, `data-port-direction`, `data-port-tab`, and `data-port-row`.
 
 For an authenticated workbench, use a normal dev server. Append `lab=1` to the
-workbench URL or start its server with `NEXT_PUBLIC_GRAFY_DEV_LO=1`. Open
-**Canvas lab** from the canvas context menu. The workbench accepts the same
+workbench URL or start its server with `NEXT_PUBLIC_GRAFY_DEV_LO=1`. An account
+named in `GRAFY_OPERATOR_EMAILS` gets the lab in any build, production included,
+with no flag. Open **Canvas lab** from the canvas context menu. The workbench accepts the same
 versioned appearance and routing query. Existing grid preferences apply until
 the URL sets `grid`.
 

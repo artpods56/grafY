@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Copy,
   LoaderCircle,
+  Maximize2,
   MoreHorizontal,
   Play,
   Plus,
@@ -142,6 +143,17 @@ export interface CellCardBaseProps {
   onRemove?: (cardId: string) => void;
   /** Adds "Connect…" to the menu: wiring by name, for a thumb or a far card. */
   onConnectPorts?: (cardId: string) => void;
+  /**
+   * Opens the card in the focus view: a header button, a header double-click
+   * and a "Focus" menu item.
+   */
+  onFocusCard?: (cardId: string) => void;
+  /**
+   * The copy drawn in the focus view: its header actions always show, and it
+   * has no drag or resize grip, which belong to the canvas copy. Its ports
+   * are drawn but wire nothing.
+   */
+  focused?: boolean;
 }
 
 /** One action in a card's "⋯" menu, after what the card is. */
@@ -317,6 +329,8 @@ const s = stylex.create({
     backgroundColor: tokens.colorChrome,
     borderColor: tokens.colorBorder,
   },
+  // In the focus view nothing drags, so a finger scrolls the pane.
+  focusedTouch: { touchAction: "pan-y" },
   // Cards are solid: a pipe under one is hidden, never seen through it.
   plateLiquid: {
     backgroundColor: tokens.colorSurface,
@@ -1161,6 +1175,8 @@ export function CellCardShell({
   onResizeEnd,
   onRemove,
   onConnectPorts,
+  onFocusCard,
+  focused = false,
   headerExtra,
   headerMeta,
   headerLive,
@@ -1187,8 +1203,19 @@ export function CellCardShell({
   // Over an artifact's preview a punched port is a real hole through the card.
   const seeThrough = well === "punched" && kind === "artifact";
   const plateFill = cardPlateFill(material, cardFill);
-  const showHeaderActions = (selected && !dragging) || menuOpen;
-  const items: CellCardMenuItem[] = [...menuItems];
+  const showHeaderActions = focused || (selected && !dragging) || menuOpen;
+  const focusCard = !focused && onFocusCard ? onFocusCard : undefined;
+  const grab = focused ? "auto" : dragging ? "grabbing" : "grab";
+  const items: CellCardMenuItem[] = [];
+  if (focusCard) {
+    items.push({
+      id: "focus",
+      label: "Focus",
+      icon: <Maximize2 size={13} />,
+      onSelect: () => focusCard(card.id),
+    });
+  }
+  items.push(...menuItems);
   if (onConnectPorts && card.ports.length > 0) {
     items.push({
       id: "connect",
@@ -1218,6 +1245,7 @@ export function CellCardShell({
       data-well={well}
       data-selected={selected ? "true" : "false"}
       data-dragging={dragging ? "true" : "false"}
+      data-focused={focused ? "true" : undefined}
       {...rootData}
       onPointerEnter={() => store?.setHoveredCard(card.id)}
       onPointerLeave={() => store?.setHoveredCard(null)}
@@ -1234,16 +1262,18 @@ export function CellCardShell({
       <div
         data-card-header="true"
         onPointerDown={handleCardPointerDown}
+        onDoubleClick={focusCard ? () => focusCard(card.id) : undefined}
         {...styled(
           {
             marginTop: CARD_HEADER_TOP,
             height: CARD_HEADER_HEIGHT,
             marginBottom: CARD_PLATE_TOP - CARD_HEADER_TOP - CARD_HEADER_HEIGHT,
             paddingInline: CARD_PLATE_INSET_X,
-            cursor: dragging ? "grabbing" : "grab",
+            cursor: grab,
           },
           s.header,
           headerLive ? s.headerRaised : null,
+          focused && s.focusedTouch,
         )}
       >
         <span
@@ -1273,6 +1303,22 @@ export function CellCardShell({
             {...stylex.props(s.headerActions)}
           >
             {headerExtra}
+            {focusCard ? (
+              <span
+                data-card-focus="true"
+                onPointerDown={stopCardDrag}
+                {...stylex.props(s.menuSlot)}
+              >
+                <IconButton
+                  label={`Focus ${card.title}`}
+                  size="2xs"
+                  variant="ghost"
+                  onClick={() => focusCard(card.id)}
+                >
+                  <Maximize2 size={12} />
+                </IconButton>
+              </span>
+            ) : null}
             <span data-card-menu-slot="true" {...stylex.props(s.menuSlot)}>
               <span
                 data-card-menu="true"
@@ -1299,7 +1345,7 @@ export function CellCardShell({
             height: height - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET,
             marginInline: CARD_PLATE_INSET_X,
             borderRadius: cellCornerRadius(corners),
-            cursor: dragging ? "grabbing" : "grab",
+            cursor: grab,
             backgroundColor: seeThrough ? "transparent" : plateFill,
             ...plateStyle,
           },
@@ -1313,6 +1359,7 @@ export function CellCardShell({
             : active
               ? s.frostShadowActive
               : s.frostShadow,
+          focused && s.focusedTouch,
           plateXstyle,
         )}
       >
@@ -1365,7 +1412,7 @@ export function CellCardShell({
         />
       ))}
       {toolbar}
-      {resizable ? (
+      {resizable && !focused ? (
         <CellResizeGrip
           cardId={card.id}
           edge="se"

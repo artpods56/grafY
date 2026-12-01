@@ -231,6 +231,19 @@ body.grafy-side-panel-resizing {
   transform: translate(-50%, -48%) scale(0.985);
 }
 
+/* The canvas focus view: the lifted card grows into place over the blur. */
+.grafy-focus-stage {
+  transition:
+    opacity 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.grafy-focus-stage[data-starting-style],
+.grafy-focus-stage[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
 .grafy-workbench-toast {
   transform: translateX(var(--toast-swipe-movement-x));
   transition:
@@ -259,6 +272,7 @@ body.grafy-side-panel-resizing {
 @media (prefers-reduced-motion: reduce) {
   .grafy-dialog-backdrop,
   .grafy-dialog-popup,
+  .grafy-focus-stage,
   .grafy-workbench-toast {
     transition: none;
     animation: none;

@@ -52,11 +52,20 @@ const subscribeGrid = (notify: () => void) => {
   return () => window.removeEventListener("storage", notify);
 };
 
+/**
+ * The lab is on in the sandbox, in a development build asked for it, and for
+ * an Operator in any build. Its settings only change how this viewer's canvas
+ * draws, live in this viewer's address, and never reach the document, so a
+ * lab link opened by anyone else renders with the shipped defaults.
+ */
 export function CanvasLabProvider({
   sandbox = false,
+  operator = false,
   children,
 }: {
   sandbox?: boolean;
+  /** The signed-in account is a deployment Operator. */
+  operator?: boolean;
   children: React.ReactNode;
 }) {
   const [panelOpen, setPanelOpen] = React.useState(false);
@@ -65,6 +74,7 @@ export function CanvasLabProvider({
   const showHelp = params.get("help") === "1";
   const enabled =
     sandbox ||
+    operator ||
     (process.env.NODE_ENV === "development" &&
       (process.env.NEXT_PUBLIC_GRAFY_DEV_LO === "1" ||
         lab === "1" ||
