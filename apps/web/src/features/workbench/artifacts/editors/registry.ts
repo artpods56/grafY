@@ -50,6 +50,11 @@ const editorsByKey = new Map(
   SPECIALIZED_EDITORS.map((editor) => [editor.typeKey, editor]),
 );
 
+/**
+ * Starter payloads the server accepts as they are. `html.page`, the map layer
+ * and document, and the TIFF text types have none: each must name an artifact
+ * that already exists.
+ */
 const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
   "scalar.text@1": TEXT_EDITOR.createDefaultPayload,
   "scalar.integer@1": () => ({ value: 0 }),
@@ -61,6 +66,51 @@ const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
     features: [],
     source_name: "untitled",
     bounds: null,
+  }),
+  "image.regions@1": () => ({
+    pages: [{ index: 0, width: 1000, height: 1000 }],
+    regions: [],
+  }),
+  "prompt.message@2": () => ({ role: "user", text: "", image_refs: [] }),
+  "llm.completion@1": () => ({
+    content: "",
+    model: "manual",
+    base_url: "manual",
+    message_count: 1,
+  }),
+  "eval.item_result@1": () => ({
+    evaluator: "manual",
+    scorer: "manual",
+    item_key: "item-1",
+    primary_metric: "score",
+    metrics: { score: { value: 0 } },
+  }),
+  "eval.summary@1": () => ({
+    run_label: "run-1",
+    evaluator: "manual",
+    scorer: "manual",
+    item_count: 1,
+    primary_metric: "score",
+    macro_metrics: {
+      score: { mean: 0, median: 0, min: 0, max: 0, std: 0, count: 1 },
+    },
+  }),
+  "eval.comparison@1": () => ({
+    baseline_label: "baseline",
+    primary_metric: "score",
+    primary_direction: "higher_is_better",
+    metric_names: ["score"],
+    candidates: [
+      {
+        label: "candidate",
+        evaluator: "manual",
+        scorer: "manual",
+        item_count: 1,
+        primary_metric: "score",
+        metrics: { score: { value: 0 } },
+      },
+    ],
+    paired_item_count: 0,
   }),
 };
 
