@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MARKDOWN_EDITOR } from "./registry";
 import {
   TextArtifactEditor,
   textCounts,
@@ -24,8 +25,9 @@ afterEach(async () => {
 
 describe("text payload helpers", () => {
   it("reads the string value and counts characters and lines", () => {
-    expect(textPayloadValue({ value: "Hi\nthere" })).toBe("Hi\nthere");
-    expect(textPayloadValue({ value: 1 })).toBe("");
+    expect(textPayloadValue({ value: "Hi\nthere" }, "value")).toBe("Hi\nthere");
+    expect(textPayloadValue({ value: 1 }, "value")).toBe("");
+    expect(textPayloadValue({ markdown: "# Hi" }, "markdown")).toBe("# Hi");
     expect(textCounts("Hi\nthere")).toEqual({ characters: 8, lines: 2 });
   });
 });
@@ -67,5 +69,33 @@ describe("TextArtifactEditor", () => {
       save.click();
     });
     expect(onSave).toHaveBeenCalledWith({ value: "Hello" });
+  });
+
+  it("saves an untouched empty markdown artifact as { markdown }", async () => {
+    const onSave = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        <TextArtifactEditor
+          workspaceId="ws"
+          artifactType="text.markdown"
+          schemaVersion={1}
+          initialPayload={MARKDOWN_EDITOR.createDefaultPayload()}
+          onSave={onSave}
+          onCancel={() => {}}
+        />,
+      );
+    });
+    const save = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Save",
+    );
+    if (!save) throw new Error("missing controls");
+    await act(async () => {
+      save.click();
+    });
+    expect(onSave).toHaveBeenCalledWith({ markdown: "" });
   });
 });
