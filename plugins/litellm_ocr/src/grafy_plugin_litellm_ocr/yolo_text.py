@@ -2,10 +2,12 @@
 
 from asyncio import AbstractEventLoop, Semaphore, get_running_loop
 from base64 import b64encode
-from typing import Self, final, override
+from io import BytesIO
+from typing import Literal, Self, final, override
 from weakref import WeakValueDictionary
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.config_ui import field_ui
 from grafy_core.contracts.ocr import (
     PixelPolygon,
     ServiceCacheIdentity,
@@ -24,6 +26,7 @@ from grafy_core.plugins import (
     NodeHttpEgressContract,
 )
 from grafy_core.provider_http import ProviderRequest, post_json
+from PIL import Image
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -35,18 +38,33 @@ from pydantic import (
 
 from grafy_plugin_litellm_ocr.auth import API_KEY, LITELLM_ORIGIN
 from grafy_plugin_litellm_ocr.declaration import LITELLM_OCR
+from grafy_plugin_litellm_ocr.yolo_text_geometry import (
+    clip_polygon_to_window,
+    invert_rot45_points,
+    invert_rot90_points,
+    is_padding_only,
+    merge_detections,
+    rot45_ccw_image,
+    rot45_request_scale,
+    rot90_ccw_image,
+)
 
 YOLO_TEXT_URL = f"{LITELLM_ORIGIN}/v1/ocr/yolo-text/detect"
 # Weights digest and the library that turns their output into boxes: either one
 # changing changes answers, so both are part of the cache revision.
 YOLO_TEXT_MODEL = (
-    "yolo26x-text@sha256:"
-    "0188cafce4a221539a18232970fce8d668155d7458bd3fc3400c36c2f607d6c6"
+    "yolo26m-text-aligned-silver@sha256:"
+    "8cdfd61a878fa81fb82db9e0954aa2a42c01a96f375cdfbcc21a766508e1aa3f"
     ";ultralytics@8.4.216"
 )
 _MAX_RESPONSE_BYTES = 4 * 1024**2
+_MAX_PNG_BYTES = 4 * 1024**2
+_MAX_SIDE = 4096
+_MAX_PIXELS = 4 * 1024**2
 _MAX_IN_FLIGHT_WINDOWS = 2
 _slots: WeakValueDictionary[AbstractEventLoop, Semaphore] = WeakValueDictionary()
+
+InferencePasses = Literal["upright", "upright_90", "upright_90_45"]
 
 
 def _detector_slot() -> Semaphore:
@@ -81,6 +99,30 @@ class YoloTextResponse(BaseModel):
         return self
 
 
+def _encode_png(image: Image.Image) -> bytes:
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _open_window_png(png: bytes, *, width: int, height: int) -> Image.Image:
+    try:
+        image = Image.open(BytesIO(png))
+        image.load()
+    except OSError as exc:
+        raise UserFacingNodeError("YOLO26-Text received a malformed window PNG") from exc
+    if image.size != (width, height):
+        raise UserFacingNodeError("YOLO26-Text window PNG does not match its size")
+    if image.mode != "RGB":
+        image = image.convert("RGB")
+    return image
+
+
+def _reject_oversized_image(png: bytes, *, width: int, height: int, label: str) -> None:
+    if len(png) > _MAX_PNG_BYTES or max(width, height) > _MAX_SIDE or width * height > _MAX_PIXELS:
+        raise UserFacingNodeError(f"The {label} exceeds YOLO26-Text's image limits")
+
+
 @final
 class YoloTextDetector(TextBoxDetector):
     def cache_identity(self) -> ServiceCacheIdentity:
@@ -96,29 +138,87 @@ class YoloTextDetector(TextBoxDetector):
         max_retries: int,
         confidence: float,
         scale: float,
+        inference_passes: InferencePasses = "upright",
     ) -> None:
         self._api_key = api_key
         self._timeout_seconds = timeout_ms / 1_000
         self._attempts = max_retries + 1
-        self.request_options = {"confidence": confidence, "scale": scale}
+        self._confidence = confidence
+        self._scale = scale
+        self._inference_passes = inference_passes
+        # Cache key includes the pass mode; HTTP payloads stay confidence+scale only.
+        self.request_options = {
+            "confidence": confidence,
+            "scale": scale,
+            "inference_passes": inference_passes,
+        }
 
     async def detect(self, png: bytes, *, width: int, height: int) -> list[TextRegion]:
-        if (
-            len(png) > 4 * 1024**2
-            or max(width, height) > 4096
-            or width * height > 2048**2
-        ):
-            raise UserFacingNodeError(
-                "The TIFF window exceeds YOLO26-Text's image limits"
-            )
+        _reject_oversized_image(png, width=width, height=height, label="TIFF window")
         await emit_node_progress(active_node_context(), "Calling YOLO26-Text…")
+        upright = await self._detect_image(png, width=width, height=height, scale=self._scale)
+        if self._inference_passes == "upright":
+            return upright
+
+        window = _open_window_png(png, width=width, height=height)
+        collected: list[tuple[list[tuple[float, float]], float | None]] = [
+            (list(region.polygon), region.score) for region in upright
+        ]
+
+        rot90 = rot90_ccw_image(window)
+        rot90_png = _encode_png(rot90)
+        rot90_w, rot90_h = rot90.size
+        _reject_oversized_image(
+            rot90_png, width=rot90_w, height=rot90_h, label="rotated TIFF window"
+        )
+        await emit_node_progress(active_node_context(), "Calling YOLO26-Text (90°)…")
+        for region in await self._detect_image(
+            rot90_png, width=rot90_w, height=rot90_h, scale=self._scale
+        ):
+            local = invert_rot90_points(region.polygon, 1, height, width)
+            collected.append(
+                (clip_polygon_to_window(local, width, height), region.score)
+            )
+
+        if self._inference_passes == "upright_90_45":
+            try:
+                scale_45, canvas, _imgsz45 = rot45_request_scale(width, height, self._scale)
+            except (RuntimeError, ValueError) as exc:
+                raise UserFacingNodeError(
+                    "This TIFF window cannot run a 45° YOLO26-Text pass"
+                ) from exc
+            rotated, offset_x, offset_y = rot45_ccw_image(window, canvas)
+            rot45_png = _encode_png(rotated)
+            _reject_oversized_image(
+                rot45_png, width=canvas, height=canvas, label="45° padded TIFF window"
+            )
+            await emit_node_progress(active_node_context(), "Calling YOLO26-Text (45°)…")
+            for region in await self._detect_image(
+                rot45_png, width=canvas, height=canvas, scale=scale_45
+            ):
+                local = invert_rot45_points(region.polygon, canvas, offset_x, offset_y)
+                if is_padding_only(local, width, height):
+                    continue
+                collected.append(
+                    (clip_polygon_to_window(local, width, height), region.score)
+                )
+
+        return [
+            TextRegion(polygon=polygon, score=score)
+            for polygon, score in merge_detections(collected)
+        ]
+
+    async def _detect_image(
+        self, png: bytes, *, width: int, height: int, scale: float
+    ) -> list[TextRegion]:
         body = await post_json(
             ProviderRequest(
                 service="YOLO26-Text",
                 url=YOLO_TEXT_URL,
                 payload={
                     "image_base64": b64encode(png).decode("ascii"),
-                    **self.request_options,
+                    "confidence": self._confidence,
+                    "scale": scale,
                 },
                 api_key=self._api_key,
                 attempts=self._attempts,
@@ -150,6 +250,24 @@ class YoloTextInput(NodeInput):
 
 
 class YoloTextConfig(NodeConfig):
+    inference_passes: InferencePasses = Field(
+        title="Inference passes",
+        default="upright",
+        description=(
+            "Upright only matches the previous detector. Extra passes rotate each "
+            "window, map boxes back, and keep the highest-scoring copy of overlaps. "
+            "More passes raise recall for steep and diagonal lettering and also add "
+            "false positives."
+        ),
+        json_schema_extra=field_ui(
+            widget="segmented",
+            enum_labels={
+                "upright": "Upright only",
+                "upright_90": "Upright + 90°",
+                "upright_90_45": "Upright + 90° + 45°",
+            },
+        ),
+    )
     timeout_ms: int = Field(
         title="Time limit (ms)",
         json_schema_extra={"x-grafy-advanced": True},
@@ -232,5 +350,6 @@ class YoloTextProviderNode(Node[YoloTextConfig, YoloTextInput, YoloTextOutput]):
                 max_retries=config.max_retries,
                 confidence=config.confidence,
                 scale=config.scale,
+                inference_passes=config.inference_passes,
             )
         )

@@ -748,7 +748,9 @@ source = { editable = "plugins/litellm_ocr" }
 dependencies = [
     { name = "grafy-core" },
     { name = "httpx" },
+    { name = "pillow" },
     { name = "pydantic" },
+    { name = "shapely" },
 ]
 
 [package.dev-dependencies]
@@ -760,7 +762,9 @@ dev = [
 requires-dist = [
     { name = "grafy-core", editable = "libs/core" },
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "pillow" },
     { name = "pydantic" },
+    { name = "shapely", specifier = ">=2.1.0" },
 ]
 
 [package.metadata.requires-dev]
