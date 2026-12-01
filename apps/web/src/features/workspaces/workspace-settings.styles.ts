@@ -59,6 +59,13 @@ export const workspaceSettingsStyles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorBorder,
   },
+  headerLead: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "16px",
+    minWidth: 0,
+  },
   headerTitle: {
     margin: 0,
     color: tokens.colorTextEmphasis,

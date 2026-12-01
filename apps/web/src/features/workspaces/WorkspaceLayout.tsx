@@ -178,6 +178,12 @@ export function workspaceRouteGraphId(pathname: string): string | null {
 
 const RAIL_RECENT_GRAPH_LIMIT = 6;
 
+/**
+ * The Project last open in each Workspace, by Workspace id, so Settings can lead
+ * back to it. Held in memory only: a reload forgets it.
+ */
+export const lastOpenProjectIds = new Map<string, string>();
+
 /** A rail message: the tone says which way the operation went. */
 type RailMessage = { text: string; tone: NoticeTone };
 
@@ -635,6 +641,11 @@ export function WorkspaceRail({
     selectedWorkspace,
   );
   const activeGraphId = workspaceRouteGraphId(pathname);
+  React.useEffect(() => {
+    if (activeWorkspace && activeGraphId) {
+      lastOpenProjectIds.set(activeWorkspace.id, activeGraphId);
+    }
+  }, [activeWorkspace, activeGraphId]);
   const { data: savedProjects } = useWorkspaceProjects(activeWorkspace?.id);
   const refreshGraphSummaries = useProjectSummaryRefresh();
   const recentGraphs = React.useMemo(
