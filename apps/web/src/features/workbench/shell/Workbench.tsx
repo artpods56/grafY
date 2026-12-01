@@ -2464,19 +2464,6 @@ function WorkbenchBody({
     ],
   );
 
-  const continueFromArtifactCard = React.useCallback(
-    (cardId: string, world: XYPosition) => {
-      const client =
-        cellCanvasHandle?.viewportHandle.worldToScreen(world) ?? world;
-      handleArtifactCardConnectionDrop({
-        cardId,
-        clientPoint: client,
-        flowPosition: world,
-      });
-    },
-    [cellCanvasHandle, handleArtifactCardConnectionDrop],
-  );
-
   const confirmContextualDiscovery = React.useCallback(
     (candidate: ContextualCandidate, choice: ContextualRouteChoice) => {
       if (!contextualDiscovery || !registry || !canEditProject || running)
@@ -4234,9 +4221,6 @@ function WorkbenchBody({
                   if (connection) onConnect(connection);
                 }}
                 onConnectDropEmpty={onCellConnectDropEmpty}
-                onArtifactNextStep={
-                  localAuthoringEnabled ? continueFromArtifactCard : undefined
-                }
                 onRemoveCards={(ids) => removeCellElements(ids, [])}
                 onRemovePipes={(ids) => removeCellElements([], ids)}
                 onSelectionChange={(selection) =>

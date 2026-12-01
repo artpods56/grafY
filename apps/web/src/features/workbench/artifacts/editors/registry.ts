@@ -23,6 +23,13 @@ export const TEXT_EDITOR: ArtifactEditorRegistration = {
   Component: TextArtifactEditor,
 };
 
+export const MARKDOWN_EDITOR: ArtifactEditorRegistration = {
+  typeKey: "text.markdown@1",
+  label: "Text",
+  createDefaultPayload: () => ({ markdown: "" }),
+  Component: TextArtifactEditor,
+};
+
 export const TABLE_EDITOR: ArtifactEditorRegistration = {
   typeKey: "table.data@1",
   label: "Table",
@@ -35,6 +42,7 @@ export const TABLE_EDITOR: ArtifactEditorRegistration = {
  */
 export const SPECIALIZED_EDITORS: readonly ArtifactEditorRegistration[] = [
   TEXT_EDITOR,
+  MARKDOWN_EDITOR,
   TABLE_EDITOR,
 ];
 
@@ -42,6 +50,20 @@ const editorsByKey = new Map(
   SPECIALIZED_EDITORS.map((editor) => [editor.typeKey, editor]),
 );
 
+/**
+ * Types the create picker shows as not supported: a new one has to point at
+ * something that already exists (another artifact, or a map service), so there
+ * is no starter to give it. Editing and duplicating an existing one still work.
+ */
+export const UNSUPPORTED_CREATE_TYPES: ReadonlySet<string> = new Set([
+  "html.page@1",
+  "geo.map_layer@1",
+  "geo.map_document@1",
+  "ocr.tiff_text_regions@1",
+  "ocr.tiff_recognized_text@1",
+]);
+
+/** Starter payloads the server accepts as they are. */
 const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
   "scalar.text@1": TEXT_EDITOR.createDefaultPayload,
   "scalar.integer@1": () => ({ value: 0 }),
@@ -53,6 +75,51 @@ const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
     features: [],
     source_name: "untitled",
     bounds: null,
+  }),
+  "image.regions@1": () => ({
+    pages: [{ index: 0, width: 1000, height: 1000 }],
+    regions: [],
+  }),
+  "prompt.message@2": () => ({ role: "user", text: "", image_refs: [] }),
+  "llm.completion@1": () => ({
+    content: "",
+    model: "manual",
+    base_url: "manual",
+    message_count: 1,
+  }),
+  "eval.item_result@1": () => ({
+    evaluator: "manual",
+    scorer: "manual",
+    item_key: "item-1",
+    primary_metric: "score",
+    metrics: { score: { value: 0 } },
+  }),
+  "eval.summary@1": () => ({
+    run_label: "run-1",
+    evaluator: "manual",
+    scorer: "manual",
+    item_count: 1,
+    primary_metric: "score",
+    macro_metrics: {
+      score: { mean: 0, median: 0, min: 0, max: 0, std: 0, count: 1 },
+    },
+  }),
+  "eval.comparison@1": () => ({
+    baseline_label: "baseline",
+    primary_metric: "score",
+    primary_direction: "higher_is_better",
+    metric_names: ["score"],
+    candidates: [
+      {
+        label: "candidate",
+        evaluator: "manual",
+        scorer: "manual",
+        item_count: 1,
+        primary_metric: "score",
+        metrics: { score: { value: 0 } },
+      },
+    ],
+    paired_item_count: 0,
   }),
 };
 

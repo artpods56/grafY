@@ -44,6 +44,7 @@ import {
   getArtifactEditor,
   getDefaultPayloadForType,
   JSON_EDITOR,
+  UNSUPPORTED_CREATE_TYPES,
 } from "./registry";
 import type { ArtifactEditorIntent, ArtifactEditorSession } from "./types";
 
@@ -102,11 +103,17 @@ const s = stylex.create({
       default: "transparent",
       ":hover:not(:disabled)": tokens.colorSurfaceRaised,
     },
-    color: tokens.colorText,
+    color: {
+      default: tokens.colorText,
+      ":disabled": tokens.colorTextDisabled,
+    },
     fontFamily: "inherit",
     fontSize: tokens.fontSizeSm,
     textAlign: "left",
-    cursor: "pointer",
+    cursor: {
+      default: "pointer",
+      ":disabled": "not-allowed",
+    },
     outline: {
       default: "none",
       ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
@@ -467,7 +474,11 @@ function ArtifactTypePicker<T extends ArtifactTypePickerItem>({
       );
       return;
     }
-    if (event.key === "Enter" && activeType) {
+    if (
+      event.key === "Enter" &&
+      activeType &&
+      !UNSUPPORTED_CREATE_TYPES.has(artifactTypeKey(activeType.key))
+    ) {
       event.preventDefault();
       onSelect(activeType);
     }
@@ -519,7 +530,12 @@ function ArtifactTypePicker<T extends ArtifactTypePickerItem>({
                   {group.types.map((type) => {
                     const index = flatCursor++;
                     const key = artifactTypeKey(type.key);
-                    const isActive = index === clampedIndex;
+                    const unsupported = UNSUPPORTED_CREATE_TYPES.has(key);
+                    const isActive = !unsupported && index === clampedIndex;
+                    const label = formatArtifactTypeLabel(
+                      type.key,
+                      artifactTypes,
+                    );
                     const extensions = formatArtifactTypeExtensions(type);
                     return (
                       <button
@@ -527,17 +543,23 @@ function ArtifactTypePicker<T extends ArtifactTypePickerItem>({
                         id={`${listboxId}-opt-${key}`}
                         type="button"
                         role="option"
+                        disabled={unsupported}
+                        aria-disabled={unsupported || undefined}
                         aria-selected={isActive}
                         title={key}
                         {...stylex.props(
                           s.typeRow,
                           isActive && s.typeRowActive,
                         )}
-                        onMouseEnter={() => setActiveIndex(index)}
-                        onClick={() => onSelect(type)}
+                        onMouseEnter={() => {
+                          if (!unsupported) setActiveIndex(index);
+                        }}
+                        onClick={() => {
+                          if (!unsupported) onSelect(type);
+                        }}
                       >
                         <span>
-                          {formatArtifactTypeLabel(type.key, artifactTypes)}
+                          {unsupported ? `${label} (not supported yet)` : label}
                         </span>
                         {extensions ? (
                           <span {...stylex.props(s.typeRowMeta)}>

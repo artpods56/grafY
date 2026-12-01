@@ -153,4 +153,32 @@ describe("ArtifactEditorDialog type picker", () => {
       ),
     ).not.toBeNull();
   });
+
+  it("shows a type that cannot be started from nothing as not supported", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        <ArtifactEditorDialog
+          session={{ kind: "create", position: { x: 0, y: 0 } }}
+          workspaceId="ws"
+          artifactTypes={[
+            artifactType("text.markdown", "Markdown", true),
+            artifactType("html.page", "Web page", true),
+          ]}
+          onSaved={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+    const options = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].map((option) => [option.textContent?.trim(), option.disabled]);
+    expect(options).toEqual([
+      ["Web page (not supported yet)", true],
+      ["Markdown", false],
+    ]);
+  });
 });

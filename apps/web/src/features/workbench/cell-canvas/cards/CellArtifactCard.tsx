@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import useSWR from "swr";
 
-import { Button, IconButton } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
 import { artifactInlineContentUrl, type ArtifactRef } from "@/lib/api";
@@ -255,13 +255,6 @@ const s = stylex.create({
   // Non-interactive faces (spread side stacks, transition clones) never capture pointers.
   previewStatic: {
     pointerEvents: "none",
-  },
-  // Sits in the plate, clear of the output well on the card's right edge.
-  nextStep: {
-    position: "absolute",
-    left: "8px",
-    bottom: "8px",
-    zIndex: 2,
   },
   // A frame drawn over the picture, inside the plate's border, so a white
   // scan on a white plate still has an edge in both themes.
@@ -591,8 +584,6 @@ export interface CellArtifactCardProps
   onEdit?: (cardId: string) => void;
   /** Opens duplicate-and-edit for a producer-linked authorable artifact. */
   onDuplicateAndEdit?: (cardId: string) => void;
-  /** Opens the list of steps this card's one output can feed. */
-  onNextStep?: () => void;
   /** Lays a sequence open in place, from its count or its menu. */
   onExpandSequence?: (cardId: string) => void;
   /** Adds "Ungroup" to a sequence's menu: each item onto its own card. */
@@ -753,21 +744,6 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         onSetInlineEditingCardId={props.onSetInlineEditingCardId}
         onInlineArtifactSaved={props.onInlineArtifactSaved}
       />
-      {props.onNextStep ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="xs"
-          xstyle={s.nextStep}
-          onPointerDown={stopCardDrag}
-          onClick={(event) => {
-            event.stopPropagation();
-            props.onNextStep?.();
-          }}
-        >
-          + Next step
-        </Button>
-      ) : null}
     </CellCardShell>
   );
 }

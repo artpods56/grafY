@@ -12,14 +12,18 @@ import {
   Trash2,
   Users,
   Vault,
+  X,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import useSWR from "swr";
 
-import { Button, IconButton } from "@/components/ui/button";
+import { Button, ButtonLink, IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Select } from "@/components/ui/select";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { workbenchProjectPath } from "@/features/workbench/routes";
+import { useWorkspaceProjects } from "@/hooks/use-api";
 import {
   createPersonalAccessToken,
   listPersonalAccessTokens,
@@ -29,6 +33,7 @@ import {
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import {
+  lastOpenProjectIds,
   useWorkspaceContext,
   workspaceCanManageMembers,
   workspaceDisplayName,
@@ -42,6 +47,10 @@ type ExpiryDays = "1" | "7" | "30";
 type TokenPurpose = "graph-automation" | "module-publishing";
 type SettingsSectionId =
   "general" | "tool-packs" | "credentials" | "members" | "access-tokens";
+
+/** Where Escape already means something, or would throw away what is typed. */
+const ESCAPE_OWNERS =
+  "input, textarea, select, form, [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
 
 type TokenPurposeOption = {
   id: TokenPurpose;
@@ -272,6 +281,31 @@ export function WorkspaceSettings() {
   const [copied, setCopied] = React.useState(false);
   const [renderedAt] = React.useState(Date.now);
 
+  const router = useRouter();
+  const { data: savedProjects } = useWorkspaceProjects(workspace.id);
+  // A Project deleted or archived since it was open is no longer listed.
+  const lastProject = savedProjects?.projects.find(
+    (project) => project.id === lastOpenProjectIds.get(workspace.id),
+  );
+  const exitHref = lastProject
+    ? workbenchProjectPath(workspace.slug, lastProject.id)
+    : `/workspaces/${encodeURIComponent(workspace.slug)}/projects`;
+  // A new token is shown once, so a stray key press must not leave it behind.
+  const holdsUncopiedToken = createdToken !== null && !copied;
+
+  React.useEffect(() => {
+    const leaveOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // A held key that just closed a dialog must not also close Settings.
+      if (event.repeat || event.isComposing || holdsUncopiedToken) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest(ESCAPE_OWNERS)) return;
+      router.push(exitHref);
+    };
+    window.addEventListener("keydown", leaveOnEscape);
+    return () => window.removeEventListener("keydown", leaveOnEscape);
+  }, [exitHref, holdsUncopiedToken, router]);
+
   const createToken = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const normalizedLabel = tokenLabel.trim();
@@ -337,10 +371,26 @@ export function WorkspaceSettings() {
   return (
     <div ref={scrollContainerRef} {...stylex.props(settings.page)}>
       <header {...stylex.props(settings.topBar)}>
-        <h1 {...stylex.props(settings.headerTitle)}>Settings</h1>
-        <span {...stylex.props(settings.workspacePill)}>
-          {workspacePillLabel}
-        </span>
+        <div {...stylex.props(settings.headerLead)}>
+          <h1 {...stylex.props(settings.headerTitle)}>Settings</h1>
+          <span {...stylex.props(settings.workspacePill)}>
+            {workspacePillLabel}
+          </span>
+        </div>
+        <ButtonLink
+          href={exitHref}
+          size="md"
+          title={
+            lastProject
+              ? `Close settings and return to “${lastProject.name}” (Esc)`
+              : "Close settings (Esc)"
+          }
+          aria-keyshortcuts="Escape"
+          xstyle={phoneTouch.on}
+        >
+          <X size={15} aria-hidden="true" />
+          {lastProject ? "Back to project" : "All projects"}
+        </ButtonLink>
       </header>
 
       <div {...stylex.props(settings.body)}>

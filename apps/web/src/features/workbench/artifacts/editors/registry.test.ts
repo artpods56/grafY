@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  parseEvalComparison,
+  parseEvalItemResult,
+  parseEvalSummary,
+} from "../artifact-renderers/eval/eval-payload";
+import {
   authorableArtifactTypes,
   getArtifactEditor,
   getDefaultPayloadForType,
   JSON_EDITOR,
+  MARKDOWN_EDITOR,
   TABLE_EDITOR,
   TEXT_EDITOR,
 } from "./registry";
@@ -16,6 +22,9 @@ describe("getArtifactEditor", () => {
     );
     expect(getArtifactEditor("table.data", 1)?.typeKey).toBe(
       TABLE_EDITOR.typeKey,
+    );
+    expect(getArtifactEditor("text.markdown", 1)?.typeKey).toBe(
+      MARKDOWN_EDITOR.typeKey,
     );
   });
 
@@ -36,6 +45,9 @@ describe("getArtifactEditor", () => {
 describe("getDefaultPayloadForType", () => {
   it("returns the specialized starter JSON for known types", () => {
     expect(getDefaultPayloadForType("scalar.text", 1)).toEqual({ value: "" });
+    expect(getDefaultPayloadForType("text.markdown", 1)).toEqual({
+      markdown: "",
+    });
     expect(getDefaultPayloadForType("scalar.integer", 1)).toEqual({
       value: 0,
     });
@@ -52,6 +64,36 @@ describe("getDefaultPayloadForType", () => {
       features: [],
       source_name: "untitled",
       bounds: null,
+    });
+  });
+
+  it("starts evaluation artifacts from payloads their cards can read", () => {
+    expect(
+      parseEvalItemResult(getDefaultPayloadForType("eval.item_result", 1)),
+    ).not.toBeNull();
+    expect(
+      parseEvalSummary(getDefaultPayloadForType("eval.summary", 1)),
+    ).not.toBeNull();
+    expect(
+      parseEvalComparison(getDefaultPayloadForType("eval.comparison", 1)),
+    ).not.toBeNull();
+  });
+
+  it("starts the other hand-written types from their required fields", () => {
+    expect(getDefaultPayloadForType("image.regions", 1)).toEqual({
+      pages: [{ index: 0, width: 1000, height: 1000 }],
+      regions: [],
+    });
+    expect(getDefaultPayloadForType("prompt.message", 2)).toEqual({
+      role: "user",
+      text: "",
+      image_refs: [],
+    });
+    expect(getDefaultPayloadForType("llm.completion", 1)).toEqual({
+      content: "",
+      model: "manual",
+      base_url: "manual",
+      message_count: 1,
     });
   });
 

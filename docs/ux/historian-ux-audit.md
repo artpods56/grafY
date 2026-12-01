@@ -16,7 +16,7 @@ Execute every task whose class is `mechanical`. Leave every `needs-design` task 
 
 ## Onboarding shipped with the historian copy pass
 
-A blank editable canvas offers its ways in, centered, until a file, step, or note is on the canvas: drop a scanned page, PDF, or spreadsheet; browse steps; or create an artifact. A file card with one output offers + Next step, which opens the same downstream list as dragging that output.
+A blank editable canvas offers its ways in, centered, until a file, step, or note is on the canvas: drop a scanned page, PDF, or spreadsheet; browse steps; or create an artifact.
 
 Browser and shell copy says Projects. The workbench rail says Library and Results. The step picker’s folded card hides the raw schema words string, boolean, and integer. Those words stay inside Technical details.
 
