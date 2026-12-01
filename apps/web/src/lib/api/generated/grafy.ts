@@ -40,6 +40,23 @@ export interface paths {
         readonly patch: operations["update_feedback_report_v1_admin_feedback__report_id__patch"];
         readonly trace?: never;
     };
+    readonly "/v1/admin/feedback/{report_id}/github-issue": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Send Feedback Report To Github */
+        readonly post: operations["send_feedback_report_to_github_v1_admin_feedback__report_id__github_issue_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/admin/feedback/{report_id}/screenshot": {
         readonly parameters: {
             readonly query?: never;
@@ -2871,6 +2888,18 @@ export interface components {
             readonly text?: string | null;
         };
         /**
+         * FeedbackIssueRequest
+         * @description The issue exactly as the operator previewed it.
+         */
+        readonly FeedbackIssueRequest: {
+            /** Body */
+            readonly body: string;
+            /** Include Screenshot */
+            readonly include_screenshot: boolean;
+            /** Title */
+            readonly title: string;
+        };
+        /**
          * FeedbackKind
          * @enum {string}
          */
@@ -2916,6 +2945,11 @@ export interface components {
         };
         /** FeedbackReportListResponse */
         readonly FeedbackReportListResponse: {
+            /**
+             * Issue Repository
+             * @description owner/name reports can be sent to; null when none is configured
+             */
+            readonly issue_repository: string | null;
             /** Items */
             readonly items: readonly components["schemas"]["FeedbackReportResponse"][];
             /** Next Before */
@@ -5708,6 +5742,41 @@ export interface operations {
         readonly requestBody: {
             readonly content: {
                 readonly "application/json": components["schemas"]["FeedbackReportUpdate"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["FeedbackReportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly send_feedback_report_to_github_v1_admin_feedback__report_id__github_issue_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly report_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["FeedbackIssueRequest"];
             };
         };
         readonly responses: {

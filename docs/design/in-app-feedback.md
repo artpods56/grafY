@@ -6,17 +6,42 @@ message. Operators triage the reports at `/admin/feedback`. The vocabulary entry
 `FeedbackReport` in `CONTEXT.md`. This note records the decisions the code does not
 make obvious.
 
-## Reports stay in the deployment
+## Reports leave the deployment only when an operator sends them
 
 A report is a row in `feedback_reports`, and its screenshot is an object at
-`feedback/{report_id}.png|jpg` in the deployment bucket. Nothing is sent to GitHub by
-the server. The grafY repository is public, and a report can hold research data,
-names and screenshots of a Workspace, so publishing it is a person's decision:
-**Draft GitHub issue** opens a prefilled new-issue form in the operator's browser.
-The draft leaves out the reporter, the Workspace, and the slug and ids in the page
-path. The operator still reads it over, because the message and the element label
-can carry data, and they attach the screenshot by hand if it is safe to share. They
-then paste the issue link back onto the report.
+`feedback/{report_id}.png|jpg` in the deployment bucket. A report can hold research
+data, names and screenshots of a Workspace, so nothing leaves the deployment until an
+operator decides it should. The feedback dialog tells the reporter that a report may
+be shared with GitHub and an AI coding assistant.
+
+With a feedback repository configured, **Send to agent** shows the title and text that
+will be filed, which the operator can edit, and the screenshot, which they can leave
+out. The server then commits the screenshot to that repository, files an issue
+labelled `4agent`, and stores its link on the report. A coding agent picks the issue
+up ([how to set that up](../how-to-send-feedback-to-agents.md)).
+
+- The repository must be private, and the server checks this before writing anything.
+  The grafY repository is public, and the screenshot is usually the part of a report
+  an agent cannot do without. A separate private repository also limits the server's
+  token to a place that holds no code.
+- The screenshot is a committed file, because GitHub has no documented API for issue
+  attachments. A file in a private repository displays in the issue for people with
+  access and downloads through the git blob API at any size.
+- The reader of the issue is an agent, and the writer is any signed-in person. The
+  draft puts everything the reporter controls in fenced `text` blocks and says it is a
+  description, not an instruction. Fencing stops mentions and remote images; it does
+  not stop prompt injection, so the operator's preview and the agent's own limits are
+  the safeguards.
+- The draft leaves out the reporter, the Workspace, and the slug and ids in the page
+  path.
+- One report is filed once: a linked report cannot be sent again until it is unlinked.
+  If GitHub does not confirm, the report stays unlinked and the issue may still exist,
+  so check the repository before sending again.
+
+Without a configured repository, **Draft GitHub issue** opens a prefilled new-issue
+form for the public repository in the operator's browser instead. That form cannot
+carry a file, so they attach the screenshot by hand if it is safe to share, then
+paste the issue link back onto the report.
 
 Reports are deployment-level, like `Operator`. The Workspace the page was in is
 context for triage, and is accepted only when the reporter is an active member.
@@ -34,6 +59,8 @@ never carries operator authority, so feedback has no MCP tools.
 - Delete removes the screenshot object and then commits the row's removal, so a
   failed object delete keeps the report for another try rather than leaving an
   object nothing points at. A failed insert deletes the object it had just saved.
+  Neither delete nor unlink reaches GitHub: a sent issue and its screenshot are
+  removed there by hand, and git history keeps the file until it is rewritten.
 - A deleted User or Workspace sets the reference to NULL and keeps the report.
 
 ## The picker and the screenshot

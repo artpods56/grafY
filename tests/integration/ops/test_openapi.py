@@ -26,6 +26,7 @@ def test_openapi_contains_exact_public_routes(settings: Settings) -> None:
     assert set(schema["paths"]) == {
         "/v1/admin/feedback",
         "/v1/admin/feedback/{report_id}",
+        "/v1/admin/feedback/{report_id}/github-issue",
         "/v1/admin/feedback/{report_id}/screenshot",
         "/v1/admin/operator",
         "/v1/admin/users/{user_id}",

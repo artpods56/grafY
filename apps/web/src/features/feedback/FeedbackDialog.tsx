@@ -122,7 +122,9 @@ export function FeedbackDialog({
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
           <DialogDescription>
-            The people who run this Grafy deployment read every report.
+            The people who run this Grafy deployment read every report. To fix
+            it, they may share it and its screenshot with GitHub and an AI
+            coding assistant.
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

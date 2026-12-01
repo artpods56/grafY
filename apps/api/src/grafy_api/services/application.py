@@ -17,6 +17,7 @@ from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import parse_oidc_domain_workspace_grants
 from grafy_core.egress import TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE, EgressPolicy
 from grafy_core.plugins import PluginRegistry
+from grafy_core.ports.feedback import FeedbackIssueTrackerPort
 from grafy_core.provider_cache import ProviderCache
 from grafy_persistence.adapters.repositories.provider_operations import (
     SqlProviderOperationStore,
@@ -36,6 +37,7 @@ from grafy_api.agents.turns import AgentService
 from grafy_api.services.families import build_application_registry
 from grafy_api.credentials import CredentialService
 from grafy_api.feedback import FeedbackService
+from grafy_api.feedback_github import GitHubFeedbackIssueTracker
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
@@ -193,10 +195,21 @@ async def build_app_resources(
         provider_secrets=settings.providers,
         credentials=credentials,
     )
+    feedback_config = settings.feedback
+    issue_tracker: FeedbackIssueTrackerPort | None = None
+    if (
+        feedback_config.feedback_github_repository is not None
+        and feedback_config.feedback_github_token is not None
+    ):
+        issue_tracker = GitHubFeedbackIssueTracker(
+            repository=feedback_config.feedback_github_repository,
+            token=feedback_config.feedback_github_token.get_secret_value(),
+        )
     feedback = FeedbackService(
         uow_factory=new_unit_of_work,
         storage=storage,
         bucket=settings.storage.storage_bucket,
+        issue_tracker=issue_tracker,
     )
     # An Agent's own key is sealed with the same deployment key as a node secret, and
     # its endpoint is dialed against the same egress grants the workbench was built with.

@@ -119,3 +119,43 @@ class FeedbackScreenshotError(GrafyCoreError):
         kind=FailureKind.VALIDATION,
         public_message="Screenshot must be a PNG or JPEG image",
     )
+
+
+class FeedbackIssueTrackerNotConfiguredError(GrafyCoreError):
+    """Raised when an operator sends a report to a tracker the deployment never set up."""
+
+    failure_spec = FailureSpec(
+        code="feedback.issue_tracker_not_configured",
+        kind=FailureKind.CONFLICT,
+        public_message="Sending to GitHub is not set up on this deployment",
+    )
+
+
+class FeedbackAlreadyLinkedError(GrafyCoreError):
+    """Raised when a report already carries an issue link and is sent again."""
+
+    failure_spec = FailureSpec(
+        code="feedback.already_linked",
+        kind=FailureKind.CONFLICT,
+        public_message="This report already has an issue; unlink it to send again",
+    )
+
+
+class FeedbackIssueTrackerPublicError(GrafyCoreError):
+    """Raised when the configured feedback repository is not private."""
+
+    failure_spec = FailureSpec(
+        code="feedback.issue_tracker_public",
+        kind=FailureKind.CONFLICT,
+        public_message="The feedback repository is public; reports are only sent to a private one",
+    )
+
+
+class FeedbackIssueTrackerError(GrafyCoreError):
+    """Raised when the issue tracker did not confirm the filed issue."""
+
+    failure_spec = FailureSpec(
+        code="feedback.issue_tracker_failed",
+        kind=FailureKind.UNAVAILABLE,
+        public_message="GitHub did not confirm the issue; check the repository before sending again",
+    )

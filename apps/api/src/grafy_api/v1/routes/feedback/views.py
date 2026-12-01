@@ -28,6 +28,7 @@ from grafy_api.v1.routes.auth.dependencies import browser_actor, operator_actor
 
 from .dependencies import FeedbackDependency
 from .models import (
+    FeedbackIssueRequest,
     FeedbackReceiptResponse,
     FeedbackReportListResponse,
     FeedbackReportResponse,
@@ -92,7 +93,11 @@ async def list_feedback_reports(
     views = await service.list_reports(status=status_filter, before=before, limit=limit)
     items = [FeedbackReportResponse.from_view(view) for view in views]
     next_before = items[-1].created_at if len(items) == limit else None
-    return FeedbackReportListResponse(items=items, next_before=next_before)
+    return FeedbackReportListResponse(
+        items=items,
+        next_before=next_before,
+        issue_repository=service.issue_repository,
+    )
 
 
 @admin_router.get("/{report_id}", response_model=FeedbackReportResponse)
@@ -135,6 +140,21 @@ async def update_feedback_report(
         status=update.status,
         github_issue_url=update.github_issue_url,
         replace_github_issue_url="github_issue_url" in update.model_fields_set,
+    )
+    return FeedbackReportResponse.from_view(view)
+
+
+@admin_router.post("/{report_id}/github-issue", response_model=FeedbackReportResponse)
+async def send_feedback_report_to_github(
+    report_id: UUID,
+    issue: FeedbackIssueRequest,
+    service: FeedbackDependency,
+) -> FeedbackReportResponse:
+    view = await service.send_to_issue_tracker(
+        report_id=report_id,
+        title=issue.title,
+        body=issue.body,
+        include_screenshot=issue.include_screenshot,
     )
     return FeedbackReportResponse.from_view(view)
 

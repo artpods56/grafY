@@ -13,6 +13,7 @@ from grafy_shared.config.auth import AuthConfig
 from grafy_shared.config.catalog import CatalogConfig
 from grafy_shared.config.egress import EgressConfig
 from grafy_shared.config.execution import ExecutionConfig
+from grafy_shared.config.feedback import FeedbackConfig
 from grafy_shared.config.keys import KeysConfig
 from grafy_shared.config.provider_cache import ProviderCacheConfig
 from grafy_shared.config.providers import ProviderSecretsConfig
@@ -34,6 +35,7 @@ __all__ = [
     "CatalogConfig",
     "EgressConfig",
     "ExecutionConfig",
+    "FeedbackConfig",
     "KeysConfig",
     "ProviderCacheConfig",
     "ProviderSecretsConfig",

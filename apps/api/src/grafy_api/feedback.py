@@ -2,9 +2,12 @@
 
 A report is about the app, not about Workspace data, so it belongs to the
 deployment. The routes decide who may call what: sending needs a browser
-session, everything else needs operator authority.
+session, everything else needs operator authority. An operator can also hand a
+report to the deployment's private issue tracker, which files it as an issue
+for an agent to pick up.
 """
 
+import asyncio
 import io
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -15,8 +18,10 @@ import structlog
 
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.feedback import (
+    FeedbackAlreadyLinkedError,
     FeedbackClient,
     FeedbackElement,
+    FeedbackIssueTrackerNotConfiguredError,
     FeedbackKind,
     FeedbackRateLimitedError,
     FeedbackReport,
@@ -25,7 +30,11 @@ from grafy_core.domain.feedback import (
     FeedbackStatus,
 )
 from grafy_core.domain.identity import ActorContext, User, Workspace
-from grafy_core.ports.feedback import FeedbackUnitOfWorkPort
+from grafy_core.ports.feedback import (
+    FeedbackIssueScreenshot,
+    FeedbackIssueTrackerPort,
+    FeedbackUnitOfWorkPort,
+)
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand
 
 logger = structlog.get_logger(__name__)
@@ -56,10 +65,15 @@ class FeedbackService:
         uow_factory: Callable[[], FeedbackUnitOfWorkPort],
         storage: FileStoragePort,
         bucket: str,
+        issue_tracker: FeedbackIssueTrackerPort | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._storage = storage
         self._bucket = bucket
+        self._issue_tracker = issue_tracker
+        # One API process, so one lock serializes sends: a report is linked to
+        # exactly one issue even when two operators click at once.
+        self._send_lock = asyncio.Lock()
 
     async def submit(
         self,
@@ -212,6 +226,71 @@ class FeedbackService:
             view = await self._view(uow, report)
             await uow.commit()
         return view
+
+    @property
+    def issue_repository(self) -> str | None:
+        if self._issue_tracker is None:
+            return None
+        return self._issue_tracker.repository
+
+    async def send_to_issue_tracker(
+        self,
+        *,
+        report_id: UUID,
+        title: str,
+        body: str,
+        include_screenshot: bool,
+    ) -> FeedbackReportView:
+        """File the report as an issue in the tracker and link the report to it.
+
+        The tracker is called outside any open unit of work: a network call must
+        not hold a database transaction. The link is written afterwards, in its
+        own unit of work, so a failed save never rolls the issue back.
+        """
+
+        if self._issue_tracker is None:
+            raise FeedbackIssueTrackerNotConfiguredError(
+                "No feedback issue tracker is configured on this deployment"
+            )
+        async with self._send_lock:
+            async with self._uow_factory() as uow:
+                report = await uow.feedback.get(report_id)
+                if report is None:
+                    raise NotFoundError("Feedback report", str(report_id))
+                if report.github_issue_url is not None:
+                    raise FeedbackAlreadyLinkedError(
+                        f"Feedback report {report_id} is already linked to "
+                        f"{report.github_issue_url}"
+                    )
+            screenshot = None
+            if include_screenshot and report.screenshot is not None:
+                # read_screenshot re-reads the report and raises the same
+                # NotFoundError when the stored object is gone.
+                _content_type, data = await self.read_screenshot(report_id)
+                filename = report.screenshot.path.rsplit("/", 1)[-1]
+                screenshot = FeedbackIssueScreenshot(filename=filename, data=data)
+            issue_url = await self._issue_tracker.file_issue(
+                title=title, body=body, screenshot=screenshot
+            )
+            try:
+                async with self._uow_factory() as uow:
+                    report = await uow.feedback.get(report_id)
+                    if report is None:
+                        raise NotFoundError("Feedback report", str(report_id))
+                    report.github_issue_url = issue_url
+                    await uow.feedback.save(report)
+                    view = await self._view(uow, report)
+                    await uow.commit()
+            except Exception:
+                # The issue exists; only the link failed. Keep the URL in the log
+                # so an operator can attach it by hand.
+                logger.exception(
+                    "feedback_issue_link_failed",
+                    report_id=str(report_id),
+                    issue_url=issue_url,
+                )
+                raise
+            return view
 
     async def delete_report(self, report_id: UUID) -> None:
         async with self._uow_factory() as uow:

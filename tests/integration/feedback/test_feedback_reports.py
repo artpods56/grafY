@@ -4,13 +4,16 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from grafy_api.auth import AuthService, IssuedSession
+from grafy_api.feedback_github import GitHubFeedbackIssueTracker
 from grafy_api.settings import Settings
 from grafy_core.application.identity import IdentityService
 from grafy_core.domain.identity import User, WorkspaceRole
+from grafy_core.ports.feedback import FeedbackIssueScreenshot
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from tests.support.clients import GrafyApi
@@ -283,3 +286,139 @@ async def test_operator_routes_refuse_everyone_else_and_page_newest_first(
             ).json()
             assert [item["id"] for item in second["items"]] == [sent[0]]
             assert second["next_before"] is None
+
+
+async def test_the_issue_tracker_route_is_operator_only_and_409_when_unconfigured(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A real token in the environment must not leak into these tests.
+    monkeypatch.delenv("GRAFY_FEEDBACK_GITHUB_REPOSITORY", raising=False)
+    monkeypatch.delenv("GRAFY_FEEDBACK_GITHUB_TOKEN", raising=False)
+    database_url = create_db_url(tmp_path, "feedback-unconfigured.sqlite3")
+    async with db(database_url) as database:
+        app_settings = with_setting_values(
+            _settings(settings, database_url, tmp_path),
+            feedback_github_repository=None,
+            feedback_github_token=None,
+        )
+        seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
+        operator = await seeder.user(email=OPERATOR_EMAIL)
+        member = await seeder.user(email="member@example.test")
+        operator_session = await _issue(app_settings, database, operator)
+        member_session = await _issue(app_settings, database, member)
+
+        with client_with_overrides(settings=app_settings) as client:
+            api = _signed_in(client, member_session)
+            sent = client.post(
+                "/v1/feedback",
+                data={"report": _report()},
+                files={"screenshot": ("shot.png", PNG, "image/png")},
+                headers=_csrf_headers(member_session),
+            )
+            assert sent.status_code == 201, sent.text
+            report_path = f"/v1/admin/feedback/{sent.json()['id']}"
+
+            # A member may not file an issue, even with a valid CSRF token.
+            refused = client.post(
+                f"{report_path}/github-issue",
+                json={"title": "Broken", "body": "Steps", "include_screenshot": False},
+                headers=_csrf_headers(member_session),
+            )
+            assert refused.status_code == 403
+
+            api.authenticate(operator_session)
+            headers = _csrf_headers(operator_session)
+            listed = client.get("/v1/admin/feedback")
+            assert listed.status_code == 200
+            assert listed.json()["issue_repository"] is None
+
+            unconfigured = client.post(
+                f"{report_path}/github-issue",
+                json={"title": "Broken", "body": "Steps", "include_screenshot": True},
+                headers=headers,
+            )
+            assert unconfigured.status_code == 409
+
+
+async def test_a_configured_tracker_files_the_issue_and_the_route_links_the_report(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GRAFY_FEEDBACK_GITHUB_REPOSITORY", raising=False)
+    monkeypatch.delenv("GRAFY_FEEDBACK_GITHUB_TOKEN", raising=False)
+    database_url = create_db_url(tmp_path, "feedback-github-issue.sqlite3")
+    async with db(database_url) as database:
+        app_settings = with_setting_values(
+            _settings(settings, database_url, tmp_path),
+            feedback_github_repository="o/r",
+            feedback_github_token=SecretStr("t"),
+        )
+        seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
+        operator = await seeder.user(email=OPERATOR_EMAIL)
+        member = await seeder.user(email="member@example.test")
+        operator_session = await _issue(app_settings, database, operator)
+        member_session = await _issue(app_settings, database, member)
+
+        filed: list[tuple[str, str, FeedbackIssueScreenshot | None]] = []
+
+        async def fake_file_issue(
+            self: GitHubFeedbackIssueTracker,
+            *,
+            title: str,
+            body: str,
+            screenshot: FeedbackIssueScreenshot | None,
+        ) -> str:
+            filed.append((title, body, screenshot))
+            return "https://github.com/o/r/issues/3"
+
+        monkeypatch.setattr(GitHubFeedbackIssueTracker, "file_issue", fake_file_issue)
+
+        with client_with_overrides(settings=app_settings) as client:
+            api = _signed_in(client, member_session)
+            sent = client.post(
+                "/v1/feedback",
+                data={"report": _report()},
+                files={"screenshot": ("shot.png", PNG, "image/png")},
+                headers=_csrf_headers(member_session),
+            )
+            assert sent.status_code == 201, sent.text
+            report_id = sent.json()["id"]
+            report_path = f"/v1/admin/feedback/{report_id}"
+
+            api.authenticate(operator_session)
+            headers = _csrf_headers(operator_session)
+            listed = client.get("/v1/admin/feedback")
+            assert listed.status_code == 200
+            assert listed.json()["issue_repository"] == "o/r"
+
+            blank = client.post(
+                f"{report_path}/github-issue",
+                json={"title": "   ", "body": "Steps", "include_screenshot": False},
+                headers=headers,
+            )
+            assert blank.status_code == 422
+
+            filed_issue = client.post(
+                f"{report_path}/github-issue",
+                json={
+                    "title": "Broken run button",
+                    "body": "Steps to reproduce",
+                    "include_screenshot": True,
+                },
+                headers=headers,
+            )
+            assert filed_issue.status_code == 200, filed_issue.text
+            assert (
+                filed_issue.json()["github_issue_url"]
+                == "https://github.com/o/r/issues/3"
+            )
+
+            [(title, body, screenshot)] = filed
+            assert (title, body) == ("Broken run button", "Steps to reproduce")
+            assert screenshot is not None
+            assert screenshot.filename == f"{report_id}.png"
+            assert screenshot.data == PNG
+
+            relisted = client.get("/v1/admin/feedback")
+            assert relisted.json()["issue_repository"] == "o/r"
+            [item] = relisted.json()["items"]
+            assert item["github_issue_url"] == "https://github.com/o/r/issues/3"
