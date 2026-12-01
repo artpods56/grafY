@@ -75,6 +75,16 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
             OpenAICompatibleConfig,
             {
                 "temperature": {"x-grafy-advanced": True, "x-grafy-widget": "slider"},
+                "reasoning_effort": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-widget": "segmented",
+                    "x-grafy-enum-labels": {
+                        "default": "Default",
+                        "low": "Low",
+                        "medium": "Medium",
+                        "high": "High",
+                    },
+                },
                 "schema_name": {
                     "x-grafy-visible-when": {"portConnected": "json_schema"}
                 },

@@ -23,6 +23,7 @@ from grafy_plugin_llm.openai_compatible_sdk import (
     OPENAI_COMPATIBLE_MAX_IMAGES,
     OpenAICompatibleSdkProvider,
 )
+from grafy_plugin_llm.reasoning import ReasoningEffortLevel
 from tests.support.egress import (
     loopback_http_listener,
     no_grants,
@@ -303,6 +304,12 @@ def test_config_bounds_sdk_retries(max_retries: int) -> None:
         OpenAICompatibleConfig(max_retries=max_retries)
 
 
+@pytest.mark.parametrize("effort", ["none", "minimal", "xhigh", ""])
+def test_config_rejects_a_reasoning_level_gateways_disagree_on(effort: str) -> None:
+    with pytest.raises(ValidationError):
+        OpenAICompatibleConfig.model_validate({"reasoning_effort": effort})
+
+
 async def test_provider_posts_text_chat_completion_with_bearer_secret(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -360,6 +367,43 @@ async def test_provider_posts_text_chat_completion_with_bearer_secret(
             "total_tokens": 16,
         },
     }
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+async def test_provider_sends_a_chosen_reasoning_level(
+    monkeypatch: pytest.MonkeyPatch, effort: ReasoningEffortLevel
+) -> None:
+    recorder = RequestRecorder(completion_response())
+    provider = sdk_provider(monkeypatch, recorder)
+
+    await provider.complete(
+        [PromptMessage(role=PromptMessageRole.USER, text="What is 6 times 7?")],
+        None,
+        OpenAICompatibleConfig(model="reasoning-model", reasoning_effort=effort),
+        SecretStr("secret-provider-key"),
+        workspace_id=WORKSPACE_ID,
+    )
+
+    assert json.loads(recorder.requests[0].content)["reasoning_effort"] == effort
+
+
+async def test_provider_omits_reasoning_effort_for_the_default_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = RequestRecorder(completion_response())
+    provider = sdk_provider(monkeypatch, recorder)
+
+    await provider.complete(
+        [PromptMessage(role=PromptMessageRole.USER, text="What is 6 times 7?")],
+        None,
+        OpenAICompatibleConfig(model="plain-model"),
+        SecretStr("secret-provider-key"),
+        workspace_id=WORKSPACE_ID,
+    )
+
+    # A model that cannot reason rejects the parameter even as a null, so the
+    # default has to leave no trace of it in the body.
+    assert "reasoning_effort" not in json.loads(recorder.requests[0].content)
 
 
 async def test_provider_requests_and_validates_structured_output(

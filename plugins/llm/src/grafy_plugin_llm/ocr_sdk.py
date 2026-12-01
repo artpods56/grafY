@@ -40,6 +40,7 @@ from grafy_plugin_llm.ocr import (
     VisionLlmOcrProviderError,
 )
 from grafy_plugin_llm.openai_compatible_sdk import egress_rejection, safe_default_headers
+from grafy_plugin_llm.reasoning import reasoning_effort_param
 
 VISION_LLM_OCR_MAX_IMAGE_BYTES: Final = 20_000_000
 _DIRECT_IMAGE_TYPES: Final = frozenset(
@@ -129,7 +130,7 @@ def _status_guidance(status_code: int) -> str:
     if status_code == 400:
         return (
             "The provider rejected the request. Check whether the model "
-            "accepts image inputs."
+            "accepts image inputs and the chosen reasoning level."
         )
     if status_code == 401:
         return "The provider did not accept the configured API key."
@@ -220,6 +221,9 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
             "temperature": config.temperature,
             "max_completion_tokens": config.max_completion_tokens,
         }
+        level = reasoning_effort_param(config.reasoning_effort)
+        if level is not None:
+            request["reasoning_effort"] = level
         endpoint = f"{config.base_url}/chat/completions"
         api_key_value = api_key.get_secret_value()
 

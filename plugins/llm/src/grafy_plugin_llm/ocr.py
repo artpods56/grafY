@@ -21,6 +21,10 @@ from grafy_plugin_llm.openai_compatible import (
     validate_openai_base_url,
     verify_openai_compatible_api_key,
 )
+from grafy_plugin_llm.reasoning import (
+    REASONING_EFFORT_LABELS,
+    ReasoningEffortChoice,
+)
 
 _DEFAULT_SYSTEM_PROMPT = (
     "Transcribe the document accurately into clean Markdown. "
@@ -62,6 +66,19 @@ class VisionLlmOcrConfig(NodeConfig):
         title="Temperature",
         description="Sampling temperature passed to the provider.",
         json_schema_extra=field_ui(advanced=True, widget="slider"),
+    )
+    reasoning_effort: ReasoningEffortChoice = Field(
+        default="default",
+        title="Reasoning level",
+        description=(
+            "How much a reasoning model may think before transcribing. Default "
+            "sends no level and leaves the model's own setting alone. More "
+            "thinking costs time and tokens, and a model that cannot reason "
+            "rejects the levels."
+        ),
+        json_schema_extra=field_ui(
+            advanced=True, widget="segmented", enum_labels=REASONING_EFFORT_LABELS
+        ),
     )
     max_completion_tokens: int = Field(
         default=4_096,

@@ -42,6 +42,7 @@ from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.ocr import OCR_API_KEY
 from grafy_plugin_llm.openai_compatible import verify_openai_compatible_api_key
 from grafy_plugin_llm.plugin import LLM as LOADED_LLM
+from grafy_plugin_llm.reasoning import ReasoningEffortChoice, ReasoningEffortLevel
 from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
 from grafy_plugin_map_toponyms.tiff_recognition import (
     ReadTiffTextNode,
@@ -263,6 +264,7 @@ def test_config_defaults_and_ui_metadata() -> None:
     assert config.base_url == "https://api.openai.com/v1"
     assert config.model == "gpt-4.1-mini"
     assert config.temperature == 0.0
+    assert config.reasoning_effort == "default"
     assert config.max_completion_tokens == 4_096
     assert config.max_sheet_crops == 16
     assert config.max_sheet_edge == 1_536
@@ -276,6 +278,14 @@ def test_config_defaults_and_ui_metadata() -> None:
     assert properties["base_url"]["x-grafy-advanced"] is True
     assert properties["temperature"]["x-grafy-widget"] == "slider"
     assert properties["temperature"]["x-grafy-advanced"] is True
+    assert properties["reasoning_effort"]["x-grafy-advanced"] is True
+    assert properties["reasoning_effort"]["x-grafy-widget"] == "segmented"
+    assert properties["reasoning_effort"]["enum"] == [
+        "default",
+        "low",
+        "medium",
+        "high",
+    ]
     assert properties["max_sheet_crops"]["x-grafy-advanced"] is True
     assert properties["max_sheet_edge"]["x-grafy-advanced"] is True
     assert properties["max_concurrency"]["x-grafy-advanced"] is True
@@ -295,6 +305,12 @@ def test_config_defaults_and_ui_metadata() -> None:
 def test_config_rejects_unsafe_base_urls(base_url: str) -> None:
     with pytest.raises(ValidationError):
         VisionLlmCropReaderConfig(base_url=base_url)
+
+
+@pytest.mark.parametrize("effort", ["none", "minimal", "xhigh", ""])
+def test_config_rejects_a_reasoning_level_gateways_disagree_on(effort: str) -> None:
+    with pytest.raises(ValidationError):
+        VisionLlmCropReaderConfig.model_validate({"reasoning_effort": effort})
 
 
 def test_node_contract_registration_pack_and_deployment_default() -> None:
@@ -438,6 +454,26 @@ def test_cache_identity_includes_output_affecting_options_only() -> None:
     assert len(long_rev) <= 255
 
 
+def test_a_named_reasoning_level_busts_the_crop_reading_cache() -> None:
+    provider = FakeCropProvider(["ok"])
+
+    def reader(effort: ReasoningEffortChoice) -> VisionLlmCropTextReader:
+        return VisionLlmCropTextReader(
+            config=VisionLlmCropReaderConfig(reasoning_effort=effort),
+            api_key=SecretStr(API_KEY),
+            workspace_id=WORKSPACE_ID,
+            provider=provider,
+        )
+
+    # Readings cached before the level existed stay reusable, so only a named
+    # level joins the identity, and a changed level never reads the old answer.
+    assert "reasoning_effort" not in reader("default").cache_identity().options_payload()
+    assert reader("low").cache_identity().options_payload()["reasoning_effort"] == "low"
+    assert reader("default").cache_identity() != reader("low").cache_identity()
+    assert reader("low").cache_identity() != reader("high").cache_identity()
+    assert reader("low").cache_identity() == reader("low").cache_identity()
+
+
 async def test_node_resolves_secret_and_supports_bound_context() -> None:
     secret = SecretStr(API_KEY)
     secrets = FakeNodeSecrets(secret)
@@ -562,6 +598,59 @@ async def test_sdk_falls_back_when_endpoint_rejects_json_schema_response_format(
     assert [item.text for item in readings] == ["Alpha", "Alpha"]
     # First sheet probed json_schema -> 400 -> retried without; second skipped json_schema.
     assert seen_response_formats == [True, False, False]
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+async def test_sdk_sends_a_chosen_reasoning_level_on_every_sheet(
+    monkeypatch: pytest.MonkeyPatch, effort: ReasoningEffortLevel
+) -> None:
+    sent: list[object] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = _payload(request)
+        sent.append(payload.get("reasoning_effort"))
+        return completion_response(
+            content=json.dumps({"readings": [{"id": 1, "text": "Alpha"}]})
+        )
+
+    recorder = RequestRecorder(respond)
+    recorder.install(monkeypatch)
+    provider = VisionLlmCropReaderSdkProvider()
+
+    await provider.recognize(
+        crops=[_crop_png(), _crop_png()],
+        config=VisionLlmCropReaderConfig(
+            reasoning_effort=effort, max_sheet_crops=1, max_concurrency=1
+        ),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+    )
+
+    assert sent == [effort, effort]
+
+
+async def test_sdk_leaves_reasoning_effort_off_the_sheet_until_one_is_chosen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert "reasoning_effort" not in _payload(request)
+        return completion_response(
+            content=json.dumps({"readings": [{"id": 1, "text": "Alpha"}]})
+        )
+
+    recorder = RequestRecorder(respond)
+    recorder.install(monkeypatch)
+    provider = VisionLlmCropReaderSdkProvider()
+
+    readings = await provider.recognize(
+        crops=[_crop_png()],
+        config=VisionLlmCropReaderConfig(max_sheet_crops=1, max_concurrency=1),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+    )
+
+    assert [item.text for item in readings] == ["Alpha"]
+    assert len(recorder.requests) == 1
 
 
 async def test_sdk_bisects_sheet_on_missing_id_or_invalid_json(

@@ -35,6 +35,7 @@ from grafy_plugin_llm.ocr import (
 from grafy_plugin_llm.ocr_sdk import VisionLlmOcrSdkProvider
 from grafy_plugin_llm.openai_compatible import verify_openai_compatible_api_key
 from grafy_plugin_llm.plugin import LLM as LOADED_LLM
+from grafy_plugin_llm.reasoning import ReasoningEffortLevel
 from grafy_shared.config.catalog import CatalogOverrides
 from grafy_shared.config.providers import ProviderSecretsConfig
 from grafy_workbench.ocr.nodes import OcrConfig, OcrInput, OcrNode
@@ -265,6 +266,7 @@ def test_config_defaults_and_prompt_fields_use_textareas() -> None:
     assert "clean Markdown" in config.system_prompt
     assert "headings" in config.system_prompt
     assert config.temperature == 0.0
+    assert config.reasoning_effort == "default"
     assert config.max_completion_tokens == 4_096
     assert config.timeout_ms == 120_000
     assert config.max_retries == 0
@@ -282,6 +284,18 @@ def test_config_defaults_and_prompt_fields_use_textareas() -> None:
         "x-grafy-widget": "slider",
     }
     assert properties["max_completion_tokens"]["x-grafy-advanced"] is True
+    assert properties["reasoning_effort"] == {
+        **properties["reasoning_effort"],
+        "enum": ["default", "low", "medium", "high"],
+        "x-grafy-advanced": True,
+        "x-grafy-widget": "segmented",
+        "x-grafy-enum-labels": {
+            "default": "Default",
+            "low": "Low",
+            "medium": "Medium",
+            "high": "High",
+        },
+    }
     assert properties["timeout_ms"]["x-grafy-advanced"] is True
     assert properties["max_retries"]["x-grafy-advanced"] is True
 
@@ -314,6 +328,12 @@ def test_config_accepts_https_and_loopback_http() -> None:
 def test_config_rejects_unsafe_base_urls(base_url: str) -> None:
     with pytest.raises(ValidationError):
         VisionLlmOcrConfig(base_url=base_url)
+
+
+@pytest.mark.parametrize("effort", ["none", "minimal", "xhigh", "off", ""])
+def test_config_rejects_a_reasoning_level_gateways_disagree_on(effort: str) -> None:
+    with pytest.raises(ValidationError):
+        VisionLlmOcrConfig.model_validate({"reasoning_effort": effort})
 
 
 def test_provider_node_is_markdown_only_and_reuses_the_openai_verifier() -> None:
@@ -464,6 +484,37 @@ async def test_blank_prompts_omit_text_parts(monkeypatch: pytest.MonkeyPatch) ->
     parts = _user_parts(payload)
     assert len(parts) == 1
     assert _as_object_dict(parts[0])["type"] == "image_url"
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+async def test_a_chosen_reasoning_level_goes_on_the_request(
+    monkeypatch: pytest.MonkeyPatch, effort: ReasoningEffortLevel
+) -> None:
+    recorder = RequestRecorder(completion_response())
+    provider = _provider(monkeypatch, recorder)
+    await provider.process(
+        document=_image(b"png", "image/png"),
+        config=VisionLlmOcrConfig(reasoning_effort=effort),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+    )
+    assert _payload(recorder.requests[0])["reasoning_effort"] == effort
+
+
+async def test_the_default_reasoning_level_leaves_the_parameter_off_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = RequestRecorder(completion_response())
+    provider = _provider(monkeypatch, recorder)
+    await provider.process(
+        document=_image(b"png", "image/png"),
+        config=VisionLlmOcrConfig(),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+    )
+    # A non-reasoning model rejects the parameter even as a null, so a graph
+    # saved before the level existed must keep sending exactly what it sent then.
+    assert "reasoning_effort" not in _payload(recorder.requests[0])
 
 
 @pytest.mark.parametrize(

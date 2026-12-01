@@ -24,7 +24,9 @@ from openai import (
     AsyncOpenAI,
     ContentFilterFinishReasonError,
     LengthFinishReasonError,
+    Omit,
     OpenAIError,
+    omit,
 )
 from openai.types.chat import (
     ChatCompletionContentPartImageParam,
@@ -47,6 +49,7 @@ from grafy_plugin_llm.crop_reader import (
 )
 from grafy_plugin_llm.crop_sheet import CropSheetError, PackedCropSheet, pack_crop_sheets
 from grafy_plugin_llm.openai_compatible_sdk import egress_rejection, safe_default_headers
+from grafy_plugin_llm.reasoning import ReasoningEffortLevel, reasoning_effort_param
 
 OUTPUT_CONTRACT_INSTRUCTIONS: Final = (
     "You will receive a contact-sheet image containing numbered text crops. "
@@ -137,7 +140,7 @@ def _status_guidance(status_code: int) -> str:
     if status_code == 400:
         return (
             "The provider rejected the request. Check whether the model "
-            "accepts image inputs."
+            "accepts image inputs and the chosen reasoning level."
         )
     if status_code == 401:
         return "The provider did not accept the configured API key."
@@ -415,6 +418,13 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
             crop_count=expected_count,
         )
 
+        # A level the author did not choose stays off the request. Both calls take
+        # it as a named parameter, so the SDK's "not given" sentinel is what omits
+        # it: a null there would reach the body, and a model that cannot reason
+        # rejects the parameter in either form.
+        level = reasoning_effort_param(config.reasoning_effort)
+        effort: ReasoningEffortLevel | Omit = omit if level is None else level
+
         async def send(*, with_schema: bool):
             if with_schema:
                 return await client.chat.completions.with_raw_response.parse(
@@ -422,6 +432,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                     messages=messages,
                     temperature=config.temperature,
                     max_completion_tokens=config.max_completion_tokens,
+                    reasoning_effort=effort,
                     response_format=_SheetReadingsResponse,
                 )
             return await client.chat.completions.with_raw_response.create(
@@ -429,6 +440,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                 messages=messages,
                 temperature=config.temperature,
                 max_completion_tokens=config.max_completion_tokens,
+                reasoning_effort=effort,
             )
 
         try:
