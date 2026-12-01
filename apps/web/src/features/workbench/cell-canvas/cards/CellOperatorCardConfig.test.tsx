@@ -376,9 +376,9 @@ describe("CellOperatorCard credentials dialog", () => {
     ).toEqual(["Shared in workspace", "Only you"]);
     const team = row(list, "credential:vault-key");
     expect(team?.getAttribute("aria-checked")).toBe("true");
-    // One line: the name, that everyone runs it, and which provider it is.
-    expect(team?.textContent).toBe("Team gatewayeveryone's defaultOpenRouter");
-    expect(team?.getAttribute("title")).toBe("openrouter.ai  ••••1234");
+    // One line: the name, that everyone runs it, and the key's tail.
+    expect(team?.textContent).toBe("Team gatewayeveryone's default••••1234");
+    expect(team?.getAttribute("title")).toBe("OpenRouter  openrouter.ai");
     expect(
       team?.querySelector('[data-provider-icon="openrouter"]'),
     ).not.toBeNull();

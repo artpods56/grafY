@@ -33,9 +33,11 @@ export interface ConnectionRow {
   id: string;
   group: ConnectionGroup;
   label: string;
-  /** Right-aligned: which provider the key is for, or what the row means. */
-  aside: string | null;
-  /** The host and the key's last characters, for the row's tooltip. */
+  /** After the name: an endpoint the person typed, or what the row means. */
+  note: string | null;
+  /** Right-aligned: the key's last characters, to tell keys apart. */
+  keyHint: string | null;
+  /** Which provider and endpoint, for the row's tooltip. */
   tooltip: string | null;
   icon: ConnectionIcon;
   verification: CredentialVerificationStatus | null;
@@ -65,11 +67,13 @@ export function credentialEndpoint(credential: Credential): string | null {
   return credentialHost(inferPreset(credential.provider_kind, null).baseUrl);
 }
 
-/** `OpenRouter`; a Custom endpoint says its host instead. */
-function providerName(credential: Credential): string {
+/**
+ * The endpoint worth saying on the row: one the person typed (a local Ollama,
+ * a Custom gateway). A known provider's own endpoint goes without saying.
+ */
+function typedEndpoint(credential: Credential): string | null {
   const preset = inferPreset(credential.provider_kind, credential.base_url);
-  if (preset.id !== "custom") return preset.name;
-  return credentialEndpoint(credential) ?? preset.name;
+  return preset.editUrl ? credentialEndpoint(credential) : null;
 }
 
 type CommonBinding =
@@ -89,7 +93,8 @@ function missingRow(): ConnectionRow {
     id: "credential:missing",
     group: "default",
     label: "Key unavailable",
-    aside: "Removed or no longer shared",
+    note: "Removed or no longer shared",
+    keyHint: null,
     tooltip: null,
     icon: "none",
     verification: null,
@@ -131,7 +136,8 @@ export function connectionRows({
       id: "personal",
       group: "default",
       label: "Each person picks their own",
-      aside: null,
+      note: null,
+      keyHint: null,
       tooltip: "Runs with the key of whoever starts the run",
       icon: "user",
       verification: null,
@@ -164,9 +170,13 @@ export function connectionRows({
         id: `credential:${credential.id}`,
         group,
         label: credential.label,
-        aside: providerName(credential),
+        note: typedEndpoint(credential),
+        keyHint: credential.key_hint ?? null,
         tooltip:
-          [credentialEndpoint(credential), credential.key_hint]
+          [
+            inferPreset(credential.provider_kind, credential.base_url).name,
+            credentialEndpoint(credential),
+          ]
             .filter(Boolean)
             .join("  ") || null,
         icon: inferPreset(credential.provider_kind, credential.base_url).icon,
@@ -194,9 +204,10 @@ export function connectionRows({
       id: "deployment_default",
       group: "server",
       label: "Server key",
-      aside: status.deployment_default_available
+      note: status.deployment_default_available
         ? "Set up by your admin"
         : "No longer available",
+      keyHint: null,
       tooltip: null,
       icon: "server",
       verification: null,

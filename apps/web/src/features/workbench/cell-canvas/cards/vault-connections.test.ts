@@ -64,11 +64,12 @@ describe("connectionRows", () => {
       ["workspace", "credential:broken", false],
       ["personal", "credential:mine", true],
     ]);
-    // Each key says which provider it is for; host and tail go to the tooltip.
+    // A known provider's endpoint goes without saying; the tail tells keys apart.
     expect(rows[0]).toMatchObject({
       icon: "openrouter",
-      aside: "OpenRouter",
-      tooltip: "openrouter.ai  ••••1111",
+      note: null,
+      keyHint: "••••1111",
+      tooltip: "OpenRouter  openrouter.ai",
       everyonesDefault: true,
       // Picking everyone's default is following it.
       selection: { scope: "personal", binding: { mode: "none" } },
@@ -76,10 +77,26 @@ describe("connectionRows", () => {
     // An OpenAI-compatible key saved without an endpoint runs against OpenAI.
     expect(rows[2]).toMatchObject({
       icon: "openai",
-      aside: "OpenAI",
+      note: null,
       everyonesDefault: false,
     });
     expect(rows[1]?.disabled).toBe(true);
+  });
+
+  it("says an endpoint the person typed", () => {
+    const [ollama, custom] = connectionRows({
+      scope: "personal",
+      status,
+      credentials: [
+        key({ id: "o", base_url: "http://localhost:11434/v1" }),
+        key({ id: "c", base_url: "https://gateway.example.org/v1" }),
+      ],
+    });
+    expect(ollama).toMatchObject({ icon: "ollama", note: "localhost:11434" });
+    expect(custom).toMatchObject({
+      icon: "globe",
+      note: "gateway.example.org",
+    });
   });
 
   it("chooses everyone's default for someone who has not picked", () => {

@@ -97,16 +97,18 @@ const styles = stylex.create({
     letterSpacing: "0.05em",
     textTransform: "uppercase",
   },
+  // Every row keeps the re-verify column, so status dots line up whether
+  // the chosen row draws its button there or not.
   rowWrap: {
     minWidth: 0,
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
+    gridTemplateColumns: "minmax(0, 1fr) 28px",
+    paddingInlineEnd: "4px",
     alignItems: "center",
     borderRadius: tokens.radiusMd,
   },
   /** The chosen key: a soft fill, nothing raised. */
   rowWrapActive: {
-    paddingInlineEnd: "4px",
     backgroundColor: tokens.colorSurfaceRaised,
   },
   row: {
@@ -140,7 +142,10 @@ const styles = stylex.create({
   },
   /** Said after the name, quieter than it: not a pill. */
   rowNote: {
-    flexShrink: 0,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,
     fontWeight: 400,
@@ -152,6 +157,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   /** What tells two rows apart: a key's tail, or the key a default runs. */
+  mono: { fontFamily: MONO_FONT, letterSpacing: "0.04em" },
   rowAside: {
     minWidth: 0,
     maxWidth: "160px",
@@ -516,6 +522,11 @@ export function CellVaultCredential({
                         <span {...stylex.props(styles.rowLabel)}>
                           {row.label}
                         </span>
+                        {row.note && (
+                          <span {...stylex.props(styles.rowNote)}>
+                            {row.note}
+                          </span>
+                        )}
                         {row.everyonesDefault && (
                           <span
                             data-everyones-default="true"
@@ -525,9 +536,9 @@ export function CellVaultCredential({
                           </span>
                         )}
                       </span>
-                      {row.aside ? (
-                        <span {...stylex.props(styles.rowAside)}>
-                          {row.aside}
+                      {row.keyHint ? (
+                        <span {...stylex.props(styles.rowAside, styles.mono)}>
+                          {row.keyHint}
                         </span>
                       ) : (
                         <span />
