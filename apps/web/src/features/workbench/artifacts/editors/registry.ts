@@ -51,10 +51,19 @@ const editorsByKey = new Map(
 );
 
 /**
- * Starter payloads the server accepts as they are. `html.page`, the map layer
- * and document, and the TIFF text types have none: each must name an artifact
- * that already exists.
+ * Types the create picker shows as not supported: a new one has to point at
+ * something that already exists (another artifact, or a map service), so there
+ * is no starter to give it. Editing and duplicating an existing one still work.
  */
+export const UNSUPPORTED_CREATE_TYPES: ReadonlySet<string> = new Set([
+  "html.page@1",
+  "geo.map_layer@1",
+  "geo.map_document@1",
+  "ocr.tiff_text_regions@1",
+  "ocr.tiff_recognized_text@1",
+]);
+
+/** Starter payloads the server accepts as they are. */
 const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
   "scalar.text@1": TEXT_EDITOR.createDefaultPayload,
   "scalar.integer@1": () => ({ value: 0 }),

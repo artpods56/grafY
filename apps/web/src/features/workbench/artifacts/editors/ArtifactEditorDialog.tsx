@@ -26,6 +26,7 @@ import {
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { artifactTypeKey } from "../artifact-type-key";
 import { formatArtifactTypeLabel } from "../artifact-type-label";
 import {
   initialArtifactEditorDialogState,
@@ -39,6 +40,7 @@ import {
   getArtifactEditor,
   getDefaultPayloadForType,
   JSON_EDITOR,
+  UNSUPPORTED_CREATE_TYPES,
 } from "./registry";
 import type { ArtifactEditorIntent, ArtifactEditorSession } from "./types";
 
@@ -277,14 +279,23 @@ function ArtifactEditorDialogSession({
                   <option value="" disabled>
                     Choose a type
                   </option>
-                  {authorable.map((type) => (
-                    <option
-                      key={`${type.key.id}@${type.key.schema_version}`}
-                      value={`${type.key.id}@${type.key.schema_version}`}
-                    >
-                      {formatArtifactTypeLabel(type.key, artifactTypes)}
-                    </option>
-                  ))}
+                  {authorable.map((type) => {
+                    const typeKey = artifactTypeKey(type.key);
+                    const unsupported = UNSUPPORTED_CREATE_TYPES.has(typeKey);
+                    const label = formatArtifactTypeLabel(
+                      type.key,
+                      artifactTypes,
+                    );
+                    return (
+                      <option
+                        key={typeKey}
+                        value={typeKey}
+                        disabled={unsupported}
+                      >
+                        {unsupported ? `${label} (not supported yet)` : label}
+                      </option>
+                    );
+                  })}
                 </Select>
               </Field>
             )}
