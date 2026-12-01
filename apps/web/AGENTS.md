@@ -33,8 +33,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - The focus view (`cell-canvas/CellFocusView.tsx`) draws a card a second time
   through `renderCard(card, focusCells)`, at col/row 0 with the pane's size, held,
   and with no drag, wiring, resize or remove handlers; its ports still draw. Anything a card kind does
-  with its world position or with a canvas-only gesture (a sequence spread,
-  + Next step) must be skipped when `focused` is set.
+  with its world position or with a canvas-only gesture (a sequence spread)
+  must be skipped when `focused` is set.
 
 <!-- END:grafy-workbench-rules -->
 

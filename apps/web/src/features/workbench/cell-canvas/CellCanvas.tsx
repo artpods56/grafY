@@ -254,11 +254,6 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   onArtifactSaveToLibrary?: (cardId: string) => void;
   onArtifactEdit?: (cardId: string) => void;
   onArtifactDuplicateAndEdit?: (cardId: string) => void;
-  /**
-   * Opens downstream discovery from an artifact card that has one output.
-   * The point sits just to the right of that card.
-   */
-  onArtifactNextStep?: (cardId: string, world: WorldPoint) => void;
   /** Whether one artifact card's items may join another's sequence. */
   canMergeArtifactCards?: (
     sourceCardId: string,
@@ -552,7 +547,6 @@ export function CellCanvas({
   onArtifactSaveToLibrary,
   onArtifactEdit,
   onArtifactDuplicateAndEdit,
-  onArtifactNextStep,
   canMergeArtifactCards,
   onMergeArtifactCards,
   onReorderArtifactCardItem,
@@ -2224,19 +2218,6 @@ export function CellCanvas({
             onEdit={editable ? onArtifactEdit : undefined}
             onDuplicateAndEdit={
               editable ? onArtifactDuplicateAndEdit : undefined
-            }
-            onNextStep={
-              !focused &&
-              editable &&
-              onArtifactNextStep &&
-              card.ports.filter((port) => port.direction === "output")
-                .length === 1
-                ? () =>
-                    onArtifactNextStep(card.id, {
-                      x: (card.col + card.widthCells) * CELL_SIZE + 48,
-                      y: (card.row + card.heightCells / 2) * CELL_SIZE,
-                    })
-                : undefined
             }
             // A sequence spreads on the canvas, behind the focus view.
             onExpandSequence={focused ? undefined : toggleSequence}
