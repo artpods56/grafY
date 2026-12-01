@@ -4,6 +4,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ARTIFACT_CARD_OUTPUT_HANDLE } from "../artifacts/artifact-connections";
 import { DEFAULT_NODE_WIDTH } from "../authoring/node-layout";
 import { CellCanvas, type CellCanvasHandle } from "./CellCanvas";
 import type {
@@ -128,6 +129,57 @@ describe("CellPortChooser", () => {
     expect(event.targetCell.col).toBe(
       Math.floor(event.worldPoint.x / CELL_SIZE),
     );
+  });
+
+  it("asks for a step after an artifact card's output", () => {
+    const onConnectDropEmpty =
+      vi.fn<(event: CellConnectDropEmptyEvent) => void>();
+    openChooser({
+      graph: {
+        cards: [
+          {
+            ...LONE_GRAPH.cards[0]!,
+            kind: "artifact",
+            ports: [
+              {
+                id: ARTIFACT_CARD_OUTPUT_HANDLE,
+                name: "value",
+                direction: "output",
+                rowOffset: 2,
+                artifactTypeId: "scalar.text",
+                shape: "one",
+              },
+            ],
+          },
+        ],
+        pipes: [],
+      },
+      surfaceById: {
+        reader: {
+          kind: "artifact",
+          previewKind: "markdown",
+          artifactTypeId: "scalar.text",
+          typeLabel: "Text value",
+        },
+      },
+      onConnectDropEmpty,
+    });
+
+    // One port: the chooser opens on it, with no port list first.
+    React.act(() =>
+      document
+        .querySelector<HTMLButtonElement>(
+          `[data-port-chooser-add-node="${ARTIFACT_CARD_OUTPUT_HANDLE}"]`,
+        )
+        ?.click(),
+    );
+
+    expect(onConnectDropEmpty.mock.calls[0]?.[0]).toMatchObject({
+      sourceCardId: "reader",
+      sourcePortId: ARTIFACT_CARD_OUTPUT_HANDLE,
+      direction: "downstream",
+      trigger: "chooser",
+    });
   });
 
   it("places a node for an input a node's width left of the card", () => {
