@@ -118,11 +118,17 @@ const dot = stylex.create({
     width: "7px",
     height: "7px",
     borderRadius: "9999px",
+    backgroundColor: "currentColor",
+    boxShadow:
+      "0 0 0 2px color-mix(in oklab, currentColor 20%, transparent), 0 0 6px color-mix(in oklab, currentColor 35%, transparent)",
   },
-  success: { backgroundColor: tokens.colorSuccess },
-  warning: { backgroundColor: tokens.colorWarning },
-  danger: { backgroundColor: tokens.colorDanger },
-  neutral: { backgroundColor: tokens.colorSubtle },
+  success: { color: tokens.colorSuccess },
+  warning: { color: tokens.colorWarning },
+  danger: { color: tokens.colorDanger },
+  neutral: {
+    color: tokens.colorSubtle,
+    boxShadow: "0 0 0 2px color-mix(in oklab, currentColor 14%, transparent)",
+  },
 });
 
 /** A verification result as a toned dot, for a dense row that names it in a tooltip. */

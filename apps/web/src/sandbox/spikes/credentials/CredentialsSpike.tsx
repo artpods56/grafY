@@ -195,43 +195,6 @@ interface Variant {
 
 const VARIANTS: readonly Variant[] = [
   {
-    id: "needed",
-    label: "Inline · not set",
-    caption:
-      "A node-owned key with nothing saved yet. The header dot is amber: the card says it needs a key at rest.",
-    initial: "unconfigured",
-    inputs: () => [inline("unconfigured")],
-  },
-  {
-    id: "configured",
-    label: "Inline · configured",
-    caption:
-      "A saved key is never read back. The input becomes “Replace key” and Remove unlocks.",
-    initial: "configured",
-    inputs: (state) => [inline(state)],
-  },
-  {
-    id: "stale",
-    label: "Inline · stale",
-    caption:
-      "The settings the key is bound to changed, so the old key no longer applies to this node.",
-    initial: "stale",
-    inputs: () => [inline("stale")],
-  },
-  {
-    id: "error",
-    label: "Inline · error",
-    caption:
-      "The provider refused the pasted key. Its message replaces the hint.",
-    initial: "error",
-    inputs: () => [
-      {
-        ...inline("error"),
-        message: "The provider returned 401 for that key.",
-      },
-    ],
-  },
-  {
     id: "vault-shared",
     label: "Vault · shared key",
     caption:
