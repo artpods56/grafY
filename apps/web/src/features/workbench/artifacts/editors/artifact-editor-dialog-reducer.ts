@@ -43,6 +43,7 @@ export type ArtifactEditorDialogAction =
       schemaVersion: number;
       payload: Record<string, unknown>;
     }
+  | { type: "change-type" }
   | { type: "loaded"; payload: Record<string, unknown> }
   | { type: "load-failed"; error: string }
   | { type: "set-raw-mode"; rawMode: boolean }
@@ -143,6 +144,20 @@ export function reduceArtifactEditorDialog(
         rawMode: false,
         saving: false,
         error: null,
+      };
+    }
+    case "change-type": {
+      if (
+        state.status !== "ready" ||
+        state.intent.kind !== "create" ||
+        state.saving
+      ) {
+        return state;
+      }
+      return {
+        status: "pick-type",
+        workspaceId: state.workspaceId,
+        intent: state.intent,
       };
     }
     case "loaded": {

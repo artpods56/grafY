@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactTypeSpec } from "@/lib/api";
 
 import { ArtifactEditorDialog } from "./ArtifactEditorDialog";
+import { filterAndGroupArtifactTypes } from "./artifact-type-picker";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -24,22 +25,64 @@ function artifactType(
   id: string,
   title: string,
   authorable: boolean,
+  extensions?: readonly string[],
 ): ArtifactTypeSpec {
   return {
     key: { id, schema_version: 1 },
     title,
     authorable,
+    extensions,
   } as ArtifactTypeSpec;
 }
 
-function buttonNamed(name: string): HTMLButtonElement | undefined {
-  return [...document.body.querySelectorAll("button")].find(
-    (button) => button.textContent === name,
-  );
+function optionNamed(name: string): HTMLButtonElement | undefined {
+  return [
+    ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+  ].find((button) => button.textContent?.includes(name));
 }
 
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+describe("filterAndGroupArtifactTypes", () => {
+  const types = [
+    artifactType("gis.geotiff", "GeoTIFF", true, [".tif", ".tiff"]),
+    artifactType("scalar.text", "Text", true),
+    artifactType("scalar.integer", "Number", true),
+    artifactType("table.rows", "Table", true, [".csv"]),
+  ];
+
+  it("groups by namespace with Basic first and sorts within groups", () => {
+    const groups = filterAndGroupArtifactTypes(types, types, "");
+    expect(groups.map((g) => g.label)).toEqual(["Basic", "GIS", "Table"]);
+    expect(groups[0]?.types.map((t) => t.title)).toEqual(["Number", "Text"]);
+  });
+
+  it("filters by title, id, group label, or file extension", () => {
+    expect(
+      filterAndGroupArtifactTypes(types, types, "tif").flatMap((g) =>
+        g.types.map((t) => t.title),
+      ),
+    ).toEqual(["GeoTIFF"]);
+    expect(
+      filterAndGroupArtifactTypes(types, types, "csv").flatMap((g) =>
+        g.types.map((t) => t.title),
+      ),
+    ).toEqual(["Table"]);
+    expect(filterAndGroupArtifactTypes(types, types, "nonexistent")).toEqual(
+      [],
+    );
+  });
+});
+
 describe("ArtifactEditorDialog type picker", () => {
-  it("lists the authorable types in the dialog and opens the clicked one", async () => {
+  it("lists grouped authorable types, filters by search, and allows changing type", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -52,6 +95,7 @@ describe("ArtifactEditorDialog type picker", () => {
           artifactTypes={[
             artifactType("scalar.integer", "Number", true),
             artifactType("scalar.text", "Text", true),
+            artifactType("gis.geotiff", "GeoTIFF", true, [".tif", ".tiff"]),
             artifactType("file.pdf", "PDF document", false),
           ]}
           onSaved={vi.fn()}
@@ -60,24 +104,53 @@ describe("ArtifactEditorDialog type picker", () => {
       );
     });
 
-    // A native popup can land under the pointer and take the opening click.
     expect(document.body.querySelector("select")).toBeNull();
-    const group = document.body.querySelector(
-      '[role="group"][aria-label="Artifact type"]',
+    const listbox = document.body.querySelector(
+      '[role="listbox"][aria-label="Artifact type"]',
     );
     expect(
-      [...(group?.querySelectorAll("button") ?? [])].map(
-        (button) => button.textContent,
+      [...(listbox?.querySelectorAll('[role="option"]') ?? [])].map((el) =>
+        el.textContent?.trim(),
       ),
-    ).toEqual(["Number", "Text"]);
+    ).toEqual(["Number", "Text", "GeoTIFF.tif, .tiff"]);
 
+    // Filter down via search input
+    const search = document.body.querySelector<HTMLInputElement>(
+      'input[aria-label="Search artifact types"]',
+    );
+    expect(search).not.toBeNull();
     await act(async () => {
-      buttonNamed("Text")?.click();
+      if (search) setInputValue(search, "text");
     });
+    expect(
+      [...(listbox?.querySelectorAll('[role="option"]') ?? [])].map((el) =>
+        el.textContent?.trim(),
+      ),
+    ).toEqual(["Text"]);
 
+    // Clicking the option opens the editor
+    await act(async () => {
+      optionNamed("Text")?.click();
+    });
     expect(document.body.querySelector("textarea")).not.toBeNull();
     expect(
-      document.body.querySelector('[aria-label="Artifact type"]'),
+      document.body.querySelector(
+        '[role="listbox"][aria-label="Artifact type"]',
+      ),
     ).toBeNull();
+
+    // Clicking "← Change type" returns to the type picker
+    const backButton = [...document.body.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Change type"),
+    );
+    expect(backButton).not.toBeNull();
+    await act(async () => {
+      backButton?.click();
+    });
+    expect(
+      document.body.querySelector(
+        '[role="listbox"][aria-label="Artifact type"]',
+      ),
+    ).not.toBeNull();
   });
 });
