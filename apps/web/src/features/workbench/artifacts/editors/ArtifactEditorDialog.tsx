@@ -12,10 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field } from "@/components/ui/field";
+import { TextInput } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Select } from "@/components/ui/select";
 import {
   createArtifact,
   createdArtifactToRef,
@@ -36,6 +35,11 @@ import {
   type ArtifactEditorDialogEffect,
 } from "./artifact-editor-dialog-reducer";
 import {
+  filterAndGroupArtifactTypes,
+  formatArtifactTypeExtensions,
+  type ArtifactTypePickerItem,
+} from "./artifact-type-picker";
+import {
   authorableArtifactTypes,
   getArtifactEditor,
   getDefaultPayloadForType,
@@ -55,6 +59,87 @@ const s = stylex.create({
     alignItems: "center",
     gap: tokens.space3,
     flexWrap: "wrap",
+  },
+  toolbarLead: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    flexWrap: "wrap",
+  },
+  typeListScroll: {
+    maxHeight: "min(360px, 50vh)",
+    overflowY: "auto",
+    display: "grid",
+    gap: tokens.space3,
+    paddingRight: "2px",
+  },
+  typeGroup: {
+    display: "grid",
+    gap: "4px",
+  },
+  typeGroupLabel: {
+    margin: 0,
+    paddingInline: "8px",
+    color: tokens.colorSubtle,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    letterSpacing: "0.04em",
+    textTransform: "uppercase",
+  },
+  typeRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: tokens.space2,
+    width: "100%",
+    minHeight: "34px",
+    paddingBlock: "6px",
+    paddingInline: "10px",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: "transparent",
+    borderRadius: tokens.radiusMd,
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": tokens.colorSurfaceRaised,
+    },
+    color: {
+      default: tokens.colorText,
+      ":disabled": tokens.colorTextDisabled,
+    },
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeSm,
+    textAlign: "left",
+    cursor: {
+      default: "pointer",
+      ":disabled": "not-allowed",
+    },
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-2px",
+  },
+  typeRowActive: {
+    backgroundColor: tokens.colorSurfaceRaised,
+    borderColor: tokens.colorAccentBorder,
+  },
+  typeRowMeta: {
+    flexShrink: 0,
+    color: tokens.colorSubtle,
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+    fontSize: tokens.fontSizeXs,
+  },
+  emptySearch: {
+    margin: 0,
+    paddingBlock: tokens.space3,
+    paddingInline: "8px",
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeSm,
+  },
+  pickerFooter: {
+    display: "flex",
+    justifyContent: "flex-end",
   },
 });
 
@@ -246,68 +331,23 @@ function ArtifactEditorDialogSession({
       </DialogHeader>
       <DialogBody>
         {state.status === "pick-type" ? (
-          <div {...stylex.props(s.stack)}>
-            {authorable.length === 0 ? (
-              <Notice tone="warning">
-                This workspace has no authorable artifact types yet.
-              </Notice>
-            ) : (
-              <Field label="Artifact type">
-                <Select
-                  block
-                  defaultValue=""
-                  onChange={(event) => {
-                    const [id, version] = event.target.value.split("@");
-                    const schemaVersion = Number(version);
-                    if (!id || !Number.isFinite(schemaVersion)) return;
-                    dispatch({
-                      type: "select-type",
-                      artifactType: id,
-                      schemaVersion,
-                      payload: getDefaultPayloadForType(
-                        id,
-                        schemaVersion,
-                        artifactTypes.find(
-                          (candidate) =>
-                            candidate.key.id === id &&
-                            candidate.key.schema_version === schemaVersion,
-                        ),
-                      ),
-                    });
-                  }}
-                >
-                  <option value="" disabled>
-                    Choose a type
-                  </option>
-                  {authorable.map((type) => {
-                    const typeKey = artifactTypeKey(type.key);
-                    const unsupported = UNSUPPORTED_CREATE_TYPES.has(typeKey);
-                    const label = formatArtifactTypeLabel(
-                      type.key,
-                      artifactTypes,
-                    );
-                    return (
-                      <option
-                        key={typeKey}
-                        value={typeKey}
-                        disabled={unsupported}
-                      >
-                        {unsupported ? `${label} (not supported yet)` : label}
-                      </option>
-                    );
-                  })}
-                </Select>
-              </Field>
-            )}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
-          </div>
+          <ArtifactTypePicker
+            authorable={authorable}
+            artifactTypes={artifactTypes}
+            onSelect={(type) =>
+              dispatch({
+                type: "select-type",
+                artifactType: type.key.id,
+                schemaVersion: type.key.schema_version,
+                payload: getDefaultPayloadForType(
+                  type.key.id,
+                  type.key.schema_version,
+                  type,
+                ),
+              })
+            }
+            onClose={onClose}
+          />
         ) : null}
         {state.status === "loading" ? (
           <Notice tone="neutral">Loading artifact…</Notice>
@@ -328,15 +368,28 @@ function ArtifactEditorDialogSession({
         {state.status === "ready" && Editor ? (
           <div {...stylex.props(s.stack)}>
             <div {...stylex.props(s.toolbar)}>
-              <span>
-                {formatArtifactTypeLabel(
-                  {
-                    id: state.artifactType,
-                    schema_version: state.schemaVersion,
-                  },
-                  artifactTypes,
-                )}
-              </span>
+              <div {...stylex.props(s.toolbarLead)}>
+                {state.intent.kind === "create" ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={state.saving}
+                    onClick={() => dispatch({ type: "change-type" })}
+                  >
+                    ← Change type
+                  </Button>
+                ) : null}
+                <span>
+                  {formatArtifactTypeLabel(
+                    {
+                      id: state.artifactType,
+                      schema_version: state.schemaVersion,
+                    },
+                    artifactTypes,
+                  )}
+                </span>
+              </div>
               {specialized ? (
                 <SegmentedControl
                   aria-label="Editor mode"
@@ -371,5 +424,162 @@ function ArtifactEditorDialogSession({
         ) : null}
       </DialogBody>
     </>
+  );
+}
+
+function ArtifactTypePicker<T extends ArtifactTypePickerItem>({
+  authorable,
+  artifactTypes,
+  onSelect,
+  onClose,
+}: {
+  authorable: readonly T[];
+  artifactTypes: readonly ArtifactTypeSpec[];
+  onSelect: (type: T) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = React.useState("");
+  const [activeIndex, setActiveIndex] = React.useState(0);
+  const listboxId = React.useId();
+
+  const groups = React.useMemo(
+    () => filterAndGroupArtifactTypes(authorable, artifactTypes, query),
+    [authorable, artifactTypes, query],
+  );
+  const flatTypes = React.useMemo(
+    () => groups.flatMap((group) => group.types),
+    [groups],
+  );
+
+  const clampedIndex =
+    flatTypes.length === 0 ? -1 : Math.min(activeIndex, flatTypes.length - 1);
+  const activeType = clampedIndex >= 0 ? flatTypes[clampedIndex] : undefined;
+  const activeOptionId = activeType
+    ? `${listboxId}-opt-${artifactTypeKey(activeType.key)}`
+    : undefined;
+
+  const handleSearchKeyDown = (
+    event: React.KeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (flatTypes.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((current) => (current + 1) % flatTypes.length);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex(
+        (current) => (current - 1 + flatTypes.length) % flatTypes.length,
+      );
+      return;
+    }
+    if (
+      event.key === "Enter" &&
+      activeType &&
+      !UNSUPPORTED_CREATE_TYPES.has(artifactTypeKey(activeType.key))
+    ) {
+      event.preventDefault();
+      onSelect(activeType);
+    }
+  };
+
+  let flatCursor = 0;
+
+  return (
+    <div {...stylex.props(s.stack)}>
+      {authorable.length === 0 ? (
+        <Notice tone="warning">
+          This workspace has no authorable artifact types yet.
+        </Notice>
+      ) : (
+        <>
+          <TextInput
+            type="search"
+            autoFocus
+            value={query}
+            placeholder="Search artifact types…"
+            aria-label="Search artifact types"
+            aria-controls={listboxId}
+            aria-activedescendant={activeOptionId}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={handleSearchKeyDown}
+          />
+          <div
+            id={listboxId}
+            role="listbox"
+            aria-label="Artifact type"
+            {...stylex.props(s.typeListScroll)}
+          >
+            {groups.length === 0 ? (
+              <p {...stylex.props(s.emptySearch)}>
+                No artifact types match &ldquo;{query.trim()}&rdquo;.
+              </p>
+            ) : (
+              groups.map((group) => (
+                <div
+                  key={group.label}
+                  role="group"
+                  aria-label={group.label}
+                  {...stylex.props(s.typeGroup)}
+                >
+                  <p {...stylex.props(s.typeGroupLabel)}>{group.label}</p>
+                  {group.types.map((type) => {
+                    const index = flatCursor++;
+                    const key = artifactTypeKey(type.key);
+                    const unsupported = UNSUPPORTED_CREATE_TYPES.has(key);
+                    const isActive = !unsupported && index === clampedIndex;
+                    const label = formatArtifactTypeLabel(
+                      type.key,
+                      artifactTypes,
+                    );
+                    const extensions = formatArtifactTypeExtensions(type);
+                    return (
+                      <button
+                        key={key}
+                        id={`${listboxId}-opt-${key}`}
+                        type="button"
+                        role="option"
+                        disabled={unsupported}
+                        aria-disabled={unsupported || undefined}
+                        aria-selected={isActive}
+                        title={key}
+                        {...stylex.props(
+                          s.typeRow,
+                          isActive && s.typeRowActive,
+                        )}
+                        onMouseEnter={() => {
+                          if (!unsupported) setActiveIndex(index);
+                        }}
+                        onClick={() => {
+                          if (!unsupported) onSelect(type);
+                        }}
+                      >
+                        <span>
+                          {unsupported ? `${label} (not supported yet)` : label}
+                        </span>
+                        {extensions ? (
+                          <span {...stylex.props(s.typeRowMeta)}>
+                            {extensions}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
+      <div {...stylex.props(s.pickerFooter)}>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </div>
   );
 }
