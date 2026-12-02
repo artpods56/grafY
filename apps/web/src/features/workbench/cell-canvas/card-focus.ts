@@ -154,7 +154,7 @@ export function focusFitFor(surface: {
     case "agent":
       return { capWidth: true, fillHeight: true };
     case "artifact":
-      if (surface.previewKind === "image") {
+      if (surface.previewKind === "image" || surface.previewKind === "pdf") {
         return {
           capWidth: false,
           fillHeight: true,

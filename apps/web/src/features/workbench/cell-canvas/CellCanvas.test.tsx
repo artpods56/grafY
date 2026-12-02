@@ -2368,4 +2368,99 @@ describe("CellCanvas stack transitions", () => {
     render({ graph: stackGraph, surfaceById: { stack: image() } });
     expect(container.querySelector("[data-artifact-stack-back]")).toBeNull();
   });
+
+  it("expands a multi-page PDF card into a read-only page spread and collapses back", () => {
+    const pdfCard = artifactCard("pdf-doc", 2, 2);
+    const pdfSurface: CellCardSurfaceData = {
+      kind: "artifact",
+      previewKind: "pdf",
+      artifactTypeId: "file.pdf",
+      typeLabel: "PDF document",
+      filename: "manual.pdf",
+      imageUrl: "https://example.test/pdf/pages/0",
+      stackImageUrls: [
+        "https://example.test/pdf/pages/1",
+        "https://example.test/pdf/pages/2",
+      ],
+      stackItems: [
+        {
+          artifactId: "doc-1:page-0",
+          imageUrl: "https://example.test/pdf/pages/0",
+          label: "Page 1",
+        },
+        {
+          artifactId: "doc-1:page-1",
+          imageUrl: "https://example.test/pdf/pages/1",
+          label: "Page 2",
+        },
+        {
+          artifactId: "doc-1:page-2",
+          imageUrl: "https://example.test/pdf/pages/2",
+          label: "Page 3",
+        },
+      ],
+    };
+    const onReorder = vi.fn();
+    const onExtract = vi.fn();
+    const onRemoveItem = vi.fn();
+    const { container } = mountCanvas({
+      graph: { cards: [pdfCard], pipes: [] },
+      surfaceById: { "pdf-doc": pdfSurface },
+      editable: true,
+      onReorderArtifactCardItem: onReorder,
+      onExtractArtifactCardItem: onExtract,
+      onRemoveArtifactCardItem: onRemoveItem,
+    });
+
+    const expandButton = container.querySelector<HTMLButtonElement>(
+      'button[data-artifact-stack-count="3"]',
+    );
+    expect(expandButton?.textContent).toBe("3 pages");
+
+    React.act(() => {
+      expandButton?.click();
+    });
+
+    const spread = container.querySelector<HTMLElement>(
+      '[data-artifact-sequence-spread="pdf-doc"]',
+    );
+    expect(spread).not.toBeNull();
+    expect(spread?.getAttribute("aria-label")).toBe(
+      "PDF document pages, 3 pages",
+    );
+    expect(spread?.querySelectorAll("[data-sequence-item]")).toHaveLength(3);
+    expect(
+      spread
+        ?.querySelector('[data-sequence-item="0"] img')
+        ?.getAttribute("src"),
+    ).toBe("https://example.test/pdf/pages/0");
+    expect(
+      spread
+        ?.querySelector('[data-sequence-item="1"] img')
+        ?.getAttribute("src"),
+    ).toBe("https://example.test/pdf/pages/1");
+    expect(
+      spread
+        ?.querySelector('[data-sequence-item="2"] img')
+        ?.getAttribute("src"),
+    ).toBe("https://example.test/pdf/pages/2");
+
+    // Collapse back into the PDF card.
+    const collapseButton = spread?.querySelector<HTMLButtonElement>(
+      'button[data-sequence-collapse="true"]',
+    );
+    expect(collapseButton?.getAttribute("aria-label")).toBe("Collapse pages");
+    React.act(() => {
+      collapseButton?.click();
+    });
+    expect(
+      container.querySelector('[data-artifact-sequence-spread="pdf-doc"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('button[data-artifact-stack-count="3"]'),
+    ).not.toBeNull();
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(onExtract).not.toHaveBeenCalled();
+    expect(onRemoveItem).not.toHaveBeenCalled();
+  });
 });

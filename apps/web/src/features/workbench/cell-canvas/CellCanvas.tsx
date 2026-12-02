@@ -1962,13 +1962,19 @@ export function CellCanvas({
     ? index.cardsById.get(mergeTarget.cardId)
     : undefined;
 
-  // Whether each sequence card has the free columns to spread in place.
+  // Whether each sequence (or multi-page artifact) card has the free columns to spread in place.
+  const spreadItemCount = (
+    surface: CellCardSurfaceData | undefined,
+  ): number => {
+    if (surface?.kind !== "artifact") return 0;
+    const count = surface.itemCount ?? 1;
+    if (count > 1) return count;
+    return surface.stackItems?.length ?? 1;
+  };
   const spreadableById = React.useMemo(() => {
     const spreadable = new Map<string, boolean>();
     for (const card of foregroundCards) {
-      const surface = surfaceById[card.id];
-      if (surface?.kind !== "artifact") continue;
-      const itemCount = surface.itemCount ?? 1;
+      const itemCount = spreadItemCount(surfaceById[card.id]);
       if (itemCount < 2) continue;
       spreadable.set(
         card.id,
@@ -1987,8 +1993,7 @@ export function CellCanvas({
   const expandedSurface = expandedSequenceId
     ? surfaceById[expandedSequenceId]
     : undefined;
-  const expandedItemCount =
-    expandedSurface?.kind === "artifact" ? (expandedSurface.itemCount ?? 1) : 0;
+  const expandedItemCount = spreadItemCount(expandedSurface);
   const expandedLayout = React.useMemo(
     () =>
       expandedCard && expandedItemCount > 1
@@ -2023,10 +2028,12 @@ export function CellCanvas({
   }
   const spreadOpen =
     openSequence !== null && !movingCardIds.has(openSequence.card.id);
+  const openSequenceIsArtifactSequence =
+    openSequence !== null && (openSequence.surface.itemCount ?? 1) > 1;
 
   React.useLayoutEffect(() => {
     openSpreadRef.current =
-      spreadOpen && openSequence
+      spreadOpen && openSequence && openSequenceIsArtifactSequence
         ? {
             card: openSequence.card,
             layout: openSequence.layout,
@@ -2412,13 +2419,21 @@ export function CellCanvas({
               onMove={editable && onMoveCards ? moveSpreadSequence : undefined}
               onInspect={onArtifactInspect}
               onReorder={
-                editable && !openSequence.surface.producerLinked
+                editable &&
+                openSequenceIsArtifactSequence &&
+                !openSequence.surface.producerLinked
                   ? onReorderArtifactCardItem
                   : undefined
               }
-              onExtract={editable ? onExtractArtifactCardItem : undefined}
+              onExtract={
+                editable && openSequenceIsArtifactSequence
+                  ? onExtractArtifactCardItem
+                  : undefined
+              }
               onRemoveItem={
-                editable && !openSequence.surface.producerLinked
+                editable &&
+                openSequenceIsArtifactSequence &&
+                !openSequence.surface.producerLinked
                   ? onRemoveArtifactCardItem
                   : undefined
               }

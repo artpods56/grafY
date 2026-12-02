@@ -671,6 +671,10 @@ export function CellArtifactSequenceSpread({
   const hoveredIndex = state.hoveredIndex;
   const menuIndex = state.menuIndex;
   const editable = Boolean(onReorder || onExtract);
+  const isPageSpread =
+    (surface.itemCount ?? 1) <= 1 && (surface.stackItems?.length ?? 0) > 1;
+  const unitSingular = isPageSpread ? "page" : "item";
+  const unitPlural = isPageSpread ? "pages" : "items";
   const underCardState = underCardFromState(state);
   const stepTucks = stepTucksFromPhase(state.phase);
   const resizeTucks = resizeTucksFromPhase(state.phase);
@@ -1262,8 +1266,8 @@ export function CellArtifactSequenceSpread({
     const transform = dx !== 0 ? `translate3d(${dx}px, 0px, 0)` : undefined;
     const ariaLabel =
       side === "left"
-        ? `${count} items (${rangeLabel}), show previous`
-        : `${count} items (${rangeLabel}), show next`;
+        ? `${count} ${unitPlural} (${rangeLabel}), show previous`
+        : `${count} ${unitPlural} (${rangeLabel}), show next`;
 
     const liftDepth =
       underCard?.reveal?.side === side
@@ -1327,7 +1331,7 @@ export function CellArtifactSequenceSpread({
           </span>
           <span
             data-card-meta="true"
-            title={`${count} items (${rangeLabel})`}
+            title={`${count} ${unitPlural} (${rangeLabel})`}
             {...stylex.props(s.headerMeta)}
           >
             <span {...stylex.props(m.ellipsis)}>{rangeLabel}</span>
@@ -1435,7 +1439,11 @@ export function CellArtifactSequenceSpread({
         }
         data-artifact-id={item.artifactId}
         data-sequence-lifted={lifted ? "true" : undefined}
-        aria-label={`Item ${index + 1} of ${items.length}: ${item.label}`}
+        aria-label={
+          isPageSpread
+            ? `Page ${index + 1} of ${items.length}`
+            : `Item ${index + 1} of ${items.length}: ${item.label}`
+        }
         {...styled(
           {
             left: baseLeft,
@@ -1669,7 +1677,7 @@ export function CellArtifactSequenceSpread({
       data-sequence-windowed={layout.windowed ? "true" : "false"}
       data-sequence-visible-count={visibleCount}
       role="list"
-      aria-label={`${surface.typeLabel} sequence, ${items.length} items`}
+      aria-label={`${surface.typeLabel} ${isPageSpread ? "pages" : "sequence"}, ${items.length} ${unitPlural}`}
       tabIndex={-1}
       {...styled(
         { left: originX, top: originY, width: frameWidth, height: cardHeight },
@@ -1737,7 +1745,7 @@ export function CellArtifactSequenceSpread({
           <button
             type="button"
             data-sequence-collapse="true"
-            aria-label="Collapse sequence"
+            aria-label={`Collapse ${isPageSpread ? "pages" : "sequence"}`}
             title="Collapse back into stack (Esc)"
             {...stylex.props(s.handlePill, s.collapseButton)}
             onPointerDown={(event) => event.stopPropagation()}
@@ -1792,7 +1800,7 @@ export function CellArtifactSequenceSpread({
             <IconButton
               size="2xs"
               variant="ghost"
-              label="Previous item"
+              label={`Previous ${unitSingular}`}
               data-sequence-step="-1"
               disabled={windowStart === 0}
               onPointerDown={(event) => event.stopPropagation()}
@@ -1806,7 +1814,7 @@ export function CellArtifactSequenceSpread({
             <IconButton
               size="2xs"
               variant="ghost"
-              label="Next item"
+              label={`Next ${unitSingular}`}
               data-sequence-step="1"
               disabled={windowStart >= maxStart}
               onPointerDown={(event) => event.stopPropagation()}

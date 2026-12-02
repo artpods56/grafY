@@ -6,12 +6,14 @@ import {
   type PlacedLibraryItem,
 } from "@/lib/api";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
+import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import {
   artifactTypeFor,
   cardArtifactRefs,
   declaredArtifactContentType,
   isImageArtifact,
 } from "../artifacts/artifact-card";
+import type { PdfPageInfoState } from "../artifacts/use-pdf-page-infos";
 import { artifactTypeKey } from "../artifacts/artifact-type-key";
 import { formatArtifactTypeLabel } from "../artifacts/artifact-type-label";
 import {
@@ -287,7 +289,7 @@ function tiffThumbnailUrl(workspaceId: string, artifactId: string): string {
 function catalogPreviewKind(
   ref: Pick<ArtifactRef, "artifact_type" | "schema_version">,
   registry: NodeRegistry,
-): "image" | "tiff" | "tiff-text" | "file" | "other" | null {
+): "image" | "tiff" | "tiff-text" | "pdf" | "file" | "other" | null {
   if (registry.artifact_types.length === 0) return null;
   const kind =
     artifactTypeFor(ref, registry.artifact_types)?.preview_kind ?? "file";
@@ -295,6 +297,7 @@ function catalogPreviewKind(
     kind === "image" ||
     kind === "tiff" ||
     kind === "tiff-text" ||
+    kind === "pdf" ||
     kind === "file"
   ) {
     return kind;
@@ -306,6 +309,38 @@ function isTiffRef(ref: ArtifactRef, registry: NodeRegistry): boolean {
   const kind = catalogPreviewKind(ref, registry);
   if (kind !== null) return kind === "tiff";
   return ref.artifact_type === "file.tiff";
+}
+
+function isPdfRef(ref: ArtifactRef, registry: NodeRegistry): boolean {
+  const kind = catalogPreviewKind(ref, registry);
+  if (kind !== null) return kind === "pdf";
+  return ref.artifact_type === "file.pdf";
+}
+
+/**
+ * Unique artifact ids of single-PDF cards currently shown on the canvas
+ * (both standalone cards and producer-linked cards whose run produced a PDF).
+ */
+export function singlePdfCardArtifactIds(
+  artifactViewerNodes: readonly ArtifactViewerNode[],
+  artifactViewerEdges: readonly ArtifactViewerEdge[],
+  nodes: readonly WorkflowNode[],
+  registry: NodeRegistry,
+): string[] {
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const card of artifactViewerNodes) {
+    const value = artifactCardConnectionValue(card, artifactViewerEdges, nodes);
+    const refs = cardArtifactRefs(value);
+    if (refs.length !== 1) continue;
+    const lead = refs[0];
+    if (!lead || !isPdfRef(lead, registry) || seen.has(lead.artifact_id)) {
+      continue;
+    }
+    seen.add(lead.artifact_id);
+    ids.push(lead.artifact_id);
+  }
+  return ids;
 }
 
 function isTiffTextRef(ref: ArtifactRef, registry: NodeRegistry): boolean {
@@ -341,6 +376,9 @@ function stackImageUrl(
   if (isTiffRef(ref, registry)) {
     return tiffThumbnailUrl(workspaceId, ref.artifact_id);
   }
+  if (isPdfRef(ref, registry)) {
+    return pdfPageUrl(pdfPath(workspaceId, ref.artifact_id), 0);
+  }
   if (!paintsInline(ref, registry)) return null;
   return artifactInlineContentUrl(workspaceId, ref.artifact_id);
 }
@@ -350,11 +388,45 @@ function viewerImagesFor(
   workspaceId: string,
   registry: NodeRegistry,
   imageNaturalSizes?: ReadonlyMap<string, { width: number; height: number }>,
+  pdfPageInfos?: ReadonlyMap<string, PdfPageInfoState>,
 ): CellViewerImages {
+  if (refs.length === 1 && refs[0] && isPdfRef(refs[0], registry)) {
+    const lead = refs[0];
+    const pdfInfo = pdfPageInfos?.get(lead.artifact_id);
+    if (pdfInfo?.status === "error") {
+      return {
+        imageUrl: null,
+        stackImageUrls: [],
+        itemCount: 1,
+        naturalSize: null,
+      };
+    }
+    const path = pdfPath(workspaceId, lead.artifact_id);
+    const imageUrl = pdfPageUrl(path, 0);
+    const pageCount = pdfInfo?.status === "ready" ? pdfInfo.pageCount : 1;
+    const stackImageUrls: string[] = [];
+    for (
+      let page = 1;
+      page < Math.min(pageCount, STACK_PEEK_LIMIT + 1);
+      page += 1
+    ) {
+      stackImageUrls.push(pdfPageUrl(path, page));
+    }
+    return {
+      imageUrl,
+      stackImageUrls,
+      itemCount: 1,
+      naturalSize: imageNaturalSizes?.get(imageUrl) ?? null,
+    };
+  }
   const urls: string[] = [];
   for (const ref of refs.slice(0, STACK_PEEK_LIMIT + 1)) {
     if (isTiffRef(ref, registry)) {
       urls.push(tiffThumbnailUrl(workspaceId, ref.artifact_id));
+      continue;
+    }
+    if (isPdfRef(ref, registry)) {
+      urls.push(pdfPageUrl(pdfPath(workspaceId, ref.artifact_id), 0));
       continue;
     }
     if (!paintsInline(ref, registry)) break;
@@ -626,6 +698,8 @@ export function buildWorkbenchCellScene({
   artifactOriginEdges,
   libraryItemsByArtifactId,
   imageNaturalSizes,
+  pdfPageInfos,
+  onRetryPdfInfo,
   onOperatorConfigChange,
   liveRun,
 }: {
@@ -655,6 +729,10 @@ export function buildWorkbenchCellScene({
   libraryItemsByArtifactId?: ReadonlyMap<string, PlacedLibraryItem>;
   /** Decoded natural pixel dimensions by image content URL, for auto-fit cards. */
   imageNaturalSizes?: ReadonlyMap<string, { width: number; height: number }>;
+  /** Loaded page counts or preview errors for single-PDF cards, by artifact id. */
+  pdfPageInfos?: ReadonlyMap<string, PdfPageInfoState>;
+  /** Retries a failed `/pdf/info` request for a PDF artifact. */
+  onRetryPdfInfo?: (artifactId: string) => void;
   /** Writes the TIFF window fields as one configuration patch. */
   onOperatorConfigChange?: ConfigPatch;
   /** Live progress and per-node cancel for the open graph. */
@@ -771,7 +849,13 @@ export function buildWorkbenchCellScene({
       if (workspaceId) {
         viewerImages.set(
           card.id,
-          viewerImagesFor(refs, workspaceId, registry, imageNaturalSizes),
+          viewerImagesFor(
+            refs,
+            workspaceId,
+            registry,
+            imageNaturalSizes,
+            pdfPageInfos,
+          ),
         );
         const lead = refs[0];
         if (lead) {
@@ -852,15 +936,51 @@ export function buildWorkbenchCellScene({
         });
         continue;
       }
-      const libraryItem = refs[0]
-        ? libraryItemsByArtifactId?.get(refs[0].artifact_id)
+      const lead = refs[0];
+      const libraryItem = lead
+        ? libraryItemsByArtifactId?.get(lead.artifact_id)
         : undefined;
-      if (libraryItem) {
+      const pdfInfo =
+        workspaceId && lead && isPdfRef(lead, registry)
+          ? pdfPageInfos?.get(lead.artifact_id)
+          : undefined;
+      const pdfPages =
+        workspaceId &&
+        lead &&
+        pdfInfo?.status === "ready" &&
+        pdfInfo.pageCount > 1
+          ? Array.from({ length: pdfInfo.pageCount }, (_, index) => ({
+              artifactId: `${lead.artifact_id}:page-${index}`,
+              imageUrl: pdfPageUrl(
+                pdfPath(workspaceId, lead.artifact_id),
+                index,
+              ),
+              label: `Page ${index + 1}`,
+            }))
+          : undefined;
+      const pdfError =
+        lead && pdfInfo?.status === "error"
+          ? {
+              message: pdfInfo.message,
+              ...(onRetryPdfInfo
+                ? { onRetry: () => onRetryPdfInfo(lead.artifact_id) }
+                : {}),
+            }
+          : undefined;
+      if (libraryItem || pdfPages || pdfError) {
         viewerMetadata.set(card.id, {
-          filename: libraryFileDisplayName(libraryItem),
-          byteSizeLabel: formatLibraryByteSize(libraryItem.artifact.byte_size),
-          inLibrary: true,
-          exportFormats: libraryItem.artifact.download_formats,
+          ...(libraryItem
+            ? {
+                filename: libraryFileDisplayName(libraryItem),
+                byteSizeLabel: formatLibraryByteSize(
+                  libraryItem.artifact.byte_size,
+                ),
+                inLibrary: true,
+                exportFormats: libraryItem.artifact.download_formats,
+              }
+            : {}),
+          ...(pdfPages ? { stackItems: pdfPages } : {}),
+          ...(pdfError ? { previewError: pdfError } : {}),
         });
       }
     }

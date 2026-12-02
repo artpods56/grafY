@@ -37,14 +37,21 @@ can move behind the tiler the way TIFF tiles did, without a web change.
    refused with 413, and the raster renders at 2.0 scale (144 dpi) capped at a
    2400 px long edge.
 
-## The card shows one page at a time
+## The card reuses the raster sequence viewer
 
-`file.pdf@1` declares the `pdf` preview kind, so a dropped PDF opens a card
-with `PdfArtifactView` as its body: the current page as an `<img>` fitted to
-the plate, and a `Page N of M` pager under it when the document has more than
-one page. The page raster arrives from the artifact's own routes, so the card
-works on the canvas and in the focus view with no extra plumbing, and a failed
-load shows a readable message with a retry rather than an empty plate.
+`file.pdf@1` declares the `pdf` preview kind, so a dropped PDF renders its
+first page through `ImageCardPreview` (auto-fitting the page aspect ratio and
+using the zoom/pan viewport in focus view). When `/pdf/info` reports more than
+one page, the card presents the remaining pages through the same stacked backs
+(`ArtifactStackBacks`) and in-place spread (`CellArtifactSequenceSpread`) used
+for sequences of raster artifacts, and the focus view adds page stepping beside
+its zoom controls.
+
+Because pages are a read-only projection of a single artifact rather than an
+`ArtifactRefSequence`, the card keeps single-artifact actions (download, save
+to Library) and disables sequence-mutating gestures (reorder, extract, remove,
+ungroup, external card insertion). A failed `/pdf/info` load shows a readable
+message with a retry control rather than an empty plate.
 
 A PDF page is not an `image.raster@1` artifact: no conversion runs, nothing is
 persisted, and OCR still takes the `file.pdf@1` artifact through its
