@@ -5,6 +5,11 @@ import * as stylex from "@stylexjs/stylex";
 import { Search } from "lucide-react";
 
 import { CellViewportLayer, useCellViewportApi } from "./CellCanvasContext";
+import { previewPoints } from "./cell-canvas-interaction-reducer";
+import { cellCornerRadius } from "./cell-glass-stage";
+import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
+import { pipePath, twinPaths } from "./pipe-path";
+import { PipeBody, pipeDesign } from "./pipe-visuals";
 import { PunchedPortSocket } from "./punched-port";
 import { Button } from "@/components/ui/button";
 import type { NodeRegistry, Port } from "@/lib/api";
@@ -812,69 +817,75 @@ export function CellContextualNodeDiscovery({
     resultRefs.current.get(key)?.focus();
   };
 
-  const spanX = targetPoint.x - (sourcePoint?.x ?? targetPoint.x);
-  const dx =
-    session.trigger === "port_prompt"
-      ? spanX / 2
-      : Math.max(48, Math.abs(spanX) * 0.45);
-  const edgePath =
+  const previewPipePoints =
     sourcePoint && previewedCandidate
-      ? `M ${sourcePoint.x} ${sourcePoint.y} C ${sourcePoint.x + dx} ${sourcePoint.y}, ${targetPoint.x - dx} ${targetPoint.y}, ${targetPoint.x} ${targetPoint.y}`
+      ? previewPoints(
+          sourcePoint,
+          session.direction === "upstream" ? "left" : "right",
+          targetPoint,
+          true,
+        )
       : null;
+  const previewSequence =
+    representativePort?.shape === "many" &&
+    previewedChoice?.collectionMode !== "map";
+  const previewPipeDesign = pipeDesign(DEFAULT_CELL_GLASS_LOOK.pipe, "opus");
+  const previewPipeRadius = cellCornerRadius(DEFAULT_CELL_GLASS_LOOK.corners);
 
   return (
     <div
       data-cell-canvas-chrome="true"
       onPointerDown={(event) => event.stopPropagation()}
     >
+      {previewPipePoints ? (
+        <CellViewportLayer layer="under-cards">
+          <svg
+            aria-hidden="true"
+            data-discovery-pipe="true"
+            width={1}
+            height={1}
+            {...stylex.props(s.canvasEdge)}
+            style={{ left: 0, top: 0 }}
+          >
+            <g opacity={0.82}>
+              <PipeBody
+                design={previewPipeDesign}
+                {...(previewSequence
+                  ? twinPaths(previewPipePoints, previewPipeRadius)
+                  : { path: pipePath(previewPipePoints, previewPipeRadius) })}
+                color={accent}
+                sharp
+              />
+            </g>
+          </svg>
+        </CellViewportLayer>
+      ) : null}
+
       <CellViewportLayer layer="over-cards">
         {previewedCandidate ? (
-          <>
-            {edgePath ? (
-              <svg
-                aria-hidden="true"
-                width={1}
-                height={1}
-                {...stylex.props(s.canvasEdge)}
-                style={{ left: 0, top: 0 }}
-              >
-                <path
-                  d={edgePath}
-                  fill="none"
-                  stroke={accent}
-                  strokeDasharray="7 6"
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  opacity={0.72}
-                />
-              </svg>
-            ) : null}
-            <div
-              key={catalogNodeKey(previewedCandidate.spec)}
-              ref={previewRef}
-              data-discovery-preview="true"
-              className="grafy-discovery-preview"
-              {...stylex.props(s.canvasPreview)}
-              style={{
-                left: previewPosition.x,
-                top: previewPosition.y,
-                width: CATALOG_PREVIEW_WIDTH,
-              }}
-            >
-              <CatalogNodePreview
-                spec={previewedCandidate.spec}
-                registry={registry}
-                fields={[]}
-                variant="canvas-ghost"
-                renderPortSocket={renderDiscoveryPortSocket}
-                selectedPortKey={
-                  previewedChoice
-                    ? portKey(previewedChoice.candidatePort)
-                    : null
-                }
-              />
-            </div>
-          </>
+          <div
+            key={catalogNodeKey(previewedCandidate.spec)}
+            ref={previewRef}
+            data-discovery-preview="true"
+            className="grafy-discovery-preview"
+            {...stylex.props(s.canvasPreview)}
+            style={{
+              left: previewPosition.x,
+              top: previewPosition.y,
+              width: CATALOG_PREVIEW_WIDTH,
+            }}
+          >
+            <CatalogNodePreview
+              spec={previewedCandidate.spec}
+              registry={registry}
+              fields={[]}
+              variant="canvas-ghost"
+              renderPortSocket={renderDiscoveryPortSocket}
+              selectedPortKey={
+                previewedChoice ? portKey(previewedChoice.candidatePort) : null
+              }
+            />
+          </div>
         ) : null}
       </CellViewportLayer>
 

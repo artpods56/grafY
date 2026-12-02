@@ -803,4 +803,14 @@ describe("ContextualNodeDiscovery", () => {
       });
     }
   });
+
+  it("renders the discovery preview connection as a canvas pipe without a dashed stroke", async () => {
+    await renderDiscovery({ sourcePoint: { x: 120, y: 260 } });
+    const pipeSvg = document.querySelector<SVGSVGElement>(
+      '[data-discovery-pipe="true"]',
+    );
+    expect(pipeSvg).not.toBeNull();
+    expect(pipeSvg!.querySelector('[data-strands="1"]')).not.toBeNull();
+    expect(pipeSvg!.innerHTML).not.toContain("stroke-dasharray");
+  });
 });

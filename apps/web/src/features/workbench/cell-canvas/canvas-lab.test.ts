@@ -44,6 +44,10 @@ describe("Canvas lab URLs", () => {
     ).toEqual(DEFAULT_CANVAS_LAB);
   });
 
+  it("defaults pipe routing underCards to free", () => {
+    expect(DEFAULT_CANVAS_LAB.underCards).toBe("free");
+  });
+
   it("uses the saved grid preference until the URL overrides it", () => {
     const saved = { ...DEFAULT_CANVAS_LAB, grid: false };
     expect(readCanvasLab("1", saved).grid).toBe(false);
