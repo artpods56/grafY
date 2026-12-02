@@ -15,7 +15,10 @@ from grafy_core.plugins import (
     PluginRegistry,
 )
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
-from grafy_plugin_llm.openai_compatible import list_openai_compatible_models
+from grafy_plugin_llm.openai_compatible import (
+    list_openai_compatible_models,
+    list_openai_compatible_vision_models,
+)
 from grafy_plugin_llm.plugin import LLM
 
 
@@ -38,15 +41,16 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
 
 def test_llm_nodes_offer_their_model_field_as_dynamic_options() -> None:
     nodes_by_id = {reg.key[0]: reg for reg in LLM.nodes}
-    for operator_id in (
-        "llm.ocr.provider",
-        "llm.crop_reader.provider",
-        "llm.openai_compatible.chat_completion",
-    ):
+    expected_providers = {
+        "llm.ocr.provider": list_openai_compatible_vision_models,
+        "llm.crop_reader.provider": list_openai_compatible_vision_models,
+        "llm.openai_compatible.chat_completion": list_openai_compatible_models,
+    }
+    for operator_id, expected_provider in expected_providers.items():
         registration = nodes_by_id[operator_id]
         schema = registration.node_class.config_contract.model.model_json_schema()
         assert schema["properties"]["model"]["x-grafy-dynamic-options"] is True
-        assert registration.field_options["model"] is list_openai_compatible_models
+        assert registration.field_options["model"] is expected_provider
 
 
 def test_plugin_rejects_field_options_for_an_unknown_config_field() -> None:
@@ -149,3 +153,47 @@ async def test_model_field_options_report_auth_and_missing_endpoint() -> None:
         missing = await list_openai_compatible_models(context_for(client))
     assert missing.status == FieldOptionsStatus.UNREACHABLE
     assert missing.message == "Endpoint did not expose /models."
+
+
+@pytest.mark.asyncio
+async def test_vision_model_options_filter_by_image_modality_when_reported() -> None:
+    with_modalities = {
+        "data": [
+            {
+                "id": "text-only-model",
+                "created": 300,
+                "architecture": {"input_modalities": ["text"]},
+            },
+            {
+                "id": "vision-model",
+                "created": 200,
+                "architecture": {"input_modalities": ["text", "image"]},
+            },
+        ]
+    }
+    without_modalities = {
+        "data": [
+            {"id": "generic-a", "created": 200},
+            {"id": "generic-b", "created": 100},
+        ]
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                200, content=json.dumps(with_modalities).encode()
+            )
+        )
+    ) as client:
+        filtered = await list_openai_compatible_vision_models(context_for(client))
+    assert [opt.value for opt in filtered.options] == ["vision-model"]
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                200, content=json.dumps(without_modalities).encode()
+            )
+        )
+    ) as client:
+        fallback = await list_openai_compatible_vision_models(context_for(client))
+    assert [opt.value for opt in fallback.options] == ["generic-a", "generic-b"]
