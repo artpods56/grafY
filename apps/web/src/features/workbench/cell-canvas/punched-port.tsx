@@ -16,7 +16,9 @@ import { pipeDesign, type PipeFamily } from "./pipe-visuals";
  * frost under it, so what shows in the hole is the canvas floor and the pipe
  * itself, routed to the port's centre under the card. This socket draws only
  * what sits on the cut: the bore wall's shade and lip, the hover glow, and the
- * port's fitting at the pipe's end.
+ * port's fitting at the pipe's end. A card drawn where no stage lies beneath
+ * it (`painted`, the focus view) paints the bore's floor and the pipe's stub
+ * itself, as punched sockets did before the holes were real.
  *
  * Drawn in the card's own units, centred on the port, inside its hit target.
  * Each socket carries its own copy of the well paints under an id of its own,
@@ -49,6 +51,12 @@ export interface PunchedPortSocketProps {
   hovered?: boolean;
   material?: CellGlassMaterial;
   pipe?: PipeFamily;
+  /**
+   * No glass stage lies beneath this card (the focus view), so the socket
+   * paints the bore's floor and the pipe's stub itself, as punched sockets
+   * did before the holes were real.
+   */
+  painted?: boolean;
 }
 
 export function PunchedPortSocket({
@@ -60,8 +68,11 @@ export function PunchedPortSocket({
   hovered = false,
   material = "frost",
   pipe = "glass",
+  painted = false,
 }: PunchedPortSocketProps) {
   const prefix = `punch-${React.useId().replace(/[^\w-]/g, "_")}-`;
+  const stubOpacity = painted ? (connected ? 1 : hot ? 0.6 : 0) : 0;
+  const boreId = `${prefix}bore`;
   return (
     <svg
       aria-hidden="true"
@@ -74,6 +85,13 @@ export function PunchedPortSocket({
     >
       <defs>
         <WellGradients prefix={prefix} />
+        {/* Painted, the stub ends at the well's lip: past it the pipe is
+            under the plate, out of sight. */}
+        {painted ? (
+          <clipPath id={boreId}>
+            <circle r={PUNCH_OUTER_RADIUS} />
+          </clipPath>
+        ) : null}
       </defs>
       <RecessedWell
         well={{
@@ -88,9 +106,12 @@ export function PunchedPortSocket({
         liquid={material === "liquid"}
         design={pipeDesign(pipe, "opus")}
         prefix={prefix}
-        open
+        open={!painted}
+        subtle
         outerRadius={PUNCH_OUTER_RADIUS}
-        stubOpacity={0}
+        withFloor={painted}
+        stubOpacity={stubOpacity}
+        stubClipId={stubOpacity > 0 ? boreId : undefined}
         glow={hot || hovered}
       />
     </svg>

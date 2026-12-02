@@ -775,6 +775,23 @@ describe("CellCanvas", () => {
       ?.getAttribute("d");
     expect(path?.startsWith("M328,112.5")).toBe(true);
     expect(path?.endsWith("L472,112.5")).toBe(true);
+
+    // The pipe seen in the holes is that same pipe, sharp: the through layer
+    // redraws its path above the frost, clipped to the two discs the plates
+    // cut — the frost is bored under the card, like the plate.
+    const through = container.querySelector(
+      '[data-pipe-through="pipe-1"] path',
+    );
+    expect(through?.getAttribute("d")).toBe(path);
+    const discs = container.querySelectorAll(
+      'clipPath[id^="cell-stage-through-"] circle',
+    );
+    expect(discs).toHaveLength(2);
+    expect(discs[0]?.getAttribute("cx")).toBe("328");
+    expect(discs[0]?.getAttribute("cy")).toBe("112.5");
+    expect(discs[0]?.getAttribute("r")).toBe("10");
+    expect(discs[1]?.getAttribute("cx")).toBe("472");
+    expect(discs[1]?.getAttribute("cy")).toBe("112.5");
   });
 
   it("routes a flush artifact corner output into its hole instead of docking it when punched", () => {
@@ -918,6 +935,15 @@ describe("CellCanvas", () => {
     // The socket paints no stub of its own: the docked pipe runs under the
     // card and shows through the hole cut in the plate.
     expect(feed?.querySelector("[data-cell-well-stub]")).toBeNull();
+    // What shows through is the pipe itself: the through layer redraws the
+    // same path above the frost, clipped to the holes' discs.
+    expect(
+      container
+        .querySelector('[data-pipe-through="pipe-1"] path')
+        ?.getAttribute("d"),
+    ).toBe(
+      container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
+    );
     expect(
       feed?.querySelector('[data-punched-socket="connected"]'),
     ).not.toBeNull();

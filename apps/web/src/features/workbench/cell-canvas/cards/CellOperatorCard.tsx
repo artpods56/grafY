@@ -1445,6 +1445,7 @@ export function CellCardShell({
           connected={isPortConnected(connectedPortIds, port)}
           hot={isPortActive(activePortKey, card.id, port)}
           punched={well === "punched"}
+          painted={focused}
           material={material}
           pipe={pipe}
           onPortPointerDown={onPortPointerDown}
@@ -1567,6 +1568,7 @@ function CellCardPort({
   connected,
   hot,
   punched,
+  painted,
   material,
   pipe,
   onPortPointerDown,
@@ -1577,6 +1579,8 @@ function CellCardPort({
   connected: boolean;
   hot: boolean;
   punched: boolean;
+  /** No glass stage lies beneath this card: the socket paints its own pipe. */
+  painted: boolean;
   material: CellGlassMaterial;
   pipe: PipeFamily;
   onPortPointerDown: CellCardBaseProps["onPortPointerDown"];
@@ -1678,6 +1682,7 @@ function CellCardPort({
             connected={connected}
             hot={hot}
             hovered={hovered}
+            painted={painted}
             material={material}
             pipe={pipe}
           />

@@ -2198,6 +2198,32 @@ describe("punched wells", () => {
     expect(portTag(html, "source")).not.toMatch(/class="[^"]*portHot/);
   });
 
+  it("paints its own floor and stub where no stage lies beneath the card", () => {
+    // The focus view draws a card a second time with no glass stage under
+    // it, so its punched sockets paint the bore as they did before the
+    // holes were real: a floored well with the pipe's stub in it.
+    const { html } = renderOperator(operatorSurface(), {
+      well: "punched",
+      focused: true,
+    });
+    const connected = socketOf(html, "result");
+    expect(connected).toContain('data-cell-well-floor="true"');
+    expect(connected).toContain('data-cell-well-stub="list"');
+    // An output's stub runs out to the card's right edge...
+    expect(connected).toMatch(/d="M0,0 L7\.6/);
+    // ...clipped to the well's lip (18px corner - 8px padding = 10px).
+    expect(connected).toMatch(
+      /<clipPath id="(punch-[^"]+bore)"><circle r="10">/,
+    );
+    expect(connected).toMatch(
+      /data-cell-well-stub="list" clip-path="url\(#punch-[^"]+bore\)"/,
+    );
+    // An open port keeps its floor and ring, with no pipe painted in it.
+    const open = socketOf(html, "report");
+    expect(open).toContain('data-cell-well-floor="true"');
+    expect(open).not.toContain("data-cell-well-stub");
+  });
+
   it("moves port labels, plug rows and the add button in past the holes", () => {
     expect(PUNCHED_LABEL_INSET).toBe(30);
     const { html } = renderOperator(operatorSurface(), { well: "punched" });
