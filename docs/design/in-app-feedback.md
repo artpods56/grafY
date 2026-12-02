@@ -1,10 +1,10 @@
 # In-app feedback
 
-People report a problem or an idea from inside the app. They click **Send feedback**
-in the rail, pick the element the report is about (or the whole page), and write a
-message. Operators triage the reports at `/admin/feedback`. The vocabulary entry is
-`FeedbackReport` in `CONTEXT.md`. This note records the decisions the code does not
-make obvious.
+People report a problem or an idea from inside the app. They click the persistent
+**Send feedback** action in the Workspace rail (or press `Alt+Shift+F`), pick the
+element the report is about (or the whole page), and write a message. Operators triage
+the reports at `/admin/feedback`. The vocabulary entry is `FeedbackReport` in
+`CONTEXT.md`. This note records the decisions the code does not make obvious.
 
 ## Reports leave the deployment only when an operator sends them
 
@@ -70,8 +70,26 @@ sees the pointer. `elementsFromPoint` looks through it to find the element, and
 `meaningfulTarget` climbs from what was hit to what the person meant: a button
 rather than its icon, or a canvas card (`data-card-id`) rather than a text run.
 
-The screenshot is taken before the dialog opens, and the picker's own chrome carries
-`data-feedback-ui`, so the image never shows Grafy's feedback UI. `modern-screenshot`
+The rail action is an ordinary control: it stays painted while the picker is
+open and appears in screenshots, so a report can be about the feedback action
+itself. While a modal is open it draws a copy of itself at the same rect above
+the backdrop, because Base UI makes the rail inert under a dialog; only that copy
+leaves the tab order, and it goes away again once the picker is up. On a phone the rail lives in the navigation
+drawer, so a report about an open dialog waits until the dialog is closed.
+The shortcut is not printed in the rail row: the action's tooltip carries
+`Alt+Shift+F` (`Option+Shift+F` on macOS), and `aria-keyshortcuts` announces it.
+
+The shortcut holds pointer-driven gestures and pauses running page animations
+while the user picks a target. Releasing the original drag does not drop the
+item. The next click selects the target, and leaving the picker cancels the
+held gesture and resumes animations. The picker takes focus and keeps Tab in its
+toolbar. Escape cancels the picker or closes the report without dismissing the
+dialog underneath.
+
+The screenshot is taken before the dialog opens, and the picker bar, the report
+dialog, and the sent notice carry `data-feedback-ui` — unreadable as a target and
+erased from the image. The rail action must not carry it, or the one control that
+files reports could never be the subject of one. `modern-screenshot`
 redraws the DOM rather than reading pixels from the screen. As a result, WebGL
 canvases (MapLibre maps, some scan viewers) come out blank, and the dialog warns
 when a canvas overlaps the crop. The browser's screen-capture API would capture
@@ -81,8 +99,10 @@ person leaves **Include screenshot** ticked.
 
 Only the region around the pick is redrawn. Firefox took a minute to draw a whole
 workbench page of about 10k elements, and the picker gave up, so the redraw starts
-at the nearest clipping ancestor that can hold the crop (the canvas, for anything
-on it). Out-of-flow elements that do not reach the crop, such as far-away cards,
+at the nearest clipping ancestor that contains the crop on all four edges (the
+canvas, for anything on it). A scrolled dialog body can be large enough and still
+leave the top of the crop in the header, and the redraw then starts at the page.
+Out-of-flow elements that do not reach the crop, such as far-away cards,
 are left out, which cannot move anything else. If the redraw still fails, one retry
 leaves images, canvases and frames out. Large crops are drawn smaller and stepped
 down to JPEG to stay under the upload limit.

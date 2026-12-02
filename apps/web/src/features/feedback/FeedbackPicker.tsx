@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
 import { Crosshair, LoaderCircle } from "lucide-react";
 
@@ -116,6 +117,45 @@ interface Highlight {
 
 const CHIP_HEIGHT = 24;
 
+function findToolbarButton(
+  bar: HTMLElement,
+  label: string,
+): HTMLButtonElement | null {
+  for (const button of bar.querySelectorAll<HTMLButtonElement>("button")) {
+    if (button.textContent?.trim() === label) return button;
+  }
+  return null;
+}
+
+function toolbarTabStops(bar: HTMLElement): HTMLButtonElement[] {
+  const stops: HTMLButtonElement[] = [];
+  for (const button of bar.querySelectorAll<HTMLButtonElement>("button")) {
+    if (!button.disabled) stops.push(button);
+  }
+  return stops;
+}
+
+/** Tab and Shift+Tab stay on the picker's buttons, ahead of the dialog underneath. */
+function trapToolbarTab(event: KeyboardEvent, bar: HTMLElement | null): void {
+  if (event.key !== "Tab" || !bar) return;
+  const stops = toolbarTabStops(bar);
+  event.preventDefault();
+  event.stopPropagation();
+  if (stops.length === 0) return;
+  const active = document.activeElement;
+  const index =
+    active instanceof HTMLButtonElement ? stops.indexOf(active) : -1;
+  const last = stops.length - 1;
+  if (index < 0) {
+    stops[event.shiftKey ? last : 0]?.focus();
+    return;
+  }
+  const next = event.shiftKey
+    ? stops[(index - 1 + stops.length) % stops.length]
+    : stops[(index + 1) % stops.length];
+  next?.focus();
+}
+
 /**
  * A transparent layer over the whole app. Moving the pointer outlines what a click
  * would pick; a click picks it. Its own chrome carries `data-feedback-ui`, so it
@@ -135,25 +175,79 @@ export function FeedbackPicker({
 }) {
   const [hover, setHover] = React.useState<Highlight | null>(null);
   const busy = capturing !== null;
+  const barRef = React.useRef<HTMLDivElement | null>(null);
+  const onCancelRef = React.useRef(onCancel);
+  const busyOnMount = React.useRef(busy);
+  const cancelledRef = React.useRef(false);
 
   React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    onCancelRef.current = onCancel;
   }, [onCancel]);
 
+  const cancelPicker = () => {
+    cancelledRef.current = true;
+    onCancelRef.current();
+  };
+
+  React.useLayoutEffect(() => {
+    const previous = document.activeElement;
+    let frame = 0;
+    let disposed = false;
+
+    const focusPicker = () => {
+      const bar = barRef.current;
+      if (!bar) return;
+      const wholePage = busyOnMount.current
+        ? null
+        : findToolbarButton(bar, "Whole page");
+      const cancel = findToolbarButton(bar, "Cancel");
+      (wholePage ?? cancel ?? bar).focus();
+    };
+    // An open dialog moves focus back to itself on the next frame. Take it
+    // now, then again after that frame, so the picker keeps it.
+    focusPicker();
+    queueMicrotask(() => {
+      if (disposed) return;
+      frame = requestAnimationFrame(() => {
+        if (!disposed) focusPicker();
+      });
+    });
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (event.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        cancelledRef.current = true;
+        onCancelRef.current();
+        return;
+      }
+      trapToolbarTab(event, barRef.current);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKeyDown, true);
+      if (!cancelledRef.current) return;
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus();
+      }
+    };
+  }, []);
+
   const targetAt = (event: React.PointerEvent | React.MouseEvent) => {
-    if ((event.target as Element).closest("[data-feedback-bar]")) return null;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-feedback-bar]")
+    )
+      return null;
     const hit = elementAtPoint(event.clientX, event.clientY);
     return hit ? meaningfulTarget(hit) : null;
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
     if (busy) return;
     const target = targetAt(event);
     if (!target) {
@@ -166,6 +260,7 @@ export function FeedbackPicker({
   };
 
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.stopPropagation();
     if (busy) return;
     const target = targetAt(event);
     if (!target) return;
@@ -182,10 +277,13 @@ export function FeedbackPicker({
       : shown.rect.y + shown.rect.height + 4
     : 0;
 
-  return (
+  const picker = (
     <div
       {...{ [FEEDBACK_UI_ATTRIBUTE]: "" }}
       {...stylex.props(s.layer, busy && s.layerBusy)}
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+      onPointerCancel={(event) => event.stopPropagation()}
       onPointerMove={onPointerMove}
       onPointerLeave={() => setHover(null)}
       onClick={onClick}
@@ -212,9 +310,11 @@ export function FeedbackPicker({
         </>
       ) : null}
       <div
+        ref={barRef}
         data-feedback-bar=""
         role="toolbar"
         aria-label="Pick what your feedback is about"
+        tabIndex={-1}
         {...stylex.props(s.bar)}
       >
         <span {...stylex.props(s.barText)} role="status">
@@ -240,10 +340,21 @@ export function FeedbackPicker({
             Whole page
           </Button>
         )}
-        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={cancelPicker}
+        >
           Cancel
         </Button>
       </div>
     </div>
   );
+
+  // Portal directly to document.body so an open modal's aria-hidden on the app
+  // root cannot hide the picker and no stacking context can trap it below a modal.
+  return typeof document !== "undefined"
+    ? createPortal(picker, document.body)
+    : picker;
 }

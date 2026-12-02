@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { ChevronDown } from "lucide-react";
 
 import { IconButton } from "@/components/ui/button";
+import { deferWhileFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
@@ -819,10 +820,14 @@ export function CellCanvas({
           flushPanRef.current(true);
           return;
         case "scheduleDragFrame": {
-          if (dragFrameRef.current !== 0) return;
-          dragFrameRef.current = requestAnimationFrame(() => {
+          const schedule = () => {
+            if (!mountedRef.current || dragFrameRef.current !== 0) return;
+            dragFrameRef.current = requestAnimationFrame(tick);
+          };
+          const tick = () => {
             dragFrameRef.current = 0;
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || deferWhileFeedbackFrozen(schedule))
+              return;
             const index = indexRef.current;
             if (!index) return;
             dispatchAction({
@@ -830,7 +835,8 @@ export function CellCanvas({
               now: performance.now(),
               index,
             });
-          });
+          };
+          schedule();
           return;
         }
         case "cancelDragFrame":
