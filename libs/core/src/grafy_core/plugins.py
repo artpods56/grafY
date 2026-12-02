@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from inspect import Parameter, cleandoc, iscoroutinefunction, signature
 from pathlib import Path
+from types import MappingProxyType
 from typing import (
     Any,
     Final,
@@ -416,7 +417,7 @@ class Plugin:
                 required_capabilities=normalized_capabilities,
                 cache_policy=cache_policy,
                 listed=listed,
-                field_options=declared_field_options,
+                field_options=MappingProxyType(declared_field_options),
             )
             self._nodes[key] = registration
             return node_class

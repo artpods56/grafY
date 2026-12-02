@@ -10,6 +10,7 @@ WFS layers, or S3 buckets.
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from urllib.parse import unquote
 
 import httpx
 
@@ -80,6 +81,9 @@ type NodeFieldOptionsProvider = Callable[
 ]
 
 
+_MIN_REDACTABLE_SECRET_LEN = 8
+
+
 def redact_secrets(
     result: FieldOptionsResult, secrets: Iterable[str]
 ) -> FieldOptionsResult:
@@ -90,9 +94,25 @@ def redact_secrets(
     """
 
     raw = [value for value in secrets if value]
+    for secret in raw:
+        if len(secret) < _MIN_REDACTABLE_SECRET_LEN:
+            return FieldOptionsResult(
+                status=FieldOptionsStatus.UNREACHABLE,
+                message="Could not safely inspect provider options.",
+            )
+    folded_secrets = [secret.casefold() for secret in raw]
 
     def exposed(value: str) -> bool:
-        return not value.isprintable() or any(secret in value for secret in raw)
+        if not value.isprintable():
+            return True
+        if not folded_secrets:
+            return False
+        folded_raw = value.casefold()
+        folded_unquoted = unquote(value).casefold()
+        for secret in folded_secrets:
+            if secret in folded_raw or secret in folded_unquoted:
+                return True
+        return False
 
     options = tuple(
         option
@@ -100,13 +120,15 @@ def redact_secrets(
         if not exposed(option.value)
         and (option.label is None or not exposed(option.label))
     )
+    dropped = len(result.options) - len(options)
+    adjusted_total = max(len(options), result.total_count - dropped)
     message = result.message
     if message is not None and exposed(message):
         message = None
     return replace(
         result,
         options=options,
-        total_count=max(result.total_count, len(options)),
-        truncated=len(options) < result.total_count,
+        total_count=adjusted_total,
+        truncated=result.truncated and adjusted_total > len(options),
         message=message,
     )

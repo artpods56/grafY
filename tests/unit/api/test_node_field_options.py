@@ -13,7 +13,12 @@ from grafy_core.domain.collaboration import ProjectHead
 from grafy_core.domain.credentials import SharedCredentialBindingMode
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
-from grafy_core.field_options import FieldOptionsStatus
+from grafy_core.field_options import (
+    FieldOption,
+    FieldOptionsResult,
+    FieldOptionsStatus,
+    redact_secrets,
+)
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_plugin_llm.openai_compatible import LLM
@@ -219,3 +224,109 @@ async def test_options_refuse_a_node_that_is_not_in_the_graph() -> None:
             project_id=PROJECT,
             **ask() | {"node_id": "absent"},
         )
+
+
+def test_redact_secrets_handles_case_percent_encoding_labels_messages_and_short_keys() -> (
+    None
+):
+    raw_result = FieldOptionsResult(
+        status=FieldOptionsStatus.OK,
+        options=(
+            FieldOption(value="good-model", label="Good Model"),
+            FieldOption(value="Server-Key-Upper"),
+            FieldOption(value="encoded-server%2Dkey"),
+            FieldOption(value="label-leak", label="uses SERVER-KEY"),
+        ),
+        total_count=4,
+        truncated=False,
+        message="failed for Server-Key",
+    )
+    redacted = redact_secrets(raw_result, ["", "server-key"])
+    assert redacted.status == FieldOptionsStatus.OK
+    assert redacted.options == (FieldOption(value="good-model", label="Good Model"),)
+    assert redacted.total_count == 1
+    assert redacted.truncated is False
+    assert redacted.message is None
+
+    short_secret_result = redact_secrets(raw_result, ["short"])
+    assert short_secret_result.status == FieldOptionsStatus.UNREACHABLE
+    assert short_secret_result.options == ()
+
+
+async def test_invalid_saved_config_is_not_reported_as_unsupported() -> None:
+    uow = FieldOptionsUow()
+    bad_node = GraphNode(
+        id="llm",
+        kind="builtin",
+        operator_id="llm.openai_compatible.chat_completion",
+        operator_version=1,
+        position=GraphPoint(x=0, y=0),
+        config={"temperature": "not-a-float"},
+    )
+    uow.head = ProjectHead(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT,
+        room_epoch=uow.head.room_epoch,
+        collaboration_sequence=uow.head.collaboration_sequence,
+        checkpoint_sequence=uow.head.checkpoint_sequence,
+        checkpoint_revision=uow.head.checkpoint_revision,
+        name=uow.head.name,
+        document=ProjectDocument(
+            graphs=(
+                GraphDefinition(
+                    id="main",
+                    name="Main",
+                    document=GraphDocument(nodes=(bad_node,)),
+                ),
+            )
+        ),
+    )
+    _, service = build_service(uow, lambda _request: models_response({"data": []}))
+
+    result = await service.resolve_field_options(
+        workspace_id=WORKSPACE, project_id=PROJECT, **ask()
+    )
+    assert result.status == FieldOptionsStatus.UNCONFIGURED
+
+
+async def test_unsupported_field_does_not_spend_verify_rate_budget() -> None:
+    uow = FieldOptionsUow()
+    registry = PluginRegistry()
+    registry.install(LLM)
+    credentials = CredentialService(
+        unit_of_work_factory=lambda: uow,
+        plugin_registry=registry,
+        encryption_key=None,
+        verify_limit=1,
+        http_client_factory=lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _request: models_response({"data": [{"id": "m1"}]})
+            )
+        ),
+    )
+    node_secrets = NodeSecretService(
+        unit_of_work_factory=lambda: uow,
+        plugin_registry=registry,
+        credentials=credentials,
+        provider_secrets=ProviderSecretsConfig(
+            _env_file=None,
+            openai_api_key=SecretStr("server-key"),
+            openai_base_url="https://llm.example/v1",
+        ),
+    )
+    service = NodeFieldOptionsService(
+        node_secrets=node_secrets, credentials=credentials
+    )
+    await bind_default(node_secrets)
+
+    # Unsupported lookups should not consume the 1-request verify budget.
+    for _ in range(3):
+        res = await service.resolve_field_options(
+            workspace_id=WORKSPACE, project_id=PROJECT, **ask("temperature")
+        )
+        assert res == unsupported_field_options()
+
+    ok = await service.resolve_field_options(
+        workspace_id=WORKSPACE, project_id=PROJECT, **ask("model")
+    )
+    assert ok.status == FieldOptionsStatus.OK

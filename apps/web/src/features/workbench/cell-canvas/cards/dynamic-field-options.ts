@@ -14,12 +14,7 @@ const optionCache = new Map<string, NodeFieldOptions>();
 
 /** The last listing for one card field, or nothing once it went stale. */
 export function cachedFieldOptions(key: string): NodeFieldOptions | undefined {
-  const cached = optionCache.get(key);
-  if (cached) {
-    optionCache.delete(key);
-    optionCache.set(key, cached);
-  }
-  return cached;
+  return optionCache.get(key);
 }
 
 /** Only a listing that worked is worth repeating to the next focus. */

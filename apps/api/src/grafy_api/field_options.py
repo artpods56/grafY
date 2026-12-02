@@ -52,9 +52,6 @@ class NodeFieldOptionsService:
         field_name: str,
         actor_user_id: UUID,
     ) -> FieldOptionsResult:
-        # One listing is one outbound call, so it spends the same budget the
-        # vault gives a credential check.
-        self._credentials.check_verify_rate(actor_user_id)
         bundle = await self._node_secrets.resolve_node_secrets(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -67,6 +64,9 @@ class NodeFieldOptionsService:
         )
         if provider is None:
             return unsupported_field_options()
+
+        # Charge the verify budget only once we know a provider will be invoked.
+        self._credentials.check_verify_rate(actor_user_id)
 
         raw_secrets = [
             resolved.value.get_secret_value() for resolved in bundle.secrets.values()

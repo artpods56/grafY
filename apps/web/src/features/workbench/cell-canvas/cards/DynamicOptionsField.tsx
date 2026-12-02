@@ -180,6 +180,7 @@ export function DynamicOptionsField({
 
   const anchorRef = React.useRef<HTMLDivElement>(null);
   const requestIdRef = React.useRef(0);
+  const listboxId = React.useId();
 
   const loadState: LoadState = React.useMemo(() => {
     if (scopedLoad.cacheKey === cacheKey && scopedLoad.state.kind !== "idle") {
@@ -188,6 +189,16 @@ export function DynamicOptionsField({
     const cached = cachedFieldOptions(cacheKey);
     return cached ? { kind: "loaded", result: cached } : { kind: "idle" };
   }, [cacheKey, scopedLoad]);
+
+  const errorMessageFor = React.useCallback(
+    (error: unknown): string => {
+      if (error instanceof Error && error.message.startsWith("Save this ")) {
+        return error.message;
+      }
+      return `Could not load ${field.title.toLowerCase()}s. Type any value.`;
+    },
+    [field.title],
+  );
 
   const loadOptions = React.useCallback(
     async (force: boolean) => {
@@ -208,19 +219,44 @@ export function DynamicOptionsField({
         if (requestIdRef.current !== id) return;
         rememberFieldOptions(cacheKey, result);
         setScopedLoad({ cacheKey, state: { kind: "loaded", result } });
-      } catch {
+      } catch (error) {
         if (requestIdRef.current !== id) return;
         setScopedLoad({
           cacheKey,
           state: {
             kind: "error",
-            message: `Could not load ${field.title.toLowerCase()}s. Type any value.`,
+            message: errorMessageFor(error),
           },
         });
       }
     },
-    [cacheKey, field.title, listOptions],
+    [cacheKey, errorMessageFor, listOptions],
   );
+
+  // If a credential rebinds while the popover is already open, refetch for the
+  // new cacheKey without calling setState synchronously inside the effect.
+  React.useEffect(() => {
+    if (!open || loadState.kind !== "idle") return;
+    let cancelled = false;
+    const id = ++requestIdRef.current;
+    void listOptions().then(
+      (result) => {
+        if (cancelled || requestIdRef.current !== id) return;
+        rememberFieldOptions(cacheKey, result);
+        setScopedLoad({ cacheKey, state: { kind: "loaded", result } });
+      },
+      (error: unknown) => {
+        if (cancelled || requestIdRef.current !== id) return;
+        setScopedLoad({
+          cacheKey,
+          state: { kind: "error", message: errorMessageFor(error) },
+        });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey, errorMessageFor, listOptions, loadState.kind, open]);
 
   const openPicker = React.useCallback(() => {
     setOpen(true);
@@ -270,9 +306,14 @@ export function DynamicOptionsField({
       setHighlightedIndex(
         (activeIndex - 1 + filtered.visible.length) % filtered.visible.length,
       );
-    } else if (event.key === "Enter" && open && filtered.visible[activeIndex]) {
+    } else if (event.key === "Enter" && open) {
       event.preventDefault();
-      selectOption(filtered.visible[activeIndex]);
+      const highlighted = filtered.visible[activeIndex];
+      if (highlighted) {
+        selectOption(highlighted);
+      } else {
+        setOpen(false);
+      }
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
       setOpen(false);
@@ -314,6 +355,14 @@ export function DynamicOptionsField({
           maxLength={field.maxLength}
           disabled={readOnly}
           aria-invalid={issue ? true : undefined}
+          aria-controls={
+            open && filtered.visible.length > 0 ? listboxId : undefined
+          }
+          aria-activedescendant={
+            open && filtered.visible[activeIndex]
+              ? `${listboxId}-opt-${activeIndex}`
+              : undefined
+          }
           onFocus={() => openPicker()}
           onKeyDown={handleKeyDown}
           onChange={(event) => {
@@ -386,6 +435,7 @@ export function DynamicOptionsField({
                 ) : (
                   <>
                     <div
+                      id={listboxId}
                       role="listbox"
                       aria-label={`${field.title} suggestions`}
                       {...stylex.props(s.list)}
@@ -395,6 +445,7 @@ export function DynamicOptionsField({
                         return (
                           <button
                             key={option.value}
+                            id={`${listboxId}-opt-${index}`}
                             type="button"
                             role="option"
                             aria-selected={selected}

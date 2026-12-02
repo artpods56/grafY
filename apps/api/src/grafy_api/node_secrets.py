@@ -332,6 +332,9 @@ class NodeSecretService(NodeSecretResolverPort):
             )
             if node is None:
                 raise NotFoundError("Node", node_id)
+            registration = self._registration(node.operator_id, node.operator_version)
+            if registration is None:
+                return NodeSecretBundle(registration=None)
             try:
                 contract = await self._resolved_node_secret_contract(node)
             except ValidationError:
@@ -339,10 +342,9 @@ class NodeSecretService(NodeSecretResolverPort):
                     "node_secret_bundle_unresolved",
                     extra={"node_id": node_id, "reason": "invalid_configuration"},
                 )
-                return NodeSecretBundle(registration=None)
+                return NodeSecretBundle(registration=registration)
             if contract is None:
-                return NodeSecretBundle(registration=None)
-            registration = self._registration(node.operator_id, node.operator_version)
+                return NodeSecretBundle(registration=registration)
             secrets: dict[str, ResolvedNodeSecret] = {}
             for declaration in contract.secret_inputs:
                 binding = _NodeSecretBinding(
