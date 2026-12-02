@@ -6,7 +6,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Columns2, Minus, Plus, X } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
-import { useDialogBackdropAction } from "@/components/ui/dialog";
+import { DialogBackdropActionSlot } from "@/components/ui/dialog";
 import {
   Menu,
   MenuContent,
@@ -221,7 +221,6 @@ const stopCanvasGesture = (event: React.SyntheticEvent) => {
 export function CellFocusView(props: CellFocusViewProps) {
   const { cards, onChange } = props;
   const stageRef = React.useRef<HTMLDivElement | null>(null);
-  const renderBackdropAction = useDialogBackdropAction();
   return (
     <DialogPrimitive.Root
       open={cards.length > 0}
@@ -245,8 +244,8 @@ export function CellFocusView(props: CellFocusViewProps) {
           onWheel={stopCanvasGesture}
         >
           {cards.length > 0 ? <FocusStage {...props} /> : null}
+          <DialogBackdropActionSlot />
         </DialogPrimitive.Popup>
-        {renderBackdropAction?.()}
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );

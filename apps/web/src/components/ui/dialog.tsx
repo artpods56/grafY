@@ -146,6 +146,33 @@ const s = stylex.create({
       "@media (max-width: 620px)": `calc(${tokens.space1} + env(safe-area-inset-right, 0px))`,
     },
   },
+  /**
+   * A strip inside the popup, not a fixed control over it. It only sizes
+   * itself: the popup's `size` still owns the frame.
+   */
+  backdropAction: {
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-start",
+    minWidth: 0,
+    paddingTop: tokens.space2,
+    paddingRight: {
+      default: tokens.space4,
+      "@media (max-width: 620px)": `calc(${tokens.space4} + env(safe-area-inset-right, 0px))`,
+    },
+    paddingBottom: {
+      default: tokens.space3,
+      "@media (max-width: 620px)": `calc(${tokens.space3} + env(safe-area-inset-bottom, 0px))`,
+    },
+    paddingLeft: {
+      default: tokens.space4,
+      "@media (max-width: 620px)": `calc(${tokens.space4} + env(safe-area-inset-left, 0px))`,
+    },
+    borderTopWidth: "1px",
+    borderTopStyle: "solid",
+    borderTopColor: tokens.colorDivider,
+  },
 });
 
 export const Dialog = DialogPrimitive.Root;
@@ -155,15 +182,24 @@ const DialogBackdropActionContext = React.createContext<
 >(null);
 
 /**
- * Optional floating control rendered inside every open dialog's portal, above
- * its backdrop and outside its popup, so global chrome (like in-app feedback)
- * remains reachable while a modal is open without dismissing it.
+ * Optional control rendered in a footer inside every open popup, so global
+ * chrome (like in-app feedback) stays in the dialog's focus scope and does
+ * not cover the dialog's own controls.
  */
 export const DialogBackdropActionProvider =
   DialogBackdropActionContext.Provider;
 
 export function useDialogBackdropAction(): (() => React.ReactNode) | null {
   return React.useContext(DialogBackdropActionContext);
+}
+
+/** The provided action, or nothing when `hide` is set or no provider supplied one. */
+export function DialogBackdropActionSlot({ hide = false }: { hide?: boolean }) {
+  const renderBackdropAction = useDialogBackdropAction();
+  if (hide || renderBackdropAction === null) return null;
+  const action = renderBackdropAction();
+  if (action == null) return null;
+  return <div {...stylex.props(s.backdropAction)}>{action}</div>;
 }
 
 export type DialogContentSize =
@@ -199,7 +235,6 @@ export const DialogContent = React.forwardRef<
     },
     ref,
   ) => {
-    const renderBackdropAction = useDialogBackdropAction();
     return (
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop
@@ -218,6 +253,7 @@ export const DialogContent = React.forwardRef<
           {...props}
         >
           {children}
+          <DialogBackdropActionSlot hide={hideBackdropAction} />
           <DialogPrimitive.Close
             render={
               <IconButton
@@ -231,7 +267,6 @@ export const DialogContent = React.forwardRef<
             <X size={16} />
           </DialogPrimitive.Close>
         </DialogPrimitive.Popup>
-        {hideBackdropAction ? null : renderBackdropAction?.()}
       </DialogPrimitive.Portal>
     );
   },

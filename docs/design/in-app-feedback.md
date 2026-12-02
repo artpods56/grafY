@@ -69,6 +69,10 @@ The picker is a transparent layer over the whole app, so the page underneath nev
 sees the pointer. `elementsFromPoint` looks through it to find the element, and
 `meaningfulTarget` climbs from what was hit to what the person meant: a button
 rather than its icon, or a canvas card (`data-card-id`) rather than a text run.
+While a dialog is open, Send feedback sits in a footer inside the popup, in the
+dialog's focus order, and that footer keeps its height while the picker or the
+report dialog is open. The report dialog does not draw a second trigger. The
+picker takes focus itself and keeps Tab inside its own bar.
 
 The screenshot is taken before the dialog opens, and the picker's own chrome carries
 `data-feedback-ui`, so the image never shows Grafy's feedback UI. `modern-screenshot`
@@ -81,8 +85,10 @@ person leaves **Include screenshot** ticked.
 
 Only the region around the pick is redrawn. Firefox took a minute to draw a whole
 workbench page of about 10k elements, and the picker gave up, so the redraw starts
-at the nearest clipping ancestor that can hold the crop (the canvas, for anything
-on it). Out-of-flow elements that do not reach the crop, such as far-away cards,
+at the nearest clipping ancestor that contains the crop on all four edges (the
+canvas, for anything on it). A scrolled dialog body can be large enough and still
+leave the top of the crop in the header, and the redraw then starts at the page.
+Out-of-flow elements that do not reach the crop, such as far-away cards,
 are left out, which cannot move anything else. If the redraw still fails, one retry
 leaves images, canvases and frames out. Large crops are drawn smaller and stepped
 down to JPEG to stay under the upload limit.

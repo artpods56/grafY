@@ -62,13 +62,23 @@ function isFeedbackShortcut(event: KeyboardEvent): boolean {
   );
 }
 
+/** Text being written, including an IME candidate and a contenteditable field. */
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (
+    target.closest(
+      "input, textarea, select, [contenteditable='true'], [role='textbox']",
+    )
+  ) {
+    return true;
+  }
+  return target instanceof HTMLElement && target.isContentEditable;
+}
+
 const s = stylex.create({
-  modalTrigger: {
-    position: "fixed",
-    left: "max(16px, env(safe-area-inset-left))",
-    bottom: "max(16px, env(safe-area-inset-bottom))",
-    zIndex: 101,
-    boxShadow: tokens.shadowNodeRaised,
+  /** Keeps the dialog footer the same height while the picker or dialog is open. */
+  triggerHeld: {
+    visibility: "hidden",
   },
   sent: {
     position: "fixed",
@@ -188,6 +198,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     if (!canStart) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isFeedbackShortcut(event)) return;
+      if (event.isComposing || isEditableTarget(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       startFeedback();
@@ -197,13 +208,16 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   }, [canStart, startFeedback]);
 
   const renderModalTrigger = React.useCallback(() => {
-    if (!canStart) return null;
+    // Stay mounted while picking or composing. Unmounting the footer would
+    // reflow the dialog in the moment before the screenshot.
     return (
       <Button
         type="button"
         variant="secondary"
         size="sm"
-        xstyle={s.modalTrigger}
+        xstyle={canStart ? null : s.triggerHeld}
+        disabled={!canStart}
+        aria-hidden={canStart ? undefined : true}
         {...{ [FEEDBACK_UI_ATTRIBUTE]: "" }}
         title="Send feedback (Alt+Shift+F)"
         onClick={() => startFeedback()}

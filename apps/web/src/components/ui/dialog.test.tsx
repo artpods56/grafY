@@ -121,7 +121,7 @@ describe("DialogContent", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("renders a provided backdrop action without dismissing the dialog on click", async () => {
+  it("renders a provided backdrop action inside the dialog without dismissing it", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -149,10 +149,15 @@ describe("DialogContent", () => {
 
     await act(async () => root.render(<Stateful />));
 
+    const dialog = document.querySelector('[role="dialog"]');
     const action = document.querySelector<HTMLButtonElement>(
       "[data-backdrop-action]",
     );
     expect(action).not.toBeNull();
+    expect(dialog?.contains(action ?? null)).toBe(true);
+    expect(action?.parentElement?.classList.contains("backdropAction")).toBe(
+      true,
+    );
     await act(async () => action?.click());
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();

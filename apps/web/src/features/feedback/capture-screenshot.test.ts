@@ -68,4 +68,31 @@ describe("redrawRoot", () => {
     });
     expect(redrawRoot(element, crop)).toBe(document.body);
   });
+
+  it("skips a clipping ancestor that covers only part of the crop", () => {
+    const parent = document.createElement("div");
+    parent.style.overflow = "auto";
+    const target = document.createElement("button");
+    parent.append(target);
+    document.body.append(parent);
+
+    // Wider and taller than the crop, so a width/height check would accept it,
+    // but the crop starts above the box (a header the scrolled body does not cover).
+    parent.getBoundingClientRect = () => new DOMRect(0, 180, 640, 420);
+    target.getBoundingClientRect = () => new DOMRect(40, 220, 120, 36);
+    document.elementsFromPoint = vi.fn(() => [target, parent, document.body]);
+
+    const element = {
+      tag: "button",
+      selector: "div > button",
+      label: "Save",
+      role: "button",
+      test_id: null,
+      canvas_item_id: null,
+      text: "Save",
+      rect: { x: 40, y: 220, width: 120, height: 36 },
+    };
+    const crop = { x: 0, y: 80, width: 200, height: 220 };
+    expect(redrawRoot(element, crop)).toBe(document.body);
+  });
 });
