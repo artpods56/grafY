@@ -477,6 +477,40 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/info": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Pdf Info */
+        readonly get: operations["pdf_info_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_info_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/pages/{page}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Pdf Page */
+        readonly get: operations["pdf_page_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_pages__page__get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/cell": {
         readonly parameters: {
             readonly query?: never;
@@ -2233,7 +2267,7 @@ export interface components {
          * @description Which canvas card preview renderer presents an artifact of this type.
          * @enum {string}
          */
-        readonly ArtifactPreviewKind: "image" | "tiff" | "tiff-text" | "table" | "map" | "html-page" | "markdown" | "text" | "file" | "eval-result" | "eval-summary" | "eval-comparison";
+        readonly ArtifactPreviewKind: "image" | "tiff" | "tiff-text" | "pdf" | "table" | "map" | "html-page" | "markdown" | "text" | "file" | "eval-result" | "eval-summary" | "eval-comparison";
         /** ArtifactRef */
         readonly ArtifactRef: {
             /**
@@ -4011,6 +4045,11 @@ export interface components {
             readonly secret_inputs?: readonly components["schemas"]["NodeSecretInputResponse"][];
             /** Title */
             readonly title: string;
+        };
+        /** PdfInfoResponse */
+        readonly PdfInfoResponse: {
+            /** Page Count */
+            readonly page_count: number;
         };
         /** PersonalAccessTokenCreatedResponse */
         readonly PersonalAccessTokenCreatedResponse: {
@@ -6745,6 +6784,155 @@ export interface operations {
             };
             /** @description Tiler unavailable or busy; retry later */
             readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly pdf_info_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_info_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                readonly "If-None-Match"?: string | null;
+            };
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PdfInfoResponse"];
+                };
+            };
+            /** @description Preview has not changed */
+            readonly 304: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source exceeds PDF preview limits */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact is not a PDF */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unreadable PDF or no stored source */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly pdf_page_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_pages__page__get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                readonly "If-None-Match"?: string | null;
+            };
+            readonly path: {
+                readonly artifact_id: string;
+                readonly page: number;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "image/png": unknown;
+                };
+            };
+            /** @description Preview has not changed */
+            readonly 304: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source exceeds PDF preview limits */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact is not a PDF */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unreadable PDF or no stored source */
+            readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

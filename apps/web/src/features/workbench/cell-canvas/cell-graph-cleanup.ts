@@ -577,6 +577,13 @@ function canonicalViewerLayout(
     case "image":
       // No width either: the card opens at ten cells and auto-fits the picture.
       return null;
+    case "pdf":
+      // A document page reads like a scan page: the TIFF width and a page-shaped
+      // body, since the page raster arrives after the card is placed.
+      return {
+        width: profile.tiffWidthPx,
+        bodyHeight: profile.tiffFallbackHeightPx,
+      };
     case "table":
       return { width: profile.tableWidthPx, bodyHeight: profile.tableHeightPx };
     case "map":

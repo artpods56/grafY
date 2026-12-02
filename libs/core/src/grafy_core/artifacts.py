@@ -202,6 +202,7 @@ class ArtifactPreviewKind(StrEnum):
     IMAGE = "image"
     TIFF = "tiff"
     TIFF_TEXT = "tiff-text"
+    PDF = "pdf"
     TABLE = "table"
     MAP = "map"
     HTML_PAGE = "html-page"

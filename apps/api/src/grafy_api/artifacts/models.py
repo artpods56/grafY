@@ -722,3 +722,7 @@ class ImageInfoResponse(BaseModel):
     tile_format: Literal["jpg", "png"]
     georeferenced: bool = False
     bounds_wgs84: GeoBounds | None = None
+
+
+class PdfInfoResponse(BaseModel):
+    page_count: int = Field(ge=1, le=1024)

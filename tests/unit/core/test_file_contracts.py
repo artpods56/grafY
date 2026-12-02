@@ -145,7 +145,7 @@ def test_builtin_file_formats_cross_plugin_boundaries_as_bytes() -> None:
         ("file.tiff", ArtifactPreviewKind.TIFF),
         ("file.webp", ArtifactPreviewKind.IMAGE),
         ("file.bmp", ArtifactPreviewKind.IMAGE),
-        ("file.pdf", ArtifactPreviewKind.FILE),
+        ("file.pdf", ArtifactPreviewKind.PDF),
         ("file.xlsx", ArtifactPreviewKind.FILE),
         ("file.geojson", ArtifactPreviewKind.TEXT),
         ("file.json", ArtifactPreviewKind.TEXT),

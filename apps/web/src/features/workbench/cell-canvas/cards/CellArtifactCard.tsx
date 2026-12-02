@@ -39,6 +39,7 @@ import { EvalArtifactRenderer } from "../../artifacts/artifact-renderers/eval/ev
 import { HtmlPageFill } from "../../artifacts/artifact-renderers/html-page-fill";
 import { useHtmlPage } from "../../artifacts/artifact-renderers/html-page";
 import { ImageCardPreview } from "../../artifacts/artifact-renderers/image-card-preview";
+import { PdfArtifactView } from "../../artifacts/PdfArtifactView";
 import { TableArtifactRenderer } from "../../artifacts/artifact-renderers/table-renderer";
 import { TiffTextArtifact } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
@@ -101,6 +102,7 @@ export function isFullBleedArtifactPreview(kind: ArtifactPreviewKind): boolean {
     kind === "image" ||
     kind === "tiff" ||
     kind === "tiff-text" ||
+    kind === "pdf" ||
     kind === "map"
   );
 }
@@ -1398,6 +1400,24 @@ function ArtifactPreview({
           onImageLoad={onImageLoad}
         />
       );
+    }
+    case "pdf": {
+      const { workspaceId, artifact } = surface;
+      if (interactive && workspaceId && artifact) {
+        return (
+          <div
+            data-cell-interactive-viewport="true"
+            onPointerDown={stopCardDrag}
+            style={{ width: "100%", height: "100%" }}
+          >
+            <PdfArtifactView
+              workspaceId={workspaceId}
+              artifactId={artifact.artifact_id}
+            />
+          </div>
+        );
+      }
+      return <FileTile card={card} surface={surface} />;
     }
     case "tiff-text": {
       const { workspaceId, tiffText } = surface;
