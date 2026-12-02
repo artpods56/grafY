@@ -1,9 +1,21 @@
 "use client";
 
+import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ImageIcon } from "lucide-react";
+import { ImageIcon, Maximize, Minus, Plus } from "lucide-react";
 
+import { Button, IconButton } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+
+import {
+  INITIAL_IMAGE_VIEWPORT,
+  MAX_IMAGE_ZOOM,
+  MIN_IMAGE_ZOOM,
+  imageViewportReducer,
+  isImageViewportDefault,
+  wheelZoomFactor,
+  type ImageViewportDimensions,
+} from "./image-viewer-viewport";
 
 const MONO_FONT =
   "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
@@ -18,6 +30,60 @@ const s = stylex.create({
     objectFit: "cover",
     pointerEvents: "none",
     userSelect: "none",
+  },
+  viewport: {
+    position: "absolute",
+    inset: 0,
+    overflow: "hidden",
+    touchAction: "none",
+    userSelect: "none",
+    cursor: "grab",
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-2px",
+  },
+  viewportDragging: {
+    cursor: "grabbing",
+  },
+  focusedImage: {
+    position: "absolute",
+    inset: 0,
+    display: "block",
+    width: "100%",
+    height: "100%",
+    objectFit: "contain",
+    transformOrigin: "center center",
+    pointerEvents: "none",
+    userSelect: "none",
+    willChange: "transform",
+  },
+  controls: {
+    position: "absolute",
+    bottom: "6px",
+    left: "50%",
+    transform: "translateX(-50%)",
+    zIndex: 1,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "2px",
+    padding: "2px",
+    borderRadius: tokens.radiusSm,
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: tokens.colorBorder,
+    backgroundColor: `color-mix(in srgb, ${tokens.colorSurface} 92%, transparent)`,
+    backdropFilter: "blur(8px)",
+    WebkitBackdropFilter: "blur(8px)",
+  },
+  zoomLabel: {
+    minWidth: "40px",
+    paddingInline: "4px",
+    fontFamily: MONO_FONT,
+    fontSize: "9px",
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorMuted,
   },
   placeholder: {
     display: "flex",
@@ -61,23 +127,363 @@ function reportImageSize(
   });
 }
 
+function ancestorCssScale(element: HTMLElement): number {
+  if (element.clientWidth <= 0) return 1;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0) return 1;
+  return rect.width / element.clientWidth;
+}
+
+function localFocalOffset(
+  element: HTMLElement,
+  clientX: number,
+  clientY: number,
+): { focalX: number; focalY: number } {
+  const rect = element.getBoundingClientRect();
+  const cssScale = ancestorCssScale(element);
+  return {
+    focalX: (clientX - (rect.left + rect.width / 2)) / cssScale,
+    focalY: (clientY - (rect.top + rect.height / 2)) / cssScale,
+  };
+}
+
+function stopControlEvent(event: React.SyntheticEvent) {
+  event.stopPropagation();
+}
+
+function FocusedImageViewport({
+  imageUrl,
+  alt,
+  onImageLoad,
+}: {
+  imageUrl: string;
+  alt: string;
+  onImageLoad?: (
+    imageUrl: string,
+    size: { width: number; height: number },
+  ) => void;
+}) {
+  const viewportRef = React.useRef<HTMLDivElement | null>(null);
+  const naturalSizeRef = React.useRef<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  const pointersRef = React.useRef<Map<number, { x: number; y: number }>>(
+    new Map(),
+  );
+  const [dragging, setDragging] = React.useState(false);
+  const [viewport, dispatch] = React.useReducer(
+    imageViewportReducer,
+    INITIAL_IMAGE_VIEWPORT,
+  );
+
+  const readDims = React.useCallback((): ImageViewportDimensions => {
+    const el = viewportRef.current;
+    return {
+      viewportWidth: el?.clientWidth ?? 0,
+      viewportHeight: el?.clientHeight ?? 0,
+      naturalWidth: naturalSizeRef.current.width,
+      naturalHeight: naturalSizeRef.current.height,
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const factor = wheelZoomFactor(
+        event.deltaY,
+        event.deltaMode,
+        event.ctrlKey,
+      );
+      if (factor === 1) return;
+      const { focalX, focalY } = localFocalOffset(
+        el,
+        event.clientX,
+        event.clientY,
+      );
+      dispatch({
+        type: "zoom_by",
+        factor,
+        focalX,
+        focalY,
+        dims: readDims(),
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [readDims]);
+
+  React.useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      dispatch({ type: "clamp", dims: readDims() });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [readDims]);
+
+  const handleImageLoaded = React.useCallback(
+    (img: HTMLImageElement | null) => {
+      if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
+      naturalSizeRef.current = {
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      };
+      reportImageSize(img, imageUrl, onImageLoad);
+    },
+    [imageUrl, onImageLoad],
+  );
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.stopPropagation();
+    pointersRef.current.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+    });
+    setDragging(true);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic PointerEvents in unit tests may not have an active pointer id.
+    }
+  };
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const previous = pointersRef.current.get(event.pointerId);
+    if (!previous) return;
+    event.stopPropagation();
+    const el = viewportRef.current;
+    if (!el) return;
+    const cssScale = ancestorCssScale(el);
+
+    if (pointersRef.current.size === 1) {
+      const dx = (event.clientX - previous.x) / cssScale;
+      const dy = (event.clientY - previous.y) / cssScale;
+      pointersRef.current.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+      dispatch({ type: "pan_by", dx, dy, dims: readDims() });
+      return;
+    }
+
+    if (pointersRef.current.size === 2) {
+      const entries = [...pointersRef.current.entries()];
+      const otherEntry = entries.find(([id]) => id !== event.pointerId);
+      if (!otherEntry) return;
+      const other = otherEntry[1];
+      const prevDist = Math.hypot(previous.x - other.x, previous.y - other.y);
+      const prevMidX = (previous.x + other.x) / 2;
+      const prevMidY = (previous.y + other.y) / 2;
+
+      const nextPoint = { x: event.clientX, y: event.clientY };
+      pointersRef.current.set(event.pointerId, nextPoint);
+
+      const nextDist = Math.hypot(nextPoint.x - other.x, nextPoint.y - other.y);
+      const nextMidX = (nextPoint.x + other.x) / 2;
+      const nextMidY = (nextPoint.y + other.y) / 2;
+      const { focalX, focalY } = localFocalOffset(el, nextMidX, nextMidY);
+
+      dispatch({
+        type: "pinch",
+        scaleFactor: prevDist > 0 ? nextDist / prevDist : 1,
+        focalX,
+        focalY,
+        dx: (nextMidX - prevMidX) / cssScale,
+        dy: (nextMidY - prevMidY) / cssScale,
+        dims: readDims(),
+      });
+    }
+  };
+
+  const endPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointersRef.current.delete(event.pointerId)) return;
+    event.stopPropagation();
+    if (pointersRef.current.size === 0) setDragging(false);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore synthetic events without active capture.
+    }
+  };
+
+  const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    const el = viewportRef.current;
+    if (!el) return;
+    const { focalX, focalY } = localFocalOffset(
+      el,
+      event.clientX,
+      event.clientY,
+    );
+    dispatch({
+      type: "toggle_double_click",
+      focalX,
+      focalY,
+      dims: readDims(),
+    });
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const step = event.shiftKey ? 120 : 48;
+    switch (event.key) {
+      case "ArrowLeft":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "pan_by", dx: step, dy: 0, dims: readDims() });
+        return;
+      case "ArrowRight":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "pan_by", dx: -step, dy: 0, dims: readDims() });
+        return;
+      case "ArrowUp":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "pan_by", dx: 0, dy: step, dims: readDims() });
+        return;
+      case "ArrowDown":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "pan_by", dx: 0, dy: -step, dims: readDims() });
+        return;
+      case "+":
+      case "=":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "step_zoom", direction: 1, dims: readDims() });
+        return;
+      case "-":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "step_zoom", direction: -1, dims: readDims() });
+        return;
+      case "0":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "reset" });
+        return;
+    }
+  };
+
+  const atDefault = isImageViewportDefault(viewport);
+  const atMinZoom = viewport.zoom <= MIN_IMAGE_ZOOM + 1e-6;
+  const atMaxZoom = viewport.zoom >= MAX_IMAGE_ZOOM - 1e-6;
+
+  return (
+    <div
+      ref={viewportRef}
+      role="region"
+      aria-label={`Image viewport: ${alt}`}
+      tabIndex={0}
+      data-image-viewport="true"
+      data-cell-interactive-viewport="true"
+      data-image-zoom={viewport.zoom.toFixed(2)}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endPointer}
+      onPointerCancel={endPointer}
+      onDoubleClick={onDoubleClick}
+      onKeyDown={onKeyDown}
+      {...stylex.props(s.viewport, dragging && s.viewportDragging)}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */}
+      <img
+        ref={(img) => {
+          if (img?.complete) handleImageLoaded(img);
+        }}
+        src={imageUrl}
+        alt={alt}
+        draggable={false}
+        onLoad={(event) => handleImageLoaded(event.currentTarget)}
+        {...stylex.props(s.focusedImage)}
+        style={{
+          transform: `translate3d(${viewport.panX}px, ${viewport.panY}px, 0) scale(${viewport.zoom})`,
+        }}
+      />
+      <div
+        data-image-viewport-controls="true"
+        onPointerDown={stopControlEvent}
+        onDoubleClick={stopControlEvent}
+        {...stylex.props(s.controls)}
+      >
+        <IconButton
+          size="2xs"
+          variant="ghost"
+          label="Zoom out"
+          disabled={atMinZoom}
+          onClick={() =>
+            dispatch({ type: "step_zoom", direction: -1, dims: readDims() })
+          }
+        >
+          <Minus size={14} />
+        </IconButton>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          data-image-zoom-label=""
+          title="Reset image zoom"
+          aria-label="Reset image zoom"
+          xstyle={s.zoomLabel}
+          onClick={() => dispatch({ type: "reset" })}
+        >
+          {Math.round(viewport.zoom * 100)}%
+        </Button>
+        <IconButton
+          size="2xs"
+          variant="ghost"
+          label="Zoom in"
+          disabled={atMaxZoom}
+          onClick={() =>
+            dispatch({ type: "step_zoom", direction: 1, dims: readDims() })
+          }
+        >
+          <Plus size={14} />
+        </IconButton>
+        <IconButton
+          size="2xs"
+          variant="ghost"
+          label="Fit image"
+          disabled={atDefault}
+          onClick={() => dispatch({ type: "reset" })}
+        >
+          <Maximize size={14} />
+        </IconButton>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Canvas plate for preview kind `image`.
  *
  * `ArtifactPreview` calls this with fields the scene already stored on the
- * surface. The next kind is the same shape: one component, then one case.
+ * surface. When `focused` is true (inside `CellFocusView`), it fits the full
+ * image in the pane and enables independent zoom and pan without scaling card
+ * chrome.
  */
 export function ImageCardPreview({
   imageUrl,
   alt,
   dimensionsLabel,
   showDimensions = true,
+  focused = false,
   onImageLoad,
 }: {
   imageUrl?: string | null;
   alt: string;
   dimensionsLabel?: string | null;
   showDimensions?: boolean;
+  focused?: boolean;
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
@@ -91,6 +497,16 @@ export function ImageCardPreview({
           <span {...stylex.props(s.placeholderMeta)}>{dimensionsLabel}</span>
         ) : null}
       </div>
+    );
+  }
+  if (focused) {
+    return (
+      <FocusedImageViewport
+        key={imageUrl}
+        imageUrl={imageUrl}
+        alt={alt}
+        onImageLoad={onImageLoad}
+      />
     );
   }
   return (

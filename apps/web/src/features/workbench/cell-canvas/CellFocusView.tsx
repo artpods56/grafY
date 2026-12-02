@@ -259,7 +259,11 @@ function FocusStage({
 }: CellFocusViewProps) {
   const [chosenScale, setChosenScale] = React.useState<number | null>(null);
   const [paneWidth, setPaneWidth] = React.useState<number | null>(null);
-  const scale = chosenScale ?? (paneWidth ? defaultFocusScale(paneWidth) : 1);
+  const fits = cards.map((card) => fitFor(card));
+  const showScaleControls = !fits.every((fit) => fit.selfZoom === true);
+  const scale =
+    (showScaleControls ? chosenScale : null) ??
+    (paneWidth ? defaultFocusScale(paneWidth) : 1);
   const ids = cards.map((card) => card.id);
   const split = cards.length > 1;
   const others = candidates.filter((card) => !ids.includes(card.id));
@@ -278,41 +282,45 @@ function FocusStage({
         data-cell-focus-bar=""
         xstyle={s.bar}
       >
+        {showScaleControls ? (
+          <div {...stylex.props(s.barGroup)}>
+            <IconButton
+              label="Smaller"
+              size="sm"
+              variant="ghost"
+              xstyle={phoneTouch.rail}
+              disabled={scale <= MIN_FOCUS_SCALE}
+              onClick={() => setChosenScale(stepFocusScale(scale, -1))}
+            >
+              <Minus size={14} />
+            </IconButton>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              data-cell-focus-scale=""
+              title="Reset to the default size"
+              xstyle={[s.scaleReset, phoneTouch.rail]}
+              onClick={() => setChosenScale(null)}
+            >
+              {Math.round(scale * 100)}%
+            </Button>
+            <IconButton
+              label="Larger"
+              size="sm"
+              variant="ghost"
+              xstyle={phoneTouch.rail}
+              disabled={scale >= MAX_FOCUS_SCALE}
+              onClick={() => setChosenScale(stepFocusScale(scale, 1))}
+            >
+              <Plus size={14} />
+            </IconButton>
+          </div>
+        ) : null}
         <div {...stylex.props(s.barGroup)}>
-          <IconButton
-            label="Smaller"
-            size="sm"
-            variant="ghost"
-            xstyle={phoneTouch.rail}
-            disabled={scale <= MIN_FOCUS_SCALE}
-            onClick={() => setChosenScale(stepFocusScale(scale, -1))}
-          >
-            <Minus size={14} />
-          </IconButton>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            data-cell-focus-scale=""
-            title="Reset to the default size"
-            xstyle={[s.scaleReset, phoneTouch.rail]}
-            onClick={() => setChosenScale(null)}
-          >
-            {Math.round(scale * 100)}%
-          </Button>
-          <IconButton
-            label="Larger"
-            size="sm"
-            variant="ghost"
-            xstyle={phoneTouch.rail}
-            disabled={scale >= MAX_FOCUS_SCALE}
-            onClick={() => setChosenScale(stepFocusScale(scale, 1))}
-          >
-            <Plus size={14} />
-          </IconButton>
-        </div>
-        <div {...stylex.props(s.barGroup)}>
-          <span aria-hidden="true" {...stylex.props(s.divider)} />
+          {showScaleControls ? (
+            <span aria-hidden="true" {...stylex.props(s.divider)} />
+          ) : null}
           {others.length > 0 ? (
             <Menu>
               <MenuTrigger
@@ -374,7 +382,7 @@ function FocusStage({
             ) : null}
             <FocusPane
               card={card}
-              fit={fitFor(card)}
+              fit={fits[index] ?? fitFor(card)}
               scale={scale}
               renderCard={renderCard}
               onWidth={index === 0 ? setPaneWidth : undefined}

@@ -1,0 +1,298 @@
+// @vitest-environment jsdom
+
+import * as React from "react";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ImageCardPreview } from "./image-card-preview";
+
+vi.mock("@/components/ui/button", () => ({
+  IconButton: ({
+    label,
+    children,
+    ...props
+  }: React.ComponentProps<"button"> & {
+    label: string;
+    size?: string;
+    variant?: string;
+    xstyle?: unknown;
+  }) => {
+    const rest = { ...props };
+    delete rest.size;
+    delete rest.variant;
+    delete rest.xstyle;
+    return (
+      <button type="button" aria-label={label} {...rest}>
+        {children}
+      </button>
+    );
+  },
+  Button: ({
+    children,
+    ...props
+  }: React.ComponentProps<"button"> & {
+    size?: string;
+    variant?: string;
+    xstyle?: unknown;
+  }) => {
+    const rest = { ...props };
+    delete rest.size;
+    delete rest.variant;
+    delete rest.xstyle;
+    return (
+      <button type="button" {...rest}>
+        {children}
+      </button>
+    );
+  },
+}));
+
+const mountedRoots: Array<{ root: Root; host: HTMLElement }> = [];
+
+function mount(element: React.ReactElement): HTMLElement {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => {
+    root.render(element);
+  });
+  mountedRoots.push({ root, host });
+  return host;
+}
+
+afterEach(() => {
+  while (mountedRoots.length > 0) {
+    const entry = mountedRoots.pop();
+    if (!entry) break;
+    act(() => {
+      entry.root.unmount();
+    });
+    entry.host.remove();
+  }
+});
+
+function stubViewportGeometry(
+  viewport: HTMLElement,
+  {
+    clientWidth,
+    clientHeight,
+    cssScale = 1,
+  }: { clientWidth: number; clientHeight: number; cssScale?: number },
+) {
+  Object.defineProperty(viewport, "clientWidth", {
+    value: clientWidth,
+    configurable: true,
+  });
+  Object.defineProperty(viewport, "clientHeight", {
+    value: clientHeight,
+    configurable: true,
+  });
+  viewport.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      top: 0,
+      width: clientWidth * cssScale,
+      height: clientHeight * cssScale,
+      right: clientWidth * cssScale,
+      bottom: clientHeight * cssScale,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
+}
+
+describe("ImageCardPreview", () => {
+  it("renders a static image on the canvas without zoom controls", () => {
+    const host = mount(
+      <ImageCardPreview imageUrl="/artifact/1.jpg" alt="Sample scan" />,
+    );
+    expect(host.querySelector("img")?.getAttribute("src")).toBe(
+      "/artifact/1.jpg",
+    );
+    expect(host.querySelector("[data-image-viewport]")).toBeNull();
+    expect(host.querySelector("[data-image-viewport-controls]")).toBeNull();
+  });
+
+  it("supports zooming in, zooming out below 100%, panning, and resetting when focused", () => {
+    const host = mount(
+      <ImageCardPreview imageUrl="/artifact/1.jpg" alt="Sample scan" focused />,
+    );
+    const viewport = host.querySelector<HTMLElement>("[data-image-viewport]");
+    const img = host.querySelector<HTMLImageElement>("img");
+    if (!viewport || !img) throw new Error("Missing focused image viewport");
+
+    // Simulate a card scaled 1.5x by CellFocusView.
+    stubViewportGeometry(viewport, {
+      clientWidth: 800,
+      clientHeight: 500,
+      cssScale: 1.5,
+    });
+
+    const zoomOut = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Zoom out"]',
+    );
+    const zoomIn = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Zoom in"]',
+    );
+    const fitButton = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Fit image"]',
+    );
+    const zoomLabel = host.querySelector<HTMLButtonElement>(
+      "[data-image-zoom-label]",
+    );
+    if (!zoomOut || !zoomIn || !fitButton || !zoomLabel) {
+      throw new Error("Missing image viewport controls");
+    }
+
+    expect(zoomLabel.textContent).toBe("100%");
+    expect(fitButton.disabled).toBe(true);
+    expect(img.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+
+    // Zoom out below 100%.
+    act(() => {
+      zoomOut.click();
+    });
+    expect(zoomLabel.textContent).toBe("75%");
+    expect(fitButton.disabled).toBe(false);
+
+    // Zoom back in past 100%.
+    act(() => {
+      zoomIn.click();
+      zoomIn.click();
+    });
+    expect(zoomLabel.textContent).toBe("125%");
+
+    // Drag by 150 screen px under 1.5x ancestor scale -> 100 local px pan.
+    act(() => {
+      viewport.dispatchEvent(
+        new MouseEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          clientX: 200,
+          clientY: 200,
+        }),
+      );
+      viewport.dispatchEvent(
+        new MouseEvent("pointermove", {
+          bubbles: true,
+          clientX: 350,
+          clientY: 125,
+        }),
+      );
+      viewport.dispatchEvent(
+        new MouseEvent("pointerup", {
+          bubbles: true,
+          clientX: 350,
+          clientY: 125,
+        }),
+      );
+    });
+    expect(img.style.transform).toBe(
+      "translate3d(100px, -50px, 0) scale(1.25)",
+    );
+
+    // Fit resets both zoom and pan.
+    act(() => {
+      fitButton.click();
+    });
+    expect(zoomLabel.textContent).toBe("100%");
+    expect(img.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(fitButton.disabled).toBe(true);
+  });
+
+  it("zooms on wheel and toggles zoom on double-click when focused", () => {
+    const host = mount(
+      <ImageCardPreview imageUrl="/artifact/1.jpg" alt="Sample scan" focused />,
+    );
+    const viewport = host.querySelector<HTMLElement>("[data-image-viewport]");
+    const zoomLabel = host.querySelector<HTMLButtonElement>(
+      "[data-image-zoom-label]",
+    );
+    if (!viewport || !zoomLabel) throw new Error("Missing viewport");
+
+    stubViewportGeometry(viewport, { clientWidth: 800, clientHeight: 500 });
+
+    const wheelEvent = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 120,
+      clientX: 400,
+      clientY: 250,
+    });
+    act(() => {
+      viewport.dispatchEvent(wheelEvent);
+    });
+    expect(wheelEvent.defaultPrevented).toBe(true);
+    expect(Number(viewport.dataset.imageZoom)).toBeLessThan(1);
+
+    // Double-click resets when not at default, then zooms to 200% on the next double-click.
+    act(() => {
+      viewport.dispatchEvent(
+        new MouseEvent("dblclick", {
+          bubbles: true,
+          clientX: 400,
+          clientY: 250,
+        }),
+      );
+    });
+    expect(zoomLabel.textContent).toBe("100%");
+
+    act(() => {
+      viewport.dispatchEvent(
+        new MouseEvent("dblclick", {
+          bubbles: true,
+          clientX: 400,
+          clientY: 250,
+        }),
+      );
+    });
+    expect(zoomLabel.textContent).toBe("200%");
+  });
+
+  it("supports keyboard arrow panning, zoom shortcuts, and 0 reset when focused", () => {
+    const host = mount(
+      <ImageCardPreview imageUrl="/artifact/1.jpg" alt="Sample scan" focused />,
+    );
+    const viewport = host.querySelector<HTMLElement>("[data-image-viewport]");
+    const img = host.querySelector<HTMLImageElement>("img");
+    const zoomLabel = host.querySelector<HTMLButtonElement>(
+      "[data-image-zoom-label]",
+    );
+    if (!viewport || !img || !zoomLabel) throw new Error("Missing viewport");
+
+    stubViewportGeometry(viewport, { clientWidth: 800, clientHeight: 500 });
+    expect(viewport.tabIndex).toBe(0);
+
+    act(() => {
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "+", bubbles: true }),
+      );
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          shiftKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+    expect(zoomLabel.textContent).toBe("125%");
+    expect(img.style.transform).toBe(
+      "translate3d(-48px, -120px, 0) scale(1.25)",
+    );
+
+    act(() => {
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "0", bubbles: true }),
+      );
+    });
+    expect(zoomLabel.textContent).toBe("100%");
+    expect(img.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+  });
+});
