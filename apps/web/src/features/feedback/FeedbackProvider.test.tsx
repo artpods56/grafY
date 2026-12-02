@@ -114,7 +114,7 @@ function key(target: EventTarget, init: KeyboardEventInit): void {
 }
 
 describe("FeedbackProvider with an open modal", () => {
-  it("opens the picker from the modal trigger, portals it to body, and cancels on Escape without closing the modal", async () => {
+  it("opens the picker from the persistent viewport trigger without closing the modal, and cancels on Escape", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -128,14 +128,22 @@ describe("FeedbackProvider with an open modal", () => {
       );
     });
 
-    const trigger = findButtonByText("Send feedback");
+    const trigger = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Send feedback"]',
+    );
     expect(trigger).not.toBeNull();
+    // Single persistent trigger lives directly on document.body, not inside the modal card.
+    expect(trigger?.parentElement).toBe(document.body);
+    expect(document.querySelector('[role="dialog"]')?.contains(trigger)).toBe(
+      false,
+    );
 
     await act(async () => {
       trigger?.click();
     });
 
-    // Picker is mounted directly under document.body and the modal stays open.
+    // Picker is mounted directly under document.body, the modal stays open,
+    // and the persistent trigger hides while picking.
     const toolbar = document.querySelector(
       '[role="toolbar"][aria-label="Pick what your feedback is about"]',
     );
@@ -146,15 +154,9 @@ describe("FeedbackProvider with an open modal", () => {
     expect(
       document.querySelector('[data-testid="modal-button"]'),
     ).not.toBeNull();
-    // The trigger stays in the dialog so the footer does not collapse, but it
-    // is held out of the way while picking.
-    const held = findButtonByText("Send feedback");
-    const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.contains(held ?? null)).toBe(true);
-    expect(held?.disabled).toBe(true);
-    expect(held?.getAttribute("aria-hidden")).toBe("true");
-    expect(held?.classList.contains("triggerHeld")).toBe(true);
-    expect(held?.hasAttribute("data-feedback-ui")).toBe(true);
+    expect(
+      document.querySelector('button[aria-label="Send feedback"]'),
+    ).toBeNull();
 
     // Pressing Escape cancels only the picker and leaves the modal open.
     await act(async () => {
@@ -171,9 +173,9 @@ describe("FeedbackProvider with an open modal", () => {
     expect(
       document.querySelector('[data-testid="modal-button"]'),
     ).not.toBeNull();
-    const restored = findButtonByText("Send feedback");
-    expect(restored?.disabled).toBe(false);
-    expect(restored?.classList.contains("triggerHeld")).toBe(false);
+    expect(
+      document.querySelector('button[aria-label="Send feedback"]'),
+    ).not.toBeNull();
   });
 
   it("opens from Alt+Shift+F, keeps the modal open while composing, and closes only FeedbackDialog on Escape", async () => {
@@ -210,27 +212,14 @@ describe("FeedbackProvider with an open modal", () => {
       wholePage?.click();
     });
 
-    // FeedbackDialog is open on top of the modal without a nested trigger.
-    // The modal's own trigger stays mounted, held, so its footer does not jump.
+    // FeedbackDialog is open on top of the modal and the persistent trigger is hidden.
     const dialogs = [
       ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
     ];
     expect(dialogs.length).toBe(2);
-    const feedbackDialog = dialogs.find((dialog) =>
-      dialog.textContent?.includes("The people who run this Grafy"),
-    );
-    const settingsDialog = dialogs.find((dialog) =>
-      dialog.querySelector('[data-testid="modal-button"]'),
-    );
-    expect(feedbackDialog).toBeDefined();
     expect(
-      [...(feedbackDialog?.querySelectorAll("button") ?? [])].some(
-        (button) => button.textContent?.trim() === "Send feedback",
-      ),
-    ).toBe(false);
-    const held = findButtonByText("Send feedback");
-    expect(settingsDialog?.contains(held ?? null)).toBe(true);
-    expect(held?.disabled).toBe(true);
+      document.querySelector('button[aria-label="Send feedback"]'),
+    ).toBeNull();
 
     // Pressing Escape closes only FeedbackDialog and leaves the underlying modal open.
     await act(async () => {
@@ -242,6 +231,9 @@ describe("FeedbackProvider with an open modal", () => {
     expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
     expect(
       document.querySelector('[data-testid="modal-button"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelector('button[aria-label="Send feedback"]'),
     ).not.toBeNull();
   });
 

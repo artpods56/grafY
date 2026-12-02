@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   Dialog,
-  DialogBackdropActionProvider,
   DialogContent,
   type DialogContentSize,
   DialogTitle,
@@ -119,50 +118,5 @@ describe("DialogContent", () => {
 
     await act(async () => close.click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-  });
-
-  it("renders a provided backdrop action inside the dialog without dismissing it", async () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    mountedRoots.add(root);
-    const onAction = vi.fn();
-
-    function Stateful({ hide = false }: { hide?: boolean }) {
-      const [open, setOpen] = React.useState(true);
-      return (
-        <DialogBackdropActionProvider
-          value={() => (
-            <button type="button" data-backdrop-action="" onClick={onAction}>
-              Backdrop action
-            </button>
-          )}
-        >
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogContent size="compact" hideBackdropAction={hide}>
-              <DialogTitle>Dialog title</DialogTitle>
-            </DialogContent>
-          </Dialog>
-        </DialogBackdropActionProvider>
-      );
-    }
-
-    await act(async () => root.render(<Stateful />));
-
-    const dialog = document.querySelector('[role="dialog"]');
-    const action = document.querySelector<HTMLButtonElement>(
-      "[data-backdrop-action]",
-    );
-    expect(action).not.toBeNull();
-    expect(dialog?.contains(action ?? null)).toBe(true);
-    expect(action?.parentElement?.classList.contains("backdropAction")).toBe(
-      true,
-    );
-    await act(async () => action?.click());
-    expect(onAction).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-
-    await act(async () => root.render(<Stateful hide />));
-    expect(document.querySelector("[data-backdrop-action]")).toBeNull();
   });
 });

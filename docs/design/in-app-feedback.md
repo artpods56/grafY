@@ -1,10 +1,10 @@
 # In-app feedback
 
-People report a problem or an idea from inside the app. They click **Send feedback**
-in the rail, pick the element the report is about (or the whole page), and write a
-message. Operators triage the reports at `/admin/feedback`. The vocabulary entry is
-`FeedbackReport` in `CONTEXT.md`. This note records the decisions the code does not
-make obvious.
+People report a problem or an idea from inside the app. They click the persistent
+**Feedback** tab on the right edge of the viewport (or press `Alt+Shift+F`), pick the
+element the report is about (or the whole page), and write a message. Operators triage
+the reports at `/admin/feedback`. The vocabulary entry is `FeedbackReport` in
+`CONTEXT.md`. This note records the decisions the code does not make obvious.
 
 ## Reports leave the deployment only when an operator sends them
 
@@ -69,10 +69,12 @@ The picker is a transparent layer over the whole app, so the page underneath nev
 sees the pointer. `elementsFromPoint` looks through it to find the element, and
 `meaningfulTarget` climbs from what was hit to what the person meant: a button
 rather than its icon, or a canvas card (`data-card-id`) rather than a text run.
-While a dialog is open, Send feedback sits in a footer inside the popup, in the
-dialog's focus order, and that footer keeps its height while the picker or the
-report dialog is open. The report dialog does not draw a second trigger. The
-picker takes focus itself and keeps Tab inside its own bar.
+The **Feedback** trigger is portaled directly to `document.body` above dialogs,
+popovers, and the focus view, so there is one entry point regardless of what UI state
+is open and clicking it does not dismiss an open modal. It hides while the picker or
+report dialog is active. The picker takes focus itself and keeps Tab inside its own
+bar, and `Escape` in either the picker or the report dialog stops before reaching an
+underlying modal.
 
 The screenshot is taken before the dialog opens, and the picker's own chrome carries
 `data-feedback-ui`, so the image never shows Grafy's feedback UI. `modern-screenshot`

@@ -132,7 +132,7 @@ export function FeedbackDialog({
         if (!nextOpen && !sending) onCancel();
       }}
     >
-      <DialogContent size="form" data-feedback-ui="" hideBackdropAction>
+      <DialogContent size="form" data-feedback-ui="">
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
           <DialogDescription>

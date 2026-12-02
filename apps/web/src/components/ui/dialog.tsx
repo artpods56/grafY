@@ -146,61 +146,9 @@ const s = stylex.create({
       "@media (max-width: 620px)": `calc(${tokens.space1} + env(safe-area-inset-right, 0px))`,
     },
   },
-  /**
-   * A strip inside the popup, not a fixed control over it. It only sizes
-   * itself: the popup's `size` still owns the frame.
-   */
-  backdropAction: {
-    flexShrink: 0,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-start",
-    minWidth: 0,
-    paddingTop: tokens.space2,
-    paddingRight: {
-      default: tokens.space4,
-      "@media (max-width: 620px)": `calc(${tokens.space4} + env(safe-area-inset-right, 0px))`,
-    },
-    paddingBottom: {
-      default: tokens.space3,
-      "@media (max-width: 620px)": `calc(${tokens.space3} + env(safe-area-inset-bottom, 0px))`,
-    },
-    paddingLeft: {
-      default: tokens.space4,
-      "@media (max-width: 620px)": `calc(${tokens.space4} + env(safe-area-inset-left, 0px))`,
-    },
-    borderTopWidth: "1px",
-    borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
-  },
 });
 
 export const Dialog = DialogPrimitive.Root;
-
-const DialogBackdropActionContext = React.createContext<
-  (() => React.ReactNode) | null
->(null);
-
-/**
- * Optional control rendered in a footer inside every open popup, so global
- * chrome (like in-app feedback) stays in the dialog's focus scope and does
- * not cover the dialog's own controls.
- */
-export const DialogBackdropActionProvider =
-  DialogBackdropActionContext.Provider;
-
-export function useDialogBackdropAction(): (() => React.ReactNode) | null {
-  return React.useContext(DialogBackdropActionContext);
-}
-
-/** The provided action, or nothing when `hide` is set or no provider supplied one. */
-export function DialogBackdropActionSlot({ hide = false }: { hide?: boolean }) {
-  const renderBackdropAction = useDialogBackdropAction();
-  if (hide || renderBackdropAction === null) return null;
-  const action = renderBackdropAction();
-  if (action == null) return null;
-  return <div {...stylex.props(s.backdropAction)}>{action}</div>;
-}
 
 export type DialogContentSize =
   "compact" | "default" | "form" | "wide" | "catalog" | "viewport";
@@ -222,55 +170,37 @@ export const DialogContent = React.forwardRef<
   > & {
     className?: string;
     size?: DialogContentSize;
-    hideBackdropAction?: boolean;
   }
->(
-  (
-    {
-      className,
-      children,
-      size = "default",
-      hideBackdropAction = false,
-      ...props
-    },
-    ref,
-  ) => {
-    return (
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop
-          className={cx(
-            stylex.props(s.overlay).className,
-            "grafy-dialog-backdrop",
-          )}
-        />
-        <DialogPrimitive.Popup
-          ref={ref}
-          className={cx(
-            stylex.props(s.content, dialogSizeStyles[size]).className,
-            "grafy-dialog-popup",
-            className,
-          )}
-          {...props}
-        >
-          {children}
-          <DialogBackdropActionSlot hide={hideBackdropAction} />
-          <DialogPrimitive.Close
-            render={
-              <IconButton
-                label="Close"
-                variant="ghost"
-                size="md"
-                xstyle={[s.close, phoneTouch.square]}
-              />
-            }
-          >
-            <X size={16} />
-          </DialogPrimitive.Close>
-        </DialogPrimitive.Popup>
-      </DialogPrimitive.Portal>
-    );
-  },
-);
+>(({ className, children, size = "default", ...props }, ref) => (
+  <DialogPrimitive.Portal>
+    <DialogPrimitive.Backdrop
+      className={cx(stylex.props(s.overlay).className, "grafy-dialog-backdrop")}
+    />
+    <DialogPrimitive.Popup
+      ref={ref}
+      className={cx(
+        stylex.props(s.content, dialogSizeStyles[size]).className,
+        "grafy-dialog-popup",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      <DialogPrimitive.Close
+        render={
+          <IconButton
+            label="Close"
+            variant="ghost"
+            size="md"
+            xstyle={[s.close, phoneTouch.square]}
+          />
+        }
+      >
+        <X size={16} />
+      </DialogPrimitive.Close>
+    </DialogPrimitive.Popup>
+  </DialogPrimitive.Portal>
+));
 DialogContent.displayName = "DialogContent";
 
 export function DialogHeader({

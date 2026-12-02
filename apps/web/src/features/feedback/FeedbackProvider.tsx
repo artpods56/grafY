@@ -6,8 +6,6 @@ import * as stylex from "@stylexjs/stylex";
 import { MessageSquarePlus } from "lucide-react";
 import { usePathname } from "next/navigation";
 
-import { Button } from "@/components/ui/button";
-import { DialogBackdropActionProvider } from "@/components/ui/dialog";
 import { ApiError } from "@/lib/api/client";
 import type { FeedbackClient } from "@/lib/api/contract";
 import { submitFeedback } from "@/lib/api/feedback";
@@ -76,9 +74,51 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 const s = stylex.create({
-  /** Keeps the dialog footer the same height while the picker or dialog is open. */
-  triggerHeld: {
-    visibility: "hidden",
+  /** Single always-reachable feedback tab docked to the right viewport edge. */
+  trigger: {
+    position: "fixed",
+    right: 0,
+    top: "50%",
+    transform: "translateY(-50%)",
+    zIndex: 200,
+    display: "inline-flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "6px",
+    paddingBlock: "10px",
+    paddingLeft: "6px",
+    paddingRight: "calc(6px + env(safe-area-inset-right, 0px))",
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: {
+      default: tokens.colorBorder,
+      ":hover:not(:disabled)": tokens.colorBorderStrong,
+    },
+    borderRightWidth: 0,
+    borderTopLeftRadius: tokens.radiusMd,
+    borderBottomLeftRadius: tokens.radiusMd,
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+    backgroundColor: {
+      default: tokens.colorSurfaceElevated,
+      ":hover:not(:disabled)": tokens.colorSurfaceRaised,
+    },
+    color: {
+      default: tokens.colorMuted,
+      ":hover:not(:disabled)": tokens.colorText,
+    },
+    boxShadow: tokens.shadowNodeRaised,
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 550,
+    lineHeight: 1,
+    cursor: "pointer",
+    userSelect: "none",
+  },
+  triggerLabel: {
+    writingMode: "vertical-rl",
+    textOrientation: "mixed",
+    letterSpacing: "0.02em",
   },
   sent: {
     position: "fixed",
@@ -207,26 +247,19 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [canStart, startFeedback]);
 
-  const renderModalTrigger = React.useCallback(() => {
-    // Stay mounted while picking or composing. Unmounting the footer would
-    // reflow the dialog in the moment before the screenshot.
-    return (
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        xstyle={canStart ? null : s.triggerHeld}
-        disabled={!canStart}
-        aria-hidden={canStart ? undefined : true}
-        {...{ [FEEDBACK_UI_ATTRIBUTE]: "" }}
-        title="Send feedback (Alt+Shift+F)"
-        onClick={() => startFeedback()}
-      >
-        <MessageSquarePlus size={14} aria-hidden="true" />
-        Send feedback
-      </Button>
-    );
-  }, [canStart, startFeedback]);
+  const trigger = canStart ? (
+    <button
+      type="button"
+      {...{ [FEEDBACK_UI_ATTRIBUTE]: "" }}
+      aria-label="Send feedback"
+      title="Send feedback (Alt+Shift+F)"
+      {...stylex.props(s.trigger)}
+      onClick={() => startFeedback()}
+    >
+      <MessageSquarePlus size={14} aria-hidden="true" />
+      <span {...stylex.props(s.triggerLabel)}>Feedback</span>
+    </button>
+  ) : null;
 
   const sentNotice =
     state.phase === "sent" ? (
@@ -241,9 +274,10 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <FeedbackControllerContext.Provider value={controller}>
-      <DialogBackdropActionProvider value={renderModalTrigger}>
-        {children}
-      </DialogBackdropActionProvider>
+      {children}
+      {trigger && typeof document !== "undefined"
+        ? createPortal(trigger, document.body)
+        : trigger}
       {state.phase === "picking" || state.phase === "capturing" ? (
         <FeedbackPicker
           capturing={state.phase === "capturing" ? state.target : null}
