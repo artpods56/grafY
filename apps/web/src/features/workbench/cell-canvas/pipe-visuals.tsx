@@ -192,8 +192,11 @@ const OUTER_STROKE = 1.35;
  */
 const OPUS_RING_STROKE = 2.7;
 const OPUS_RING_RADIUS = RING_RADIUS - OPUS_RING_STROKE / 2;
-const OPUS_HALO_RADIUS = 7.9;
-const OPUS_HALO_STROKE = 1.3;
+// Sized against the punched hole's bore wall (inner edge 8.6): the halo's
+// outer edge sits a clear gap inside it, and its inner edge a clear gap
+// outside the ring, so all three circles read separately.
+const OPUS_HALO_RADIUS = 6.6;
+const OPUS_HALO_STROKE = 1.05;
 
 export interface FittingProps {
   centre: Point;

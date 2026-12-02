@@ -2166,8 +2166,9 @@ export function CellCanvas({
       selected: focused || isSelected,
       dragging: isMoving,
       // A connected port's ring is the glass stage's, which the focus view
-      // does not draw: there every recessed or flat port draws its own. A
-      // punched socket draws itself either way, stub and all.
+      // does not draw: there every recessed or flat port draws its own, and
+      // a punched socket paints its bore (floor and stub) since no stage
+      // lies beneath the focused copy.
       connectedPortIds:
         focused && look.well !== "punched" ? EMPTY_PORT_IDS : connectedPortIds,
       activePortKey: focused ? null : activePortKey,
