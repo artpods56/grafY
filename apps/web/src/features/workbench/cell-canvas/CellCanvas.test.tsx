@@ -832,7 +832,7 @@ describe("CellCanvas", () => {
     expect(path?.startsWith(`M${corner.x},${corner.y}`)).toBe(true);
   });
 
-  it("hides the docked pipe between punched wells and routes it when the cards separate", () => {
+  it("runs a docked pipe under the punched wells and routes it when the cards separate", () => {
     const [source, sink] = TEST_GRAPH.cards;
     const output = source!.ports[0]!;
     const graph: CellGraph = {
@@ -893,7 +893,9 @@ describe("CellCanvas", () => {
       "Docked pipe out to artifact-viewer-input",
     );
     expect(join()?.querySelector("[data-docked-strands]")).toBeNull();
-    expect(container.querySelector('[data-pipe="pipe-1"]')).toBeNull();
+    expect(
+      container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
+    ).toBe("M328,112.5 L372,112.5");
     const feed = container.querySelector(
       `[data-port-id="${ARTIFACT_CARD_INPUT_PORT_ID}"]`,
     );

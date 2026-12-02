@@ -404,6 +404,50 @@ describe("card press and drag", () => {
     expect(dragPhase(pressed.state).draggingFrame).toBe(true);
   });
 
+  it("keeps a straight punched pipe while the cards settle into a dock", () => {
+    const scene = sceneOf(
+      [
+        card("source", 0, 0, { ports: [port("out", "output")] }),
+        card("sink", 11, 0, { ports: [port("in", "input")] }),
+      ],
+      {},
+      [
+        {
+          id: "p1",
+          sourceCardId: "source",
+          sourcePortId: "out",
+          targetCardId: "sink",
+          targetPortId: "in",
+        },
+      ],
+    );
+    const pressed = act(
+      initial,
+      press(scene, "sink", { punched: true, worldPoint: { x: 0, y: 0 } }),
+    );
+    const moved = act(pressed.state, {
+      kind: "dragMove",
+      pointerId: 1,
+      clientPoint: { x: -25, y: 0 },
+      worldPoint: { x: -25, y: 0 },
+      now: 100,
+      openSpread: null,
+    });
+    expect(moved.state.dragFrame?.movingPipes[0]?.points).toEqual([
+      { x: 228, y: 62.5 },
+      { x: 297, y: 62.5 },
+    ]);
+    const settled = act(moved.state, {
+      kind: "dragTick",
+      now: 1000,
+      index: scene.index,
+    });
+    expect(settled.state.dragFrame?.movingPipes[0]?.points).toEqual([
+      { x: 228, y: 62.5 },
+      { x: 272, y: 62.5 },
+    ]);
+  });
+
   it("arms pipes, reroutes on a cell change, and commits the landing after settle", () => {
     const pressed = act(
       initial,

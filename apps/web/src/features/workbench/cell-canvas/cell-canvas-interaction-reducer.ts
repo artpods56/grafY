@@ -725,7 +725,8 @@ export function restingScene(
   const wells: StageWell[] = [];
   const wellKeys = new Set<string>();
   for (const pipe of partition.restingPipes) {
-    if (dockedPipeIds.has(pipe.id)) continue;
+    const docked = dockedPipeIds.has(pipe.id);
+    if (docked && !punched) continue;
     const routed = layout.pipes.get(pipe.id);
     const source = findPort(
       index,
@@ -739,9 +740,25 @@ export function restingScene(
       pipe.targetPortId,
       "input",
     );
-    if (!routed || !source || !target) continue;
+    if (!source || !target) continue;
     const color = portColor(source.port);
     const sequence = source.port.shape === "many";
+    const disabled = pipe.enabled === false || pipe.incompatible === true;
+    if (docked) {
+      pipes.push({
+        id: pipe.id,
+        points: [
+          portAnchorCenter(source.card, source.port, true),
+          portAnchorCenter(target.card, target.port, true),
+        ],
+        color,
+        sequence,
+        depth: 0,
+        disabled,
+      });
+      continue;
+    }
+    if (!routed) continue;
     pipes.push({
       id: pipe.id,
       points: punched
@@ -754,7 +771,7 @@ export function restingScene(
       color,
       sequence,
       depth: routed.depth,
-      disabled: pipe.enabled === false || pipe.incompatible === true,
+      disabled,
     });
     addWell(
       wells,
@@ -830,6 +847,33 @@ export function buildDragFrame(
 
   for (const motion of drag.pipes) {
     if (motion.dockedAtCurrentCell) {
+      if (drag.punched) {
+        const source = findPort(
+          index,
+          motion.sourceCardId,
+          motion.sourcePortId,
+          "output",
+        );
+        const target = findPort(
+          index,
+          motion.targetCardId,
+          motion.targetPortId,
+          "input",
+        );
+        if (source && target) {
+          movingPipes.push({
+            id: motion.id,
+            points: [
+              liveAnchor(drag, source, visualOffset),
+              liveAnchor(drag, target, visualOffset),
+            ],
+            color: motion.color,
+            sequence: motion.sequence,
+            depth: 0,
+            disabled: motion.disabled,
+          });
+        }
+      }
       pipes.push(motion);
       continue;
     }
@@ -1633,7 +1677,8 @@ function morphPipesToCell(
       targetExit: routed.targetExit,
       depth: routed.depth,
       morphStartMs: now,
-      morphing: true,
+      // The seam has no gutter route to morph from.
+      morphing: !phase.punched || !motion.dockedAtCurrentCell,
     };
   });
   return { ...phase, cellSettle, pipes };

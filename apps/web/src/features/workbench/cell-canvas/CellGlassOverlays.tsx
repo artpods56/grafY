@@ -363,8 +363,8 @@ function DockedBridge({
   const pipeState = useCellPipeState(join.pipeId);
   const isSelected = selected || pipeState.selected;
   const active = isSelected || hovered || pipeState.hovered;
-  // The gutter bridge overlaps each plate. Punched sockets show only the
-  // ends of the pipe in their wells, hiding the run across the seam.
+  // The gutter bridge overlaps each plate. Punched pipes cross the seam on
+  // the glass stage underneath the cards.
   const reach = CARD_PLATE_INSET_X + BRIDGE_OVERHANG;
   const half = JOIN_HIT_SIZE / 2;
   const strands = dockedStrands(join.sourceSequence, join.targetSequence);
