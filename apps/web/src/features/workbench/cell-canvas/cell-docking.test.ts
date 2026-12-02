@@ -98,6 +98,8 @@ describe("detectCellDockedJoins", () => {
           seamPoint: { x: 50, y: 112.5 },
           color: "color:result",
           sequence: true,
+          sourceSequence: true,
+          targetSequence: false,
           enabled: false,
           projectionLabel: "field.name",
           conversionLabel: "2 conv",
@@ -154,6 +156,13 @@ describe("detectCellDockedJoins", () => {
     );
     expect(result.dockedPipeIds).toEqual(new Set(["pipe"]));
     expect(result.routablePipes).toEqual([]);
+    // The operator output is a list; the feed stays a single port.
+    expect(result.dockedJoins[0]).toMatchObject({
+      targetPortId: ARTIFACT_CARD_INPUT_PORT_ID,
+      sequence: true,
+      sourceSequence: true,
+      targetSequence: false,
+    });
   });
 });
 

@@ -93,6 +93,8 @@ export function detectCellDockedJoins(
     const { sourceCard, sourcePort, targetCard, targetPort } = ends;
     const seamCol = targetCard.col;
     const row = sourceCard.row + sourcePort.rowOffset;
+    const sourceSequence = sourcePort.shape === "many";
+    const targetSequence = targetPort.shape === "many";
     dockedPipeIds.add(pipe.id);
     dockedJoins.push({
       pipeId: pipe.id,
@@ -104,7 +106,9 @@ export function detectCellDockedJoins(
       row,
       seamPoint: { x: seamCol * CELL_SIZE, y: (row + 0.5) * CELL_SIZE },
       color: resolveColor(sourcePort.artifactTypeId, sourcePort),
-      sequence: sourcePort.shape === "many" || targetPort.shape === "many",
+      sequence: sourceSequence || targetSequence,
+      sourceSequence,
+      targetSequence,
       enabled: pipe.enabled ?? true,
       projectionLabel: pipe.projectionLabel ?? null,
       conversionLabel: pipe.conversionLabel ?? null,

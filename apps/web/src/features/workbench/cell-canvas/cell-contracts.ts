@@ -40,7 +40,15 @@ export interface CellDockedJoin {
   /** World centre of the docked seam: `{ x: seamCol * CELL_SIZE, y: (row + 0.5) * CELL_SIZE }`. */
   seamPoint: WorldPoint;
   color: string;
+  /**
+   * Either end is a list. The strands follow {@link sourceSequence} and
+   * {@link targetSequence}; this stays the join-level flag callers already read.
+   */
   sequence: boolean;
+  /** The source output is a list (`shape: "many"`). */
+  sourceSequence: boolean;
+  /** The target input is a list (`shape: "many"`). */
+  targetSequence: boolean;
   enabled: boolean;
   projectionLabel?: string | null;
   conversionLabel?: string | null;

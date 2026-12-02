@@ -1714,6 +1714,10 @@ describe("CellAgentCard", () => {
 // --- Glass overlays and viewport layers ------------------------------------
 
 function dockedJoin(overrides: Partial<CellDockedJoin> = {}): CellDockedJoin {
+  const sourceSequence =
+    overrides.sourceSequence ?? overrides.sequence ?? false;
+  const targetSequence =
+    overrides.targetSequence ?? overrides.sequence ?? false;
   return {
     pipeId: "p1",
     sourceCardId: "a",
@@ -1724,9 +1728,11 @@ function dockedJoin(overrides: Partial<CellDockedJoin> = {}): CellDockedJoin {
     row: 2,
     seamPoint: { x: 300, y: 125 },
     color: "var(--artifact-table)",
-    sequence: false,
     enabled: true,
     ...overrides,
+    sourceSequence,
+    targetSequence,
+    sequence: overrides.sequence ?? (sourceSequence || targetSequence),
   };
 }
 
@@ -1747,6 +1753,7 @@ describe("CellDockedBridgeLayer", () => {
     expect(html).toContain('data-docked-strands="1"');
     expect(html).toContain('stroke-width="3"');
     expect(count(html, /<line /)).toBe(1);
+    expect(html).toContain('stroke-linecap="round"');
     expect(html).toContain('x1="-6" y1="0" x2="6" y2="0"');
     expect(html).not.toContain("stroke-dasharray");
     expect(html).not.toContain("data-docked-coupler");
@@ -1799,6 +1806,37 @@ describe("CellDockedBridgeLayer", () => {
 
   it("draws nothing for no joins", () => {
     expect(renderToStaticMarkup(<CellDockedBridgeLayer joins={[]} />)).toBe("");
+  });
+
+  it("eases a list end into a single end across the seam", () => {
+    const html = renderToStaticMarkup(
+      <CellDockedBridgeLayer
+        joins={[
+          dockedJoin({
+            pipeId: "into-one",
+            sourceSequence: true,
+            targetSequence: false,
+          }),
+          dockedJoin({
+            pipeId: "into-many",
+            sourceSequence: false,
+            targetSequence: true,
+            seamPoint: { x: 300, y: 225 },
+          }),
+        ]}
+      />,
+    );
+    expect(tagWith(html, "data-docked-join", "into-one")).toContain(
+      'data-docked-sequence="true"',
+    );
+    expect(count(html, /<line /)).toBe(0);
+    expect(count(html, /data-docked-strands="2"/)).toBe(2);
+    // Two strands leave the list output and meet on the single input.
+    expect(html).toContain('d="M-6,-2.65 C-4,-2.65 4,0 6,0"');
+    expect(html).toContain('d="M-6,2.65 C-4,2.65 4,0 6,0"');
+    // And the other way: one strand splits into the list input.
+    expect(html).toContain('d="M-6,0 C-4,0 4,-2.65 6,-2.65"');
+    expect(html).toContain('d="M-6,0 C-4,0 4,2.65 6,2.65"');
   });
 });
 
@@ -2314,12 +2352,27 @@ describe("punched wells", () => {
     expect(html).not.toContain('data-punched-bore="through"');
   });
 
-  it("bridges a docked seam from one hole's mouth to the other's", () => {
-    const html = renderToStaticMarkup(
+  it("stops a punched bridge on the bore's outer lip", () => {
+    const single = renderToStaticMarkup(
       <CellDockedBridgeLayer joins={[dockedJoin()]} punched />,
     );
-    expect(html).toContain('x1="-13" y1="0" x2="13" y2="0"');
-    expect(tagWith(html, "data-docked-join", "p1")).toContain("width:30px");
+    // The lip is 11px from the seam. A flat end stops there; the old 13px
+    // reach with a round cap painted the pipe over the bore wall.
+    expect(single).toContain('stroke-linecap="butt"');
+    expect(single).toContain('x1="-11" y1="0" x2="11" y2="0"');
+    expect(single).not.toContain('x1="-13"');
+    expect(tagWith(single, "data-docked-join", "p1")).toContain("width:30px");
+
+    const taper = renderToStaticMarkup(
+      <CellDockedBridgeLayer
+        joins={[dockedJoin({ sourceSequence: true, targetSequence: false })]}
+        punched
+      />,
+    );
+    expect(taper).toContain('stroke-linecap="butt"');
+    expect(taper).toContain('d="M-11,-2.65 C-7.33,-2.65 7.33,0 11,0"');
+    expect(taper).toContain('d="M-11,2.65 C-7.33,2.65 7.33,0 11,0"');
+    expect(taper).not.toContain("-13");
   });
 });
 
@@ -2465,18 +2518,79 @@ describe("CellArtifactCard stack style", () => {
     }
   });
 
-  it("cuts the corner hole through a deck's backs where the plate's hole lands", () => {
+  it("cuts each hole through a deck's backs where the plate's hole lands", () => {
     const html = renderArtifact(stacked, {
       stackStyle: "deck",
       well: "punched",
     });
     const first = tagWith(html, "data-artifact-stack-back", "1");
-    // Plate 242×170 at (4, 26); the hole at (228, 178) in the card box. The
-    // back scales 0.96 about (125, 196) and drops 6: in its own box the hole
-    // is at 125 + 103/0.96 - 4 and 196 + (178 - 6 - 196)/0.96 - 26.
-    expect(first).toContain("mask-image:radial-gradient(circle at 228.29");
-    expect(first).toContain("px 145px");
+    // Plate 242×170 at (4, 26). The back scales 0.96 about (125, 196) and
+    // drops 6, so both of this card's holes are cut in the back's own box.
+    expect(first).toContain("circle at 13.708333333333329px 24.6875px");
+    expect(first).toContain(
+      "circle at 228.29166666666669px 76.77083333333333px",
+    );
     expect(first).toContain("mask-composite:intersect");
+  });
+
+  it("cuts a punched stack's input and output holes through every back", () => {
+    const card: CellCardModel = {
+      ...ARTIFACT_CARD,
+      ports: [
+        {
+          id: ARTIFACT_CARD_INPUT_PORT_ID,
+          name: "feed",
+          direction: "input",
+          rowOffset: 2,
+          artifactTypeId: "image.raster",
+          shape: "one",
+        },
+        {
+          id: ARTIFACT_CARD_OUTPUT_PORT_ID,
+          name: "artifact",
+          direction: "output",
+          rowOffset: artifactCardOutputRow(ARTIFACT_CARD.heightCells),
+          artifactTypeId: "image.raster",
+          shape: "many",
+        },
+      ],
+    };
+    const surface = { ...PREVIEWS.image, itemCount: 3, stackImageUrls: [] };
+    const fan = renderArtifact(surface, { card, well: "punched" });
+    const deck = renderArtifact(surface, {
+      card,
+      well: "punched",
+      stackStyle: "deck",
+    });
+    for (const html of [fan, deck]) {
+      for (const slot of ["1", "2"]) {
+        const mask = tagWith(html, "data-artifact-stack-back", slot).match(
+          /(?:^|[^-])mask-image:([^;"]*)/,
+        );
+        expect(mask?.[1]?.match(/radial-gradient/g)).toHaveLength(2);
+      }
+    }
+    // The fan turns about the output hole, so that hole stays at the pin
+    // and the input hole is the clockwise inverse of the turn.
+    const fanBack = tagWith(fan, "data-artifact-stack-back", "1");
+    expect(fanBack).toContain(
+      "circle at 224px 152px, transparent 10.75px, black 11.25px",
+    );
+    expect(fanBack).toContain(
+      "circle at 20.925483984519794px 31.43055550812852px, transparent 10.75px, black 11.25px",
+    );
+    expect(tagWith(fan, "data-artifact-stack-back", "2")).toContain(
+      "circle at 23.975696159282947px 26.43516466368257px, transparent 10.75px, black 11.25px",
+    );
+    // The deck scales about the plate's bottom centre, so both holes move
+    // and the disc widens by the scale.
+    const deckBack = tagWith(deck, "data-artifact-stack-back", "1");
+    expect(deckBack).toContain(
+      "circle at 13.708333333333329px 24.6875px, transparent 11.197916666666668px",
+    );
+    expect(deckBack).toContain(
+      "circle at 228.29166666666669px 145px, transparent 11.197916666666668px",
+    );
   });
 
   it("does not swing in the backs a stack mounts with", () => {

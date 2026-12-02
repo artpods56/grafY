@@ -40,6 +40,8 @@ const JOIN_HIT_SIZE = 30;
 const SEQUENCE_STRAND_OFFSET = 2.65;
 /** How far a bridge reaches past each plate edge, onto the card it joins. */
 const BRIDGE_OVERHANG = 2;
+const LIST_STRAND_WIDTH = 2.1;
+const SINGLE_STRAND_WIDTH = 3;
 
 const DEFAULT_PILL_WIDTH_CELLS = 6;
 const DEFAULT_PILL_HEIGHT_CELLS = 1;
@@ -363,15 +365,15 @@ function DockedBridge({
   const pipeState = useCellPipeState(join.pipeId);
   const isSelected = selected || pipeState.selected;
   const active = isSelected || hovered || pipeState.hovered;
-  // Punched, the bridge runs over both plates' margins into the holes' mouths,
-  // where each card draws its own stub on to the ring.
+  // Punched, the bridge stops on each hole's outer lip. The bore wall is
+  // drawn above the card's own stub; a round cap or the plate overhang would
+  // paint the pipe colour over that rim. In the gutter the bridge still tucks
+  // a couple of pixels onto each plate.
   const reach = punched
-    ? PUNCHED_PORT_INSET - PUNCH_OUTER_RADIUS + BRIDGE_OVERHANG
+    ? PUNCHED_PORT_INSET - PUNCH_OUTER_RADIUS
     : CARD_PLATE_INSET_X + BRIDGE_OVERHANG;
   const half = JOIN_HIT_SIZE / 2;
-  const strandYs = join.sequence
-    ? [-SEQUENCE_STRAND_OFFSET, SEQUENCE_STRAND_OFFSET]
-    : [0];
+  const strands = dockedStrands(join.sourceSequence, join.targetSequence);
   const label = join.projectionLabel ?? join.conversionLabel ?? null;
   return (
     <button
@@ -405,16 +407,29 @@ function DockedBridge({
         {...stylex.props(s.joinArt, !join.enabled && s.joinDisabled)}
       >
         <g
-          data-docked-strands={strandYs.length}
+          data-docked-strands={strands.length}
           fill="none"
-          strokeLinecap="round"
-          strokeWidth={join.sequence ? 2.1 : 3}
+          strokeLinecap={punched ? "butt" : "round"}
+          strokeWidth={join.sequence ? LIST_STRAND_WIDTH : SINGLE_STRAND_WIDTH}
           strokeDasharray={join.enabled ? undefined : "2.5 2"}
           style={{ stroke: join.color }}
         >
-          {strandYs.map((y) => (
-            <line key={y} x1={-reach} y1={y} x2={reach} y2={y} />
-          ))}
+          {strands.map((strand) =>
+            strand.kind === "line" ? (
+              <line
+                key={strand.y}
+                x1={-reach}
+                y1={strand.y}
+                x2={reach}
+                y2={strand.y}
+              />
+            ) : (
+              <path
+                key={strand.key}
+                d={taperPath(reach, strand.y0, strand.y1)}
+              />
+            ),
+          )}
         </g>
         {active ? (
           // The coupler: a collar over the seam, the pipe's colour on chrome.
@@ -432,6 +447,49 @@ function DockedBridge({
       </svg>
     </button>
   );
+}
+
+type DockedStrand =
+  | { kind: "line"; y: number }
+  | { kind: "taper"; key: string; y0: number; y1: number };
+
+/**
+ * Two parallel strands when both ends are lists, one centred strand when
+ * both are single, and a pair that leaves the list end apart and arrives
+ * together on the single end.
+ */
+function dockedStrands(
+  sourceSequence: boolean,
+  targetSequence: boolean,
+): readonly DockedStrand[] {
+  if (sourceSequence && targetSequence) {
+    return [
+      { kind: "line", y: -SEQUENCE_STRAND_OFFSET },
+      { kind: "line", y: SEQUENCE_STRAND_OFFSET },
+    ];
+  }
+  if (!sourceSequence && !targetSequence) {
+    return [{ kind: "line", y: 0 }];
+  }
+  const manyOnSource = sourceSequence;
+  return [-SEQUENCE_STRAND_OFFSET, SEQUENCE_STRAND_OFFSET].map((offset) => ({
+    kind: "taper" as const,
+    key: `${manyOnSource ? "source" : "target"}:${offset}`,
+    y0: manyOnSource ? offset : 0,
+    y1: manyOnSource ? 0 : offset,
+  }));
+}
+
+/** A strand with a horizontal tangent at each mouth, so it leaves and arrives straight. */
+function taperPath(reach: number, y0: number, y1: number): string {
+  const lead = reach / 3;
+  return `M${axis(-reach)},${axis(y0)} C${axis(-reach + lead)},${axis(y0)} ${axis(reach - lead)},${axis(y1)} ${axis(reach)},${axis(y1)}`;
+}
+
+function axis(value: number): string {
+  const rounded = Number(value.toFixed(2));
+  if (Object.is(rounded, -0)) return "0";
+  return String(rounded);
 }
 
 // --- Pipe selector pill ----------------------------------------------------

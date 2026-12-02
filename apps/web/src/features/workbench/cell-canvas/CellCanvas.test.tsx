@@ -832,6 +832,71 @@ describe("CellCanvas", () => {
     expect(path?.startsWith(`M${corner.x},${corner.y}`)).toBe(true);
   });
 
+  it("eases a list output into an artifact feed's single stub", () => {
+    const [source, sink] = TEST_GRAPH.cards;
+    const output = source!.ports[0]!;
+    const graph: CellGraph = {
+      cards: [
+        { ...source!, ports: [{ ...output, shape: "many" }] },
+        {
+          ...sink!,
+          kind: "artifact",
+          col: source!.col + source!.widthCells,
+          ports: [
+            {
+              id: ARTIFACT_CARD_INPUT_PORT_ID,
+              name: "feed",
+              direction: "input",
+              rowOffset: output.rowOffset,
+              artifactTypeId: output.artifactTypeId,
+              shape: "one",
+            },
+          ],
+        },
+      ],
+      pipes: [
+        {
+          ...TEST_GRAPH.pipes[0]!,
+          targetPortId: ARTIFACT_CARD_INPUT_PORT_ID,
+        },
+      ],
+    };
+    const { container } = mountCanvas({
+      graph,
+      surfaceById: {
+        source: { kind: "operator", configFields: [] },
+        sink: {
+          kind: "artifact",
+          previewKind: "file",
+          artifactTypeId: output.artifactTypeId,
+          typeLabel: "Text",
+          filename: "note.txt",
+        },
+      },
+    });
+    const join = container.querySelector(
+      `[data-docked-join="${graph.pipes[0]!.id}"]`,
+    );
+    expect(join).not.toBeNull();
+    const paths = [...join!.querySelectorAll("path")].map((path) =>
+      path.getAttribute("d"),
+    );
+    expect(paths).toEqual([
+      "M-11,-2.65 C-7.33,-2.65 7.33,0 11,0",
+      "M-11,2.65 C-7.33,2.65 7.33,0 11,0",
+    ]);
+    expect(join!.querySelector("line")).toBeNull();
+    expect(join!.innerHTML).toContain('stroke-linecap="butt"');
+    const feed = container.querySelector(
+      `[data-port-id="${ARTIFACT_CARD_INPUT_PORT_ID}"]`,
+    );
+    expect(feed?.querySelector('[data-port-ring="single"]')).not.toBeNull();
+    expect(
+      feed?.querySelector('[data-cell-well-stub="single"]'),
+    ).not.toBeNull();
+    expect(feed?.querySelector('[data-cell-well-stub="list"]')).toBeNull();
+  });
+
   it("glows a punched port's hole on hover, with no pipe until a drag", () => {
     const { container } = mountCanvas({
       graph: { ...TEST_GRAPH, pipes: [] },
