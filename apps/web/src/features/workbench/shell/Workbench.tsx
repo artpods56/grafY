@@ -8,6 +8,7 @@ import {
   artifactDownloadUrl,
   artifactInlineContentUrl,
   libraryFoldersApi,
+  listNodeFieldOptions,
   saveArtifactToLibrary,
   uploadFile,
   saveUploadedArtifactToLibrary,
@@ -3135,6 +3136,23 @@ function WorkbenchBody({
     [callPath, canCancelRun, cancelGraphRun, cancellingRunIds, openGraphRuns],
   );
 
+  // A card's dynamic field asks the family that owns the node it stands for,
+  // and only a saved node has a config and a bound key to answer from.
+  const listCellFieldOptions = React.useCallback(
+    async (cardId: string, fieldName: string) => {
+      if (!projectId || !openGraphId)
+        throw new Error("Save this Graph before listing field options.");
+      return listNodeFieldOptions({
+        workspaceId,
+        projectId,
+        graphId: openGraphId,
+        nodeId: cardId,
+        fieldName,
+      });
+    },
+    [openGraphId, projectId, workspaceId],
+  );
+
   const cellScene = React.useMemo(
     () =>
       registry
@@ -4322,6 +4340,7 @@ function WorkbenchBody({
                   void runWorkflow("selected", [cardId]);
                 }}
                 onOperatorConfigChange={updateConfig}
+                onOperatorListFieldOptions={listCellFieldOptions}
                 onOperatorToggleConfigSection={setConfigSection}
                 onOperatorAddPlug={addNodeInputPlug}
                 onOperatorRemovePlug={(cardId, portName, plugId) =>

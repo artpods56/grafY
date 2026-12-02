@@ -1,7 +1,7 @@
 import json
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from hashlib import sha256
@@ -19,7 +19,6 @@ from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
     EncryptedCredential,
     NodeSharedCredentialBinding,
-    ProviderModelListResult,
     SharedCredentialBindingMode,
 )
 from grafy_core.domain.errors import CollaborationHeadConflictError, NotFoundError
@@ -77,7 +76,6 @@ class NodeSecretState:
     shared_credential_missing: bool = False
     deployment_default_available: bool = False
     supports_verification: bool = False
-    supports_model_listing: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +122,21 @@ class _NodeSecretBinding:
 @dataclass(frozen=True, slots=True)
 class _ResolvedNodeSecretContract:
     secret_inputs: tuple[NodeSecretInput, ...]
-    config: Mapping[str, object]
+    config: Mapping[str, JsonValue]
+
+
+@dataclass(frozen=True, slots=True)
+class NodeSecretBundle:
+    """One node's validated config and the secrets of it that are configured.
+
+    ``registration`` is None when the operator is not installed, and a secret
+    stays out of ``secrets`` when nobody has bound one: an offer of choices is
+    answerable without either, and says so rather than failing.
+    """
+
+    registration: NodeRegistration | None
+    config: dict[str, JsonValue] = field(default_factory=dict)
+    secrets: dict[str, ResolvedNodeSecret] = field(default_factory=dict)
 
 
 class NodeSecretService(NodeSecretResolverPort):
@@ -293,29 +305,66 @@ class NodeSecretService(NodeSecretResolverPort):
             config=verify_config,
         )
 
-    async def list_models(
+    async def resolve_node_secrets(
         self,
         *,
         workspace_id: UUID,
         project_id: UUID,
         graph_id: str,
         node_id: str,
-        name: str,
-        actor_user_id: UUID,
-    ) -> ProviderModelListResult:
-        credentials = self._credential_service()
-        credentials.check_verify_rate(actor_user_id)
+    ) -> NodeSecretBundle:
+        """Read one node as its operator sees it, secrets included.
+
+        Unlike a Run, an unconfigured secret is not an error here: the caller
+        asks what the node could offer, and "no key yet" is one answer.
+        """
+
         async with self._uow_factory() as uow:
             head = await self._head(uow, workspace_id, project_id)
-            binding = await self._binding(head, graph_id, node_id, name)
-            resolved = await self._resolve_binding(uow, binding)
-            config: dict[str, JsonValue] = dict(binding.dependencies)
-            config.update(resolved.config)
-        return await credentials.list_models_for_candidate(
-            provider_kind=binding.declaration.provider_kind,
-            value=resolved.value,
-            config=config,
-        )
+            graph = self._graph(head, graph_id)
+            node = next(
+                (
+                    candidate
+                    for candidate in graph.document.nodes
+                    if candidate.id == node_id
+                ),
+                None,
+            )
+            if node is None:
+                raise NotFoundError("Node", node_id)
+            try:
+                contract = await self._resolved_node_secret_contract(node)
+            except ValidationError:
+                logger.warning(
+                    "node_secret_bundle_unresolved",
+                    extra={"node_id": node_id, "reason": "invalid_configuration"},
+                )
+                return NodeSecretBundle(registration=None)
+            if contract is None:
+                return NodeSecretBundle(registration=None)
+            registration = self._registration(node.operator_id, node.operator_version)
+            secrets: dict[str, ResolvedNodeSecret] = {}
+            for declaration in contract.secret_inputs:
+                binding = _NodeSecretBinding(
+                    head.workspace_id,
+                    head.project_id,
+                    graph.id,
+                    node.id,
+                    node.operator_id,
+                    declaration,
+                    self._declared_dependencies(declaration, contract.config),
+                )
+                try:
+                    secrets[declaration.name] = await self._resolve_binding(
+                        uow, binding
+                    )
+                except (NodeSecretUnavailableError, CredentialValueError):
+                    continue
+            return NodeSecretBundle(
+                registration=registration,
+                config=dict(contract.config),
+                secrets=secrets,
+            )
 
     async def _validate_selection(
         self,
@@ -429,7 +478,6 @@ class NodeSecretService(NodeSecretResolverPort):
             and shared_record is None,
             deployment_default_available=default_available,
             supports_verification=binding.declaration.verifier is not None,
-            supports_model_listing=binding.declaration.model_lister is not None,
         )
 
     async def _resolve_binding(

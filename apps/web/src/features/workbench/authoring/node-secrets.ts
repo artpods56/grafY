@@ -3,7 +3,6 @@ import type {
   CredentialVerification,
   NodeSecretStatus,
   NodeSpec,
-  ProviderModelList,
   SavedGraphNode,
 } from "@/lib/api";
 
@@ -14,7 +13,6 @@ export interface WorkflowNodeSecretInput {
   configDependencies: readonly string[];
   providerKind?: string;
   supportsVerification?: boolean;
-  supportsModelListing?: boolean;
 }
 
 export type WorkflowNodeSecretState =
@@ -48,7 +46,6 @@ export interface NodeCredentialController {
     nodeId: string,
     name: string,
   ) => Promise<CredentialVerification>;
-  listModels?: (nodeId: string, name: string) => Promise<ProviderModelList>;
 }
 
 export type RemoteNodeSecretStatus = NodeSecretStatus;
@@ -111,9 +108,6 @@ export function nodeSecretInputs(spec: NodeSpec): WorkflowNodeSecretInput[] {
           : {}),
         ...(typeof input.supports_verification === "boolean"
           ? { supportsVerification: input.supports_verification }
-          : {}),
-        ...(typeof input.supports_model_listing === "boolean"
-          ? { supportsModelListing: input.supports_model_listing }
           : {}),
       },
     ];

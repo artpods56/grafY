@@ -41,7 +41,7 @@ class VisionLlmOcrConfig(NodeConfig):
         min_length=1,
         title="Model",
         description="Vision model identifier.",
-        json_schema_extra=field_ui(widget="provider-model"),
+        json_schema_extra=field_ui(dynamic_options=True),
     )
     system_prompt: StrictStr = Field(
         default=_DEFAULT_SYSTEM_PROMPT,
@@ -177,7 +177,6 @@ OCR_API_KEY = NodeSecretInput(
     description="Write-only bearer credential for the configured API base URL.",
     provider_kind="openai_compatible",
     verifier=verify_openai_compatible_api_key,
-    model_lister=list_openai_compatible_models,
 )
 
 
@@ -203,6 +202,7 @@ def build_vision_llm_ocr_provider_node(
     ),
     secret_inputs=(OCR_API_KEY,),
     http_egress=NodeHttpEgressContract(dynamic_destinations=True),
+    field_options={"model": list_openai_compatible_models},
 )
 @final
 class VisionLlmOcrProviderNode(

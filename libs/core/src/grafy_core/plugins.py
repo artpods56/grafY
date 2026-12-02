@@ -21,7 +21,6 @@ from pydantic import SecretStr
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     PROVIDER_KIND_PATTERN,
-    ProviderModelListResult,
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.artifacts import (
@@ -38,6 +37,7 @@ from grafy_core.runtime.artifact_values import Artifact, ArtifactValues
 from grafy_core.declared_values import note_declaration
 from grafy_core.callable_nodes import callable_node_class, own_callable_doc
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
+from grafy_core.field_options import NodeFieldOptionsProvider
 from grafy_core.provider_cache import ProviderCache
 from grafy_core.contracts.ocr import TiffPageOpener
 from grafy_core.nodes import (
@@ -99,11 +99,6 @@ type CredentialVerifier = Callable[
     Awaitable[CredentialVerificationResult],
 ]
 
-type CredentialModelLister = Callable[
-    [SecretStr, Mapping[str, JsonValue], AsyncClient],
-    Awaitable[ProviderModelListResult],
-]
-
 
 @dataclass(frozen=True, slots=True)
 class NodeSecretInput:
@@ -113,9 +108,6 @@ class NodeSecretInput:
     description: str | None = None
     provider_kind: str = "generic"
     verifier: CredentialVerifier | None = field(default=None, repr=False, compare=False)
-    model_lister: CredentialModelLister | None = field(
-        default=None, repr=False, compare=False
-    )
 
     def __post_init__(self) -> None:
         if re.fullmatch(PROVIDER_KIND_PATTERN, self.provider_kind) is None:
@@ -210,6 +202,9 @@ class NodeRegistration:
     required_capabilities: tuple[PluginRuntimeCapability, ...] = ()
     cache_policy: NodeCachePolicy = NodeCachePolicy.NEVER
     listed: bool = True
+    field_options: Mapping[str, NodeFieldOptionsProvider] = field(
+        default_factory=dict[str, NodeFieldOptionsProvider], repr=False, compare=False
+    )
 
     @property
     def plugin_slug(self) -> str:
@@ -295,6 +290,7 @@ class Plugin:
         required_capabilities: tuple[PluginRuntimeCapability, ...] = (),
         cache_policy: NodeCachePolicy = NodeCachePolicy.NEVER,
         listed: bool = True,
+        field_options: Mapping[str, NodeFieldOptionsProvider] | None = None,
     ) -> Callable[[type[NodeT]], type[NodeT]]:
         if operator_id.strip() == "":
             raise PluginRegistrationError(
@@ -370,6 +366,16 @@ class Plugin:
                         f"Plugin {self.slug!r} node {operator_id!r} HTTP egress "
                         f"inputs reference missing config fields: {rendered}"
                     )
+            declared_field_options = dict(field_options or {})
+            unknown_option_fields = sorted(
+                set(declared_field_options) - set(config_fields)
+            )
+            if unknown_option_fields:
+                rendered = ", ".join(unknown_option_fields)
+                raise PluginRegistrationError(
+                    f"Plugin {self.slug!r} node {operator_id!r} field options "
+                    f"reference missing config fields: {rendered}"
+                )
             normalized_capabilities = tuple(
                 sorted(
                     {
@@ -410,6 +416,7 @@ class Plugin:
                 required_capabilities=normalized_capabilities,
                 cache_policy=cache_policy,
                 listed=listed,
+                field_options=declared_field_options,
             )
             self._nodes[key] = registration
             return node_class

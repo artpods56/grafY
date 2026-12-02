@@ -49,6 +49,7 @@ import type {
   CellCardSurfaceData,
   CellConnectDropEmptyEvent,
   CellDockedJoin,
+  CellFieldOptionsLister,
   CellRemotePeerState,
   CellResizeCommit,
   CellResizeEdge,
@@ -240,6 +241,11 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   onOperatorToggleAppendix?: (cardId: string) => void;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
+  /**
+   * The choices one of a card's fields could hold, read from the saved node it
+   * stands for. Unset, every field stays the plain control its schema names.
+   */
+  onOperatorListFieldOptions?: CellFieldOptionsLister;
   onAnnotationColorChange?: (
     cardId: string,
     color: AnnotationColorToken,
@@ -534,6 +540,7 @@ export function CellCanvas({
   onOperatorRemovePlug,
   onOperatorToggleAppendix,
   onPickServiceEngine,
+  onOperatorListFieldOptions,
   onAnnotationColorChange,
   onArtifactInspect,
   onArtifactDownload,
@@ -2190,6 +2197,9 @@ export function CellCanvas({
             onToggleConfigSection={onOperatorToggleConfigSection}
             onToggleAppendix={onOperatorToggleAppendix}
             onPickServiceEngine={editable ? onPickServiceEngine : undefined}
+            onListFieldOptions={
+              editable ? onOperatorListFieldOptions : undefined
+            }
           />
         );
       case "artifact":

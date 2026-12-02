@@ -82,7 +82,6 @@ function secretInput(providerKind: string) {
     config_dependencies: [],
     provider_kind: providerKind,
     supports_verification: false,
-    supports_model_listing: false,
   };
 }
 
@@ -541,7 +540,6 @@ describe("service engine prompt", () => {
           config_dependencies: [],
           provider_kind: "backup",
           supports_verification: false,
-          supports_model_listing: false,
         },
       ],
     });

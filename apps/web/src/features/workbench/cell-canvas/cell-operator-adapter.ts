@@ -222,11 +222,6 @@ function nodeSecretSurface(
               select: (selection) =>
                 vault.selectCredential(node.id, input.name, selection),
               verify: () => vault.verifyCredential(node.id, input.name),
-              ...(vault.listModels
-                ? {
-                    listModels: () => vault.listModels!(node.id, input.name),
-                  }
-                : {}),
               refresh: vault.refreshCredentials,
             },
           }

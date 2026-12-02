@@ -1,0 +1,221 @@
+import json
+from copy import deepcopy
+from uuid import UUID
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from grafy_api.credentials import CredentialService
+from grafy_api.field_options import NodeFieldOptionsService, unsupported_field_options
+from grafy_api.node_secrets import NodeSecretService
+from grafy_core.domain.collaboration import ProjectHead
+from grafy_core.domain.credentials import SharedCredentialBindingMode
+from grafy_core.domain.errors import NotFoundError
+from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_core.field_options import FieldOptionsStatus
+from grafy_core.kernel.project import GraphDefinition, ProjectDocument
+from grafy_core.plugins import PluginRegistry
+from grafy_plugin_llm.openai_compatible import LLM
+from grafy_shared.config import ProviderSecretsConfig
+
+WORKSPACE = UUID(int=401)
+PROJECT = UUID(int=402)
+ACTOR = UUID(int=403)
+NODE_ADDRESS = dict(graph_id="main", node_id="llm")
+
+
+class FieldOptionsUow:
+    """The head, and the node's one shared-binding slot, held in memory."""
+
+    def __init__(self) -> None:
+        self.collaboration = self
+        self.node_credential_selections = self
+        self.credentials = self
+        self.records: dict[tuple[object, ...], object] = {}
+        self.head = ProjectHead(
+            workspace_id=WORKSPACE,
+            project_id=PROJECT,
+            room_epoch=UUID(int=404),
+            collaboration_sequence=2,
+            checkpoint_sequence=0,
+            checkpoint_revision=1,
+            name="Options",
+            document=ProjectDocument(
+                graphs=(
+                    GraphDefinition(
+                        id="main",
+                        name="Main",
+                        document=GraphDocument(
+                            nodes=(
+                                GraphNode(
+                                    id="llm",
+                                    kind="builtin",
+                                    operator_id="llm.openai_compatible.chat_completion",
+                                    operator_version=1,
+                                    position=GraphPoint(x=0, y=0),
+                                    config={},
+                                ),
+                            )
+                        ),
+                    ),
+                )
+            ),
+        )
+
+    async def __aenter__(self):
+        self.before = deepcopy(self.records)
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        if exc_type is not None:
+            self.records = self.before
+
+    async def commit(self) -> None:
+        pass
+
+    async def get_head(self, workspace_id, project_id):
+        return self.head if (workspace_id, project_id) == (WORKSPACE, PROJECT) else None
+
+    lock_head = get_head
+
+    async def upsert_shared_binding(self, secret) -> None:
+        self.records[
+            (
+                secret.workspace_id,
+                secret.project_id,
+                secret.graph_id,
+                secret.node_id,
+                secret.name,
+            )
+        ] = secret
+
+    async def get_shared_binding(
+        self, workspace_id, project_id, graph_id, node_id, name
+    ):
+        return self.records.get((workspace_id, project_id, graph_id, node_id, name))
+
+    async def list_shared(self, workspace_id):
+        return []
+
+
+def models_response(payload: object) -> httpx.Response:
+    return httpx.Response(200, content=json.dumps(payload).encode())
+
+
+def build_service(
+    uow: FieldOptionsUow, handler
+) -> tuple[NodeSecretService, NodeFieldOptionsService]:
+    registry = PluginRegistry()
+    registry.install(LLM)
+    credentials = CredentialService(
+        unit_of_work_factory=lambda: uow,
+        plugin_registry=registry,
+        encryption_key=None,
+        http_client_factory=lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(handler)
+        ),
+    )
+    node_secrets = NodeSecretService(
+        unit_of_work_factory=lambda: uow,
+        plugin_registry=registry,
+        credentials=credentials,
+        provider_secrets=ProviderSecretsConfig(
+            _env_file=None,
+            openai_api_key=SecretStr("server-key"),
+            openai_base_url="https://llm.example/v1",
+        ),
+    )
+    return node_secrets, NodeFieldOptionsService(
+        node_secrets=node_secrets, credentials=credentials
+    )
+
+
+async def bind_default(node_secrets: NodeSecretService) -> None:
+    await node_secrets.set_shared_binding(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT,
+        graph_id="main",
+        node_id="llm",
+        name="api_key",
+        mode=SharedCredentialBindingMode.DEPLOYMENT_DEFAULT,
+        credential_id=None,
+        actor_user_id=ACTOR,
+        expected_head_sequence=2,
+    )
+
+
+def ask(field_name: str = "model") -> dict[str, object]:
+    return dict(field_name=field_name, actor_user_id=ACTOR, **NODE_ADDRESS)
+
+
+async def test_options_use_the_bound_credential_and_hide_it_from_the_listing() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return models_response(
+            {
+                "data": [
+                    {"id": "alpha-vision", "created": 300},
+                    {"id": "server-key-echo", "created": 200},
+                    {"id": "beta-chat", "created": 100},
+                ]
+            }
+        )
+
+    uow = FieldOptionsUow()
+    node_secrets, service = build_service(uow, handler)
+    await bind_default(node_secrets)
+
+    result = await service.resolve_field_options(
+        workspace_id=WORKSPACE, project_id=PROJECT, **ask()
+    )
+
+    assert seen[0].url == httpx.URL("https://llm.example/v1/models")
+    assert seen[0].headers["Authorization"] == "Bearer server-key"
+    assert result.status == FieldOptionsStatus.OK
+    assert [option.value for option in result.options] == ["alpha-vision", "beta-chat"]
+    assert result.message is None
+
+
+async def test_options_are_unconfigured_when_nothing_is_bound() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("an unconfigured node must not be dialled")
+
+    uow = FieldOptionsUow()
+    _, service = build_service(uow, handler)
+
+    result = await service.resolve_field_options(
+        workspace_id=WORKSPACE, project_id=PROJECT, **ask()
+    )
+
+    assert result.status == FieldOptionsStatus.UNCONFIGURED
+    assert result.message == "Configure an API key to list provider models."
+
+
+async def test_a_field_without_declared_options_says_so() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("an undeclared field must not be dialled")
+
+    uow = FieldOptionsUow()
+    node_secrets, service = build_service(uow, handler)
+    await bind_default(node_secrets)
+
+    result = await service.resolve_field_options(
+        workspace_id=WORKSPACE, project_id=PROJECT, **ask("temperature")
+    )
+
+    assert result == unsupported_field_options()
+
+
+async def test_options_refuse_a_node_that_is_not_in_the_graph() -> None:
+    uow = FieldOptionsUow()
+    _, service = build_service(uow, lambda _request: models_response({"data": []}))
+
+    with pytest.raises(NotFoundError):
+        await service.resolve_field_options(
+            workspace_id=WORKSPACE,
+            project_id=PROJECT,
+            **ask() | {"node_id": "absent"},
+        )

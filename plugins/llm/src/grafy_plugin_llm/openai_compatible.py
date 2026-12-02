@@ -9,14 +9,16 @@ import httpx
 from grafy_core.artifacts import JsonObject, NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui, when_port_connected
 from grafy_core.credential_verification import UNREACHABLE, verify_http_credential
-from grafy_core.domain.credentials import (
-    CredentialVerificationResult,
-    ProviderModelListResult,
-    ProviderModelListStatus,
-)
+from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.egress import EgressRejectedError
+from grafy_core.field_options import (
+    FieldOption,
+    FieldOptionsContext,
+    FieldOptionsResult,
+    FieldOptionsStatus,
+)
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -118,7 +120,7 @@ class OpenAICompatibleConfig(NodeConfig):
         default="gpt-4.1-mini",
         min_length=1,
         description="Provider model identifier.",
-        json_schema_extra=field_ui(widget="provider-model"),
+        json_schema_extra=field_ui(dynamic_options=True),
     )
     temperature: float = Field(
         default=0.0,
@@ -262,6 +264,7 @@ def build_openai_compatible_node(
 
 MAX_PROVIDER_MODELS = 200
 _MAX_MODELS_RESPONSE_BYTES = 2 * 1024 * 1024
+_UNREACHABLE_MODELS = "Could not reach provider endpoint to list models."
 _NON_CHAT_MODEL_FRAGMENTS = (
     "embedding",
     "whisper",
@@ -305,7 +308,8 @@ def _extract_model_entries(body: object) -> list[tuple[str, float]]:
         raw_created = item_map.get("created")
         created = (
             float(raw_created)
-            if isinstance(raw_created, (int, float)) and not isinstance(raw_created, bool)
+            if isinstance(raw_created, int | float)
+            and not isinstance(raw_created, bool)
             else 0.0
         )
         entries.append((cleaned, created))
@@ -313,87 +317,81 @@ def _extract_model_entries(body: object) -> list[tuple[str, float]]:
 
 
 async def list_openai_compatible_models(
-    key: SecretStr,
-    config: Mapping[str, JsonValue],
-    client: httpx.AsyncClient,
+    context: FieldOptionsContext,
     *,
     max_models: int = MAX_PROVIDER_MODELS,
-) -> ProviderModelListResult:
-    """List available models from the configured origin's ``/models`` endpoint."""
+) -> FieldOptionsResult:
+    """Offer the configured origin's ``/models`` entries for a model field."""
 
-    base_url = config.get("base_url", DEFAULT_OPENAI_BASE_URL)
-    if not isinstance(base_url, str):
-        return ProviderModelListResult(
-            status=ProviderModelListStatus.UNREACHABLE,
-            message="Could not reach provider endpoint to list models.",
+    resolved = context.secrets.get("api_key")
+    if resolved is None:
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.UNCONFIGURED,
+            message="Configure an API key to list provider models.",
         )
     try:
-        base_url = validate_openai_base_url(base_url)
-    except ValueError:
-        return ProviderModelListResult(
-            status=ProviderModelListStatus.UNREACHABLE,
-            message="Could not reach provider endpoint to list models.",
+        base_url = resolve_openai_base_url(resolved.config)
+    except Exception:
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.UNREACHABLE, message=_UNREACHABLE_MODELS
         )
     try:
-        async with client.stream(
+        async with context.http_client.stream(
             "GET",
             f"{base_url.rstrip('/')}/models",
-            headers={"Authorization": f"Bearer {key.get_secret_value()}"},
+            headers={"Authorization": f"Bearer {resolved.value.get_secret_value()}"},
             follow_redirects=False,
         ) as response:
             if response.status_code in {401, 403}:
-                return ProviderModelListResult(
-                    status=ProviderModelListStatus.INVALID,
+                return FieldOptionsResult(
+                    status=FieldOptionsStatus.INVALID_CREDENTIAL,
                     message="Provider rejected the API key.",
                 )
             if response.status_code == 404:
-                return ProviderModelListResult(
-                    status=ProviderModelListStatus.UNREACHABLE,
+                return FieldOptionsResult(
+                    status=FieldOptionsStatus.UNREACHABLE,
                     message="Endpoint did not expose /models.",
                 )
             if response.status_code != 200:
-                return ProviderModelListResult(
-                    status=ProviderModelListStatus.UNREACHABLE,
-                    message="Could not reach provider endpoint to list models.",
+                return FieldOptionsResult(
+                    status=FieldOptionsStatus.UNREACHABLE,
+                    message=_UNREACHABLE_MODELS,
                 )
             body = bytearray()
             async for chunk in response.aiter_bytes(chunk_size=16_384):
                 body.extend(chunk)
                 if len(body) > _MAX_MODELS_RESPONSE_BYTES:
-                    return ProviderModelListResult(
-                        status=ProviderModelListStatus.UNREACHABLE,
+                    return FieldOptionsResult(
+                        status=FieldOptionsStatus.UNREACHABLE,
                         message="Provider model list exceeded the response size limit.",
                     )
     except EgressRejectedError:
-        return ProviderModelListResult(
-            status=ProviderModelListStatus.EGRESS_BLOCKED,
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.EGRESS_BLOCKED,
             message="Endpoint is blocked by deployment egress policy.",
         )
     except httpx.HTTPError:
-        return ProviderModelListResult(
-            status=ProviderModelListStatus.UNREACHABLE,
-            message="Could not reach provider endpoint to list models.",
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.UNREACHABLE, message=_UNREACHABLE_MODELS
         )
 
     try:
         parsed = json.loads(body)
     except (ValueError, RecursionError):
-        return ProviderModelListResult(
-            status=ProviderModelListStatus.UNREACHABLE,
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.UNREACHABLE,
             message="Provider returned an unreadable model list.",
         )
 
     entries = _extract_model_entries(parsed)
-    filtered = [
-        entry for entry in entries if not _is_non_chat_model(entry[0])
-    ]
+    filtered = [entry for entry in entries if not _is_non_chat_model(entry[0])]
     candidates = filtered if filtered else entries
     candidates.sort(key=lambda item: (-item[1], item[0].lower()))
     total_count = len(candidates)
     limited = candidates[:max_models]
-    return ProviderModelListResult(
-        status=ProviderModelListStatus.OK,
-        models=tuple(model_id for model_id, _ in limited),
+    return FieldOptionsResult(
+        status=FieldOptionsStatus.OK,
+        options=tuple(FieldOption(value=model_id) for model_id, _ in limited),
         total_count=total_count,
         truncated=total_count > len(limited),
     )
@@ -447,10 +445,10 @@ async def verify_openai_compatible_api_key(
             ),
             provider_kind="openai_compatible",
             verifier=verify_openai_compatible_api_key,
-            model_lister=list_openai_compatible_models,
         ),
     ),
     http_egress=NodeHttpEgressContract(dynamic_destinations=True),
+    field_options={"model": list_openai_compatible_models},
 )
 @final
 class OpenAICompatibleNode(

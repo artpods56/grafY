@@ -30,31 +30,6 @@ class CredentialVerificationResult:
             raise ValueError("Verification hint must not exceed 255 characters")
 
 
-class ProviderModelListStatus(StrEnum):
-    OK = "ok"
-    INVALID = "invalid"
-    UNREACHABLE = "unreachable"
-    EGRESS_BLOCKED = "egress_blocked"
-    UNSUPPORTED = "unsupported"
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderModelListResult:
-    status: ProviderModelListStatus
-    models: tuple[str, ...] = ()
-    total_count: int = 0
-    truncated: bool = False
-    message: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.total_count < len(self.models):
-            raise ValueError("total_count must be at least the number of models")
-        if self.message is not None and (
-            not self.message.strip() or len(self.message) > 500
-        ):
-            raise ValueError("Model list message must contain 1 to 500 characters")
-
-
 @dataclass(repr=False)
 class EncryptedCredential:
     id: UUID

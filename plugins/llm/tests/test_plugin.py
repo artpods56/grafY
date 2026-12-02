@@ -5,8 +5,16 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from grafy_core.domain.credentials import ProviderModelListStatus
-from grafy_core.plugins import Plugin, PluginRegistry
+from grafy_core.field_options import (
+    FieldOptionsContext,
+    FieldOptionsStatus,
+)
+from grafy_core.plugins import (
+    Plugin,
+    PluginRegistrationError,
+    PluginRegistry,
+)
+from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_plugin_llm.openai_compatible import list_openai_compatible_models
 from grafy_plugin_llm.plugin import LLM
 
@@ -28,7 +36,7 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
     assert "grafy-core==0.1.0" in (requires("grafy-plugin-llm") or [])
 
 
-def test_llm_nodes_declare_provider_model_widget_and_lister() -> None:
+def test_llm_nodes_offer_their_model_field_as_dynamic_options() -> None:
     nodes_by_id = {reg.key[0]: reg for reg in LLM.nodes}
     for operator_id in (
         "llm.ocr.provider",
@@ -37,12 +45,67 @@ def test_llm_nodes_declare_provider_model_widget_and_lister() -> None:
     ):
         registration = nodes_by_id[operator_id]
         schema = registration.node_class.config_contract.model.model_json_schema()
-        assert schema["properties"]["model"]["x-grafy-widget"] == "provider-model"
-        assert registration.secret_inputs[0].model_lister is list_openai_compatible_models
+        assert schema["properties"]["model"]["x-grafy-dynamic-options"] is True
+        assert registration.field_options["model"] is list_openai_compatible_models
+
+
+def test_plugin_rejects_field_options_for_an_unknown_config_field() -> None:
+    from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+    from grafy_core.nodes import Node
+
+    class Config(NodeConfig):
+        model: str = "m"
+
+    class Input(NodeInput):
+        pass
+
+    class Output(NodeOutput):
+        pass
+
+    class SampleNode(Node[Config, Input, Output]):
+        """A node whose declared field options name nothing it has."""
+
+    plugin = Plugin(slug="sample", title="Sample")
+    with pytest.raises(PluginRegistrationError, match="missing config fields"):
+        plugin.node(
+            operator_id="sample.one",
+            version=1,
+            title="One",
+            field_options={"not_a_field": list_openai_compatible_models},
+        )(SampleNode)
+
+
+def context_for(
+    client: httpx.AsyncClient,
+    *,
+    base_url: str = "https://provider.example/v1",
+    api_key: str = "test-key",
+) -> FieldOptionsContext:
+    return FieldOptionsContext(
+        config={"model": "gpt-4.1-mini"},
+        secrets={
+            "api_key": ResolvedNodeSecret(
+                value=SecretStr(api_key), config={"base_url": base_url}
+            )
+        },
+        http_client=client,
+    )
 
 
 @pytest.mark.asyncio
-async def test_list_openai_compatible_models_filters_sorts_and_caps() -> None:
+async def test_model_field_options_are_unconfigured_without_a_key() -> None:
+    async with httpx.AsyncClient() as client:
+        result = await list_openai_compatible_models(
+            FieldOptionsContext(config={}, secrets={}, http_client=client)
+        )
+
+    assert result.status == FieldOptionsStatus.UNCONFIGURED
+    assert result.options == ()
+    assert result.message == "Configure an API key to list provider models."
+
+
+@pytest.mark.asyncio
+async def test_model_field_options_filter_sort_and_cap() -> None:
     payload = {
         "data": [
             {"id": "text-embedding-3-small", "created": 999},
@@ -60,40 +123,29 @@ async def test_list_openai_compatible_models_filters_sorts_and_caps() -> None:
         return httpx.Response(200, content=json.dumps(payload).encode())
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        result = await list_openai_compatible_models(
-            SecretStr("test-key"),
-            {"base_url": "https://provider.example/v1"},
-            client,
-            max_models=2,
-        )
+        result = await list_openai_compatible_models(context_for(client), max_models=2)
 
-    assert result.status == ProviderModelListStatus.OK
-    assert result.models == ("model-new", "model-mid")
+    assert result.status == FieldOptionsStatus.OK
+    assert [option.value for option in result.options] == ["model-new", "model-mid"]
     assert result.total_count == 3
     assert result.truncated is True
 
 
 @pytest.mark.asyncio
-async def test_list_openai_compatible_models_handles_auth_and_missing_endpoint() -> None:
+async def test_model_field_options_report_auth_and_missing_endpoint() -> None:
     def unauthorized(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(401)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(unauthorized)) as client:
         rejected = await list_openai_compatible_models(
-            SecretStr("bad-key"),
-            {"base_url": "https://provider.example/v1"},
-            client,
+            context_for(client, api_key="bad-key")
         )
-    assert rejected.status == ProviderModelListStatus.INVALID
+    assert rejected.status == FieldOptionsStatus.INVALID_CREDENTIAL
 
     def not_found(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(404)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(not_found)) as client:
-        missing = await list_openai_compatible_models(
-            SecretStr("test-key"),
-            {"base_url": "https://provider.example/v1"},
-            client,
-        )
-    assert missing.status == ProviderModelListStatus.UNREACHABLE
+        missing = await list_openai_compatible_models(context_for(client))
+    assert missing.status == FieldOptionsStatus.UNREACHABLE
     assert missing.message == "Endpoint did not expose /models."

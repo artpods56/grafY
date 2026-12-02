@@ -790,7 +790,6 @@ describe("asking for a Run", () => {
           title: "API key",
           provider_kind: "generic",
           supports_verification: false,
-          supports_model_listing: false,
         },
       ],
     });
@@ -851,7 +850,6 @@ describe("asking for a Run", () => {
           title: "API key",
           provider_kind: "generic",
           supports_verification: false,
-          supports_model_listing: false,
         },
       ],
     });
@@ -897,7 +895,6 @@ describe("asking for a Run", () => {
           title: "API key",
           provider_kind: "generic",
           supports_verification: false,
-          supports_model_listing: false,
         },
       ],
     });

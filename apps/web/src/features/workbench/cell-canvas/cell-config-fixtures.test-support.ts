@@ -207,7 +207,6 @@ export const askModelSpec = spec({
       config_dependencies: ["base_url"],
       provider_kind: "openai_compatible",
       supports_verification: true,
-      supports_model_listing: true,
     },
   ],
 });

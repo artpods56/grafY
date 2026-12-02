@@ -33,7 +33,6 @@ function secretNodeSpec(): NodeSpec {
         config_dependencies: ["base_url"],
         provider_kind: "openai_compatible",
         supports_verification: true,
-        supports_model_listing: true,
       },
     ],
   };
@@ -49,7 +48,6 @@ describe("write-only node secret metadata", () => {
         configDependencies: ["base_url"],
         providerKind: "openai_compatible",
         supportsVerification: true,
-        supportsModelListing: true,
       },
     ]);
   });
@@ -71,7 +69,6 @@ describe("write-only node secret metadata", () => {
       shared_binding_mode: "credential",
       shared_credential_missing: false,
       supports_verification: true,
-      supports_model_listing: true,
     } as const;
     expect(reconciledNodeSecretStatuses(spec, "llm-1", [shared])).toEqual({
       api_key: { state: "configured", remote: shared },
@@ -191,7 +188,6 @@ describe("write-only node secret metadata", () => {
           config_dependencies: ["organization"],
           provider_kind: "openai_compatible",
           supports_verification: true,
-          supports_model_listing: true,
         },
       ],
     };

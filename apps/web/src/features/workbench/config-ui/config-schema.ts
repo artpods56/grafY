@@ -6,8 +6,7 @@ export type ConfigWidgetKind =
   | "color"
   | "segmented"
   | "switch"
-  | "one-based-integer"
-  | "provider-model";
+  | "one-based-integer";
 
 export type VisibleWhenPredicate =
   | { readonly field: string; readonly eq: unknown }
@@ -43,6 +42,8 @@ interface SchemaFieldBase {
   advanced?: boolean;
   defaultValue?: unknown;
   widget?: ConfigWidgetKind;
+  /** The family offers choices for this field; any value still counts. */
+  dynamicOptions?: boolean;
   enumLabels?: Readonly<Record<string, string>>;
   group?: string;
   visibleWhen?: VisibleWhenPredicate;
@@ -527,8 +528,7 @@ function isWidgetKind(value: unknown): value is ConfigWidgetKind {
     value === "color" ||
     value === "segmented" ||
     value === "switch" ||
-    value === "one-based-integer" ||
-    value === "provider-model"
+    value === "one-based-integer"
   );
 }
 
@@ -670,6 +670,9 @@ function fieldMetadata(
     ...(isNonEmptyString(group) ? { group } : {}),
     ...(visibleWhen ? { visibleWhen } : {}),
     ...(schema["x-grafy-auto-id"] === true ? { autoId: true } : {}),
+    ...(schema["x-grafy-dynamic-options"] === true
+      ? { dynamicOptions: true }
+      : {}),
     ...(Array.isArray(schema.examples) ? { examples: schema.examples } : {}),
   };
 }

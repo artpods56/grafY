@@ -2626,6 +2626,18 @@
         "title": "FeedbackWorkspaceResponse",
         "type": "object"
       },
+      "FieldOptionsStatus": {
+        "enum": [
+          "ok",
+          "unconfigured",
+          "invalid_credential",
+          "unreachable",
+          "egress_blocked",
+          "unsupported"
+        ],
+        "title": "FieldOptionsStatus",
+        "type": "string"
+      },
       "FieldProjectionResponse": {
         "properties": {
           "path": {
@@ -5540,6 +5552,73 @@
         "title": "MoveNodesCommand",
         "type": "object"
       },
+      "NodeFieldOptionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "NodeFieldOptionResponse",
+        "type": "object"
+      },
+      "NodeFieldOptionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/NodeFieldOptionResponse"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FieldOptionsStatus"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "options",
+          "total_count",
+          "truncated"
+        ],
+        "title": "NodeFieldOptionsResponse",
+        "type": "object"
+      },
       "NodeRegistryResponse": {
         "additionalProperties": false,
         "properties": {
@@ -5623,11 +5702,6 @@
           "provider_kind": {
             "title": "Provider Kind",
             "type": "string"
-          },
-          "supports_model_listing": {
-            "default": false,
-            "title": "Supports Model Listing",
-            "type": "boolean"
           },
           "supports_verification": {
             "title": "Supports Verification",
@@ -5789,11 +5863,6 @@
           "shared_credential_missing": {
             "default": false,
             "title": "Shared Credential Missing",
-            "type": "boolean"
-          },
-          "supports_model_listing": {
-            "default": false,
-            "title": "Supports Model Listing",
             "type": "boolean"
           },
           "supports_verification": {
@@ -7112,59 +7181,6 @@
         ],
         "title": "ProjectSummaryResponse",
         "type": "object"
-      },
-      "ProviderModelListResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message"
-          },
-          "models": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Models",
-            "type": "array"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ProviderModelListStatus"
-          },
-          "total_count": {
-            "title": "Total Count",
-            "type": "integer"
-          },
-          "truncated": {
-            "title": "Truncated",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "status",
-          "models",
-          "total_count",
-          "truncated"
-        ],
-        "title": "ProviderModelListResponse",
-        "type": "object"
-      },
-      "ProviderModelListStatus": {
-        "enum": [
-          "ok",
-          "invalid",
-          "unreachable",
-          "egress_blocked",
-          "unsupported"
-        ],
-        "title": "ProviderModelListStatus",
-        "type": "string"
       },
       "RefreshNodeCommand": {
         "additionalProperties": false,
@@ -16626,6 +16642,95 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options": {
+      "get": {
+        "description": "Choices one field of the node could hold, read from the live head.\n\nListing costs an outbound call, so it asks for the same right as editing the\nnode rather than for merely viewing the Project.",
+        "operationId": "list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeFieldOptionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Node Field Options",
+        "tags": [
+          "node fields"
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream": {
       "get": {
         "description": "Opt-in Server-Sent Events stream of ephemeral live preview frames for one node.\n\nReplays the bounded in-memory ring buffer for the node's latest computation\nand streams new frames as the node or its connected service providers emit\nthem. Requires both ``view_runs`` and ``view_artifacts`` because frames may\nshow cropped image regions or prompt text derived from workspace artifacts.",
@@ -16701,94 +16806,6 @@
         "summary": "Stream Node Preview",
         "tags": [
           "runs"
-        ]
-      }
-    },
-    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/models": {
-      "get": {
-        "operationId": "list_node_secret_models_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__models_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "graph_id",
-            "required": true,
-            "schema": {
-              "title": "Graph Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "node_id",
-            "required": true,
-            "schema": {
-              "title": "Node Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Workspace Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderModelListResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "List Node Secret Models",
-        "tags": [
-          "node secrets"
         ]
       }
     },

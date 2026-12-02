@@ -68,7 +68,6 @@ function secretNodeSpec(): NodeSpec {
         config_dependencies: ["base_url"],
         provider_kind: "openai_compatible",
         supports_verification: true,
-        supports_model_listing: true,
       },
     ],
   };
@@ -119,7 +118,6 @@ function statusRow(id: string, configured: boolean): NodeSecretStatus {
     shared_binding_mode: configured ? "credential" : "none",
     shared_credential_missing: false,
     supports_verification: true,
-    supports_model_listing: true,
   };
 }
 

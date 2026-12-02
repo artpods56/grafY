@@ -9,7 +9,6 @@ import {
 } from "@/lib/api";
 import {
   listCredentials,
-  listNodeSecretModels,
   setSharedBinding,
   verifyNodeSecret,
   type Credential,
@@ -592,22 +591,6 @@ export function useNodeSecrets(
     [workspaceId],
   );
 
-  const listModels = React.useCallback(
-    async (nodeId: string, name: string) => {
-      const graph = activeGraphRef.current;
-      if (!graph)
-        throw new Error("Save this node before listing provider models.");
-      return listNodeSecretModels({
-        workspaceId,
-        projectId: graph.id,
-        graphId: graph.graphId,
-        nodeId,
-        name,
-      });
-    },
-    [workspaceId],
-  );
-
   const clearGraphSecretStatuses = React.useCallback(() => {
     refreshGenerationRef.current += 1;
     invalidateNodeSecretWrites(writeVersionsRef.current);
@@ -656,7 +639,6 @@ export function useNodeSecrets(
     refreshCredentials: refreshVault,
     selectCredential,
     verifyCredential,
-    listModels,
     refreshNodeSecretStatuses,
     clearGraphSecretStatuses,
     forgetNodeSecretStatuses,

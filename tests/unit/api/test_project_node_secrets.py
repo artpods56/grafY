@@ -1,18 +1,13 @@
 from copy import deepcopy
-import json
 from uuid import UUID
 
-import httpx
 import pytest
 from pydantic import SecretStr
 
 from grafy_api.credentials import CredentialService
 from grafy_api.node_secrets import NodeSecretService
 from grafy_core.domain.collaboration import ProjectHead
-from grafy_core.domain.credentials import (
-    ProviderModelListStatus,
-    SharedCredentialBindingMode,
-)
+from grafy_core.domain.credentials import SharedCredentialBindingMode
 from grafy_core.domain.errors import CollaborationHeadConflictError, NotFoundError
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
@@ -206,59 +201,3 @@ async def test_bound_default_revision_requires_matching_saved_dependencies(harne
     await bind(service, mode="none")
     with pytest.raises(NodeSecretUnavailableError, match="not configured"):
         await service.cache_revision(**resolution())
-
-
-async def test_list_models_uses_bound_credential_and_reports_capability():
-    uow = SecretUow()
-    registry = PluginRegistry()
-    registry.install(LLM)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == "https://llm.example/v1/models"
-        assert request.headers["Authorization"] == "Bearer server-key"
-        return httpx.Response(
-            200,
-            content=json.dumps(
-                {
-                    "data": [
-                        {"id": "alpha-vision", "created": 200},
-                        {"id": "leaked-server-key", "created": 150},
-                        {"id": "beta-chat", "created": 100},
-                    ]
-                }
-            ).encode(),
-        )
-
-    service = NodeSecretService(
-        unit_of_work_factory=lambda: uow,
-        plugin_registry=registry,
-        credentials=CredentialService(
-            unit_of_work_factory=lambda: uow,
-            plugin_registry=registry,
-            encryption_key=None,
-            http_client_factory=lambda: httpx.AsyncClient(
-                transport=httpx.MockTransport(handler)
-            ),
-        ),
-        provider_secrets=ProviderSecretsConfig(
-            _env_file=None,
-            openai_api_key=SecretStr("server-key"),
-            openai_base_url="https://llm.example/v1",
-        ),
-    )
-
-    state = await service.status(WORKSPACE, PROJECT, "main")
-    assert state.secrets[0].supports_model_listing is True
-
-    await bind(service)
-    result = await service.list_models(
-        workspace_id=WORKSPACE,
-        project_id=PROJECT,
-        graph_id="main",
-        node_id="llm",
-        name="api_key",
-        actor_user_id=UUID(int=304),
-    )
-    assert result.status == ProviderModelListStatus.OK
-    assert result.models == ("alpha-vision", "beta-chat")
-    assert all("server-key" not in model for model in result.models)

@@ -14,7 +14,16 @@ import {
   buildSchemaConfigEntries,
 } from "../cell-config-plan";
 import type { CellConfigFieldSpec } from "../cell-contracts";
+import type { NodeFieldOptions } from "@/lib/api";
 import { CellConfigBand } from "./CellConfigFields";
+
+const listing: NodeFieldOptions = {
+  status: "ok",
+  options: [{ value: "gpt-4.1-mini" }],
+  total_count: 1,
+  truncated: false,
+  message: null,
+};
 
 /**
  * The `Advanced` disclosure of a config band: where its row sits, what it
@@ -290,5 +299,63 @@ describe("the config band's advanced disclosure", () => {
     );
     expect(rowSpan(html.slice(tray, html.indexOf(">", tray)))).toEqual([4, 1]);
     expect(countConfigShelfCells(customized)).toBe(4);
+  });
+});
+
+/** A model id the node family can offer choices for, and one it cannot. */
+const choiceFields: SchemaField[] = schemaFields({
+  type: "object",
+  properties: {
+    model: {
+      type: "string",
+      title: "Model",
+      default: "gpt-4.1-mini",
+      "x-grafy-dynamic-options": true,
+    },
+    system_prompt: { type: "string", title: "System prompt" },
+  },
+});
+
+function choiceEntries(config: Record<string, unknown>) {
+  return buildSchemaConfigEntries({
+    fields: choiceFields,
+    config,
+    issues: [],
+  });
+}
+
+describe("a field whose family offers choices", () => {
+  it("draws the picker only where the card has a family to ask", () => {
+    const asking = renderToStaticMarkup(
+      <CellConfigBand
+        fields={choiceEntries({})}
+        fieldOptions={{ scope: "node-1{}", list: async () => listing }}
+        style={{}}
+        onChange={() => {}}
+      />,
+    );
+    expect(asking).toContain('aria-label="Choose Model"');
+    // A field the family says nothing about keeps its plain control.
+    expect(asking).not.toContain('aria-label="Choose System prompt"');
+
+    const askedAlone = renderToStaticMarkup(
+      <CellConfigBand
+        fields={choiceEntries({})}
+        style={{}}
+        onChange={() => {}}
+      />,
+    );
+    expect(askedAlone).not.toContain('aria-label="Choose Model"');
+  });
+
+  it("draws a read-only field without a picker", () => {
+    const read = renderToStaticMarkup(
+      <CellConfigBand
+        fields={choiceEntries({})}
+        fieldOptions={{ scope: "node-1{}", list: async () => listing }}
+        style={{}}
+      />,
+    );
+    expect(read).not.toContain('aria-label="Choose Model"');
   });
 });

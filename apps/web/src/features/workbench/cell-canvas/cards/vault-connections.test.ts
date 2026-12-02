@@ -26,7 +26,6 @@ const status: NodeCredentialStatus = {
   configured: false,
   provider_kind: "openai_compatible",
   supports_verification: true,
-  supports_model_listing: true,
   effective_source: "none",
   effective_credential_id: null,
   effective_credential_label: null,
