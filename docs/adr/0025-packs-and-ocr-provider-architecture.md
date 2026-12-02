@@ -58,16 +58,19 @@ Visibility in `/v1/workspaces/{workspace_id}/nodes` is governed by two layers:
 ### 4. Separate provider cards and service-port selection
 
 Provider nodes remain separate canvas objects because each provider owns its
-configuration and Vault credential selection. The workbench auto-connects when
-a single enabled provider is unambiguously auto-bindable. This requires no
-secrets, a deployment default, or one matching Shared Workspace credential per
-secret input.
+configuration and Vault credential selection. Placing a consumer, from Add node
+or from a wire drop, does not spawn a provider and does not open a picker.
 
-After a wire drop, automatic connection also requires defaults for mandatory
-configuration. When an engine still needs choosing, the new card exposes the
-picker on its service port. Inserting a consumer from Add node can open the
-picker immediately. If no provider is enabled, the service port shows the
-empty state.
+An unsatisfied required service input stays on the card. With at least one
+visible provider it offers **Pick**. Clicking **Pick**, and dropping a wire
+from that input onto empty canvas, both list the same engines. Each row shows
+a credential readiness badge, capability pills, and the node's two-line
+description. **Pick** opens that list beside the port even when only one
+provider is visible, and the chosen provider lands to the left of the consumer,
+clear of cards already there. A wire drop places the chosen provider at the
+drop. Either confirmation binds a Shared Workspace credential when every secret
+is a deployment default or exactly one usable Workspace key. If no provider is
+visible, the port reads **No engine enabled**.
 
 ## Consequences
 

@@ -328,14 +328,14 @@ describe("discovery node placement", () => {
         direction: "input",
         drop: { x: 472, y: 312.5 },
       }),
-    ).toEqual({ x: 450, y: 200 });
+    ).toEqual({ x: 450, y: 225 });
     expect(
       placeOperatorAtPort({
         ...placement,
         direction: "output",
         drop: { x: 728, y: 312.5 },
       }),
-    ).toEqual({ x: 450, y: 200 });
+    ).toEqual({ x: 450, y: 225 });
   });
 
   it("uses the instance plug row after the fixed ports", () => {
@@ -352,7 +352,7 @@ describe("discovery node placement", () => {
         punched: false,
         drop: { x: 437.5, y: 312.5 },
       }),
-    ).toEqual({ x: 450, y: 200 });
+    ).toEqual({ x: 450, y: 225 });
   });
 });
 

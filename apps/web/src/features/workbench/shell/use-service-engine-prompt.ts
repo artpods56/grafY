@@ -8,6 +8,7 @@ import {
   type Credential,
   type NodeRegistry,
   type NodeSpec,
+  type Port,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
@@ -20,7 +21,12 @@ import type {
 } from "../authoring/graph-document";
 import { artifactCardFootprint } from "./workbench-artifact-cards";
 import type { ArtifactViewerNode } from "../artifacts/artifact-viewer";
-import { catalogNodeKey, catalogNodeSpecs } from "../authoring/node-catalog";
+import {
+  catalogNodeKey,
+  catalogNodeSpecs,
+  type ContextualCandidate,
+  type ContextualRouteChoice,
+} from "../authoring/node-catalog";
 import {
   nodeSecretDependencyRevision,
   nodeSecretInputs,
@@ -35,6 +41,7 @@ import {
 } from "../authoring/pending-shared-binding";
 import {
   initialServiceEnginePromptState,
+  serviceEngineCandidateRows,
   serviceEnginePromptReducer,
   serviceProviderFootprint,
   type OccupiedCanvasRect,
@@ -52,7 +59,6 @@ import {
 import type { ContextualDiscoverySession } from "../cell-canvas/ContextualNodeDiscovery";
 import type { CellCanvasViewportHandle } from "../cell-canvas/CellCanvas";
 import { freshOperatorCardSize } from "../cell-canvas/cell-operator-adapter";
-import type { ContextualRouteChoice } from "../authoring/node-catalog";
 
 export interface EngineConnectNoticeState {
   readonly lead: string;
@@ -60,11 +66,13 @@ export interface EngineConnectNoticeState {
   readonly consumerNodeId: string;
 }
 
-export interface LocalEnginePlacement {
-  readonly id: string;
-  readonly position: { readonly x: number; readonly y: number };
+export interface WireDropEngineConnect {
+  readonly consumerNodeId: string;
+  readonly servicePortName: string;
   readonly spec: NodeSpec;
-  readonly satisfiedInputs: readonly string[];
+  readonly choice: ContextualRouteChoice;
+  /** Provider top-left, already aligned so its port sits on the wire drop. */
+  readonly placedPosition: { readonly x: number; readonly y: number };
 }
 
 function draftIds() {
@@ -221,7 +229,6 @@ export function useServiceEnginePrompt({
   origins,
   registry,
   credentials,
-  credentialRowsLoaded,
   refreshCredentialRows,
   nodeSecretStatuses,
   canEditProject,
@@ -249,7 +256,6 @@ export function useServiceEnginePrompt({
   origins: readonly AuthoredGraphOrigin[];
   registry: NodeRegistry | null | undefined;
   credentials: readonly Credential[];
-  credentialRowsLoaded: boolean;
   refreshCredentialRows: () => Promise<void>;
   nodeSecretStatuses: Readonly<Record<string, WorkflowNodeSecretStatuses>>;
   canEditProject: boolean;
@@ -404,7 +410,7 @@ export function useServiceEnginePrompt({
     [],
   );
 
-  const [state, dispatch] = useEffectReducer(
+  const [, dispatch] = useEffectReducer(
     serviceEnginePromptReducer,
     initialServiceEnginePromptState,
     runEffect,
@@ -638,85 +644,21 @@ export function useServiceEnginePrompt({
     if (hasKeyedEngines) void refreshCredentialRows();
   }, [hasKeyedEngines, refreshCredentialRows]);
 
-  React.useLayoutEffect(() => {
-    if (state.phase !== "awaiting_placement") return;
-    if ((graphId ?? "") !== state.graphId || !canEdit || running) return;
-    const node = nodes.find(
-      (candidate) => candidate.id === state.consumerNodeId,
-    );
-    // The local canvas applies a batch optimistically. Only the room head
-    // carries it after the server accepts the placement.
-    if (node && !savedNodes?.some(({ id }) => id === node.id)) return;
-    if (hasKeyedEngines && !credentialRowsLoaded) return;
-    dispatch({
-      type: "placement_committed",
-      graphId: graphId ?? "",
-      canEdit,
-      running,
-      consumer: node
-        ? {
-            id: node.id,
-            position: node.position,
-            spec: node.data.spec,
-            satisfiedInputs: satisfiedInputNames(node.id, edges, origins),
-          }
-        : null,
-      world: worldWithCards(),
-      draftIds: draftIds(),
-    });
-  }, [
-    canEdit,
-    credentialRowsLoaded,
-    dispatch,
-    edges,
-    graphId,
-    hasKeyedEngines,
-    nodes,
-    origins,
-    running,
-    savedNodes,
-    state,
-    worldWithCards,
-  ]);
-
-  const noteLocalPlacement = React.useCallback(
-    (placement: LocalEnginePlacement) => {
-      if (!graphId) return;
-      dispatch({
-        type: "local_placement",
-        origin: "node_selector",
-        graphId,
-        canEdit,
-        running,
-        consumer: {
-          id: placement.id,
-          position: placement.position,
-          spec: placement.spec,
-          satisfiedInputs: placement.satisfiedInputs,
-        },
+  const engineRowsFor = React.useCallback(
+    (
+      consumerSpec: NodeSpec,
+      port: Port,
+      candidates: readonly ContextualCandidate[],
+    ) => {
+      if (!world) return {};
+      return serviceEngineCandidateRows({
+        candidates,
+        port,
+        consumer: consumerSpec,
+        vault: world.vault,
       });
     },
-    [canEdit, dispatch, graphId, running],
-  );
-
-  const noteContinuedNode = React.useCallback(
-    (placement: LocalEnginePlacement) => {
-      if (!graphId) return;
-      dispatch({
-        type: "local_placement",
-        origin: "continue_from_port",
-        graphId,
-        canEdit,
-        running,
-        consumer: {
-          id: placement.id,
-          position: placement.position,
-          spec: placement.spec,
-          satisfiedInputs: placement.satisfiedInputs,
-        },
-      });
-    },
-    [canEdit, dispatch, graphId, running],
+    [world],
   );
 
   const pickEngine = React.useCallback(
@@ -744,8 +686,27 @@ export function useServiceEnginePrompt({
         consumer,
         portName,
         world: worldWithCards(),
+      });
+    },
+    [canEdit, dispatch, graphId, running, worldWithCards],
+  );
+
+  const connectFromWireDrop = React.useCallback(
+    (input: WireDropEngineConnect) => {
+      const placed = worldWithCards();
+      if (!graphId || !placed) return;
+      dispatch({
+        type: "connect_from_wire_drop",
+        graphId,
+        canEdit,
+        running,
+        consumerNodeId: input.consumerNodeId,
+        servicePortName: input.servicePortName,
+        spec: input.spec,
+        choice: input.choice,
+        world: placed,
         draftIds: draftIds(),
-        openPicker: true,
+        placedPosition: input.placedPosition,
       });
     },
     [canEdit, dispatch, graphId, running, worldWithCards],
@@ -780,8 +741,7 @@ export function useServiceEnginePrompt({
   const undoNotice = React.useCallback(() => {
     const current = noticeRef.current;
     if (!current) return;
-    // The provider was a second batch. Removing it drops its edge and leaves
-    // the consumer the person just placed.
+    // Removing the provider drops its edge and leaves the consumer.
     applyRef.current([
       { kind: "remove_nodes", node_ids: [current.undoNodeId] },
     ]);
@@ -800,9 +760,9 @@ export function useServiceEnginePrompt({
     notice,
     dismissNotice,
     undoNotice,
-    noteLocalPlacement,
-    noteContinuedNode,
+    engineRowsFor,
     pickEngine,
+    connectFromWireDrop,
     chooseProvider,
     closePrompt,
     rememberCanvasCards,

@@ -1,10 +1,13 @@
 /**
- * Post-placement engine prompt.
+ * Service-port engine choice.
  *
- * A local placement gesture arms `awaiting_placement`. The host confirms the
- * node landed in this graph, then this reducer either connects the only
- * unambiguous provider or opens the picker. Collaboration, undo, load, and
- * MCP edits never dispatch the gesture, so they never arm it.
+ * Placing a consumer does not open a picker and does not spawn a provider.
+ * `pick_engine` opens the picker beside the port when at least one visible
+ * provider exists. Confirming a row places that provider to the left of the
+ * consumer. A wire dropped from the service input onto empty canvas confirms
+ * through `connect_from_wire_drop`, which places the provider at the drop and
+ * runs the same connect effect. Collaboration, undo, load, and MCP edits
+ * never dispatch either gesture.
  *
  * No React, no DOM, no fetch. The host performs every effect.
  */
@@ -117,14 +120,6 @@ export interface ServiceEngineDraftIds {
 export type ServiceEnginePromptState =
   | { readonly phase: "idle" }
   | {
-      readonly phase: "awaiting_placement";
-      readonly graphId: string;
-      readonly consumerNodeId: string;
-      readonly servicePortName: string;
-      readonly consumerPosition: NodeTopLeft;
-      readonly origin: "node_selector" | "continue_from_port";
-    }
-  | {
       readonly phase: "prompting";
       readonly graphId: string;
       readonly consumerNodeId: string;
@@ -135,23 +130,6 @@ export type ServiceEnginePromptState =
 
 export type ServiceEnginePromptAction =
   | {
-      readonly type: "local_placement";
-      readonly origin: "node_selector" | "continue_from_port";
-      readonly graphId: string;
-      readonly canEdit: boolean;
-      readonly running: boolean;
-      readonly consumer: ServiceEngineConsumer;
-    }
-  | {
-      readonly type: "placement_committed";
-      readonly graphId: string;
-      readonly canEdit: boolean;
-      readonly running: boolean;
-      readonly consumer: ServiceEngineConsumer | null;
-      readonly world: ServiceEngineWorld | null;
-      readonly draftIds: ServiceEngineDraftIds;
-    }
-  | {
       readonly type: "pick_engine";
       readonly graphId: string;
       readonly canEdit: boolean;
@@ -159,9 +137,6 @@ export type ServiceEnginePromptAction =
       readonly consumer: ServiceEngineConsumer;
       readonly portName: string;
       readonly world: ServiceEngineWorld | null;
-      readonly draftIds: ServiceEngineDraftIds;
-      /** Skip the single-provider auto-wire and open the picker. */
-      readonly openPicker: boolean;
     }
   | { readonly type: "abort" }
   | { readonly type: "prompt_closed" }
@@ -180,6 +155,24 @@ export type ServiceEnginePromptAction =
       readonly choice: ContextualRouteChoice;
       readonly world: ServiceEngineWorld;
       readonly draftIds: ServiceEngineDraftIds;
+    }
+  | {
+      /**
+       * The person dropped a wire from a service input onto empty canvas and
+       * confirmed a provider. `placedPosition` is the drop, already aligned
+       * to that provider's port.
+       */
+      readonly type: "connect_from_wire_drop";
+      readonly graphId: string;
+      readonly canEdit: boolean;
+      readonly running: boolean;
+      readonly consumerNodeId: string;
+      readonly servicePortName: string;
+      readonly spec: NodeSpec;
+      readonly choice: ContextualRouteChoice;
+      readonly world: ServiceEngineWorld;
+      readonly draftIds: ServiceEngineDraftIds;
+      readonly placedPosition: NodeTopLeft;
     };
 
 export interface ServiceEngineSharedBinding {
@@ -238,17 +231,6 @@ function isRequiredServiceInput(
   return (
     isInputPort(port) && port.kind === "service" && port.required !== false
   );
-}
-
-function firstUnsatisfiedServiceInput(
-  consumer: ServiceEngineConsumer,
-): (Port & { readonly direction: "input"; readonly kind: "service" }) | null {
-  const satisfied = new Set(consumer.satisfiedInputs);
-  for (const port of consumer.spec.inputs) {
-    if (!isRequiredServiceInput(port) || satisfied.has(port.name)) continue;
-    return port;
-  }
-  return null;
 }
 
 function unsatisfiedServiceInput(
@@ -457,7 +439,6 @@ interface ConnectInput {
   readonly choice: ContextualRouteChoice;
   readonly draftIds: ServiceEngineDraftIds;
   readonly plan: SecretPlan;
-  readonly selectConsumer: boolean;
 }
 
 function connectEffect(
@@ -499,8 +480,7 @@ function connectEffect(
     input.draftIds.edgeId,
   );
   const needsProvider =
-    !input.selectConsumer &&
-    (input.plan.needsKey || providerNeedsConfiguration(input.spec));
+    input.plan.needsKey || providerNeedsConfiguration(input.spec);
   return {
     type: "connect_provider",
     commands: [nodeCommand, edgeCommand],
@@ -638,25 +618,6 @@ export function serviceProviderPositionClearOf(
   return { x: preferred.x, y };
 }
 
-function providerTopLeft(
-  consumer: ServiceEngineConsumer,
-  consumerPortName: string,
-  provider: NodeSpec,
-  providerPortName: string,
-  occupied: readonly OccupiedCanvasRect[] | undefined,
-  footprint: ServiceProviderFootprint,
-): NodeTopLeft {
-  return serviceProviderPositionClearOf(
-    consumer.position,
-    serviceProviderPortAlignY(
-      fixedInputIndex(consumer.spec, consumerPortName),
-      outputPortIndex(provider, providerPortName),
-    ),
-    occupied,
-    footprint,
-  );
-}
-
 interface DecideInput {
   readonly graphId: string;
   readonly consumer: ServiceEngineConsumer;
@@ -665,8 +626,6 @@ interface DecideInput {
     readonly kind: "service";
   };
   readonly world: ServiceEngineWorld;
-  readonly draftIds: ServiceEngineDraftIds;
-  readonly mode: "auto_only" | "auto_or_picker" | "picker";
 }
 
 interface DecideOutcome {
@@ -674,17 +633,18 @@ interface DecideOutcome {
   readonly effect: ServiceEnginePromptEffect | null;
 }
 
-function candidateRows(
-  candidates: readonly ContextualCandidate[],
-  port: Port,
-  consumer: NodeSpec,
-  vault: ServiceEngineVault,
-): Readonly<Record<string, ServiceEngineCandidateRow>> {
+/** Readiness badge and capability pills for each engine row, keyed by catalog id. */
+export function serviceEngineCandidateRows(input: {
+  readonly candidates: readonly ContextualCandidate[];
+  readonly port: Port;
+  readonly consumer: NodeSpec;
+  readonly vault: ServiceEngineVault;
+}): Readonly<Record<string, ServiceEngineCandidateRow>> {
   const rows: Record<string, ServiceEngineCandidateRow> = {};
-  for (const candidate of candidates) {
+  for (const candidate of input.candidates) {
     rows[catalogNodeKey(candidate.spec)] = {
-      pills: capabilityPills(candidate.spec, consumer, port),
-      readiness: credentialReadiness(candidate.spec, vault),
+      pills: capabilityPills(candidate.spec, input.consumer, input.port),
+      readiness: credentialReadiness(candidate.spec, input.vault),
     };
   }
   return rows;
@@ -697,40 +657,6 @@ function decide(input: DecideInput): DecideOutcome {
     catalogNodes: input.world.catalogNodes,
   });
   if (candidates.length === 0) return { state: IDLE, effect: null };
-
-  const sole = candidates.length === 1 ? candidates[0] : undefined;
-  const onlyChoice = sole?.choices.length === 1 ? sole.choices[0] : undefined;
-  if (input.mode !== "picker" && sole && onlyChoice) {
-    const plan = secretPlan(sole.spec, input.world.vault);
-    if (
-      plan.auto &&
-      (input.mode !== "auto_only" || !providerNeedsConfiguration(sole.spec))
-    ) {
-      return {
-        state: IDLE,
-        effect: connectEffect({
-          graphId: input.graphId,
-          consumerId: input.consumer.id,
-          portName: input.port.name,
-          providerPosition: providerTopLeft(
-            input.consumer,
-            input.port.name,
-            sole.spec,
-            onlyChoice.candidatePort.name,
-            input.world.occupiedRects,
-            footprintFor(sole.spec, input.world.providerFootprints),
-          ),
-          spec: sole.spec,
-          choice: onlyChoice,
-          draftIds: input.draftIds,
-          plan,
-          selectConsumer: true,
-        }),
-      };
-    }
-  }
-
-  if (input.mode === "auto_only") return { state: IDLE, effect: null };
 
   const consumerPortIndex = fixedInputIndex(
     input.consumer.spec,
@@ -758,12 +684,12 @@ function decide(input: DecideInput): DecideOutcome {
           operatorPortCenterOffset(consumerPortIndex),
       },
       candidates,
-      rows: candidateRows(
+      rows: serviceEngineCandidateRows({
         candidates,
-        input.port,
-        input.consumer.spec,
-        input.world.vault,
-      ),
+        port: input.port,
+        consumer: input.consumer.spec,
+        vault: input.world.vault,
+      }),
     },
   };
 }
@@ -786,54 +712,6 @@ export function serviceEnginePromptReducer(
   exec: ExecEffect<ServiceEnginePromptEffect>,
 ): ServiceEnginePromptState {
   switch (action.type) {
-    case "local_placement": {
-      if (!gatesOpen(action.graphId, action.canEdit, action.running)) {
-        return idleFrom(state, exec);
-      }
-      const port = firstUnsatisfiedServiceInput(action.consumer);
-      if (!port) return idleFrom(state, exec);
-      if (state.phase === "prompting") exec({ type: "close_prompt" });
-      return {
-        phase: "awaiting_placement",
-        graphId: action.graphId,
-        consumerNodeId: action.consumer.id,
-        servicePortName: port.name,
-        consumerPosition: action.consumer.position,
-        origin: action.origin,
-      };
-    }
-    case "placement_committed": {
-      if (state.phase !== "awaiting_placement") return state;
-      if (
-        !gatesOpen(action.graphId, action.canEdit, action.running) ||
-        action.graphId !== state.graphId ||
-        !action.consumer ||
-        action.consumer.id !== state.consumerNodeId
-      ) {
-        return idleFrom(state, exec);
-      }
-      if (!action.world) return state;
-      const port = unsatisfiedServiceInput(
-        action.consumer,
-        state.servicePortName,
-      );
-      if (!port) return idleFrom(state, exec);
-      return finish(
-        state,
-        decide({
-          graphId: action.graphId,
-          consumer: action.consumer,
-          port,
-          world: action.world,
-          draftIds: action.draftIds,
-          mode:
-            state.origin === "continue_from_port"
-              ? "auto_only"
-              : "auto_or_picker",
-        }),
-        exec,
-      );
-    }
     case "pick_engine": {
       if (
         !gatesOpen(action.graphId, action.canEdit, action.running) ||
@@ -850,8 +728,6 @@ export function serviceEnginePromptReducer(
           consumer: action.consumer,
           port,
           world: action.world,
-          draftIds: action.draftIds,
-          mode: action.openPicker ? "picker" : "auto_or_picker",
         }),
         exec,
       );
@@ -900,7 +776,29 @@ export function serviceEnginePromptReducer(
             choice: action.choice,
             draftIds: action.draftIds,
             plan,
-            selectConsumer: false,
+          }),
+        },
+        exec,
+      );
+    }
+    case "connect_from_wire_drop": {
+      if (!gatesOpen(action.graphId, action.canEdit, action.running)) {
+        return idleFrom(state, exec);
+      }
+      const plan = secretPlan(action.spec, action.world.vault);
+      return finish(
+        state,
+        {
+          state: IDLE,
+          effect: connectEffect({
+            graphId: action.graphId,
+            consumerId: action.consumerNodeId,
+            portName: action.servicePortName,
+            providerPosition: action.placedPosition,
+            spec: action.spec,
+            choice: action.choice,
+            draftIds: action.draftIds,
+            plan,
           }),
         },
         exec,

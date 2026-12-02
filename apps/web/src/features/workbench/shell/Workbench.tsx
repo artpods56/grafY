@@ -178,6 +178,7 @@ import {
   connectionRouteMatchesSelection,
   connectionRouteSelection,
   connectionRoutesForPorts,
+  isServicePortMeta,
   portMetaArtifactType,
   type ConnectionRoute,
 } from "../authoring/connection-routes";
@@ -738,7 +739,6 @@ function WorkbenchBody({
   const {
     nodeSecretStatuses,
     credentials,
-    credentialRowsLoaded,
     refreshCredentialRows,
     refreshCredentials,
     selectCredential,
@@ -2167,9 +2167,9 @@ function WorkbenchBody({
     notice: engineConnectNotice,
     dismissNotice: dismissEngineConnectNotice,
     undoNotice: undoEngineConnect,
-    noteLocalPlacement,
-    noteContinuedNode,
+    engineRowsFor,
     pickEngine,
+    connectFromWireDrop,
     chooseProvider,
     closePrompt,
     rememberCanvasCards,
@@ -2187,7 +2187,6 @@ function WorkbenchBody({
     origins: authoredDocument.origins,
     registry,
     credentials,
-    credentialRowsLoaded,
     refreshCredentialRows,
     nodeSecretStatuses,
     canEditProject,
@@ -2205,7 +2204,7 @@ function WorkbenchBody({
 
   /** Adds a node with its corner at `at`, else centred on the canvas. */
   const addCatalogNode = React.useCallback(
-    (spec: NodeSpec, at?: XYPosition, promptForEngine = true) => {
+    (spec: NodeSpec, at?: XYPosition) => {
       const id = `node-${createUuid()}`;
       const place = at ?? libraryInsertAt;
       const center = canvasCenter({ x: 600, y: 280 });
@@ -2213,14 +2212,6 @@ function WorkbenchBody({
       const data = newCatalogNodeData(spec);
       applyAuthoringCommands([addNodeCommand(id, data, position)]);
       canvasSelection.selectOnly({ nodeIds: [id] });
-      if (promptForEngine) {
-        noteLocalPlacement({
-          id,
-          position,
-          spec: data.spec,
-          satisfiedInputs: [],
-        });
-      }
       setLibraryOpen(false);
       closeContextualDiscovery();
     },
@@ -2231,7 +2222,6 @@ function WorkbenchBody({
       closeContextualDiscovery,
       libraryInsertAt,
       newCatalogNodeData,
-      noteLocalPlacement,
       setLibraryOpen,
     ],
   );
@@ -2402,6 +2392,8 @@ function WorkbenchBody({
         return;
       }
 
+      const serviceInput =
+        port.direction === "input" && port.kind === "service";
       openContextualDiscovery({
         graphId: openGraphId,
         sourceNodeId: fromNode.id,
@@ -2417,11 +2409,15 @@ function WorkbenchBody({
         clientAnchor: clientPoint,
         flowPosition,
         candidates,
+        ...(serviceInput
+          ? { engineRows: engineRowsFor(fromNode.data.spec, port, candidates) }
+          : {}),
       });
     },
     [
       canvasSelection,
       commitArtifactViewers,
+      engineRowsFor,
       openGraphId,
       openContextualDiscovery,
       setLibraryOpen,
@@ -2595,18 +2591,28 @@ function WorkbenchBody({
         if (!commands) return;
         applyAuthoringCommands([nodeCommand, ...commands]);
         canvasSelection.selectOnly({ nodeIds: [id] });
-        noteContinuedNode({
-          id,
-          position: placedPosition,
-          spec: data.spec,
-          satisfiedInputs: [choice.candidatePort.name],
-        });
         closeContextualDiscovery();
         clearRunError();
         return;
       }
 
       const existingPort = contextualDiscovery.sourceEndpoint;
+      if (
+        upstream &&
+        existingPort.direction === "input" &&
+        isServicePortMeta(existingPort.meta)
+      ) {
+        connectFromWireDrop({
+          consumerNodeId: contextualDiscovery.sourceNodeId,
+          servicePortName: existingPort.portName,
+          spec: candidate.spec,
+          choice,
+          placedPosition,
+        });
+        closeContextualDiscovery();
+        return;
+      }
+
       const edgeConnection: GraphConnection = upstream
         ? {
             source: id,
@@ -2659,12 +2665,6 @@ function WorkbenchBody({
 
       applyAuthoringCommands([nodeCommand, edgeCommand]);
       canvasSelection.selectOnly({ nodeIds: [id] });
-      noteContinuedNode({
-        id,
-        position: placedPosition,
-        spec: data.spec,
-        satisfiedInputs: upstream ? [] : [choice.candidatePort.name],
-      });
       closeContextualDiscovery();
       clearRunError();
     },
@@ -2679,9 +2679,9 @@ function WorkbenchBody({
       cellLook.well,
       clearRunError,
       closeContextualDiscovery,
+      connectFromWireDrop,
       contextualDiscovery,
       newCatalogNodeData,
-      noteContinuedNode,
       registry,
       running,
       setRunError,
@@ -3695,8 +3695,7 @@ function WorkbenchBody({
   };
   const canvasMenuActions: CanvasMenuActions = {
     searchNodes: () => setLibraryOpen(true, canvasMenuPoint),
-    addNodeHere: (spec) =>
-      addCatalogNode(spec, canvasMenuPoint ?? undefined, false),
+    addNodeHere: (spec) => addCatalogNode(spec, canvasMenuPoint ?? undefined),
     addAnnotationHere: (kind) =>
       addAnnotation(kind, canvasMenuPoint ?? undefined),
     createArtifactHere: () => openCreateArtifact(canvasMenuPoint ?? undefined),

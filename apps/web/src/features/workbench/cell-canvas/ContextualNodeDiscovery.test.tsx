@@ -618,9 +618,60 @@ describe("CellContextualNodeDiscovery", () => {
     ).toBe("Ready (local)");
 
     expect(dialog?.querySelector("input")).toBeNull();
-    expect(dialog?.textContent).not.toContain("Transform text description");
+    expect(dialog?.textContent).toContain("Transform text description");
+    expect(dialog?.textContent).toContain("Annotate text description");
     expect(document.querySelector("[data-discovery-pipe]")).toBeNull();
     expect(document.querySelector("[data-discovery-preview]")).toBeNull();
+  });
+
+  it("shows the same engine rows when the wire drops on empty canvas", async () => {
+    const registryValue = registry();
+    const session = upstreamSessionFor(registryValue);
+    const transform = session.candidates.find(
+      (candidate) => candidate.spec.operator_id === "text.transform",
+    );
+    const annotate = session.candidates.find(
+      (candidate) => candidate.spec.operator_id === "text.annotate",
+    );
+    if (!transform || !annotate) throw new Error("missing engine candidates");
+    await renderDiscovery({
+      session: {
+        ...session,
+        sourcePortTitle: "OCR engine",
+        trigger: "drag",
+        engineRows: {
+          [catalogNodeKey(transform.spec)]: {
+            pills: ["Boxes on the page"],
+            readiness: "Ready (local)",
+          },
+          [catalogNodeKey(annotate.spec)]: {
+            pills: ["Text blocks"],
+            readiness: "Workspace key ready",
+          },
+        },
+      },
+      sourcePoint: { x: 120, y: 260 },
+    });
+
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog?.getAttribute("aria-label")).toBe("Continue from OCR engine");
+    expect(dialog?.textContent).toContain("Transform text description");
+    expect(dialog?.textContent).toContain("Annotate text description");
+    expect(
+      document.querySelector('[data-engine-pill="Boxes on the page"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[data-engine-pill="Text blocks"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[data-engine-readiness="Ready (local)"]')
+        ?.textContent,
+    ).toBe("Ready (local)");
+    expect(
+      document.querySelector('[data-engine-readiness="Workspace key ready"]')
+        ?.textContent,
+    ).toBe("Workspace key ready");
+    expect(document.querySelector("[data-discovery-pipe]")).not.toBeNull();
   });
 
   it("reserves bottom dock clearance on short landscape viewports", async () => {

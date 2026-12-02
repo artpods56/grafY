@@ -1006,12 +1006,12 @@ export function CellContextualNodeDiscovery({
                       ))}
                     </span>
                   ) : null}
-                  {(!portPrompt && candidate.spec.description) ||
+                  {candidate.spec.description ||
                   candidate.choices.length > 1 ? (
                     <span {...stylex.props(s.itemDescription)}>
-                      {portPrompt ? null : candidate.spec.description}
+                      {candidate.spec.description}
                       {candidate.choices.length > 1
-                        ? `${!portPrompt && candidate.spec.description ? " · " : ""}${candidate.choices.length} ways to connect`
+                        ? `${candidate.spec.description ? " · " : ""}${candidate.choices.length} ways to connect`
                         : ""}
                     </span>
                   ) : null}

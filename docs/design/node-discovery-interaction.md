@@ -86,6 +86,12 @@ The new card's chosen socket lands on the nearest point of the canvas grid to
 the drop. Insertion and connection submit together through the semantic
 authoring path. The new card takes selection.
 
-When the placed node still needs an engine, the person opens the service picker
-from its port. A single auto-bindable provider can connect after the consumer
-reaches the confirmed room head.
+A drop from a service input is that same popup, and each engine row adds a
+credential readiness badge, capability pills, and the node's two-line
+description. Confirming a row places that provider at the drop and connects
+it. The provider takes selection when it still needs an API key or mandatory
+configuration; otherwise the consumer stays selected. Placing the consumer
+does not open a follow-up picker and does not add a provider. The unsatisfied
+service input waits on the card: **Pick** when a provider is visible, **No
+engine enabled** otherwise. **Pick** lists the same engines beside the port,
+and the chosen provider lands to the left of the consumer.
