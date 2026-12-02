@@ -81,13 +81,13 @@ function stemTag(html: string, portId: string): string {
   return tagWith(html, "data-port-stem", portId);
 }
 
-/** Where a port's 30px hit target sits for its row and side, as the card shell places it. */
+/** Where a port's 24px hit target sits for its row and side, as the card shell places it. */
 function expectPortPinned(html: string, port: CellPort, widthCells: number) {
   const centreX = port.direction === "input" ? -12.5 : widthCells * 25 + 12.5;
   const centreY = (port.rowOffset + 0.5) * 25;
   const tag = portTag(html, port.id);
-  expect(tag).toContain(`left:${centreX - 15}px`);
-  expect(tag).toContain(`top:${centreY - 15}px`);
+  expect(tag).toContain(`left:${centreX - 12}px`);
+  expect(tag).toContain(`top:${centreY - 12}px`);
 }
 
 function expectExactBox(html: string, widthCells: number, heightCells: number) {
@@ -288,19 +288,19 @@ describe("CellOperatorCard", () => {
     const surface = operatorSurface();
     const layout = computeOperatorCardLayout(operatorCard(surface), surface);
     expect(layout.portBand).toEqual({ startRow: 1, heightCells: 4 });
-    expect(layout.plugBand).toEqual({ startRow: 4, heightCells: 5 });
+    expect(layout.plugBand).toEqual({ startRow: 4, heightCells: 3 });
     // Prefix + Limit share a dense row; select, toggle 1 each; multiline 3.
-    expect(layout.configBand).toEqual({ startRow: 10, heightCells: 6 });
-    expect(layout.appendixBand).toEqual({ startRow: 16, heightCells: 2 });
-    expect(layout.totalHeightCells).toBe(18);
+    expect(layout.configBand).toEqual({ startRow: 8, heightCells: 6 });
+    expect(layout.appendixBand).toEqual({ startRow: 14, heightCells: 2 });
+    expect(layout.totalHeightCells).toBe(16);
   });
 
   it("renders the floating header with title, status and run action", () => {
     const { html, card } = renderOperator(operatorSurface(), {
       selected: true,
     });
-    expectExactBox(html, 12, 18);
-    expect(card.heightCells).toBe(18);
+    expectExactBox(html, 12, 16);
+    expect(card.heightCells).toBe(16);
     expect(html).toContain('data-card-kind="operator"');
     const header = html.slice(
       html.indexOf('data-card-header="true"'),
@@ -462,8 +462,8 @@ describe("CellOperatorCard", () => {
     expect(html).toMatch(
       /data-card-header="true"[^>]*margin-top:0;height:18px/,
     );
-    // 18 cells: 450 - 20 (header + gap) - 4 (bottom inset).
-    expect(html).toMatch(/<article[^>]*height:426px/);
+    // 16 cells: 400 - 20 (header + gap) - 4 (bottom inset).
+    expect(html).toMatch(/<article[^>]*height:376px/);
   });
 
   it("frames a selected or held plate with a light edge and halo, no lift", () => {
@@ -512,13 +512,13 @@ describe("CellOperatorCard", () => {
   it("renders instance plugs with a synthesized port for an unlisted plug", () => {
     const { html, card } = renderOperator(operatorSurface());
     expect(html).toMatch(/data-instance-plug-row="images:0"[^>]*top:79px/);
-    expect(html).toMatch(/data-instance-plug-row="images:1"[^>]*top:129px/);
+    expect(html).toMatch(/data-instance-plug-row="images:1"[^>]*top:104px/);
     expect(html).toContain("#1");
     expect(html).toContain("#2");
     expect(html).toContain("Cover");
     expect(html).toContain("Inset");
     expect(html).toContain('aria-label="Remove Inset"');
-    expect(html).toMatch(/data-instance-plug-add="images"[^>]*top:179px/);
+    expect(html).toMatch(/data-instance-plug-add="images"[^>]*top:129px/);
     expect(html).toContain("Add image");
 
     // The listed plug keeps its own port; the unlisted one gets a stem and button.
@@ -531,7 +531,7 @@ describe("CellOperatorCard", () => {
         id: "images:1",
         name: "Inset",
         direction: "input",
-        rowOffset: 6,
+        rowOffset: 5,
         artifactTypeId: "image.raster",
         shape: "one",
       },
@@ -545,8 +545,8 @@ describe("CellOperatorCard", () => {
 
   it("renders every config field kind in the dense shelf band", () => {
     const { html } = renderOperator(operatorSurface());
-    // Config band starts on row 10: 10 * 25 - 21; six cells tall.
-    expect(html).toMatch(/data-config-band="true"[^>]*top:229px;height:150px/);
+    // Config band starts on row 8: 8 * 25 - 21; six cells tall.
+    expect(html).toMatch(/data-config-band="true"[^>]*top:179px;height:150px/);
     for (const field of CONFIG_FIELDS) {
       expect(html).toContain(`data-config-field="${field.id}"`);
       expect(html).toContain(field.label);
@@ -574,7 +574,7 @@ describe("CellOperatorCard", () => {
     // The last band stops at the plate's content edge: 5px short of its cell
     // for the plate's bottom border and the card's 4px bottom inset.
     expect(html).toMatch(
-      /data-appendix-band="collapsed"[^>]*data-appendix-kind="output"[^>]*top:379px;height:45px/,
+      /data-appendix-band="collapsed"[^>]*data-appendix-kind="output"[^>]*top:329px;height:45px/,
     );
     expect(html).toContain('data-appendix-dot-cluster="true"');
     expect(html).toContain("Outputs");
@@ -596,9 +596,9 @@ describe("CellOperatorCard", () => {
       },
     });
     const { html } = renderOperator(surface);
-    expectExactBox(html, 12, 22);
+    expectExactBox(html, 12, 20);
     expect(html).toMatch(
-      /data-appendix-band="expanded"[^>]*data-appendix-kind="output"[^>]*top:379px;height:145px/,
+      /data-appendix-band="expanded"[^>]*data-appendix-kind="output"[^>]*top:329px;height:145px/,
     );
     expect(html).toContain('data-appendix-outputs="true"');
     expect(html).toContain('data-appendix-output="markdown"');
@@ -1399,12 +1399,12 @@ const COLLECTION_CARD: CellCardModel = {
   col: 2,
   row: 2,
   widthCells: 10,
-  heightCells: 10,
+  heightCells: 7,
   ports: COLLECTION_SURFACE.members.map((member, index) => ({
     id: `member:${member.id}`,
     name: member.label,
     direction: "input" as const,
-    rowOffset: 2 + index * 2,
+    rowOffset: 2 + index,
     artifactTypeId: member.artifactTypeId,
     shape: "one" as const,
   })),
@@ -1421,7 +1421,7 @@ describe("CellCollectionCard", () => {
         onRemoveMember={() => {}}
       />,
     );
-    expectExactBox(html, 10, 10);
+    expectExactBox(html, 10, 7);
     expect(html).toContain('data-card-kind="collection"');
     // The count is a header action: hidden at rest, shown once selected.
     expect(html).not.toContain('data-collection-count="3"');
@@ -1439,7 +1439,7 @@ describe("CellCollectionCard", () => {
     COLLECTION_SURFACE.members.forEach((member, index) => {
       expect(html).toMatch(
         new RegExp(
-          `data-collection-member="${member.id}"[^>]*top:${(2 + index * 2) * 25 - 21}px;height:50px`,
+          `data-collection-member="${member.id}"[^>]*top:${(2 + index) * 25 - 21}px;height:25px`,
         ),
       );
       expect(html).toContain(member.label);
@@ -1447,7 +1447,7 @@ describe("CellCollectionCard", () => {
     });
     for (const port of COLLECTION_CARD.ports) expectPortPinned(html, port, 10);
     expect(html).toMatch(
-      /data-collection-spare-plug="true"[^>]*top:179px;height:50px/,
+      /data-collection-spare-plug="true"[^>]*top:104px;height:25px/,
     );
     expect(html).toContain("Drop / wire item");
     expect(html).not.toMatch(/canvasCardRail|card-rail|data-rail/i);
@@ -1979,7 +1979,7 @@ describe("CellRemotePresenceLayer", () => {
     const known = tagWith(html, "data-remote-drag-ghost", "ada:merge");
     expect(known).toContain("transform:translate3d(346px, 196px, 0)");
     expect(known).toContain("width:308px");
-    expect(known).toContain("height:458px");
+    expect(known).toContain("height:408px");
     expect(known).toContain(
       "border-color:color-mix(in srgb, var(--peer-ada) 65%, transparent)",
     );
@@ -2041,14 +2041,14 @@ describe("CellViewportLayer", () => {
 
 // --- Punched wells ----------------------------------------------------------
 
-/** Where a punched port's 30px hit target sits: 22px inside its card's edge. */
+/** Where a punched port's 24px hit target sits: 22px inside its card's edge. */
 function expectPortPunched(html: string, port: CellPort, widthCells: number) {
   const centreX = port.direction === "input" ? 22 : widthCells * 25 - 22;
   const centreY = (port.rowOffset + 0.5) * 25;
   const tag = portTag(html, port.id);
   expect(tag).toContain('data-port-well="punched"');
-  expect(tag).toContain(`left:${centreX - 15}px`);
-  expect(tag).toContain(`top:${centreY - 15}px`);
+  expect(tag).toContain(`left:${centreX - 12}px`);
+  expect(tag).toContain(`top:${centreY - 12}px`);
 }
 
 /** The punched socket drawn inside a port's button. */
@@ -2083,9 +2083,9 @@ describe("punched wells", () => {
     expect(punched).toContain("border-radius:18px");
     const hole = portTag(punched, ARTIFACT_CARD_OUTPUT_PORT_ID);
     expect(hole).toContain('data-port-well="punched"');
-    // (250 - 22, 200 - 22), less half the 30px hit target.
-    expect(hole).toContain("left:213px");
-    expect(hole).toContain("top:163px");
+    // (250 - 22, 200 - 22), less half the 24px hit target.
+    expect(hole).toContain("left:216px");
+    expect(hole).toContain("top:166px");
     // The input keeps its row midline, aligned with operator ports.
     expectPortPunched(punched, card.ports[0]!, 10);
     // Recessed, both stay on their row's gutter cells with standard 12px radius.

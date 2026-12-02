@@ -65,6 +65,7 @@ import {
   CARD_PLATE_INSET_X,
   CARD_PLATE_TOP,
   CELL_SIZE,
+  PORT_ROW_PITCH,
   collectionRowOffset,
   punchedPortCardCentre,
 } from "../cell-model";
@@ -1742,12 +1743,12 @@ function CellCollectionCardImpl(props: CellCollectionCardProps) {
   const { card, surface, onRemoveMember } = props;
   const state = useResolvedCardState(card.id, props);
   const count = surface.members.length;
-  // Each member row is two cells tall, starting cleanly under the 23px strip
-  // on its port's row. Punched, it runs between the member's hole and the
-  // output's, so every row keeps one column.
+  // Each member row matches the port row pitch, starting cleanly under the
+  // 23px strip on its port's row. Punched, it runs between the member's hole
+  // and the output's, so every row keeps one column.
   const rowBand = (index: number) => ({
     top: plateRowTop(collectionRowOffset(index)),
-    height: CELL_SIZE * 2,
+    height: PORT_ROW_PITCH * CELL_SIZE,
     paddingInline: props.well === "punched" ? PUNCHED_LABEL_INSET : undefined,
   });
 

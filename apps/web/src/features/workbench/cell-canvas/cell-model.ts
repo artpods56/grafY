@@ -22,10 +22,11 @@ export const TRACK_MARGIN = 6;
 /** A standard card is twelve cells (300px) wide. */
 export const STANDARD_CARD_WIDTH_CELLS = 12;
 /**
- * Cell rows from one port to the next: a 22px port tab and its well fill one
- * cell, and the empty cell between two ports keeps their wells and pipes apart.
+ * Cell rows from one port to the next: each port occupies one 25px cell row
+ * (a 20px punched hole and 18px pill leave 5px between holes and 7px between
+ * pills), keeping port groups compact while staying snapped to the cell grid.
  */
-export const PORT_ROW_PITCH = 2;
+export const PORT_ROW_PITCH = 1;
 /**
  * The first port's row on an operator or artifact card. Row 0 holds the
  * floating title (0..18) and the plate starts at 20, so row 1's midline
@@ -302,10 +303,12 @@ export function collectionRowOffset(index: number): number {
 
 /**
  * Cells a collection card needs for `rows` member rows (its spare slot
- * included): two header/strip rows (0..50), then two cells per row.
+ * included): two header/strip rows (0..50), the member rows at
+ * {@link PORT_ROW_PITCH} pitch, and one empty row under the last member so
+ * the plate's bottom corner never clips its punched hole.
  */
 export function collectionHeightCells(rows: number): number {
-  return STRIP_FIRST_PORT_ROW + Math.max(1, rows) * PORT_ROW_PITCH;
+  return STRIP_FIRST_PORT_ROW + (Math.max(1, rows) - 1) * PORT_ROW_PITCH + 2;
 }
 
 export function portSide(port: CellPort): CellDir {

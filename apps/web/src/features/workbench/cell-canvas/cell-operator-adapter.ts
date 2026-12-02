@@ -313,12 +313,15 @@ function nodePorts(
   };
   const ports = [...fixedInputs.map(fixedPort), ...outputs.map(fixedPort)];
   const groups: CellInstancePlugGroup[] = [];
+  const fixedPortRows = isCollection
+    ? fixedInputs.length
+    : Math.max(fixedInputs.length, outputs.length);
   let nextRow =
-    firstRow +
-    PORT_ROW_PITCH *
-      (isCollection
-        ? fixedInputs.length
-        : Math.max(fixedInputs.length, outputs.length));
+    fixedPortRows === 0
+      ? firstRow
+      : isCollection
+        ? firstRow + fixedPortRows * PORT_ROW_PITCH
+        : firstRow + (fixedPortRows - 1) * PORT_ROW_PITCH + 2;
 
   for (const port of inputs) {
     if (!port.instance_plugs) continue;
@@ -355,8 +358,8 @@ function nodePorts(
       plugs,
       canAdd: true,
     });
-    // The "Add" row and the empty row under it.
-    nextRow += PORT_ROW_PITCH;
+    // The "Add" row (1 cell) and the empty row under it (1 cell).
+    nextRow += 2;
   }
   return { ports, groups, nextRow };
 }

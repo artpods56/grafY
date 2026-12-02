@@ -1,6 +1,6 @@
 import { assert, describe, expect, it } from "vitest";
 
-import type { SavedGraphNode } from "@/lib/api";
+import type { NodeSpec, SavedGraphNode } from "@/lib/api";
 
 import {
   answerFormatEdge,
@@ -362,6 +362,81 @@ describe("operator config fields: rows for composite fields", () => {
       ["features", 1],
       ["layer", 1],
     ]);
+  });
+
+  it("packs consecutive fixed ports on adjacent cell rows with a single trailing gap row", () => {
+    const basePort = {
+      accepted_shapes: ["one"] as const,
+      instance_plugs: false,
+      variadic: false,
+      shape: "one" as const,
+      required: true,
+    };
+    const multiPortSpec: NodeSpec = {
+      ...vectorLayerSpec,
+      operator_id: "test.multi-port",
+      title: "Multi-port",
+      config_schema: { type: "object", properties: {} },
+      inputs: [
+        {
+          ...basePort,
+          name: "source",
+          title: "Source",
+          direction: "input",
+          kind: "artifact",
+          artifact_type: { id: "scalar.text", schema_version: 1 },
+        },
+        {
+          ...basePort,
+          name: "engine",
+          title: "Engine",
+          direction: "input",
+          kind: "service",
+          service_contracts: [{ id: "svc.demo", version: 1 }],
+        },
+      ],
+      outputs: [
+        {
+          ...basePort,
+          name: "first",
+          title: "First",
+          direction: "output",
+          kind: "artifact",
+          artifact_type: { id: "scalar.text", schema_version: 1 },
+        },
+        {
+          ...basePort,
+          name: "second",
+          title: "Second",
+          direction: "output",
+          kind: "artifact",
+          artifact_type: { id: "scalar.text", schema_version: 1 },
+        },
+        {
+          ...basePort,
+          name: "third",
+          title: "Third",
+          direction: "output",
+          kind: "artifact",
+          artifact_type: { id: "scalar.text", schema_version: 1 },
+        },
+      ],
+    };
+    const { cards } = buildOperatorCardsAndSurfaces(
+      fixtureDocument([fixtureNode("multi", multiPortSpec, {})]),
+      { ...richRegistry, nodes: [...richRegistry.nodes, multiPortSpec] },
+    );
+    const card = cards.find((candidate) => candidate.id === "multi");
+    assert(card);
+    expect(card.ports.map(({ id, rowOffset }) => [id, rowOffset])).toEqual([
+      ["source", 1],
+      ["engine", 2],
+      ["first", 1],
+      ["second", 2],
+      ["third", 3],
+    ]);
+    // Row 0 header, rows 1..3 ports, row 4 trailing bottom gap.
+    expect(card.heightCells).toBe(5);
   });
 });
 

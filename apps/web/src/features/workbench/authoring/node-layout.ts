@@ -119,7 +119,7 @@ export const SERVICE_PROVIDER_GAP = DEFAULT_NODE_WIDTH / 6;
  */
 export const OPERATOR_PORT_CELL_SIZE = 25;
 export const OPERATOR_FIRST_PORT_ROW = 1;
-export const OPERATOR_PORT_ROW_PITCH = 2;
+export const OPERATOR_PORT_ROW_PITCH = 1;
 
 export interface NodeTopLeft {
   readonly x: number;
