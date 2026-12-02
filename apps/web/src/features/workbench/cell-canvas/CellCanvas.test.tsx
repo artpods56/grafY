@@ -832,6 +832,21 @@ describe("CellCanvas", () => {
     expect(path?.startsWith(`M${corner.x},${corner.y}`)).toBe(true);
   });
 
+  it("runs a staggered punched pipe down the seam between touching cards", () => {
+    const [source, sink] = TEST_GRAPH.cards;
+    const { container } = mountCanvas({
+      graph: {
+        ...TEST_GRAPH,
+        cards: [source!, { ...sink!, col: 14, row: 3 }],
+      },
+      look: { ...DEFAULT_CELL_GLASS_LOOK, corners: "sharp" },
+    });
+    expect(
+      container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
+    ).toBe("M328,112.5 L350,112.5 L350,137.5 L372,137.5");
+    expect(container.querySelector('[data-pipe-hit="pipe-1"]')).not.toBeNull();
+  });
+
   it("runs a docked pipe under the punched wells and routes it when the cards separate", () => {
     const [source, sink] = TEST_GRAPH.cards;
     const output = source!.ports[0]!;

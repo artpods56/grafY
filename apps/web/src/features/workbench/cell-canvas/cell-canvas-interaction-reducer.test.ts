@@ -404,11 +404,11 @@ describe("card press and drag", () => {
     expect(dragPhase(pressed.state).draggingFrame).toBe(true);
   });
 
-  it("keeps a straight punched pipe while the cards settle into a dock", () => {
+  it("keeps a punched pipe on the seam while staggered cards settle", () => {
     const scene = sceneOf(
       [
         card("source", 0, 0, { ports: [port("out", "output")] }),
-        card("sink", 11, 0, { ports: [port("in", "input")] }),
+        card("sink", 11, 1, { ports: [port("in", "input")] }),
       ],
       {},
       [
@@ -435,7 +435,9 @@ describe("card press and drag", () => {
     });
     expect(moved.state.dragFrame?.movingPipes[0]?.points).toEqual([
       { x: 228, y: 62.5 },
-      { x: 297, y: 62.5 },
+      { x: 262.5, y: 62.5 },
+      { x: 262.5, y: 87.5 },
+      { x: 297, y: 87.5 },
     ]);
     const settled = act(moved.state, {
       kind: "dragTick",
@@ -444,7 +446,32 @@ describe("card press and drag", () => {
     });
     expect(settled.state.dragFrame?.movingPipes[0]?.points).toEqual([
       { x: 228, y: 62.5 },
-      { x: 272, y: 62.5 },
+      { x: 250, y: 62.5 },
+      { x: 250, y: 87.5 },
+      { x: 272, y: 87.5 },
+    ]);
+    const separating = act(settled.state, {
+      kind: "dragMove",
+      pointerId: 1,
+      clientPoint: { x: 0, y: 0 },
+      worldPoint: { x: 0, y: 0 },
+      now: 1100,
+      openSpread: null,
+    });
+    const frame = act(separating.state, {
+      kind: "dragTick",
+      now: 1110,
+      index: scene.index,
+    }).state.dragFrame;
+    const sinkX = 297 + (frame?.visualOffset.x ?? NaN);
+    expect(sinkX).toBeGreaterThan(272);
+    expect(sinkX).toBeLessThan(297);
+    const seamX = (228 + sinkX) / 2;
+    expect(frame?.movingPipes[0]?.points).toEqual([
+      { x: 228, y: 62.5 },
+      { x: seamX, y: 62.5 },
+      { x: seamX, y: 87.5 },
+      { x: sinkX, y: 87.5 },
     ]);
   });
 

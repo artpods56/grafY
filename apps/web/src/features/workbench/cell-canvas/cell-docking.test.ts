@@ -107,10 +107,12 @@ describe("detectCellDockedJoins", () => {
       ],
       routablePipes: [gapped, missingPort],
       dockedPipeIds: new Set(["pipe"]),
+      seamPipeIds: new Set(["pipe"]),
+      seamRoutes: new Map(),
     });
   });
 
-  it("leaves an artifact's punched corner output to route, not dock, on a flush neighbour", () => {
+  it("routes an artifact's punched corner output through the seam of a flush neighbour", () => {
     const corner: CellPort = { ...output, id: ARTIFACT_CARD_OUTPUT_PORT_ID };
     const artifact = { ...source, ports: [corner] };
     const fromCorner = { ...pipe, sourcePortId: corner.id };
@@ -120,10 +122,16 @@ describe("detectCellDockedJoins", () => {
     expect(detectCellDockedJoins(graph, () => "c").dockedPipeIds).toEqual(
       new Set(["pipe"]),
     );
-    // Punched, it sits in the corner off the row's midline: it routes.
+    // The corner output sits off its row's midline and needs a bend.
     const punched = detectCellDockedJoins(graph, () => "c", { punched: true });
     expect(punched.dockedJoins).toEqual([]);
-    expect(punched.routablePipes).toEqual([fromCorner]);
+    expect(punched.routablePipes).toEqual([]);
+    expect(punched.seamRoutes.get("pipe")?.points).toEqual([
+      { x: 28, y: 128 },
+      { x: 50, y: 128 },
+      { x: 50, y: 112.5 },
+      { x: 72, y: 112.5 },
+    ]);
   });
 
   it("still docks a punched port that sits on its row's midline", () => {
