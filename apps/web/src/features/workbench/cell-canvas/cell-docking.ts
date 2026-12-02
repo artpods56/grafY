@@ -6,8 +6,21 @@ import {
   type CellPipeModel,
   type CellPort,
   punchedPortCardCentre,
+  punchedPortWorldCenter,
   findPipeEndPort,
+  type RoutedCellPipe,
+  type WorldPoint,
 } from "./cell-model";
+
+/** Both wells have the same inset from their facing card edges. */
+export function seamPipePoints(
+  source: WorldPoint,
+  target: WorldPoint,
+): WorldPoint[] {
+  if (source.y === target.y) return [source, target];
+  const seamX = (source.x + target.x) / 2;
+  return [source, { x: seamX, y: source.y }, { x: seamX, y: target.y }, target];
+}
 
 function pipeEndpoints(
   pipe: CellPipeModel,
@@ -49,8 +62,8 @@ export function isPortPairDocked(
 }
 
 /**
- * A punched hole off its row's midline, as an artifact card's corner ports
- * are: a flush seam bridges midline to midline, so it cannot dock there and the
+ * A punched hole off its row's midline, as the artifact card's corner output
+ * is: a flush seam bridges midline to midline, so it cannot dock there and the
  * pipe routes into the hole instead.
  */
 function isPunchedOffMidline(card: CellCardModel, port: CellPort): boolean {
@@ -66,33 +79,56 @@ export function detectCellDockedJoins(
   dockedJoins: CellDockedJoin[];
   routablePipes: CellPipeModel[];
   dockedPipeIds: Set<string>;
+  seamPipeIds: Set<string>;
+  seamRoutes: Map<string, RoutedCellPipe>;
 } {
   const cardsById = new Map(graph.cards.map((card) => [card.id, card]));
   const dockedJoins: CellDockedJoin[] = [];
   const routablePipes: CellPipeModel[] = [];
   const dockedPipeIds = new Set<string>();
+  const seamPipeIds = new Set<string>();
+  const seamRoutes = new Map<string, RoutedCellPipe>();
 
   for (const pipe of graph.pipes) {
     const ends = pipeEndpoints(pipe, cardsById);
-    if (
-      !ends ||
-      !isPortPairDocked(
-        ends.sourceCard,
-        ends.sourcePort,
-        ends.targetCard,
-        ends.targetPort,
-      ) ||
-      (punched &&
-        (isPunchedOffMidline(ends.sourceCard, ends.sourcePort) ||
-          isPunchedOffMidline(ends.targetCard, ends.targetPort)))
-    ) {
+    if (!ends) {
       routablePipes.push(pipe);
       continue;
     }
 
     const { sourceCard, sourcePort, targetCard, targetPort } = ends;
+    const docked =
+      isPortPairDocked(sourceCard, sourcePort, targetCard, targetPort) &&
+      !(
+        punched &&
+        (isPunchedOffMidline(sourceCard, sourcePort) ||
+          isPunchedOffMidline(targetCard, targetPort))
+      );
+    const touching =
+      sourceCard.col + sourceCard.widthCells === targetCard.col &&
+      sourceCard.row < targetCard.row + targetCard.heightCells &&
+      targetCard.row < sourceCard.row + sourceCard.heightCells;
+    if (docked || (punched && touching)) seamPipeIds.add(pipe.id);
+    else routablePipes.push(pipe);
+    if (punched && (touching || docked)) {
+      seamRoutes.set(pipe.id, {
+        id: pipe.id,
+        points: seamPipePoints(
+          punchedPortWorldCenter(sourceCard, sourcePort),
+          punchedPortWorldCenter(targetCard, targetPort),
+        ),
+        cellPath: [],
+        sourceExit: "right",
+        targetExit: "left",
+        depth: 0,
+      });
+    }
+    if (!docked) continue;
+
     const seamCol = targetCard.col;
     const row = sourceCard.row + sourcePort.rowOffset;
+    const sourceSequence = sourcePort.shape === "many";
+    const targetSequence = targetPort.shape === "many";
     dockedPipeIds.add(pipe.id);
     dockedJoins.push({
       pipeId: pipe.id,
@@ -104,12 +140,14 @@ export function detectCellDockedJoins(
       row,
       seamPoint: { x: seamCol * CELL_SIZE, y: (row + 0.5) * CELL_SIZE },
       color: resolveColor(sourcePort.artifactTypeId, sourcePort),
-      sequence: sourcePort.shape === "many" || targetPort.shape === "many",
+      sequence: sourceSequence || targetSequence,
+      sourceSequence,
+      targetSequence,
       enabled: pipe.enabled ?? true,
       projectionLabel: pipe.projectionLabel ?? null,
       conversionLabel: pipe.conversionLabel ?? null,
     });
   }
 
-  return { dockedJoins, routablePipes, dockedPipeIds };
+  return { dockedJoins, routablePipes, dockedPipeIds, seamPipeIds, seamRoutes };
 }

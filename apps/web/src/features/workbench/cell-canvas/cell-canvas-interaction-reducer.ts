@@ -18,7 +18,7 @@ import type {
   CellResizeCommit,
   CellResizeEdge,
 } from "./cell-contracts";
-import { detectCellDockedJoins } from "./cell-docking";
+import { detectCellDockedJoins, seamPipePoints } from "./cell-docking";
 import type { StagePipe, StageWell } from "./cell-glass-stage";
 import {
   computeCellResize,
@@ -37,6 +37,7 @@ import {
   portAnchorCenter,
   portWorldCenter,
   punchedPipePoints,
+  punchedPortCardCentre,
   type CellCardModel,
   type CellCoord,
   type CellDir,
@@ -140,8 +141,8 @@ export interface PipeMotion {
   depth: number;
   morphStartMs: number;
   morphing: boolean;
-  /** True while this pipe's two endpoints remain flush-docked at the current cell delta. */
-  dockedAtCurrentCell: boolean;
+  /** True when the pipe crosses the seam at the current cell delta. */
+  atSeam: boolean;
 }
 
 export interface WireTarget {
@@ -166,7 +167,7 @@ export interface OpenSpreadSnapshot {
 }
 
 export interface PickupDocking {
-  readonly dockedPipeIds: ReadonlySet<string>;
+  readonly seamPipeIds: ReadonlySet<string>;
   readonly routablePipes: readonly CellPipeModel[];
 }
 
@@ -716,7 +717,7 @@ export function restingScene(
   graph: CellGraph,
   index: GraphIndex,
   layout: CellRoutingResult,
-  dockedPipeIds: ReadonlySet<string>,
+  seamPipeIds: ReadonlySet<string>,
   movingCardIds: ReadonlySet<string>,
   punched: boolean,
 ): RestingScene {
@@ -725,7 +726,8 @@ export function restingScene(
   const wells: StageWell[] = [];
   const wellKeys = new Set<string>();
   for (const pipe of partition.restingPipes) {
-    if (dockedPipeIds.has(pipe.id)) continue;
+    const atSeam = seamPipeIds.has(pipe.id);
+    if (atSeam && !punched) continue;
     const routed = layout.pipes.get(pipe.id);
     const source = findPort(
       index,
@@ -739,22 +741,25 @@ export function restingScene(
       pipe.targetPortId,
       "input",
     );
-    if (!routed || !source || !target) continue;
+    if (!source || !target) continue;
     const color = portColor(source.port);
     const sequence = source.port.shape === "many";
+    const disabled = pipe.enabled === false || pipe.incompatible === true;
+    if (!routed) continue;
     pipes.push({
       id: pipe.id,
-      points: punched
-        ? punchedPipePoints(
-            routed.points,
-            portAnchorCenter(source.card, source.port, true),
-            portAnchorCenter(target.card, target.port, true),
-          )
-        : routed.points,
+      points:
+        punched && !atSeam
+          ? punchedPipePoints(
+              routed.points,
+              portAnchorCenter(source.card, source.port, true),
+              portAnchorCenter(target.card, target.port, true),
+            )
+          : routed.points,
       color,
       sequence,
       depth: routed.depth,
-      disabled: pipe.enabled === false || pipe.incompatible === true,
+      disabled,
     });
     addWell(
       wells,
@@ -785,30 +790,34 @@ export function restingScene(
   };
 }
 
-function liveCentre(
-  drag: DragFrameSource,
-  index: GraphIndex,
-  cardId: string,
-  portId: string,
-  direction: CellPort["direction"],
-  offset: WorldPoint,
-): WorldPoint | null {
-  const ref = findPort(index, cardId, portId, direction);
-  if (!ref) return null;
-  return drag.session.movingCardIds.has(cardId)
-    ? portWorldCenter(ref.card, ref.port, offset)
-    : portWorldCenter(ref.card, ref.port);
-}
-
-/** A punched port's centre where it is drawn now, moving with its card or not. */
-function liveAnchor(
+function livePortCentre(
   drag: DragFrameSource,
   ref: PortRef,
   offset: WorldPoint,
+  punched: boolean,
 ): WorldPoint {
   return drag.session.movingCardIds.has(ref.card.id)
-    ? portAnchorCenter(ref.card, ref.port, true, offset)
-    : portAnchorCenter(ref.card, ref.port, true);
+    ? portAnchorCenter(ref.card, ref.port, punched, offset)
+    : portAnchorCenter(ref.card, ref.port, punched);
+}
+
+/** Before a full gutter opens, the two outside cells still cross. */
+function hasNarrowSideGap(
+  source: PortRef,
+  sourceWell: WorldPoint,
+  target: PortRef,
+  targetWell: WorldPoint,
+): boolean {
+  const gap = targetWell.x - sourceWell.x - 2 * PUNCHED_PORT_INSET;
+  if (gap < 0 || gap >= CELL_SIZE) return false;
+  const sourceTop =
+    sourceWell.y - punchedPortCardCentre(source.card, source.port).y;
+  const targetTop =
+    targetWell.y - punchedPortCardCentre(target.card, target.port).y;
+  return (
+    sourceTop < targetTop + target.card.heightCells * CELL_SIZE &&
+    targetTop < sourceTop + source.card.heightCells * CELL_SIZE
+  );
 }
 
 /** Steps every attached pipe to `now` and draws the moving scene. */
@@ -829,7 +838,7 @@ export function buildDragFrame(
   const pipes: PipeMotion[] = [];
 
   for (const motion of drag.pipes) {
-    if (motion.dockedAtCurrentCell) {
+    if (motion.atSeam && !drag.punched) {
       pipes.push(motion);
       continue;
     }
@@ -844,22 +853,6 @@ export function buildDragFrame(
       );
       morphing = progress < 1;
     }
-    const sourceCentre = liveCentre(
-      drag,
-      index,
-      motion.sourceCardId,
-      motion.sourcePortId,
-      "output",
-      visualOffset,
-    );
-    const targetCentre = liveCentre(
-      drag,
-      index,
-      motion.targetCardId,
-      motion.targetPortId,
-      "input",
-      visualOffset,
-    );
     const source = findPort(
       index,
       motion.sourceCardId,
@@ -872,12 +865,35 @@ export function buildDragFrame(
       motion.targetPortId,
       "input",
     );
-    if (!sourceCentre || !targetCentre || !source || !target) {
+    if (!source || !target) {
       pipes.push(
         morphing === motion.morphing ? motion : { ...motion, morphing },
       );
       continue;
     }
+    if (drag.punched) {
+      const sourceWell = livePortCentre(drag, source, visualOffset, true);
+      const targetWell = livePortCentre(drag, target, visualOffset, true);
+      if (
+        motion.atSeam ||
+        hasNarrowSideGap(source, sourceWell, target, targetWell)
+      ) {
+        pipes.push(
+          morphing === motion.morphing ? motion : { ...motion, morphing },
+        );
+        movingPipes.push({
+          id: motion.id,
+          points: seamPipePoints(sourceWell, targetWell),
+          color: motion.color,
+          sequence: motion.sequence,
+          depth: 0,
+          disabled: motion.disabled,
+        });
+        continue;
+      }
+    }
+    const sourceCentre = livePortCentre(drag, source, visualOffset, false);
+    const targetCentre = livePortCentre(drag, target, visualOffset, false);
     const anchored = anchorPipeEndpoints(
       basePoints,
       sourceCentre,
@@ -895,8 +911,8 @@ export function buildDragFrame(
       points: drag.punched
         ? punchedPipePoints(
             anchored,
-            liveAnchor(drag, source, visualOffset),
-            liveAnchor(drag, target, visualOffset),
+            livePortCentre(drag, source, visualOffset, true),
+            livePortCentre(drag, target, visualOffset, true),
           )
         : anchored,
       color: motion.color,
@@ -959,7 +975,7 @@ export function seedPipeMotions(
   graph: CellGraph,
   index: GraphIndex,
   layout: CellRoutingResult,
-  dockedPipeIds: ReadonlySet<string>,
+  seamPipeIds: ReadonlySet<string>,
   attachedPipeIds: ReadonlySet<string>,
 ): PipeMotion[] {
   const motions: PipeMotion[] = [];
@@ -1001,7 +1017,7 @@ export function seedPipeMotions(
       depth: routed?.depth ?? 0,
       morphStartMs: 0,
       morphing: false,
-      dockedAtCurrentCell: dockedPipeIds.has(pipe.id),
+      atSeam: seamPipeIds.has(pipe.id),
     });
   }
   return motions;
@@ -1495,7 +1511,7 @@ function activateDrag(phase: DraggingCardsPhase): DraggingCardsPhase {
     phase.graphAtPickup,
     phase.indexAtPickup,
     phase.layoutAtPickup,
-    phase.dockingAtPickup.dockedPipeIds,
+    phase.dockingAtPickup.seamPipeIds,
     phase.session.movingCardIds,
     phase.punched,
   );
@@ -1510,7 +1526,7 @@ function activateDrag(phase: DraggingCardsPhase): DraggingCardsPhase {
       phase.graphAtPickup,
       phase.indexAtPickup,
       phase.layoutAtPickup,
-      phase.dockingAtPickup.dockedPipeIds,
+      phase.dockingAtPickup.seamPipeIds,
       split.attachedPipeIds,
     ),
   };
@@ -1619,21 +1635,22 @@ function morphPipesToCell(
     phase.attachedPipeIds,
   );
   const pipes = phase.pipes.map((motion) => {
-    if (movedDocking.dockedPipeIds.has(motion.id)) {
-      return { ...motion, dockedAtCurrentCell: true, morphing: false };
+    if (movedDocking.seamPipeIds.has(motion.id)) {
+      return { ...motion, atSeam: true, morphing: false };
     }
     const routed = rerouted.pipes.get(motion.id);
-    if (!routed) return { ...motion, dockedAtCurrentCell: false };
+    if (!routed) return { ...motion, atSeam: false };
     return {
       ...motion,
-      dockedAtCurrentCell: false,
+      atSeam: false,
       fromPoints: motion.currentPoints,
       toPoints: routed.points,
       sourceExit: routed.sourceExit,
       targetExit: routed.targetExit,
       depth: routed.depth,
       morphStartMs: now,
-      morphing: true,
+      // The seam has no gutter route to morph from.
+      morphing: !phase.punched || !motion.atSeam,
     };
   });
   return { ...phase, cellSettle, pipes };

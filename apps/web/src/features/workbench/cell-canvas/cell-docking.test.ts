@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { detectCellDockedJoins, isPortPairDocked } from "./cell-docking";
 import {
+  ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   type CellCardModel,
   type CellPipeModel,
@@ -97,6 +98,8 @@ describe("detectCellDockedJoins", () => {
           seamPoint: { x: 50, y: 112.5 },
           color: "color:result",
           sequence: true,
+          sourceSequence: true,
+          targetSequence: false,
           enabled: false,
           projectionLabel: "field.name",
           conversionLabel: "2 conv",
@@ -104,10 +107,12 @@ describe("detectCellDockedJoins", () => {
       ],
       routablePipes: [gapped, missingPort],
       dockedPipeIds: new Set(["pipe"]),
+      seamPipeIds: new Set(["pipe"]),
+      seamRoutes: new Map(),
     });
   });
 
-  it("leaves an artifact's punched corner output to route, not dock, on a flush neighbour", () => {
+  it("routes an artifact's punched corner output through the seam of a flush neighbour", () => {
     const corner: CellPort = { ...output, id: ARTIFACT_CARD_OUTPUT_PORT_ID };
     const artifact = { ...source, ports: [corner] };
     const fromCorner = { ...pipe, sourcePortId: corner.id };
@@ -117,10 +122,16 @@ describe("detectCellDockedJoins", () => {
     expect(detectCellDockedJoins(graph, () => "c").dockedPipeIds).toEqual(
       new Set(["pipe"]),
     );
-    // Punched, it sits in the corner off the row's midline: it routes.
+    // The corner output sits off its row's midline and needs a bend.
     const punched = detectCellDockedJoins(graph, () => "c", { punched: true });
     expect(punched.dockedJoins).toEqual([]);
-    expect(punched.routablePipes).toEqual([fromCorner]);
+    expect(punched.routablePipes).toEqual([]);
+    expect(punched.seamRoutes.get("pipe")?.points).toEqual([
+      { x: 28, y: 128 },
+      { x: 50, y: 128 },
+      { x: 50, y: 112.5 },
+      { x: 72, y: 112.5 },
+    ]);
   });
 
   it("still docks a punched port that sits on its row's midline", () => {
@@ -128,6 +139,38 @@ describe("detectCellDockedJoins", () => {
     expect(
       detectCellDockedJoins(graph, () => "c", { punched: true }).dockedPipeIds,
     ).toEqual(new Set(["pipe"]));
+  });
+
+  it("docks an operator output flush into a punched artifact card's input port", () => {
+    const feed: CellPort = {
+      ...input,
+      id: ARTIFACT_CARD_INPUT_PORT_ID,
+      rowOffset: 2,
+    };
+    const artifact: CellCardModel = {
+      ...target,
+      kind: "artifact",
+      row: source.row,
+      ports: [feed],
+    };
+    const intoFeed: CellPipeModel = {
+      ...pipe,
+      targetPortId: feed.id,
+    };
+    const result = detectCellDockedJoins(
+      { cards: [source, artifact], pipes: [intoFeed] },
+      () => "c",
+      { punched: true },
+    );
+    expect(result.dockedPipeIds).toEqual(new Set(["pipe"]));
+    expect(result.routablePipes).toEqual([]);
+    // The operator output is a list; the feed stays a single port.
+    expect(result.dockedJoins[0]).toMatchObject({
+      targetPortId: ARTIFACT_CARD_INPUT_PORT_ID,
+      sequence: true,
+      sourceSequence: true,
+      targetSequence: false,
+    });
   });
 });
 

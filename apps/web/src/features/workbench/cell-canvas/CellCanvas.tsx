@@ -1045,14 +1045,14 @@ export function CellCanvas({
     [foregroundCards, effectiveGraph.pipes, punched],
   );
 
-  const restingLayout = React.useMemo(
-    () =>
-      routeCellGraph(
-        { cards: foregroundCards, pipes: docking.routablePipes },
-        routing,
-      ),
-    [foregroundCards, docking.routablePipes, routing],
-  );
+  const restingLayout = React.useMemo(() => {
+    const layout = routeCellGraph(
+      { cards: foregroundCards, pipes: docking.routablePipes },
+      routing,
+    );
+    for (const [id, route] of docking.seamRoutes) layout.pipes.set(id, route);
+    return layout;
+  }, [foregroundCards, docking.routablePipes, docking.seamRoutes, routing]);
 
   const index = React.useMemo(
     () => indexGraph(effectiveGraph, surfaceById),
@@ -1065,7 +1065,7 @@ export function CellCanvas({
         effectiveGraph,
         index,
         restingLayout,
-        docking.dockedPipeIds,
+        docking.seamPipeIds,
         movingCardIds,
         punched,
       ),
@@ -1073,7 +1073,7 @@ export function CellCanvas({
       effectiveGraph,
       index,
       restingLayout,
-      docking.dockedPipeIds,
+      docking.seamPipeIds,
       movingCardIds,
       punched,
     ],
@@ -1673,7 +1673,7 @@ export function CellCanvas({
         index: indexAtPickup,
         routing: routingRef.current,
         docking: {
-          dockedPipeIds: docking.dockedPipeIds,
+          seamPipeIds: docking.seamPipeIds,
           routablePipes: docking.routablePipes,
         },
         layout,

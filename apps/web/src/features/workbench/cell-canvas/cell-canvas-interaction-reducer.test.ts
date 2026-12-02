@@ -404,6 +404,77 @@ describe("card press and drag", () => {
     expect(dragPhase(pressed.state).draggingFrame).toBe(true);
   });
 
+  it("keeps a punched pipe on the seam while staggered cards settle", () => {
+    const scene = sceneOf(
+      [
+        card("source", 0, 0, { ports: [port("out", "output")] }),
+        card("sink", 11, 1, { ports: [port("in", "input")] }),
+      ],
+      {},
+      [
+        {
+          id: "p1",
+          sourceCardId: "source",
+          sourcePortId: "out",
+          targetCardId: "sink",
+          targetPortId: "in",
+        },
+      ],
+    );
+    const pressed = act(
+      initial,
+      press(scene, "sink", { punched: true, worldPoint: { x: 0, y: 0 } }),
+    );
+    const moved = act(pressed.state, {
+      kind: "dragMove",
+      pointerId: 1,
+      clientPoint: { x: -25, y: 0 },
+      worldPoint: { x: -25, y: 0 },
+      now: 100,
+      openSpread: null,
+    });
+    expect(moved.state.dragFrame?.movingPipes[0]?.points).toEqual([
+      { x: 228, y: 62.5 },
+      { x: 262.5, y: 62.5 },
+      { x: 262.5, y: 87.5 },
+      { x: 297, y: 87.5 },
+    ]);
+    const settled = act(moved.state, {
+      kind: "dragTick",
+      now: 1000,
+      index: scene.index,
+    });
+    expect(settled.state.dragFrame?.movingPipes[0]?.points).toEqual([
+      { x: 228, y: 62.5 },
+      { x: 250, y: 62.5 },
+      { x: 250, y: 87.5 },
+      { x: 272, y: 87.5 },
+    ]);
+    const separating = act(settled.state, {
+      kind: "dragMove",
+      pointerId: 1,
+      clientPoint: { x: 0, y: 0 },
+      worldPoint: { x: 0, y: 0 },
+      now: 1100,
+      openSpread: null,
+    });
+    const frame = act(separating.state, {
+      kind: "dragTick",
+      now: 1110,
+      index: scene.index,
+    }).state.dragFrame;
+    const sinkX = 297 + (frame?.visualOffset.x ?? NaN);
+    expect(sinkX).toBeGreaterThan(272);
+    expect(sinkX).toBeLessThan(297);
+    const seamX = (228 + sinkX) / 2;
+    expect(frame?.movingPipes[0]?.points).toEqual([
+      { x: 228, y: 62.5 },
+      { x: seamX, y: 62.5 },
+      { x: seamX, y: 87.5 },
+      { x: sinkX, y: 87.5 },
+    ]);
+  });
+
   it("arms pipes, reroutes on a cell change, and commits the landing after settle", () => {
     const pressed = act(
       initial,

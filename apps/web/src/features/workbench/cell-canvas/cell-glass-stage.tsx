@@ -14,7 +14,7 @@ import {
   type PipeFamily,
 } from "./pipe-visuals";
 import { pipePath, twinPaths, type Point } from "./pipe-path";
-import { PUNCHED_ARTIFACT_CORNER_RADIUS } from "./cell-model";
+import { PUNCHED_CARD_CORNER_RADIUS } from "./cell-model";
 
 /**
  * The cell canvas's glass stage: the floor, the pipes lying on it, a frosted
@@ -144,17 +144,17 @@ export function cellCornerRadius(corners: CellCorners): number {
 }
 
 /**
- * Plate corner radius for an artifact card: when rounded with punched wells,
- * it matches the corner hole's inset (`18px`) so the corner arc is concentric
- * with the top-left and bottom-right holes.
+ * Plate corner radius for a card: when rounded with punched wells, it matches
+ * the corner hole's inset (`18px`) so corner arcs are concentric with corner
+ * punched holes (`inner = outer - padding`).
  */
-export function artifactPlateCornerRadius(
+export function cardPlateCornerRadius(
   corners: CellCorners,
   well?: CellWellStyle,
 ): number {
   if (corners !== "rounded") return 0;
   return well === "punched"
-    ? PUNCHED_ARTIFACT_CORNER_RADIUS
+    ? PUNCHED_CARD_CORNER_RADIUS
     : ROUNDED_CORNER_RADIUS;
 }
 
@@ -605,6 +605,8 @@ export function RecessedWell({
   stubClipId,
   glow,
   open = false,
+  subtle = open,
+  outerRadius = RECESSED_OUTER_RADIUS,
 }: {
   well: StageWell;
   liquid: boolean;
@@ -626,8 +628,16 @@ export function RecessedWell({
   glow?: boolean;
   /** Bored clean through the card: nothing under the hole but the canvas. */
   open?: boolean;
+  /** Toned-down thin bore wall and subtle outer lip, without meniscus or step ring. */
+  subtle?: boolean;
+  /** Outer lip radius in flow units; defaults to {@link RECESSED_OUTER_RADIUS}. */
+  outerRadius?: number;
 }) {
   const { centre, exit } = well;
+  const innerRadius = subtle
+    ? outerRadius - OPEN_WALL_THICKNESS
+    : outerRadius - RECESSED_WALL_THICKNESS;
+  const wallMidRadius = (innerRadius + outerRadius) / 2;
   return (
     <g data-cell-well={well.key}>
       {withFloor && !open ? (
@@ -635,16 +645,16 @@ export function RecessedWell({
           data-cell-well-floor="true"
           cx={centre.x}
           cy={centre.y}
-          r={RECESSED_INNER_RADIUS}
+          r={subtle ? outerRadius : innerRadius}
           style={{ fill: FLOOR }}
         />
       ) : null}
       <circle
         cx={centre.x}
         cy={centre.y}
-        r={open ? RECESSED_OUTER_RADIUS : RECESSED_INNER_RADIUS}
+        r={subtle ? outerRadius : innerRadius}
         fill={`url(#${prefix}${CELL_WELL_CAVITY_SHADE_ID})`}
-        fillOpacity={open ? 0.55 : undefined}
+        fillOpacity={subtle ? 0.55 : undefined}
       />
       {glow !== undefined ? (
         <g
@@ -654,7 +664,7 @@ export function RecessedWell({
           <circle
             cx={centre.x}
             cy={centre.y}
-            r={RECESSED_INNER_RADIUS}
+            r={innerRadius}
             fillOpacity={0.34}
             style={{ fill: well.portColor }}
           />
@@ -668,12 +678,7 @@ export function RecessedWell({
         >
           <PipeBody
             design={design}
-            {...stubPaths(
-              centre,
-              exit,
-              RECESSED_INNER_RADIUS - 1,
-              well.pipeTwin,
-            )}
+            {...stubPaths(centre, exit, innerRadius - 1, well.pipeTwin)}
             color={well.pipeColor}
             sharp
           />
@@ -687,22 +692,22 @@ export function RecessedWell({
       />
       {/* The bore wall lies above the stub, so the pipe visibly passes under
           the slab's thickness. */}
-      {liquid && !open ? (
+      {liquid && !subtle ? (
         <circle
           cx={centre.x}
           cy={centre.y}
-          r={RECESSED_OUTER_RADIUS + 1.4}
+          r={outerRadius + 1.4}
           fill="none"
           strokeWidth={2.4}
           stroke={`url(#${prefix}${CELL_WELL_MENISCUS_ID})`}
         />
       ) : null}
-      {open ? (
+      {subtle ? (
         <circle
           data-cell-well-wall="open"
           cx={centre.x}
           cy={centre.y}
-          r={RECESSED_OUTER_RADIUS - OPEN_WALL_THICKNESS / 2}
+          r={outerRadius - OPEN_WALL_THICKNESS / 2}
           fill="none"
           strokeWidth={OPEN_WALL_THICKNESS}
           stroke={`url(#${prefix}${CELL_WELL_WALL_OPEN_ID})`}
@@ -711,7 +716,7 @@ export function RecessedWell({
         <circle
           cx={centre.x}
           cy={centre.y}
-          r={RECESSED_WALL_MID_RADIUS}
+          r={wallMidRadius}
           fill="none"
           strokeWidth={RECESSED_WALL_THICKNESS}
           stroke={`url(#${prefix}${liquid ? CELL_WELL_WALL_LIQUID_ID : CELL_WELL_WALL_FROST_ID})`}
@@ -719,14 +724,14 @@ export function RecessedWell({
       )}
       {/* Liquid glass refraction: the cut wall catches a tapered coloured
           caustic where the pipe passes under the lip. */}
-      {liquid && stubOpacity > 0 ? (
+      {liquid && !subtle && stubOpacity > 0 ? (
         <>
           <path
             d={causticCrescentPath(
               centre,
               exit,
-              RECESSED_INNER_RADIUS,
-              RECESSED_OUTER_RADIUS - 0.1,
+              innerRadius,
+              outerRadius - 0.1,
               38,
             )}
             fillOpacity={0.32}
@@ -736,8 +741,8 @@ export function RecessedWell({
             d={causticCrescentPath(
               centre,
               exit,
-              RECESSED_INNER_RADIUS + 0.1,
-              RECESSED_INNER_RADIUS + 1.5,
+              innerRadius + 0.1,
+              innerRadius + 1.5,
               28,
             )}
             fillOpacity={0.6}
@@ -746,11 +751,11 @@ export function RecessedWell({
         </>
       ) : null}
       {/* Inner bottom step of the glass slab. */}
-      {open ? null : (
+      {subtle ? null : (
         <circle
           cx={centre.x}
           cy={centre.y}
-          r={RECESSED_INNER_RADIUS}
+          r={innerRadius}
           fill="none"
           strokeWidth={liquid ? 0.9 : 0.8}
           stroke={
@@ -763,11 +768,11 @@ export function RecessedWell({
       <circle
         cx={centre.x}
         cy={centre.y}
-        r={RECESSED_OUTER_RADIUS}
+        r={outerRadius}
         fill="none"
-        strokeWidth={open ? 0.75 : liquid ? 1.25 : 1}
-        strokeOpacity={open ? 0.7 : undefined}
-        stroke={`url(#${prefix}${liquid ? CELL_WELL_SPECULAR_ID : CELL_WELL_EDGE_ID})`}
+        strokeWidth={subtle ? 0.75 : liquid ? 1.25 : 1}
+        strokeOpacity={subtle ? 0.7 : undefined}
+        stroke={`url(#${prefix}${liquid && !subtle ? CELL_WELL_SPECULAR_ID : CELL_WELL_EDGE_ID})`}
       />
     </g>
   );

@@ -36,7 +36,6 @@ import type {
 import {
   ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
-  PUNCHED_ARTIFACT_CORNER_RADIUS,
   artifactCardOutputRow,
   type CellCardModel,
   type CellPort,
@@ -288,7 +287,7 @@ describe("CellOperatorCard", () => {
   it("lays out header, ports, plugs, config and appendix on whole cells", () => {
     const surface = operatorSurface();
     const layout = computeOperatorCardLayout(operatorCard(surface), surface);
-    expect(layout.portBand).toEqual({ startRow: 2, heightCells: 3 });
+    expect(layout.portBand).toEqual({ startRow: 1, heightCells: 4 });
     expect(layout.plugBand).toEqual({ startRow: 4, heightCells: 5 });
     // Prefix + Limit share a dense row; select, toggle 1 each; multiline 3.
     expect(layout.configBand).toEqual({ startRow: 10, heightCells: 6 });
@@ -455,16 +454,16 @@ describe("CellOperatorCard", () => {
     expect(html).not.toContain('aria-label="Run Merge"');
   });
 
-  it("starts the plate at 26px with no strip, the title at the top of row 0", () => {
+  it("starts the plate at 20px with no strip, the title at the top of row 0", () => {
     const { html } = renderOperator(operatorSurface());
     expect(html).not.toContain("data-card-strip");
     expect(html).not.toContain("table.merge");
-    // The 24px title sits at the top of row 0, 2px above the plate.
+    // The 18px title sits at the top of row 0, 2px above the plate.
     expect(html).toMatch(
-      /data-card-header="true"[^>]*margin-top:0;height:24px/,
+      /data-card-header="true"[^>]*margin-top:0;height:18px/,
     );
-    // 18 cells: 450 - 26 (header + gap) - 4 (bottom inset).
-    expect(html).toMatch(/<article[^>]*height:420px/);
+    // 18 cells: 450 - 20 (header + gap) - 4 (bottom inset).
+    expect(html).toMatch(/<article[^>]*height:426px/);
   });
 
   it("frames a selected or held plate with a light edge and halo, no lift", () => {
@@ -501,8 +500,8 @@ describe("CellOperatorCard", () => {
 
   it("pairs regular ports by row and keeps plug ports out of them", () => {
     const { html } = renderOperator(operatorSurface());
-    expect(html).toMatch(/data-port-row="2"[^>]*top:23px/);
-    expect(html).toMatch(/data-port-row="4"[^>]*top:73px/);
+    expect(html).toMatch(/data-port-row="2"[^>]*top:29px/);
+    expect(html).toMatch(/data-port-row="4"[^>]*top:79px/);
     const row2 = html.slice(html.indexOf('data-port-row="2"'));
     expect(row2.slice(0, row2.indexOf("data-port-row=", 20))).toContain(
       "source",
@@ -512,14 +511,14 @@ describe("CellOperatorCard", () => {
 
   it("renders instance plugs with a synthesized port for an unlisted plug", () => {
     const { html, card } = renderOperator(operatorSurface());
-    expect(html).toMatch(/data-instance-plug-row="images:0"[^>]*top:73px/);
-    expect(html).toMatch(/data-instance-plug-row="images:1"[^>]*top:123px/);
+    expect(html).toMatch(/data-instance-plug-row="images:0"[^>]*top:79px/);
+    expect(html).toMatch(/data-instance-plug-row="images:1"[^>]*top:129px/);
     expect(html).toContain("#1");
     expect(html).toContain("#2");
     expect(html).toContain("Cover");
     expect(html).toContain("Inset");
     expect(html).toContain('aria-label="Remove Inset"');
-    expect(html).toMatch(/data-instance-plug-add="images"[^>]*top:173px/);
+    expect(html).toMatch(/data-instance-plug-add="images"[^>]*top:179px/);
     expect(html).toContain("Add image");
 
     // The listed plug keeps its own port; the unlisted one gets a stem and button.
@@ -546,8 +545,8 @@ describe("CellOperatorCard", () => {
 
   it("renders every config field kind in the dense shelf band", () => {
     const { html } = renderOperator(operatorSurface());
-    // Config band starts on row 10: 10 * 25 - 27; six cells tall.
-    expect(html).toMatch(/data-config-band="true"[^>]*top:223px;height:150px/);
+    // Config band starts on row 10: 10 * 25 - 21; six cells tall.
+    expect(html).toMatch(/data-config-band="true"[^>]*top:229px;height:150px/);
     for (const field of CONFIG_FIELDS) {
       expect(html).toContain(`data-config-field="${field.id}"`);
       expect(html).toContain(field.label);
@@ -575,7 +574,7 @@ describe("CellOperatorCard", () => {
     // The last band stops at the plate's content edge: 5px short of its cell
     // for the plate's bottom border and the card's 4px bottom inset.
     expect(html).toMatch(
-      /data-appendix-band="collapsed"[^>]*data-appendix-kind="output"[^>]*top:373px;height:45px/,
+      /data-appendix-band="collapsed"[^>]*data-appendix-kind="output"[^>]*top:379px;height:45px/,
     );
     expect(html).toContain('data-appendix-dot-cluster="true"');
     expect(html).toContain("Outputs");
@@ -599,7 +598,7 @@ describe("CellOperatorCard", () => {
     const { html } = renderOperator(surface);
     expectExactBox(html, 12, 22);
     expect(html).toMatch(
-      /data-appendix-band="expanded"[^>]*data-appendix-kind="output"[^>]*top:373px;height:145px/,
+      /data-appendix-band="expanded"[^>]*data-appendix-kind="output"[^>]*top:379px;height:145px/,
     );
     expect(html).toContain('data-appendix-outputs="true"');
     expect(html).toContain('data-appendix-output="markdown"');
@@ -1294,14 +1293,14 @@ describe("CellArtifactCard", () => {
     });
     const first = tagWith(html, "data-artifact-stack-back", "1");
     const second = tagWith(html, "data-artifact-stack-back", "2");
-    // Each back is the plate's own box (4px in, 26px down, 242×170)...
+    // Each back is the plate's own box (4px in, 20px down, 242×176)...
     for (const back of [first, second]) {
-      expect(back).toContain("top:26px");
+      expect(back).toContain("top:20px");
       expect(back).toContain("left:4px");
       expect(back).toContain("width:242px");
-      expect(back).toContain("height:170px");
+      expect(back).toContain("height:176px");
       // ...pivoting on the output hole at (250-22, 200-22) in card space.
-      expect(back).toContain("transform-origin:224px 152px");
+      expect(back).toContain("transform-origin:224px 158px");
     }
     // A 242px plate keeps its far corners within 6px / 12px of the plate.
     expect(first).toContain("transform:rotate(-1.42deg)");
@@ -1431,7 +1430,7 @@ describe("CellCollectionCard", () => {
     COLLECTION_SURFACE.members.forEach((member, index) => {
       expect(html).toMatch(
         new RegExp(
-          `data-collection-member="${member.id}"[^>]*top:${(2 + index * 2) * 25 - 27}px;height:50px`,
+          `data-collection-member="${member.id}"[^>]*top:${(2 + index * 2) * 25 - 21}px;height:50px`,
         ),
       );
       expect(html).toContain(member.label);
@@ -1439,7 +1438,7 @@ describe("CellCollectionCard", () => {
     });
     for (const port of COLLECTION_CARD.ports) expectPortPinned(html, port, 10);
     expect(html).toMatch(
-      /data-collection-spare-plug="true"[^>]*top:173px;height:50px/,
+      /data-collection-spare-plug="true"[^>]*top:179px;height:50px/,
     );
     expect(html).toContain("Drop / wire item");
     expect(html).not.toMatch(/canvasCardRail|card-rail|data-rail/i);
@@ -1715,6 +1714,10 @@ describe("CellAgentCard", () => {
 // --- Glass overlays and viewport layers ------------------------------------
 
 function dockedJoin(overrides: Partial<CellDockedJoin> = {}): CellDockedJoin {
+  const sourceSequence =
+    overrides.sourceSequence ?? overrides.sequence ?? false;
+  const targetSequence =
+    overrides.targetSequence ?? overrides.sequence ?? false;
   return {
     pipeId: "p1",
     sourceCardId: "a",
@@ -1725,9 +1728,11 @@ function dockedJoin(overrides: Partial<CellDockedJoin> = {}): CellDockedJoin {
     row: 2,
     seamPoint: { x: 300, y: 125 },
     color: "var(--artifact-table)",
-    sequence: false,
     enabled: true,
     ...overrides,
+    sourceSequence,
+    targetSequence,
+    sequence: overrides.sequence ?? (sourceSequence || targetSequence),
   };
 }
 
@@ -1748,6 +1753,7 @@ describe("CellDockedBridgeLayer", () => {
     expect(html).toContain('data-docked-strands="1"');
     expect(html).toContain('stroke-width="3"');
     expect(count(html, /<line /)).toBe(1);
+    expect(html).toContain('stroke-linecap="round"');
     expect(html).toContain('x1="-6" y1="0" x2="6" y2="0"');
     expect(html).not.toContain("stroke-dasharray");
     expect(html).not.toContain("data-docked-coupler");
@@ -1800,6 +1806,37 @@ describe("CellDockedBridgeLayer", () => {
 
   it("draws nothing for no joins", () => {
     expect(renderToStaticMarkup(<CellDockedBridgeLayer joins={[]} />)).toBe("");
+  });
+
+  it("eases a list end into a single end across the seam", () => {
+    const html = renderToStaticMarkup(
+      <CellDockedBridgeLayer
+        joins={[
+          dockedJoin({
+            pipeId: "into-one",
+            sourceSequence: true,
+            targetSequence: false,
+          }),
+          dockedJoin({
+            pipeId: "into-many",
+            sourceSequence: false,
+            targetSequence: true,
+            seamPoint: { x: 300, y: 225 },
+          }),
+        ]}
+      />,
+    );
+    expect(tagWith(html, "data-docked-join", "into-one")).toContain(
+      'data-docked-sequence="true"',
+    );
+    expect(count(html, /<line /)).toBe(0);
+    expect(count(html, /data-docked-strands="2"/)).toBe(2);
+    // Two strands leave the list output and meet on the single input.
+    expect(html).toContain('d="M-6,-2.65 C-4,-2.65 4,0 6,0"');
+    expect(html).toContain('d="M-6,2.65 C-4,2.65 4,0 6,0"');
+    // And the other way: one strand splits into the list input.
+    expect(html).toContain('d="M-6,0 C-4,0 4,-2.65 6,-2.65"');
+    expect(html).toContain('d="M-6,0 C-4,0 4,2.65 6,2.65"');
   });
 });
 
@@ -2014,7 +2051,7 @@ function socketOf(html: string, portId: string): string {
 }
 
 describe("punched wells", () => {
-  it("pins an artifact card's punched ports concentrically to its top-left and bottom-right corners", () => {
+  it("pins an artifact card's punched output to its bottom-right corner and keeps its input on its row midline", () => {
     const card: CellCardModel = {
       ...ARTIFACT_CARD,
       ports: [
@@ -2034,17 +2071,14 @@ describe("punched wells", () => {
       ],
     };
     const punched = renderArtifact(PREVIEWS.image, { card, well: "punched" });
-    expect(PUNCHED_ARTIFACT_CORNER_RADIUS).toBe(18);
     expect(punched).toContain("border-radius:18px");
     const hole = portTag(punched, ARTIFACT_CARD_OUTPUT_PORT_ID);
     expect(hole).toContain('data-port-well="punched"');
     // (250 - 22, 200 - 22), less half the 30px hit target.
     expect(hole).toContain("left:213px");
     expect(hole).toContain("top:163px");
-    const feed = portTag(punched, ARTIFACT_CARD_INPUT_PORT_ID);
-    // (22, 26 + 18 = 44), less half the 30px hit target.
-    expect(feed).toContain("left:7px");
-    expect(feed).toContain("top:29px");
+    // The input keeps its row midline, aligned with operator ports.
+    expectPortPunched(punched, card.ports[0]!, 10);
     // Recessed, both stay on their row's gutter cells with standard 12px radius.
     const recessed = renderArtifact(PREVIEWS.image, { card });
     expect(recessed).toContain("border-radius:12px");
@@ -2128,14 +2162,14 @@ describe("punched wells", () => {
     expect(connected).toContain('data-punched-floor="true"');
     expect(connected).toContain('data-cell-well-stub="list"');
     expect(connected).toContain('data-port-ring="list"');
-    // The stage's own recessed well, bored through the plate.
+    // The stage's own toned-down well, bored through the plate at r=10.
     expect(connected).toContain('data-cell-well="punched"');
-    expect(connected).toContain("well-wall-frost");
+    expect(connected).toContain('data-cell-well-wall="open"');
     // An output's stub runs out to the card's right edge.
-    expect(connected).toMatch(/d="M0,0 L7\.8/);
-    // ...clipped to the well's lip, so its end never shows on the plate.
+    expect(connected).toMatch(/d="M0,0 L7\.6/);
+    // ...clipped to the well's lip (18px corner - 8px padding = 10px).
     expect(connected).toMatch(
-      /<clipPath id="(punch-[^"]+bore)"><circle r="11">/,
+      /<clipPath id="(punch-[^"]+bore)"><circle r="10">/,
     );
     expect(connected).toMatch(
       /data-cell-well-stub="list" clip-path="url\(#punch-[^"]+bore\)"/,
@@ -2158,7 +2192,7 @@ describe("punched wells", () => {
     const hot = socketOf(html, "source");
     expect(hot).toContain('data-punched-socket="open"');
     expect(hot).toContain('data-cell-well-stub="list"');
-    expect(hot).toMatch(/d="M0,0 L-7\.8/);
+    expect(hot).toMatch(/d="M0,0 L-7\.6/);
     expect(hot).toContain('opacity="0.6"');
     expect(hot).toContain('data-port-glow="on"');
     // No tinted disc behind the hole: the hole glows instead.
@@ -2166,19 +2200,19 @@ describe("punched wells", () => {
   });
 
   it("moves port labels, plug rows and the add button in past the holes", () => {
-    expect(PUNCHED_LABEL_INSET).toBe(34);
+    expect(PUNCHED_LABEL_INSET).toBe(30);
     const { html } = renderOperator(operatorSurface(), { well: "punched" });
     expect(tagWith(html, "data-port-row", "2")).toContain(
-      "padding-inline:34px",
+      "padding-inline:30px",
     );
     expect(tagWith(html, "data-instance-plug-row", "images:0")).toContain(
-      "padding-left:34px",
+      "padding-left:30px",
     );
     expect(tagWith(html, "data-instance-plug-row", "images:1")).toContain(
-      "padding-left:34px",
+      "padding-left:30px",
     );
     expect(tagWith(html, "data-instance-plug-add", "images")).toContain(
-      "padding-left:34px",
+      "padding-left:30px",
     );
     // A long label truncates; its tab names it in full.
     expect(tagWith(html, "data-port-tab", "report")).toContain(
@@ -2249,10 +2283,10 @@ describe("punched wells", () => {
       "background-color:transparent",
     );
     // ...its fill and the preview sit on a layer the holes are cut out of, in
-    // its own box: 5px (4 inset + 1 border) in, 27px (26 + 1) down.
+    // its own box: 5px (4 inset + 1 border) in, 21px (20 + 1) down.
     const interior = tagWith(html, "data-plate-interior", "punched");
     expect(interior).toContain(
-      "mask-image:radial-gradient(circle at 17px 35.5px, transparent 10.75px, black 11.25px), radial-gradient(circle at 223px 85.5px, transparent 10.75px, black 11.25px)",
+      "mask-image:radial-gradient(circle at 17px 41.5px, transparent 9.75px, black 10.25px), radial-gradient(circle at 223px 91.5px, transparent 9.75px, black 10.25px)",
     );
     expect(interior).toContain("mask-composite:intersect");
     expect(html.indexOf("data-plate-interior")).toBeLessThan(
@@ -2276,9 +2310,9 @@ describe("punched wells", () => {
     };
     const surface = { ...PREVIEWS.image, itemCount: 3, stackImageUrls: [] };
     const html = renderArtifact(surface, { card, well: "punched" });
-    // The hole is (228, 178) in the card, (224, 152) in a back's own box.
+    // The hole is (228, 178) in the card, (224, 158) in a back's own box.
     expect(tagWith(html, "data-artifact-stack-back", "1")).toContain(
-      "mask-image:radial-gradient(circle at 224px 152px, transparent 10.75px, black 11.25px)",
+      "mask-image:radial-gradient(circle at 224px 158px, transparent 9.75px, black 10.25px)",
     );
     // In the gutter the backs are whole.
     expect(
@@ -2304,11 +2338,11 @@ describe("punched wells", () => {
     for (const port of COLLECTION_CARD.ports) expectPortPunched(html, port, 10);
     for (const member of COLLECTION_SURFACE.members) {
       expect(tagWith(html, "data-collection-member", member.id)).toContain(
-        "padding-inline:34px",
+        "padding-inline:30px",
       );
     }
     expect(tagWith(html, "data-collection-spare-plug", "true")).toContain(
-      "padding-inline:34px",
+      "padding-inline:30px",
     );
     // Only an artifact's preview is cut through; a collection's holes keep
     // their floor in the plate.
@@ -2318,12 +2352,19 @@ describe("punched wells", () => {
     expect(html).not.toContain('data-punched-bore="through"');
   });
 
-  it("bridges a docked seam from one hole's mouth to the other's", () => {
+  it("keeps a punched seam selectable without drawing the pipe", () => {
     const html = renderToStaticMarkup(
-      <CellDockedBridgeLayer joins={[dockedJoin()]} punched />,
+      <CellDockedBridgeLayer
+        joins={[dockedJoin()]}
+        punched
+        selectedPipeIds={new Set(["p1"])}
+      />,
     );
-    expect(html).toContain('x1="-13" y1="0" x2="13" y2="0"');
-    expect(tagWith(html, "data-docked-join", "p1")).toContain("width:30px");
+    const button = tagWith(html, "data-docked-join", "p1");
+    expect(button).toContain("width:30px");
+    expect(button).toContain('aria-pressed="true"');
+    expect(html).toContain('data-docked-coupler="true"');
+    expect(html).not.toContain("data-docked-strands");
   });
 });
 
@@ -2469,18 +2510,79 @@ describe("CellArtifactCard stack style", () => {
     }
   });
 
-  it("cuts the corner hole through a deck's backs where the plate's hole lands", () => {
+  it("cuts each hole through a deck's backs where the plate's hole lands", () => {
     const html = renderArtifact(stacked, {
       stackStyle: "deck",
       well: "punched",
     });
     const first = tagWith(html, "data-artifact-stack-back", "1");
-    // Plate 242×170 at (4, 26); the hole at (228, 178) in the card box. The
-    // back scales 0.96 about (125, 196) and drops 6: in its own box the hole
-    // is at 125 + 103/0.96 - 4 and 196 + (178 - 6 - 196)/0.96 - 26.
-    expect(first).toContain("mask-image:radial-gradient(circle at 228.29");
-    expect(first).toContain("px 145px");
+    // Plate 242×176 at (4, 20). The back scales 0.96 about (125, 196) and
+    // drops 6, so both of this card's holes are cut in the back's own box.
+    expect(first).toContain("circle at 13.708333333333329px 30.6875px");
+    expect(first).toContain(
+      "circle at 228.29166666666669px 82.77083333333333px",
+    );
     expect(first).toContain("mask-composite:intersect");
+  });
+
+  it("cuts a punched stack's input and output holes through every back", () => {
+    const card: CellCardModel = {
+      ...ARTIFACT_CARD,
+      ports: [
+        {
+          id: ARTIFACT_CARD_INPUT_PORT_ID,
+          name: "feed",
+          direction: "input",
+          rowOffset: 2,
+          artifactTypeId: "image.raster",
+          shape: "one",
+        },
+        {
+          id: ARTIFACT_CARD_OUTPUT_PORT_ID,
+          name: "artifact",
+          direction: "output",
+          rowOffset: artifactCardOutputRow(ARTIFACT_CARD.heightCells),
+          artifactTypeId: "image.raster",
+          shape: "many",
+        },
+      ],
+    };
+    const surface = { ...PREVIEWS.image, itemCount: 3, stackImageUrls: [] };
+    const fan = renderArtifact(surface, { card, well: "punched" });
+    const deck = renderArtifact(surface, {
+      card,
+      well: "punched",
+      stackStyle: "deck",
+    });
+    for (const html of [fan, deck]) {
+      for (const slot of ["1", "2"]) {
+        const mask = tagWith(html, "data-artifact-stack-back", slot).match(
+          /(?:^|[^-])mask-image:([^;"]*)/,
+        );
+        expect(mask?.[1]?.match(/radial-gradient/g)).toHaveLength(2);
+      }
+    }
+    // The fan turns about the output hole, so that hole stays at the pin
+    // and the input hole is the clockwise inverse of the turn.
+    const fanBack = tagWith(fan, "data-artifact-stack-back", "1");
+    expect(fanBack).toContain(
+      "circle at 224px 158px, transparent 9.75px, black 10.25px",
+    );
+    expect(fanBack).toContain(
+      "circle at 20.925483984519794px 37.43055550812852px, transparent 9.75px, black 10.25px",
+    );
+    expect(tagWith(fan, "data-artifact-stack-back", "2")).toContain(
+      "circle at 23.975696159282947px 32.43516466368257px, transparent 9.75px, black 10.25px",
+    );
+    // The deck scales about the plate's bottom centre, so both holes move
+    // and the disc widens by the scale.
+    const deckBack = tagWith(deck, "data-artifact-stack-back", "1");
+    expect(deckBack).toContain(
+      "circle at 13.708333333333329px 30.6875px, transparent 10.15625px",
+    );
+    expect(deckBack).toContain(
+      "circle at 228.29166666666669px 151px, transparent 10.15625px",
+    );
   });
 
   it("does not swing in the backs a stack mounts with", () => {

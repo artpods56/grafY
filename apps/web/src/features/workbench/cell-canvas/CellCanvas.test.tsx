@@ -832,6 +832,107 @@ describe("CellCanvas", () => {
     expect(path?.startsWith(`M${corner.x},${corner.y}`)).toBe(true);
   });
 
+  it("runs a staggered punched pipe down the seam between touching cards", () => {
+    const [source, sink] = TEST_GRAPH.cards;
+    const { container } = mountCanvas({
+      graph: {
+        ...TEST_GRAPH,
+        cards: [source!, { ...sink!, col: 14, row: 3 }],
+      },
+      look: { ...DEFAULT_CELL_GLASS_LOOK, corners: "sharp" },
+    });
+    expect(
+      container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
+    ).toBe("M328,112.5 L350,112.5 L350,137.5 L372,137.5");
+    expect(container.querySelector('[data-pipe-hit="pipe-1"]')).not.toBeNull();
+  });
+
+  it("runs a docked pipe under the punched wells and routes it when the cards separate", () => {
+    const [source, sink] = TEST_GRAPH.cards;
+    const output = source!.ports[0]!;
+    const graph: CellGraph = {
+      cards: [
+        { ...source!, ports: [{ ...output, shape: "many" }] },
+        {
+          ...sink!,
+          kind: "artifact",
+          col: source!.col + source!.widthCells,
+          ports: [
+            {
+              id: ARTIFACT_CARD_INPUT_PORT_ID,
+              name: "feed",
+              direction: "input",
+              rowOffset: output.rowOffset,
+              artifactTypeId: output.artifactTypeId,
+              shape: "one",
+            },
+          ],
+        },
+      ],
+      pipes: [
+        {
+          ...TEST_GRAPH.pipes[0]!,
+          targetPortId: ARTIFACT_CARD_INPUT_PORT_ID,
+        },
+      ],
+    };
+    const props = {
+      graph,
+      surfaceById: {
+        source: { kind: "operator", configFields: [] },
+        sink: {
+          kind: "artifact",
+          previewKind: "file",
+          artifactTypeId: output.artifactTypeId,
+          typeLabel: "Text",
+          filename: "note.txt",
+        },
+      },
+    } satisfies Partial<React.ComponentProps<typeof CellCanvas>>;
+    const { container, render } = mountCanvas({
+      ...props,
+      look: { ...DEFAULT_CELL_GLASS_LOOK, well: "recessed" },
+    });
+    const join = () => container.querySelector('[data-docked-join="pipe-1"]');
+    const paths = () =>
+      Array.from(join()?.querySelectorAll("path") ?? [], (path) =>
+        path.getAttribute("d"),
+      );
+    expect(paths()).toEqual([
+      "M-6,-2.65 C-4,-2.65 4,0 6,0",
+      "M-6,2.65 C-4,2.65 4,0 6,0",
+    ]);
+
+    render(props);
+    expect(join()?.getAttribute("aria-label")).toBe(
+      "Docked pipe out to artifact-viewer-input",
+    );
+    expect(join()?.querySelector("[data-docked-strands]")).toBeNull();
+    expect(
+      container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
+    ).toBe("M328,112.5 L372,112.5");
+    const feed = container.querySelector(
+      `[data-port-id="${ARTIFACT_CARD_INPUT_PORT_ID}"]`,
+    );
+    expect(feed?.querySelector('[data-port-ring="single"]')).not.toBeNull();
+    expect(
+      feed?.querySelector('[data-cell-well-stub="single"]'),
+    ).not.toBeNull();
+    expect(feed?.querySelector('[data-cell-well-stub="list"]')).toBeNull();
+
+    render({
+      ...props,
+      graph: {
+        ...graph,
+        cards: [graph.cards[0]!, { ...graph.cards[1]!, col: 18 }],
+      },
+    });
+    expect(join()).toBeNull();
+    expect(
+      container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
+    ).toMatch(/^M328,/);
+  });
+
   it("glows a punched port's hole on hover, with no pipe until a drag", () => {
     const { container } = mountCanvas({
       graph: { ...TEST_GRAPH, pipes: [] },
@@ -1779,7 +1880,7 @@ describe("punched pipe geometry", () => {
     ).toEqual([source, { x: 362.5, y: 112.5 }, { x: 362.5, y: 162.5 }, target]);
   });
 
-  it("pins an artifact card's holes concentrically in its top-left and bottom-right corners", () => {
+  it("pins an artifact card's output hole 22px in from its right and bottom while keeping its input on its row midline", () => {
     const card = {
       id: "photo",
       kind: "artifact" as const,
@@ -1812,7 +1913,7 @@ describe("punched pipe geometry", () => {
       x: 312.5,
       y: 262.5,
     });
-    // The feed's hole takes the top-left corner: 18px in from plate top (26) and left (4).
+    // The feed's hole stays on its row midline so it aligns with operator outputs.
     expect(
       punchedPortCardCentre(card, {
         ...output,
@@ -1820,7 +1921,7 @@ describe("punched pipe geometry", () => {
         direction: "input",
         rowOffset: 2,
       }),
-    ).toEqual({ x: 22, y: 44 });
+    ).toEqual({ x: 22, y: 62.5 });
     // Any other output stays on its row midline.
     expect(
       punchedPortWorldCenter(card, { ...output, id: "out", rowOffset: 3 }),
@@ -2185,7 +2286,7 @@ describe("CellCanvas stack transitions", () => {
     expect(tucks.map((tuck) => tuck.dataset.stackTuckSlot)).toEqual(["1", "2"]);
     // They start where they stood and land on the anchor's back slots.
     expect(tucks[0]!.style.transform).toContain(
-      `translate3d(${12 * 25 + 4}px, ${2 * 25 + 26}px, 0)`,
+      `translate3d(${12 * 25 + 4}px, ${2 * 25 + 20}px, 0)`,
     );
     expect(container.querySelector('[data-card-id="b"]')).toBeNull();
     expect(container.querySelector('[data-card-id="a"]')).not.toBeNull();

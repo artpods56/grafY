@@ -118,7 +118,7 @@ export const SERVICE_PROVIDER_GAP = DEFAULT_NODE_WIDTH / 6;
  * the canvas, so the numbers are copied. A test checks they still match.
  */
 export const OPERATOR_PORT_CELL_SIZE = 25;
-export const OPERATOR_FIRST_PORT_ROW = 2;
+export const OPERATOR_FIRST_PORT_ROW = 1;
 export const OPERATOR_PORT_ROW_PITCH = 2;
 
 export interface NodeTopLeft {

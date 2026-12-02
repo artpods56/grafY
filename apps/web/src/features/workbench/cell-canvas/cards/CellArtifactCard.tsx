@@ -54,7 +54,7 @@ import type {
   InlineArtifactEditingProps,
 } from "../cell-contracts";
 import {
-  artifactPlateCornerRadius,
+  cardPlateCornerRadius,
   type CellStackStyle,
 } from "../cell-glass-stage";
 import {
@@ -86,10 +86,11 @@ import {
  * boxes with the shared card shell: their ports sit on the card's own edges,
  * in the glass stage's wells, with no rail floating outside the card. With
  * punched wells the shell drills each port through the plate instead: an
- * artifact card's two holes sit concentrically in its top-left (input) and
- * bottom-right (output) corners, visual media previews bleed under them,
- * structured/text previews keep per-port side gutters clear of them, and a
- * collection's rows start past its holes.
+ * artifact card's input sits on its row's midline (aligned with operator
+ * ports and flush docked joins) and its output sits in the bottom-right
+ * corner, visual media previews bleed under them, structured/text previews
+ * keep per-port side gutters clear of them, and a collection's rows start
+ * past its holes.
  */
 
 /**
@@ -207,15 +208,17 @@ export function stackDepthTransform(
       transformOrigin: "center bottom",
     };
   }
-  const { maxDegrees, swing } = STACK_BACKS[0];
-  const unitDegrees = Math.min(
-    maxDegrees,
-    (Math.atan(swing / geometry.plateWidth) * 180) / Math.PI,
-  );
+  const unitDegrees = fanUnitDegrees(geometry.plateWidth);
   return {
     transform: `rotate(${-Number((unitDegrees * d).toFixed(2))}deg)`,
     transformOrigin: `${geometry.pin.x}px ${geometry.pin.y}px`,
   };
+}
+
+/** Degrees one fan step turns, capped so a wide plate never swings past `swing`. */
+function fanUnitDegrees(plateWidth: number): number {
+  const { maxDegrees, swing } = STACK_BACKS[0];
+  return Math.min(maxDegrees, (Math.atan(swing / plateWidth) * 180) / Math.PI);
 }
 
 /**
@@ -1017,7 +1020,7 @@ export function ArtifactStackBacks({
 }: {
   card: CellArtifactCardProps["card"];
   corners: NonNullable<CellArtifactCardProps["corners"]>;
-  /** The hole is real: it goes through every back too, at the pin. */
+  /** Each port's hole goes through every back, in that back's own box. */
   punched: boolean;
   peeks: readonly string[];
   backs: number;
@@ -1037,7 +1040,8 @@ export function ArtifactStackBacks({
   const clampedScale = Math.max(0, Math.min(1, depthScale));
   const { plateWidth, plateHeight } = stackBackGeometry(card);
   const output = stackOutputPort(card);
-  const radius = artifactPlateCornerRadius(
+  const ports = card.ports.length > 0 ? card.ports : [output];
+  const radius = cardPlateCornerRadius(
     corners,
     punched ? "punched" : undefined,
   );
@@ -1077,11 +1081,11 @@ export function ArtifactStackBacks({
             ...(punched
               ? punchedHoleMask(
                   card,
-                  [output],
+                  ports,
                   holeOrigin,
                   stackStyle === "deck"
                     ? deckHolePlacement(card, index)
-                    : undefined,
+                    : fanHolePlacement(card, index),
                 )
               : null),
           },
@@ -1104,9 +1108,35 @@ export function ArtifactStackBacks({
 }
 
 /**
- * A fan turns each back about the hole, so in its own box the hole stays put.
- * A deck moves and scales its backs, so the hole is cut where the plate's hole
- * lands in the back's own (untransformed) box, wider by the scale.
+ * A fan turns each back counter-clockwise about the output hole. The inverse
+ * is a clockwise turn of every hole about that same pin, which leaves the
+ * output hole where it is and swings the others into the back's own box.
+ */
+function fanHolePlacement(card: CellArtifactCardProps["card"], slot: number) {
+  const pivot = punchedPortCardCentre(card, stackOutputPort(card));
+  const depth = slot <= 0 ? 1 : 2;
+  const degrees = Number(
+    (fanUnitDegrees(stackBackGeometry(card).plateWidth) * depth).toFixed(2),
+  );
+  const radians = (degrees * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return {
+    scale: 1,
+    centre: (hole: { x: number; y: number }) => {
+      const dx = hole.x - pivot.x;
+      const dy = hole.y - pivot.y;
+      return {
+        x: pivot.x + dx * cos - dy * sin,
+        y: pivot.y + dx * sin + dy * cos,
+      };
+    },
+  };
+}
+
+/**
+ * A deck moves and scales its backs, so each hole is cut where the plate's
+ * hole lands in the back's own (untransformed) box, wider by the scale.
  */
 function deckHolePlacement(card: CellArtifactCardProps["card"], slot: number) {
   const { dropY, scale } = slot <= 0 ? DECK_BACKS[0] : DECK_BACKS[1];

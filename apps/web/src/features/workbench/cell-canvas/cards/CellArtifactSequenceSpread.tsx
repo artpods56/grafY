@@ -22,7 +22,7 @@ import type {
   ArtifactCardSurfaceData,
   ArtifactStackItem,
 } from "../cell-contracts";
-import { artifactPlateCornerRadius, cardPlateFill } from "../cell-glass-stage";
+import { cardPlateCornerRadius, cardPlateFill } from "../cell-glass-stage";
 import type {
   CellCorners,
   CellGlassMaterial,
@@ -367,7 +367,7 @@ export interface CellArtifactSequenceSpreadProps {
   /** How the side stacks draw their backs; defaults to `fan`. */
   stackStyle?: CellStackStyle;
   cardFill?: number;
-  /** The look's well style: punched rounded artifact cards use concentric corners. */
+  /** The look's well style: punched rounded cards use concentric corners. */
   well?: CellWellStyle;
   /** Gap index (0..visibleCount) highlighted while dragging an external card over this spread. */
   externalInsertSlot?: number | null;
@@ -993,7 +993,7 @@ export function CellArtifactSequenceSpread({
   const slotLeft = (slot: number) => slot * cardWidth;
 
   const plateFill = cardPlateFill(material, cardFill);
-  const radius = artifactPlateCornerRadius(corners, well);
+  const radius = cardPlateCornerRadius(corners, well);
   const plateLook = (active: boolean, shadow = true): stylex.StyleXStyles[] => [
     m.plate,
     s.plateShadowFade,

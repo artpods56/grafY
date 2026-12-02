@@ -3,13 +3,11 @@
 import * as React from "react";
 
 import {
-  RECESSED_MENISCUS_REACH,
-  RECESSED_OUTER_RADIUS,
   RecessedWell,
   WellGradients,
   type CellGlassMaterial,
 } from "./cell-glass-stage";
-import { PUNCHED_PORT_INSET } from "./cell-model";
+import { PUNCHED_CARD_CORNER_RADIUS, PUNCHED_PORT_INSET } from "./cell-model";
 import { pipeDesign, type PipeFamily } from "./pipe-visuals";
 
 /**
@@ -25,16 +23,22 @@ import { pipeDesign, type PipeFamily } from "./pipe-visuals";
  * so a card draws correctly with or without a stage on the page.
  */
 
-/** The well's outer lip in the plate. */
-export const PUNCH_OUTER_RADIUS = RECESSED_OUTER_RADIUS;
+/** Padding from a rounded punched card's outer corner edge to the hole's lip. */
+export const PUNCHED_CORNER_PADDING = 8;
+/**
+ * The punched well's outer lip in the plate, concentric with the card's
+ * rounded corner (`inner = outer - padding = 18 - 8 = 10px`).
+ */
+export const PUNCH_OUTER_RADIUS =
+  PUNCHED_CARD_CORNER_RADIUS - PUNCHED_CORNER_PADDING;
 /**
  * Where a port's label may start, from the plate's content edge: clear of
- * the well's lip (and a liquid well's meniscus) with a 3px gap. The lip ends at
+ * the well's lip with a 3px gap. The lip ends at
  * `PUNCHED_PORT_INSET + PUNCH_OUTER_RADIUS` from the card's outer edge, which
  * is 4px plate inset and 1px border further out than the content edge.
  */
 export const PUNCHED_LABEL_INSET = Math.ceil(
-  PUNCHED_PORT_INSET + PUNCH_OUTER_RADIUS + RECESSED_MENISCUS_REACH - 5 + 3,
+  PUNCHED_PORT_INSET + PUNCH_OUTER_RADIUS - 5 + 3,
 );
 
 /** The drawing box, in flow units: the meniscus fits inside it. */
@@ -112,6 +116,8 @@ export function PunchedPortSocket({
           prefix={prefix}
           withFloor={!open}
           open={open}
+          subtle
+          outerRadius={PUNCH_OUTER_RADIUS}
           stubOpacity={stubOpacity}
           stubClipId={boreId}
           glow={hot || hovered}
