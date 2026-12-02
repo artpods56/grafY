@@ -12,8 +12,8 @@
 Node discovery has two surfaces that share one frontend filtering model:
 
 1. **Add node** — global browse/insert for operators, the Graph boundary operators, and the sibling Graphs of the open Project as call nodes.
-2. **Continue from {port}** — compact popup when an output drag ends on empty
-   canvas, listing only compatible downstream nodes.
+2. **Continue from {port}** opens when a wire drag ends on empty canvas. The
+   picker lists consumers for an output and producers for an input.
 
 Artifact types and collection shapes are the browse source of truth. Existing
 port compatibility (`connectionRoutesFor` and collection-mode rules) remains
@@ -72,30 +72,20 @@ the callee's interface.
 
 ## Continue from {port}
 
-When a connection starts from a supported output handle and ends on the empty
-pane:
+When a wire from a port or artifact card ends on empty canvas, **Continue from
+{port title}** opens at the drop point. The pipe leads to the picker's edge so
+the person can see which connection they are completing. Search appears when
+the picker has more than five results.
 
-1. Capture source node, encoded source handle/feed, client anchor, and
-   flow-space drop position.
-2. Materialize a canvas-faithful ghost of the first compatible node at the
-   insertion point, with a dashed wire from the source port to the receiving
-   input. Hovering or focusing another row replaces that ghost in place.
-3. Open a compact picker titled **Continue from {port title}**, placed beside
-   the ghost so it does not cover the preview. Search is focused. Rows use the
-   same purpose-only treatment as Add node: title and a two-line description.
-   The picker shell uses the same hairline border as canvas nodes. The
-   previewed row is a quiet wash with no ink box — the canvas ghost carries
-   “this one.”
-4. List each compatible downstream node once.
-5. One route → selecting the node creates and connects immediately.
-6. Several routes → a second step lists exact input/route choices; the ghost
-   stays and highlights the chosen input. No mutation until confirmed.
+Each compatible node appears once. Selecting a node with one compatible route
+creates and connects it immediately. With several routes, the same picker lists
+the exact ports and routes before confirmation. Escape or an outside click
+dismisses the picker. Back returns to the candidate list.
 
-Placement: ghost top-left at drop x, vertically centered on drop y using shared
-default node dimensions. The picker sits to the right of the ghost, or to the
-left when the right edge of the viewport is too tight. Generic artifact
-bindings go into the initial node document. `add_node` and `add_edge` submit
-together through the semantic authoring path.
+The new card's chosen socket lands on the nearest point of the canvas grid to
+the drop. Insertion and connection submit together through the semantic
+authoring path. The new card takes selection.
 
-Cancel without mutation on Escape, outside click, Back, graph change, or
-permission loss. Input-origin producer discovery remains deferred.
+When the placed node still needs an engine, the person opens the service picker
+from its port. A single auto-bindable provider can connect after the consumer
+reaches the confirmed room head.

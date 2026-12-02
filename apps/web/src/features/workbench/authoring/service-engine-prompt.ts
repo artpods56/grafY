@@ -29,7 +29,7 @@ import {
   OPERATOR_PORT_CELL_SIZE,
   OPERATOR_PORT_ROW_PITCH,
   SERVICE_PROVIDER_GAP,
-  serviceProviderFlowPosition,
+  operatorPortCenterOffset,
   serviceProviderPortAlignY,
   serviceProviderPositionLeftOf,
   type NodeTopLeft,
@@ -122,6 +122,7 @@ export type ServiceEnginePromptState =
       readonly consumerNodeId: string;
       readonly servicePortName: string;
       readonly consumerPosition: NodeTopLeft;
+      readonly origin: "node_selector" | "continue_from_port";
     }
   | {
       readonly phase: "prompting";
@@ -195,7 +196,6 @@ export type ServiceEnginePromptEffect =
       readonly servicePortName: string;
       readonly portTitle: string;
       readonly flowPosition: NodeTopLeft;
-      readonly providerPosition: NodeTopLeft;
       readonly candidates: readonly ContextualCandidate[];
       readonly rows: Readonly<Record<string, ServiceEngineCandidateRow>>;
     }
@@ -584,22 +584,6 @@ function footprintFor(
   return serviceProviderFootprint(spec);
 }
 
-/** A box tall and wide enough for every candidate the ghost might become. */
-function coveringFootprint(
-  specs: readonly NodeSpec[],
-  footprints: ServiceEngineWorld["providerFootprints"],
-): ServiceProviderFootprint {
-  let width = 0;
-  let height = 0;
-  for (const spec of specs) {
-    const size = footprintFor(spec, footprints);
-    if (size.width > width) width = size.width;
-    if (size.height > height) height = size.height;
-  }
-  if (width <= 0 || height <= 0) return PLACEMENT_FOOTPRINT;
-  return { width, height };
-}
-
 function providerOccupies(
   topLeft: NodeTopLeft,
   footprint: ServiceProviderFootprint,
@@ -682,8 +666,7 @@ interface DecideInput {
   };
   readonly world: ServiceEngineWorld;
   readonly draftIds: ServiceEngineDraftIds;
-  /** The Pick engine pill sets this so one auto-bindable provider still opens. */
-  readonly skipAuto: boolean;
+  readonly mode: "auto_only" | "auto_or_picker" | "picker";
 }
 
 interface DecideOutcome {
@@ -717,9 +700,12 @@ function decide(input: DecideInput): DecideOutcome {
 
   const sole = candidates.length === 1 ? candidates[0] : undefined;
   const onlyChoice = sole?.choices.length === 1 ? sole.choices[0] : undefined;
-  if (!input.skipAuto && sole && onlyChoice) {
+  if (input.mode !== "picker" && sole && onlyChoice) {
     const plan = secretPlan(sole.spec, input.world.vault);
-    if (plan.auto) {
+    if (
+      plan.auto &&
+      (input.mode !== "auto_only" || !providerNeedsConfiguration(sole.spec))
+    ) {
       return {
         state: IDLE,
         effect: connectEffect({
@@ -744,19 +730,11 @@ function decide(input: DecideInput): DecideOutcome {
     }
   }
 
-  // The ghost has no chosen provider yet, so its output row is the first one.
-  // Its box covers the tallest candidate so the slot stays clear of all of them.
-  const ghostPosition = serviceProviderPositionClearOf(
-    input.consumer.position,
-    serviceProviderPortAlignY(
-      fixedInputIndex(input.consumer.spec, input.port.name),
-      0,
-    ),
-    input.world.occupiedRects,
-    coveringFootprint(
-      candidates.map((candidate) => candidate.spec),
-      input.world.providerFootprints,
-    ),
+  if (input.mode === "auto_only") return { state: IDLE, effect: null };
+
+  const consumerPortIndex = fixedInputIndex(
+    input.consumer.spec,
+    input.port.name,
   );
   return {
     state: {
@@ -765,7 +743,7 @@ function decide(input: DecideInput): DecideOutcome {
       consumerNodeId: input.consumer.id,
       servicePortName: input.port.name,
       consumerPosition: input.consumer.position,
-      consumerPortIndex: fixedInputIndex(input.consumer.spec, input.port.name),
+      consumerPortIndex,
     },
     effect: {
       type: "open_prompt",
@@ -773,8 +751,12 @@ function decide(input: DecideInput): DecideOutcome {
       consumerNodeId: input.consumer.id,
       servicePortName: input.port.name,
       portTitle: input.port.title?.trim() || input.port.name,
-      flowPosition: serviceProviderFlowPosition(ghostPosition),
-      providerPosition: ghostPosition,
+      flowPosition: {
+        x: input.consumer.position.x,
+        y:
+          input.consumer.position.y +
+          operatorPortCenterOffset(consumerPortIndex),
+      },
       candidates,
       rows: candidateRows(
         candidates,
@@ -817,6 +799,7 @@ export function serviceEnginePromptReducer(
         consumerNodeId: action.consumer.id,
         servicePortName: port.name,
         consumerPosition: action.consumer.position,
+        origin: action.origin,
       };
     }
     case "placement_committed": {
@@ -843,7 +826,10 @@ export function serviceEnginePromptReducer(
           port,
           world: action.world,
           draftIds: action.draftIds,
-          skipAuto: false,
+          mode:
+            state.origin === "continue_from_port"
+              ? "auto_only"
+              : "auto_or_picker",
         }),
         exec,
       );
@@ -865,7 +851,7 @@ export function serviceEnginePromptReducer(
           port,
           world: action.world,
           draftIds: action.draftIds,
-          skipAuto: action.openPicker,
+          mode: action.openPicker ? "picker" : "auto_or_picker",
         }),
         exec,
       );

@@ -238,6 +238,7 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
     plugId: string,
   ) => void;
   onOperatorToggleAppendix?: (cardId: string) => void;
+  activeServicePort?: { cardId: string; portId: string } | null;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
   onAnnotationColorChange?: (
@@ -533,6 +534,7 @@ export function CellCanvas({
   onOperatorAddPlug,
   onOperatorRemovePlug,
   onOperatorToggleAppendix,
+  activeServicePort,
   onPickServiceEngine,
   onAnnotationColorChange,
   onArtifactInspect,
@@ -2123,8 +2125,15 @@ export function CellCanvas({
             cellPortKey(wiring.fromPort.direction, wiring.fromPort.id),
           ])
         : laidPortIds;
-    const activePortKey =
-      hotPortKey && hotPortKey.startsWith(`${card.id}:`) ? hotPortKey : null;
+    const openServicePortId =
+      activeServicePort?.cardId === card.id
+        ? activeServicePort.portId
+        : undefined;
+    const activePortKey = openServicePortId
+      ? `${card.id}:${cellPortKey("input", openServicePortId)}`
+      : hotPortKey?.startsWith(`${card.id}:`)
+        ? hotPortKey
+        : null;
     const surface = surfaceById[card.id];
     let resolvedCard = editable ? card : { ...card, resizable: false };
     if (focusCells) {
@@ -2188,7 +2197,10 @@ export function CellCanvas({
             onConfigChange={editable ? onOperatorConfigChange : undefined}
             onToggleConfigSection={onOperatorToggleConfigSection}
             onToggleAppendix={onOperatorToggleAppendix}
-            onPickServiceEngine={editable ? onPickServiceEngine : undefined}
+            openServicePortId={focused ? undefined : openServicePortId}
+            onPickServiceEngine={
+              editable && !focused ? onPickServiceEngine : undefined
+            }
           />
         );
       case "artifact":

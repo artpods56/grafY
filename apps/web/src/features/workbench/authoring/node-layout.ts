@@ -159,19 +159,6 @@ export function serviceProviderPositionLeftOf(
   };
 }
 
-/**
- * Discovery treats `flowPosition.y` as the card's vertical center and subtracts
- * half {@link DEFAULT_NODE_PLACEMENT_HEIGHT} when it commits. This is the flow
- * point whose ghost and placed card land on `topLeft` and stay clear of the
- * consumer.
- */
-export function serviceProviderFlowPosition(topLeft: NodeTopLeft): NodeTopLeft {
-  return {
-    x: topLeft.x,
-    y: topLeft.y + DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
-  };
-}
-
 export function hydrateNodeLayout(
   layout: SavedNodeLayout | null | undefined,
   bounds?: LayoutClampBounds,

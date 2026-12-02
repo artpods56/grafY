@@ -111,7 +111,7 @@ import {
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
 import { validateConfig } from "../config-ui/config-schema";
-import { DEFAULT_NODE_PLACEMENT_HEIGHT } from "../authoring/node-layout";
+import { placeOperatorAtPort } from "../cell-canvas/cell-operator-adapter";
 import { useNodeSecrets } from "../execution/useNodeSecrets";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
@@ -269,7 +269,7 @@ import {
   CELL_SIZE,
   cardWorldRect,
   cellToWorldOrigin,
-  portWorldCenter,
+  portAnchorCenter,
   type WorldPoint,
 } from "../cell-canvas/cell-model";
 import {
@@ -2553,12 +2553,15 @@ function WorkbenchBody({
 
       const edgeId = `edge-${createUuid()}`;
       const selection = connectionRouteSelection(choice.route);
-      const placedPosition = {
-        x: contextualDiscovery.flowPosition.x,
-        y:
-          contextualDiscovery.flowPosition.y -
-          DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
-      };
+      const placedPosition = placeOperatorAtPort({
+        data,
+        registry,
+        portName: choice.candidatePort.name,
+        plugId,
+        direction: choice.candidatePort.direction,
+        drop: contextualDiscovery.flowPosition,
+        punched: cellLook.well === "punched",
+      });
       const nodeCommand = addNodeCommand(id, data, placedPosition);
 
       if (contextualDiscovery.sourceEndpoint.kind === "artifact-card") {
@@ -2673,6 +2676,7 @@ function WorkbenchBody({
       canEditProject,
       authoredDocumentRef,
       chooseProvider,
+      cellLook.well,
       clearRunError,
       closeContextualDiscovery,
       contextualDiscovery,
@@ -2687,6 +2691,15 @@ function WorkbenchBody({
   const activeContextualDiscovery =
     canEditProject && !running && contextualDiscovery?.graphId === openGraphId
       ? contextualDiscovery
+      : null;
+
+  const activeServicePort =
+    activeContextualDiscovery?.trigger === "port_prompt" &&
+    activeContextualDiscovery.sourceEndpoint.kind === "port"
+      ? {
+          cardId: activeContextualDiscovery.sourceNodeId,
+          portId: activeContextualDiscovery.sourceEndpoint.portName,
+        }
       : null;
 
   /** Adds an annotation with its corner at `at`, else mid-canvas. */
@@ -3987,22 +4000,24 @@ function WorkbenchBody({
     );
     if (card) {
       discoverySourceCardRect = cardWorldRect(card);
-      if (activeContextualDiscovery.sourceEndpoint.kind === "artifact-card") {
-        const port = card.ports.find(
-          ({ id, direction }) =>
-            id === ARTIFACT_CARD_OUTPUT_HANDLE && direction === "output",
+      const endpoint = activeContextualDiscovery.sourceEndpoint;
+      const portId =
+        endpoint.kind === "artifact-card"
+          ? ARTIFACT_CARD_OUTPUT_HANDLE
+          : endpoint.plugId
+            ? `${endpoint.portName}::${endpoint.plugId}`
+            : endpoint.portName;
+      const portDirection =
+        endpoint.kind === "artifact-card" ? "output" : endpoint.direction;
+      const port = card.ports.find(
+        ({ id, direction }) => id === portId && direction === portDirection,
+      );
+      if (port) {
+        discoverySourcePoint = portAnchorCenter(
+          card,
+          port,
+          cellLook.well === "punched",
         );
-        if (port) discoverySourcePoint = portWorldCenter(card, port);
-      } else {
-        const endpoint = activeContextualDiscovery.sourceEndpoint;
-        const portId = endpoint.plugId
-          ? `${endpoint.portName}::${endpoint.plugId}`
-          : endpoint.portName;
-        const port = card.ports.find(
-          ({ id, direction }) =>
-            id === portId && direction === endpoint.direction,
-        );
-        if (port) discoverySourcePoint = portWorldCenter(card, port);
       }
     }
   }
@@ -4355,8 +4370,20 @@ function WorkbenchBody({
                   )
                 }
                 onOperatorToggleAppendix={toggleAppendix}
+                activeServicePort={activeServicePort}
                 onPickServiceEngine={
-                  localAuthoringEnabled ? pickEngine : undefined
+                  localAuthoringEnabled
+                    ? (cardId, portId) => {
+                        if (
+                          activeServicePort?.cardId === cardId &&
+                          activeServicePort.portId === portId
+                        ) {
+                          closePrompt();
+                        } else {
+                          pickEngine(cardId, portId);
+                        }
+                      }
+                    : undefined
                 }
                 onAnnotationColorChange={(cardId, color) =>
                   updateAnnotationColor(cardId, annotationHexFromToken(color))
@@ -4414,6 +4441,7 @@ function WorkbenchBody({
                     registry={registry}
                     sourcePoint={discoverySourcePoint}
                     sourceCardRect={discoverySourceCardRect}
+                    look={cellLook}
                     canInsert={localAuthoringEnabled}
                     insertDisabledReason={localAuthoringBlockedMessage}
                     onClose={() => {

@@ -55,9 +55,19 @@ Visibility in `/v1/workspaces/{workspace_id}/nodes` is governed by two layers:
 
 **Discovery-only invariant:** Packs and `catalog.toml` only toggle `catalog_visible` (`listed`). Every registered node remains present in `/v1/workspaces/{workspace_id}/nodes` so existing saved Projects always hydrate, render, and execute cleanly without turning into `runnable: false` placeholders. Pack state never enters node fingerprints, execution signatures, or stored results.
 
-### 4. Separate provider cards with auto-prompted connection
+### 4. Separate provider cards and service-port selection
 
-Provider nodes remain separate canvas objects because each provider owns independent configuration and Vault credential selection. When a user locally places a consumer with an unsatisfied required service input, the workbench auto-wires (and writes the Shared credential binding when applicable) only when a single enabled provider is unambiguously auto-bindable (0 secrets, deployment default, or 1 matching Shared Workspace credential), opens the contextual engine picker beside the port otherwise, or shows an empty-state port affordance when no provider is enabled.
+Provider nodes remain separate canvas objects because each provider owns its
+configuration and Vault credential selection. The workbench auto-connects when
+a single enabled provider is unambiguously auto-bindable. This requires no
+secrets, a deployment default, or one matching Shared Workspace credential per
+secret input.
+
+After a wire drop, automatic connection also requires defaults for mandatory
+configuration. When an engine still needs choosing, the new card exposes the
+picker on its service port. Inserting a consumer from Add node can open the
+picker immediately. If no provider is enabled, the service port shows the
+empty state.
 
 ## Consequences
 

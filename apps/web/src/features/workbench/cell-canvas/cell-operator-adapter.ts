@@ -25,8 +25,10 @@ import {
   type SavedNodeLayout,
   serializeNodeLayout,
 } from "../authoring/node-layout";
-import { initialInputPlugs } from "../authoring/input-plugs";
-import { defaultNodeConfig, defaultNodeLayout } from "../authoring/types";
+import {
+  createWorkflowNodeData,
+  type WorkflowNodeData,
+} from "../authoring/types";
 import {
   resolveGraphSemantics,
   type ResolvedGraphSemantics,
@@ -36,6 +38,7 @@ import {
   COLLECTION_PORT,
   isCollectionSpec,
 } from "../authoring/collection-spec";
+import { addNodeCommand } from "../authoring/graph-document-adapter";
 import type {
   AuthoredGraphDocument,
   AuthoredGraphEdge,
@@ -92,6 +95,8 @@ import {
 } from "./cell-adapter-shared";
 import {
   CELL_SIZE,
+  portAnchorCenter,
+  type WorldPoint,
   FIRST_PORT_ROW,
   PORT_ROW_PITCH,
   STRIP_FIRST_PORT_ROW,
@@ -684,15 +689,9 @@ export function buildOperatorCardsAndSurfaces(
   return { cards, surfaces, specsByNode };
 }
 
-/**
- * Pixel size of a provider that has not been placed: the same card the canvas
- * builds from the spec, its default config, and its default layout. Placement
- * uses this so the new card is not assumed to be 300×220.
- */
-export function freshOperatorCardSize(
-  spec: NodeSpec,
-  registry: NodeRegistry,
-): { readonly width: number; readonly height: number } {
+/** Build the same card a node would draw at the canvas origin. */
+function freshOperatorCard(data: WorkflowNodeData, registry: NodeRegistry) {
+  const { spec } = data;
   const listed = registry.nodes.some(
     (node) =>
       node.operator_id === spec.operator_id &&
@@ -702,29 +701,21 @@ export function freshOperatorCardSize(
   const { cards } = buildOperatorCardsAndSurfaces(
     {
       name: "",
-      nodes: [
-        {
-          id: "fresh-provider",
-          kind: "builtin",
-          operator_id: spec.operator_id,
-          operator_version: spec.operator_version,
-          position: { x: 0, y: 0 },
-          layout: serializeNodeLayout(defaultNodeLayout(spec)),
-          artifact_type_bindings: [],
-          input_plugs: initialInputPlugs(spec).map((plug) => ({
-            id: plug.id,
-            port: plug.portName,
-          })),
-          config: defaultNodeConfig(spec),
-        },
-      ],
+      nodes: [addNodeCommand("fresh-operator", data, { x: 0, y: 0 }).node],
       edges: [],
       origins: [],
       agents: [],
     },
     { ...registry, nodes },
   );
-  const card = cards[0];
+  return cards[0];
+}
+
+export function freshOperatorCardSize(
+  spec: NodeSpec,
+  registry: NodeRegistry,
+): { readonly width: number; readonly height: number } {
+  const card = freshOperatorCard(createWorkflowNodeData(spec), registry);
   if (!card) {
     return {
       width: DEFAULT_NODE_WIDTH,
@@ -735,6 +726,38 @@ export function freshOperatorCardSize(
     width: card.widthCells * CELL_SIZE,
     height: card.heightCells * CELL_SIZE,
   };
+}
+
+/** Put the chosen socket on the nearest point of the canvas lattice to the drop. */
+export function placeOperatorAtPort({
+  data,
+  registry,
+  portName,
+  plugId,
+  direction,
+  drop,
+  punched,
+}: {
+  data: WorkflowNodeData;
+  registry: NodeRegistry;
+  portName: string;
+  plugId?: string;
+  direction: Port["direction"];
+  drop: WorldPoint;
+  punched: boolean;
+}): WorldPoint {
+  const card = freshOperatorCard(data, registry);
+  const id = targetPortId(portName, plugId);
+  const port = card?.ports.find(
+    (port) => port.id === id && port.direction === direction,
+  );
+  if (!card || !port) return drop;
+  const anchor = portAnchorCenter(card, port, punched);
+  const { col, row } = cellOriginFromWorld({
+    x: drop.x - anchor.x,
+    y: drop.y - anchor.y,
+  });
+  return cellToWorldOrigin(col, row);
 }
 
 function serviceInputIsConnected(
@@ -759,8 +782,8 @@ function serviceInputIsConnected(
 
 function pickEngineLabel(port: Port): string {
   const title = port.title?.trim();
-  if (!title || title.toLowerCase() === "engine") return "+ Pick engine";
-  return `+ Pick ${title}`;
+  if (!title || title.toLowerCase() === "engine") return "Pick engine";
+  return `Pick ${title}`;
 }
 
 function servicePortPromptsFor(

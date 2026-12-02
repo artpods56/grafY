@@ -25,7 +25,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 import {
   CellContextualNodeDiscovery,
-  popupPositionBesidePreview,
+  discoveryPopupPosition,
   type ContextualDiscoverySession,
 } from "./ContextualNodeDiscovery";
 
@@ -192,170 +192,61 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const GHOST = {
-  left: 80,
-  top: 120,
-  right: 380,
-  bottom: 340,
-  width: 300,
-  height: 220,
-};
+describe("discovery popup placement", () => {
+  const bounds = { left: 12, top: 12, right: 1012, bottom: 756 };
+  const drop = {
+    anchor: { x: 440, y: 210 },
+    width: 260,
+    height: 145,
+    bounds,
+    direction: "downstream" as const,
+    source: { left: 60, top: 140, right: 360, bottom: 350 },
+    portPrompt: false,
+  };
 
-describe("popupPositionBesidePreview", () => {
-  it("places a downstream menu to the right of the canvas preview when there is room", () => {
-    expect(
-      popupPositionBesidePreview(
-        GHOST,
-        { x: 80, y: 120 },
-        340,
-        480,
-        { width: 1200, height: 800 },
-        "downstream",
-      ),
-    ).toEqual({ left: 396, top: 120 });
+  it("puts the menu edge at a downstream drop", () => {
+    expect(discoveryPopupPosition(drop)).toEqual({ left: 440, top: 192 });
   });
 
-  it("places a downstream menu below the preview when the right side is blocked", () => {
+  it("stacks the menu near an edge when there is no room on the preferred side", () => {
     expect(
-      popupPositionBesidePreview(
-        {
-          left: 980,
-          top: 80,
-          right: 1280,
-          bottom: 300,
-          width: 300,
-          height: 220,
-        },
-        { x: 980, y: 80 },
-        340,
-        200,
-        { width: 1400, height: 900 },
-        "downstream",
-      ),
-    ).toEqual({ left: 980, top: 316 });
+      discoveryPopupPosition({ ...drop, anchor: { x: 920, y: 210 } }),
+    ).toEqual({ left: 752, top: 218 });
   });
 
-  it("places a downstream menu above the preview when right and below are blocked", () => {
+  it("anchors upstream discovery on the left", () => {
     expect(
-      popupPositionBesidePreview(
-        {
-          left: 980,
-          top: 500,
-          right: 1280,
-          bottom: 720,
-          width: 300,
-          height: 220,
-        },
-        { x: 980, y: 500 },
-        340,
-        200,
-        { width: 1400, height: 800 },
-        "downstream",
-      ),
-    ).toEqual({ left: 980, top: 284 });
+      discoveryPopupPosition({ ...drop, direction: "upstream", source: null }),
+    ).toEqual({ left: 180, top: 192 });
   });
 
-  it("clamps a downstream menu instead of flipping onto the source", () => {
+  it("clears the card and lines up with its service socket", () => {
     expect(
-      popupPositionBesidePreview(
-        {
-          left: 40,
-          top: 40,
-          right: 1360,
-          bottom: 760,
-          width: 1320,
-          height: 720,
-        },
-        { x: 40, y: 40 },
-        340,
-        480,
-        { width: 1400, height: 800 },
-        "downstream",
-        {
-          rect: { left: 0, top: 0, right: 40, bottom: 800 },
-        },
-      ),
-    ).toEqual({ left: 1048, top: 40 });
-  });
-
-  it("places an upstream menu to the left of the preview when there is room", () => {
-    expect(
-      popupPositionBesidePreview(
-        {
-          left: 500,
-          top: 100,
-          right: 800,
-          bottom: 320,
-          width: 300,
-          height: 220,
-        },
-        { x: 800, y: 100 },
-        340,
-        200,
-        { width: 1400, height: 900 },
-        "upstream",
-      ),
-    ).toEqual({ left: 144, top: 100 });
-  });
-
-  it("places an upstream menu below the preview instead of over the consumer", () => {
-    expect(
-      popupPositionBesidePreview(
-        { left: 20, top: 80, right: 320, bottom: 280, width: 300, height: 200 },
-        { x: 320, y: 80 },
-        340,
-        180,
-        { width: 1400, height: 900 },
-        "upstream",
-      ),
-    ).toEqual({ left: 20, top: 296 });
-  });
-
-  it("places an upstream menu above the preview when left and below are blocked", () => {
-    expect(
-      popupPositionBesidePreview(
-        {
-          left: 20,
-          top: 500,
-          right: 320,
-          bottom: 720,
-          width: 300,
-          height: 220,
-        },
-        { x: 320, y: 500 },
-        340,
-        200,
-        { width: 1400, height: 800 },
-        "upstream",
-      ),
-    ).toEqual({ left: 20, top: 284 });
-  });
-
-  it("skips a side that would cover the source when another side is free", () => {
-    expect(
-      popupPositionBesidePreview(
-        GHOST,
-        { x: 80, y: 120 },
-        340,
-        200,
-        { width: 1400, height: 900 },
-        "downstream",
-        { rect: { left: 396, top: 120, right: 736, bottom: 320 } },
-      ),
-    ).toEqual({ left: 80, top: 356 });
-  });
-
-  it("keeps a compact menu inside a phone viewport", () => {
-    expect(
-      popupPositionBesidePreview(null, { x: 300, y: 460 }, 296, 456, {
-        width: 320,
-        height: 480,
+      discoveryPopupPosition({
+        ...drop,
+        anchor: { x: 642, y: 312 },
+        direction: "upstream",
+        source: { left: 620, top: 210, right: 920, bottom: 460 },
+        portPrompt: true,
+        width: 240,
       }),
-    ).toEqual({ left: 12, top: 12 });
+    ).toEqual({ left: 372, top: 294 });
+  });
+
+  it("keeps a near-full-width menu within the mobile viewport", () => {
+    expect(
+      discoveryPopupPosition({
+        ...drop,
+        bounds: { left: 12, top: 68, right: 308, bottom: 468 },
+        width: 296,
+        anchor: { x: 310, y: 390 },
+        source: null,
+      }),
+    ).toEqual({ left: 12, top: 237 });
   });
 });
 
-describe("ContextualNodeDiscovery", () => {
+describe("CellContextualNodeDiscovery", () => {
   it("offers compatible nodes from an artifact card without a second card action", async () => {
     const catalog = registry();
     const source = artifactCardOutputPort({
@@ -461,17 +352,26 @@ describe("ContextualNodeDiscovery", () => {
             }) satisfies MediaQueryList,
         ),
       );
-      const { container } = await renderDiscovery();
+      const catalog = registry();
+      const session = sessionFor(catalog);
+      const candidates = Array.from({ length: 6 }, (_, index) => {
+        const candidate = session.candidates[0]!;
+        return {
+          ...candidate,
+          spec: { ...candidate.spec, operator_id: `test.${index}` },
+        };
+      });
+      const { container } = await renderDiscovery({
+        session: { ...session, candidates },
+      });
       const search = container.querySelector<HTMLInputElement>(
         '[aria-label="Search compatible nodes"]',
       );
+      expect(search).not.toBeNull();
 
       await vi.waitFor(() => {
         expect(document.activeElement === search).toBe(shouldFocus);
       });
-      expect(container.textContent).toContain(
-        shouldFocus ? "Hover to preview · Enter adds" : "Tap to choose a node",
-      );
     },
   );
 
@@ -546,9 +446,6 @@ describe("ContextualNodeDiscovery", () => {
     const { container } = await renderDiscovery();
     const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.style.maxHeight).toContain("400px");
-    expect(
-      container.querySelector('[data-cell-viewport-layer="over-cards"]'),
-    ).not.toBeNull();
 
     await React.act(async () => {
       visualHeight = 300;
@@ -601,7 +498,7 @@ describe("ContextualNodeDiscovery", () => {
     expect(onConfirm.mock.calls[0]?.[1].candidatePort.name).toBe("body");
   });
 
-  it("lists purpose copy and previews the first node on the canvas", async () => {
+  it("shows a compact list without search or a ghost card", async () => {
     await renderDiscovery();
 
     expect(document.body.textContent).toContain("Transform text description");
@@ -622,34 +519,27 @@ describe("ContextualNodeDiscovery", () => {
         (option) => option.getAttribute("aria-selected") === "true",
       ),
     ).toHaveLength(1);
-    const preview = document.querySelector(
-      '[data-cell-viewport-layer="over-cards"] article',
-    );
-    expect(preview).toBeTruthy();
-    expect(preview?.getAttribute("aria-label")).toMatch(/text/i);
-  });
-
-  it("moves the canvas preview when another candidate is hovered", async () => {
-    await renderDiscovery();
-
-    const annotate = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Annotate text"),
-    );
-    await React.act(async () => {
-      annotate?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-    });
-
-    const preview = document.querySelector(
-      '[data-cell-viewport-layer="over-cards"]',
-    );
-    expect(preview?.textContent).toContain("Annotate text");
+    expect(
+      document.querySelector('input[type="text"], input[aria-label]'),
+    ).toBeNull();
+    expect(document.querySelector("[data-discovery-preview]")).toBeNull();
+    expect(
+      document.querySelector<HTMLElement>('[role="dialog"]')?.style.width,
+    ).toBe("260px");
   });
 
   it("closes on Escape without confirming", async () => {
     const onClose = vi.fn();
-    await renderDiscovery({ onClose });
+    const { container } = await renderDiscovery({ onClose });
+    const option =
+      container.querySelector<HTMLButtonElement>('[role="option"]');
+    if (!option) throw new Error("Missing option");
+    option.addEventListener("keydown", (event) => event.stopPropagation());
     await React.act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      option.focus();
+      option.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
     });
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -676,34 +566,6 @@ describe("ContextualNodeDiscovery", () => {
       "text.transform",
     );
     expect(onConfirm.mock.calls[0]?.[1].candidatePort.direction).toBe("output");
-  });
-
-  it("renders the discovery preview in the world layer", async () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    roots.set(root, container);
-    const registryValue = registry();
-    const onConfirm = vi.fn();
-
-    await React.act(async () => {
-      root.render(
-        <CellContextualNodeDiscovery
-          session={sessionFor(registryValue)}
-          registry={registryValue}
-          sourcePoint={{ x: 200, y: 150 }}
-          canInsert
-          onClose={vi.fn()}
-          onConfirm={onConfirm}
-        />,
-      );
-      await Promise.resolve();
-    });
-
-    expect(
-      container.querySelector('[data-cell-viewport-layer="over-cards"]'),
-    ).not.toBeNull();
-    expect(document.body.textContent).toContain("Continue from Text");
   });
 
   it("asks which engine and shows what each one can produce", async () => {
@@ -733,12 +595,14 @@ describe("ContextualNodeDiscovery", () => {
         },
       },
       onPlaceOutputCard: () => {},
+      sourcePoint: { x: 400, y: 300 },
     });
 
-    const dialog = document.querySelector('[role="dialog"]');
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     expect(dialog?.getAttribute("aria-label")).toBe("Choose OCR engine");
+    expect(dialog?.style.width).toBe("240px");
     expect(document.body.textContent).toContain("Choose OCR engine");
-    expect(document.body.textContent).toContain("2 compatible engines");
+    expect(document.body.textContent).toContain("2 engines");
     expect(document.body.textContent).not.toContain("Continue from");
     expect(document.body.textContent).not.toContain("Place output card");
     expect(
@@ -753,23 +617,10 @@ describe("ContextualNodeDiscovery", () => {
         ?.textContent,
     ).toBe("Ready (local)");
 
-    const input = document.querySelector(
-      'input[aria-label="Search compatible nodes"]',
-    );
-    if (!(input instanceof HTMLInputElement)) {
-      throw new Error("missing search");
-    }
-    const setValue = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set;
-    await React.act(async () => {
-      setValue?.call(input, "needs api key");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-
-    expect(document.body.textContent).toContain("Annotate text");
-    expect(document.body.textContent).not.toContain("Transform text");
+    expect(dialog?.querySelector("input")).toBeNull();
+    expect(dialog?.textContent).not.toContain("Transform text description");
+    expect(document.querySelector("[data-discovery-pipe]")).toBeNull();
+    expect(document.querySelector("[data-discovery-preview]")).toBeNull();
   });
 
   it("reserves bottom dock clearance on short landscape viewports", async () => {

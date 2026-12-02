@@ -598,12 +598,15 @@ instance derivation after the binding is saved.
 
 ### Engine picker and Undo
 
-A local placement arms the picker, which waits for the consumer to appear in
-the confirmed room head. Connecting an engine sends a second batch containing
-the provider and service edge. Undo removes that provider and edge, leaving
-the consumer. A Shared binding lives outside the Graph document. Removing
-the provider leaves its binding unreferenced, and the node-secret service
-resolves bindings only for nodes in the current Graph.
+After local placement, the workbench waits for the consumer to appear in the
+confirmed room head before attempting automatic engine connection. A wire drop
+leaves any remaining provider choice on the service port.
+
+Connecting an engine sends the provider and service edge in a second batch.
+Undo removes the provider and edge and leaves the consumer. A Shared binding
+lives outside the Graph document. Removing the provider leaves its binding
+unreferenced, and the node-secret service resolves bindings only for nodes in
+the current Graph.
 
 The API reports deployment-default availability for existing nodes on a saved
 Graph. The picker uses that signal when it has a matching configuration.

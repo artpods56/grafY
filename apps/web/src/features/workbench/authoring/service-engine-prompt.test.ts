@@ -329,6 +329,7 @@ describe("service engine prompt", () => {
       consumerNodeId: "node-ocr",
       servicePortName: "engine",
       consumerPosition: POSITION,
+      origin: "node_selector",
     });
     expect(armed.effects).toEqual([]);
   });
@@ -523,14 +524,41 @@ describe("service engine prompt", () => {
       expect(result.state.phase).toBe("prompting");
       expect(effect.portTitle).toBe("OCR engine");
       expect(effect.flowPosition).toEqual({
-        x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
-        y: POSITION.y + DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
+        x: POSITION.x,
+        y: POSITION.y + 62.5,
       });
       expect(effect.rows["reducto.ocr@1"]).toMatchObject({
         readiness: entry.readiness,
         pills: ["Text blocks"],
       });
     }
+  });
+
+  it.each([[reducto], [mistral, reducto]])(
+    "leaves engine selection for a separate gesture after a wire drop",
+    (...providers) => {
+      const armed = step(IDLE, place("continue_from_port")).state;
+      const settled = step(armed, commit(armed, consumer(), world(providers)));
+      expect(settled.state).toBe(IDLE);
+      expect(settled.effects).toEqual([]);
+    },
+  );
+
+  it("leaves an engine that needs configuration for the user to pick after a wire drop", () => {
+    const unconfigured = {
+      ...localEngine,
+      config_schema: {
+        required: ["model"],
+        properties: { model: { type: "string" } },
+      },
+    };
+    const armed = step(IDLE, place("continue_from_port")).state;
+    const settled = step(
+      armed,
+      commit(armed, consumer(), world([unconfigured])),
+    );
+    expect(settled.state).toBe(IDLE);
+    expect(settled.effects).toEqual([]);
   });
 
   it("opens the picker for two visible providers and ignores a hidden third", () => {
@@ -854,8 +882,8 @@ describe("service engine prompt", () => {
       openPicker: true,
     });
     expect(openOf(opened.effects).flowPosition).toEqual({
-      x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
-      y: POSITION.y + shift + DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
+      x: POSITION.x,
+      y: POSITION.y + 112.5,
     });
   });
 
@@ -901,24 +929,7 @@ describe("service engine prompt", () => {
     });
   });
 
-  it("opens the picker below an artifact card sitting in the left slot", () => {
-    const obstacle = leftSlot();
-    const armed = step(IDLE, place()).state;
-    const result = step(
-      armed,
-      commit(armed, consumer(), world([mistral, reducto], {}, [obstacle])),
-    );
-    const effect = openOf(result.effects);
-    const clearY = obstacle.y + obstacle.height + SERVICE_PROVIDER_GAP;
-    expect(effect.providerPosition).toEqual({ x: obstacle.x, y: clearY });
-    expect(effect.flowPosition).toEqual({
-      x: obstacle.x,
-      y: clearY + DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
-    });
-    expect(boxesOverlap(effect.providerPosition, obstacle)).toBe(false);
-  });
-
-  it("clears an obstacle for the ghost and for a provider chosen on its second output", () => {
+  it("clears an obstacle when the chosen provider's service is its second output", () => {
     const log = artifactPortFixture({
       name: "log",
       title: "Log",
@@ -937,9 +948,6 @@ describe("service engine prompt", () => {
     );
     const opened = openOf(prompting.effects);
     const clearY = obstacle.y + obstacle.height + SERVICE_PROVIDER_GAP;
-    expect(opened.providerPosition).toEqual({ x: obstacle.x, y: clearY });
-    expect(boxesOverlap(opened.providerPosition, obstacle)).toBe(false);
-
     const candidate = opened.candidates.find(
       (entry) => entry.spec.operator_id === "shifted.ocr",
     );

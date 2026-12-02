@@ -2952,13 +2952,21 @@ describe("engine picker and pre-run output dimming", () => {
     const { card, surface } = operatorOf(built, "ocr.read_document");
     expect(surface.servicePortPrompts?.engine).toEqual({
       mode: "pick",
-      label: "+ Pick OCR engine",
+      label: "Pick OCR engine",
     });
     const withHandler = paintOperator(card, surface, {
       onPickServiceEngine: () => {},
     });
     expect(withHandler).toContain('data-pick-engine="engine"');
-    expect(withHandler).toContain("+ Pick OCR engine");
+    expect(withHandler).toContain('aria-label="Pick OCR engine"');
+    expect(withHandler).toMatch(
+      /<button[^>]*data-pick-engine="engine"[^>]*>[^]*?OCR engine[^]*?data-port-required="engine"[^]*?<\/button>/,
+    );
+    const open = paintOperator(card, surface, {
+      onPickServiceEngine: () => {},
+      openServicePortId: "engine",
+    });
+    expect(open).toContain('aria-expanded="true"');
     expect(withHandler).not.toContain('data-port-tab="engine"');
     expect(withHandler).toContain('data-port-required="engine"');
     const withoutHandler = paintOperator(card, surface);
