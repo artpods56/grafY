@@ -241,14 +241,22 @@ export function discoveryPopupPosition(
   slot: ScreenRect,
   bounds: ScreenRect,
   contentHeight: number,
+  anchor: "header" | "above" = "above",
 ) {
   const width = Math.min(slot.right - slot.left, bounds.right - bounds.left);
   const height = Math.min(POPUP_MAX_HEIGHT, contentHeight);
+  // While the slot is an empty footprint, the selector docks on its header
+  // line, like the header of the card that will land there. With a preview
+  // card on the slot it floats above the card so both stay visible.
   const above = slot.top - SLOT_GAP - bounds.top;
   const below = bounds.bottom - slot.bottom - SLOT_GAP;
-  const placeAbove = height <= above || (height > below && above >= below);
+  const placeAbove =
+    anchor === "above"
+      ? height <= above || (height > below && above >= below)
+      : false;
   // If the card fills the screen, keep the controls reachable.
-  const available = placeAbove ? above : below;
+  const available =
+    anchor === "header" ? bounds.bottom - slot.top : placeAbove ? above : below;
   const maxHeight = Math.min(
     POPUP_MAX_HEIGHT,
     Math.max(110, available),
@@ -257,7 +265,9 @@ export function discoveryPopupPosition(
   const actualHeight = Math.min(height, maxHeight);
   const top = placeAbove
     ? slot.top - SLOT_GAP - actualHeight
-    : slot.bottom + SLOT_GAP;
+    : anchor === "header"
+      ? slot.top
+      : slot.bottom + SLOT_GAP;
   return {
     width,
     maxHeight,
@@ -385,6 +395,7 @@ export function CellContextualNodeDiscovery({
         (!compact && viewport.visualHeight <= 520 ? 72 : POPUP_MARGIN),
     },
     height,
+    preview ? "above" : "header",
   );
   const radius = cellCornerRadius(look.corners);
   const end = preview?.socket ?? socket;

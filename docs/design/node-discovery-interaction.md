@@ -72,11 +72,14 @@ the callee's interface.
 ## Connect a node
 
 Dragging a wire from an output port, an artifact card, or an input port shows a
-dashed 12 × 6 cell footprint. Its socket faces the source. When the footprint
-overlaps a card, it reads **No space** and releasing the wire cancels the gesture.
+12 × 6 cell footprint with the same animated dotted landing outline the canvas
+uses while a card is dragged. Its socket faces the source. When the footprint
+overlaps a card, the outline reads **No space** and releasing the wire cancels
+the gesture.
 
-A free drop opens a searchable list above the footprint, or below when space is
-tight. It groups compatible nodes in the same Pack order as Add node. A solid
+A free drop opens a searchable list docked on the footprint's header line, or
+above it when a preview card already occupies the slot. It groups compatible
+nodes in the same Pack order as Add node. A solid
 pipe ending in a circle connector connects the source to the empty socket. Hover highlights a row. A click
 or arrow key selects it, checks the row, and draws the actual card with its
 matching socket at the drop. The card may need more space than the initial

@@ -1,10 +1,16 @@
 import { tokens } from "@/lib/stylex/tokens.stylex";
-import { CELL_SIZE, type CellRect, type WorldPoint } from "./cell-model";
 
+import { CELL_SIZE, type CellRect, type WorldPoint } from "./cell-model";
+import { CellLandingOutline } from "./CellGlassOverlays";
+
+/**
+ * The wire-drop footprint: the same animated dotted landing outline the
+ * canvas shows while a card is dragged, tinted by the discovery pipe.
+ */
 export function DiscoverySkeleton({
   rect,
   socket: _socket,
-  radius,
+  radius: _radius,
   blocked = false,
 }: {
   rect: CellRect;
@@ -17,43 +23,35 @@ export function DiscoverySkeleton({
   const width = rect.widthCells * CELL_SIZE,
     height = rect.heightCells * CELL_SIZE;
   return (
-    <svg
+    <div
       aria-hidden="true"
       data-discovery-skeleton={blocked ? "blocked" : "free"}
-      width={width}
-      height={height}
-      style={{
-        position: "absolute",
-        left,
-        top,
-        overflow: "visible",
-        pointerEvents: "none",
-        color: blocked ? tokens.colorDanger : tokens.colorSubtle,
-      }}
+      style={{ pointerEvents: "none" }}
     >
-      <rect
-        x={1}
-        y={1}
-        width={width - 2}
-        height={height - 2}
-        rx={radius}
-        fill={tokens.colorSurface}
-        fillOpacity={0.5}
-        stroke="currentColor"
-        strokeDasharray="6 5"
-        strokeWidth={1.5}
+      <CellLandingOutline
+        cardId="discovery"
+        bounds={rect}
+        exiting={false}
+        color={blocked ? tokens.colorDanger : undefined}
       />
       {blocked && (
-        <text
-          x="50%"
-          y="50%"
-          textAnchor="middle"
-          fill="currentColor"
-          fontSize={13}
+        <div
+          style={{
+            position: "absolute",
+            left,
+            top,
+            width,
+            height,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: tokens.colorDanger,
+            fontSize: 13,
+          }}
         >
           No space
-        </text>
+        </div>
       )}
-    </svg>
+    </div>
   );
 }

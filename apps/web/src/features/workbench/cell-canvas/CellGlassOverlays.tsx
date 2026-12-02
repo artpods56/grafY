@@ -713,13 +713,14 @@ export function CellLandingOutlines({
   ));
 }
 
-function CellLandingOutline({
+export function CellLandingOutline({
   cardId,
   bounds,
   peer,
   exiting,
-}: LandingOutline & { exiting: boolean }) {
-  const color = peer?.color ?? tokens.colorAccent;
+  color: colorOverride,
+}: LandingOutline & { exiting: boolean; color?: string }) {
+  const color = colorOverride ?? peer?.color ?? tokens.colorAccent;
   return (
     <div
       aria-hidden="true"

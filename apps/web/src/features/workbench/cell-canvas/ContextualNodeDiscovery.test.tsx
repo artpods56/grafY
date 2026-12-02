@@ -349,7 +349,7 @@ describe("CellContextualNodeDiscovery", () => {
     await React.act(async () => element.click());
   }
 
-  it("leaves the skeleton empty until a row is selected", async () => {
+  it("shows only the landing ghost until a row is selected", async () => {
     const onConfirm = vi.fn();
     const { container } = await renderDiscovery({
       sourcePoint: { x: 120, y: 260 },
@@ -605,17 +605,28 @@ describe("CellContextualNodeDiscovery", () => {
     expect(onPlaceOutputCard).toHaveBeenCalledOnce();
   });
 
-  it("places the selector above the slot and flips below near the top", () => {
+  it("docks the selector on the slot header and clamps it near the bottom", () => {
     const bounds = { left: 12, top: 12, right: 988, bottom: 750 },
       slot = { left: 200, right: 500, top: 400, bottom: 550 };
-    expect(discoveryPopupPosition(slot, bounds, 180)).toMatchObject({
+    expect(discoveryPopupPosition(slot, bounds, 180, "header")).toMatchObject({
+      left: 200,
+      top: 400,
+      width: 300,
+    });
+    expect(
+      discoveryPopupPosition(
+        { ...slot, top: 700, bottom: 850 },
+        bounds,
+        180,
+        "header",
+      ),
+    ).toMatchObject({ left: 200, top: 640 });
+    // With a preview card on the slot the selector floats above it.
+    expect(discoveryPopupPosition(slot, bounds, 180, "above")).toMatchObject({
       left: 200,
       top: 210,
       width: 300,
     });
-    expect(
-      discoveryPopupPosition({ ...slot, top: 30, bottom: 180 }, bounds, 180),
-    ).toMatchObject({ left: 200, top: 190 });
   });
 
   it("keeps the selector reachable on compact screens as the visual viewport shrinks", async () => {
