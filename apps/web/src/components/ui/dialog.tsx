@@ -150,6 +150,22 @@ const s = stylex.create({
 
 export const Dialog = DialogPrimitive.Root;
 
+const DialogBackdropActionContext = React.createContext<
+  (() => React.ReactNode) | null
+>(null);
+
+/**
+ * Optional floating control rendered inside every open dialog's portal, above
+ * its backdrop and outside its popup, so global chrome (like in-app feedback)
+ * remains reachable while a modal is open without dismissing it.
+ */
+export const DialogBackdropActionProvider =
+  DialogBackdropActionContext.Provider;
+
+export function useDialogBackdropAction(): (() => React.ReactNode) | null {
+  return React.useContext(DialogBackdropActionContext);
+}
+
 export type DialogContentSize =
   "compact" | "default" | "form" | "wide" | "catalog" | "viewport";
 
@@ -170,37 +186,56 @@ export const DialogContent = React.forwardRef<
   > & {
     className?: string;
     size?: DialogContentSize;
+    hideBackdropAction?: boolean;
   }
->(({ className, children, size = "default", ...props }, ref) => (
-  <DialogPrimitive.Portal>
-    <DialogPrimitive.Backdrop
-      className={cx(stylex.props(s.overlay).className, "grafy-dialog-backdrop")}
-    />
-    <DialogPrimitive.Popup
-      ref={ref}
-      className={cx(
-        stylex.props(s.content, dialogSizeStyles[size]).className,
-        "grafy-dialog-popup",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-      <DialogPrimitive.Close
-        render={
-          <IconButton
-            label="Close"
-            variant="ghost"
-            size="md"
-            xstyle={[s.close, phoneTouch.square]}
-          />
-        }
-      >
-        <X size={16} />
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Popup>
-  </DialogPrimitive.Portal>
-));
+>(
+  (
+    {
+      className,
+      children,
+      size = "default",
+      hideBackdropAction = false,
+      ...props
+    },
+    ref,
+  ) => {
+    const renderBackdropAction = useDialogBackdropAction();
+    return (
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop
+          className={cx(
+            stylex.props(s.overlay).className,
+            "grafy-dialog-backdrop",
+          )}
+        />
+        <DialogPrimitive.Popup
+          ref={ref}
+          className={cx(
+            stylex.props(s.content, dialogSizeStyles[size]).className,
+            "grafy-dialog-popup",
+            className,
+          )}
+          {...props}
+        >
+          {children}
+          <DialogPrimitive.Close
+            render={
+              <IconButton
+                label="Close"
+                variant="ghost"
+                size="md"
+                xstyle={[s.close, phoneTouch.square]}
+              />
+            }
+          >
+            <X size={16} />
+          </DialogPrimitive.Close>
+        </DialogPrimitive.Popup>
+        {hideBackdropAction ? null : renderBackdropAction?.()}
+      </DialogPrimitive.Portal>
+    );
+  },
+);
 DialogContent.displayName = "DialogContent";
 
 export function DialogHeader({

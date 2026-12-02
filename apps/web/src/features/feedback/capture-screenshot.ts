@@ -99,9 +99,12 @@ function redrawNeeds(node: Node, crop: Box, light: boolean): boolean {
  * Where the redraw starts: the nearest ancestor of what was picked that clips its
  * content and can hold the crop, such as the canvas. Nothing outside a clipping
  * region shows inside it, and Firefox took a minute to draw a whole workbench page
- * of 10k elements, so the rest of the page is left out.
+ * of 10k elements, so the rest of the page is left out. Transformed ancestors
+ * (such as centered dialogs with `translate(-50%, -50%)`) are skipped because
+ * `modern-screenshot` keeps `transform` on the root node and would shift its
+ * contents out of the frame.
  */
-function redrawRoot(element: FeedbackElement, crop: Box): Element {
+export function redrawRoot(element: FeedbackElement, crop: Box): Element {
   const { rect } = element;
   let node = elementAtPoint(
     Math.min(Math.max(rect.x + rect.width / 2, 0), window.innerWidth - 1),
@@ -110,8 +113,9 @@ function redrawRoot(element: FeedbackElement, crop: Box): Element {
   for (; node && node !== document.body; node = node.parentElement) {
     const box = node.getBoundingClientRect();
     if (box.width < crop.width || box.height < crop.height) continue;
-    const { overflowX, overflowY } = getComputedStyle(node);
+    const { overflowX, overflowY, transform } = getComputedStyle(node);
     if (overflowX === "visible" && overflowY === "visible") continue;
+    if (transform && transform !== "none") continue;
     return node;
   }
   return document.body;

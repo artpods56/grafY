@@ -110,15 +110,29 @@ export function FeedbackDialog({
   const [shown, setShown] = React.useState(state);
   if (state !== null && state !== shown) setShown(state);
   const sending = state?.phase === "sending";
+  const open = state !== null;
+
+  // Capture Escape before an underlying modal's document listener can dismiss it.
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!sending) onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [open, sending, onCancel]);
 
   return (
     <Dialog
-      open={state !== null}
-      onOpenChange={(open) => {
-        if (!open && !sending) onCancel();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !sending) onCancel();
       }}
     >
-      <DialogContent size="form" data-feedback-ui="">
+      <DialogContent size="form" data-feedback-ui="" hideBackdropAction>
         <DialogHeader>
           <DialogTitle>Send feedback</DialogTitle>
           <DialogDescription>

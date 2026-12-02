@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
 import { Crosshair, LoaderCircle } from "lucide-react";
 
@@ -182,7 +183,7 @@ export function FeedbackPicker({
       : shown.rect.y + shown.rect.height + 4
     : 0;
 
-  return (
+  const picker = (
     <div
       {...{ [FEEDBACK_UI_ATTRIBUTE]: "" }}
       {...stylex.props(s.layer, busy && s.layerBusy)}
@@ -246,4 +247,10 @@ export function FeedbackPicker({
       </div>
     </div>
   );
+
+  // Portal directly to document.body so an open modal's aria-hidden on the app
+  // root cannot hide the picker and no stacking context can trap it below a modal.
+  return typeof document !== "undefined"
+    ? createPortal(picker, document.body)
+    : picker;
 }

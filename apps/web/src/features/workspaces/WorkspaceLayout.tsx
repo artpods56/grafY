@@ -53,7 +53,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuthSession } from "@/features/auth/AuthSessionBoundary";
-import { useFeedback } from "@/features/feedback/FeedbackProvider";
+import {
+  useFeedback,
+  useFeedbackWorkspace,
+} from "@/features/feedback/FeedbackProvider";
 import { useWorkbenchChrome } from "@/features/workbench/shell/WorkbenchChromeContext";
 import { SIDE_PANEL_ELEMENT_ID } from "@/features/workbench/artifacts/side-panel/workbench-side-panel-state";
 import {
@@ -401,6 +404,7 @@ export function WorkspaceRail({
   const activeWorkspace = activeSlug
     ? workspaces.find((candidate) => candidate.slug === activeSlug)
     : undefined;
+  useFeedbackWorkspace(activeWorkspace?.id ?? null);
 
   const goGraphs = () => {
     closeMobileNavigation(true);
@@ -1430,7 +1434,7 @@ export function WorkspaceRail({
               closeMobileNavigation(false);
               feedback.start({ workspaceId: activeWorkspace?.id ?? null });
             }}
-            title="Send feedback"
+            title="Send feedback (Alt+Shift+F)"
           >
             <MessageSquarePlus
               size={15}
