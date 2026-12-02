@@ -12,6 +12,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+import { RailFeedbackButton } from "@/features/workspaces/RailFeedbackButton";
+
 import { FeedbackProvider, useFeedbackWorkspace } from "./FeedbackProvider";
 
 const submitFeedbackMock = vi.fn();
@@ -62,23 +64,28 @@ function ModalHost({ workspaceId = "ws-1" }: { workspaceId?: string | null }) {
   const [open, setOpen] = React.useState(true);
   useFeedbackWorkspace(workspaceId);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent size="form">
-        <DialogTitle>Settings modal</DialogTitle>
-        <DialogBody>
-          <button type="button" data-testid="modal-button">
-            Save key
-          </button>
-          <input data-testid="modal-input" aria-label="Key name" />
-          <textarea data-testid="modal-textarea" aria-label="Notes" />
-          <select data-testid="modal-select" aria-label="Kind">
-            <option>Bug</option>
-          </select>
-          <div data-testid="modal-editable" contentEditable="true" />
-          <div data-testid="modal-textbox" role="textbox" />
-        </DialogBody>
-      </DialogContent>
-    </Dialog>
+    <>
+      <nav>
+        <RailFeedbackButton collapsed={false} beforeStart={() => {}} />
+      </nav>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent size="form">
+          <DialogTitle>Settings modal</DialogTitle>
+          <DialogBody>
+            <button type="button" data-testid="modal-button">
+              Save key
+            </button>
+            <input data-testid="modal-input" aria-label="Key name" />
+            <textarea data-testid="modal-textarea" aria-label="Notes" />
+            <select data-testid="modal-select" aria-label="Kind">
+              <option>Bug</option>
+            </select>
+            <div data-testid="modal-editable" contentEditable="true" />
+            <div data-testid="modal-textbox" role="textbox" />
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -114,7 +121,12 @@ function key(target: EventTarget, init: KeyboardEventInit): void {
 }
 
 describe("FeedbackProvider with an open modal", () => {
-  it("opens the picker from the persistent viewport trigger without closing the modal, and cancels on Escape", async () => {
+  it("opens the picker from the rail above the modal and cancels without closing the modal", async () => {
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(
+        DOMRect.fromRect({ x: 12, y: 440, width: 180, height: 40 }),
+      );
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -129,21 +141,18 @@ describe("FeedbackProvider with an open modal", () => {
     });
 
     const trigger = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Send feedback"]',
+      'body > button[aria-label="Send feedback"]',
     );
-    expect(trigger).not.toBeNull();
-    // Single persistent trigger lives directly on document.body, not inside the modal card.
-    expect(trigger?.parentElement).toBe(document.body);
-    expect(document.querySelector('[role="dialog"]')?.contains(trigger)).toBe(
-      false,
-    );
+    expect(trigger?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+F");
+    expect(trigger?.style.left).toBe("12px");
+    expect(trigger?.textContent).toContain("Alt+Shift+F");
+    bounds.mockRestore();
 
     await act(async () => {
       trigger?.click();
     });
 
-    // Picker is mounted directly under document.body, the modal stays open,
-    // and the persistent trigger hides while picking.
+    // The modal stays open while the picker owns input.
     const toolbar = document.querySelector(
       '[role="toolbar"][aria-label="Pick what your feedback is about"]',
     );
@@ -155,7 +164,7 @@ describe("FeedbackProvider with an open modal", () => {
       document.querySelector('[data-testid="modal-button"]'),
     ).not.toBeNull();
     expect(
-      document.querySelector('button[aria-label="Send feedback"]'),
+      document.querySelector('body > button[aria-label="Send feedback"]'),
     ).toBeNull();
 
     // Pressing Escape cancels only the picker and leaves the modal open.
@@ -212,13 +221,13 @@ describe("FeedbackProvider with an open modal", () => {
       wholePage?.click();
     });
 
-    // FeedbackDialog is open on top of the modal and the persistent trigger is hidden.
+    // FeedbackDialog opens above the original modal.
     const dialogs = [
       ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
     ];
     expect(dialogs.length).toBe(2);
     expect(
-      document.querySelector('button[aria-label="Send feedback"]'),
+      document.querySelector('body > button[aria-label="Send feedback"]'),
     ).toBeNull();
 
     // Pressing Escape closes only FeedbackDialog and leaves the underlying modal open.
@@ -347,5 +356,75 @@ describe("FeedbackProvider with an open modal", () => {
     expect(findButtonByText("Whole page")).toBeNull();
     expect(document.activeElement).toBe(modalButton);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it("holds an active pointer gesture through release and capture, then cancels it", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    mountedRoots.add(root);
+
+    const moves = vi.fn();
+    const drops = vi.fn();
+    const cancels = vi.fn();
+    await act(async () => {
+      root.render(
+        <FeedbackProvider>
+          <div
+            data-testid="dragged-item"
+            onPointerMove={moves}
+            onPointerUp={drops}
+            onPointerCancel={cancels}
+          />
+        </FeedbackProvider>,
+      );
+    });
+
+    const item = container.querySelector('[data-testid="dragged-item"]');
+    if (!item) throw new Error("Missing drag target");
+    const pointer = (type: string, target: EventTarget) =>
+      target.dispatchEvent(
+        new PointerEvent(type, { pointerId: 7, bubbles: true }),
+      );
+    let failCapture: (error: Error) => void = () => {};
+    captureScreenshotMock.mockReturnValue(
+      new Promise((_, reject) => {
+        failCapture = reject;
+      }),
+    );
+    const hitTest = vi.fn(() => [item]);
+    const originalHitTest = document.elementsFromPoint;
+    document.elementsFromPoint = hitTest;
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await act(async () => {
+        pointer("pointerdown", item);
+        pointer("pointermove", item);
+        shortcut(item);
+      });
+      const overlay = document.querySelector("[data-feedback-ui]");
+      if (!overlay) throw new Error("Missing feedback picker");
+
+      await act(async () => {
+        pointer("pointermove", item);
+        pointer("pointerup", item);
+        pointer("pointerdown", overlay);
+        overlay.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      expect(moves).toHaveBeenCalledTimes(1);
+      expect(drops).not.toHaveBeenCalled();
+      expect(cancels).not.toHaveBeenCalled();
+      expect(captureScreenshotMock).toHaveBeenCalledWith(
+        expect.objectContaining({ test_id: "dragged-item" }),
+      );
+
+      await act(async () => failCapture(new Error("Capture unavailable")));
+      expect(cancels).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    } finally {
+      warning.mockRestore();
+      document.elementsFromPoint = originalHitTest;
+    }
   });
 });

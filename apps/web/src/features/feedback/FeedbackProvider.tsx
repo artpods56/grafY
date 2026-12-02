@@ -3,7 +3,6 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
-import { MessageSquarePlus } from "lucide-react";
 import { usePathname } from "next/navigation";
 
 import { ApiError } from "@/lib/api/client";
@@ -22,8 +21,12 @@ import {
 } from "./feedback-reducer";
 import { FeedbackDialog } from "./FeedbackDialog";
 import { FeedbackPicker } from "./FeedbackPicker";
+import { useFeedbackFreeze } from "./use-feedback-freeze";
+
+export const FEEDBACK_SHORTCUT = "Alt+Shift+F";
 
 export interface FeedbackController {
+  readonly canStart: boolean;
   /** Open the picker. `workspaceId` defaults to the active Workspace registered by the layout. */
   start: (options?: { workspaceId?: string | null }) => void;
   /** Register the active Workspace id so modal and keyboard triggers carry it. */
@@ -40,12 +43,12 @@ export function useFeedback(): FeedbackController | null {
 
 /** Keeps the active Workspace id synced for modal and keyboard feedback triggers. */
 export function useFeedbackWorkspace(workspaceId: string | null): void {
-  const feedback = useFeedback();
+  const setWorkspaceId = useFeedback()?.setWorkspaceId;
   React.useEffect(() => {
-    if (!feedback) return;
-    feedback.setWorkspaceId(workspaceId);
-    return () => feedback.setWorkspaceId(null);
-  }, [feedback, workspaceId]);
+    if (!setWorkspaceId) return;
+    setWorkspaceId(workspaceId);
+    return () => setWorkspaceId(null);
+  }, [setWorkspaceId, workspaceId]);
 }
 
 const SENT_NOTICE_MS = 4000;
@@ -74,52 +77,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 const s = stylex.create({
-  /** Single always-reachable feedback tab docked to the right viewport edge. */
-  trigger: {
-    position: "fixed",
-    right: 0,
-    top: "50%",
-    transform: "translateY(-50%)",
-    zIndex: 200,
-    display: "inline-flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: "6px",
-    paddingBlock: "10px",
-    paddingLeft: "6px",
-    paddingRight: "calc(6px + env(safe-area-inset-right, 0px))",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: {
-      default: tokens.colorBorder,
-      ":hover:not(:disabled)": tokens.colorBorderStrong,
-    },
-    borderRightWidth: 0,
-    borderTopLeftRadius: tokens.radiusMd,
-    borderBottomLeftRadius: tokens.radiusMd,
-    borderTopRightRadius: 0,
-    borderBottomRightRadius: 0,
-    backgroundColor: {
-      default: tokens.colorSurfaceElevated,
-      ":hover:not(:disabled)": tokens.colorSurfaceRaised,
-    },
-    color: {
-      default: tokens.colorMuted,
-      ":hover:not(:disabled)": tokens.colorText,
-    },
-    boxShadow: tokens.shadowNodeRaised,
-    fontFamily: "inherit",
-    fontSize: tokens.fontSizeXs,
-    fontWeight: 550,
-    lineHeight: 1,
-    cursor: "pointer",
-    userSelect: "none",
-  },
-  triggerLabel: {
-    writingMode: "vertical-rl",
-    textOrientation: "mixed",
-    letterSpacing: "0.02em",
-  },
   sent: {
     position: "fixed",
     left: "50%",
@@ -219,47 +176,40 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     },
     [dispatch, pathname],
   );
+  const canStart = state.phase === "idle" || state.phase === "sent";
+  const freeze = useFeedbackFreeze(
+    state.phase === "picking" || state.phase === "capturing",
+  );
+  const setWorkspaceId = React.useCallback((workspaceId: string | null) => {
+    workspaceIdRef.current = workspaceId;
+  }, []);
   const controller = React.useMemo<FeedbackController>(
     () => ({
+      canStart,
       start: (options) => startFeedback(options?.workspaceId),
-      setWorkspaceId: (workspaceId) => {
-        workspaceIdRef.current = workspaceId;
-      },
+      setWorkspaceId,
     }),
-    [startFeedback],
+    [canStart, setWorkspaceId, startFeedback],
   );
   const cancel = React.useCallback(
     () => dispatch({ type: "cancel" }),
     [dispatch],
   );
 
-  const canStart = state.phase === "idle" || state.phase === "sent";
   React.useEffect(() => {
     if (!canStart) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isFeedbackShortcut(event)) return;
-      if (event.isComposing || isEditableTarget(event.target)) return;
+      if (event.repeat || event.isComposing || isEditableTarget(event.target))
+        return;
       event.preventDefault();
-      event.stopPropagation();
+      event.stopImmediatePropagation();
+      freeze();
       startFeedback();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [canStart, startFeedback]);
-
-  const trigger = canStart ? (
-    <button
-      type="button"
-      {...{ [FEEDBACK_UI_ATTRIBUTE]: "" }}
-      aria-label="Send feedback"
-      title="Send feedback (Alt+Shift+F)"
-      {...stylex.props(s.trigger)}
-      onClick={() => startFeedback()}
-    >
-      <MessageSquarePlus size={14} aria-hidden="true" />
-      <span {...stylex.props(s.triggerLabel)}>Feedback</span>
-    </button>
-  ) : null;
+  }, [canStart, freeze, startFeedback]);
 
   const sentNotice =
     state.phase === "sent" ? (
@@ -275,9 +225,6 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   return (
     <FeedbackControllerContext.Provider value={controller}>
       {children}
-      {trigger && typeof document !== "undefined"
-        ? createPortal(trigger, document.body)
-        : trigger}
       {state.phase === "picking" || state.phase === "capturing" ? (
         <FeedbackPicker
           capturing={state.phase === "capturing" ? state.target : null}

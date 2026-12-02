@@ -1,7 +1,7 @@
 # In-app feedback
 
 People report a problem or an idea from inside the app. They click the persistent
-**Feedback** tab on the right edge of the viewport (or press `Alt+Shift+F`), pick the
+**Send feedback** action in the Workspace rail (or press `Alt+Shift+F`), pick the
 element the report is about (or the whole page), and write a message. Operators triage
 the reports at `/admin/feedback`. The vocabulary entry is `FeedbackReport` in
 `CONTEXT.md`. This note records the decisions the code does not make obvious.
@@ -69,12 +69,21 @@ The picker is a transparent layer over the whole app, so the page underneath nev
 sees the pointer. `elementsFromPoint` looks through it to find the element, and
 `meaningfulTarget` climbs from what was hit to what the person meant: a button
 rather than its icon, or a canvas card (`data-card-id`) rather than a text run.
-The **Feedback** trigger is portaled directly to `document.body` above dialogs,
-popovers, and the focus view, so there is one entry point regardless of what UI state
-is open and clicking it does not dismiss an open modal. It hides while the picker or
-report dialog is active. The picker takes focus itself and keeps Tab inside its own
-bar, and `Escape` in either the picker or the report dialog stops before reaching an
-underlying modal.
+
+The rail action keeps its slot, and while a modal is
+open it draws a copy of itself there above the backdrop, because Base UI makes
+the rail inert under a dialog; the copy stays out of the tab order and the
+keyboard path is the shortcut. On a phone the rail lives in the navigation
+drawer, so a report about an open dialog waits until the dialog is closed.
+The expanded rail and the action's tooltip show `Alt+Shift+F`
+(`Option+Shift+F` on macOS).
+
+The shortcut holds pointer-driven gestures and pauses running page animations
+while the user picks a target. Releasing the original drag does not drop the
+item. The next click selects the target, and leaving the picker cancels the
+held gesture and resumes animations. The picker takes focus and keeps Tab in its
+toolbar. Escape cancels the picker or closes the report without dismissing the
+dialog underneath.
 
 The screenshot is taken before the dialog opens, and the picker's own chrome carries
 `data-feedback-ui`, so the image never shows Grafy's feedback UI. `modern-screenshot`

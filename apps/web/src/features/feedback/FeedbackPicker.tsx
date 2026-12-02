@@ -237,12 +237,17 @@ export function FeedbackPicker({
   }, []);
 
   const targetAt = (event: React.PointerEvent | React.MouseEvent) => {
-    if ((event.target as Element).closest("[data-feedback-bar]")) return null;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-feedback-bar]")
+    )
+      return null;
     const hit = elementAtPoint(event.clientX, event.clientY);
     return hit ? meaningfulTarget(hit) : null;
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
     if (busy) return;
     const target = targetAt(event);
     if (!target) {
@@ -255,6 +260,7 @@ export function FeedbackPicker({
   };
 
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.stopPropagation();
     if (busy) return;
     const target = targetAt(event);
     if (!target) return;
@@ -275,6 +281,9 @@ export function FeedbackPicker({
     <div
       {...{ [FEEDBACK_UI_ATTRIBUTE]: "" }}
       {...stylex.props(s.layer, busy && s.layerBusy)}
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
+      onPointerCancel={(event) => event.stopPropagation()}
       onPointerMove={onPointerMove}
       onPointerLeave={() => setHover(null)}
       onClick={onClick}

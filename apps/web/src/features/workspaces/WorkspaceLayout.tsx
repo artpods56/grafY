@@ -81,6 +81,7 @@ import {
   renameProjectRemote,
 } from "./graph-actions";
 import { GraphRowMenu, promptGraphRename } from "./GraphRowMenu";
+import { RailFeedbackButton } from "./RailFeedbackButton";
 import { sortGraphsByRecency } from "./WorkspaceGraphPanel";
 import { graphRowMarker, railStyles } from "./workspace-rail.stylex";
 
@@ -1417,6 +1418,11 @@ export function WorkspaceRail({
             Settings
           </span>
         </button>
+
+        <RailFeedbackButton
+          collapsed={visuallyCollapsed}
+          beforeStart={() => closeMobileNavigation(false)}
+        />
 
         <div className={stylex.props(railStyles.railFooter).className}>
           <Popover.Root
