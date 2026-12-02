@@ -832,7 +832,7 @@ describe("CellCanvas", () => {
     expect(path?.startsWith(`M${corner.x},${corner.y}`)).toBe(true);
   });
 
-  it("eases a list output into an artifact feed's single stub", () => {
+  it("hides the docked pipe between punched wells and routes it when the cards separate", () => {
     const [source, sink] = TEST_GRAPH.cards;
     const output = source!.ports[0]!;
     const graph: CellGraph = {
@@ -861,7 +861,7 @@ describe("CellCanvas", () => {
         },
       ],
     };
-    const { container } = mountCanvas({
+    const props = {
       graph,
       surfaceById: {
         source: { kind: "operator", configFields: [] },
@@ -873,20 +873,27 @@ describe("CellCanvas", () => {
           filename: "note.txt",
         },
       },
+    } satisfies Partial<React.ComponentProps<typeof CellCanvas>>;
+    const { container, render } = mountCanvas({
+      ...props,
+      look: { ...DEFAULT_CELL_GLASS_LOOK, well: "recessed" },
     });
-    const join = container.querySelector(
-      `[data-docked-join="${graph.pipes[0]!.id}"]`,
-    );
-    expect(join).not.toBeNull();
-    const paths = [...join!.querySelectorAll("path")].map((path) =>
-      path.getAttribute("d"),
-    );
-    expect(paths).toEqual([
-      "M-12,-2.65 C-8,-2.65 8,0 12,0",
-      "M-12,2.65 C-8,2.65 8,0 12,0",
+    const join = () => container.querySelector('[data-docked-join="pipe-1"]');
+    const paths = () =>
+      Array.from(join()?.querySelectorAll("path") ?? [], (path) =>
+        path.getAttribute("d"),
+      );
+    expect(paths()).toEqual([
+      "M-6,-2.65 C-4,-2.65 4,0 6,0",
+      "M-6,2.65 C-4,2.65 4,0 6,0",
     ]);
-    expect(join!.querySelector("line")).toBeNull();
-    expect(join!.innerHTML).toContain('stroke-linecap="butt"');
+
+    render(props);
+    expect(join()?.getAttribute("aria-label")).toBe(
+      "Docked pipe out to artifact-viewer-input",
+    );
+    expect(join()?.querySelector("[data-docked-strands]")).toBeNull();
+    expect(container.querySelector('[data-pipe="pipe-1"]')).toBeNull();
     const feed = container.querySelector(
       `[data-port-id="${ARTIFACT_CARD_INPUT_PORT_ID}"]`,
     );
@@ -895,6 +902,18 @@ describe("CellCanvas", () => {
       feed?.querySelector('[data-cell-well-stub="single"]'),
     ).not.toBeNull();
     expect(feed?.querySelector('[data-cell-well-stub="list"]')).toBeNull();
+
+    render({
+      ...props,
+      graph: {
+        ...graph,
+        cards: [graph.cards[0]!, { ...graph.cards[1]!, col: 18 }],
+      },
+    });
+    expect(join()).toBeNull();
+    expect(
+      container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
+    ).toMatch(/^M328,/);
   });
 
   it("glows a punched port's hole on hover, with no pipe until a drag", () => {

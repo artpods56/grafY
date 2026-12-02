@@ -9,7 +9,6 @@ import { Surface } from "@/components/ui/surface";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { useCellPipeState } from "./CellCanvasContext";
-import { PUNCH_OUTER_RADIUS } from "./punched-port";
 import type { ArtifactMergeSuggestion } from "./cell-artifact-stacking";
 import type {
   CellDockedJoin,
@@ -22,7 +21,6 @@ import {
   CARD_PLATE_INSET_X,
   CARD_PLATE_TOP,
   CELL_SIZE,
-  PUNCHED_PORT_INSET,
   STANDARD_CARD_WIDTH_CELLS,
   type CellCardModel,
 } from "./cell-model";
@@ -365,13 +363,9 @@ function DockedBridge({
   const pipeState = useCellPipeState(join.pipeId);
   const isSelected = selected || pipeState.selected;
   const active = isSelected || hovered || pipeState.hovered;
-  // Punched, the bridge stops on each hole's outer lip. The bore wall is
-  // drawn above the card's own stub; a round cap or the plate overhang would
-  // paint the pipe colour over that rim. In the gutter the bridge still tucks
-  // a couple of pixels onto each plate.
-  const reach = punched
-    ? PUNCHED_PORT_INSET - PUNCH_OUTER_RADIUS
-    : CARD_PLATE_INSET_X + BRIDGE_OVERHANG;
+  // The gutter bridge overlaps each plate. Punched sockets show only the
+  // ends of the pipe in their wells, hiding the run across the seam.
+  const reach = CARD_PLATE_INSET_X + BRIDGE_OVERHANG;
   const half = JOIN_HIT_SIZE / 2;
   const strands = dockedStrands(join.sourceSequence, join.targetSequence);
   const label = join.projectionLabel ?? join.conversionLabel ?? null;
@@ -406,31 +400,35 @@ function DockedBridge({
         viewBox={`${-half} ${-half} ${JOIN_HIT_SIZE} ${JOIN_HIT_SIZE}`}
         {...stylex.props(s.joinArt, !join.enabled && s.joinDisabled)}
       >
-        <g
-          data-docked-strands={strands.length}
-          fill="none"
-          strokeLinecap={punched ? "butt" : "round"}
-          strokeWidth={join.sequence ? LIST_STRAND_WIDTH : SINGLE_STRAND_WIDTH}
-          strokeDasharray={join.enabled ? undefined : "2.5 2"}
-          style={{ stroke: join.color }}
-        >
-          {strands.map((strand) =>
-            strand.kind === "line" ? (
-              <line
-                key={strand.y}
-                x1={-reach}
-                y1={strand.y}
-                x2={reach}
-                y2={strand.y}
-              />
-            ) : (
-              <path
-                key={strand.key}
-                d={taperPath(reach, strand.y0, strand.y1)}
-              />
-            ),
-          )}
-        </g>
+        {punched ? null : (
+          <g
+            data-docked-strands={strands.length}
+            fill="none"
+            strokeLinecap="round"
+            strokeWidth={
+              join.sequence ? LIST_STRAND_WIDTH : SINGLE_STRAND_WIDTH
+            }
+            strokeDasharray={join.enabled ? undefined : "2.5 2"}
+            style={{ stroke: join.color }}
+          >
+            {strands.map((strand) =>
+              strand.kind === "line" ? (
+                <line
+                  key={strand.y}
+                  x1={-reach}
+                  y1={strand.y}
+                  x2={reach}
+                  y2={strand.y}
+                />
+              ) : (
+                <path
+                  key={strand.key}
+                  d={taperPath(reach, strand.y0, strand.y1)}
+                />
+              ),
+            )}
+          </g>
+        )}
         {active ? (
           // The coupler: a collar over the seam, the pipe's colour on chrome.
           <rect

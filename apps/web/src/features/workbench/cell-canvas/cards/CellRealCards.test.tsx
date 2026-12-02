@@ -2352,27 +2352,19 @@ describe("punched wells", () => {
     expect(html).not.toContain('data-punched-bore="through"');
   });
 
-  it("stops a punched bridge on the bore's outer lip", () => {
-    const single = renderToStaticMarkup(
-      <CellDockedBridgeLayer joins={[dockedJoin()]} punched />,
-    );
-    // The lip is 12px from the seam (22 inset - 10 outer radius). A flat end
-    // stops there so the pipe never paints over the bore wall.
-    expect(single).toContain('stroke-linecap="butt"');
-    expect(single).toContain('x1="-12" y1="0" x2="12" y2="0"');
-    expect(single).not.toContain('x1="-14"');
-    expect(tagWith(single, "data-docked-join", "p1")).toContain("width:30px");
-
-    const taper = renderToStaticMarkup(
+  it("keeps a punched seam selectable without drawing the pipe", () => {
+    const html = renderToStaticMarkup(
       <CellDockedBridgeLayer
-        joins={[dockedJoin({ sourceSequence: true, targetSequence: false })]}
+        joins={[dockedJoin()]}
         punched
+        selectedPipeIds={new Set(["p1"])}
       />,
     );
-    expect(taper).toContain('stroke-linecap="butt"');
-    expect(taper).toContain('d="M-12,-2.65 C-8,-2.65 8,0 12,0"');
-    expect(taper).toContain('d="M-12,2.65 C-8,2.65 8,0 12,0"');
-    expect(taper).not.toContain("-14");
+    const button = tagWith(html, "data-docked-join", "p1");
+    expect(button).toContain("width:30px");
+    expect(button).toContain('aria-pressed="true"');
+    expect(html).toContain('data-docked-coupler="true"');
+    expect(html).not.toContain("data-docked-strands");
   });
 });
 
