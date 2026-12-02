@@ -70,10 +70,11 @@ sees the pointer. `elementsFromPoint` looks through it to find the element, and
 `meaningfulTarget` climbs from what was hit to what the person meant: a button
 rather than its icon, or a canvas card (`data-card-id`) rather than a text run.
 
-The rail action keeps its slot, and while a modal is
-open it draws a copy of itself there above the backdrop, because Base UI makes
-the rail inert under a dialog; the copy stays out of the tab order and the
-keyboard path is the shortcut. On a phone the rail lives in the navigation
+The rail action is an ordinary control: it stays painted while the picker is
+open and appears in screenshots, so a report can be about the feedback action
+itself. While a modal is open it draws a copy of itself at the same rect above
+the backdrop, because Base UI makes the rail inert under a dialog; only that copy
+leaves the tab order, and it goes away again once the picker is up. On a phone the rail lives in the navigation
 drawer, so a report about an open dialog waits until the dialog is closed.
 The shortcut is not printed in the rail row: the action's tooltip carries
 `Alt+Shift+F` (`Option+Shift+F` on macOS), and `aria-keyshortcuts` announces it.
@@ -85,8 +86,10 @@ held gesture and resumes animations. The picker takes focus and keeps Tab in its
 toolbar. Escape cancels the picker or closes the report without dismissing the
 dialog underneath.
 
-The screenshot is taken before the dialog opens, and the picker's own chrome carries
-`data-feedback-ui`, so the image never shows Grafy's feedback UI. `modern-screenshot`
+The screenshot is taken before the dialog opens, and the picker bar, the report
+dialog, and the sent notice carry `data-feedback-ui` — unreadable as a target and
+erased from the image. The rail action must not carry it, or the one control that
+files reports could never be the subject of one. `modern-screenshot`
 redraws the DOM rather than reading pixels from the screen. As a result, WebGL
 canvases (MapLibre maps, some scan viewers) come out blank, and the dialog warns
 when a canvas overlaps the crop. The browser's screen-capture API would capture

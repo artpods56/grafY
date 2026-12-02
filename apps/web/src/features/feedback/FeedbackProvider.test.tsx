@@ -359,6 +359,58 @@ describe("FeedbackProvider with an open modal", () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
+  it("stays in the page while picking, so the action itself can be reported", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    mountedRoots.add(root);
+
+    await act(async () => {
+      root.render(
+        <FeedbackProvider>
+          <nav>
+            <RailFeedbackButton collapsed={false} beforeStart={() => {}} />
+          </nav>
+        </FeedbackProvider>,
+      );
+    });
+
+    const action = container.querySelector<HTMLButtonElement>(
+      'nav button[aria-label="Send feedback"]',
+    );
+    if (!action) throw new Error("Missing rail action");
+    expect(getComputedStyle(action).visibility).toBe("visible");
+
+    await act(async () => {
+      action.click();
+    });
+
+    const layer = document.querySelector<HTMLElement>("[data-feedback-ui]");
+    if (!layer) throw new Error("Missing feedback picker");
+    // An ordinary control keeps its place under the picker instead of vanishing.
+    expect(getComputedStyle(action).visibility).toBe("visible");
+
+    captureScreenshotMock.mockResolvedValue({
+      blob: new Blob(["shot"]),
+      mayMissCanvas: false,
+    });
+    const originalHitTest = document.elementsFromPoint;
+    document.elementsFromPoint = () => [action];
+    try {
+      await act(async () => {
+        layer.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, clientX: 20, clientY: 460 }),
+        );
+      });
+    } finally {
+      document.elementsFromPoint = originalHitTest;
+    }
+
+    expect(captureScreenshotMock).toHaveBeenCalledWith(
+      expect.objectContaining({ tag: "button", label: "Send feedback" }),
+    );
+  });
+
   it("holds an active pointer gesture through release and capture, then cancels it", async () => {
     const container = document.createElement("div");
     document.body.append(container);

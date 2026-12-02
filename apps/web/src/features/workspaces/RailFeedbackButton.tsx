@@ -9,7 +9,6 @@ import {
   FEEDBACK_SHORTCUT,
   useFeedback,
 } from "@/features/feedback/FeedbackProvider";
-import { FEEDBACK_UI_ATTRIBUTE } from "@/features/feedback/element-description";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { railStyles } from "./workspace-rail.stylex";
@@ -65,10 +64,13 @@ function readSlot(slot: HTMLElement): React.CSSProperties | undefined {
 /**
  * The Workspace rail's feedback action.
  *
+ * It is an ordinary rail control: it stays in the page, in the tab order, and in
+ * screenshots, so a person can report the feedback action itself.
+ *
  * While a modal is open the rail sits under the dialog backdrop and Base UI makes
- * it inert, so this keeps the action in its own slot and draws a copy of it there,
- * above the backdrop. The copy takes no focus order: `Alt+Shift+F` is the keyboard
- * way in, and the slot under the backdrop stays hidden so nothing double-paints.
+ * it inert, so the action draws a copy of its own row at the same rect, above the
+ * backdrop. That copy takes no focus order — `Alt+Shift+F` is the keyboard way in —
+ * and only exists while nothing of the feedback flow's own is on screen.
  */
 export function RailFeedbackButton({
   collapsed,
@@ -108,14 +110,12 @@ export function RailFeedbackButton({
   }, [modalOpen, actionable, collapsed]);
 
   if (!feedback) return null;
-  // The copy rides above the backdrop, and both copies go dark while the picker
-  // or the report dialog owns the screen, so only one is ever painted.
+  // Only the copy above the backdrop is ours to hide, and only while the picker or
+  // the report dialog is up; the row in the rail stays where the rail put it.
   const raised = actionable && modalOpen ? position : undefined;
-  const slotHidden = !actionable || raised !== undefined;
   const drawAction = (floating: boolean) => (
     <button
       type="button"
-      {...{ [FEEDBACK_UI_ATTRIBUTE]: "" }}
       aria-label="Send feedback"
       aria-keyshortcuts={FEEDBACK_SHORTCUT}
       tabIndex={floating ? -1 : undefined}
@@ -124,9 +124,7 @@ export function RailFeedbackButton({
       }}
       title={`Send feedback (${FEEDBACK_SHORTCUT} freezes the screen so a moving target can be picked)`}
       {...stylex.props(railStyles.railItem, floating && s.raised)}
-      style={
-        floating ? position : { visibility: slotHidden ? "hidden" : undefined }
-      }
+      style={floating ? position : undefined}
       onClick={() => {
         beforeStart();
         feedback.start();
