@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ArrowLeft, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Copy,
+  ExternalLink,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
@@ -31,6 +38,11 @@ export interface GraphSwitcherProps {
   canEdit: boolean;
   onOpen: (graphId: string) => void;
   onAdd: () => void;
+  /**
+   * Given with `canEdit`: places a copy of the open Graph after it — nodes,
+   * connections and all — as a new Graph of this Project.
+   */
+  onDuplicate?: (graphId: string) => void;
   onRename: (graphId: string, name: string) => void;
   onDelete: (graphId: string) => void;
   /** The one call node that is selected on the canvas, if exactly one is. */
@@ -194,6 +206,7 @@ export function GraphSwitcher({
   canEdit,
   onOpen,
   onAdd,
+  onDuplicate,
   onRename,
   onDelete,
   selectedCall,
@@ -277,6 +290,18 @@ export function GraphSwitcher({
         >
           <Plus size={14} />
         </IconButton>
+        {onDuplicate ? (
+          <IconButton
+            label="Duplicate Graph"
+            disabled={!canEdit || openGraph === null}
+            xstyle={s.touch}
+            onClick={() => {
+              if (openGraph !== null) onDuplicate(openGraph.id);
+            }}
+          >
+            <Copy size={14} />
+          </IconButton>
+        ) : null}
         <IconButton
           label="Rename Graph"
           disabled={!canEdit || openGraph === null}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import * as stylex from "@stylexjs/stylex";
 import {
   Circle,
+  ClipboardPaste,
   Copy,
   FilePlus2,
   Grid3x3,
@@ -16,6 +17,7 @@ import {
   Plus,
   Scan,
   Search,
+  Settings2,
   Square,
   SquareDashedMousePointer,
   StickyNote,
@@ -61,6 +63,16 @@ export interface CanvasMenuSelection {
   collect: { disabled: boolean; title?: string } | null;
   canTidy: boolean;
   canCleanUpCanvas: boolean;
+  /**
+   * Present when exactly one workflow node is held: its settings can move to
+   * another node of the same kind. `canPaste` folds in whether anything was
+   * copied and whether the copy fits this node; `pasteTitle` says why not.
+   */
+  settings: {
+    canCopy: boolean;
+    canPaste: boolean;
+    pasteTitle: string;
+  } | null;
 }
 
 /** Every action the menu offers. "Here" means at the point it was opened. */
@@ -79,6 +91,10 @@ export interface CanvasMenuActions {
   collect: () => void;
   tidy: () => void;
   duplicate: () => void;
+  /** Holds the one selected node's settings for a later paste. */
+  copySettings: () => void;
+  /** Writes the held settings onto the one selected node. */
+  pasteSettings: () => void;
   remove: () => void;
   fitSelection: () => void;
   deleteEdge: (edgeId: string) => void;
@@ -402,6 +418,23 @@ function SelectionItems({
         disabled={!selection.canDuplicate}
         onClick={actions.duplicate}
       />
+      {selection.settings ? (
+        <>
+          <Item
+            icon={Settings2}
+            label="Copy settings"
+            disabled={!selection.settings.canCopy}
+            onClick={actions.copySettings}
+          />
+          <Item
+            icon={ClipboardPaste}
+            label="Paste settings"
+            title={selection.settings.pasteTitle}
+            disabled={!selection.settings.canPaste}
+            onClick={actions.pasteSettings}
+          />
+        </>
+      ) : null}
       <Item
         icon={Scan}
         label={many ? "Fit selection" : "Fit to node"}

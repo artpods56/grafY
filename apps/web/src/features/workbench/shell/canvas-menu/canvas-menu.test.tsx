@@ -302,6 +302,8 @@ function stubActions(): CanvasMenuActions {
     collect: vi.fn(),
     tidy: vi.fn(),
     duplicate: vi.fn(),
+    copySettings: vi.fn(),
+    pasteSettings: vi.fn(),
     remove: vi.fn(),
     fitSelection: vi.fn(),
     deleteEdge: vi.fn(),
@@ -320,6 +322,7 @@ describe("CanvasContextMenu cleanup actions", () => {
       collect: null,
       canTidy: false,
       canCleanUpCanvas: true,
+      settings: null,
     };
     const container = document.createElement("div");
     document.body.append(container);
@@ -363,6 +366,7 @@ describe("CanvasContextMenu cleanup actions", () => {
       collect: null,
       canTidy: true,
       canCleanUpCanvas: true,
+      settings: null,
     };
     const container = document.createElement("div");
     document.body.append(container);
@@ -383,7 +387,7 @@ describe("CanvasContextMenu cleanup actions", () => {
       );
     });
 
-    const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+    const items = Array.from(document.querySelectorAll('[role=\"menuitem\"]'));
     const tidy = items.find((item) => item.textContent?.includes("Tidy up")) as
       HTMLElement | undefined;
     expect(tidy).toBeDefined();
@@ -391,5 +395,106 @@ describe("CanvasContextMenu cleanup actions", () => {
       tidy?.click();
     });
     expect(actions.tidy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("CanvasContextMenu settings actions", () => {
+  async function openSelectionMenu(
+    settings: CanvasMenuSelection["settings"],
+  ): Promise<{ actions: CanvasMenuActions; labels: string[] }> {
+    const actions = stubActions();
+    const selection: CanvasMenuSelection = {
+      count: 1,
+      workflowCount: 1,
+      canRun: true,
+      canDuplicate: true,
+      canDelete: true,
+      collect: null,
+      canTidy: false,
+      canCleanUpCanvas: false,
+      settings,
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await React.act(async () => {
+      root.render(
+        <CanvasContextMenu
+          request={{
+            point: { x: 100, y: 100 },
+            target: { kind: "node", nodeId: "node-1" },
+          }}
+          registry={null}
+          activeGraphId="g1"
+          canEdit={true}
+          selection={selection}
+          nodeMenus={new NodeMenuRegistry()}
+          actions={actions}
+          onClose={() => undefined}
+        />,
+      );
+    });
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+    return {
+      actions,
+      labels: items.map((item) => item.textContent ?? ""),
+    };
+  }
+
+  it("copies and pastes settings on a held node when the copy fits", async () => {
+    const { actions, labels } = await openSelectionMenu({
+      canCopy: true,
+      canPaste: true,
+      pasteTitle: "",
+    });
+
+    const copy = labels.find((label) => label.includes("Copy settings"));
+    const paste = labels.find((label) => label.includes("Paste settings"));
+    expect(copy).toBeDefined();
+    expect(paste).toBeDefined();
+
+    const items = Array.from(
+      document.querySelectorAll('[role="menuitem"]'),
+    ) as HTMLElement[];
+    await React.act(async () => {
+      items
+        .find((item) => item.textContent?.includes("Copy settings"))
+        ?.click();
+    });
+    expect(actions.copySettings).toHaveBeenCalledTimes(1);
+    await React.act(async () => {
+      items
+        .find((item) => item.textContent?.includes("Paste settings"))
+        ?.click();
+    });
+    expect(actions.pasteSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows paste disabled with its reason until a fitting copy is held", async () => {
+    await openSelectionMenu({
+      canCopy: true,
+      canPaste: false,
+      pasteTitle: "Copy settings from a node first.",
+    });
+
+    const items = Array.from(
+      document.querySelectorAll('[role="menuitem"]'),
+    ) as HTMLElement[];
+    const paste = items.find((item) =>
+      item.textContent?.includes("Paste settings"),
+    );
+    expect(paste?.getAttribute("aria-disabled")).toBe("true");
+    expect(paste?.getAttribute("title")).toBe(
+      "Copy settings from a node first.",
+    );
+  });
+
+  it("offers no settings actions on a multi-node selection", async () => {
+    const { labels } = await openSelectionMenu(null);
+    expect(labels.some((label) => label.includes("Copy settings"))).toBe(false);
+    expect(labels.some((label) => label.includes("Paste settings"))).toBe(
+      false,
+    );
   });
 });
