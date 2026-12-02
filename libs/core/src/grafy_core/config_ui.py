@@ -8,10 +8,20 @@ from typing import Literal, cast, get_args
 from pydantic import JsonValue
 
 WidgetKind = Literal[
-    "textarea", "slider", "color", "segmented", "switch", "one-based-integer"
+    "textarea",
+    "slider",
+    "color",
+    "segmented",
+    "switch",
+    "one-based-integer",
 ]
 
-_FLAG_KEYS = ("x-grafy-advanced", "x-grafy-hidden", "x-grafy-auto-id")
+_FLAG_KEYS = (
+    "x-grafy-advanced",
+    "x-grafy-hidden",
+    "x-grafy-auto-id",
+    "x-grafy-dynamic-options",
+)
 _WIDGETS: tuple[str, ...] = get_args(WidgetKind)
 _ARTIFACT_TYPE_KEY = re.compile(r"[^@\s]+@[1-9][0-9]*")
 
@@ -79,6 +89,7 @@ def field_ui(
     advanced: bool = False,
     hidden: bool = False,
     auto_id: bool = False,
+    dynamic_options: bool = False,
     widget: WidgetKind | None = None,
     enum_labels: Mapping[str, str] | None = None,
     group: str | None = None,
@@ -86,7 +97,11 @@ def field_ui(
 ) -> dict[str, JsonValue]:
     """Build schema extensions for a Pydantic field."""
     extra: dict[str, JsonValue] = {}
-    for key, value in zip(_FLAG_KEYS, (advanced, hidden, auto_id), strict=True):
+    for key, value in zip(
+        _FLAG_KEYS,
+        (advanced, hidden, auto_id, dynamic_options),
+        strict=True,
+    ):
         if not _is_boolean(value):
             raise ValueError(f"{key} must be a boolean")
         if value:

@@ -1552,6 +1552,29 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List Node Field Options
+         * @description Choices one field of the node could hold, read from the live head.
+         *
+         *     Listing costs an outbound call, so it asks for the same right as editing the
+         *     node rather than for merely viewing the Project.
+         */
+        readonly get: operations["list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream": {
         readonly parameters: {
             readonly query?: never;
@@ -2922,6 +2945,11 @@ export interface components {
             /** Slug */
             readonly slug: string;
         };
+        /**
+         * FieldOptionsStatus
+         * @enum {string}
+         */
+        readonly FieldOptionsStatus: "ok" | "unconfigured" | "invalid_credential" | "unreachable" | "egress_blocked" | "unsupported";
         /** FieldProjectionResponse */
         readonly FieldProjectionResponse: {
             /** Path */
@@ -3897,6 +3925,25 @@ export interface components {
             readonly kind: "move_nodes";
             /** Positions */
             readonly positions: readonly components["schemas"]["MoveNodePosition"][];
+        };
+        /** NodeFieldOptionResponse */
+        readonly NodeFieldOptionResponse: {
+            /** Label */
+            readonly label?: string | null;
+            /** Value */
+            readonly value: string;
+        };
+        /** NodeFieldOptionsResponse */
+        readonly NodeFieldOptionsResponse: {
+            /** Message */
+            readonly message?: string | null;
+            /** Options */
+            readonly options: readonly components["schemas"]["NodeFieldOptionResponse"][];
+            readonly status: components["schemas"]["FieldOptionsStatus"];
+            /** Total Count */
+            readonly total_count: number;
+            /** Truncated */
+            readonly truncated: boolean;
         };
         /** NodeRegistryResponse */
         readonly NodeRegistryResponse: {
@@ -9580,6 +9627,41 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["InstanceStateListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly field_name: string;
+                readonly graph_id: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["NodeFieldOptionsResponse"];
                 };
             };
             /** @description Validation Error */

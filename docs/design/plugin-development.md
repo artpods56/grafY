@@ -75,6 +75,30 @@ the active Workspace storage and unit of work through `PluginRuntimeContext`.
 Secrets come from declared `NodeSecretInput` slots, never from config fields or
 environment variables containing provider credentials.
 
+### Choices for a config field
+
+A config field can offer suggestions without the platform learning what they are
+of. The field declares `field_ui(dynamic_options=True)`, the node registers
+`field_options={"model": provider}` where the provider is a
+`grafy_core.field_options.NodeFieldOptionsProvider`, and the Workbench asks
+`GET …/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options` when
+someone reaches for the picker. Provider models, Label Studio projects, feature
+server layers and bucket names all fit that one shape.
+
+- The provider gets the node's validated config, the node's *configured* secrets
+  keyed by slot name, and one `httpx.AsyncClient`. It does not choose that
+  client: the Workbench hands it the same egress-pinned client a credential check
+  uses, and an unconfigured slot is simply absent, which is the provider's
+  `unconfigured` answer rather than an exception.
+- Registration rejects a `field_options` key that is not a config field, so a
+  renamed field cannot leave a picker quietly dead.
+- Suggestions never constrain the value. A person can always type an identifier
+  no provider listed, and a field whose family offers nothing draws its plain
+  control.
+- What comes back is not trusted: the Workbench drops any option or message that
+  carries one of the secrets it just handed over, because an upstream echoes
+  request context into what it returns.
+
 Adding a new plugin family touches four places:
 1. Root `pyproject.toml` (dependencies, uv workspace members/sources, pyright paths) + `uv lock`.
 2. `apps/api/src/grafy_api/services/families.py` (`APPLICATION_FAMILIES`).

@@ -38,6 +38,7 @@ from grafy_api.services.families import build_application_registry
 from grafy_api.credentials import CredentialService
 from grafy_api.feedback import FeedbackService
 from grafy_api.feedback_github import GitHubFeedbackIssueTracker
+from grafy_api.field_options import NodeFieldOptionsService
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.realtime.agent_events import ProjectAgentEvents
 from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
@@ -194,6 +195,12 @@ async def build_app_resources(
         provider_secrets=settings.providers,
         credentials=credentials,
     )
+    # A field's choices are the node family's call, made with the node's own
+    # secrets and the vault's egress-pinned client.
+    node_field_options = NodeFieldOptionsService(
+        node_secrets=node_secrets,
+        credentials=credentials,
+    )
     feedback_config = settings.feedback
     issue_tracker: FeedbackIssueTrackerPort | None = None
     if (
@@ -290,6 +297,7 @@ async def build_app_resources(
         runs=runs,
         collaboration=collaboration,
         node_secrets=node_secrets,
+        node_field_options=node_field_options,
         credentials=credentials,
         feedback=feedback,
         agent_keys=agent_keys,

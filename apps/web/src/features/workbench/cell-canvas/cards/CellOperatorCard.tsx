@@ -44,6 +44,8 @@ import {
 import type {
   CellExecutionAppendixOutput,
   CellExecutionAppendixSpec,
+  CellFieldOptionsLister,
+  CellFieldOptionsSource,
   CellNodeLiveProgress,
   CellResizeEdge,
   OperatorCardSurfaceData,
@@ -77,6 +79,7 @@ import { ConnectorFitting, type PipeFamily } from "../pipe-visuals";
 import { PUNCHED_LABEL_INSET, PunchedPortSocket } from "../punched-port";
 
 import { CellConfigBand } from "./CellConfigFields";
+import { fieldOptionCacheScope } from "./dynamic-field-options";
 import { useOverflowsY } from "./use-overflows-y";
 import { CellCredentialsDialog } from "./CellCredentialsDialog";
 
@@ -1731,6 +1734,11 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
   ) => void;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
+  /**
+   * The choices one of this card's fields could hold, read from the saved node.
+   * Unset where the node has no family to ask, and its fields stay plain text.
+   */
+  onListFieldOptions?: CellFieldOptionsLister;
 }
 
 const STATUS_TEXT = {
@@ -2389,6 +2397,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     onToggleAppendix,
     onOutputPortClick,
     onPickServiceEngine,
+    onListFieldOptions,
   } = props;
   const state = useResolvedCardState(card.id, props);
   const punched = props.well === "punched";
@@ -2398,6 +2407,19 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const groups = surface.instancePlugGroups ?? [];
   const configFields = surface.configFields ?? [];
   const secretInputs = surface.secretInputs ?? [];
+  // A field's choices were listed against the keys this card held, so the
+  // listing goes stale with that binding and with nothing else.
+  const fieldOptionsScope = fieldOptionCacheScope(card.id, secretInputs);
+  const fieldOptions: CellFieldOptionsSource | undefined = React.useMemo(
+    () =>
+      onListFieldOptions
+        ? {
+            scope: fieldOptionsScope,
+            list: (fieldName: string) => onListFieldOptions(card.id, fieldName),
+          }
+        : undefined,
+    [card.id, fieldOptionsScope, onListFieldOptions],
+  );
   const appendix = surface.appendix ?? null;
 
   // Every instance plug is an input port on its own row: one the model already
@@ -2686,6 +2708,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           fields={configFields}
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}
+          fieldOptions={fieldOptions}
           style={bandStyle(
             layout.configBand.startRow,
             layout.configBand.heightCells,

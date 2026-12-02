@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from grafy_api.agents.turns import AgentService
     from grafy_api.credentials import CredentialService
     from grafy_api.feedback import FeedbackService
+    from grafy_api.field_options import NodeFieldOptionsService
     from grafy_api.node_secrets import NodeSecretService
     from grafy_api.realtime.checkpointing import ProjectAutoCheckpointer
     from grafy_api.realtime.hub import ProjectRoomHub
@@ -51,6 +52,7 @@ class AppResources:
     runs: RunService
     collaboration: CollaborationService
     node_secrets: NodeSecretService
+    node_field_options: NodeFieldOptionsService
     credentials: CredentialService
     # Reports people send about the app; read and triaged only by operators.
     feedback: FeedbackService

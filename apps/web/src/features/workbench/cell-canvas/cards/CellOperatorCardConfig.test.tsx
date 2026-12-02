@@ -91,6 +91,22 @@ function type(input: HTMLInputElement | null, value: string) {
   });
 }
 
+/** The same node, with a model id its family can offer suggestions for. */
+const askModelWithChoicesSpec: NodeSpec = {
+  ...askModelSpec,
+  config_schema: {
+    ...askModelSpec.config_schema,
+    properties: {
+      ...(askModelSpec.config_schema.properties as Record<string, unknown>),
+      model: {
+        type: "string",
+        title: "Model",
+        "x-grafy-dynamic-options": true,
+      },
+    },
+  },
+};
+
 describe("CellOperatorCard config interactions", () => {
   it("asks to open the advanced fold for its own card", () => {
     const onToggleConfigSection = vi.fn();
@@ -209,6 +225,62 @@ describe("CellOperatorCard config interactions", () => {
       "style",
       expect.objectContaining({ kind: "simple", fill: "#1188ff" }),
     );
+  });
+
+  it("asks the family of a card's own field for its choices", async () => {
+    const listOptions = vi.fn(async () => ({
+      status: "ok" as const,
+      options: [{ value: "vision-pro", label: null }],
+      total_count: 1,
+      truncated: false,
+      message: null,
+    }));
+    const onConfigChange = vi.fn();
+    const container = mount(
+      askModelWithChoicesSpec,
+      { model: "gpt-4.1-mini" },
+      { onListFieldOptions: listOptions, onConfigChange },
+    );
+
+    // Nothing is dialled for a card that only draws.
+    expect(listOptions).not.toHaveBeenCalled();
+    await React.act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Choose Model"]')
+        ?.click();
+    });
+    expect(listOptions).toHaveBeenCalledWith("node", "model");
+
+    const option = document.querySelector<HTMLElement>('[role="option"]');
+    expect(option?.textContent).toBe("vision-pro");
+    await React.act(async () => {
+      (option as HTMLElement).click();
+    });
+    expect(onConfigChange).toHaveBeenCalledWith("node", "model", "vision-pro");
+  });
+
+  it("asks nothing of a field whose family offers no choices", () => {
+    const listOptions = vi.fn(async () => ({
+      status: "ok" as const,
+      options: [],
+      total_count: 0,
+      truncated: false,
+      message: null,
+    }));
+    const container = mount(
+      askModelSpec,
+      { model: "gpt-4.1-mini" },
+      { onListFieldOptions: listOptions, onConfigChange: vi.fn() },
+    );
+
+    expect(
+      container.querySelector('button[aria-label="Choose Model"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector<HTMLInputElement>(
+        '[data-config-field="model"] input',
+      )?.value,
+    ).toBe("gpt-4.1-mini");
   });
 
   it("draws every control disabled on a card that cannot be edited", () => {
