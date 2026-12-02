@@ -7,8 +7,8 @@ from httpx import Response
 from starlette.testclient import TestClient
 
 from grafy_api.v1.routes.node_secrets.models import (
-    ConfigureNodeSecretRequest,
-    ConfigureNodeSecretResponse,
+    SharedCredentialBindingRequest,
+    NodeSecretStatusResponse,
     ProjectNodeSecretsResponse,
 )
 from tests.support.clients._http import _expect, _parse
@@ -56,66 +56,34 @@ class NodeSecretsApi:
             ),
         )
 
-    # -- per-node secret configuration ----------------------------------------
-
-    def configure_secret(
+    def set_shared_binding(
         self,
         project_id: UUID,
         graph_id: str,
         node_id: str,
         name: str,
-        payload: ConfigureNodeSecretRequest,
+        payload: SharedCredentialBindingRequest,
         *,
         headers: Mapping[str, str] | None = None,
     ) -> Response:
-        """Configure one node secret.
-
-        ``ConfigureNodeSecretRequest.value`` is a redacting ``SecretStr``;
-        the generic ``model_dump(mode="json")`` path would send the
-        redaction sentinel, so the body is assembled from the model dump
-        with only the secret un-redacted.
-        """
-
-        body = payload.model_dump(mode="json")
-        body["value"] = payload.value.get_secret_value()
         return self._client.put(
-            f"{self._base(project_id)}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}",
-            json=body,
+            f"{self._base(project_id)}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding",
+            json=payload.model_dump(mode="json"),
             headers=headers,
         )
 
-    def configure_secret_ok(
+    def set_shared_binding_ok(
         self,
         project_id: UUID,
         graph_id: str,
         node_id: str,
         name: str,
-        payload: ConfigureNodeSecretRequest,
-        *,
-        headers: Mapping[str, str] | None = None,
-    ) -> ConfigureNodeSecretResponse:
+        payload: SharedCredentialBindingRequest,
+    ) -> NodeSecretStatusResponse:
         return _parse(
-            ConfigureNodeSecretResponse,
+            NodeSecretStatusResponse,
             _expect(
-                self.configure_secret(
-                    project_id, graph_id, node_id, name, payload, headers=headers
-                ),
+                self.set_shared_binding(project_id, graph_id, node_id, name, payload),
                 200,
             ),
-        )
-
-    def remove_secret(
-        self,
-        project_id: UUID,
-        graph_id: str,
-        node_id: str,
-        name: str,
-        expected_head_sequence: int,
-        *,
-        headers: Mapping[str, str] | None = None,
-    ) -> Response:
-        return self._client.delete(
-            f"{self._base(project_id)}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}",
-            params={"expected_head_sequence": expected_head_sequence},
-            headers=headers,
         )

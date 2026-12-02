@@ -1,5 +1,4 @@
 import type {
-  CredentialScope,
   CredentialVerificationStatus,
   NodeCredentialStatus,
 } from "@/lib/api";
@@ -92,33 +91,24 @@ export function credentialFieldLabel(field: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export const credentialScopeLabel: Record<CredentialScope, string> = {
-  personal: "Personal",
-  shared: "Shared",
-};
-
 export type CredentialSource = NodeCredentialStatus["effective_source"];
 
 export const credentialSourceLabel: Record<CredentialSource, string> = {
-  personal_credential: "Personal",
-  shared_credential: "Shared",
+  shared_credential: "Workspace key",
   deployment_default: "Server default",
-  inline_legacy: "Inline key",
   none: "Not set",
 };
 
 /** Who a key belongs to, said as the reason it runs. */
 export const credentialSourceDescription: Record<CredentialSource, string> = {
-  personal_credential: "Your personal key runs this node for you.",
-  shared_credential: "A shared workspace key runs this node.",
+  shared_credential: "A workspace key runs this node.",
   deployment_default: "The server's own key runs this node.",
-  inline_legacy: "A key saved on this node runs it.",
   none: "No key is selected for this node.",
 };
 
 /**
  * The state a node's effective key puts its card in: a key the provider
- * refused, or a shared key that is gone, is an error; a key that could not be
+ * refused, or a workspace key that is gone, is an error; a key that could not be
  * checked or is not chosen yet needs attention.
  */
 export function nodeCredentialTone(

@@ -248,76 +248,6 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/v1/me/credentials": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        /** List Personal Credentials */
-        readonly get: operations["list_personal_credentials_v1_me_credentials_get"];
-        readonly put?: never;
-        /** Create Personal Credential */
-        readonly post: operations["create_personal_credential_v1_me_credentials_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/me/credentials/{credential_id}": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        readonly post?: never;
-        /** Delete Personal Credential */
-        readonly delete: operations["delete_personal_credential_v1_me_credentials__credential_id__delete"];
-        readonly options?: never;
-        readonly head?: never;
-        /** Update Personal Credential */
-        readonly patch: operations["update_personal_credential_v1_me_credentials__credential_id__patch"];
-        readonly trace?: never;
-    };
-    readonly "/v1/me/credentials/{credential_id}/verify": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /** Verify Saved Personal Credential */
-        readonly post: operations["verify_saved_personal_credential_v1_me_credentials__credential_id__verify_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/me/credentials/verify": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /** Verify Personal Candidate */
-        readonly post: operations["verify_personal_candidate_v1_me_credentials_verify_post"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/v1/me/invitations": {
         readonly parameters: {
             readonly query?: never;
@@ -1613,41 +1543,6 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        /** Configure Node Secret */
-        readonly put: operations["configure_node_secret_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__put"];
-        readonly post?: never;
-        /** Delete Node Secret */
-        readonly delete: operations["delete_node_secret_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__delete"];
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
-    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/personal-selection": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        /** Set Personal Selection */
-        readonly put: operations["set_personal_selection_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__personal_selection_put"];
-        readonly post?: never;
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding": {
         readonly parameters: {
             readonly query?: never;
@@ -2559,25 +2454,6 @@ export interface components {
              */
             readonly kind: "configure_agent";
         };
-        /** ConfigureNodeSecretRequest */
-        readonly ConfigureNodeSecretRequest: {
-            /** Expected Head Sequence */
-            readonly expected_head_sequence: number;
-            /**
-             * Value
-             * Format: password
-             */
-            readonly value: string;
-        };
-        /** ConfigureNodeSecretResponse */
-        readonly ConfigureNodeSecretResponse: {
-            /** Configured */
-            readonly configured: boolean;
-            /** Name */
-            readonly name: string;
-            /** Node Id */
-            readonly node_id: string;
-        };
         /**
          * ConfirmationRequestedPayload
          * @description The turn stopped before a further tool call, and asks a person to go on.
@@ -2772,7 +2648,6 @@ export interface components {
             readonly label: string;
             /** Provider Kind */
             readonly provider_kind: string;
-            readonly scope: components["schemas"]["CredentialScope"];
             /** Supports Verification */
             readonly supports_verification: boolean;
             /**
@@ -2790,11 +2665,6 @@ export interface components {
             /** Verified At */
             readonly verified_at: string | null;
         };
-        /**
-         * CredentialScope
-         * @enum {string}
-         */
-        readonly CredentialScope: "personal" | "shared";
         /** CredentialVerificationFailureDetail */
         readonly CredentialVerificationFailureDetail: {
             /** Can Save Unverified */
@@ -4041,7 +3911,7 @@ export interface components {
             readonly status: "unresolved";
         };
         /** @enum {string} */
-        readonly NodeSecretSource: "personal_credential" | "shared_credential" | "deployment_default" | "inline_legacy" | "none";
+        readonly NodeSecretSource: "shared_credential" | "deployment_default" | "none";
         /** NodeSecretStatusResponse */
         readonly NodeSecretStatusResponse: {
             /** Configured */
@@ -4062,15 +3932,6 @@ export interface components {
             readonly name: string;
             /** Node Id */
             readonly node_id: string;
-            /** Personal Credential Id */
-            readonly personal_credential_id?: string | null;
-            /** Personal Credential Label */
-            readonly personal_credential_label?: string | null;
-            /**
-             * Personal Override Mode
-             * @default none
-             */
-            readonly personal_override_mode: components["schemas"]["UserCredentialOverrideMode"] | "none";
             /**
              * Provider Kind
              * @default generic
@@ -4240,13 +4101,6 @@ export interface components {
          * @enum {string}
          */
         readonly PersonalAccessTokenScope: "view_project" | "view_artifacts" | "view_runs" | "create_project" | "edit_project" | "checkpoint_project" | "start_run" | "cancel_run" | "manage_secrets";
-        /** PersonalCredentialSelectionRequest */
-        readonly PersonalCredentialSelectionRequest: {
-            /** Credential Id */
-            readonly credential_id?: string | null;
-            /** Mode */
-            readonly mode: components["schemas"]["UserCredentialOverrideMode"] | "none";
-        };
         /** PluginSpecResponse */
         readonly PluginSpecResponse: {
             /**
@@ -5023,7 +4877,7 @@ export interface components {
          * SharedCredentialBindingMode
          * @enum {string}
          */
-        readonly SharedCredentialBindingMode: "credential" | "personal" | "deployment_default";
+        readonly SharedCredentialBindingMode: "credential" | "deployment_default";
         /** SharedCredentialBindingRequest */
         readonly SharedCredentialBindingRequest: {
             /** Credential Id */
@@ -5417,11 +5271,6 @@ export interface components {
          * @description Discriminated upload target returned by reserve.
          */
         readonly UploadTargetResponse: components["schemas"]["ApiUploadTargetResponse"] | components["schemas"]["StorageUploadTargetResponse"];
-        /**
-         * UserCredentialOverrideMode
-         * @enum {string}
-         */
-        readonly UserCredentialOverrideMode: "credential" | "shared" | "deployment_default";
         /** UserMessagePayload */
         readonly UserMessagePayload: {
             /**
@@ -6118,202 +5967,6 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["FeedbackReceiptResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly list_personal_credentials_v1_me_credentials_get: {
-        readonly parameters: {
-            readonly query?: {
-                readonly provider_kind?: string | null;
-            };
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CredentialListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly create_personal_credential_v1_me_credentials_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["CreateCredentialRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 201: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CredentialResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CredentialVerificationFailureResponse"];
-                };
-            };
-        };
-    };
-    readonly delete_personal_credential_v1_me_credentials__credential_id__delete: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly credential_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 204: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly update_personal_credential_v1_me_credentials__credential_id__patch: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly credential_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["UpdateCredentialRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CredentialResponse"];
-                };
-            };
-            /** @description Unprocessable Content */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CredentialVerificationFailureResponse"];
-                };
-            };
-        };
-    };
-    readonly verify_saved_personal_credential_v1_me_credentials__credential_id__verify_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly credential_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["VerifySavedCredentialRequest"] | null;
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CredentialResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly verify_personal_candidate_v1_me_credentials_verify_post: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["VerifyCandidateCredentialRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["CredentialVerificationResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9773,119 +9426,6 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly configure_node_secret_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__put: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly name: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["ConfigureNodeSecretRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["ConfigureNodeSecretResponse"];
-                };
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly delete_node_secret_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__delete: {
-        readonly parameters: {
-            readonly query: {
-                readonly expected_head_sequence: number;
-            };
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly name: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody?: never;
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 204: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            readonly 422: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    readonly set_personal_selection_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__personal_selection_put: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path: {
-                readonly graph_id: string;
-                readonly name: string;
-                readonly node_id: string;
-                readonly project_id: string;
-                readonly workspace_id: string;
-            };
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["PersonalCredentialSelectionRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Successful Response */
-            readonly 200: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["NodeSecretStatusResponse"];
                 };
             };
             /** @description Validation Error */

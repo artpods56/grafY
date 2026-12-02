@@ -47,8 +47,7 @@ from importing routes, services, runs, persistence or storage.
 **The tool set is what a person can do in the Workbench**, over the routes a PAT
 reaches: file, star, archive, copy, export and import Projects; restore checkpoints;
 edit a canvas; run and read results; keep results and folders in the Library; manage
-node secrets; talk to canvas Agents. Routes a PAT cannot reach (identity, members,
-personal credentials) have no tool, and a scope a token lacks is the route's `403`.
+node secrets; talk to canvas Agents. Routes a PAT cannot reach (identity and members) have no tool, and a scope a token lacks is the route's `403`.
 
 **Authoring is validated twice.** `author_graph` builds the Graph with `GraphBuilder`
 against the live node catalog (operator identity, config schema, port shapes, artifact

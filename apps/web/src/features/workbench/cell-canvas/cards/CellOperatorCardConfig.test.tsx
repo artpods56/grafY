@@ -4,7 +4,13 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Credential, CredentialVerification, NodeSpec } from "@/lib/api";
+import type {
+  CreateCredential,
+  Credential,
+  CredentialVerification,
+  NodeSpec,
+} from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
 
 import {
   askModelSpec,
@@ -236,7 +242,6 @@ describe("CellOperatorCard credentials dialog", () => {
 
   const sharedKey: Credential = {
     id: "vault-key",
-    scope: "shared",
     provider_kind: "openai_compatible",
     label: "Team gateway",
     key_hint: "••••1234",
@@ -251,13 +256,21 @@ describe("CellOperatorCard credentials dialog", () => {
     base_url: "https://openrouter.ai/api/v1",
   };
 
-  const personalKey: Credential = {
+  const geminiKey: Credential = {
     ...sharedKey,
-    id: "my-gemini",
-    scope: "personal",
-    label: "My Gemini",
+    id: "research-gemini",
+    label: "Research Gemini",
     key_hint: "••••9876",
     base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+  };
+
+  const unreachableKey: Credential = {
+    ...sharedKey,
+    id: "ops-openai",
+    label: "OpenAI production",
+    key_hint: "••••a7f2",
+    base_url: "https://api.openai.com/v1",
+    verification_status: "unreachable",
   };
 
   function vaultInput(
@@ -269,9 +282,9 @@ describe("CellOperatorCard credentials dialog", () => {
       vault: {
         workspaceId: "workspace",
         canEditShared: true,
-        canSelectPersonal: true,
+        canVerify: true,
         canManageShared: false,
-        credentials: [sharedKey, personalKey],
+        credentials: [sharedKey, geminiKey, unreachableKey],
         provider: { kind: "openai_compatible", fields: [] },
         select: vi.fn(async () => {}),
         verify: vi.fn(async (): Promise<CredentialVerification> => ({
@@ -295,13 +308,15 @@ describe("CellOperatorCard credentials dialog", () => {
           shared_credential_id: sharedKey.id,
           shared_credential_label: sharedKey.label,
           shared_credential_missing: false,
-          personal_override_mode: "none",
           deployment_default_available: false,
           ...status,
         },
       },
     };
   }
+
+  const COMPATIBILITY =
+    "Works with OpenRouter, OpenAI, Gemini, Ollama and other compatible providers";
 
   function buttonNamed(root: ParentNode, text: string) {
     return (
@@ -319,187 +334,479 @@ describe("CellOperatorCard credentials dialog", () => {
     return element;
   }
 
-  /** A "My runs" or "Graph default" tab, when the person may set the default. */
-  function tab(root: ParentNode, text: string) {
-    return (
-      [
-        ...root.querySelectorAll<HTMLElement>(
-          '[aria-label="Who API key is chosen for"] [role="radio"]',
-        ),
-      ].find((radio) => radio.textContent === text) ?? null
-    );
-  }
-
   function row(root: ParentNode, id: string) {
     return root.querySelector<HTMLButtonElement>(`[data-connection="${id}"]`);
   }
 
-  function openAdd(dialog: HTMLElement, preset: string) {
-    click(buttonNamed(dialog, "New key"));
-    expect(dialog.querySelector('[data-vault-view="add"]')).not.toBeNull();
-    // The picker steps aside while the add flow is open.
-    expect(dialog.querySelector('[role="radiogroup"]')).toBeNull();
-    click(
-      dialog.querySelector(
-        `[data-provider-choice="openai_compatible:${preset}"]`,
-      ),
+  function rowWrap(root: ParentNode, id: string) {
+    return root.querySelector<HTMLElement>(`[data-connection-row="${id}"]`);
+  }
+
+  function openDraft(dialog: HTMLElement): HTMLElement {
+    click(buttonNamed(dialog, "Add a key…"));
+    expect(dialog.querySelector('[data-vault-view="draft"]')).not.toBeNull();
+    return only(dialog, "[data-vault-draft]");
+  }
+
+  function draftField(draft: ParentNode, label: string) {
+    return draft.querySelector<HTMLInputElement>(
+      `input[aria-label="${label}"]`,
     );
   }
 
-  it("lists every key by owner and marks the chosen one with its status", async () => {
+  function draftSubmit(draft: ParentNode) {
+    const submit = draft.querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    );
+    if (!submit) throw new Error("no submit on the draft row");
+    return submit;
+  }
+
+  /** Opens the provider menu from the row's mark and picks one. */
+  async function pickProvider(draft: HTMLElement, preset: string) {
+    const trigger = draft.querySelector<HTMLElement>(
+      "[data-vault-draft-provider]",
+    );
+    expect(trigger).not.toBeNull();
+    await React.act(async () => trigger!.click());
+    const choices = document.body.querySelectorAll("[data-vault-draft-choice]");
+    expect(choices.length).toBe(5);
+    const choice = document.body.querySelector<HTMLElement>(
+      `[data-vault-draft-choice="${preset}"]`,
+    );
+    expect(choice).not.toBeNull();
+    await React.act(async () => choice!.click());
+  }
+
+  it("lists the Workspace's keys and marks the node's one binding", async () => {
     const input = vaultInput();
     const { container, dialog } = openDialog([input]);
     expect(
       container.querySelector('[data-credentials-trigger="configured"]'),
     ).not.toBeNull();
-    // The dialog says what it holds and which providers a key can be.
+    // The dialog says what it holds, anchored on the node it belongs to.
     expect(dialog.querySelector("h2")?.textContent).toBe("Provider key");
-    expect(dialog.textContent).toContain(
-      "Works with OpenRouter, OpenAI, Gemini, Ollama and other compatible providers",
-    );
-    expect(dialog.textContent).not.toContain("Ask a model");
-    // One key: no per-key heading, no summary box above the list.
+    const describedBy = dialog.getAttribute("aria-describedby");
+    expect(
+      describedBy && document.getElementById(describedBy)?.textContent,
+    ).toBe("Ask a model");
+    expect(dialog.textContent).not.toContain(COMPATIBILITY);
+    // One key: no per-key heading. No scopes, no owner groups.
     expect(dialog.querySelector("[data-vault-credential] h3")).toBeNull();
+    expect(dialog.textContent).not.toMatch(
+      /For me|For everyone|Shared in workspace|Only you|everyone's default|Each person/,
+    );
+    expect(dialog.querySelector("[data-connection-group]")).toBeNull();
+    expect(dialog.textContent).not.toContain("·");
     expect(
       only(dialog, "[data-credential-source]").getAttribute(
         "data-credential-source",
       ),
     ).toBe("shared_credential");
 
-    // For me first: I run everyone's default until I pick another key.
     const list = only(dialog, '[aria-label="Choose API key"]');
-    expect(list.getAttribute("data-connection-scope")).toBe("personal");
-    expect(
-      [...list.querySelectorAll("[data-connection-group]")].map(
-        (group) => group.textContent,
-      ),
-    ).toEqual(["Shared in workspace", "Only you"]);
     const team = row(list, "credential:vault-key");
     expect(team?.getAttribute("aria-checked")).toBe("true");
-    // One line: the name, that everyone runs it, and the key's tail.
-    expect(team?.textContent).toBe("Team gatewayeveryone's default••••1234");
+    // Name over provider and key tail; a healthy key says nothing more.
+    expect(team?.textContent).toBe("Team gatewayOpenRouter••••1234");
     expect(team?.getAttribute("title")).toBe("OpenRouter  openrouter.ai");
     expect(
       team?.querySelector('[data-provider-icon="openrouter"]'),
     ).not.toBeNull();
-    // The chosen row carries what runs: its verification, and re-verify.
+    // The chosen row carries a check; the others carry nothing on the right.
     expect(
-      team?.querySelector('[data-verification-dot="valid"]'),
+      rowWrap(list, "credential:vault-key")?.querySelector(
+        '[data-connection-mark="chosen"]',
+      ),
     ).not.toBeNull();
     expect(
-      dialog.querySelector('[aria-label="Re-verify API key"]'),
-    ).not.toBeNull();
+      rowWrap(list, "credential:research-gemini")?.querySelector(
+        "[data-connection-mark]",
+      ),
+    ).toBeNull();
     expect(
-      row(list, "credential:my-gemini")?.querySelector(
+      row(list, "credential:research-gemini")?.querySelector(
         '[data-provider-icon="gemini"]',
       ),
     ).not.toBeNull();
-    expect(dialog.textContent).not.toContain("·");
-    await React.act(async () => row(list, "credential:my-gemini")?.click());
-    expect(input.vault?.select).toHaveBeenLastCalledWith({
-      scope: "personal",
-      binding: { mode: "credential", credential_id: "my-gemini" },
-    });
-
-    // For everyone: Workspace and Server keys only.
-    click(tab(dialog, "For everyone"));
-    const graph = only(dialog, '[aria-label="Choose API key"]');
-    expect(graph.getAttribute("data-connection-scope")).toBe("shared");
+    // A troubled key says so in words, even when it is not the chosen one.
     expect(
-      row(graph, "credential:vault-key")?.getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(row(graph, "credential:my-gemini")).toBeNull();
-    expect(row(graph, "personal")?.textContent).toContain(
-      "Each person picks their own",
+      row(list, "credential:ops-openai")?.querySelector(
+        '[data-connection-status="health:unreachable"]',
+      )?.textContent,
+    ).toBe("Unreachable");
+    // Someone who cannot manage keys cannot re-verify another key.
+    expect(
+      dialog.querySelector('[aria-label="Re-verify OpenAI production"]'),
+    ).toBeNull();
+
+    await React.act(async () =>
+      row(list, "credential:research-gemini")?.click(),
     );
-    await React.act(async () => row(graph, "personal")?.click());
     expect(input.vault?.select).toHaveBeenLastCalledWith({
-      scope: "shared",
-      binding: { mode: "personal" },
+      mode: "credential",
+      credential_id: "research-gemini",
     });
   });
 
-  it("has no tabs for someone who cannot set the default for everyone", () => {
-    const { dialog } = openDialog([
-      vaultInput({}, { canEditShared: false, settingsHref: "/settings" }),
-    ]);
-    expect(tab(dialog, "For everyone")).toBeNull();
-    expect(
-      only(dialog, '[aria-label="Choose API key"]').getAttribute(
-        "data-connection-scope",
+  /** Which glyph the row's one right-hand mark shows. */
+  function glyph(root: ParentNode, id: string) {
+    return rowWrap(root, id)
+      ?.querySelector("[data-slot-glyph]")
+      ?.getAttribute("data-slot-glyph");
+  }
+
+  function hover(element: Element | null | undefined, on: boolean) {
+    React.act(() => {
+      element?.dispatchEvent(
+        new MouseEvent(on ? "pointerover" : "pointerout", { bubbles: true }),
+      );
+    });
+  }
+
+  it("makes the chosen check, re-verify and spinner one mark", async () => {
+    const input = vaultInput({}, { canManageShared: true });
+    const { dialog } = openDialog([input]);
+    const team = "credential:vault-key";
+    // At rest: the chosen row's check, nothing on the others.
+    expect(glyph(dialog, team)).toBe("check");
+    expect(glyph(dialog, "credential:research-gemini")).toBe("none");
+    // The check is the re-verify control: under the pointer it turns.
+    const mark = dialog.querySelector<HTMLButtonElement>(
+      '[aria-label="Re-verify Team gateway"]',
+    );
+    expect(mark?.getAttribute("data-connection-mark")).toBe("chosen");
+    hover(mark, true);
+    expect(glyph(dialog, team)).toBe("refresh");
+    hover(mark, false);
+    expect(glyph(dialog, team)).toBe("check");
+    // Another row shows its arrow as soon as the row is hovered.
+    hover(rowWrap(dialog, "credential:research-gemini"), true);
+    expect(glyph(dialog, "credential:research-gemini")).toBe("refresh");
+
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(
+        () => new Promise<Response>((resolve) => (answer = resolve)),
       ),
-    ).toBe("personal");
-    expect(
-      [...dialog.querySelectorAll("a")]
-        .find((link) => link.textContent === "Manage in Settings")
-        ?.getAttribute("href"),
-    ).toBe("/settings");
+    );
+    try {
+      await React.act(async () => mark?.click());
+      expect(glyph(dialog, team)).toBe("spinner");
+      expect(mark?.getAttribute("data-connection-mark")).toBe("busy");
+      await React.act(async () => answer(Response.json(sharedKey)));
+      expect(glyph(dialog, team)).toBe("check");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
-  it("offers the server's key and goes back to everyone's default", async () => {
-    const input = vaultInput({
-      effective_source: "deployment_default",
-      effective_credential_id: null,
-      effective_credential_label: null,
-      personal_override_mode: "deployment_default",
-      deployment_default_available: true,
-    });
+  function statusWord(root: ParentNode, id: string) {
+    return rowWrap(root, id)?.querySelector<HTMLElement>(
+      "[data-connection-status]",
+    );
+  }
+
+  it("turns a troubled key's status into Verifying… and then the answer", async () => {
+    const input = vaultInput({}, { canManageShared: true });
+    const { dialog } = openDialog([input]);
+    const reverify = dialog.querySelector<HTMLButtonElement>(
+      '[aria-label="Re-verify OpenAI production"]',
+    );
+    expect(reverify).not.toBeNull();
+    expect(statusWord(dialog, "credential:ops-openai")?.textContent).toBe(
+      "Unreachable",
+    );
+    let answer: (response: Response) => void = () => {};
+    const fetcher = vi.fn<typeof fetch>(
+      () => new Promise<Response>((resolve) => (answer = resolve)),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await React.act(async () => reverify?.click());
+      // The same slot says what is happening, in place of the old word.
+      expect(statusWord(dialog, "credential:ops-openai")?.textContent).toBe(
+        "Verifying…",
+      );
+      expect(fetcher).toHaveBeenCalledWith(
+        "/api/v1/workspaces/workspace/credentials/ops-openai/verify",
+        expect.objectContaining({ method: "POST" }),
+      );
+      await React.act(async () =>
+        answer(
+          Response.json({
+            ...unreachableKey,
+            verification_status: "valid",
+            verification_message: "42 models available",
+          }),
+        ),
+      );
+      expect(input.vault?.refresh).toHaveBeenCalled();
+      // A key that is fine says nothing: the old word goes, none replaces it.
+      expect(statusWord(dialog, "credential:ops-openai")).toBeNull();
+      expect(glyph(dialog, "credential:ops-openai")).toBe("none");
+      // Nothing is pushed in above the list or under the row.
+      expect(dialog.querySelector("[data-credential-callout]")).toBeNull();
+      expect(
+        rowWrap(dialog, "credential:ops-openai")?.querySelector("p"),
+      ).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says a failed check in the status slot of the row that was checked", async () => {
+    const { dialog } = openDialog([vaultInput({}, { canManageShared: true })]);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response("Provider timed out", { status: 502 }),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await React.act(async () =>
+        dialog
+          .querySelector<HTMLButtonElement>(
+            '[aria-label="Re-verify OpenAI production"]',
+          )
+          ?.click(),
+      );
+      const failed = statusWord(dialog, "credential:ops-openai");
+      expect(failed?.textContent).toBe("Server error");
+      expect(failed?.getAttribute("title")).toContain("Provider timed out");
+      expect(dialog.querySelector("[data-credential-callout]")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("lets an editor pick a key but leaves adding one to an owner", () => {
+    const { dialog } = openDialog([
+      vaultInput({}, { canManageShared: false, settingsHref: "/settings" }),
+    ]);
+    expect(buttonNamed(dialog, "New key")).toBeNull();
+    expect(row(dialog, "credential:research-gemini")?.disabled).toBe(false);
+    const manage = [...dialog.querySelectorAll("a")].find(
+      (link) => link.textContent === "Manage in Settings",
+    );
+    expect(manage?.getAttribute("href")).toBe("/settings");
+    // Settings opens beside the canvas, not over it.
+    expect(manage?.getAttribute("target")).toBe("_blank");
+    expect(manage?.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("shows the list read-only to someone who cannot edit the graph", () => {
+    const { dialog } = openDialog([vaultInput({}, { canEditShared: false })]);
+    expect(row(dialog, "credential:research-gemini")?.disabled).toBe(true);
+    expect(
+      row(dialog, "credential:vault-key")?.getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it("offers the server's key under its own quiet caption", async () => {
+    const input = vaultInput({ deployment_default_available: true });
     const { dialog } = openDialog([input]);
     const list = only(dialog, '[aria-label="Choose API key"]');
+    expect(
+      [...list.querySelectorAll("[data-connection-group]")].map(
+        (group) => group.textContent,
+      ),
+    ).toEqual(["Built in"]);
     const server = row(list, "deployment_default");
     expect(
       server?.querySelector('[data-provider-icon="server"]'),
     ).not.toBeNull();
-    expect(server?.textContent).toContain("Set up by your admin");
-    expect(server?.getAttribute("aria-checked")).toBe("true");
-    const team = row(list, "credential:vault-key");
-    expect(team?.getAttribute("aria-checked")).toBe("false");
-    // Picking everyone's default drops my own pick.
-    await React.act(async () => team?.click());
-    expect(input.vault?.select).toHaveBeenCalledWith({
-      scope: "personal",
-      binding: { mode: "none" },
+    expect(server?.textContent).toBe("Server keySet up by your admin");
+    expect(server?.getAttribute("aria-checked")).toBe("false");
+    await React.act(async () => server?.click());
+    expect(input.vault?.select).toHaveBeenLastCalledWith({
+      mode: "deployment_default",
     });
   });
 
-  it("names a default for everyone that points at a removed key", () => {
+  it("says when the bound key was removed from the Workspace", () => {
+    const { dialog } = openDialog([
+      vaultInput({
+        configured: false,
+        shared_credential_id: "gone",
+        shared_credential_missing: true,
+      }),
+    ]);
+    expect(dialog.textContent).toContain("This node's key was removed");
+    expect(dialog.querySelector('[aria-checked="true"]')).toBeNull();
+  });
+
+  it("invites an owner to add the first key", () => {
+    const unbound = {
+      configured: false,
+      effective_source: "none" as const,
+      effective_credential_id: null,
+      effective_verification_status: null,
+      shared_binding_mode: "none" as const,
+      shared_credential_id: null,
+    };
+    const owner = openDialog([
+      vaultInput(unbound, { credentials: [], canManageShared: true }),
+    ]).dialog;
+    const empty = only(owner, '[data-connection-empty="owner"]');
+    expect(empty.textContent).toContain(COMPATIBILITY);
+    expect(empty.querySelector("[data-vault-draft]")).not.toBeNull();
+    expect(owner.querySelector('[role="radiogroup"]')).toBeNull();
+  });
+
+  it("tells an editor whom to ask for the first key", () => {
     const { dialog } = openDialog([
       vaultInput(
-        { shared_credential_id: "gone", shared_credential_missing: true },
-        { canSelectPersonal: false },
+        { configured: false, shared_binding_mode: "none" },
+        { credentials: [], canManageShared: false },
       ),
     ]);
-    expect(dialog.textContent).toContain("Everyone's default key is gone");
-    // Without a personal pick, the list edits the default for everyone only.
-    expect(tab(dialog, "For me")).toBeNull();
-    const missing = row(dialog, "credential:missing");
-    expect(missing?.textContent).toContain("Key unavailable");
-    expect(missing?.getAttribute("aria-checked")).toBe("true");
-    expect(missing?.disabled).toBe(true);
+    expect(only(dialog, '[data-connection-empty="member"]').textContent).toBe(
+      "No keys in this workspace yet. Ask a workspace owner to add one.",
+    );
     expect(buttonNamed(dialog, "New key")).toBeNull();
   });
 
-  it("saves an unreachable Personal key anyway and selects it for my runs", async () => {
-    const input = vaultInput();
-    const { dialog } = openDialog([input]);
-    openAdd(dialog, "openrouter");
-    expect(dialog.querySelector('[aria-label="Credential scope"]')).toBeNull();
-    // A preset's endpoint is filled in and kept out of the way.
-    expect(only(dialog, '[data-credential-url="fixed"]').textContent).toContain(
-      "https://openrouter.ai/api/v1",
-    );
+  it("opens a draft row under the Workspace's keys and keeps the list", () => {
+    const { dialog } = openDialog([
+      vaultInput(
+        { deployment_default_available: true },
+        { canManageShared: true },
+      ),
+    ]);
+    const draft = openDraft(dialog);
+    // The list stays: every key, and the server's own under its caption.
+    const list = only(dialog, '[role="radiogroup"]');
+    expect(row(dialog, "credential:vault-key")).not.toBeNull();
+    expect(row(dialog, "deployment_default")).not.toBeNull();
+    expect(list.contains(draft)).toBe(true);
+    // The draft is the last of the Workspace's keys, above "Built in".
+    const builtIn = only(dialog, '[data-connection-group="server"]');
     expect(
-      dialog.querySelector<HTMLInputElement>('input[name="value"]')
-        ?.placeholder,
-    ).toBe("sk-or-…");
-    type(
-      dialog.querySelector<HTMLInputElement>('input[name="value"]'),
-      "synthetic-personal-key",
+      draft.compareDocumentPosition(builtIn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      rowWrap(dialog, "credential:ops-openai")!.compareDocumentPosition(draft) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // One draft at a time: the ghost row steps aside.
+    expect(buttonNamed(dialog, "Add a key…")).toBeNull();
+    // The key is what to paste, so the caret is already there.
+    expect(document.activeElement).toBe(draftField(draft, "API key"));
+    expect(draftField(draft, "API key")?.placeholder).toBe("sk-or-…");
+    expect(draftField(draft, "API key")?.type).toBe("password");
+    expect(draftField(draft, "Key name")?.value).toBe("OpenRouter");
+    // A preset's endpoint is fixed: nothing to type.
+    expect(draftField(draft, "Base URL")).toBeNull();
+    const submit = draftSubmit(draft);
+    expect(submit.getAttribute("aria-label")).toBe("Verify and save");
+    expect(submit.disabled).toBe(true);
+    type(draftField(draft, "API key"), "synthetic-key");
+    expect(submit.disabled).toBe(false);
+  });
+
+  it("switches provider from the mark's menu, the name following until it is typed", async () => {
+    const { dialog } = openDialog([vaultInput({}, { canManageShared: true })]);
+    const draft = openDraft(dialog);
+    await pickProvider(draft, "gemini");
+    expect(draft.getAttribute("data-provider-preset")).toBe("gemini");
+    expect(draftField(draft, "Key name")?.value).toBe("Gemini");
+    expect(draftField(draft, "API key")?.placeholder).toBe("AIza…");
+    expect(
+      draft
+        .querySelector("[data-vault-draft-provider]")
+        ?.getAttribute("aria-label"),
+    ).toBe("Provider: Gemini");
+
+    type(draftField(draft, "Key name"), "Research");
+    await pickProvider(draft, "openai");
+    expect(draft.getAttribute("data-provider-preset")).toBe("openai");
+    expect(draftField(draft, "Key name")?.value).toBe("Research");
+  });
+
+  it("picks the provider from a pasted key's prefix until one is chosen", async () => {
+    const { dialog } = openDialog([vaultInput({}, { canManageShared: true })]);
+    const draft = openDraft(dialog);
+    type(draftField(draft, "API key"), "sk-proj-synthetic");
+    expect(draft.getAttribute("data-provider-preset")).toBe("openai");
+    expect(draftField(draft, "Key name")?.value).toBe("OpenAI");
+    type(draftField(draft, "API key"), "AIzaSynthetic");
+    expect(draft.getAttribute("data-provider-preset")).toBe("gemini");
+    expect(draftField(draft, "Key name")?.value).toBe("Gemini");
+    type(draftField(draft, "API key"), "sk-or-synthetic");
+    expect(draft.getAttribute("data-provider-preset")).toBe("openrouter");
+
+    // A provider picked by hand is kept, whatever the key looks like.
+    await pickProvider(draft, "ollama");
+    type(draftField(draft, "API key"), "AIzaSynthetic");
+    expect(draft.getAttribute("data-provider-preset")).toBe("ollama");
+  });
+
+  it("asks Custom for its endpoint and names the key after its host", async () => {
+    const create = vi.fn(async (body: CreateCredential) => ({
+      ...sharedKey,
+      id: "lab-key",
+      label: body.label,
+    }));
+    const input = vaultInput({}, { canManageShared: true, create });
+    const { dialog } = openDialog([input]);
+    const draft = openDraft(dialog);
+    await pickProvider(draft, "custom");
+    const url = draftField(draft, "Base URL");
+    expect(url?.type).toBe("url");
+    expect(url?.required).toBe(true);
+    expect(url?.placeholder).toBe("https://…");
+    // "Custom" is no name: the field waits for the endpoint's host.
+    const name = draftField(draft, "Key name");
+    expect(name?.value).toBe("");
+    expect(name?.placeholder).toBe("Custom");
+    type(url, "https://gateway.lab.example.org/v1");
+    expect(name?.placeholder).toBe("gateway.lab.example.org");
+
+    type(draftField(draft, "API key"), "synthetic-lab-key");
+    expect(draftSubmit(draft).disabled).toBe(false);
+    type(url, "");
+    expect(draftSubmit(draft).disabled).toBe(true);
+    type(url, "https://gateway.lab.example.org/v1");
+
+    // Enter in the row submits it.
+    await React.act(async () => (draft as HTMLFormElement).requestSubmit());
+    expect(create).toHaveBeenCalledWith({
+      provider_kind: "openai_compatible",
+      label: "gateway.lab.example.org",
+      value: "synthetic-lab-key",
+      verify: true,
+      verify_config: { base_url: "https://gateway.lab.example.org/v1" },
+      save_if_unverified: false,
+    });
+    expect(dialog.querySelector("[data-vault-draft]")).toBeNull();
+    expect(input.vault?.select).toHaveBeenCalledWith({
+      mode: "credential",
+      credential_id: "lab-key",
+    });
+  });
+
+  it("saves an unreachable Workspace key anyway and binds the node to it", async () => {
+    // The list as it reads after the save: the new key has its own row.
+    const saved: Credential = {
+      ...sharedKey,
+      id: "team-key",
+      label: "Team key",
+      verification_status: "unreachable",
+      verification_message: "Saved without verification.",
+    };
+    const input = vaultInput(
+      {},
+      {
+        canManageShared: true,
+        credentials: [sharedKey, geminiKey, unreachableKey, saved],
+      },
     );
-    type(
-      dialog.querySelector<HTMLInputElement>('input[name="label"]'),
-      "My key",
-    );
+    const { dialog } = openDialog([input]);
+    const draft = openDraft(dialog);
+    type(draftField(draft, "API key"), "synthetic-workspace-key");
+    type(draftField(draft, "Key name"), "Team key");
 
     const fetcher = vi
       .fn<typeof fetch>()
@@ -518,166 +825,147 @@ describe("CellOperatorCard credentials dialog", () => {
           { status: 422 },
         ),
       )
-      .mockResolvedValueOnce(
-        Response.json(
-          {
-            ...sharedKey,
-            id: "my-key",
-            label: "My key",
-            scope: "personal",
-            verification_status: "unreachable",
-            verification_message: "Saved without verification.",
-          },
-          { status: 201 },
-        ),
-      );
+      .mockResolvedValueOnce(Response.json(saved, { status: 201 }));
     vi.stubGlobal("fetch", fetcher);
     try {
-      await React.act(async () => {
-        dialog
-          .querySelector<HTMLButtonElement>('button[type="submit"]')
-          ?.click();
-      });
+      await React.act(async () => draftSubmit(draft).click());
       expect(fetcher).toHaveBeenLastCalledWith(
-        "/api/v1/me/credentials",
+        "/api/v1/workspaces/workspace/credentials",
         expect.objectContaining({
           body: expect.stringContaining(
             '"verify_config":{"base_url":"https://openrouter.ai/api/v1"}',
           ),
         }),
       );
-      expect(dialog.textContent).toContain("Provider unreachable.");
-      const saveAnyway = buttonNamed(dialog, "Save anyway");
+      // The answer is said on the row, with the way to keep the key anyway.
+      const message = only(draft, '[data-vault-draft-message="warning"]');
+      expect(message.textContent).toContain("Provider unreachable.");
+      expect(dialog.querySelector("[data-credential-callout]")).toBeNull();
+      const saveAnyway = buttonNamed(message, "Save anyway");
       expect(saveAnyway).not.toBeNull();
       await React.act(async () => saveAnyway?.click());
       expect(fetcher).toHaveBeenLastCalledWith(
-        "/api/v1/me/credentials",
+        "/api/v1/workspaces/workspace/credentials",
         expect.objectContaining({
           body: expect.stringContaining('"save_if_unverified":true'),
         }),
       );
-      // Back on the picker, with what was saved and what now runs.
+      // The draft is put away, the node runs with the new key.
+      expect(dialog.querySelector("[data-vault-draft]")).toBeNull();
       expect(dialog.querySelector('[data-vault-view="pick"]')).not.toBeNull();
-      expect(dialog.textContent).toContain("Saved without verification.");
-      expect(dialog.querySelector('input[name="value"]')).toBeNull();
+      expect(input.vault?.select).toHaveBeenCalledTimes(1);
       expect(input.vault?.select).toHaveBeenCalledWith({
-        scope: "personal",
-        binding: { mode: "credential", credential_id: "my-key" },
+        mode: "credential",
+        credential_id: "team-key",
       });
       expect(input.vault?.refresh).toHaveBeenCalled();
-      expect(dialog.textContent).toContain("Now using “My key”.");
+      // What the save found is said in the new key's own status slot.
+      const word = statusWord(dialog, "credential:team-key");
+      expect(word?.textContent).toBe("Unreachable");
+      expect(word?.getAttribute("title")).toBe(
+        "Saved and now in use. Saved without verification.",
+      );
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("makes a new Shared key the graph default and drops my override", async () => {
-    const input = vaultInput(
-      { personal_override_mode: "deployment_default" },
-      { canManageShared: true },
-    );
-    const { dialog } = openDialog([input]);
-    openAdd(dialog, "openai");
-    const shared = [
-      ...dialog.querySelectorAll(
-        '[aria-label="Who can use this key"] [role="radio"]',
-      ),
-    ].find((radio) => radio.textContent === "Workspace");
-    click(shared ?? null);
-    // No name: the key takes its provider's.
-    expect(
-      dialog.querySelector<HTMLInputElement>('input[name="label"]')
-        ?.placeholder,
-    ).toBe("OpenAI");
-    type(dialog.querySelector<HTMLInputElement>('input[name="value"]'), "k");
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        Response.json(
-          { ...sharedKey, id: "ops", label: "OpenAI" },
-          { status: 201 },
-        ),
-      );
-    vi.stubGlobal("fetch", fetcher);
-    try {
-      await React.act(async () => {
-        dialog
-          .querySelector<HTMLButtonElement>('button[type="submit"]')
-          ?.click();
-      });
-      expect(fetcher).toHaveBeenCalledWith(
-        "/api/v1/workspaces/workspace/credentials",
-        expect.objectContaining({
-          body: expect.stringContaining('"label":"OpenAI"'),
+  it("says a refused key on its row and offers no Save anyway", async () => {
+    const create = vi.fn(async (): Promise<Credential> => {
+      throw new ApiError(
+        422,
+        JSON.stringify({
+          detail: {
+            can_save_unverified: false,
+            verification: {
+              status: "invalid",
+              message: "The provider rejected this key.",
+              account_hint: null,
+            },
+          },
         }),
       );
-      expect(input.vault?.select).toHaveBeenNthCalledWith(1, {
-        scope: "shared",
-        binding: { mode: "credential", credential_id: "ops" },
-      });
-      expect(input.vault?.select).toHaveBeenNthCalledWith(2, {
-        scope: "personal",
-        binding: { mode: "none" },
-      });
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    });
+    const { dialog } = openDialog([
+      vaultInput({}, { canManageShared: true, create }),
+    ]);
+    const draft = openDraft(dialog);
+    type(draftField(draft, "API key"), "synthetic-refused-key");
+    await React.act(async () => draftSubmit(draft).click());
+    const message = only(draft, '[data-vault-draft-message="danger"]');
+    expect(message.textContent).toBe("The provider rejected this key.");
+    expect(buttonNamed(draft, "Save anyway")).toBeNull();
+    // The row is still the draft, with what was typed.
+    expect(draftField(draft, "API key")?.value).toBe("synthetic-refused-key");
+    // Editing retracts a message that no longer describes the row.
+    type(draftField(draft, "API key"), "synthetic-other-key");
+    expect(draft.querySelector("[data-vault-draft-message]")).toBeNull();
   });
 
-  it("goes back from either step without saving", () => {
-    const { dialog } = openDialog([vaultInput()]);
-    click(buttonNamed(dialog, "New key"));
-    expect(dialog.querySelectorAll("[data-provider-choice]").length).toBe(5);
-    click(
-      dialog.querySelector('[data-provider-choice="openai_compatible:custom"]'),
-    );
-    // Custom has no endpoint to assume: its field is open and required.
-    const url = dialog.querySelector<HTMLInputElement>(
-      'input[name="base_url"]',
-    );
-    expect(url?.type).toBe("url");
-    expect(url?.required).toBe(true);
-    expect(url?.value).toBe("");
-    click(buttonNamed(dialog, "Change"));
+  it("puts the draft away on Escape or picking another key and keeps the dialog open", () => {
+    const { dialog } = openDialog([vaultInput({}, { canManageShared: true })]);
+    let draft = openDraft(dialog);
+    type(draftField(draft, "API key"), "synthetic-key");
+    React.act(() => {
+      draftField(draft, "API key")!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(dialog.querySelector("[data-vault-draft]")).toBeNull();
     expect(
-      dialog.querySelector('[data-credential-form="choosing"]'),
+      document.querySelector('[data-credentials-dialog="node"]'),
     ).not.toBeNull();
-    click(buttonNamed(dialog, "Back"));
-    expect(dialog.querySelector('[data-vault-view="pick"]')).not.toBeNull();
+    expect(row(dialog, "credential:vault-key")).not.toBeNull();
+    // Focus goes back to the ghost row.
+    expect(document.activeElement).toBe(buttonNamed(dialog, "Add a key…"));
+
+    draft = openDraft(dialog);
+    // A fresh draft: nothing of the last one survives.
+    expect(draftField(draft, "API key")?.value).toBe("");
+    click(row(dialog, "credential:ops-openai"));
+    expect(dialog.querySelector("[data-vault-draft]")).toBeNull();
+    expect(buttonNamed(dialog, "Add a key…")).not.toBeNull();
   });
 
-  it("tests a pasted key without saving it", async () => {
-    const { dialog } = openDialog([vaultInput()]);
-    openAdd(dialog, "openrouter");
-    type(dialog.querySelector<HTMLInputElement>('input[name="value"]'), "k");
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
-      Response.json({
-        status: "valid",
-        message: "42 models available",
-        account_hint: null,
-      }),
-    );
-    vi.stubGlobal("fetch", fetcher);
-    try {
-      await React.act(async () => buttonNamed(dialog, "Test")?.click());
-      expect(fetcher).toHaveBeenCalledWith(
-        "/api/v1/me/credentials/verify",
-        expect.objectContaining({
-          body: expect.stringContaining('"provider_kind":"openai_compatible"'),
-        }),
-      );
-      expect(
-        dialog.querySelector('[data-credential-callout="success"]')
-          ?.textContent,
-      ).toBe("Verified42 models available");
-      // Renaming keeps the result; a new key clears it.
-      type(dialog.querySelector<HTMLInputElement>('input[name="label"]'), "A");
-      expect(dialog.querySelector("[data-credential-callout]")).not.toBeNull();
-      type(dialog.querySelector<HTMLInputElement>('input[name="value"]'), "k2");
-      expect(dialog.querySelector("[data-credential-callout]")).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("opens the first key's draft by default when the workspace has none", () => {
+    const { dialog } = openDialog([
+      vaultInput(
+        {
+          configured: false,
+          effective_source: "none",
+          effective_credential_id: null,
+          effective_verification_status: null,
+          shared_binding_mode: "none",
+          shared_credential_id: null,
+        },
+        { credentials: [], canManageShared: true },
+      ),
+    ]);
+    expect(
+      dialog.querySelector('[data-connection-empty="owner"]'),
+    ).not.toBeNull();
+    expect(dialog.querySelector("[data-vault-draft]")).not.toBeNull();
+    expect(dialog.querySelector('[role="radiogroup"]')).toBeNull();
+  });
+
+  it("draws a single-provider kind's mark bare, with no menu", () => {
+    const { dialog } = openDialog([
+      vaultInput(
+        { provider_kind: "mistral" },
+        {
+          canManageShared: true,
+          credentials: [
+            { ...sharedKey, provider_kind: "mistral", base_url: null },
+          ],
+          provider: { kind: "mistral", fields: [] },
+        },
+      ),
+    ]);
+    const draft = openDraft(dialog);
+    expect(draft.querySelector("[data-vault-draft-provider]")).toBeNull();
+    expect(draftField(draft, "Key name")?.value).toBe("Mistral");
+    expect(draftField(draft, "API key")?.placeholder).toBe("Paste key");
+    expect(draftField(draft, "Base URL")).toBeNull();
   });
 
   it("marks the header key red for a refused or missing key", () => {
@@ -711,83 +999,18 @@ describe("CellOperatorCard credentials dialog", () => {
     ).not.toBeNull();
   });
 
-  it("opens from the header key and lists each key with its status", () => {
-    const { container, dialog } = openDialog([configured]);
-    expect(
-      container.querySelector('[data-credentials-trigger="configured"]'),
-    ).not.toBeNull();
-    expect(dialog.querySelector("h2")?.textContent).toBe("Provider key");
-    expect(dialog.textContent).toContain("API key");
-    expect(
-      dialog.querySelector('[data-secret-status="configured"]')?.textContent,
-    ).toBe("Configured");
-    const input = dialog.querySelector<HTMLInputElement>(
-      'input[type="password"]',
+  it("shows a read-only status while the node is unsaved", () => {
+    const { dialog } = openDialog([
+      { ...configured, state: "unknown", ready: false },
+    ]);
+    expect(dialog.querySelector('[role="status"]')?.textContent).toBe(
+      "Save node first",
     );
-    expect(input?.value).toBe("");
-    expect(input?.autocomplete).toBe("off");
-  });
-
-  it("applies a pasted key and clears the input once it is saved", async () => {
-    let resolve: (applied: boolean) => void = () => {};
-    const applied = new Promise<boolean>((done) => {
-      resolve = done;
-    });
-    const onApplySecret = vi.fn(() => applied);
-    const { dialog } = openDialog([{ ...configured, state: "unconfigured" }], {
-      onApplySecret,
-    });
-    expect(dialog.textContent).toContain("Not set");
-    const input = dialog.querySelector<HTMLInputElement>(
-      'input[type="password"]',
-    );
-    type(input, "sk-test");
-    const apply = [...dialog.querySelectorAll("button")].find(
-      (button) => button.textContent === "Apply",
-    );
-    expect(apply?.disabled).toBe(false);
-    click(apply ?? null);
-    expect(onApplySecret).toHaveBeenCalledWith("node", "api_key", "sk-test");
-    await React.act(async () => {
-      resolve(true);
-      await applied;
-    });
-    expect(input?.value).toBe("");
-  });
-
-  it("removes a configured key", () => {
-    const onRemoveSecret = vi.fn(() => Promise.resolve(true));
-    const { dialog } = openDialog([configured], { onRemoveSecret });
-    const remove = [...dialog.querySelectorAll("button")].find(
-      (button) => button.textContent === "Remove",
-    );
-    expect(remove?.disabled).toBe(false);
-    click(remove ?? null);
-    expect(onRemoveSecret).toHaveBeenCalledWith("node", "api_key");
-  });
-
-  it("asks for a save before a key can be written to an unsaved node", () => {
-    const { container, dialog } = openDialog(
-      [{ ...configured, state: "unknown", ready: false }],
-      { onApplySecret: vi.fn(), onRemoveSecret: vi.fn() },
-    );
-    expect(
-      container.querySelector('[data-credentials-trigger="needed"]'),
-    ).not.toBeNull();
-    expect(dialog.textContent).toContain("Save node first");
-    expect(dialog.textContent).toContain("Save this node before adding a key.");
-    expect(
-      dialog.querySelector<HTMLInputElement>('input[type="password"]')
-        ?.disabled,
-    ).toBe(true);
-    const remove = [...dialog.querySelectorAll("button")].find(
-      (button) => button.textContent === "Remove",
-    );
-    expect(remove?.disabled).toBe(true);
+    expect(dialog.querySelector('input[type="password"]')).toBeNull();
   });
 
   it("closes on Escape", () => {
-    const { dialog } = openDialog([configured]);
+    const { dialog } = openDialog([vaultInput()]);
     React.act(() => {
       dialog.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
@@ -842,50 +1065,5 @@ describe("CellOperatorCard credentials dialog", () => {
         (heading) => heading.textContent,
       ),
     ).toEqual(["Label Studio API token", "MinIO / S3 secret access key"]);
-  });
-
-  it("asks before discarding a typed key and keeps it when told not to", () => {
-    const { dialog } = openDialog([{ ...configured, state: "unconfigured" }], {
-      onApplySecret: vi.fn(() => Promise.resolve(true)),
-    });
-    const field = () =>
-      dialog.querySelector<HTMLInputElement>('input[type="password"]');
-    type(field(), "sk-keep-me");
-
-    React.act(() => {
-      dialog.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      );
-    });
-    expect(
-      document.querySelector('[data-credentials-dialog="node"]'),
-    ).not.toBeNull();
-    const ask = only(dialog, '[data-credentials-discard="ask"]');
-    expect(ask.textContent).toContain("was not saved");
-
-    click(buttonNamed(ask, "Keep editing"));
-    expect(dialog.querySelector('[data-credentials-discard="ask"]')).toBeNull();
-    expect(field()?.value).toBe("sk-keep-me");
-  });
-
-  it("closes and drops the draft when the key is discarded on purpose", () => {
-    const { dialog } = openDialog([{ ...configured, state: "unconfigured" }], {
-      onApplySecret: vi.fn(() => Promise.resolve(true)),
-    });
-    type(dialog.querySelector('input[type="password"]'), "sk-drop-me");
-    React.act(() => {
-      dialog.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      );
-    });
-    click(
-      buttonNamed(
-        only(dialog, '[data-credentials-discard="ask"]'),
-        "Discard and close",
-      ),
-    );
-    expect(
-      document.querySelector('[data-credentials-dialog="node"]'),
-    ).toBeNull();
   });
 });

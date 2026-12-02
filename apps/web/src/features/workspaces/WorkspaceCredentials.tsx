@@ -8,8 +8,6 @@ import {
   Pencil,
   RefreshCw,
   Trash2,
-  User,
-  Users,
   Vault,
 } from "lucide-react";
 import useSWR from "swr";
@@ -47,8 +45,6 @@ import {
   reverifyCredential,
   updateCredential,
   type Credential,
-  type CredentialLocation,
-  type CredentialScope,
 } from "@/lib/api";
 import { credentialVerificationFailure } from "@/lib/api/credentials";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
@@ -63,44 +59,7 @@ const spin = stylex.keyframes({
 const MONO = "var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace";
 
 const styles = stylex.create({
-  lists: { display: "grid", gap: "24px" },
   list: { display: "grid", gap: "12px" },
-  listHeading: {
-    display: "flex",
-    alignItems: "start",
-    gap: "10px",
-  },
-  listIcon: {
-    flexShrink: 0,
-    display: "grid",
-    placeItems: "center",
-    width: "28px",
-    height: "28px",
-    borderRadius: tokens.radiusMd,
-    backgroundColor: tokens.colorSurfaceRaised,
-    color: tokens.colorMuted,
-  },
-  listTitle: {
-    margin: 0,
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    color: tokens.colorTextEmphasis,
-    fontSize: tokens.fontSizeMd,
-    fontWeight: 560,
-  },
-  count: {
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeXs,
-    fontWeight: 500,
-    fontVariantNumeric: "tabular-nums",
-  },
-  listSubtitle: {
-    margin: "3px 0 0",
-    color: tokens.colorMuted,
-    fontSize: tokens.fontSizeSm,
-    lineHeight: 1.5,
-  },
   rows: {
     display: "grid",
     margin: 0,
@@ -238,24 +197,6 @@ const styles = stylex.create({
     animationTimingFunction: "linear",
   },
 });
-
-const LIST_COPY: Record<
-  CredentialScope,
-  { title: string; subtitle: string; empty: string }
-> = {
-  personal: {
-    title: "Personal credentials",
-    subtitle: "Only you can use these keys across any workspace.",
-    empty:
-      "No personal keys yet. Add one to run provider nodes on your own account.",
-  },
-  shared: {
-    title: "Shared workspace credentials",
-    subtitle:
-      "Shared with members who can run graphs in this workspace. Owners manage these keys.",
-    empty: "No shared keys yet.",
-  },
-};
 
 function Spinner({ size }: { size: number }) {
   return (
@@ -528,20 +469,16 @@ function CredentialRow({
 
 function CredentialList({
   workspaceId,
-  scope,
   canManage,
   providers,
 }: {
   workspaceId: string;
-  scope: CredentialScope;
   canManage: boolean;
   providers: readonly CredentialProvider[];
 }) {
-  const location: CredentialLocation =
-    scope === "shared" ? { scope, workspaceId } : { scope };
   const { data, error, isLoading, mutate } = useSWR(
-    ["provider-credentials", scope, workspaceId],
-    () => listCredentials(location),
+    ["provider-credentials", workspaceId],
+    () => listCredentials(workspaceId),
   );
   const [state, dispatch] = useEffectReducer(
     credentialListReducer,
@@ -554,7 +491,7 @@ function CredentialList({
           ...credentialVerificationFailure(cause),
         });
       if (effect.kind === "delete") {
-        void deleteCredential(location, effect.id)
+        void deleteCredential(workspaceId, effect.id)
           .then(() => mutate())
           .then(
             () => dispatch({ kind: "done", id: effect.id, tone: "neutral" }),
@@ -564,8 +501,8 @@ function CredentialList({
       }
       const request =
         effect.kind === "verify"
-          ? reverifyCredential(location, effect.id)
-          : updateCredential(location, effect.id, effect.body);
+          ? reverifyCredential(workspaceId, effect.id)
+          : updateCredential(workspaceId, effect.id, effect.body);
       const rotated = effect.kind === "verify" || effect.body.value != null;
       void request.then(async (updated) => {
         await mutate();
@@ -584,26 +521,8 @@ function CredentialList({
     },
     { flush: "sync" },
   );
-  const copy = LIST_COPY[scope];
-  const Icon = scope === "personal" ? User : Users;
-  const headingId = `credentials-${scope}-heading`;
-
   return (
-    <section aria-labelledby={headingId} {...stylex.props(styles.list)}>
-      <div {...stylex.props(styles.listHeading)}>
-        <span aria-hidden="true" {...stylex.props(styles.listIcon)}>
-          <Icon size={15} />
-        </span>
-        <div>
-          <h3 id={headingId} {...stylex.props(styles.listTitle)}>
-            {copy.title}
-            {data && data.length > 0 && (
-              <span {...stylex.props(styles.count)}>{data.length}</span>
-            )}
-          </h3>
-          <p {...stylex.props(styles.listSubtitle)}>{copy.subtitle}</p>
-        </div>
-      </div>
+    <div {...stylex.props(styles.list)}>
       {isLoading ? (
         <p role="status" {...stylex.props(styles.muted)}>
           Loading credentials…
@@ -635,10 +554,9 @@ function CredentialList({
         <p {...stylex.props(styles.empty)}>
           <KeyRound size={15} aria-hidden="true" />
           <span>
-            {copy.empty}
-            {!canManage && scope === "shared"
-              ? " Workspace owners can add them here."
-              : ""}
+            {canManage
+              ? "No keys in this workspace yet."
+              : "No keys in this workspace yet. Ask a workspace owner to add one."}
           </span>
         </p>
       )}
@@ -646,22 +564,22 @@ function CredentialList({
         <CredentialForm
           workspaceId={workspaceId}
           providers={providers}
-          scopes={[scope]}
           onSaved={() => mutate()}
         />
       )}
-    </section>
+    </div>
   );
 }
 
+/** The Workspace's provider keys: one list, owned by the Workspace. */
 export function WorkspaceCredentials({
   workspaceId,
-  canManageShared,
-  canViewShared,
+  canManage,
+  canView,
 }: {
   workspaceId: string;
-  canManageShared: boolean;
-  canViewShared: boolean;
+  canManage: boolean;
+  canView: boolean;
 }) {
   const { data: registry } = useNodeRegistry(workspaceId);
   const byKind = new Map<string, CredentialProvider>();
@@ -700,8 +618,9 @@ export function WorkspaceCredentials({
             Provider credentials
           </h2>
           <p {...stylex.props(settings.headingText)}>
-            Keys that nodes use to call model and document providers. A saved
-            key is never shown again, only its last characters.
+            Keys that this workspace&rsquo;s nodes use to call model and
+            document providers. Owners add and manage them; a saved key is never
+            shown again, only its last characters.
           </p>
         </div>
         <Vault
@@ -710,22 +629,17 @@ export function WorkspaceCredentials({
           {...stylex.props(settings.headingIcon)}
         />
       </div>
-      <div {...stylex.props(styles.lists)}>
+      {canView ? (
         <CredentialList
           workspaceId={workspaceId}
           providers={providers}
-          scope="personal"
-          canManage
+          canManage={canManage}
         />
-        {canViewShared && (
-          <CredentialList
-            workspaceId={workspaceId}
-            providers={providers}
-            scope="shared"
-            canManage={canManageShared}
-          />
-        )}
-      </div>
+      ) : (
+        <p {...stylex.props(styles.muted)}>
+          Your role cannot see this workspace&rsquo;s keys.
+        </p>
+      )}
     </section>
   );
 }

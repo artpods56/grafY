@@ -34,7 +34,6 @@ from grafy_api.credentials import (
 from grafy_api.node_secrets import NodeSecretDeclarationError
 from grafy_core.ports.node_secrets import NodeSecretUnavailableError
 from grafy_api.runs.ports import RunNotFoundError, RunRejectedError
-from grafy_api.node_secrets import NodeSecretValueError
 from grafy_api.services.errors import ArtifactContentUnavailableError
 from grafy_api.uploads import UploadTooLargeError
 from grafy_api.auth import AuthService
@@ -465,7 +464,6 @@ def _agent_conflict(detail: str, *, code: str, **extra: object) -> dict[str, obj
 _HTTP_MAPPINGS: dict[type[Exception], _HttpMapping] = {
     UploadTooLargeError: _HttpMapping(413),
     ArtifactContentUnavailableError: _HttpMapping(500),
-    NodeSecretValueError: _HttpMapping(422),
     NodeSecretDeclarationError: _HttpMapping(404),
     NodeSecretUnavailableError: _HttpMapping(422),
     CredentialKeyConfigurationError: _HttpMapping(503),

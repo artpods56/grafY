@@ -3,16 +3,13 @@
 import * as React from "react";
 
 import {
-  applyNodeSecret,
   getProjectNodeSecrets,
-  removeNodeSecret,
   type NodeSecretStatus,
   type SavedGraphNode,
 } from "@/lib/api";
 import {
   listCredentials,
   setSharedBinding,
-  setPersonalSelection,
   verifyNodeSecret,
   type Credential,
 } from "@/lib/api/credentials";
@@ -31,8 +28,7 @@ import type { WorkflowNode } from "./execution-plan";
 /**
  * The secrets of one Graph, addressed the way the API addresses them: the Project
  * whose head holds the Graph document, and the Graph inside that Project whose
- * nodes declare the secrets. A Node Execution Secret is written into the
- * Project's document, so a write is guarded by the Project head's
+ * nodes declare the secrets. A binding write is guarded by the Project head's
  * collaboration_sequence — and a Project id is never a Graph id.
  */
 export interface NodeSecretGraph {
@@ -117,15 +113,6 @@ export interface UseNodeSecretsResult extends NodeCredentialController {
     graph: NodeSecretGraph,
     graphNodes: readonly WorkflowNode[],
     signal?: AbortSignal,
-  ) => Promise<boolean>;
-  applyConfiguredNodeSecret: (
-    nodeId: string,
-    name: string,
-    value: string,
-  ) => Promise<boolean>;
-  removeConfiguredNodeSecret: (
-    nodeId: string,
-    name: string,
   ) => Promise<boolean>;
   clearGraphSecretStatuses: () => void;
   forgetNodeSecretStatuses: (nodeId: string) => void;
@@ -224,7 +211,7 @@ function invalidateNodeSecretWrites(
 function mergeRefreshStatuses(
   next: NodeSecretStatusesByNode,
   current: NodeSecretStatusesByNode,
-  preserveExistingWrites: boolean,
+  keepCurrentMetadata: boolean,
   refreshWriteVersions: ReadonlyMap<string, ReadonlyMap<string, number>>,
   currentWriteVersions: ReadonlyMap<string, ReadonlyMap<string, number>>,
 ): NodeSecretStatusesByNode {
@@ -237,14 +224,9 @@ function mergeRefreshStatuses(
           const writeChanged =
             nodeSecretWriteVersion(currentWriteVersions, nodeId, name) !==
             nodeSecretWriteVersion(refreshWriteVersions, nodeId, name);
-          const writeInProgress =
-            preserveExistingWrites &&
-            (currentStatus?.state === "applying" ||
-              currentStatus?.state === "removing");
-          if (currentStatus && (writeChanged || writeInProgress))
-            return [name, currentStatus];
+          if (currentStatus && writeChanged) return [name, currentStatus];
           if (
-            preserveExistingWrites &&
+            keepCurrentMetadata &&
             nextStatus.state === "loading" &&
             currentStatus?.remote
           ) {
@@ -271,17 +253,14 @@ export function useNodeSecrets(
   const credentialsGeneration = React.useRef(0);
   const refreshCredentials = React.useCallback(async () => {
     const generation = ++credentialsGeneration.current;
-    const results = await Promise.allSettled([
-      listCredentials({ scope: "personal" }),
-      listCredentials({ scope: "shared", workspaceId }),
-    ]);
+    let rows: readonly Credential[];
+    try {
+      rows = await listCredentials(workspaceId);
+    } catch {
+      rows = EMPTY_CREDENTIALS;
+    }
     if (credentialsGeneration.current === generation) {
-      setLoadedCredentials({
-        workspaceId,
-        rows: results.flatMap((result) =>
-          result.status === "fulfilled" ? result.value : [],
-        ),
-      });
+      setLoadedCredentials({ workspaceId, rows });
     }
   }, [workspaceId]);
   const activeGraphRef = React.useRef<NodeSecretGraph | null>(null);
@@ -519,7 +498,7 @@ export function useNodeSecrets(
    * listing names. The head's `collaboration_sequence` advances on every accepted
    * command batch, checkpointed or not, while the listing this token came from is only
    * re-read around a checkpoint, a save, or a Graph open — so a person who drags a node
-   * and then presses Apply is holding a token for a head that no longer exists, and a
+   * and then chooses a key is holding a token for a head that no longer exists, and a
    * peer editing the same Project does the same to them. A second conflict is reported
    * rather than chased: the listing read in the recovery left this hook holding the
    * newer token, so the next attempt starts from the head the server is on.
@@ -528,12 +507,11 @@ export function useNodeSecrets(
     async (
       graph: NodeSecretGraph,
       headSequence: number,
-      send: (expectedHeadSequence: number) => Promise<void>,
+      send: (expectedHeadSequence: number) => Promise<NodeSecretStatus>,
       bindingStillCurrent: () => boolean,
-    ): Promise<void> => {
+    ): Promise<NodeSecretStatus> => {
       try {
-        await send(headSequence);
-        return;
+        return await send(headSequence);
       } catch (error) {
         if (!headMovedUnderTheWrite(error)) throw error;
         const retrySequence = await rereadHeadAfterConflict(graph);
@@ -544,7 +522,7 @@ export function useNodeSecrets(
         ) {
           throw error;
         }
-        await send(retrySequence);
+        return send(retrySequence);
       }
     },
     [rereadHeadAfterConflict],
@@ -571,24 +549,17 @@ export function useNodeSecrets(
         sameNodeSecretGraph(graph, activeGraphRef.current) &&
         nodeSecretWriteVersion(writeVersionsRef.current, nodeId, name) ===
           writeVersion;
-      let updated: NodeSecretStatus | undefined;
-      if (selection.scope === "shared") {
-        await sendWithOneHeadRetry(
-          graph,
-          headSequence,
-          async (sequence) => {
-            updated = await setSharedBinding(address, {
-              ...selection.binding,
-              expected_head_sequence: sequence,
-            });
-          },
-          stillCurrent,
-        );
-      } else {
-        updated = await setPersonalSelection(address, selection.binding);
-      }
-      if (!stillCurrent() || !updated) return;
-      const remote = updated;
+      const remote = await sendWithOneHeadRetry(
+        graph,
+        headSequence,
+        (sequence) =>
+          setSharedBinding(address, {
+            ...selection,
+            expected_head_sequence: sequence,
+          }),
+        stillCurrent,
+      );
+      if (!stillCurrent()) return;
       advanceNodeSecretWriteVersion(writeVersionsRef.current, nodeId, name);
       setNodeSecretStatuses((current) => ({
         ...current,
@@ -618,158 +589,6 @@ export function useNodeSecrets(
       });
     },
     [workspaceId],
-  );
-
-  const applyConfiguredNodeSecret = React.useCallback(
-    async (nodeId: string, name: string, value: string): Promise<boolean> => {
-      const target = prepareSecretWrite(nodeId, name);
-      if (!target) return false;
-      const { graph, headSequence, writeVersion } = target;
-      setNodeSecretStatuses((current) => ({
-        ...current,
-        [nodeId]: {
-          ...(current[nodeId] ?? {}),
-          [name]: { state: "applying" },
-        },
-      }));
-      const send = async (expectedHeadSequence: number): Promise<void> => {
-        const response = await applyNodeSecret(
-          workspaceId,
-          graph.id,
-          graph.graphId,
-          nodeId,
-          name,
-          {
-            value,
-            expected_head_sequence: expectedHeadSequence,
-          },
-        );
-        if (
-          response.node_id !== nodeId ||
-          response.name !== name ||
-          response.configured !== true
-        ) {
-          throw new Error("Node secret response mismatch");
-        }
-      };
-      try {
-        await sendWithOneHeadRetry(
-          graph,
-          headSequence,
-          send,
-          () =>
-            nodeSecretWriteVersion(writeVersionsRef.current, nodeId, name) ===
-            writeVersion,
-        );
-        if (
-          !sameNodeSecretGraph(graph, activeGraphRef.current) ||
-          nodeSecretWriteVersion(writeVersionsRef.current, nodeId, name) !==
-            writeVersion
-        ) {
-          return true;
-        }
-        advanceNodeSecretWriteVersion(writeVersionsRef.current, nodeId, name);
-        setNodeSecretStatuses((current) => ({
-          ...current,
-          [nodeId]: {
-            ...(current[nodeId] ?? {}),
-            [name]: { state: "configured" },
-          },
-        }));
-        return true;
-      } catch {
-        if (
-          sameNodeSecretGraph(graph, activeGraphRef.current) &&
-          nodeSecretWriteVersion(writeVersionsRef.current, nodeId, name) ===
-            writeVersion
-        ) {
-          advanceNodeSecretWriteVersion(writeVersionsRef.current, nodeId, name);
-          setNodeSecretStatuses((current) => ({
-            ...current,
-            [nodeId]: {
-              ...(current[nodeId] ?? {}),
-              [name]: {
-                state: "error",
-                message: "The secret could not be applied.",
-              },
-            },
-          }));
-        }
-        return false;
-      }
-    },
-    [prepareSecretWrite, sendWithOneHeadRetry, workspaceId],
-  );
-
-  const removeConfiguredNodeSecret = React.useCallback(
-    async (nodeId: string, name: string): Promise<boolean> => {
-      const target = prepareSecretWrite(nodeId, name);
-      if (!target) return false;
-      const { graph, headSequence, writeVersion } = target;
-      setNodeSecretStatuses((current) => ({
-        ...current,
-        [nodeId]: {
-          ...(current[nodeId] ?? {}),
-          [name]: { state: "removing" },
-        },
-      }));
-      const send = async (expectedHeadSequence: number): Promise<void> => {
-        await removeNodeSecret(
-          workspaceId,
-          graph.id,
-          graph.graphId,
-          nodeId,
-          name,
-          expectedHeadSequence,
-        );
-      };
-      try {
-        await sendWithOneHeadRetry(
-          graph,
-          headSequence,
-          send,
-          () =>
-            nodeSecretWriteVersion(writeVersionsRef.current, nodeId, name) ===
-            writeVersion,
-        );
-        if (
-          !sameNodeSecretGraph(graph, activeGraphRef.current) ||
-          nodeSecretWriteVersion(writeVersionsRef.current, nodeId, name) !==
-            writeVersion
-        ) {
-          return true;
-        }
-        advanceNodeSecretWriteVersion(writeVersionsRef.current, nodeId, name);
-        setNodeSecretStatuses((current) => ({
-          ...current,
-          [nodeId]: {
-            ...(current[nodeId] ?? {}),
-            [name]: { state: "unconfigured" },
-          },
-        }));
-        return true;
-      } catch {
-        if (
-          sameNodeSecretGraph(graph, activeGraphRef.current) &&
-          nodeSecretWriteVersion(writeVersionsRef.current, nodeId, name) ===
-            writeVersion
-        ) {
-          advanceNodeSecretWriteVersion(writeVersionsRef.current, nodeId, name);
-          setNodeSecretStatuses((current) => ({
-            ...current,
-            [nodeId]: {
-              ...(current[nodeId] ?? {}),
-              [name]: {
-                state: "error",
-                message: "The stored secret could not be removed.",
-              },
-            },
-          }));
-        }
-        return false;
-      }
-    },
-    [prepareSecretWrite, sendWithOneHeadRetry, workspaceId],
   );
 
   const clearGraphSecretStatuses = React.useCallback(() => {
@@ -821,8 +640,6 @@ export function useNodeSecrets(
     selectCredential,
     verifyCredential,
     refreshNodeSecretStatuses,
-    applyConfiguredNodeSecret,
-    removeConfiguredNodeSecret,
     clearGraphSecretStatuses,
     forgetNodeSecretStatuses,
   };

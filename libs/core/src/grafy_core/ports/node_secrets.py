@@ -5,10 +5,7 @@ from uuid import UUID
 
 from pydantic import SecretStr
 
-from grafy_core.domain.node_secrets import (
-    EncryptedNodeSecret,
-    JsonValue,
-)
+from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.ports.credentials import (
     CredentialRepositoryPort,
     NodeCredentialSelectionRepositoryPort,
@@ -134,44 +131,12 @@ class UnavailableNodeSecretResolver(NodeSecretResolverPort):
         raise NodeSecretUnavailableError("Node secrets are unavailable in this runtime")
 
 
-class NodeSecretRepositoryPort(Protocol):
-    async def upsert(self, secret: EncryptedNodeSecret) -> None: ...
-
-    async def get(
-        self,
-        workspace_id: UUID,
-        project_id: UUID,
-        graph_id: str,
-        node_id: str,
-        name: str,
-    ) -> EncryptedNodeSecret | None: ...
-
-    async def list_for_graph(
-        self,
-        workspace_id: UUID,
-        project_id: UUID,
-        graph_id: str,
-    ) -> list[EncryptedNodeSecret]: ...
-
-    async def remove(
-        self,
-        workspace_id: UUID,
-        project_id: UUID,
-        graph_id: str,
-        node_id: str,
-        name: str,
-    ) -> None: ...
-
-
 class NodeSecretUnitOfWorkPort(TransactionPort, Protocol):
     @property
     def projects(self) -> "ProjectRepositoryPort": ...
 
     @property
     def collaboration(self) -> "CollaborationRepositoryPort": ...
-
-    @property
-    def node_secrets(self) -> NodeSecretRepositoryPort: ...
 
     @property
     def credentials(self) -> CredentialRepositoryPort: ...

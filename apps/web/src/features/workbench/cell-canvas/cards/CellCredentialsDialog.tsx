@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { KeyRound, LoaderCircle } from "lucide-react";
+import { KeyRound } from "lucide-react";
 
-import { Button, IconButton } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -13,38 +13,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { TextInput } from "@/components/ui/field";
 import { nodeCredentialTone } from "@/features/credentials/credential-display";
-import { providerSummary } from "@/features/credentials/provider-presets";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { CellVaultCredential } from "./CellVaultCredential";
-import {
-  credentialsDialogInitialState,
-  credentialsDialogReducer,
-} from "./credentials-dialog-state";
 import type { CellSecretInputSpec } from "../cell-contracts";
 
 /**
- * A node's write-only keys, behind one key button in its card's header.
+ * A node's provider credentials, behind one key button in its card's header.
  *
  * It is a dialog and not a popover on purpose. A popover anchored to a card is
  * drawn at one scale and sits on a surface drawn at another: the canvas layer
  * carries `scale(zoom)` (`CellCanvas.tsx`), so an anchored plate reads as a
  * shrunken piece of the card at 200% and as a billboard wider than its node at
- * fit zoom. A dialog is app chrome, so it looks the same at every zoom. It also
- * cannot dismiss silently: an Escape or a backdrop press over an unsaved key
- * asks first (`credentials-dialog-state.ts`), because a saved key is never read
- * back and a typed one is worth more than a stray click.
+ * fit zoom. The dialog looks the same at every zoom.
  *
  * The button's dot still carries the worst state among the keys, so a card that
  * needs one says so at rest.
  */
-
-const spin = stylex.keyframes({
-  from: { transform: "rotate(0deg)" },
-  to: { transform: "rotate(360deg)" },
-});
 
 const s = stylex.create({
   owner: { display: "inline-flex" },
@@ -63,64 +49,11 @@ const s = stylex.create({
   dotNeeded: { backgroundColor: tokens.colorWarning },
   dotError: { backgroundColor: tokens.colorDanger },
   dotPending: { backgroundColor: tokens.colorSubtle },
-  discard: {
-    display: "grid",
-    gap: "8px",
-    padding: "10px 12px",
-    borderRadius: tokens.radiusMd,
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: `color-mix(in oklab, ${tokens.colorWarning} 30%, transparent)`,
-    backgroundColor: tokens.colorWarningSoft,
-  },
-  discardTitle: {
-    margin: 0,
-    color: tokens.colorWarning,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 600,
-  },
-  discardBody: {
-    margin: 0,
-    color: tokens.colorText,
-    fontSize: tokens.fontSizeXs,
-    lineHeight: 1.45,
-  },
-  discardActions: {
-    display: "flex",
-    justifyContent: "flex-end",
-    gap: "8px",
-  },
   inputs: { display: "grid", gap: "16px" },
   /** Each vault key after the first starts under a hairline. */
   vaultSlot: {
     paddingTop: {
       default: "16px",
-      ":first-child": "0px",
-    },
-    borderTopWidth: { default: "1px", ":first-child": "0px" },
-    borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
-  },
-  legacy: {
-    marginTop: "12px",
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeSm,
-  },
-  legacySummary: {
-    cursor: "pointer",
-    color: {
-      default: tokens.colorMuted,
-      ":hover": tokens.colorText,
-    },
-    fontWeight: 600,
-  },
-  legacyBody: { marginTop: "10px" },
-  input: {
-    display: "grid",
-    gap: "8px",
-    margin: 0,
-    paddingTop: {
-      default: "14px",
       ":first-child": "0px",
     },
     borderTopWidth: { default: "1px", ":first-child": "0px" },
@@ -160,19 +93,6 @@ const s = stylex.create({
     height: "7px",
     borderRadius: "9999px",
   },
-  control: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
-    gap: "8px",
-    alignItems: "center",
-  },
-  footer: {
-    minHeight: "28px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "12px",
-  },
   hint: {
     minWidth: 0,
     margin: 0,
@@ -181,15 +101,6 @@ const s = stylex.create({
     lineHeight: 1.45,
   },
   hintError: { color: tokens.colorDanger },
-  spinner: {
-    animationName: spin,
-    animationDuration: {
-      default: "900ms",
-      "@media (prefers-reduced-motion: reduce)": "0s",
-    },
-    animationIterationCount: "infinite",
-    animationTimingFunction: "linear",
-  },
 });
 
 type CredentialsTone = "configured" | "needed" | "error" | "pending";
@@ -214,10 +125,6 @@ export function secretInputBadge(input: CellSecretInputSpec): {
       return { label: "Configured", tone: "configured" };
     case "unconfigured":
       return { label: "Not set", tone: "needed" };
-    case "applying":
-      return { label: "Saving…", tone: "pending" };
-    case "removing":
-      return { label: "Removing…", tone: "pending" };
     case "loading":
       return { label: "Checking…", tone: "pending" };
     case "error":
@@ -229,7 +136,7 @@ export function secretInputBadge(input: CellSecretInputSpec): {
 
 /**
  * A vault key's badge follows the key that runs the node, not only whether one
- * is set: a key the provider refused or a shared key that is gone is an error,
+ * is set: a key the provider refused or a workspace key that is gone is an error,
  * one that could not be reached needs attention.
  */
 function vaultBadge(
@@ -240,7 +147,7 @@ function vaultBadge(
 } {
   const tone = nodeCredentialTone(status);
   if (status.shared_credential_missing) {
-    return { label: "Shared key missing", tone };
+    return { label: "Key removed", tone };
   }
   switch (status.effective_verification_status) {
     case "invalid":
@@ -288,202 +195,60 @@ const DOT_STYLE = {
 } as const;
 
 /**
- * What the dialog's keys are for: the providers a key can come from. Several
- * keys, or keys saved on the node, need no line here: each one names itself.
+ * The dialog's title: what it holds. The node it belongs to is the quiet line
+ * under it, so the person knows which card they opened; which providers a key
+ * can come from is said where one is added, not over a list of keys.
  */
-export function credentialsSubtitle(
-  inputs: readonly CellSecretInputSpec[],
-): string | null {
-  const [only] = inputs;
-  if (inputs.length !== 1 || !only?.vault) return null;
-  return providerSummary(only.vault.provider.kind);
-}
-
-/** The dialog's title: what it holds, never the node's name. */
 export function credentialsTitle(
   inputs: readonly CellSecretInputSpec[],
 ): string {
   return inputs.length > 1 ? "Provider keys" : "Provider key";
 }
 
-export type ApplySecret = (name: string, value: string) => Promise<boolean>;
-export type RemoveSecret = (name: string) => Promise<boolean>;
-/** Reports whether a key field holds typed text the server has never seen. */
-export type ReportDraft = (name: string, dirty: boolean) => void;
-
-function SecretInputRow({
-  cardId,
-  input,
-  onApply,
-  onRemove,
-  onDraft,
-}: {
-  cardId: string;
-  input: CellSecretInputSpec;
-  onApply?: ApplySecret;
-  onRemove?: RemoveSecret;
-  onDraft?: ReportDraft;
-}) {
-  const [value, setValue] = React.useState("");
-  const badge = secretInputBadge(input);
-  const busy = input.state === "applying" || input.state === "removing";
-  const canApply = input.ready && !busy && value.length > 0 && Boolean(onApply);
-  const canRemove =
-    input.ready && !busy && input.state === "configured" && Boolean(onRemove);
-  const hint = !input.ready
-    ? input.state === "stale"
-      ? "Save the changed settings, then paste a new key."
-      : "Save this node before adding a key."
-    : input.state === "stale"
-      ? "Paste a key for the current settings."
-      : input.state === "error"
-        ? (input.message ?? "The key could not be saved.")
-        : (input.description ?? "Write-only: a saved key cannot be read back.");
-  const titleId = React.useId();
-
-  React.useEffect(() => {
-    onDraft?.(input.name, value.length > 0);
-  }, [input.name, value, onDraft]);
-
-  return (
-    <form
-      aria-labelledby={titleId}
-      data-secret-input={input.name}
-      {...stylex.props(s.input)}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!canApply || !onApply) return;
-        void onApply(input.name, value).then((applied) => {
-          if (applied) setValue("");
-        });
-      }}
-    >
-      <div {...stylex.props(s.inputHeader)}>
-        <span id={titleId} {...stylex.props(s.inputTitle)}>
-          {input.title}
-        </span>
-        <span
-          role="status"
-          data-secret-status={input.state}
-          {...stylex.props(s.status)}
-        >
-          <span
-            aria-hidden="true"
-            {...stylex.props(s.statusDot, DOT_STYLE[badge.tone])}
-          />
-          {badge.label}
-        </span>
-      </div>
-      <div {...stylex.props(s.control)}>
-        <TextInput
-          mono
-          type="password"
-          name={`${cardId}-${input.name}`}
-          value={value}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          data-1p-ignore
-          data-lpignore="true"
-          data-bwignore
-          aria-label={input.title}
-          placeholder={
-            input.state === "configured" ? "Replace key" : "Paste key"
-          }
-          disabled={!input.ready || busy}
-          onChange={(event) => setValue(event.currentTarget.value)}
-        />
-        <Button type="submit" size="md" variant="soft" disabled={!canApply}>
-          {input.state === "applying" ? (
-            <LoaderCircle
-              size={13}
-              aria-hidden="true"
-              {...stylex.props(s.spinner)}
-            />
-          ) : null}
-          Apply
-        </Button>
-      </div>
-      <div {...stylex.props(s.footer)}>
-        <p
-          {...stylex.props(
-            s.hint,
-            input.state === "error" && input.ready ? s.hintError : null,
-          )}
-        >
-          {hint}
-        </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="danger"
-          disabled={!canRemove}
-          onClick={() => {
-            if (!canRemove || !onRemove) return;
-            void onRemove(input.name).then((removed) => {
-              if (removed) setValue("");
-            });
-          }}
-        >
-          Remove
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 /** The dialog's contents, apart from its frame, so a spike can draw them. */
 export function CellCredentialsBody({
-  cardId,
   inputs,
-  onApply,
-  onRemove,
-  onDraft,
 }: {
-  cardId: string;
   inputs: readonly CellSecretInputSpec[];
-  onApply?: ApplySecret;
-  onRemove?: RemoveSecret;
-  onDraft?: ReportDraft;
 }) {
   return (
     <div {...stylex.props(s.inputs)}>
-      {inputs.map((input) =>
-        input.vault ? (
+      {inputs.map((input) => {
+        const badge = secretInputBadge(input);
+        return (
           <div
             key={`${input.name}:${input.revision}`}
             {...stylex.props(s.vaultSlot)}
           >
-            <CellVaultCredential input={input} heading={inputs.length > 1} />
-            {input.vault.canManageShared &&
-              input.vault.status.effective_source === "inline_legacy" && (
-                <details {...stylex.props(s.legacy)}>
-                  <summary {...stylex.props(s.legacySummary)}>
-                    Manage inline key
-                  </summary>
-                  <div {...stylex.props(s.legacyBody)}>
-                    <SecretInputRow
-                      cardId={cardId}
-                      input={input}
-                      onApply={onApply}
-                      onRemove={onRemove}
-                      onDraft={onDraft}
+            {input.vault ? (
+              <CellVaultCredential input={input} heading={inputs.length > 1} />
+            ) : (
+              <>
+                <div {...stylex.props(s.inputHeader)}>
+                  <span {...stylex.props(s.inputTitle)}>{input.title}</span>
+                  <span role="status" {...stylex.props(s.status)}>
+                    <span
+                      aria-hidden="true"
+                      {...stylex.props(s.statusDot, DOT_STYLE[badge.tone])}
                     />
-                  </div>
-                </details>
-              )}
+                    {badge.label}
+                  </span>
+                </div>
+                {input.message && (
+                  <p
+                    {...stylex.props(
+                      s.hint,
+                      input.state === "error" && s.hintError,
+                    )}
+                  >
+                    {input.message}
+                  </p>
+                )}
+              </>
+            )}
           </div>
-        ) : (
-          <SecretInputRow
-            key={`${input.name}:${input.revision}`}
-            cardId={cardId}
-            input={input}
-            onApply={onApply}
-            onRemove={onRemove}
-            onDraft={onDraft}
-          />
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }
@@ -494,30 +259,17 @@ export function CellCredentialsDialog({
   cardId,
   cardTitle,
   inputs,
-  onApply,
-  onRemove,
   defaultOpen = false,
 }: {
   cardId: string;
   cardTitle: string;
   inputs: readonly CellSecretInputSpec[];
-  onApply?: ApplySecret;
-  onRemove?: RemoveSecret;
   /** For a card rendered on its own, e.g. a test or a sandbox spike. */
   defaultOpen?: boolean;
 }) {
-  const [state, dispatch] = React.useReducer(
-    credentialsDialogReducer,
-    defaultOpen,
-    credentialsDialogInitialState,
-  );
-  const reportDraft = React.useCallback<ReportDraft>(
-    (name, dirty) => dispatch({ kind: "draft", name, dirty }),
-    [],
-  );
+  const [open, setOpen] = React.useState(defaultOpen);
   if (inputs.length === 0) return null;
   const tone = credentialsTone(inputs);
-  const subtitle = credentialsSubtitle(inputs);
   const name = `Credentials for ${cardTitle}`;
 
   return (
@@ -530,19 +282,14 @@ export function CellCredentialsDialog({
         xstyle={s.trigger}
         data-credentials-trigger={tone}
         aria-haspopup="dialog"
-        aria-expanded={state.open}
+        aria-expanded={open}
         onPointerDown={stopPointer}
-        onClick={() => dispatch({ kind: "open" })}
+        onClick={() => setOpen(true)}
       >
         <KeyRound size={11} aria-hidden="true" />
         <span aria-hidden="true" {...stylex.props(s.dot, DOT_STYLE[tone])} />
       </IconButton>
-      <Dialog
-        open={state.open}
-        onOpenChange={(next) =>
-          dispatch({ kind: next ? "open" : "requestClose" })
-        }
-      >
+      <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           size="form"
           data-credentials-dialog={cardId}
@@ -552,50 +299,10 @@ export function CellCredentialsDialog({
         >
           <DialogHeader>
             <DialogTitle>{credentialsTitle(inputs)}</DialogTitle>
-            {subtitle && <DialogDescription>{subtitle}</DialogDescription>}
+            <DialogDescription>{cardTitle}</DialogDescription>
           </DialogHeader>
           <DialogBody>
-            {state.discardAsked && (
-              <div
-                role="alertdialog"
-                aria-label="Discard the key you typed?"
-                data-credentials-discard="ask"
-                {...stylex.props(s.discard)}
-              >
-                <p {...stylex.props(s.discardTitle)}>
-                  You typed a key that was not saved.
-                </p>
-                <p {...stylex.props(s.discardBody)}>
-                  A saved key is never shown again, so closing now loses what is
-                  in the field.
-                </p>
-                <div {...stylex.props(s.discardActions)}>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => dispatch({ kind: "keepEditing" })}
-                  >
-                    Keep editing
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="danger"
-                    onClick={() => dispatch({ kind: "discard" })}
-                  >
-                    Discard and close
-                  </Button>
-                </div>
-              </div>
-            )}
-            <CellCredentialsBody
-              cardId={cardId}
-              inputs={inputs}
-              onApply={onApply}
-              onRemove={onRemove}
-              onDraft={reportDraft}
-            />
+            <CellCredentialsBody inputs={inputs} />
           </DialogBody>
         </DialogContent>
       </Dialog>

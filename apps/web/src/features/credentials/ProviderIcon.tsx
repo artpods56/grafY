@@ -41,11 +41,35 @@ const styles = stylex.create({
   globe: { color: tokens.colorInfo },
   server: { color: tokens.colorMuted },
   key: { color: tokens.colorWarning },
+  /**
+   * Gemini's star fades to a blush at its upper-right tip. On a white surface
+   * that tip vanishes, so light mode ends the fade on a lavender that still
+   * reads; dark mode keeps the mark's own colour.
+   */
+  geminiStart: { stopColor: "#1C7DFF" },
+  geminiMiddle: { stopColor: "#1C69FF" },
+  geminiEnd: { stopColor: "light-dark(#9B87F5, #F0DCD6)" },
 });
 
 export type ProviderIconSize = "sm" | "md" | "lg";
 
-const GLYPH_SIZE: Record<ProviderIconSize, number> = { sm: 18, md: 26, lg: 30 };
+const GLYPH_SIZE: Record<ProviderIconSize, number> = { sm: 18, md: 24, lg: 30 };
+
+/**
+ * Optical size per mark, so a column of rows reads as one weight. A mark that
+ * fills its whole box (OpenRouter's arrows, OpenAI's knot) is drawn a little
+ * smaller than Gemini's thin star; Lucide's line glyphs keep their own padding.
+ */
+const OPTICAL_SCALE: Record<ProviderIconName, number> = {
+  openrouter: 0.84,
+  openai: 0.88,
+  gemini: 1,
+  ollama: 0.92,
+  mistral: 0.88,
+  globe: 0.88,
+  server: 0.88,
+  key: 0.88,
+};
 
 /**
  * The providers' own marks, from `@lobehub/icons-static-svg` (MIT). A mark
@@ -92,9 +116,9 @@ function Glyph({ name, size }: { name: ProviderIconName; size: number }) {
               y1="100%"
               y2="30.395%"
             >
-              <stop offset="0%" stopColor="#1C7DFF" />
-              <stop offset="52.021%" stopColor="#1C69FF" />
-              <stop offset="100%" stopColor="#F0DCD6" />
+              <stop offset="0%" {...stylex.props(styles.geminiStart)} />
+              <stop offset="52.021%" {...stylex.props(styles.geminiMiddle)} />
+              <stop offset="100%" {...stylex.props(styles.geminiEnd)} />
             </linearGradient>
           </defs>
           <path
@@ -160,7 +184,12 @@ export function ProviderIcon({
         styles[name],
       )}
     >
-      <Glyph name={name} size={framed ? 14 : GLYPH_SIZE[size]} />
+      <Glyph
+        name={name}
+        size={Math.round(
+          (framed ? 14 : GLYPH_SIZE[size]) * OPTICAL_SCALE[name],
+        )}
+      />
     </span>
   );
 }

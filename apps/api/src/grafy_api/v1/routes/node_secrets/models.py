@@ -7,7 +7,6 @@ from grafy_api.node_secrets import NodeSecretResolutionReason, NodeSecretSource
 from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
     SharedCredentialBindingMode,
-    UserCredentialOverrideMode,
 )
 
 if TYPE_CHECKING:
@@ -22,34 +21,21 @@ class NodeSecretApiModel(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
 
-class ConfigureNodeSecretRequest(NodeSecretApiModel):
-    value: SecretStr
-    expected_head_sequence: int = Field(ge=0)
-
-
 class SharedCredentialBindingRequest(NodeSecretApiModel):
     mode: SharedCredentialBindingMode | Literal["none"]
     credential_id: UUID | None = None
     expected_head_sequence: int = Field(ge=0)
 
 
-class PersonalCredentialSelectionRequest(NodeSecretApiModel):
-    mode: UserCredentialOverrideMode | Literal["none"]
-    credential_id: UUID | None = None
-
-
 class VerifyNodeSecretRequest(NodeSecretApiModel):
     value: SecretStr | None = None
 
 
-class ConfigureNodeSecretResponse(NodeSecretApiModel):
+class NodeSecretStatusResponse(NodeSecretApiModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
     node_id: str
     name: str
     configured: bool
-
-
-class NodeSecretStatusResponse(ConfigureNodeSecretResponse):
     provider_kind: str = "generic"
     effective_source: NodeSecretSource = "none"
     effective_credential_id: UUID | None = None
@@ -59,9 +45,6 @@ class NodeSecretStatusResponse(ConfigureNodeSecretResponse):
     shared_credential_id: UUID | None = None
     shared_credential_label: str | None = None
     shared_credential_missing: bool = False
-    personal_override_mode: UserCredentialOverrideMode | Literal["none"] = "none"
-    personal_credential_id: UUID | None = None
-    personal_credential_label: str | None = None
     deployment_default_available: bool = False
     supports_verification: bool = False
 

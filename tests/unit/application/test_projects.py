@@ -635,7 +635,7 @@ async def test_titles_referencing_artifact_counts_head_and_checkpoints(
     )
 
 
-async def test_reads_never_audit_commit_or_touch_secrets(harness: Harness) -> None:
+async def test_reads_never_audit_or_commit(harness: Harness) -> None:
     workspace, owner = harness.workspace(name="Owner", slug="owner")
     project = harness.project(workspace, name="Field survey", actor=owner)
 
@@ -648,30 +648,6 @@ async def test_reads_never_audit_commit_or_touch_secrets(harness: Harness) -> No
 
     assert harness.audits == []
     assert all(unit.commit_count == 0 for unit in harness.factory.opened)
-    assert harness.factory.secrets_touched is False
-
-
-async def test_filing_and_archive_mutations_never_touch_node_secrets(
-    harness: Harness,
-) -> None:
-    """Secret re-key is its own task; this service must not start it."""
-
-    workspace, owner = harness.workspace(name="Owner", slug="owner")
-    project = harness.project(workspace, name="Field survey", actor=owner)
-    folder = await harness.service.create_folder(
-        actor=owner, workspace_id=workspace.id, name="Field season"
-    )
-    await harness.service.assign_folder(
-        actor=owner,
-        workspace_id=workspace.id,
-        project_id=project.id,
-        folder_id=folder.id,
-    )
-    await harness.service.archive(
-        actor=owner, workspace_id=workspace.id, project_id=project.id
-    )
-
-    assert harness.factory.secrets_touched is False
 
 
 def _seed_checkpoint(

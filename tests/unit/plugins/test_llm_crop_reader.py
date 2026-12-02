@@ -380,7 +380,6 @@ def test_node_contract_registration_pack_and_deployment_default() -> None:
     secret_service = NodeSecretService(
         unit_of_work_factory=unused_uow,
         plugin_registry=registry,
-        encryption_key=None,
         provider_secrets=ProviderSecretsConfig(
             _env_file=None,  # pyright: ignore[reportCallIssue]
             openai_api_key=SecretStr("default-crop-key"),

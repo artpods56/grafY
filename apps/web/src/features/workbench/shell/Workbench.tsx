@@ -736,8 +736,6 @@ function WorkbenchBody({
     selectCredential,
     verifyCredential,
     refreshNodeSecretStatuses,
-    applyConfiguredNodeSecret,
-    removeConfiguredNodeSecret,
     clearGraphSecretStatuses,
     forgetNodeSecretStatuses,
   } = useNodeSecrets(workspaceId, nodes);
@@ -3109,7 +3107,7 @@ function WorkbenchBody({
                 workspaceId,
                 canManageShared: canManageSecrets,
                 canEditShared: canEditProject,
-                canSelectPersonal: canStartRun,
+                canVerify: canStartRun,
                 settingsHref: credentialsSettingsHref,
                 credentials,
                 refreshCredentials,
@@ -4253,12 +4251,6 @@ function WorkbenchBody({
                 }}
                 onOperatorConfigChange={updateConfig}
                 onOperatorToggleConfigSection={setConfigSection}
-                onOperatorApplySecret={
-                  canManageSecrets ? applyConfiguredNodeSecret : undefined
-                }
-                onOperatorRemoveSecret={
-                  canManageSecrets ? removeConfiguredNodeSecret : undefined
-                }
                 onOperatorAddPlug={addNodeInputPlug}
                 onOperatorRemovePlug={(cardId, portName, plugId) =>
                   removeNodeInputPlug(

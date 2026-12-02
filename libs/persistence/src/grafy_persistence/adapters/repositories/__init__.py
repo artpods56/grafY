@@ -24,9 +24,6 @@ from .identity import (
 from .library import (
     SqlLibraryFolderRepository as SqlLibraryFolderRepository,
 )
-from .node_secrets import (
-    SqlNodeSecretRepository as SqlNodeSecretRepository,
-)
 from .provider_operations import (
     SqlProviderOperationStore as SqlProviderOperationStore,
 )

@@ -22,9 +22,7 @@ describe("provider presets", () => {
         "https://generativelanguage.googleapis.com/v1beta/openai",
       ),
     ).toBe("gemini");
-    expect(id("openai_compatible", "http://192.168.1.4:11434/v1")).toBe(
-      "ollama",
-    );
+    expect(id("openai_compatible", "https://ollama.com/v1")).toBe("ollama");
     expect(id("openai_compatible", "https://llm.example.org/v1")).toBe(
       "custom",
     );

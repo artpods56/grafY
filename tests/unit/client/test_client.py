@@ -666,18 +666,17 @@ async def test_table_query_and_geo_render_use_the_artifact_routes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_secret_configuration_error_keeps_context_and_redacts_secrets() -> None:
+async def test_secret_verification_error_keeps_context_and_redacts_secrets() -> None:
     request_id = "33333333-3333-4333-8333-333333333333"
 
     def respond(request: httpx.Request) -> httpx.Response:
-        assert request.method == "PUT"
+        assert request.method == "POST"
         assert request.url.path == (
             f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/main/"
-            "nodes/llm/secrets/api_key"
+            "nodes/llm/secrets/api_key/verify"
         )
         assert json.loads(request.content) == {
             "value": "sk-test-sensitive",
-            "expected_head_sequence": 3,
         }
         return httpx.Response(
             422,
@@ -687,18 +686,17 @@ async def test_secret_configuration_error_keeps_context_and_redacts_secrets() ->
 
     async with _client(httpx.MockTransport(respond)) as client:
         with pytest.raises(GrafyClientError) as caught:
-            await client.projects.configure_secret(
+            await client.projects.verify_secret(
                 WORKSPACE_ID,
                 PROJECT_ID,
                 graph_id="main",
                 node_id="llm",
                 secret_name="api_key",
                 value=SecretStr("sk-test-sensitive"),
-                head=ProjectHead.model_validate(_head_payload(3)),
             )
 
     error = caught.value
-    assert error.operation == "configure node secret"
+    assert error.operation == "verify node secret"
     assert error.status_code == 422
     assert error.request_id == request_id
     assert "<redacted>" in str(error)

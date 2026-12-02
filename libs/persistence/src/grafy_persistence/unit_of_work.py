@@ -47,7 +47,6 @@ from grafy_persistence.adapters.repositories.credentials import (
     SqlNodeCredentialSelectionRepository,
 )
 from grafy_core.ports.node_secrets import (
-    NodeSecretRepositoryPort,
     NodeSecretUnitOfWorkPort,
 )
 from grafy_core.ports.projects import ProjectRepositoryPort, ProjectUnitOfWorkPort
@@ -68,7 +67,6 @@ from grafy_persistence.adapters.repositories import (
     SqlAgentKeyRepository,
     SqlAgentTurnRepository,
     SqlArtifactRepository,
-    SqlNodeSecretRepository,
     SqlResultStoreRepository,
     SqlRunRepository,
     SqlIdentityRepository,
@@ -86,7 +84,6 @@ class _SqlAlchemyUnitOfWorkState:
     runs: RunRepositoryPort
     results: ResultStoreRepositoryPort
     artifacts: ArtifactRepositoryPort
-    node_secrets: NodeSecretRepositoryPort
     credentials: CredentialRepositoryPort
     node_credential_selections: NodeCredentialSelectionRepositoryPort
     agent_keys: AgentKeyRepositoryPort
@@ -269,10 +266,6 @@ class SqlAlchemyUnitOfWork(
         return self._entered_state().node_credential_selections
 
     @property
-    def node_secrets(self) -> NodeSecretRepositoryPort:
-        return self._entered_state().node_secrets
-
-    @property
     @override
     def agent_keys(self) -> AgentKeyRepositoryPort:
         return self._entered_state().agent_keys
@@ -334,7 +327,6 @@ class SqlAlchemyUnitOfWork(
                 runs=SqlRunRepository(session),
                 results=SqlResultStoreRepository(session),
                 artifacts=SqlArtifactRepository(session),
-                node_secrets=SqlNodeSecretRepository(session),
                 credentials=SqlCredentialRepository(session),
                 node_credential_selections=SqlNodeCredentialSelectionRepository(
                     session

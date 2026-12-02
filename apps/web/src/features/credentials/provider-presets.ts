@@ -12,7 +12,7 @@ export interface CredentialProvider {
   kind: string;
   fields: readonly string[];
   defaults?: Readonly<Record<string, string>>;
-  /** Whether the provider can check a key; hides "Test" when it cannot. */
+  /** Whether the provider can check a key; one that cannot is saved unchecked. */
   supportsVerification?: boolean;
 }
 
@@ -63,7 +63,7 @@ export const OPENAI_COMPATIBLE_PRESETS: readonly ProviderPreset[] = [
     id: "openai",
     providerKind: OPENAI_COMPATIBLE,
     name: "OpenAI",
-    description: "GPT-4.1, o3, vision",
+    description: "OpenAI platform",
     icon: "openai",
     baseUrl: OPENAI_BASE_URL,
     keyHint: "sk-proj-…",
@@ -83,10 +83,10 @@ export const OPENAI_COMPATIBLE_PRESETS: readonly ProviderPreset[] = [
     id: "ollama",
     providerKind: OPENAI_COMPATIBLE,
     name: "Ollama",
-    description: "Local model server",
+    description: "Ollama Cloud",
     icon: "ollama",
-    baseUrl: "http://localhost:11434/v1",
-    editUrl: true,
+    baseUrl: "https://ollama.com/v1",
+    editUrl: false,
   },
   {
     id: "custom",
@@ -156,8 +156,8 @@ export function credentialHost(baseUrl: string | null | undefined) {
 
 /**
  * The preset a saved key came from. An OpenAI-compatible key with no endpoint
- * runs against OpenAI; a local `:11434` server is Ollama; any other endpoint
- * is Custom.
+ * runs against OpenAI; known providers match by host; any other endpoint is
+ * Custom.
  */
 export function inferPreset(
   providerKind: string,
@@ -168,11 +168,8 @@ export function inferPreset(
   const custom = OPENAI_COMPATIBLE_PRESETS.find(({ id }) => id === "custom")!;
   if (!host) return custom;
   for (const preset of OPENAI_COMPATIBLE_PRESETS) {
-    if (preset.id === "ollama" || preset.id === "custom") continue;
+    if (preset.id === "custom") continue;
     if (credentialHost(preset.baseUrl) === host) return preset;
-  }
-  if (host.endsWith(":11434")) {
-    return OPENAI_COMPATIBLE_PRESETS.find(({ id }) => id === "ollama")!;
   }
   return custom;
 }

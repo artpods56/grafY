@@ -170,7 +170,7 @@ revision:
 | Submit a batch                                                                             | `room_epoch`, `observed_sequence`                                                                       | head conflict, if the epoch differs or the head has already passed what you read | [`application/collaboration.py:360-385`](../../libs/core/src/grafy_core/application/collaboration.py)                      |
 | Submit a batch containing `in_graph(replace_document)` or `in_graph(replace_presentation)` | the **exact** current sequence                                                                          | head conflict                                                                    | [`command_requires_exact_sequence`, `domain/collaboration.py:426`](../../libs/core/src/grafy_core/domain/collaboration.py) |
 | Checkpoint                                                                                 | exact `collaboration_sequence` and epoch                                                                | head conflict; already-checkpointed heads replay their revision                  | [`application/collaboration.py:419-470`](../../libs/core/src/grafy_core/application/collaboration.py)                      |
-| Set a shared credential binding or configure/remove an inline node secret                                                          | exact `collaboration_sequence`                                                                          | `409` before secret storage is touched                                           | [`node_secrets.py`](../../apps/api/src/grafy_api/node_secrets.py)                                                  |
+| Set or clear a Workspace credential binding                                                          | exact `collaboration_sequence`                                                                          | `409` before secret storage is touched                                           | [`node_secrets.py`](../../apps/api/src/grafy_api/node_secrets.py)                                                  |
 | Delete or copy a Project                                                                   | exact `collaboration_sequence` and epoch when supplied; without them, an uncheckpointed head is refused | head conflict / uncheckpointed                                                   | [`application/collaboration.py:624-741,742-790`](../../libs/core/src/grafy_core/application/collaboration.py)              |
 | Start a Run                                                                                | nothing                                                                                                 | — a Run is planned against the live head document as it reads it                 | [`runs/service.py:174`](../../apps/api/src/grafy_api/runs/service.py)                                                      |
 
@@ -551,7 +551,7 @@ the build on a module cycle or a feature reaching into a route module.
 | Node instance state (fresh, queued, running, failed, stale)                                                                                                                                                    | derived from document + result store + in-flight set | Never stored                                         | Yes                                       |
 | Last result and last failure pointer per instance                                                                                                                                                              | result store plus the per-instance pointer           | Yes (append-only, no GC yet)                         | Yes                                       |
 | Viewport, zoom, local selection, open drawers, field drafts, outbox, private viewer interaction                                                                                                                | browser                                              | No                                                   | No                                        |
-| Secret values                                                                                                                                                                                                  | encrypted node-secret store                          | Yes                                                  | Never                                     |
+| Secret values                                                                                                                                                                                                  | encrypted Workspace credential store                          | Yes                                                  | Never                                     |
 | Secret configured/unconfigured metadata                                                                                                                                                                        | node-secret module over protected HTTP               | Yes                                                  | Refetched per Graph by authorized clients |
 
 Nothing Project-scoped is persisted in the browser today: the local keys that exist
@@ -565,37 +565,19 @@ not browser state at all: it lives on the shared head.
 
 ## Node secrets, the head, and four traps
 
-Secret values keep their own protected HTTP boundary and never become room frames.
-Configure and remove require `manage_secrets`, assert the head, and never checkpoint —
-which is what makes an editor with `checkpoint_project` unable to reach an
-owner-managed secret row indirectly
-([`node_secrets.py:194-280`](../../apps/api/src/grafy_api/node_secrets.py)). A secret's
-revision enters the fingerprints of the nodes that declare it, so the next derivation
-re-reads it and an affected instance simply goes stale
-([`runs/facts.py:196-235`](../../apps/api/src/grafy_api/runs/facts.py)).
+Secret values stay behind the Workspace credential API and never enter room
+frames. Binding changes require `edit_project` and assert the current Project
+head. Secret revisions affect node fingerprints, so a binding change triggers
+instance derivation after the binding is saved.
 
-Four things in this corner are not guessable from the shapes, and are documented here
-so nobody re-derives them:
-
-1. **The listing and the writes address a Graph differently.**
-   `GET …/projects/{id}/node-secrets` takes `graph_id` as a **query parameter that
-   defaults to `MAIN_GRAPH_ID`**
-   ([`node_secrets/views.py:41`](../../apps/api/src/grafy_api/v1/routes/node_secrets/views.py)),
-   while `PUT` and `DELETE` carry it in the **path** as
-   `/graphs/{graph_id}/nodes/{node_id}/secrets/{name}`
-   ([`views.py:57,91`](../../apps/api/src/grafy_api/v1/routes/node_secrets/views.py)).
-   A listing call that omits `graph_id` is therefore not an error — it silently reads
-   the main Graph's secrets and can report a secret as unconfigured for a node that sits
-   in another Graph of the same Project. Always send the Graph you are looking at.
-2. **A secret write's own response cannot refresh the client's head token.**
-   `NodeSecretStatusResponse` is `{node_id, name, configured}` and carries no Project,
-   no Graph, no epoch and no sequence
-   ([`node_secrets/models.py:25`](../../apps/api/src/grafy_api/v1/routes/node_secrets/models.py)).
-   A caller that overwrites its stored head token from that response loses it. This is
-   survivable only because configure and remove **do not advance the collaboration
-   sequence** — they lock the head, compare it, and write a secret row — so the head
-   token read before the write is still the right one afterwards. Any future change that
-   makes a secret write advance the sequence breaks every caller that relied on this.
+1. **The listing and the binding endpoint address a Graph differently.**
+   `GET …/projects/{id}/node-secrets` takes `graph_id` as a query parameter and
+   defaults to the main Graph. The binding endpoint includes the Graph in its
+   path, `/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding`.
+2. **The binding response carries status without a head sequence.**
+   The service locks the head, compares its sequence, and saves the binding
+   outside the Graph document. The sequence from the listing remains current
+   until another operation moves the head.
 3. **A fresh head's sequence really is `0`, and `ge=0` does not mean `0` is a safe
    guess.** A new Project's head opens at `collaboration_sequence = 0`
    ([`domain/collaboration.py:1245-1262`](../../libs/core/src/grafy_core/domain/collaboration.py))

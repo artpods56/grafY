@@ -58,7 +58,11 @@ VAULT_TABLES = {
     "node_shared_credential_bindings",
     "node_user_credential_overrides",
 }
-HEAD_TABLES = BASELINE_TABLES | VAULT_TABLES | {"workspace_packs", "feedback_reports"}
+HEAD_TABLES = (
+    (BASELINE_TABLES - {"node_secrets"})
+    | (VAULT_TABLES - {"node_user_credential_overrides"})
+    | {"workspace_packs", "feedback_reports"}
+)
 
 
 def _alembic_config() -> Config:
@@ -100,21 +104,24 @@ def test_revisions_form_one_chain() -> None:
         "0002_credentials_and_selections.py",
         "0003_workspace_packs.py",
         "0004_feedback_reports.py",
+        "0005_workspace_only_credentials.py",
+        "0006_drop_legacy_inline_node_secrets.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0004_feedback_reports"]
+    assert script.get_heads() == ["0006_drop_inline_node_secrets"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0006_drop_inline_node_secrets",
+        "0005_workspace_only_credentials",
         "0004_feedback_reports",
         "0003_workspace_packs",
         "0002_credentials_and_selections",
         "0001_baseline",
     ]
-    assert revisions[0].down_revision == "0003_workspace_packs"
-    assert revisions[1].down_revision == "0002_credentials_and_selections"
-    assert revisions[2].down_revision == "0001_baseline"
-    assert revisions[3].down_revision is None
+    for current, previous in zip(revisions[:-1], revisions[1:], strict=True):
+        assert current.down_revision == previous.revision
+    assert revisions[-1].down_revision is None
 
 
 def test_fresh_postgresql_database_upgrades_to_head(
@@ -183,6 +190,15 @@ def test_baseline_upgrades_downgrades_and_has_no_schema_drift(
             assert connection.execute(text("PRAGMA foreign_key_check")).fetchall() == []
         command.check(config)
 
+        command.downgrade(config, "0005_workspace_only_credentials")
+        with create_engine(f"sqlite:///{database_path}").connect() as connection:
+            legacy_table = inspect(connection)
+            assert legacy_table.has_table("node_secrets")
+            assert {
+                index["name"] for index in legacy_table.get_indexes("node_secrets")
+            } == {"ix_node_secrets_workspace_project_graph"}
+            assert connection.scalar(text("SELECT COUNT(*) FROM node_secrets")) == 0
+
         command.downgrade(config, "0001_baseline")
         with create_engine(f"sqlite:///{database_path}").connect() as connection:
             assert _table_names(connection) == BASELINE_TABLES | {"alembic_version"}
@@ -245,22 +261,109 @@ def test_workspace_packs_backfill_existing_workspaces(
         with engine.begin() as connection:
             connection.execute(
                 schema.workspaces.insert().values(
-                    id=workspace_id, slug="existing", name="Existing", kind="shared",
-                    created_at=now, updated_at=now,
+                    id=workspace_id,
+                    slug="existing",
+                    name="Existing",
+                    kind="shared",
+                    created_at=now,
+                    updated_at=now,
                 )
             )
         command.upgrade(config, "head")
         with engine.connect() as connection:
             rows = connection.execute(schema.workspace_packs.select()).mappings().all()
             assert {(r["workspace_id"], r["pack_slug"]) for r in rows} == {
-                (workspace_id, "essentials"), (workspace_id, "document_ocr")
+                (workspace_id, "essentials"),
+                (workspace_id, "document_ocr"),
             }
-            assert all(r["enabled_by_user_id"] is None and r["enabled_at"] is not None for r in rows)
+            assert all(
+                r["enabled_by_user_id"] is None and r["enabled_at"] is not None
+                for r in rows
+            )
 
         command.downgrade(config, "0002_credentials_and_selections")
         with engine.connect() as connection:
-            assert _table_names(connection) == BASELINE_TABLES | VAULT_TABLES | {"alembic_version"}
+            assert _table_names(connection) == BASELINE_TABLES | VAULT_TABLES | {
+                "alembic_version"
+            }
             assert connection.scalar(text("SELECT COUNT(*) FROM workspaces")) == 1
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+def test_workspace_credential_migration_preserves_shared_rows_and_reverses_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_path = tmp_path / "credentials-migration.sqlite3"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    try:
+        command.upgrade(config, "0004_feedback_reports")
+        with engine.begin() as connection:
+            for credential_id, scope, owner, workspace in (
+                ("1" * 32, "shared", None, "2" * 32),
+                ("3" * 32, "personal", "4" * 32, None),
+            ):
+                connection.execute(
+                    text("""
+                    INSERT INTO credentials
+                    (id, scope, owner_user_id, workspace_id, provider_kind, label,
+                     key_id, aad_version, nonce, ciphertext, created_by_user_id,
+                     created_at, updated_at)
+                    VALUES (:id, :scope, :owner, :workspace, 'generic', 'key',
+                            'key', 1, :nonce, :ciphertext, :creator, :stamp, :stamp)
+                """),
+                    {
+                        "id": credential_id,
+                        "scope": scope,
+                        "owner": owner,
+                        "workspace": workspace,
+                        "nonce": b"0123456789ab",
+                        "ciphertext": b"ciphertext",
+                        "creator": "4" * 32,
+                        "stamp": "2026-01-01 00:00:00",
+                    },
+                )
+            for node, mode, credential_id in (
+                ("shared", "credential", "1" * 32),
+                ("personal", "personal", None),
+            ):
+                connection.execute(
+                    text("""
+                    INSERT INTO node_shared_credential_bindings
+                    (workspace_id, project_id, graph_id, node_id, name, mode,
+                     credential_id, created_at, updated_at)
+                    VALUES (:workspace, :project, 'main', :node, 'key', :mode,
+                            :credential, :stamp, :stamp)
+                """),
+                    {
+                        "workspace": "2" * 32,
+                        "project": "5" * 32,
+                        "node": node,
+                        "mode": mode,
+                        "credential": credential_id,
+                        "stamp": "2026-01-01 00:00:00",
+                    },
+                )
+        command.upgrade(config, "head")
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT id, ciphertext FROM credentials")
+            ).all() == [("1" * 32, b"ciphertext")]
+            assert connection.execute(
+                text(
+                    "SELECT node_id, credential_id FROM node_shared_credential_bindings"
+                )
+            ).all() == [("shared", "1" * 32)]
+        command.downgrade(config, "0004_feedback_reports")
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT scope, owner_user_id FROM credentials")
+            ).all() == [("shared", None)]
+            assert "node_user_credential_overrides" in _table_names(connection)
     finally:
         engine.dispose()
         get_settings.cache_clear()

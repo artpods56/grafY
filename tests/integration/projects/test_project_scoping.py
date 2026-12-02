@@ -42,7 +42,7 @@ from grafy_api.project_contracts import (
 )
 from grafy_api.settings import Settings
 from grafy_api.auth import AuthService, IssuedSession
-from grafy_api.v1.routes.node_secrets.models import ConfigureNodeSecretRequest
+from grafy_api.v1.routes.node_secrets.models import SharedCredentialBindingRequest
 from grafy_api.v1.routes.workspaces.models import (
     PersonalAccessTokenCreateRequest,
     PersonalAccessTokenScope,
@@ -347,10 +347,8 @@ def _rename_request(
     )
 
 
-def _secret_request() -> ConfigureNodeSecretRequest:
-    return ConfigureNodeSecretRequest(
-        value=SecretStr("provider-key"), expected_head_sequence=0
-    )
+def _binding_request() -> SharedCredentialBindingRequest:
+    return SharedCredentialBindingRequest(mode="none", expected_head_sequence=0)
 
 
 # Made by `both`, a member of both Workspaces: the capability gate lets it through,
@@ -414,20 +412,14 @@ FOREIGN: tuple[Call, ...] = (
         lambda s: s.secrets(s.b).list_secrets(s.project_a, headers=s.as_("both")),
     ),
     Call(
-        "configure node secret",
-        lambda s: s.secrets(s.b).configure_secret(
+        "set shared credential binding",
+        lambda s: s.secrets(s.b).set_shared_binding(
             s.project_a,
             MAIN,
             "llm",
             "api_key",
-            _secret_request(),
+            _binding_request(),
             headers=s.as_("both"),
-        ),
-    ),
-    Call(
-        "delete node secret",
-        lambda s: s.secrets(s.b).remove_secret(
-            s.project_a, MAIN, "llm", "api_key", 0, headers=s.as_("both")
         ),
     ),
     Call(
@@ -474,6 +466,17 @@ FOREIGN: tuple[Call, ...] = (
 
 # A viewer may read Projects and nothing else of them.
 VIEWER_DENIED: tuple[Call, ...] = (
+    Call(
+        "set shared credential binding",
+        lambda s: s.secrets(s.a).set_shared_binding(
+            s.project_a,
+            MAIN,
+            "llm",
+            "api_key",
+            _binding_request(),
+            headers=s.as_("viewer_a"),
+        ),
+    ),
     Call(
         "create project",
         lambda s: s.projects(s.a).create(
@@ -543,26 +546,9 @@ VIEWER_DENIED: tuple[Call, ...] = (
     ),
 )
 
-# An editor may change a Project but not end it, and never holds a credential.
+# An editor may change a Project but cannot delete it.
 EDITOR_DENIED: tuple[Call, ...] = (
     Call("delete project", lambda s: s.projects_delete(s.a, s.project_a, "editor_a")),
-    Call(
-        "configure node secret",
-        lambda s: s.secrets(s.a).configure_secret(
-            s.project_a,
-            MAIN,
-            "llm",
-            "api_key",
-            _secret_request(),
-            headers=s.as_("editor_a"),
-        ),
-    ),
-    Call(
-        "delete node secret",
-        lambda s: s.secrets(s.a).remove_secret(
-            s.project_a, MAIN, "llm", "api_key", 0, headers=s.as_("editor_a")
-        ),
-    ),
 )
 
 # Every read of the surface: a token with no Project scope cannot do them.
@@ -676,9 +662,7 @@ def test_viewer_is_forbidden_from_every_mutating_project_route(
 
 
 @pytest.mark.parametrize("name", _names(EDITOR_DENIED))
-def test_editor_cannot_delete_a_project_or_hold_a_secret(
-    tmp_path: Path, name: str
-) -> None:
+def test_editor_cannot_delete_a_project(tmp_path: Path, name: str) -> None:
     with stage_for(tmp_path, f"editor-{name}.sqlite3") as stage:
         _assert_status(_find(EDITOR_DENIED, name).send(stage), 403, name)
         assert stage.projects(stage.a).get_ok(stage.project_a).name == "Project in A"

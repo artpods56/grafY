@@ -4,18 +4,22 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import type {
+  CreateCredential,
   Credential,
   CredentialVerification,
   NodeCredentialStatus,
 } from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
 import {
   CellCredentialsBody,
   CellCredentialsDialog,
-  credentialsSubtitle,
   credentialsTitle,
 } from "@/features/workbench/cell-canvas/cards/CellCredentialsDialog";
 import type { CellSecretInputSpec } from "@/features/workbench/cell-canvas/cell-contracts";
-import type { WorkflowNodeSecretState } from "@/features/workbench/authoring/node-secrets";
+import type {
+  NodeCredentialSelection,
+  WorkflowNodeSecretState,
+} from "@/features/workbench/authoring/node-secrets";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { SandboxShell } from "../../SandboxShell";
@@ -23,10 +27,8 @@ import { SandboxShell } from "../../SandboxShell";
 /**
  * Every face of a node's credentials dialog, in one place.
  *
- * The Canvas lab can only reach the inline case, and only with an unsaved node,
- * so the states that need a saved node or a Workspace credential vault cannot
- * be seen there. This draws the product's own dialog body with fixture specs,
- * beside a card whose key button opens the real modal.
+ * This draws the credentials dialog with a fixture Workspace vault beside the
+ * card whose key button opens it.
  */
 
 const s = stylex.create({
@@ -57,35 +59,48 @@ const s = stylex.create({
     fontSize: tokens.fontSizeSm,
     fontWeight: 600,
   },
+  /** `DialogContent size="form"`, drawn in place: its width, edge and spacing. */
   frame: {
     boxSizing: "border-box",
     width: "min(520px, 100%)",
-    display: "grid",
-    gap: "12px",
-    padding: "16px",
     borderRadius: tokens.radiusLg,
     borderWidth: "1px",
     borderStyle: "solid",
     borderColor: tokens.colorBorder,
     backgroundColor: tokens.colorSurface,
+    boxShadow: "0 18px 40px rgba(0,0,0,0.18)",
+  },
+  frameHeader: {
+    paddingTop: tokens.space4,
+    paddingRight: tokens.space6,
+    paddingBottom: tokens.space2,
+    paddingLeft: tokens.space4,
   },
   frameTitle: {
     margin: 0,
-    color: tokens.colorTextEmphasis,
-    fontSize: tokens.fontSizeMd,
-    fontWeight: 600,
+    color: tokens.colorText,
+    fontSize: tokens.fontSizeLg,
+    fontWeight: 700,
+    lineHeight: 1.3,
   },
   frameNote: {
     margin: 0,
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeXs,
-    lineHeight: 1.45,
+    marginTop: tokens.space1,
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeSm,
+  },
+  frameBody: {
+    paddingTop: tokens.space2,
+    paddingRight: tokens.space4,
+    paddingBottom: tokens.space4,
+    paddingLeft: tokens.space4,
   },
 });
 
-const sharedKey: Credential = {
-  id: "vault-key",
-  scope: "shared",
+const NODE_TITLE = "Ask a model";
+
+const openRouterKey: Credential = {
+  id: "vault-openrouter",
   provider_kind: "openai_compatible",
   label: "Team gateway",
   key_hint: "••••1234",
@@ -100,8 +115,8 @@ const sharedKey: Credential = {
   base_url: "https://openrouter.ai/api/v1",
 };
 
-const sharedOpenAiKey: Credential = {
-  ...sharedKey,
+const openAiKey: Credential = {
+  ...openRouterKey,
   id: "vault-openai",
   label: "OpenAI production",
   key_hint: "••••a7f2",
@@ -110,25 +125,41 @@ const sharedOpenAiKey: Credential = {
   verification_message: "The provider could not be reached.",
 };
 
-const personalKey: Credential = {
-  ...sharedKey,
-  id: "personal-key",
-  scope: "personal",
-  label: "My Gemini key",
+const geminiKey: Credential = {
+  ...openRouterKey,
+  id: "vault-gemini",
+  label: "Research Gemini",
   key_hint: "••••9876",
   base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
 };
 
-const personalOllama: Credential = {
-  ...sharedKey,
-  id: "personal-ollama",
-  scope: "personal",
-  label: "Laptop Ollama",
-  key_hint: "••••0000",
-  base_url: "http://localhost:11434/v1",
+const ollamaKey: Credential = {
+  ...openRouterKey,
+  id: "vault-ollama",
+  label: "Ollama Cloud",
+  key_hint: "••••5c2a",
+  base_url: "https://ollama.com/v1",
   verification_status: "unverified",
   verification_message: null,
 };
+
+const customKey: Credential = {
+  ...openRouterKey,
+  id: "vault-custom",
+  label: "Lab gateway with a long name that has to truncate cleanly",
+  key_hint: "••••c0de",
+  base_url: "https://gateway.lab.example.org/v1",
+  verification_status: "invalid",
+  verification_message: "The provider rejected this key.",
+};
+
+const WORKSPACE_KEYS = [
+  openRouterKey,
+  openAiKey,
+  geminiKey,
+  ollamaKey,
+  customKey,
+];
 
 const baseStatus: NodeCredentialStatus = {
   node_id: "ask-model",
@@ -137,19 +168,29 @@ const baseStatus: NodeCredentialStatus = {
   provider_kind: "openai_compatible",
   supports_verification: true,
   effective_source: "shared_credential",
-  effective_credential_id: sharedKey.id,
-  effective_credential_label: sharedKey.label,
+  effective_credential_id: openRouterKey.id,
+  effective_credential_label: openRouterKey.label,
   effective_verification_status: "valid",
   shared_binding_mode: "credential",
-  shared_credential_id: sharedKey.id,
-  shared_credential_label: sharedKey.label,
+  shared_credential_id: openRouterKey.id,
+  shared_credential_label: openRouterKey.label,
   shared_credential_missing: false,
-  personal_override_mode: "none",
-  personal_credential_id: null,
   deployment_default_available: false,
 };
 
-const never = async () => {};
+const UNBOUND: Partial<NodeCredentialStatus> = {
+  configured: false,
+  effective_source: "none",
+  effective_credential_id: null,
+  effective_credential_label: null,
+  effective_verification_status: null,
+  shared_binding_mode: "none",
+  shared_credential_id: null,
+  shared_credential_label: null,
+};
+
+const settle = () =>
+  new Promise<void>((resolve) => window.setTimeout(resolve, 900));
 
 function vault(
   status: Partial<NodeCredentialStatus>,
@@ -158,24 +199,24 @@ function vault(
   return {
     workspaceId: "workspace",
     canEditShared: true,
-    canSelectPersonal: true,
-    canManageShared: false,
+    canVerify: true,
+    canManageShared: true,
     settingsHref: "/workspaces/sandbox/settings#credentials",
-    credentials: [sharedKey, sharedOpenAiKey, personalKey, personalOllama],
+    credentials: WORKSPACE_KEYS,
     provider: { kind: "openai_compatible", fields: [] },
-    select: never,
-    verify: async (): Promise<CredentialVerification> => ({
-      status: "valid",
-      message: "Verified.",
-      account_hint: null,
-    }),
-    refresh: never,
+    // Slow enough to see the chosen row's spinner.
+    select: settle,
+    verify: async (): Promise<CredentialVerification> => {
+      await settle();
+      return { status: "valid", message: "Verified.", account_hint: null };
+    },
+    refresh: async () => {},
     ...over,
     status: { ...baseStatus, ...status },
   };
 }
 
-function inline(state: WorkflowNodeSecretState): CellSecretInputSpec {
+function credentialSlot(state: WorkflowNodeSecretState): CellSecretInputSpec {
   return {
     name: "api_key",
     title: "API key",
@@ -190,47 +231,43 @@ interface Variant {
   id: string;
   label: string;
   caption: string;
-  /** What the key's own status says before anyone touches this fixture. */
-  initial: WorkflowNodeSecretState;
-  inputs: (state: WorkflowNodeSecretState) => readonly CellSecretInputSpec[];
+  inputs: () => readonly CellSecretInputSpec[];
 }
 
 const VARIANTS: readonly Variant[] = [
   {
-    id: "vault-shared",
-    label: "Shared key",
+    id: "vault-workspace",
+    label: "Workspace keys",
     caption:
-      "A provider-shaped node in a Workspace with a shared key. One list of Workspace, Personal and Server keys; the chosen row carries its verification. “My runs” and “Graph default” switch what the list sets; “New key” swaps in the two-step add flow.",
-    initial: "configured",
+      "A provider node in a Workspace with five keys and the deployment's Server key. The chosen row has a tinted surface and a check; a troubled key says so in words with a re-verify beside it; a healthy one says nothing. Picking a row spins on that row until the binding saves. “New key” opens a draft row under the Workspace's keys: a key with `offline` in it offers “Save anyway”, one with `bad` in it is refused.",
     inputs: () => [
       {
-        ...inline("configured"),
+        ...credentialSlot("configured"),
         vault: vault({ deployment_default_available: true }),
       },
     ],
   },
   {
-    id: "vault-empty",
-    label: "No keys yet",
+    id: "vault-empty-owner",
+    label: "Empty, owner",
     caption:
-      "Nothing saved and no graph default: the list offers only the graph default, and “New key” starts at the provider tiles.",
-    initial: "unconfigured",
+      "No keys yet, seen by someone who may add one: what a key here can be, and a primary “New key” that opens the draft row in place.",
     inputs: () => [
       {
-        ...inline("unconfigured"),
-        vault: vault(
-          {
-            configured: false,
-            effective_source: "none",
-            effective_credential_id: null,
-            effective_credential_label: null,
-            effective_verification_status: null,
-            shared_binding_mode: "none",
-            shared_credential_id: null,
-            shared_credential_label: null,
-          },
-          { credentials: [], canManageShared: true },
-        ),
+        ...credentialSlot("unconfigured"),
+        vault: vault(UNBOUND, { credentials: [] }),
+      },
+    ],
+  },
+  {
+    id: "vault-empty-editor",
+    label: "Empty, editor",
+    caption:
+      "No keys yet, seen by a Team editor who cannot add one: who to ask, and the way to Settings.",
+    inputs: () => [
+      {
+        ...credentialSlot("unconfigured"),
+        vault: vault(UNBOUND, { credentials: [], canManageShared: false }),
       },
     ],
   },
@@ -238,55 +275,37 @@ const VARIANTS: readonly Variant[] = [
     id: "vault-invalid",
     label: "Invalid key",
     caption:
-      "A key the provider refused is an error on the card, not merely “not set”. The personal override shows as the active row.",
-    initial: "configured",
+      "The bound key was refused by the provider: an error on the card, the word on its row, and a re-verify right there.",
     inputs: () => [
       {
-        ...inline("configured"),
+        ...credentialSlot("configured"),
         vault: vault({
           effective_verification_status: "invalid",
-          effective_source: "personal_credential",
-          effective_credential_id: personalKey.id,
-          effective_credential_label: personalKey.label,
-          personal_override_mode: "credential",
-          personal_credential_id: personalKey.id,
+          effective_credential_id: customKey.id,
+          effective_credential_label: customKey.label,
+          shared_credential_id: customKey.id,
+          shared_credential_label: customKey.label,
         }),
       },
     ],
   },
   {
     id: "vault-missing",
-    label: "Default key gone",
+    label: "Missing key",
     caption:
-      "The graph points at a shared key that was revoked, so the node cannot run until someone picks another.",
-    initial: "configured",
+      "The node is bound to a key that was deleted from the Workspace, so it cannot run until someone picks another.",
     inputs: () => [
       {
-        ...inline("configured"),
+        ...credentialSlot("configured"),
         vault: vault({
           configured: false,
           effective_verification_status: null,
-          effective_source: "shared_credential",
           effective_credential_id: null,
           effective_credential_label: null,
+          shared_credential_id: "deleted-key",
+          shared_credential_label: null,
           shared_credential_missing: true,
         }),
-      },
-    ],
-  },
-  {
-    id: "vault-manage",
-    label: "Inline key",
-    caption:
-      "With permission to manage the shared key, the dialog also offers the legacy inline key behind a disclosure.",
-    initial: "configured",
-    inputs: () => [
-      {
-        ...inline("configured"),
-        vault: vault(
-          { effective_source: "inline_legacy", effective_credential_id: null },
-          { canManageShared: true },
-        ),
       },
     ],
   },
@@ -294,24 +313,26 @@ const VARIANTS: readonly Variant[] = [
     id: "vault-multi",
     label: "Two keys",
     caption:
-      "ocr.export_label_studio declares two keys. Both stack in one dialog, each naming its own endpoint; a single non-preset provider skips the provider step.",
-    initial: "configured",
+      "ocr.export_label_studio declares two keys. Both stack in one dialog under their own names; the title turns plural.",
     inputs: () => [
       {
-        ...inline("configured"),
+        ...credentialSlot("configured"),
         name: "label_studio_token",
         title: "Label Studio API token",
         vault: vault(
           {
             name: "label_studio_token",
             provider_kind: "label_studio",
+            effective_credential_id: "labelling",
             effective_credential_label: "Labelling service",
+            shared_credential_id: "labelling",
             shared_credential_label: "Labelling service",
           },
           {
             credentials: [
               {
-                ...sharedKey,
+                ...openRouterKey,
+                id: "labelling",
                 provider_kind: "label_studio",
                 label: "Labelling service",
                 base_url: null,
@@ -326,7 +347,7 @@ const VARIANTS: readonly Variant[] = [
         ),
       },
       {
-        ...inline("configured"),
+        ...credentialSlot("configured"),
         name: "s3_secret_key",
         title: "MinIO / S3 secret access key",
         vault: vault(
@@ -335,18 +356,19 @@ const VARIANTS: readonly Variant[] = [
             provider_kind: "s3",
             supports_verification: false,
             effective_verification_status: null,
-            effective_source: "personal_credential",
-            effective_credential_id: personalKey.id,
+            effective_credential_id: "bucket",
             effective_credential_label: "Bucket writer",
-            personal_override_mode: "credential",
-            personal_credential_id: personalKey.id,
+            shared_credential_id: "bucket",
+            shared_credential_label: "Bucket writer",
           },
           {
             credentials: [
               {
-                ...personalKey,
+                ...openRouterKey,
+                id: "bucket",
                 provider_kind: "s3",
                 label: "Bucket writer",
+                key_hint: "••••b0b0",
                 base_url: null,
                 supports_verification: false,
                 verification_status: "unsupported",
@@ -360,31 +382,139 @@ const VARIANTS: readonly Variant[] = [
   },
 ];
 
+/** A 422 the way the API says a key was refused or its provider unreachable. */
+function refused(message: string, canSave: boolean) {
+  return new ApiError(
+    422,
+    JSON.stringify({
+      detail: {
+        can_save_unverified: canSave,
+        verification: {
+          status: canSave ? "unreachable" : "invalid",
+          message,
+          account_hint: null,
+        },
+      },
+    }),
+  );
+}
+
+/**
+ * The fixture's "Verify & save": a key with `offline` in it cannot be checked
+ * (so "Save anyway" shows), one with `bad` in it is refused, any other saves.
+ */
+async function createFixtureKey(body: CreateCredential): Promise<Credential> {
+  await settle();
+  if (body.value.includes("bad")) {
+    throw refused("The provider rejected this key.", false);
+  }
+  if (body.value.includes("offline") && !body.save_if_unverified) {
+    throw refused("The provider could not be reached.", true);
+  }
+  const now = new Date().toISOString();
+  const unchecked = body.save_if_unverified === true;
+  return {
+    ...openRouterKey,
+    id: `vault-new-${Date.now()}`,
+    provider_kind: body.provider_kind,
+    label: body.label,
+    key_hint: `••••${body.value.slice(-4)}`,
+    base_url:
+      typeof body.verify_config?.base_url === "string"
+        ? body.verify_config.base_url
+        : null,
+    verification_status: unchecked ? "unreachable" : "valid",
+    verification_message: unchecked
+      ? "Saved without verification."
+      : "Verified OpenAI-compatible key.",
+    verified_at: unchecked ? null : now,
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+/**
+ * A fixture vault whose `select` really moves the node's binding and whose
+ * "New key" really adds a row.
+ */
+function pickable(
+  input: CellSecretInputSpec,
+  picked: Readonly<Record<string, NodeCredentialSelection>>,
+  setPicked: React.Dispatch<
+    React.SetStateAction<Readonly<Record<string, NodeCredentialSelection>>>
+  >,
+  added: readonly Credential[],
+  setAdded: React.Dispatch<React.SetStateAction<readonly Credential[]>>,
+): NonNullable<CellSecretInputSpec["vault"]> {
+  const base = input.vault!;
+  const vault = {
+    ...base,
+    credentials: [
+      ...base.credentials,
+      ...added.filter((key) => key.provider_kind === base.provider.kind),
+    ],
+  };
+  const selection = picked[input.name];
+  const bound =
+    selection?.mode === "credential"
+      ? vault.credentials.find((key) => key.id === selection.credential_id)
+      : undefined;
+  return {
+    ...vault,
+    create: async (body) => {
+      const saved = await createFixtureKey(body);
+      setAdded((current) => [...current, saved]);
+      return saved;
+    },
+    select: async (next) => {
+      await settle();
+      setPicked((current) => ({ ...current, [input.name]: next }));
+    },
+    status: !selection
+      ? vault.status
+      : {
+          ...vault.status,
+          configured: selection.mode !== "none",
+          shared_credential_missing: false,
+          shared_binding_mode: selection.mode,
+          shared_credential_id: bound?.id ?? null,
+          shared_credential_label: bound?.label ?? null,
+          effective_source:
+            selection.mode === "credential"
+              ? "shared_credential"
+              : selection.mode === "deployment_default"
+                ? "deployment_default"
+                : "none",
+          effective_credential_id: bound?.id ?? null,
+          effective_credential_label: bound?.label ?? null,
+          effective_verification_status: bound?.verification_status ?? null,
+        },
+  };
+}
+
 export function CredentialsSpike() {
   const [variant, setVariant] = React.useState<string>(VARIANTS[0]!.id);
   const current = VARIANTS.find((item) => item.id === variant) ?? VARIANTS[0]!;
-  const [state, setState] = React.useState<WorkflowNodeSecretState>(
-    current.initial,
-  );
-
   const pick = (id: string) => {
-    const next = VARIANTS.find((item) => item.id === id);
     setVariant(id);
-    setState(next?.initial ?? "unconfigured");
+    setPicked({});
+    setAdded([]);
   };
 
-  const inputs = current.inputs(state);
-  const apply = async () => {
-    setState("applying");
-    window.setTimeout(() => setState("configured"), 700);
-    return true;
-  };
-  const remove = async () => {
-    setState("removing");
-    window.setTimeout(() => setState("unconfigured"), 700);
-    return true;
-  };
-
+  // A pick is kept for the variant, so the chosen row's spinner settles into
+  // its check the way it does over a real binding.
+  const [picked, setPicked] = React.useState<
+    Readonly<Record<string, NodeCredentialSelection>>
+  >({});
+  const [added, setAdded] = React.useState<readonly Credential[]>([]);
+  const inputs = current.inputs().map((input) =>
+    input.vault
+      ? {
+          ...input,
+          vault: pickable(input, picked, setPicked, added, setAdded),
+        }
+      : input,
+  );
   return (
     <SandboxShell
       title="Node credentials dialog"
@@ -396,26 +526,23 @@ export function CredentialsSpike() {
       <div {...stylex.props(s.stage)}>
         <div {...stylex.props(s.plate)}>
           <div {...stylex.props(s.header)}>
-            <span {...stylex.props(s.title)}>Ask a model</span>
+            <span {...stylex.props(s.title)}>{NODE_TITLE}</span>
             <CellCredentialsDialog
               key={current.id}
               cardId="ask-model"
-              cardTitle="Ask a model"
+              cardTitle={NODE_TITLE}
               inputs={inputs}
-              onApply={apply}
-              onRemove={remove}
             />
           </div>
         </div>
         <div {...stylex.props(s.frame)}>
-          <h2 {...stylex.props(s.frameTitle)}>{credentialsTitle(inputs)}</h2>
-          <p {...stylex.props(s.frameNote)}>{credentialsSubtitle(inputs)}</p>
-          <CellCredentialsBody
-            cardId="ask-model"
-            inputs={inputs}
-            onApply={apply}
-            onRemove={remove}
-          />
+          <div {...stylex.props(s.frameHeader)}>
+            <h2 {...stylex.props(s.frameTitle)}>{credentialsTitle(inputs)}</h2>
+            <p {...stylex.props(s.frameNote)}>{NODE_TITLE}</p>
+          </div>
+          <div {...stylex.props(s.frameBody)}>
+            <CellCredentialsBody key={current.id} inputs={inputs} />
+          </div>
         </div>
       </div>
     </SandboxShell>

@@ -60,7 +60,6 @@ from grafy_core.ports.identity import (
     IdentityRepositoryPort,
     SecurityAuditRepositoryPort,
 )
-from grafy_core.ports.node_secrets import NodeSecretRepositoryPort
 
 COLLECTIONS: tuple[str, ...] = (
     "projects",
@@ -180,20 +179,6 @@ class FakeIdentityRepository:
         user_id: UUID,
     ) -> WorkspaceMembership | None:
         return self.directory.memberships.get((workspace_id, user_id))
-
-
-class FakeNodeSecretRepository:
-    """Present because the ports carry it; the Project services must never call it."""
-
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    async def list_for_graph(self, *args: object, **kwargs: object) -> list[object]:
-        self.calls.append("list_for_graph")
-        return []
-
-    async def remove(self, *args: object, **kwargs: object) -> None:
-        self.calls.append("remove")
 
 
 class ProjectStore:
@@ -795,28 +780,17 @@ class FakeSecurityAuditRepository:
 
 
 class ProjectTestUnitOfWork:
-    """One transaction that satisfies the Project and the Collaboration port both.
-
-    The three repositories a Project service has no business calling are carried behind
-    their port types as partial doubles: each implements only the one method a service
-    would reach if it strayed into that owner's table, and ``secret_calls`` reports
-    whether any of them was reached at all.
-    """
+    """One transaction for the Project and Collaboration ports."""
 
     def __init__(self, store: ProjectStore) -> None:
         self.transaction = ProjectTransaction(store)
         self.projects = FakeProjectRepository(self.transaction)
         self.collaboration = FakeCollaborationRepository(self.transaction)
-        self._node_secrets = FakeNodeSecretRepository()
         self._identity = FakeIdentityRepository(store.directory)
         self._security_audit = FakeSecurityAuditRepository(self.transaction)
         self.commit_count = 0
         self.rollback_count = 0
         self.committed = False
-
-    @property
-    def node_secrets(self) -> NodeSecretRepositoryPort:
-        return cast("NodeSecretRepositoryPort", self._node_secrets)
 
     @property
     def identity(self) -> IdentityRepositoryPort:
@@ -825,12 +799,6 @@ class ProjectTestUnitOfWork:
     @property
     def security_audit(self) -> SecurityAuditRepositoryPort:
         return cast("SecurityAuditRepositoryPort", self._security_audit)
-
-    @property
-    def secret_calls(self) -> list[str]:
-        """Every call the secret double recorded - empty for any correct Project flow."""
-
-        return self._node_secrets.calls
 
     async def __aenter__(self) -> Self:
         return self
@@ -880,10 +848,6 @@ class ProjectUnitOfWorkFactory:
     def last(self) -> ProjectTestUnitOfWork:
         return self.opened[-1]
 
-    @property
-    def secrets_touched(self) -> bool:
-        return any(uow.secret_calls for uow in self.opened)
-
 
 def new_member(
     directory: IdentityDirectory,
@@ -912,7 +876,6 @@ __all__ = [
     "COLLECTIONS",
     "FakeCollaborationRepository",
     "FakeIdentityRepository",
-    "FakeNodeSecretRepository",
     "FakeProjectRepository",
     "FakeSecurityAuditRepository",
     "Gate",

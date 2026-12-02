@@ -118,7 +118,6 @@ function token(
 function credential(overrides: Partial<Credential> = {}): Credential {
   return {
     id: "team-key",
-    scope: "shared",
     provider_kind: "openai_compatible",
     label: "Team key",
     key_hint: "••••abcd",
@@ -374,10 +373,9 @@ describe("WorkspaceSettings", () => {
     expect(mocks.setPack).not.toHaveBeenCalled();
   });
 
-  it("lists a Personal credential and re-verifies it from Settings", async () => {
+  it("lists a Workspace credential and re-verifies it from Settings", async () => {
     const row: Credential = {
       id: "provider-key",
-      scope: "personal",
       provider_kind: "mistral",
       label: "My OCR key",
       key_hint: "••••1234",
@@ -390,19 +388,14 @@ describe("WorkspaceSettings", () => {
       created_at: "2026-09-01T10:00:00Z",
       updated_at: "2026-09-01T10:00:00Z",
     };
-    mocks.listCredentials.mockImplementation(
-      ({ scope }: { scope: Credential["scope"] }) =>
-        Promise.resolve(scope === "personal" ? [row] : []),
-    );
+    mocks.listCredentials.mockResolvedValue([row]);
     mocks.reverifyCredential.mockResolvedValue({
       ...row,
       verification_status: "valid",
       verification_message: "Verified Mistral key.",
     });
     const container = await renderSettings();
-    const panel = container.querySelector(
-      '[aria-labelledby="credentials-personal-heading"]',
-    );
+    const panel = container.querySelector("#credentials");
     expect(panel?.textContent).toContain("My OCR key");
     expect(panel?.textContent).toContain("Mistral");
     expect(panel?.textContent).toContain("••••1234");
@@ -413,7 +406,7 @@ describe("WorkspaceSettings", () => {
     expect(reverify).not.toBeNull();
     await React.act(async () => reverify?.click());
     expect(mocks.reverifyCredential).toHaveBeenCalledWith(
-      { scope: "personal" },
+      "workspace-1",
       "provider-key",
     );
     expect(panel?.textContent).toContain("Verified Mistral key.");
@@ -443,18 +436,11 @@ describe("WorkspaceSettings", () => {
         artifact_conversions: [],
       },
     });
-    mocks.listCredentials.mockImplementation(
-      ({ scope }: { scope: Credential["scope"] }) =>
-        Promise.resolve(
-          scope === "shared"
-            ? [credential({ base_url: "https://openrouter.ai/api/v1" })]
-            : [],
-        ),
-    );
+    mocks.listCredentials.mockResolvedValue([
+      credential({ base_url: "https://openrouter.ai/api/v1" }),
+    ]);
     const container = await renderSettings(cache);
-    const shared = container.querySelector(
-      '[aria-labelledby="credentials-shared-heading"]',
-    )!;
+    const shared = container.querySelector("#credentials")!;
     // A saved key names the preset its endpoint belongs to.
     const row = shared.querySelector('[data-credential-row="team-key"]');
     expect(
@@ -463,15 +449,12 @@ describe("WorkspaceSettings", () => {
     expect(row?.textContent).toContain("OpenRouter");
     expect(row?.textContent).toContain("openrouter.ai");
 
-    const personal = container.querySelector(
-      '[aria-labelledby="credentials-personal-heading"]',
-    )!;
-    const add = [...personal.querySelectorAll("button")].find(
+    const add = [...shared.querySelectorAll("button")].find(
       (button) => button.textContent === "Add credential",
     );
     await React.act(async () => add?.click());
     expect(
-      [...personal.querySelectorAll("[data-provider-choice]")].map((tile) =>
+      [...shared.querySelectorAll("[data-provider-choice]")].map((tile) =>
         tile.getAttribute("data-provider-choice"),
       ),
     ).toEqual([
@@ -483,15 +466,15 @@ describe("WorkspaceSettings", () => {
       "openai_compatible:custom",
     ]);
     await React.act(async () =>
-      personal
+      shared
         .querySelector<HTMLButtonElement>(
           '[data-provider-choice="openai_compatible:openrouter"]',
         )
         ?.click(),
     );
-    const form = personal.querySelector('form[aria-label="Add credential"]');
+    const form = shared.querySelector('form[aria-label="Add credential"]');
     expect(form?.getAttribute("data-provider-preset")).toBe("openrouter");
-    // One scope per list: the scope control stays out of the way.
+    // A key made in a Workspace belongs to it: no "who can use it" choice.
     expect(
       form?.querySelector('[aria-label="Who can use this key"]'),
     ).toBeNull();
@@ -501,16 +484,11 @@ describe("WorkspaceSettings", () => {
   });
 
   it("deletes a credential only after an inline confirm", async () => {
-    mocks.listCredentials.mockImplementation(
-      ({ scope }: { scope: Credential["scope"] }) =>
-        Promise.resolve(scope === "shared" ? [credential()] : []),
-    );
+    mocks.listCredentials.mockResolvedValue([credential()]);
     mocks.deleteCredential.mockResolvedValue(undefined);
     const container = await renderSettings();
-    const panel = container.querySelector(
-      '[aria-labelledby="credentials-shared-heading"]',
-    )!;
-    expect(panel.textContent).toContain("Owners manage these keys.");
+    const panel = container.querySelector("#credentials")!;
+    expect(panel.textContent).toContain("Owners add and manage them");
     await React.act(async () =>
       panel
         .querySelector<HTMLButtonElement>('[aria-label="Delete Team key"]')
@@ -532,16 +510,13 @@ describe("WorkspaceSettings", () => {
     );
     await React.act(async () => confirm?.click());
     expect(mocks.deleteCredential).toHaveBeenCalledWith(
-      { scope: "shared", workspaceId: "workspace-1" },
+      "workspace-1",
       "team-key",
     );
   });
 
   it("renames and rotates a credential inline", async () => {
-    mocks.listCredentials.mockImplementation(
-      ({ scope }: { scope: Credential["scope"] }) =>
-        Promise.resolve(scope === "shared" ? [credential()] : []),
-    );
+    mocks.listCredentials.mockResolvedValue([credential()]);
     mocks.updateCredential.mockResolvedValue(
       credential({
         label: "Ops key",
@@ -549,9 +524,7 @@ describe("WorkspaceSettings", () => {
       }),
     );
     const container = await renderSettings();
-    const panel = container.querySelector(
-      '[aria-labelledby="credentials-shared-heading"]',
-    )!;
+    const panel = container.querySelector("#credentials")!;
     await React.act(async () =>
       panel
         .querySelector<HTMLButtonElement>('[aria-label="Edit Team key"]')
@@ -575,7 +548,7 @@ describe("WorkspaceSettings", () => {
       form.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(),
     );
     expect(mocks.updateCredential).toHaveBeenCalledWith(
-      { scope: "shared", workspaceId: "workspace-1" },
+      "workspace-1",
       "team-key",
       {
         label: "Ops key",
@@ -590,11 +563,26 @@ describe("WorkspaceSettings", () => {
 
   it("says so when no credential is saved yet", async () => {
     const container = await renderSettings();
+    const panel = container.querySelector("#credentials");
+    expect(panel?.textContent).toContain("No keys in this workspace yet.");
+    expect(panel?.textContent).not.toContain("Personal");
+  });
+
+  it("tells a member without manage_secrets whom to ask", async () => {
+    mocks.workspace = workspace({
+      role: "editor",
+      capabilities: ["view_project", "edit_project"],
+    });
+    const container = await renderSettings();
+    const panel = container.querySelector("#credentials");
+    expect(panel?.textContent).toContain(
+      "No keys in this workspace yet. Ask a workspace owner to add one.",
+    );
     expect(
-      container.querySelector(
-        '[aria-labelledby="credentials-personal-heading"]',
-      )?.textContent,
-    ).toContain("No personal keys yet.");
+      [...(panel?.querySelectorAll("button") ?? [])].some(
+        (button) => button.textContent === "Add credential",
+      ),
+    ).toBe(false);
   });
 
   it("creates, reveals, copies, and revokes a graph automation PAT", async () => {

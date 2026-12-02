@@ -3,61 +3,57 @@ import { describe, expect, it } from "vitest";
 import type { Credential } from "@/lib/api";
 import { runEffectReducer } from "@/lib/state/effect-reducer";
 
+import {
+  credentialActionReducer,
+  type CredentialActionState,
+} from "./credential-action-state";
 import { credentialFormReducer } from "./credential-form-state";
 import { credentialListReducer } from "./credential-list-state";
 
-const personal = { scope: "personal" } as const;
-const candidate = { provider_kind: "mistral", value: "k", config: {} };
+const workspaceId = "workspace-1";
 
 describe("credentialFormReducer", () => {
-  it("tests a key, keeps the result across a rename, and drops it on a new key", () => {
-    const testing = runEffectReducer(
+  it("saves once, keeps an unreachable key's way to save anyway, and drops it on an edit", () => {
+    const body = {
+      provider_kind: "mistral",
+      label: "Mistral",
+      value: "k",
+      verify: true,
+      verify_config: {},
+      save_if_unverified: false,
+    };
+    const saving = runEffectReducer(
       credentialFormReducer,
       { kind: "editing" },
-      { kind: "test", location: personal, candidate },
+      { kind: "submit", workspaceId, body },
     );
-    expect(testing.state).toEqual({ kind: "testing" });
-    expect(testing.effects).toEqual([
-      { kind: "test", location: personal, candidate },
-    ]);
-    const verification = {
-      status: "unreachable" as const,
+    expect(saving.state).toEqual({ kind: "saving" });
+    expect(saving.effects).toEqual([{ kind: "save", workspaceId, body }]);
+    // A second press while the first is in flight does nothing.
+    const again = runEffectReducer(credentialFormReducer, saving.state, {
+      kind: "submit",
+      workspaceId,
+      body,
+    });
+    expect(again.state).toBe(saving.state);
+    expect(again.effects).toEqual([]);
+    expect(
+      runEffectReducer(credentialFormReducer, saving.state, { kind: "close" })
+        .state,
+    ).toBe(saving.state);
+    const failed = runEffectReducer(credentialFormReducer, saving.state, {
+      kind: "reject",
       message: "No answer.",
-      account_hint: null,
-    };
-    const tested = runEffectReducer(credentialFormReducer, testing.state, {
-      kind: "tested",
-      verification,
+      canSave: true,
     }).state;
-    expect(tested).toEqual({
-      kind: "editing",
-      check: { kind: "verified", verification },
+    expect(failed).toEqual({
+      kind: "failed",
+      message: "No answer.",
+      canSave: true,
     });
-    const renamed = runEffectReducer(credentialFormReducer, tested, {
-      kind: "edit",
-      field: "label",
-    }).state;
-    expect(renamed).toBe(tested);
     expect(
-      runEffectReducer(credentialFormReducer, tested, {
-        kind: "edit",
-        field: "value",
-      }).state,
+      runEffectReducer(credentialFormReducer, failed, { kind: "edit" }).state,
     ).toEqual({ kind: "editing" });
-  });
-
-  it("ignores a second request while one is in flight", () => {
-    const saving = { kind: "saving" } as const;
-    const next = runEffectReducer(credentialFormReducer, saving, {
-      kind: "test",
-      location: personal,
-      candidate,
-    });
-    expect(next.state).toBe(saving);
-    expect(next.effects).toEqual([]);
-    expect(
-      runEffectReducer(credentialFormReducer, saving, { kind: "close" }).state,
-    ).toBe(saving);
   });
 
   it("walks provider → key and back, skipping the provider step when there is no choice", () => {
@@ -176,5 +172,51 @@ describe("credentialListReducer", () => {
       kind: "idle",
       notice: { id: "a", tone: "success", message: "Verified." },
     });
+  });
+});
+
+describe("credentialActionReducer", () => {
+  it("keeps the id an answer belongs to, so it is drawn on that row", () => {
+    const reducer = credentialActionReducer<string>;
+    const idle: CredentialActionState = { kind: "idle" };
+    const pending = runEffectReducer(reducer, idle, {
+      kind: "start",
+      id: "verify:credential:a",
+      operation: "verify",
+    });
+    expect(pending.state).toEqual({
+      kind: "pending",
+      id: "verify:credential:a",
+    });
+    expect(pending.effects).toEqual([{ kind: "execute", operation: "verify" }]);
+    const outcome = {
+      label: "Verified",
+      message: "42 models available",
+      tone: "success",
+    } as const;
+    expect(
+      runEffectReducer(reducer, pending.state, {
+        kind: "resolve",
+        outcome,
+      }).state,
+    ).toEqual({ kind: "complete", id: "verify:credential:a", outcome });
+    expect(
+      runEffectReducer(reducer, pending.state, {
+        kind: "reject",
+        label: "Server error",
+        message: "No answer.",
+      }).state,
+    ).toEqual({
+      kind: "failed",
+      id: "verify:credential:a",
+      label: "Server error",
+      message: "No answer.",
+    });
+    // A pick that says nothing leaves the row as it now is.
+    expect(
+      runEffectReducer(reducer, pending.state, {
+        kind: "resolve",
+      }).state,
+    ).toEqual({ kind: "idle" });
   });
 });

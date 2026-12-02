@@ -495,7 +495,6 @@ export function useServiceEnginePrompt({
             id: credential.id,
             label: credential.label,
             providerKind: credential.provider_kind,
-            scope: credential.scope,
           })),
         deploymentDefaults: deploymentDefaults(nodes, nodeSecretStatuses),
       },

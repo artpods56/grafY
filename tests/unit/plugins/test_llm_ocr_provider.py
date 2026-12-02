@@ -836,7 +836,6 @@ def _deployment_service(
     return NodeSecretService(
         unit_of_work_factory=unused_uow,
         plugin_registry=build_application_registry(),
-        encryption_key=None,
         provider_secrets=ProviderSecretsConfig(
             _env_file=None,  # pyright: ignore[reportCallIssue]
             openai_api_key=None if key is None else SecretStr(key),

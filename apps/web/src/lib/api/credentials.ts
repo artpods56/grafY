@@ -3,35 +3,27 @@ import type { components } from "./generated/grafy";
 
 type Schemas = components["schemas"];
 export type Credential = Schemas["CredentialResponse"];
-export type CredentialScope = Schemas["CredentialScope"];
 export type CredentialVerification = Schemas["CredentialVerificationResponse"];
 export type CredentialVerificationStatus =
   Schemas["CredentialVerificationStatus"];
 export type CreateCredential = Schemas["CreateCredentialRequest"];
 export type UpdateCredential = Schemas["UpdateCredentialRequest"];
 export type SharedCredentialBinding = Schemas["SharedCredentialBindingRequest"];
-export type PersonalCredentialSelection =
-  Schemas["PersonalCredentialSelectionRequest"];
 export type CredentialVerificationConfig = NonNullable<
   CreateCredential["verify_config"]
 >;
 export type NodeCredentialStatus = Schemas["NodeSecretStatusResponse"];
 
-export type CredentialLocation =
-  { scope: "personal" } | { scope: "shared"; workspaceId: string };
-
-function credentialsPath(location: CredentialLocation): string {
-  return location.scope === "personal"
-    ? "/v1/me/credentials"
-    : `/v1/workspaces/${encodeURIComponent(location.workspaceId)}/credentials`;
+function credentialsPath(workspaceId: string): string {
+  return `/v1/workspaces/${encodeURIComponent(workspaceId)}/credentials`;
 }
 
 export async function listCredentials(
-  location: CredentialLocation,
+  workspaceId: string,
   providerKind?: string,
   signal?: AbortSignal,
 ): Promise<readonly Credential[]> {
-  const path = credentialsPath(location);
+  const path = credentialsPath(workspaceId);
   const query = providerKind
     ? `?provider_kind=${encodeURIComponent(providerKind)}`
     : "";
@@ -43,51 +35,48 @@ export async function listCredentials(
   return result.credentials;
 }
 
-export function createCredential(
-  location: CredentialLocation,
-  body: CreateCredential,
-) {
-  return request<Credential>("POST", credentialsPath(location), { body });
+export function createCredential(workspaceId: string, body: CreateCredential) {
+  return request<Credential>("POST", credentialsPath(workspaceId), { body });
 }
 
 export function updateCredential(
-  location: CredentialLocation,
+  workspaceId: string,
   id: string,
   body: UpdateCredential,
 ) {
   return request<Credential>(
     "PATCH",
-    `${credentialsPath(location)}/${encodeURIComponent(id)}`,
+    `${credentialsPath(workspaceId)}/${encodeURIComponent(id)}`,
     { body },
   );
 }
 
-export function deleteCredential(location: CredentialLocation, id: string) {
+export function deleteCredential(workspaceId: string, id: string) {
   return request<void>(
     "DELETE",
-    `${credentialsPath(location)}/${encodeURIComponent(id)}`,
+    `${credentialsPath(workspaceId)}/${encodeURIComponent(id)}`,
   );
 }
 
 export function verifyCredential(
-  location: CredentialLocation,
+  workspaceId: string,
   body: Schemas["VerifyCandidateCredentialRequest"],
 ) {
   return request<CredentialVerification>(
     "POST",
-    `${credentialsPath(location)}/verify`,
+    `${credentialsPath(workspaceId)}/verify`,
     { body },
   );
 }
 
 export function reverifyCredential(
-  location: CredentialLocation,
+  workspaceId: string,
   id: string,
   body?: Schemas["VerifySavedCredentialRequest"],
 ) {
   return request<Credential>(
     "POST",
-    `${credentialsPath(location)}/${encodeURIComponent(id)}/verify`,
+    `${credentialsPath(workspaceId)}/${encodeURIComponent(id)}/verify`,
     { body },
   );
 }
@@ -112,17 +101,6 @@ export function setSharedBinding(
   return request<NodeCredentialStatus>(
     "PUT",
     `${nodeSecretPath(address)}/shared-binding`,
-    { body },
-  );
-}
-
-export function setPersonalSelection(
-  address: NodeCredentialAddress,
-  body: PersonalCredentialSelection,
-) {
-  return request<NodeCredentialStatus>(
-    "PUT",
-    `${nodeSecretPath(address)}/personal-selection`,
     { body },
   );
 }

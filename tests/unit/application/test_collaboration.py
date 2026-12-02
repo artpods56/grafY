@@ -302,7 +302,6 @@ async def test_create_project_stages_identity_checkpoint_and_head(
     assert [event.operation for event in harness.audits] == [
         "collaboration.project.create"
     ]
-    assert harness.factory.secrets_touched is False
 
 
 async def test_create_project_names_the_opening_graph_when_asked(
@@ -1344,19 +1343,6 @@ async def test_delete_requires_the_delete_capability_and_the_right_workspace(
 
     assert list(harness.store.projects) == [project.id]
     assert harness.store.heads != {}
-
-
-async def test_no_project_operation_touches_node_secrets(harness: Harness) -> None:
-    workspace, owner = harness.workspace(name="Owner", slug="owner")
-    project, _, _ = await harness.create(owner, workspace)
-    await harness.submit(owner, workspace, project.id, [add_node("node-1")])
-    await harness.checkpoint(owner, workspace, project.id)
-    await harness.restore(owner, workspace, project.id, 1)
-    await harness.service.delete_project(
-        actor=owner, workspace_id=workspace.id, project_id=project.id
-    )
-
-    assert harness.factory.secrets_touched is False
 
 
 async def test_import_project_stages_multi_graph_document_and_sanitizes(

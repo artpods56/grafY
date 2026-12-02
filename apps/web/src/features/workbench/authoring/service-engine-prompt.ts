@@ -37,10 +37,7 @@ import {
 } from "./types";
 
 export type ServiceEngineReadiness =
-  | "Ready (local)"
-  | "Workspace key ready"
-  | "Personal key available"
-  | "Needs API key";
+  "Ready (local)" | "Workspace key ready" | "Needs API key";
 
 export interface ServiceEngineCandidateRow {
   readonly pills: readonly string[];
@@ -58,7 +55,6 @@ export interface ServiceEngineCredential {
   readonly id: string;
   readonly label: string;
   readonly providerKind: string;
-  readonly scope: "personal" | "shared";
 }
 
 export interface ServiceEngineDeploymentDefault {
@@ -249,12 +245,10 @@ interface SecretPlan {
 function credentialsFor(
   providerKind: string | undefined,
   vault: ServiceEngineVault,
-  scope: ServiceEngineCredential["scope"],
 ): readonly ServiceEngineCredential[] {
   if (!providerKind) return [];
   return vault.credentials.filter(
-    (credential) =>
-      credential.scope === scope && credential.providerKind === providerKind,
+    (credential) => credential.providerKind === providerKind,
   );
 }
 
@@ -272,7 +266,7 @@ function hasDeploymentDefault(
 /**
  * A provider is auto-bindable when it needs no key, or every key is already a
  * deployment default or exactly one shared credential this user can bind.
- * Two shared keys, a personal key, or a missing key all need a person to choose.
+ * Two workspace keys or a missing key need a person to choose.
  */
 function secretPlan(spec: NodeSpec, vault: ServiceEngineVault): SecretPlan {
   const secrets = nodeSecretInputs(spec);
@@ -284,7 +278,7 @@ function secretPlan(spec: NodeSpec, vault: ServiceEngineVault): SecretPlan {
   let needsKey = false;
   for (const secret of secrets) {
     if (hasDeploymentDefault(spec, secret.name, vault)) continue;
-    const shared = credentialsFor(secret.providerKind, vault, "shared");
+    const shared = credentialsFor(secret.providerKind, vault);
     const only = shared.length === 1 ? shared[0] : undefined;
     if (only && vault.canEditProject) {
       bindings.push({
@@ -311,15 +305,13 @@ export function credentialReadiness(
 ): ServiceEngineReadiness {
   const secrets = nodeSecretInputs(spec);
   if (secrets.length === 0) return "Ready (local)";
-  let personalOnly = false;
   for (const secret of secrets) {
     if (hasDeploymentDefault(spec, secret.name, vault)) continue;
-    const shared = credentialsFor(secret.providerKind, vault, "shared");
-    const personal = credentialsFor(secret.providerKind, vault, "personal");
-    if (shared.length === 0 && personal.length === 0) return "Needs API key";
-    if (shared.length === 0) personalOnly = true;
+    if (credentialsFor(secret.providerKind, vault).length === 0) {
+      return "Needs API key";
+    }
   }
-  return personalOnly ? "Personal key available" : "Workspace key ready";
+  return "Workspace key ready";
 }
 
 function formatFeature(feature: string): string {

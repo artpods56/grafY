@@ -8,7 +8,6 @@ from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
     SharedCredentialBindingMode,
-    UserCredentialOverrideMode,
 )
 from grafy_core.kernel.project import ProjectDocument
 from grafy_core.nodes import PortShape
@@ -334,12 +333,6 @@ class GeoFeatureMatch(ClientModel):
     source_artifact_ids: tuple[UUID, ...]
 
 
-class NodeSecretStatus(ClientModel):
-    node_id: str
-    name: str
-    configured: bool
-
-
 class RunTarget(ClientModel):
     node_id: str
     call_path: tuple[str, ...] = ()
@@ -426,10 +419,8 @@ class NodeSecretDetail(ClientModel):
     configured: bool
     provider_kind: str = "generic"
     effective_source: Literal[
-        "personal_credential",
         "shared_credential",
         "deployment_default",
-        "inline_legacy",
         "none",
     ] = "none"
     effective_credential_id: UUID | None = None
@@ -439,9 +430,6 @@ class NodeSecretDetail(ClientModel):
     shared_credential_id: UUID | None = None
     shared_credential_label: str | None = None
     shared_credential_missing: bool = False
-    personal_override_mode: UserCredentialOverrideMode | Literal["none"] = "none"
-    personal_credential_id: UUID | None = None
-    personal_credential_label: str | None = None
     deployment_default_available: bool = False
     supports_verification: bool = False
 
@@ -573,7 +561,6 @@ __all__ = [
     "NodeCatalog",
     "NodeSecretDetail",
     "NodeSecretResolution",
-    "NodeSecretStatus",
     "Project",
     "ProjectCheckpoint",
     "ProjectCheckpointSummary",

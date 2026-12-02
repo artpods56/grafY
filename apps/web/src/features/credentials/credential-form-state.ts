@@ -1,31 +1,14 @@
-import type {
-  CreateCredential,
-  Credential,
-  CredentialLocation,
-  CredentialVerification,
-} from "@/lib/api";
-
-/** What a "Test" press found, shown until the form is edited again. */
-export type CredentialCheck =
-  | { kind: "verified"; verification: CredentialVerification }
-  | { kind: "error"; message: string };
+import type { CreateCredential, Credential } from "@/lib/api";
 
 export type CredentialFormState =
   | { kind: "closed" }
   /** Step 1 of adding a key: which provider it is for. */
   | { kind: "choosing" }
-  /** Step 2: the key, its endpoint and its scope. */
-  | { kind: "editing"; check?: CredentialCheck }
-  | { kind: "testing" }
+  /** Step 2: the key and its endpoint. */
+  | { kind: "editing" }
   | { kind: "saving" }
   | { kind: "failed"; message: string; canSave: boolean }
   | { kind: "saved"; saved: Credential };
-
-export interface CredentialCandidate {
-  provider_kind: string;
-  value: string;
-  config: CreateCredential["verify_config"];
-}
 
 export type CredentialFormAction =
   /** Start adding a key, at the provider step when there is a choice to make. */
@@ -35,37 +18,22 @@ export type CredentialFormAction =
   /** Back from the key to the provider step. */
   | { kind: "change-provider" }
   | { kind: "close" }
-  /** A field changed; a key check is stale unless only the label did. */
-  | { kind: "edit"; field: string }
-  | {
-      kind: "test";
-      location: CredentialLocation;
-      candidate: CredentialCandidate;
-    }
-  | { kind: "tested"; verification: CredentialVerification }
-  | { kind: "test-failed"; message: string }
-  | { kind: "submit"; location: CredentialLocation; body: CreateCredential }
+  /** A field changed: a failed save's message no longer describes the form. */
+  | { kind: "edit" }
+  | { kind: "submit"; workspaceId: string; body: CreateCredential }
   | { kind: "reject"; message: string; canSave: boolean }
   | { kind: "resolve"; saved: Credential };
 
-export type CredentialFormEffect =
-  | { kind: "save"; location: CredentialLocation; body: CreateCredential }
-  | {
-      kind: "test";
-      location: CredentialLocation;
-      candidate: CredentialCandidate;
-    };
+/** "Verify & save" checks the key with its provider before it is kept. */
+export type CredentialFormEffect = {
+  kind: "save";
+  workspaceId: string;
+  body: CreateCredential;
+};
 
-/** A request is in flight: nothing but its answer moves the form. */
+/** A save is in flight: nothing but its answer moves the form. */
 function busy(state: CredentialFormState): boolean {
-  return state.kind === "saving" || state.kind === "testing";
-}
-
-/** A check that could not prove the key may still be saved on purpose. */
-export function checkAllowsSaveAnyway(check: CredentialCheck | undefined) {
-  if (check?.kind !== "verified") return false;
-  const status = check.verification.status;
-  return status === "unreachable" || status === "unsupported";
+  return state.kind === "saving";
 }
 
 export function credentialFormReducer(
@@ -84,35 +52,16 @@ export function credentialFormReducer(
         ? { kind: "choosing" }
         : state;
     case "edit":
-      if (state.kind === "failed") return { kind: "editing" };
-      if (state.kind === "editing" && state.check && action.field !== "label") {
-        return { kind: "editing" };
-      }
-      return state;
+      return state.kind === "failed" ? { kind: "editing" } : state;
     case "close":
       return busy(state) ? state : { kind: "closed" };
-    case "test":
-      if (state.kind !== "editing" && state.kind !== "failed") return state;
-      exec({
-        kind: "test",
-        location: action.location,
-        candidate: action.candidate,
-      });
-      return { kind: "testing" };
-    case "tested":
-      return state.kind === "testing"
-        ? {
-            kind: "editing",
-            check: { kind: "verified", verification: action.verification },
-          }
-        : state;
-    case "test-failed":
-      return state.kind === "testing"
-        ? { kind: "editing", check: { kind: "error", message: action.message } }
-        : state;
     case "submit":
       if (state.kind !== "editing" && state.kind !== "failed") return state;
-      exec({ kind: "save", location: action.location, body: action.body });
+      exec({
+        kind: "save",
+        workspaceId: action.workspaceId,
+        body: action.body,
+      });
       return { kind: "saving" };
     case "reject":
       return state.kind === "saving"

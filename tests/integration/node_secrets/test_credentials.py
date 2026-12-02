@@ -1,10 +1,14 @@
 import asyncio
+import json
+from dataclasses import replace
 from pathlib import Path
 from typing import TypedDict
 from uuid import UUID
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from grafy_api.credential_keys import resolve_credential_encryption_key
 from grafy_api.credentials import CredentialRateLimitError, CredentialService
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.services import application
@@ -15,7 +19,6 @@ from grafy_api.v1.routes.node_secrets.dependencies import node_secret_service
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
-    UserCredentialOverrideMode,
 )
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.identity import (
@@ -29,7 +32,6 @@ from grafy_core.domain.runs import RunTarget
 from grafy_core.egress import EgressRejectedError
 from grafy_core.kernel.implementation_identity import RegistryImplementationDigests
 from grafy_core.nodes import NodeExecutionContext
-from grafy_core.ports.node_secrets import NodeSecretUnavailableError
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
 from grafy_shared.config import AppConfig
@@ -104,7 +106,6 @@ def services(database: Database) -> tuple[CredentialService, NodeSecretService]:
     secrets = NodeSecretService(
         unit_of_work_factory=uow_factory,
         plugin_registry=registry,
-        encryption_key=_encryption_key(),
         credentials=vault,
     )
     return vault, secrets
@@ -140,7 +141,7 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                     node_secret_service: lambda: secrets,
                 },
             ) as client:
-                personal = "/v1/me/credentials"
+                assert client.get("/v1/me/credentials").status_code == 404
                 shared = f"/v1/workspaces/{WORKSPACE_ID}/credentials"
                 other = f"/v1/workspaces/{OTHER}/credentials"
                 node = f"/v1/workspaces/{WORKSPACE_ID}/projects/{project_id}/graphs/{MAIN_GRAPH_ID}/nodes/llm/secrets/api_key"
@@ -150,20 +151,23 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                     "value": VALUE,
                     "verify_config": {"base_url": ENDPOINT},
                 }
-                rejected = client.post(personal, json=body)
+                rejected = client.post(shared, json=body)
                 assert rejected.status_code == 422
                 assert rejected.json()["detail"]["can_save_unverified"] is True
                 assert (
                     rejected.json()["detail"]["verification"]["status"] == "unsupported"
                 )
-                assert client.get(personal).json() == {"credentials": []}
+                assert client.get(shared).json() == {"credentials": []}
 
-                saved = client.post(personal, json={**body, "save_if_unverified": True})
+                saved = client.post(shared, json={**body, "save_if_unverified": True})
                 assert saved.status_code == 201
                 assert saved.json()["verification_status"] == "unsupported"
                 assert saved.json()["key_hint"] == "••••-key"
                 assert VALUE not in saved.text
-                personal_id = saved.json()["id"]
+                assert "scope" not in saved.json()
+                assert (
+                    client.delete(f"{shared}/{saved.json()['id']}").status_code == 204
+                )
                 saved_shared = client.post(shared, json={**body, "verify": False})
                 assert saved_shared.status_code == 201
                 shared_id = saved_shared.json()["id"]
@@ -196,11 +200,6 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                 )
 
                 switcher.as_user(EDITOR)
-                assert client.get(personal).json() == {"credentials": []}
-                assert (
-                    client.post(f"{personal}/{personal_id}/verify").status_code == 404
-                )
-                assert client.delete(f"{personal}/{personal_id}").status_code == 404
                 assert client.post(shared, json=body).status_code == 403
                 assert (
                     client.patch(
@@ -210,13 +209,6 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
                 )
                 assert client.delete(f"{shared}/{shared_id}").status_code == 403
                 assert client.get(shared).json()["credentials"][0]["id"] == shared_id
-                assert (
-                    client.put(
-                        f"{node}/personal-selection",
-                        json={"mode": "credential", "credential_id": personal_id},
-                    ).status_code
-                    == 404
-                )
                 binding = {
                     "mode": "credential",
                     "credential_id": shared_id,
@@ -245,7 +237,53 @@ def test_credential_http_scopes_and_editor_binding(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_personal_resolution_and_rotation_match_saved_endpoint(
+async def test_existing_shared_aad_ciphertext_remains_decryptable(
+    tmp_path: Path,
+) -> None:
+    async with db(create_db_url(tmp_path, "aad.sqlite3")) as database:
+        await seed(database)
+        vault, _ = services(database)
+        credential = await vault.create_shared(
+            workspace_id=WORKSPACE_ID,
+            created_by_user_id=TEST_USER_ID,
+            label="Old key",
+            value=SecretStr("placeholder"),
+            provider_kind="generic",
+            verify=False,
+            verify_config={"base_url": ENDPOINT},
+        )
+        async with SqlAlchemyUnitOfWork(database.sessions) as uow:
+            record = await uow.credentials.get_by_id(credential.id)
+        assert record is not None
+        key, _ = resolve_credential_encryption_key(_encryption_key())
+        aad = json.dumps(
+            {
+                "version": 1,
+                "id": str(record.id),
+                "scope": "shared",
+                "owner_user_id": None,
+                "workspace_id": str(WORKSPACE_ID),
+                "provider_kind": "generic",
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode()
+        payload = json.dumps(
+            {"value": VALUE, "config": {"base_url": ENDPOINT}},
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+        old_record = replace(
+            record,
+            nonce=b"0123456789ab",
+            ciphertext=AESGCM(key).encrypt(b"0123456789ab", payload, aad),
+        )
+        assert vault.unseal_record(old_record).get_secret_value() == VALUE
+
+
+@pytest.mark.asyncio
+async def test_workspace_resolution_rotation_and_actor_independence(
     tmp_path: Path,
 ) -> None:
     async with db(create_db_url(tmp_path, "resolution.sqlite3")) as database:
@@ -259,98 +297,65 @@ async def test_personal_resolution_and_rotation_match_saved_endpoint(
             name="api_key",
         )
         dependencies = {"base_url": ENDPOINT}
-        await secrets.set_shared_binding(
-            **address,
-            mode=SharedCredentialBindingMode.PERSONAL,
-            credential_id=None,
-            actor_user_id=TEST_USER_ID,
-            expected_head_sequence=0,
-        )
-        with pytest.raises(
-            NodeSecretUnavailableError, match="requires a personal credential"
-        ):
-            await secrets.resolve_secret(
-                **address, dependencies=dependencies, actor_user_id=EDITOR
-            )
-
-        first = await vault.create_personal(
-            user_id=EDITOR,
-            label="First",
+        credential = await vault.create_shared(
+            workspace_id=WORKSPACE_ID,
+            created_by_user_id=TEST_USER_ID,
+            label="Key",
             value=SecretStr(VALUE),
             provider_kind="generic",
             verify=False,
             verify_config=dependencies,
         )
-        assert (
-            await secrets.resolve_secret(
-                **address, dependencies=dependencies, actor_user_id=EDITOR
-            )
-        ).get_secret_value() == VALUE
-        second = await vault.create_personal(
-            user_id=EDITOR,
-            label="Second",
-            value=SecretStr("another-key"),
-            provider_kind="generic",
-            verify=False,
-            verify_config={"base_url": "https://other.example/v1"},
+        await secrets.set_shared_binding(
+            **address,
+            mode=SharedCredentialBindingMode.CREDENTIAL,
+            credential_id=credential.id,
+            actor_user_id=EDITOR,
+            expected_head_sequence=0,
         )
-        with pytest.raises(
-            NodeSecretUnavailableError, match="Multiple personal credentials"
-        ):
-            await secrets.resolve_secret(
-                **address, dependencies=dependencies, actor_user_id=EDITOR
+        before = await secrets.cache_revision(**address, dependencies=dependencies)
+        for actor in (EDITOR, TEST_USER_ID):
+            assert (
+                await secrets.resolve_secret(
+                    **address, dependencies=dependencies, actor_user_id=actor
+                )
+            ).get_secret_value() == VALUE
+            assert (
+                (
+                    await secrets.status(
+                        WORKSPACE_ID, project_id, MAIN_GRAPH_ID
+                    )
+                )
+                .secrets[0]
+                .configured
             )
-        assert (
-            await secrets.cache_revision(**address, dependencies=dependencies)
-            == "mode:personal"
-        )
-
-        for credential, expected in ((second, False), (first, True)):
-            state = await secrets.set_personal_override(
-                **address,
-                mode=UserCredentialOverrideMode.CREDENTIAL,
-                credential_id=credential.id,
-                actor_user_id=EDITOR,
-            )
-            assert state.configured is expected
         with pytest.raises(NotFoundError):
-            await vault.update_personal(
-                user_id=TEST_USER_ID, credential_id=first.id, label="Foreign"
+            await vault.update_shared(
+                workspace_id=OTHER, credential_id=credential.id, label="Foreign"
             )
-
-        rotated = await vault.update_personal(
-            user_id=EDITOR,
-            credential_id=first.id,
+        await vault.update_shared(
+            workspace_id=WORKSPACE_ID,
+            credential_id=credential.id,
             value=SecretStr("rotated-key"),
             verify=False,
         )
-        assert rotated.updated_at > first.updated_at
+        assert (
+            await secrets.cache_revision(**address, dependencies=dependencies) != before
+        )
         assert (
             await secrets.resolve_secret(
                 **address, dependencies=dependencies, actor_user_id=EDITOR
             )
         ).get_secret_value() == "rotated-key"
-        assert (
-            not (
-                await secrets.status(
-                    WORKSPACE_ID, project_id, MAIN_GRAPH_ID, actor_user_id=TEST_USER_ID
-                )
-            )
-            .secrets[0]
-            .configured
-        )
-
-        await vault.delete_personal(EDITOR, first.id)
-        state = (
-            await secrets.status(
-                WORKSPACE_ID, project_id, MAIN_GRAPH_ID, actor_user_id=EDITOR
-            )
-        ).secrets[0]
-        assert state.personal_override_mode == "none"
+        await vault.delete_shared(WORKSPACE_ID, credential.id)
+        state = (await secrets.status(WORKSPACE_ID, project_id, MAIN_GRAPH_ID)).secrets[
+            0
+        ]
+        assert state.shared_credential_missing and not state.configured
 
 
 @pytest.mark.asyncio
-async def test_run_resolves_the_starters_personal_override(
+async def test_run_resolves_workspace_binding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database_url = create_db_url(tmp_path, "credential-run.sqlite3")
@@ -394,22 +399,24 @@ async def test_run_resolves_the_starters_personal_override(
             owner_lease=None,
         )
         try:
-            personal = await resources.credentials.create_personal(
-                user_id=EDITOR,
+            credential = await resources.credentials.create_shared(
+                workspace_id=WORKSPACE_ID,
+                created_by_user_id=EDITOR,
                 provider_kind="generic",
                 label="Run key",
                 value=SecretStr(VALUE),
                 verify=False,
                 verify_config={"base_url": ENDPOINT},
             )
-            await resources.node_secrets.set_personal_override(
+            await resources.node_secrets.set_shared_binding(
                 workspace_id=WORKSPACE_ID,
                 project_id=project_id,
                 graph_id=MAIN_GRAPH_ID,
                 node_id="llm",
                 name="api_key",
-                mode=UserCredentialOverrideMode.CREDENTIAL,
-                credential_id=personal.id,
+                mode=SharedCredentialBindingMode.CREDENTIAL,
+                credential_id=credential.id,
+                expected_head_sequence=0,
                 actor_user_id=EDITOR,
             )
             await resources.runs.start(

@@ -17,7 +17,6 @@ from grafy_core.credential_verification import (
     verification_endpoint,
 )
 from grafy_core.domain.credentials import (
-    CredentialScope,
     CredentialVerificationResult,
     EncryptedCredential,
 )
@@ -70,7 +69,6 @@ class CredentialVerificationFailedError(ValueError):
 @dataclass(frozen=True, slots=True)
 class CredentialView:
     id: UUID
-    scope: CredentialScope
     provider_kind: str
     label: str
     key_hint: str | None
@@ -199,15 +197,6 @@ class CredentialService:
             hint = None
         return CredentialVerificationResult(result.status, message, hint)
 
-    async def list_personal(
-        self, user_id: UUID, provider_kind: str | None = None
-    ) -> list[CredentialView]:
-        async with self._uow_factory() as uow:
-            return [
-                self._view(row)
-                for row in await uow.credentials.list_personal(user_id, provider_kind)
-            ]
-
     async def list_shared(
         self, workspace_id: UUID, provider_kind: str | None = None
     ) -> list[CredentialView]:
@@ -219,16 +208,6 @@ class CredentialService:
                 )
             ]
 
-    async def create_personal(
-        self, *, user_id: UUID, **options: Unpack[_CreateOptions]
-    ) -> CredentialView:
-        return await self._create(
-            owner_user_id=user_id,
-            workspace_id=None,
-            created_by_user_id=user_id,
-            **options,
-        )
-
     async def create_shared(
         self,
         *,
@@ -237,17 +216,9 @@ class CredentialService:
         **options: Unpack[_CreateOptions],
     ) -> CredentialView:
         return await self._create(
-            owner_user_id=None,
             workspace_id=workspace_id,
             created_by_user_id=created_by_user_id,
             **options,
-        )
-
-    async def update_personal(
-        self, *, user_id: UUID, credential_id: UUID, **options: Unpack[_UpdateOptions]
-    ) -> CredentialView:
-        return await self._update(
-            CredentialScope.PERSONAL, user_id, credential_id, **options
         )
 
     async def update_shared(
@@ -257,20 +228,7 @@ class CredentialService:
         credential_id: UUID,
         **options: Unpack[_UpdateOptions],
     ) -> CredentialView:
-        return await self._update(
-            CredentialScope.SHARED, workspace_id, credential_id, **options
-        )
-
-    async def verify_saved_personal(
-        self,
-        *,
-        user_id: UUID,
-        credential_id: UUID,
-        config: Mapping[str, JsonValue] | None = None,
-    ) -> CredentialView:
-        return await self._verify_saved(
-            CredentialScope.PERSONAL, user_id, credential_id, config
-        )
+        return await self._update(workspace_id, credential_id, **options)
 
     async def verify_saved_shared(
         self,
@@ -279,21 +237,15 @@ class CredentialService:
         credential_id: UUID,
         config: Mapping[str, JsonValue] | None = None,
     ) -> CredentialView:
-        return await self._verify_saved(
-            CredentialScope.SHARED, workspace_id, credential_id, config
-        )
-
-    async def delete_personal(self, user_id: UUID, credential_id: UUID) -> None:
-        await self._delete(CredentialScope.PERSONAL, user_id, credential_id)
+        return await self._verify_saved(workspace_id, credential_id, config)
 
     async def delete_shared(self, workspace_id: UUID, credential_id: UUID) -> None:
-        await self._delete(CredentialScope.SHARED, workspace_id, credential_id)
+        await self._delete(workspace_id, credential_id)
 
     async def _create(
         self,
         *,
-        owner_user_id: UUID | None,
-        workspace_id: UUID | None,
+        workspace_id: UUID,
         created_by_user_id: UUID,
         provider_kind: str,
         label: str,
@@ -312,19 +264,10 @@ class CredentialService:
         )
         now = datetime.now(UTC)
         credential_id = uuid4()
-        scope = (
-            CredentialScope.PERSONAL
-            if owner_user_id is not None
-            else CredentialScope.SHARED
-        )
-        aad = self._aad(
-            credential_id, scope, owner_user_id, workspace_id, provider_kind
-        )
+        aad = self._aad(credential_id, workspace_id, provider_kind)
         nonce, ciphertext = self._seal(key, aad, raw, config)
         record = EncryptedCredential(
             id=credential_id,
-            scope=scope,
-            owner_user_id=owner_user_id,
             workspace_id=workspace_id,
             provider_kind=provider_kind,
             label=label,
@@ -348,7 +291,6 @@ class CredentialService:
 
     async def _update(
         self,
-        scope: CredentialScope,
         owner_id: UUID,
         credential_id: UUID,
         *,
@@ -359,7 +301,7 @@ class CredentialService:
         verify_config: Mapping[str, JsonValue] | None = None,
     ) -> CredentialView:
         async with self._uow_factory() as uow:
-            record = await self._owned(uow, scope, owner_id, credential_id)
+            record = await self._owned(uow, owner_id, credential_id)
         renamed = self._label(label) if label is not None else record.label
         updated = replace(record, label=renamed)
         if value is not None:
@@ -404,13 +346,12 @@ class CredentialService:
 
     async def _verify_saved(
         self,
-        scope: CredentialScope,
         owner_id: UUID,
         credential_id: UUID,
         config: Mapping[str, JsonValue] | None,
     ) -> CredentialView:
         async with self._uow_factory() as uow:
-            record = await self._owned(uow, scope, owner_id, credential_id)
+            record = await self._owned(uow, owner_id, credential_id)
         value, saved_config = self._unseal(record)
         if config and self._bound_config(record.provider_kind, config) != saved_config:
             raise CredentialValueError(
@@ -430,30 +371,21 @@ class CredentialService:
             ),
         )
 
-    async def _delete(
-        self, scope: CredentialScope, owner_id: UUID, credential_id: UUID
-    ) -> None:
+    async def _delete(self, owner_id: UUID, credential_id: UUID) -> None:
         async with self._uow_factory() as uow:
-            await self._owned(uow, scope, owner_id, credential_id)
+            await self._owned(uow, owner_id, credential_id)
             await uow.credentials.delete(credential_id)
             await uow.commit()
 
     @staticmethod
     async def _owned(
         uow: NodeSecretUnitOfWorkPort,
-        scope: CredentialScope,
         owner_id: UUID,
         credential_id: UUID,
     ) -> EncryptedCredential:
         row = await uow.credentials.get_by_id(credential_id)
-        if row is not None and row.scope == scope:
-            row_owner = (
-                row.owner_user_id
-                if scope == CredentialScope.PERSONAL
-                else row.workspace_id
-            )
-            if row_owner == owner_id:
-                return row
+        if row is not None and row.workspace_id == owner_id:
+            return row
         raise NotFoundError("Credential", str(credential_id))
 
     async def _verify_for_save(
@@ -505,18 +437,16 @@ class CredentialService:
     @staticmethod
     def _aad(
         credential_id: UUID,
-        scope: CredentialScope,
-        owner_user_id: UUID | None,
-        workspace_id: UUID | None,
+        workspace_id: UUID,
         provider_kind: str,
     ) -> bytes:
         return canonical_node_secret_dependencies(
             {
                 "version": 1,
                 "id": str(credential_id),
-                "scope": scope.value,
-                "owner_user_id": str(owner_user_id) if owner_user_id else None,
-                "workspace_id": str(workspace_id) if workspace_id else None,
+                "scope": "shared",
+                "owner_user_id": None,
+                "workspace_id": str(workspace_id),
                 "provider_kind": provider_kind,
             }
         )
@@ -524,8 +454,6 @@ class CredentialService:
     def _record_aad(self, record: EncryptedCredential) -> bytes:
         return self._aad(
             record.id,
-            record.scope,
-            record.owner_user_id,
             record.workspace_id,
             record.provider_kind,
         )
@@ -645,7 +573,6 @@ class CredentialService:
     def _view(self, record: EncryptedCredential) -> CredentialView:
         return CredentialView(
             id=record.id,
-            scope=record.scope,
             provider_kind=record.provider_kind,
             label=record.label,
             key_hint=record.key_hint,

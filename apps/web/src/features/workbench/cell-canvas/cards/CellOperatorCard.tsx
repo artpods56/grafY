@@ -1682,12 +1682,6 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
     sectionKey: string,
     open: boolean,
   ) => void;
-  onApplySecret?: (
-    cardId: string,
-    name: string,
-    value: string,
-  ) => Promise<boolean>;
-  onRemoveSecret?: (cardId: string, name: string) => Promise<boolean>;
   onToggleAppendix?: (cardId: string) => void;
   /** Inspects or materializes one output port from the execution tray. */
   onOutputPortClick?: (
@@ -2351,8 +2345,6 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     onRemovePlug,
     onConfigChange,
     onToggleConfigSection,
-    onApplySecret,
-    onRemoveSecret,
     onToggleAppendix,
     onOutputPortClick,
     onPickServiceEngine,
@@ -2431,14 +2423,6 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           cardId={card.id}
           cardTitle={card.title}
           inputs={secretInputs}
-          onApply={
-            onApplySecret
-              ? (name, value) => onApplySecret(card.id, name, value)
-              : undefined
-          }
-          onRemove={
-            onRemoveSecret ? (name) => onRemoveSecret(card.id, name) : undefined
-          }
         />
       </span>
     ) : null;

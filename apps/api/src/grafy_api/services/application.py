@@ -191,7 +191,6 @@ async def build_app_resources(
     node_secrets = NodeSecretService(
         unit_of_work_factory=new_unit_of_work,
         plugin_registry=registry,
-        encryption_key=settings.keys.credential_encryption_key,
         provider_secrets=settings.providers,
         credentials=credentials,
     )

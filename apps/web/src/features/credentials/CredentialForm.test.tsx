@@ -28,7 +28,6 @@ function mount(providers: readonly CredentialProvider[]) {
       <CredentialForm
         workspaceId="workspace"
         providers={providers}
-        scopes={["personal"]}
         onSaved={async () => {}}
       />,
     );
@@ -66,7 +65,9 @@ describe("CredentialForm", () => {
     const form = container.querySelector("form");
     expect(form?.getAttribute("data-provider-preset")).toBe("mistral");
     expect(form?.textContent).toContain("Mistral");
-    expect(button(container, "Change")).toBeUndefined();
+    // Nowhere to go back to: the form closes itself with Cancel.
+    expect(container.querySelector("[data-credential-back]")).toBeNull();
+    expect(button(container, "Test")).toBeUndefined();
     expect(container.querySelector('input[name="base_url"]')).toBeNull();
     const key = container.querySelector<HTMLInputElement>(
       'input[name="value"]',
@@ -86,9 +87,9 @@ describe("CredentialForm", () => {
     expect(tiles.map((tile) => tile.textContent)).toEqual([
       "MistralMistral AI platform",
       "OpenRouter200+ models, one key",
-      "OpenAIGPT-4.1, o3, vision",
+      "OpenAIOpenAI platform",
       "GeminiGoogle AI Studio",
-      "OllamaLocal model server",
+      "OllamaOllama Cloud",
       "CustomAny compatible endpoint",
     ]);
 
@@ -107,19 +108,34 @@ describe("CredentialForm", () => {
     // A known provider's endpoint is its own: there is nothing to edit.
     expect(container.querySelector('[aria-label="Edit endpoint"]')).toBeNull();
     expect(container.querySelector('input[type="url"]')).toBeNull();
+    // The endpoint is said beside the provider's name, not as a field.
+    expect(
+      container.querySelector('[data-credential-url="fixed"]')?.textContent,
+    ).toBe("https://generativelanguage.googleapis.com/v1beta/openai");
+    // One way back, and nothing else to press but the save.
+    expect(
+      [...container.querySelectorAll("[data-credential-back]")].map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(["Providers"]);
+    expect(button(container, "Test")).toBeUndefined();
     type(container.querySelector<HTMLInputElement>('input[name="value"]'), "k");
 
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
-      Response.json({
-        status: "valid",
-        message: "ok",
-        account_hint: null,
-      }),
+      Response.json(
+        {
+          detail: {
+            verification: { status: "unreachable", message: "No answer." },
+            can_save_unverified: true,
+          },
+        },
+        { status: 422 },
+      ),
     );
     vi.stubGlobal("fetch", fetcher);
-    await React.act(async () => button(container, "Test")?.click());
+    await React.act(async () => button(container, "Verify & save")?.click());
     expect(fetcher).toHaveBeenCalledWith(
-      "/api/v1/me/credentials/verify",
+      "/api/v1/workspaces/workspace/credentials",
       expect.objectContaining({
         body: expect.stringContaining(
           '"base_url":"https://generativelanguage.googleapis.com/v1beta/openai"',
@@ -127,18 +143,53 @@ describe("CredentialForm", () => {
       }),
     );
 
-    // Back to the tiles, and Ollama opens its endpoint from the start.
-    click(button(container, "Change"));
+    // An unreachable provider leaves the key to be saved on purpose.
+    expect(container.textContent).toContain("No answer.");
+    expect(button(container, "Save anyway")).toBeDefined();
+
+    // Back to the tiles, and Custom opens its endpoint from the start.
+    click(button(container, "Providers"));
     click(
       container.querySelector(
-        '[data-provider-choice="openai_compatible:ollama"]',
+        '[data-provider-choice="openai_compatible:custom"]',
       ),
     );
     expect(
       container.querySelector<HTMLInputElement>('input[name="base_url"]')
         ?.value,
-    ).toBe("http://localhost:11434/v1");
+    ).toBe("");
     click(button(container, "Cancel"));
     expect(button(container, "Add credential")).toBeDefined();
+  });
+
+  it("asks for a typed endpoint first and names an unnamed key after its host", async () => {
+    const container = mount([{ kind: "openai_compatible", fields: [] }]);
+    click(button(container, "Add credential"));
+    click(
+      container.querySelector(
+        '[data-provider-choice="openai_compatible:custom"]',
+      ),
+    );
+    const names = [...container.querySelectorAll("form input")].map((input) =>
+      input.getAttribute("name"),
+    );
+    expect(names).toEqual(["base_url", "value", "label"]);
+    type(
+      container.querySelector<HTMLInputElement>('input[name="base_url"]'),
+      "https://gateway.lab.example.org/v1",
+    );
+    type(container.querySelector<HTMLInputElement>('input[name="value"]'), "k");
+    expect(
+      container.querySelector<HTMLInputElement>('input[name="label"]')
+        ?.placeholder,
+    ).toBe("gateway.lab.example.org");
+
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    vi.stubGlobal("fetch", fetcher);
+    await React.act(async () => button(container, "Verify & save")?.click());
+    const sent = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+    expect(sent.label).toBe("gateway.lab.example.org");
   });
 });
