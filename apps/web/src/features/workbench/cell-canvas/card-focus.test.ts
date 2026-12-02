@@ -81,12 +81,24 @@ describe("focusFitFor", () => {
       capWidth: false,
       fillHeight: true,
     });
+    expect(focusFitFor({ kind: "artifact", previewKind: "image" })).toEqual({
+      capWidth: false,
+      fillHeight: true,
+      boundHeight: true,
+      selfZoom: true,
+    });
   });
 });
 
 describe("focusCardCells", () => {
   const form = { capWidth: true, fillHeight: false };
   const viewer = { capWidth: false, fillHeight: true };
+  const boundedImage = {
+    capWidth: false,
+    fillHeight: true,
+    boundHeight: true,
+    selfZoom: true,
+  };
 
   it("fills the pane with a viewer", () => {
     expect(
@@ -130,6 +142,20 @@ describe("focusCardCells", () => {
         viewer,
       ),
     ).toEqual({ widthCells: 11, heightCells: 15 });
+  });
+
+  it("bounds an oversized portrait image card to the visible pane height at 1.5x", () => {
+    // A tall portrait card (26 cells) at 1.5x reading scale would be 975px tall,
+    // taller than a 700px focus pane; boundHeight keeps the whole card and its
+    // bottom image controls inside the pane without scrolling.
+    const cells = focusCardCells(
+      { width: 1200, height: 700 },
+      1.5,
+      { widthCells: 14, heightCells: 26 },
+      boundedImage,
+    );
+    expect(cells).toEqual({ widthCells: 32, heightCells: 18 });
+    expect(cells.heightCells * 25 * 1.5).toBeLessThanOrEqual(700);
   });
 
   it("keeps a floor on a tiny pane", () => {

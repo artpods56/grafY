@@ -252,4 +252,47 @@ describe("ImageCardPreview", () => {
     });
     expect(zoomLabel.textContent).toBe("200%");
   });
+
+  it("supports keyboard arrow panning, zoom shortcuts, and 0 reset when focused", () => {
+    const host = mount(
+      <ImageCardPreview imageUrl="/artifact/1.jpg" alt="Sample scan" focused />,
+    );
+    const viewport = host.querySelector<HTMLElement>("[data-image-viewport]");
+    const img = host.querySelector<HTMLImageElement>("img");
+    const zoomLabel = host.querySelector<HTMLButtonElement>(
+      "[data-image-zoom-label]",
+    );
+    if (!viewport || !img || !zoomLabel) throw new Error("Missing viewport");
+
+    stubViewportGeometry(viewport, { clientWidth: 800, clientHeight: 500 });
+    expect(viewport.tabIndex).toBe(0);
+
+    act(() => {
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "+", bubbles: true }),
+      );
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          shiftKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+    expect(zoomLabel.textContent).toBe("125%");
+    expect(img.style.transform).toBe(
+      "translate3d(-48px, -120px, 0) scale(1.25)",
+    );
+
+    act(() => {
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "0", bubbles: true }),
+      );
+    });
+    expect(zoomLabel.textContent).toBe("100%");
+    expect(img.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+  });
 });

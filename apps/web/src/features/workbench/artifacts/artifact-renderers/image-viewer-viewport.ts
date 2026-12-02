@@ -259,19 +259,19 @@ export function imageViewportReducer(
       };
     }
     case "pinch": {
-      const panned = {
+      const clampedPan = clampPan(
+        state.panX + action.dx,
+        state.panY + action.dy,
+        state.zoom,
+        action.dims,
+      );
+      const panned: ImageViewportState = {
         zoom: state.zoom,
-        panX: state.panX + action.dx,
-        panY: state.panY + action.dy,
+        panX: clampedPan.panX,
+        panY: clampedPan.panY,
       };
       if (!Number.isFinite(action.scaleFactor) || action.scaleFactor <= 0) {
-        const clamped = clampPan(
-          panned.panX,
-          panned.panY,
-          panned.zoom,
-          action.dims,
-        );
-        return { zoom: panned.zoom, panX: clamped.panX, panY: clamped.panY };
+        return panned;
       }
       return zoomAroundPoint(
         panned,

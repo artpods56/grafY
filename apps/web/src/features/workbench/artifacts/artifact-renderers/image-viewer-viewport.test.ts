@@ -178,4 +178,37 @@ describe("imageViewportReducer", () => {
     expect(pinched.panX).toBeCloseTo(-5);
     expect(pinched.panY).toBeCloseTo(-17.5);
   });
+
+  it("clamps two-finger pinch pan even at maximum zoom or unit scale factor", () => {
+    const atMax = imageViewportReducer(
+      { zoom: MAX_IMAGE_ZOOM, panX: 0, panY: 0 },
+      {
+        type: "pinch",
+        scaleFactor: 1.5,
+        focalX: 0,
+        focalY: 0,
+        dx: 50_000,
+        dy: -50_000,
+        dims: PORTRAIT_IN_LANDSCAPE,
+      },
+    );
+    expect(atMax.zoom).toBe(MAX_IMAGE_ZOOM);
+    // scaledW = 420 * 8 = 3360 -> maxPanX = (1000 + 3360) / 2 - 48 = 2132
+    // scaledH = 600 * 8 = 4800 -> maxPanY = (600 + 4800) / 2 - 48 = 2652
+    expect(atMax.panX).toBeCloseTo(2132);
+    expect(atMax.panY).toBeCloseTo(-2652);
+
+    const unitScale = imageViewportReducer(INITIAL_IMAGE_VIEWPORT, {
+      type: "pinch",
+      scaleFactor: 1,
+      focalX: 0,
+      focalY: 0,
+      dx: -50_000,
+      dy: 50_000,
+      dims: PORTRAIT_IN_LANDSCAPE,
+    });
+    expect(unitScale.zoom).toBe(1);
+    expect(unitScale.panX).toBeCloseTo(-662);
+    expect(unitScale.panY).toBeCloseTo(552);
+  });
 });

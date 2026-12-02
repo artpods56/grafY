@@ -127,10 +127,18 @@ export function stepFocusScale(scale: number, direction: 1 | -1): number {
  * - `fillHeight`: a viewer or a conversation stretches to the pane; a card
  *   laid out on a fixed lattice of rows (a node's config, a note) keeps its
  *   canvas height rather than ending in an empty slab.
+ * - `boundHeight`: caps the height to the visible pane instead of keeping
+ *   `canvasCard.heightCells` as a floor, so a self-contained image viewport
+ *   and its bottom controls never fall below the fold.
+ * - `selfZoom`: the card provides its own content zoom/pan controls, so the
+ *   focus bar hides the card reading-scale controls when every open pane is
+ *   self-zooming.
  */
 export interface FocusFit {
   capWidth: boolean;
   fillHeight: boolean;
+  boundHeight?: boolean;
+  selfZoom?: boolean;
 }
 
 /** The fit for a card, from its surface kind and, for an artifact, its preview. */
@@ -146,6 +154,14 @@ export function focusFitFor(surface: {
     case "agent":
       return { capWidth: true, fillHeight: true };
     case "artifact":
+      if (surface.previewKind === "image") {
+        return {
+          capWidth: false,
+          fillHeight: true,
+          boundHeight: true,
+          selfZoom: true,
+        };
+      }
       return {
         capWidth:
           surface.previewKind === "text" || surface.previewKind === "markdown",
@@ -156,9 +172,9 @@ export function focusFitFor(surface: {
 
 /**
  * The card size, in cells, for a pane of `pane` screen pixels at `scale`.
- * It is never shorter than the card is on the canvas, where its content was
- * laid out to fit: a taller card scrolls in its pane rather than clipping
- * its last rows.
+ * Unless `fit.boundHeight` is set, it is never shorter than the card is on
+ * the canvas, where its content was laid out to fit: a taller card scrolls in
+ * its pane rather than clipping its last rows.
  */
 export function focusCardCells(
   pane: { width: number; height: number },
@@ -173,12 +189,12 @@ export function focusCardCells(
       Math.max(canvasCard.widthCells, FORM_MAX_WIDTH_CELLS),
     );
   }
+  const paneHeightCells = Math.floor(pane.height / scale / CELL_SIZE);
   let heightCells = canvasCard.heightCells;
-  if (fit.fillHeight) {
-    heightCells = Math.max(
-      heightCells,
-      Math.floor(pane.height / scale / CELL_SIZE),
-    );
+  if (fit.boundHeight) {
+    heightCells = paneHeightCells;
+  } else if (fit.fillHeight) {
+    heightCells = Math.max(heightCells, paneHeightCells);
   }
   return {
     widthCells: Math.max(MIN_FOCUS_WIDTH_CELLS, widthCells),

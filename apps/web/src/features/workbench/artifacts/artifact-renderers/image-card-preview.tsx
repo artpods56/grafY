@@ -38,6 +38,11 @@ const s = stylex.create({
     touchAction: "none",
     userSelect: "none",
     cursor: "grab",
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-2px",
   },
   viewportDragging: {
     cursor: "grabbing",
@@ -326,6 +331,49 @@ function FocusedImageViewport({
     });
   };
 
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const step = event.shiftKey ? 120 : 48;
+    switch (event.key) {
+      case "ArrowLeft":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "pan_by", dx: step, dy: 0, dims: readDims() });
+        return;
+      case "ArrowRight":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "pan_by", dx: -step, dy: 0, dims: readDims() });
+        return;
+      case "ArrowUp":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "pan_by", dx: 0, dy: step, dims: readDims() });
+        return;
+      case "ArrowDown":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "pan_by", dx: 0, dy: -step, dims: readDims() });
+        return;
+      case "+":
+      case "=":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "step_zoom", direction: 1, dims: readDims() });
+        return;
+      case "-":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "step_zoom", direction: -1, dims: readDims() });
+        return;
+      case "0":
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: "reset" });
+        return;
+    }
+  };
+
   const atDefault = isImageViewportDefault(viewport);
   const atMinZoom = viewport.zoom <= MIN_IMAGE_ZOOM + 1e-6;
   const atMaxZoom = viewport.zoom >= MAX_IMAGE_ZOOM - 1e-6;
@@ -333,6 +381,9 @@ function FocusedImageViewport({
   return (
     <div
       ref={viewportRef}
+      role="region"
+      aria-label={`Image viewport: ${alt}`}
+      tabIndex={0}
       data-image-viewport="true"
       data-cell-interactive-viewport="true"
       data-image-zoom={viewport.zoom.toFixed(2)}
@@ -341,6 +392,7 @@ function FocusedImageViewport({
       onPointerUp={endPointer}
       onPointerCancel={endPointer}
       onDoubleClick={onDoubleClick}
+      onKeyDown={onKeyDown}
       {...stylex.props(s.viewport, dragging && s.viewportDragging)}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */}
