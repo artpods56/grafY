@@ -754,6 +754,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         card={card}
         surface={surface}
         selected={state.selected}
+        focused={props.focused}
         punched={props.well === "punched"}
         interaction={
           (surface.itemCount ?? 1) <= 1
@@ -1241,6 +1242,7 @@ export function ArtifactPlatePreview({
   card,
   surface,
   selected,
+  focused = false,
   punched = false,
   interactive = true,
   interaction,
@@ -1252,6 +1254,8 @@ export function ArtifactPlatePreview({
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
   selected: boolean;
+  /** True when rendered inside `CellFocusView`. */
+  focused?: boolean;
   /**
    * Punched text/data cards inset each side that carries a port so content
    * stays clear of the corner holes; visual media stays full-bleed.
@@ -1299,6 +1303,7 @@ export function ArtifactPlatePreview({
           surface={surface}
           height={plateHeight}
           selected={interactive && selected}
+          focused={interactive && focused}
           interactive={interactive}
           interaction={interaction}
           onImageLoad={onImageLoad}
@@ -1323,6 +1328,7 @@ function ArtifactPreview({
   surface,
   height,
   selected,
+  focused = false,
   interactive = true,
   interaction,
   onImageLoad,
@@ -1335,6 +1341,7 @@ function ArtifactPreview({
   /** The height the preview has to fill. */
   height: number;
   selected: boolean;
+  focused?: boolean;
   interactive?: boolean;
   interaction?: ArtifactViewerInteractionContext;
   onImageLoad?: (
@@ -1351,6 +1358,7 @@ function ArtifactPreview({
           alt={alt}
           dimensionsLabel={surface.dimensionsLabel}
           showDimensions={(surface.itemCount ?? 1) <= 1}
+          focused={focused}
           onImageLoad={onImageLoad}
         />
       );
