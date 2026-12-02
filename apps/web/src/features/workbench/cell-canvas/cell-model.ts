@@ -27,15 +27,15 @@ export const STANDARD_CARD_WIDTH_CELLS = 12;
  */
 export const PORT_ROW_PITCH = 2;
 /**
- * The first port's row on an operator card. Row 0 holds the floating title
- * (0..24) and row 1 holds the plate's rounded top (26..50); row 2's tab
- * clears the 12px corner cleanly.
+ * The first port's row on an operator or artifact card. Row 0 holds the
+ * floating title (0..18) and the plate starts at 20, so row 1's midline
+ * (37.5) sits 17.5px inside the plate's top edge — matching the 18px side
+ * inset of a punched port.
  */
-export const FIRST_PORT_ROW = 2;
+export const FIRST_PORT_ROW = 1;
 /**
- * The first port row on a card that opens its plate with a 23px strip
- * (artifact, collection, agent, the demo card): the strip runs 26..50, ending
- * right on row 2's upper edge.
+ * The first port row on a card that opens its plate with a top strip
+ * (collection, agent): the strip sits above row 2.
  */
 export const STRIP_FIRST_PORT_ROW = 2;
 /** The artifact card's port ids: the feed it follows and what it hands on. */
@@ -50,16 +50,16 @@ export function artifactCardOutputRow(heightCells: number): number {
 }
 
 export const CARD_PLATE_INSET_X = 4;
-export const CARD_HEADER_HEIGHT = 24;
+export const CARD_HEADER_HEIGHT = 18;
 export const CARD_PLATE_BOTTOM_INSET = 4;
 export const CELL_CORNER_RADIUS = 12;
 /**
  * Every card's plate starts here, whatever its kind, so cards side by side
- * line up and cards stacked with no row between them keep a tight 6px gap
+ * line up and cards stacked with no row between them keep a tight 4px gap
  * from one plate to the next title.
  */
-export const CARD_PLATE_TOP = 26;
-/** The floating title sits at the top of row 0 (0..24), 2px over the plate. */
+export const CARD_PLATE_TOP = 20;
+/** The floating title sits at the top of row 0 (0..18), 2px over the plate. */
 export const CARD_HEADER_TOP = 0;
 
 /**
@@ -330,6 +330,15 @@ export function portWorldCenter(
  * between it and the plate's 4px inset edge.
  */
 export const PUNCHED_PORT_INSET = 22;
+
+/**
+ * Corner radius of a rounded punched card's plate: equals the hole's inset
+ * from the plate's outer edge (`PUNCHED_PORT_INSET - CARD_PLATE_INSET_X` =
+ * 18px), so the corner arc is concentric with corner punched holes
+ * (`inner = outer - padding`).
+ */
+export const PUNCHED_CARD_CORNER_RADIUS =
+  PUNCHED_PORT_INSET - CARD_PLATE_INSET_X;
 
 /**
  * A punched port's centre relative to the card's outer origin: the single

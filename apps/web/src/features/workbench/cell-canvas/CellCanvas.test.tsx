@@ -882,8 +882,8 @@ describe("CellCanvas", () => {
       path.getAttribute("d"),
     );
     expect(paths).toEqual([
-      "M-11,-2.65 C-7.33,-2.65 7.33,0 11,0",
-      "M-11,2.65 C-7.33,2.65 7.33,0 11,0",
+      "M-12,-2.65 C-8,-2.65 8,0 12,0",
+      "M-12,2.65 C-8,2.65 8,0 12,0",
     ]);
     expect(join!.querySelector("line")).toBeNull();
     expect(join!.innerHTML).toContain('stroke-linecap="butt"');
@@ -2250,7 +2250,7 @@ describe("CellCanvas stack transitions", () => {
     expect(tucks.map((tuck) => tuck.dataset.stackTuckSlot)).toEqual(["1", "2"]);
     // They start where they stood and land on the anchor's back slots.
     expect(tucks[0]!.style.transform).toContain(
-      `translate3d(${12 * 25 + 4}px, ${2 * 25 + 26}px, 0)`,
+      `translate3d(${12 * 25 + 4}px, ${2 * 25 + 20}px, 0)`,
     );
     expect(container.querySelector('[data-card-id="b"]')).toBeNull();
     expect(container.querySelector('[data-card-id="a"]')).not.toBeNull();

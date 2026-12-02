@@ -359,8 +359,8 @@ describe("operator config fields: rows for composite fields", () => {
       "layer",
     );
     expect(card.ports.map(({ id, rowOffset }) => [id, rowOffset])).toEqual([
-      ["features", 2],
-      ["layer", 2],
+      ["features", 1],
+      ["layer", 1],
     ]);
   });
 });

@@ -53,7 +53,10 @@ import type {
   CollectionCardSurfaceData,
   InlineArtifactEditingProps,
 } from "../cell-contracts";
-import { cellCornerRadius, type CellStackStyle } from "../cell-glass-stage";
+import {
+  cardPlateCornerRadius,
+  type CellStackStyle,
+} from "../cell-glass-stage";
 import {
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   artifactCardOutputRow,
@@ -1037,7 +1040,10 @@ export function ArtifactStackBacks({
   const { plateWidth, plateHeight } = stackBackGeometry(card);
   const output = stackOutputPort(card);
   const ports = card.ports.length > 0 ? card.ports : [output];
-  const radius = cellCornerRadius(corners);
+  const radius = cardPlateCornerRadius(
+    corners,
+    punched ? "punched" : undefined,
+  );
   const holeOrigin = { x: CARD_PLATE_INSET_X, y: CARD_PLATE_TOP };
   // The farthest back paints first, so the nearer one covers it.
   const slots = Array.from({ length: drawn }, (_, index) => index).reverse();

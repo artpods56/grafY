@@ -133,7 +133,7 @@ describe("computeOperatorCardLayout", () => {
     const plan = computeOperatorCardLayout(card, { kind: "operator" });
     expect(plan.portYOffsets["in-a"]).toBe(2.5 * CELL_SIZE);
     expect(plan.portYOffsets["out-b"]).toBe(4.5 * CELL_SIZE);
-    expect(plan.portBand).toEqual({ startRow: 2, heightCells: 5 });
+    expect(plan.portBand).toEqual({ startRow: 1, heightCells: 6 });
     expect(plan.headerRow).toBe(0);
     expect(plan.plugBand).toBeNull();
     // The last port's row, then one empty row for the plate's bottom inset.
@@ -142,7 +142,7 @@ describe("computeOperatorCardLayout", () => {
 
   it("leaves instance plug ports out of the regular port band", () => {
     const plan = computeOperatorCardLayout(card, surfaceWithPlugs(2));
-    expect(plan.portBand).toEqual({ startRow: 2, heightCells: 3 });
+    expect(plan.portBand).toEqual({ startRow: 1, heightCells: 4 });
     // Plugs on rows 6 and 8, the "Add" row on 10.
     expect(plan.plugBand).toEqual({ startRow: 6, heightCells: 5 });
     // One empty row between bands, and one under the config shelves.

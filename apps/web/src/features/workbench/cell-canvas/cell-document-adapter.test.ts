@@ -340,7 +340,7 @@ describe("cell document adapter", () => {
       resizeBounds: {
         minWidthCells: 11,
         maxWidthCells: 48,
-        minHeightCells: 14,
+        minHeightCells: 13,
         maxHeightCells: 60,
       },
       ports: [
@@ -348,7 +348,7 @@ describe("cell document adapter", () => {
           id: "trigger",
           name: "trigger",
           direction: "input",
-          rowOffset: 2,
+          rowOffset: 1,
           artifactTypeId: "scalar.text",
           shape: "one",
           required: true,
@@ -357,7 +357,7 @@ describe("cell document adapter", () => {
           id: "result",
           name: "Result",
           direction: "output",
-          rowOffset: 2,
+          rowOffset: 1,
           artifactTypeId: "scalar.text",
           shape: "one",
           required: true,
@@ -366,7 +366,7 @@ describe("cell document adapter", () => {
           id: "incoming::plug-a",
           name: "Incoming #1",
           direction: "input",
-          rowOffset: 4,
+          rowOffset: 3,
           artifactTypeId: "scalar.text",
           shape: "many",
           required: false,
@@ -375,7 +375,7 @@ describe("cell document adapter", () => {
           id: "incoming::plug-b",
           name: "Incoming #2",
           direction: "input",
-          rowOffset: 6,
+          rowOffset: 5,
           artifactTypeId: "scalar.text",
           shape: "many",
           required: false,
@@ -384,7 +384,7 @@ describe("cell document adapter", () => {
           id: "more::more-a",
           name: "more #1",
           direction: "input",
-          rowOffset: 10,
+          rowOffset: 9,
           artifactTypeId: "scalar.text",
           shape: "many",
           required: false,
@@ -430,7 +430,7 @@ describe("cell document adapter", () => {
           title: "Incoming",
           artifactTypeId: "scalar.text",
           shape: "many",
-          startRowOffset: 4,
+          startRowOffset: 3,
           canAdd: true,
           plugs: [
             { plugId: "plug-a", label: "Incoming #1", connected: true },
@@ -442,7 +442,7 @@ describe("cell document adapter", () => {
           title: "more",
           artifactTypeId: "scalar.text",
           shape: "many",
-          startRowOffset: 10,
+          startRowOffset: 9,
           canAdd: true,
           plugs: [{ plugId: "more-a", label: "more #1", connected: true }],
         },
@@ -688,7 +688,7 @@ describe("cell document adapter", () => {
     );
     expect(result.graph.cards[0]).toMatchObject({
       widthCells: 11,
-      heightCells: 26,
+      heightCells: 25,
     });
     expect(
       result.graph.cards[0]?.ports.find(({ id }) => id === "incoming::plug-a"),
@@ -1383,7 +1383,7 @@ describe("artifact card pictures and output corner", () => {
     // 16:9 landscape, 3:4 portrait, 9:16 tall portrait, and unknown size.
     expect(cellArtifactImageCells({ width: 1920, height: 1080 })).toEqual({
       widthCells: 10,
-      heightCells: 7,
+      heightCells: 6,
     });
     expect(cellArtifactImageCells({ width: 1200, height: 1600 })).toEqual({
       widthCells: 10,

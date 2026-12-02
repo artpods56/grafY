@@ -59,6 +59,7 @@ import {
   CARD_PLATE_INSET_X,
   CARD_PLATE_TOP,
   CELL_SIZE,
+  FIRST_PORT_ROW,
   STRIP_FIRST_PORT_ROW,
   type CellCardModel,
   type CellPort,
@@ -449,7 +450,7 @@ export function buildViewerCardsAndSurfaces(
         id: ARTIFACT_CARD_INPUT_PORT_ID,
         name: "feed",
         direction: "input",
-        rowOffset: STRIP_FIRST_PORT_ROW,
+        rowOffset: FIRST_PORT_ROW,
         artifactTypeId,
         shape: "one",
       });

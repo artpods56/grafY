@@ -50,8 +50,8 @@ import type {
   ServicePortPrompt,
 } from "../cell-contracts";
 import {
+  cardPlateCornerRadius,
   cardPlateFill,
-  cellCornerRadius,
   type CellCorners,
   type CellGlassMaterial,
   type CellWellStyle,
@@ -242,7 +242,7 @@ const s = stylex.create({
     minWidth: 0,
     marginRight: "auto",
     boxSizing: "border-box",
-    height: "20px",
+    height: "18px",
     paddingInline: "10px",
     borderRadius: tokens.radiusMd,
     overflow: "hidden",
@@ -1344,7 +1344,7 @@ export function CellCardShell({
           {
             height: height - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET,
             marginInline: CARD_PLATE_INSET_X,
-            borderRadius: cellCornerRadius(corners),
+            borderRadius: cardPlateCornerRadius(corners, well),
             cursor: grab,
             backgroundColor: seeThrough ? "transparent" : plateFill,
             ...plateStyle,
