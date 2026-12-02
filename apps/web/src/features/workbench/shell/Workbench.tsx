@@ -300,6 +300,12 @@ import {
   registryWithProjectGraphs,
 } from "../authoring/project-graphs";
 import {
+  copyNodeSettings,
+  pasteSettingsReason,
+  settingsPastePatch,
+  type CopiedNodeSettings,
+} from "../authoring/node-settings-clipboard";
+import {
   type ArtifactRef,
   type GraphDefinition,
   type NodeSpec,
@@ -971,6 +977,7 @@ function WorkbenchBody({
     callTrail,
     addProjectGraph,
     renameProjectGraph,
+    duplicateProjectGraph,
     removeProjectGraph,
     openProjectGraph,
     openCall,
@@ -1108,6 +1115,46 @@ function WorkbenchBody({
       calleeName: only.data.spec.title,
     };
   }, [nodes]);
+
+  // Settings a person copied, held until the page goes: it survives switching
+  // Graphs, which is the whole point, and never leaves the browser.
+  const [copiedSettings, setCopiedSettings] =
+    React.useState<CopiedNodeSettings | null>(null);
+  /** The one workflow node a settings copy or paste would act on, if any. */
+  const heldSettingsNode = React.useMemo(() => {
+    if (selectedNodeIds.length !== 1) return null;
+    const [only] = nodes.filter((node) => node.selected);
+    return only ?? null;
+  }, [nodes, selectedNodeIds.length]);
+  /** What the menu may do with the held node's settings, or null when it may not see them. */
+  const settingsMenu = React.useMemo(() => {
+    const held = heldSettingsNode;
+    if (held === null) return null;
+    const authored = authoredDocument.nodes.find(
+      (candidate) => candidate.id === held.id,
+    );
+    // A call node places a sibling Graph and owns no settings to move.
+    if (!authored || authored.kind === "call") return null;
+    const reason = pasteSettingsReason(copiedSettings, authored);
+    const patch =
+      copiedSettings === null
+        ? null
+        : settingsPastePatch(copiedSettings, authored, held.data.spec);
+    return {
+      canCopy: true,
+      canPaste: localAuthoringEnabled && reason === null && patch !== null,
+      pasteTitle:
+        reason ??
+        (patch === null
+          ? "Nothing in the copied settings fits this node."
+          : ""),
+    };
+  }, [
+    authoredDocument.nodes,
+    copiedSettings,
+    heldSettingsNode,
+    localAuthoringEnabled,
+  ]);
 
   const selectedNodeCount = selectedNodeIds.length;
   // What the selection permits is a walk over the graph, and a drag re-renders
@@ -3616,6 +3663,7 @@ function WorkbenchBody({
         : null,
     canTidy: canTidySelection,
     canCleanUpCanvas,
+    settings: settingsMenu,
   };
   const canvasMenuActions: CanvasMenuActions = {
     searchNodes: () => setLibraryOpen(true, canvasMenuPoint),
@@ -3645,6 +3693,29 @@ function WorkbenchBody({
     collect: collectSelectedArtifacts,
     tidy: () => runCanvasCleanup("selected"),
     duplicate: duplicateSelectedNodes,
+    copySettings: () => {
+      const held = heldSettingsNode;
+      if (held === null) return;
+      const authored = authoredDocumentRef.current.nodes.find(
+        (candidate) => candidate.id === held.id,
+      );
+      if (!authored) return;
+      setCopiedSettings(copyNodeSettings(authored));
+    },
+    pasteSettings: () => {
+      const held = heldSettingsNode;
+      if (held === null || copiedSettings === null) return;
+      const authored = authoredDocumentRef.current.nodes.find(
+        (candidate) => candidate.id === held.id,
+      );
+      if (!authored) return;
+      const patch = settingsPastePatch(
+        copiedSettings,
+        authored,
+        held.data.spec,
+      );
+      if (patch) updateConfigPatch(held.id, patch);
+    },
     remove: deleteSelectedNodes,
     fitSelection: () =>
       fitCanvasView({
@@ -4153,6 +4224,7 @@ function WorkbenchBody({
             canEdit={canSubmitRoomCommands && !running}
             onOpen={openProjectGraph}
             onAdd={addProjectGraph}
+            onDuplicate={duplicateProjectGraph}
             onRename={renameProjectGraph}
             onDelete={removeProjectGraph}
             selectedCall={selectedCall}

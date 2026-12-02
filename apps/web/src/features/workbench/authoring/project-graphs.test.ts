@@ -18,6 +18,7 @@ import {
   graphDeleteRefusal,
   graphInterface,
   nextBoundaryName,
+  nextDuplicateGraphName,
   registryWithProjectGraphs,
   wouldCreateCycle,
 } from "./project-graphs";
@@ -536,5 +537,37 @@ describe("project-graphs specs", () => {
       ["visible", false],
       ["blocked", false],
     ]);
+  });
+});
+
+describe("project-graphs duplicate names", () => {
+  const named = (names: readonly string[]) => names.map((name) => ({ name }));
+
+  it("names the first copy plainly and the next ones by number", () => {
+    expect(nextDuplicateGraphName(named(["Main"]), "Main")).toBe("Main copy");
+    expect(nextDuplicateGraphName(named(["Main", "Main copy"]), "Main")).toBe(
+      "Main copy 2",
+    );
+    expect(
+      nextDuplicateGraphName(
+        named(["Main", "Main copy", "Main copy 2"]),
+        "Main",
+      ),
+    ).toBe("Main copy 3");
+  });
+
+  it("never takes a name another Graph already holds, whatever its case", () => {
+    expect(nextDuplicateGraphName(named(["Main", "MAIN COPY"]), "Main")).toBe(
+      "Main copy 2",
+    );
+  });
+
+  it("keeps the 160-character budget a rename allows", () => {
+    const long = "x".repeat(160);
+    expect(nextDuplicateGraphName([], long)).toBe(`${"x".repeat(155)} copy`);
+  });
+
+  it("falls back to the untitled name when the source is blank", () => {
+    expect(nextDuplicateGraphName([], "   ")).toBe("Untitled workflow copy");
   });
 });

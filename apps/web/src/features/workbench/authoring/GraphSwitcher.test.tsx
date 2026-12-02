@@ -127,7 +127,7 @@ describe("GraphSwitcher", () => {
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
-  it("adds a Graph, and disables all three actions when the person may not edit", async () => {
+  it("adds a Graph, and disables every graph action when the person may not edit", async () => {
     const onAdd = vi.fn();
     const { container } = await mount(
       <GraphSwitcher
@@ -155,17 +155,80 @@ describe("GraphSwitcher", () => {
         canEdit={false}
         onOpen={() => undefined}
         onAdd={() => undefined}
+        onDuplicate={() => undefined}
         onRename={() => undefined}
         onDelete={() => undefined}
       />,
     );
-    for (const label of ["Add Graph", "Rename Graph", "Delete Graph"]) {
+    for (const label of [
+      "Add Graph",
+      "Duplicate Graph",
+      "Rename Graph",
+      "Delete Graph",
+    ]) {
       expect(
         readOnly.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
           ?.disabled,
         label,
       ).toBe(true);
     }
+  });
+
+  it("duplicates the open Graph, and only when one is open", async () => {
+    const onDuplicate = vi.fn();
+    const switcher = (openGraphId: string | null) => (
+      <GraphSwitcher
+        graphs={[graph("g1", "First"), graph("g2", "Second")]}
+        openGraphId={openGraphId}
+        canEdit
+        onOpen={() => undefined}
+        onAdd={() => undefined}
+        onDuplicate={onDuplicate}
+        onRename={() => undefined}
+        onDelete={() => undefined}
+      />
+    );
+    const { container, root } = await mount(switcher("g2"));
+
+    const duplicate = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Duplicate Graph"]',
+    );
+    expect(duplicate?.disabled).toBe(false);
+    await act(async () => duplicate?.click());
+    expect(onDuplicate).toHaveBeenCalledOnce();
+    expect(onDuplicate).toHaveBeenCalledWith("g2");
+
+    // It sits between Add and Rename, the graph-level actions in one place.
+    expect(
+      container.querySelector('[aria-label="Add Graph"]')?.nextElementSibling,
+    ).toBe(duplicate);
+    expect(duplicate?.nextElementSibling?.getAttribute("aria-label")).toBe(
+      "Rename Graph",
+    );
+
+    await act(async () => root.render(switcher(null)));
+    expect(
+      container.querySelector<HTMLButtonElement>(
+        '[aria-label="Duplicate Graph"]',
+      )?.disabled,
+    ).toBe(true);
+  });
+
+  it("shows no Duplicate button without a handler", async () => {
+    const { container } = await mount(
+      <GraphSwitcher
+        graphs={[graph("g1", "First")]}
+        openGraphId="g1"
+        canEdit
+        onOpen={() => undefined}
+        onAdd={() => undefined}
+        onRename={() => undefined}
+        onDelete={() => undefined}
+      />,
+    );
+    expect(
+      container.querySelector('[aria-label="Duplicate Graph"]'),
+    ).toBeNull();
   });
 
   it("renames only when the answer is a new non-blank name", async () => {

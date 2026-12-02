@@ -27,11 +27,17 @@ fetches nothing and does not change the address.
 - A Graph another writer removes falls back to the Project's first Graph on the
   next sync.
 - The Graph switcher (`authoring/GraphSwitcher.tsx`) is a controlled component. The
-  Workbench stays the only writer: add, rename and delete are Project commands
-  (`add_graph`, `rename_graph`, `remove_graph`). The room persists each accepted
-  batch and reports any refusal to the person who submitted it.
+  Workbench stays the only writer: add, duplicate, rename and delete are Project
+  commands (`add_graph`, `rename_graph`, `remove_graph`). A duplicate is one
+  `add_graph` whose `document` is a copy of the open Graph's, the same shape a
+  Project import uses, so the copy's nodes keep their ids inside a new Graph and
+  nothing outside the document travels with them: provider key selections are
+  keyed by Graph id, so the copy's nodes pick a key the first time they run. The
+  room persists each accepted batch and reports any refusal to the person who
+  submitted it.
 - Graph names are unique in a Project, case-insensitively. A new Graph is named
-  "Graph N" for the next free N.
+  "Graph N" for the next free N; a copy of "Main" takes the next free "Main
+  copy", "Main copy 2", …
 
 ## Boundary and call nodes are not registered operators
 

@@ -21,7 +21,11 @@ import {
   type AuthoredGraphDocument,
   type GraphCommand,
 } from "../authoring/graph-document";
-import { callableGraphs, graphInterface } from "../authoring/project-graphs";
+import {
+  callableGraphs,
+  graphInterface,
+  nextDuplicateGraphName,
+} from "../authoring/project-graphs";
 import { createUuid } from "../authoring/uuid";
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
 import type { WorkflowNode } from "../execution/execution-plan";
@@ -742,6 +746,34 @@ export function useWorkbenchSyncReducer({
     },
     [commitProjectBatch, projectRoom.head],
   );
+  /**
+   * A copy of a Graph of this Project: its whole document rides the one
+   * `add_graph` command, the same way an imported Project's Graphs do. What
+   * the copy does not carry is everything the document never held — provider
+   * key selections live outside it, keyed by the new Graph id, so the copy's
+   * nodes ask for a key the first time they run.
+   */
+  const duplicateProjectGraph = React.useCallback(
+    (graphId: string) => {
+      const graphs = projectRoom.head?.document.graphs ?? [];
+      const source = graphs.find((graph) => graph.id === graphId);
+      if (!source) return;
+      const copyId = createUuid();
+      commitProjectBatch(
+        [
+          {
+            kind: "add_graph",
+            graph_id: copyId,
+            name: nextDuplicateGraphName(graphs, source.name),
+            document: structuredClone(source.document),
+          },
+        ],
+        "The Graph could not be duplicated.",
+        copyId,
+      );
+    },
+    [commitProjectBatch, projectRoom.head],
+  );
   const removeProjectGraph = React.useCallback(
     (graphId: string) => {
       commitProjectBatch(
@@ -948,6 +980,7 @@ export function useWorkbenchSyncReducer({
     commitProjectBatch,
     addProjectGraph,
     renameProjectGraph,
+    duplicateProjectGraph,
     removeProjectGraph,
     openProjectGraph,
     openCall,

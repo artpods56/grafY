@@ -229,6 +229,29 @@ export function graphDeleteRefusal(
 }
 
 /**
+ * The name for a copy of `sourceName` among `graphs`: `Main copy`, then
+ * `Main copy 2`, `Main copy 3`, … The source keeps its own name, so it is
+ * never the one made to move.
+ */
+export function nextDuplicateGraphName(
+  graphs: readonly { readonly name: string }[],
+  sourceName: string,
+): string {
+  // Rename caps a Graph name at 160 characters; a copy's suffix has to fit
+  // inside the same budget, so a very long source gives up its tail.
+  const trimmed = sourceName.trim();
+  const base = trimmed.length > 0 ? trimmed : "Untitled workflow";
+  const root = base.slice(0, 160 - " copy".length);
+  const taken = new Set<string>();
+  for (const graph of graphs) taken.add(graph.name.toLowerCase());
+  const plain = `${root} copy`;
+  if (!taken.has(plain.toLowerCase())) return plain;
+  let suffix = 2;
+  while (taken.has(`${plain} ${suffix}`.toLowerCase())) suffix += 1;
+  return `${plain} ${suffix}`.slice(0, 160);
+}
+
+/**
  * A boundary name this Graph does not use yet for that direction:
  * `input` / `output`, then `input_2`, `input_3`, …
  */
