@@ -11,7 +11,7 @@ import {
   visibleSchemaFields,
   type SchemaField,
 } from "./config-schema";
-import { PORT_RING_REACH, portMarkStyle } from "./handle-style";
+import { portMarkStyle } from "./handle-style";
 import { artifactTypeColor } from "./nodes.css";
 import {
   portArtifactType,
@@ -83,15 +83,41 @@ function previewFieldType(field: SchemaField): string | null {
 }
 
 /**
- * The preview is a node as it sits on the canvas, picked up: its name above
- * the plate, port names inside the plate's edges, and each port's ring out on
- * a stem (see `PortBall`).
+ * Preview geometry shared by the plate and the canvas-ghost wire.
+ * The ghost's socket is positioned with {@link catalogPreviewSocketCenter},
+ * and these are the same numbers the rail uses, so the hole and the wire
+ * meet.
+ */
+export const CATALOG_PREVIEW_WIDTH = 300;
+/** The name row above the plate. */
+export const CATALOG_PREVIEW_HEADER_HEIGHT = 24;
+/** The plate's border. The socket centre is measured from the outer edge. */
+export const CATALOG_PREVIEW_PLATE_BORDER = 1;
+/** Padding inside the plate before the first port row. */
+export const CATALOG_PREVIEW_RAIL_PADDING = 2;
+/** One port row. */
+export const CATALOG_PREVIEW_ROW_HEIGHT = 36;
+/**
+ * Socket centre, in from the plate's outer edge. The same inset as a punched
+ * port on a canvas card.
+ */
+export const CATALOG_PREVIEW_SOCKET_INSET = 22;
+/** Clear of that well, so the pill sits beside the hole. */
+export const CATALOG_PREVIEW_LABEL_INSET = 36;
+
+export type CatalogPreviewVariant = "inspector" | "canvas-ghost";
+
+/**
+ * The preview is a node as it sits on the canvas: its name above the plate
+ * and port names inside the plate's edges. The inspector draws each port's
+ * ring out on a stem. The canvas ghost draws the card's inside-plate socket
+ * instead, passed in so this slice does not import the canvas.
  */
 const s = stylex.create({
   previewNode: {
     position: "relative",
     display: "grid",
-    width: "300px",
+    width: CATALOG_PREVIEW_WIDTH,
     flexShrink: 0,
     overflow: "visible",
     color: tokens.colorText,
@@ -100,7 +126,7 @@ const s = stylex.create({
     minWidth: 0,
     display: "flex",
     alignItems: "center",
-    height: "24px",
+    height: CATALOG_PREVIEW_HEADER_HEIGHT,
     paddingInline: "2px",
   },
   previewTitle: {
@@ -116,7 +142,7 @@ const s = stylex.create({
   previewPlate: {
     position: "relative",
     overflow: "visible",
-    borderWidth: 1,
+    borderWidth: CATALOG_PREVIEW_PLATE_BORDER,
     borderStyle: "solid",
     borderColor: tokens.colorBorderStrong,
     borderRadius: tokens.radiusMd,
@@ -125,13 +151,13 @@ const s = stylex.create({
   },
   previewRail: {
     display: "grid",
-    paddingBlock: "2px",
+    paddingBlock: CATALOG_PREVIEW_RAIL_PADDING,
   },
   previewRailRow: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
     alignItems: "stretch",
-    height: "36px",
+    height: CATALOG_PREVIEW_ROW_HEIGHT,
   },
   previewPortSlot: {
     position: "relative",
@@ -141,6 +167,12 @@ const s = stylex.create({
   },
   previewPortSlotOut: {
     justifyContent: "flex-end",
+  },
+  previewPortSlotGhostIn: {
+    paddingLeft: CATALOG_PREVIEW_LABEL_INSET,
+  },
+  previewPortSlotGhostOut: {
+    paddingRight: CATALOG_PREVIEW_LABEL_INSET,
   },
   previewTab: {
     display: "flex",
@@ -176,6 +208,20 @@ const s = stylex.create({
     flexDirection: "row-reverse",
     paddingInline: "8px 10px",
     borderRadius: "4px 0 0 4px",
+  },
+  // The collapsed canvas card's pill: a hole in the plate, the name beside it.
+  previewTabGhost: {
+    height: "18px",
+    paddingInline: "7px",
+    borderRadius: "9999px",
+    backgroundColor: tokens.colorHover,
+    color: tokens.colorText,
+  },
+  previewSocket: {
+    position: "absolute",
+    zIndex: 1,
+    transform: "translate(-50%, -50%)",
+    pointerEvents: "none",
   },
   previewTabLabel: {
     minWidth: 0,
@@ -258,47 +304,52 @@ const s = stylex.create({
   },
 });
 
-export const CATALOG_PREVIEW_WIDTH = 300;
-/** The name row above the plate, then the plate's border and rail padding. */
-const PREVIEW_HEADER_HEIGHT = 24 + 1;
-const PREVIEW_RAIL_PADDING = 2;
-const PREVIEW_ROW_HEIGHT = 36;
+function catalogPreviewPortIndex(
+  ports: readonly { name: string }[],
+  portName: string | undefined,
+): number {
+  if (!portName) return 0;
+  const index = ports.findIndex((port) => port.name === portName);
+  return index < 0 ? 0 : index;
+}
+
+/** Centre of the inside-plate socket for port row `index`, in preview coordinates. */
+export function catalogPreviewSocketCenter(
+  index: number,
+  side: "input" | "output",
+): { x: number; y: number } {
+  return {
+    x:
+      side === "input"
+        ? CATALOG_PREVIEW_SOCKET_INSET
+        : CATALOG_PREVIEW_WIDTH - CATALOG_PREVIEW_SOCKET_INSET,
+    y:
+      CATALOG_PREVIEW_HEADER_HEIGHT +
+      CATALOG_PREVIEW_PLATE_BORDER +
+      CATALOG_PREVIEW_RAIL_PADDING +
+      index * CATALOG_PREVIEW_ROW_HEIGHT +
+      CATALOG_PREVIEW_ROW_HEIGHT / 2,
+  };
+}
 
 export function catalogPreviewInputHandleOffset(
   spec: NodeSpec,
   portName: string | undefined,
 ): { x: number; y: number } {
-  const index = Math.max(
-    0,
-    spec.inputs.findIndex((port) => port.name === portName),
+  return catalogPreviewSocketCenter(
+    catalogPreviewPortIndex(spec.inputs, portName),
+    "input",
   );
-  // A connection meets the ring's outer edge, a ring's reach off the plate.
-  return {
-    x: -PORT_RING_REACH,
-    y:
-      PREVIEW_HEADER_HEIGHT +
-      PREVIEW_RAIL_PADDING +
-      index * PREVIEW_ROW_HEIGHT +
-      PREVIEW_ROW_HEIGHT / 2,
-  };
 }
 
 export function catalogPreviewOutputHandleOffset(
   spec: NodeSpec,
   portName: string | undefined,
 ): { x: number; y: number } {
-  const index = Math.max(
-    0,
-    spec.outputs.findIndex((port) => port.name === portName),
+  return catalogPreviewSocketCenter(
+    catalogPreviewPortIndex(spec.outputs, portName),
+    "output",
   );
-  return {
-    x: CATALOG_PREVIEW_WIDTH + PORT_RING_REACH,
-    y:
-      PREVIEW_HEADER_HEIGHT +
-      PREVIEW_RAIL_PADDING +
-      index * PREVIEW_ROW_HEIGHT +
-      PREVIEW_ROW_HEIGHT / 2,
-  };
 }
 
 interface CatalogNodePreviewProps {
@@ -307,6 +358,13 @@ interface CatalogNodePreviewProps {
   fields: readonly SchemaField[];
   selectedPortKey?: string | null;
   onSelectPort?: (port: Port) => void;
+  /** Inspector keeps the stem and ring. The canvas ghost uses inside-plate sockets. */
+  variant?: CatalogPreviewVariant;
+  /**
+   * Draws the ghost's socket. Supplied by the canvas so this module does not
+   * import it. Ignored in the inspector.
+   */
+  renderPortSocket?: (port: Port, accent: string) => React.ReactNode;
 }
 
 function PreviewPort({
@@ -316,6 +374,7 @@ function PreviewPort({
   emptyLabel,
   selected,
   onSelect,
+  variant,
 }: {
   port: Port | undefined;
   direction: "input" | "output";
@@ -323,14 +382,18 @@ function PreviewPort({
   emptyLabel: string | null;
   selected: boolean;
   onSelect?: (port: Port) => void;
+  variant: CatalogPreviewVariant;
 }) {
   const output = direction === "output";
+  const ghost = variant === "canvas-ghost";
   if (!port) {
     return (
       <div
         {...stylex.props(
           s.previewPortSlot,
           output ? s.previewPortSlotOut : null,
+          ghost &&
+            (output ? s.previewPortSlotGhostOut : s.previewPortSlotGhostIn),
         )}
       >
         {emptyLabel ? (
@@ -359,57 +422,67 @@ function PreviewPort({
       ) : null}
     </>
   );
+  const tabStyle = ghost
+    ? [s.previewTab, s.previewTabGhost, selected ? s.previewTabSelected : null]
+    : [
+        s.previewTab,
+        output ? s.previewTabOut : s.previewTabIn,
+        selected ? s.previewTabSelected : null,
+      ];
 
   return (
     <div
       title={title}
-      {...stylex.props(s.previewPortSlot, output ? s.previewPortSlotOut : null)}
+      {...stylex.props(
+        s.previewPortSlot,
+        output ? s.previewPortSlotOut : null,
+        ghost &&
+          (output ? s.previewPortSlotGhostOut : s.previewPortSlotGhostIn),
+      )}
     >
-      {onSelect ? (
+      {onSelect && !ghost ? (
         <Button
           variant="ghost"
           size="xs"
           pressed={selected}
           aria-label={`Show nodes that work with ${port.title ?? port.name}`}
-          xstyle={[
-            s.previewTab,
-            output ? s.previewTabOut : s.previewTabIn,
-            s.previewTabButton,
-            selected ? s.previewTabSelected : null,
-          ]}
+          xstyle={[...tabStyle, s.previewTabButton]}
           onClick={() => onSelect(port)}
         >
           {tab}
         </Button>
       ) : (
-        <span
-          {...stylex.props(
-            s.previewTab,
-            output ? s.previewTabOut : s.previewTabIn,
-            selected ? s.previewTabSelected : null,
-          )}
-        >
-          {tab}
-        </span>
+        <span {...stylex.props(...tabStyle)}>{tab}</span>
       )}
-      <span
-        aria-hidden="true"
-        {...stylex.props(
-          s.previewStem,
-          output ? s.previewStemOut : s.previewStemIn,
-        )}
-        style={{ backgroundColor: color }}
-      />
-      <span
-        aria-hidden="true"
-        {...stylex.props(
-          s.previewHandle,
-          output ? s.previewHandleOut : s.previewHandleIn,
-        )}
-        style={portMarkStyle(color, multiple)}
-      />
+      {ghost ? null : (
+        <>
+          <span
+            aria-hidden="true"
+            {...stylex.props(
+              s.previewStem,
+              output ? s.previewStemOut : s.previewStemIn,
+            )}
+            style={{ backgroundColor: color }}
+          />
+          <span
+            aria-hidden="true"
+            {...stylex.props(
+              s.previewHandle,
+              output ? s.previewHandleOut : s.previewHandleIn,
+            )}
+            style={portMarkStyle(color, multiple)}
+          />
+        </>
+      )}
     </div>
   );
+}
+
+function portAccent(port: Port): string {
+  const artifactType = portArtifactType(port);
+  return artifactType
+    ? artifactTypeColor(artifactType.id, tokens.colorAccent)
+    : tokens.colorAccent;
 }
 
 export function CatalogNodePreview({
@@ -418,20 +491,28 @@ export function CatalogNodePreview({
   fields,
   selectedPortKey,
   onSelectPort,
+  variant = "inspector",
+  renderPortSocket,
 }: CatalogNodePreviewProps) {
+  const ghost = variant === "canvas-ghost";
   // What a fresh card shows: defaults decide conditional fields, and advanced
-  // ones wait behind the card's options toggle.
-  const visibleFields = visibleSchemaFields(
-    fields.filter((field) => !field.advanced),
-    { config: {} },
-  ).slice(0, 4);
+  // ones wait behind the card's options toggle. The canvas ghost is only the
+  // plate and its ports.
+  const visibleFields = ghost
+    ? []
+    : visibleSchemaFields(
+        fields.filter((field) => !field.advanced),
+        { config: {} },
+      ).slice(0, 4);
   const rowCount = Math.max(spec.inputs.length, spec.outputs.length, 1);
   const inputCountLabel = `${spec.inputs.length} ${spec.inputs.length === 1 ? "input" : "inputs"}`;
   const outputCountLabel = `${spec.outputs.length} ${spec.outputs.length === 1 ? "output" : "outputs"}`;
+  const sockets = ghost ? [...spec.inputs, ...spec.outputs] : [];
 
   return (
     <article
       aria-label={`${spec.title}: ${inputCountLabel}, ${outputCountLabel}`}
+      data-preview-variant={variant}
       {...stylex.props(s.previewNode)}
     >
       <header {...stylex.props(s.previewHeader)}>
@@ -448,26 +529,30 @@ export function CatalogNodePreview({
                 port={spec.inputs[index]}
                 direction="input"
                 registry={registry}
+                variant={variant}
                 selected={Boolean(
                   spec.inputs[index] &&
                   selectedPortKey === portKey(spec.inputs[index]!),
                 )}
                 onSelect={onSelectPort}
                 emptyLabel={
-                  index === 0 && spec.inputs.length === 0 ? "Start" : null
+                  ghost || index !== 0 || spec.inputs.length > 0
+                    ? null
+                    : "Start"
                 }
               />
               <PreviewPort
                 port={spec.outputs[index]}
                 direction="output"
                 registry={registry}
+                variant={variant}
                 selected={Boolean(
                   spec.outputs[index] &&
                   selectedPortKey === portKey(spec.outputs[index]!),
                 )}
                 onSelect={onSelectPort}
                 emptyLabel={
-                  index === 0 && spec.outputs.length === 0 ? "End" : null
+                  ghost || index !== 0 || spec.outputs.length > 0 ? null : "End"
                 }
               />
             </div>
@@ -494,10 +579,28 @@ export function CatalogNodePreview({
               </div>
             ) : null}
           </div>
-        ) : (
+        ) : ghost ? null : (
           <div {...stylex.props(s.previewBodyEmpty)} />
         )}
       </div>
+      {sockets.map((port) => {
+        const offset =
+          port.direction === "output"
+            ? catalogPreviewOutputHandleOffset(spec, port.name)
+            : catalogPreviewInputHandleOffset(spec, port.name);
+        return (
+          <span
+            key={portKey(port)}
+            data-preview-socket={port.name}
+            data-preview-socket-side={port.direction}
+            aria-hidden="true"
+            {...stylex.props(s.previewSocket)}
+            style={{ left: offset.x, top: offset.y }}
+          >
+            {renderPortSocket?.(port, portAccent(port))}
+          </span>
+        );
+      })}
     </article>
   );
 }

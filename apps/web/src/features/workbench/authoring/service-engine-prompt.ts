@@ -22,6 +22,13 @@ import {
   type ContextualRouteChoice,
 } from "./node-catalog";
 import {
+  BODY_HEIGHT_MIN,
+  DEFAULT_NODE_PLACEMENT_HEIGHT,
+  DEFAULT_NODE_WIDTH,
+  OPERATOR_FIRST_PORT_ROW,
+  OPERATOR_PORT_CELL_SIZE,
+  OPERATOR_PORT_ROW_PITCH,
+  SERVICE_PROVIDER_GAP,
   serviceProviderFlowPosition,
   serviceProviderPortAlignY,
   serviceProviderPositionLeftOf,
@@ -32,6 +39,7 @@ import { pendingWorkspaceKeyNotice } from "./pending-shared-binding";
 import { serviceContractKey } from "./service-contract-key";
 import {
   createWorkflowNodeData,
+  defaultNodeLayout,
   portMetaForPort,
   type PortMeta,
 } from "./types";
@@ -68,10 +76,37 @@ export interface ServiceEngineVault {
   readonly deploymentDefaults: readonly ServiceEngineDeploymentDefault[];
 }
 
+/** A card already on the canvas, in the same world units as a node position. */
+export interface OccupiedCanvasRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Width and height of a provider card that has not been placed yet. */
+export interface ServiceProviderFootprint {
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface ServiceEngineWorld {
   readonly registry: NodeRegistry;
   readonly catalogNodes: readonly NodeSpec[];
   readonly vault: ServiceEngineVault;
+  /**
+   * Workflow nodes and artifact cards the provider must not cover. The
+   * consumer is included, so a provider never lands on it either.
+   */
+  readonly occupiedRects?: readonly OccupiedCanvasRect[];
+  /**
+   * Card size of each catalog spec, keyed by {@link catalogNodeKey}. The
+   * host measures these from the operator card. Missing keys fall back to
+   * the port-row estimate.
+   */
+  readonly providerFootprints?: Readonly<
+    Record<string, ServiceProviderFootprint>
+  >;
 }
 
 export interface ServiceEngineDraftIds {
@@ -495,18 +530,146 @@ function outputPortIndex(spec: NodeSpec, portName: string): number {
   return index < 0 ? 0 : index;
 }
 
+function rectsOverlap(a: OccupiedCanvasRect, b: OccupiedCanvasRect): boolean {
+  return (
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height
+  );
+}
+
+const PLACEMENT_FOOTPRINT: ServiceProviderFootprint = {
+  width: DEFAULT_NODE_WIDTH,
+  height: DEFAULT_NODE_PLACEMENT_HEIGHT,
+};
+
+/**
+ * The card a fresh provider occupies: its fixed port rows, one add-row per
+ * instance-plug input, and any default layout. This matches a card with no
+ * config shelves and no execution appendix. The host can pass a measured
+ * size when the spec's config band is taller.
+ */
+export function serviceProviderFootprint(
+  spec: NodeSpec,
+): ServiceProviderFootprint {
+  const fixedInputs = spec.inputs.filter(
+    (port) => port.instance_plugs !== true,
+  );
+  let nextRow =
+    OPERATOR_FIRST_PORT_ROW +
+    OPERATOR_PORT_ROW_PITCH * Math.max(fixedInputs.length, spec.outputs.length);
+  for (const port of spec.inputs) {
+    if (port.instance_plugs !== true) continue;
+    if (port.required === true) nextRow += OPERATOR_PORT_ROW_PITCH;
+    nextRow += OPERATOR_PORT_ROW_PITCH;
+  }
+  const minCells = Math.ceil(BODY_HEIGHT_MIN / OPERATOR_PORT_CELL_SIZE);
+  const heightCells = Math.max(minCells, nextRow);
+  const layout = defaultNodeLayout(spec);
+  const appendix = layout?.appendixHeight ?? 0;
+  const body = layout?.bodyHeight ?? 0;
+  return {
+    width: layout?.width ?? DEFAULT_NODE_WIDTH,
+    height: Math.max(heightCells * OPERATOR_PORT_CELL_SIZE, body) + appendix,
+  };
+}
+
+function footprintFor(
+  spec: NodeSpec,
+  footprints: ServiceEngineWorld["providerFootprints"],
+): ServiceProviderFootprint {
+  const measured = footprints?.[catalogNodeKey(spec)];
+  if (measured && measured.width > 0 && measured.height > 0) return measured;
+  return serviceProviderFootprint(spec);
+}
+
+/** A box tall and wide enough for every candidate the ghost might become. */
+function coveringFootprint(
+  specs: readonly NodeSpec[],
+  footprints: ServiceEngineWorld["providerFootprints"],
+): ServiceProviderFootprint {
+  let width = 0;
+  let height = 0;
+  for (const spec of specs) {
+    const size = footprintFor(spec, footprints);
+    if (size.width > width) width = size.width;
+    if (size.height > height) height = size.height;
+  }
+  if (width <= 0 || height <= 0) return PLACEMENT_FOOTPRINT;
+  return { width, height };
+}
+
+function providerOccupies(
+  topLeft: NodeTopLeft,
+  footprint: ServiceProviderFootprint,
+): OccupiedCanvasRect {
+  return {
+    x: topLeft.x,
+    y: topLeft.y,
+    width: footprint.width,
+    height: footprint.height,
+  };
+}
+
+/**
+ * The left-of-consumer slot, moved down past anything already sitting there.
+ * Auto-connect, the picker ghost, and the chosen provider all use this.
+ * `footprint` is the card about to be placed, so a tall spec does not use
+ * the 300×220 stand-in.
+ */
+export function serviceProviderPositionClearOf(
+  consumer: NodeTopLeft,
+  alignY: number,
+  occupied: readonly OccupiedCanvasRect[] | undefined,
+  footprint: ServiceProviderFootprint = PLACEMENT_FOOTPRINT,
+): NodeTopLeft {
+  const preferred = serviceProviderPositionLeftOf(
+    consumer,
+    alignY,
+    footprint.width,
+  );
+  const blockers = (occupied ?? []).filter(
+    (rect) => rect.width > 0 && rect.height > 0,
+  );
+  if (blockers.length === 0) return preferred;
+
+  let y = preferred.y;
+  const steps = blockers.length + 1;
+  for (let step = 0; step < steps; step += 1) {
+    const topLeft = { x: preferred.x, y };
+    const card = providerOccupies(topLeft, footprint);
+    let floor = y;
+    let blocked = false;
+    for (const rect of blockers) {
+      if (!rectsOverlap(card, rect)) continue;
+      blocked = true;
+      const below = rect.y + rect.height + SERVICE_PROVIDER_GAP;
+      if (below > floor) floor = below;
+    }
+    if (!blocked) return topLeft;
+    if (floor <= y) return topLeft;
+    y = floor;
+  }
+  return { x: preferred.x, y };
+}
+
 function providerTopLeft(
   consumer: ServiceEngineConsumer,
   consumerPortName: string,
   provider: NodeSpec,
   providerPortName: string,
+  occupied: readonly OccupiedCanvasRect[] | undefined,
+  footprint: ServiceProviderFootprint,
 ): NodeTopLeft {
-  return serviceProviderPositionLeftOf(
+  return serviceProviderPositionClearOf(
     consumer.position,
     serviceProviderPortAlignY(
       fixedInputIndex(consumer.spec, consumerPortName),
       outputPortIndex(provider, providerPortName),
     ),
+    occupied,
+    footprint,
   );
 }
 
@@ -568,6 +731,8 @@ function decide(input: DecideInput): DecideOutcome {
             input.port.name,
             sole.spec,
             onlyChoice.candidatePort.name,
+            input.world.occupiedRects,
+            footprintFor(sole.spec, input.world.providerFootprints),
           ),
           spec: sole.spec,
           choice: onlyChoice,
@@ -580,11 +745,17 @@ function decide(input: DecideInput): DecideOutcome {
   }
 
   // The ghost has no chosen provider yet, so its output row is the first one.
-  const ghostPosition = serviceProviderPositionLeftOf(
+  // Its box covers the tallest candidate so the slot stays clear of all of them.
+  const ghostPosition = serviceProviderPositionClearOf(
     input.consumer.position,
     serviceProviderPortAlignY(
       fixedInputIndex(input.consumer.spec, input.port.name),
       0,
+    ),
+    input.world.occupiedRects,
+    coveringFootprint(
+      candidates.map((candidate) => candidate.spec),
+      input.world.providerFootprints,
     ),
   );
   return {
@@ -721,12 +892,14 @@ export function serviceEnginePromptReducer(
         return idleFrom(state, exec);
       }
       const plan = secretPlan(action.spec, action.world.vault);
-      const providerPosition = serviceProviderPositionLeftOf(
+      const providerPosition = serviceProviderPositionClearOf(
         state.consumerPosition,
         serviceProviderPortAlignY(
           state.consumerPortIndex,
           outputPortIndex(action.spec, action.choice.candidatePort.name),
         ),
+        action.world.occupiedRects,
+        footprintFor(action.spec, action.world.providerFootprints),
       );
       return finish(
         state,

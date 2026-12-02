@@ -10,6 +10,7 @@ import {
 } from "./artifact-viewer";
 import {
   artifactCardOutputPort,
+  artifactDiscoverySourceTitle,
   outputReleasePlacesArtifactCard,
   resolveArtifactCardSource,
 } from "./artifact-connections";
@@ -135,5 +136,66 @@ describe("releasing an output on the canvas", () => {
         hasMaterializedArtifacts: false,
       }),
     ).toBe(false);
+  });
+});
+
+const TEXT = [
+  { key: { id: "scalar.text", schema_version: 1 }, title: "Text value" },
+];
+const TEXT_V2 = [
+  { key: { id: "scalar.text", schema_version: 2 }, title: "Text value" },
+];
+
+describe("artifactDiscoverySourceTitle", () => {
+  it("names a single artifact, a list, a later schema, and an unknown type", () => {
+    expect(
+      artifactDiscoverySourceTitle(
+        {
+          artifact_id: "page",
+          artifact_type: "scalar.text",
+          schema_version: 1,
+        },
+        TEXT,
+      ),
+    ).toBe("Text value");
+    expect(
+      artifactDiscoverySourceTitle(
+        {
+          artifact_type: "scalar.text",
+          schema_version: 1,
+          item_refs: [
+            {
+              artifact_id: "page",
+              artifact_type: "scalar.text",
+              schema_version: 1,
+            },
+          ],
+          sequence_id: "sequence-1",
+          ordered: true,
+          index_key: "order_index",
+        },
+        TEXT,
+      ),
+    ).toBe("List of Text value");
+    expect(
+      artifactDiscoverySourceTitle(
+        {
+          artifact_id: "page",
+          artifact_type: "scalar.text",
+          schema_version: 2,
+        },
+        TEXT_V2,
+      ),
+    ).toBe("Text value · v2");
+    expect(
+      artifactDiscoverySourceTitle(
+        {
+          artifact_id: "page",
+          artifact_type: "scalar.text",
+          schema_version: 1,
+        },
+        null,
+      ),
+    ).toBe("scalar.text@1");
   });
 });

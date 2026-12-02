@@ -151,9 +151,10 @@ export function serviceProviderPortAlignY(
 export function serviceProviderPositionLeftOf(
   consumer: NodeTopLeft,
   alignY = 0,
+  width = DEFAULT_NODE_WIDTH,
 ): NodeTopLeft {
   return {
-    x: consumer.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
+    x: consumer.x - width - SERVICE_PROVIDER_GAP,
     y: consumer.y + alignY,
   };
 }

@@ -12,6 +12,10 @@ import {
 } from "./artifact-drop";
 import { cardArtifactRefs, type ArtifactCardValue } from "./artifact-card";
 import {
+  formatArtifactTypeContract,
+  type ArtifactTypeCatalog,
+} from "./artifact-type-label";
+import {
   ARTIFACT_ORIGIN_EDGE_TYPE,
   type ArtifactOriginEdge,
 } from "./artifact-origin-edge";
@@ -76,6 +80,22 @@ export function artifactCardOutputPort(
     variadic: false,
     instance_plugs: false,
   };
+}
+
+/**
+ * The heading for a discovery session that starts on an artifact card.
+ * A workflow port keeps its own title; this is the card's contract instead
+ * of the output port's generic "Artifact".
+ */
+export function artifactDiscoverySourceTitle(
+  value: ArtifactCardValue,
+  artifactTypes: ArtifactTypeCatalog,
+): string {
+  return formatArtifactTypeContract(
+    { id: value.artifact_type, schema_version: value.schema_version },
+    artifactTypes,
+    "item_refs" in value,
+  );
 }
 
 type ArtifactCardSource =

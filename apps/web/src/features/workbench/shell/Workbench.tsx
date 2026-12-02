@@ -149,6 +149,7 @@ import {
   ARTIFACT_CARD_OUTPUT_HANDLE,
   artifactCardConnectionValue,
   artifactCardOutputPort,
+  artifactDiscoverySourceTitle,
   outputReleasePlacesArtifactCard,
   artifactOriginConnections,
   resolveArtifactCardConnection,
@@ -266,6 +267,7 @@ import {
 } from "../cell-canvas/cell-document-adapter";
 import {
   CELL_SIZE,
+  cardWorldRect,
   cellToWorldOrigin,
   portWorldCenter,
   type WorldPoint,
@@ -2170,6 +2172,7 @@ function WorkbenchBody({
     pickEngine,
     chooseProvider,
     closePrompt,
+    rememberCanvasCards,
   } = useServiceEnginePrompt({
     workspaceId,
     projectId,
@@ -2178,6 +2181,7 @@ function WorkbenchBody({
     running,
     documentRef: authoredDocumentRef,
     nodes,
+    artifactCards: activeArtifactViewers.nodes,
     savedNodes: activeGraph?.nodes ?? null,
     edges,
     origins: authoredDocument.origins,
@@ -2490,7 +2494,10 @@ function WorkbenchBody({
         graphId: openGraphId,
         sourceNodeId: card.id,
         sourceEndpoint: { kind: "artifact-card" },
-        sourcePortTitle: port.title ?? port.name,
+        sourcePortTitle: artifactDiscoverySourceTitle(
+          value,
+          registry.artifact_types,
+        ),
         direction: "downstream",
         clientAnchor: clientPoint,
         flowPosition,
@@ -3233,6 +3240,14 @@ function WorkbenchBody({
       workspaceId,
     ],
   );
+  rememberCanvasCards(
+    cellScene
+      ? cellScene.graph.cards.map((card) => ({
+          id: card.id,
+          ...cardWorldRect(card),
+        }))
+      : null,
+  );
 
   const selectionLinkCards = React.useMemo<SelectionLinkCard[]>(() => {
     if (!cellScene) return [];
@@ -3960,11 +3975,18 @@ function WorkbenchBody({
   };
 
   let discoverySourcePoint: XYPosition | null = null;
+  let discoverySourceCardRect: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null = null;
   if (cellScene && activeContextualDiscovery) {
     const card = cellScene.graph.cards.find(
       ({ id }) => id === activeContextualDiscovery.sourceNodeId,
     );
     if (card) {
+      discoverySourceCardRect = cardWorldRect(card);
       if (activeContextualDiscovery.sourceEndpoint.kind === "artifact-card") {
         const port = card.ports.find(
           ({ id, direction }) =>
@@ -4391,6 +4413,7 @@ function WorkbenchBody({
                     session={activeContextualDiscovery}
                     registry={registry}
                     sourcePoint={discoverySourcePoint}
+                    sourceCardRect={discoverySourceCardRect}
                     canInsert={localAuthoringEnabled}
                     insertDisabledReason={localAuthoringBlockedMessage}
                     onClose={() => {

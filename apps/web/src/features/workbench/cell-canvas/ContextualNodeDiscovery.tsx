@@ -4,13 +4,13 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Search } from "lucide-react";
 
-import { CellViewportLayer } from "./CellCanvasContext";
+import { CellViewportLayer, useCellViewportApi } from "./CellCanvasContext";
+import { PunchedPortSocket } from "./punched-port";
 import { Button } from "@/components/ui/button";
-import type { NodeRegistry } from "@/lib/api";
+import type { NodeRegistry, Port } from "@/lib/api";
 import { FINE_POINTER_QUERY, useMediaQuery } from "@/hooks/use-media-query";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
-import { schemaFields } from "../config-ui/config-schema";
 import { DEFAULT_NODE_PLACEMENT_HEIGHT } from "../authoring/node-layout";
 import { artifactTypeColor } from "../config-ui/nodes.css";
 import type { ArtifactTypeCatalog } from "../artifacts/artifact-type-label";
@@ -204,6 +204,9 @@ const s = stylex.create({
     height: "auto",
     minHeight: "58px",
     display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    justifyContent: "stretch",
+    justifyItems: "start",
     gap: "4px",
     paddingBlock: "12px",
     paddingInline: "14px",
@@ -211,6 +214,8 @@ const s = stylex.create({
     whiteSpace: "normal",
   },
   itemTitle: {
+    width: "100%",
+    minWidth: 0,
     overflow: "hidden",
     fontSize: tokens.fontSizeSm,
     fontWeight: 730,
@@ -294,12 +299,90 @@ const s = stylex.create({
   },
 });
 
+export interface PopupPreviewBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export interface PopupSourceSpace {
+  point?: { readonly x: number; readonly y: number };
+  rect?: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
+}
+
+function clientRectFromWorld(
+  rect: { x: number; y: number; width: number; height: number },
+  worldToScreen: (point: { x: number; y: number }) => { x: number; y: number },
+): NonNullable<PopupSourceSpace["rect"]> {
+  const topLeft = worldToScreen({ x: rect.x, y: rect.y });
+  const bottomRight = worldToScreen({
+    x: rect.x + rect.width,
+    y: rect.y + rect.height,
+  });
+  return {
+    left: Math.min(topLeft.x, bottomRight.x),
+    top: Math.min(topLeft.y, bottomRight.y),
+    right: Math.max(topLeft.x, bottomRight.x),
+    bottom: Math.max(topLeft.y, bottomRight.y),
+  };
+}
+
+function clampPopup(value: number, min: number, max: number): number {
+  return Math.min(Math.max(min, value), max);
+}
+
+function popupCoversSource(
+  box: { left: number; top: number },
+  width: number,
+  height: number,
+  source: PopupSourceSpace | undefined,
+): boolean {
+  if (!source) return false;
+  const right = box.left + width;
+  const bottom = box.top + height;
+  const rect = source.rect;
+  if (
+    rect &&
+    box.left < rect.right &&
+    right > rect.left &&
+    box.top < rect.bottom &&
+    bottom > rect.top
+  ) {
+    return true;
+  }
+  const point = source.point;
+  if (!point) return false;
+  return (
+    point.x >= box.left &&
+    point.x <= right &&
+    point.y >= box.top &&
+    point.y <= bottom
+  );
+}
+
+/**
+ * Where the discovery menu sits relative to the ghost.
+ * Downstream stays off the source wire: right, then below, then above.
+ * Upstream stays off the consumer: left, then below, then above.
+ * The opposite side is used only when nothing else fits; otherwise the menu
+ * clamps into the viewport and scrolls.
+ */
 export function popupPositionBesidePreview(
-  preview: { left: number; top: number; right: number; width: number } | null,
+  preview: PopupPreviewBox | null,
   fallback: { x: number; y: number },
   width: number,
   height: number,
   viewport: { width: number; height: number },
+  direction: ContextualDiscoveryDirection = "downstream",
+  source?: PopupSourceSpace,
 ): { left: number; top: number } {
   const maxLeft = Math.max(POPUP_MARGIN, viewport.width - width - POPUP_MARGIN);
   const maxTop = Math.max(
@@ -309,23 +392,58 @@ export function popupPositionBesidePreview(
 
   if (!preview) {
     return {
-      left: Math.min(Math.max(POPUP_MARGIN, fallback.x), maxLeft),
-      top: Math.min(Math.max(POPUP_MARGIN, fallback.y), maxTop),
+      left: clampPopup(fallback.x, POPUP_MARGIN, maxLeft),
+      top: clampPopup(fallback.y, POPUP_MARGIN, maxTop),
     };
   }
 
   const rightLeft = preview.right + POPUP_GAP;
   const leftLeft = preview.left - POPUP_GAP - width;
-  const left =
-    rightLeft + width + POPUP_MARGIN <= viewport.width
-      ? rightLeft
-      : leftLeft >= POPUP_MARGIN
-        ? leftLeft
-        : Math.min(Math.max(POPUP_MARGIN, rightLeft), maxLeft);
+  const belowTop = preview.bottom + POPUP_GAP;
+  const aboveTop = preview.top - POPUP_GAP - height;
+  const besideTop = clampPopup(preview.top, POPUP_MARGIN, maxTop);
+  const stackedLeft = clampPopup(preview.left, POPUP_MARGIN, maxLeft);
 
+  const right =
+    rightLeft >= POPUP_MARGIN &&
+    rightLeft + width <= viewport.width - POPUP_MARGIN
+      ? { left: rightLeft, top: besideTop }
+      : null;
+  const left =
+    leftLeft >= POPUP_MARGIN &&
+    leftLeft + width <= viewport.width - POPUP_MARGIN
+      ? { left: leftLeft, top: besideTop }
+      : null;
+  const below =
+    belowTop >= POPUP_MARGIN &&
+    belowTop + height <= viewport.height - POPUP_MARGIN
+      ? { left: stackedLeft, top: belowTop }
+      : null;
+  const above =
+    aboveTop >= POPUP_MARGIN &&
+    aboveTop + height <= viewport.height - POPUP_MARGIN
+      ? { left: stackedLeft, top: aboveTop }
+      : null;
+
+  const ordered =
+    direction === "upstream"
+      ? [left, below, above, right]
+      : [right, below, above, left];
+  const fitting = ordered.filter(
+    (candidate): candidate is { left: number; top: number } =>
+      candidate !== null,
+  );
+  const clear = fitting.find(
+    (candidate) => !popupCoversSource(candidate, width, height, source),
+  );
+  if (clear) return clear;
+  const first = fitting[0];
+  if (first) return first;
+
+  const preferredLeft = direction === "upstream" ? leftLeft : rightLeft;
   return {
-    left,
-    top: Math.min(Math.max(POPUP_MARGIN, preview.top), maxTop),
+    left: clampPopup(preferredLeft, POPUP_MARGIN, maxLeft),
+    top: clampPopup(preview.top, POPUP_MARGIN, maxTop),
   };
 }
 
@@ -351,6 +469,21 @@ function choiceLabel(
     .join(" · ");
 }
 
+function renderDiscoveryPortSocket(
+  port: Port,
+  accent: string,
+): React.ReactNode {
+  return (
+    <PunchedPortSocket
+      side={port.direction === "output" ? "right" : "left"}
+      color={accent}
+      sequence={port.shape === "many"}
+      connected={false}
+      hot={false}
+    />
+  );
+}
+
 function previewFlowPosition(flowPosition: { x: number; y: number }): {
   x: number;
   y: number;
@@ -370,8 +503,16 @@ export function CellContextualNodeDiscovery({
   onConfirm,
   onPlaceOutputCard,
   sourcePoint,
+  sourceCardRect = null,
 }: ContextualNodeDiscoveryProps & {
   sourcePoint: { x: number; y: number } | null;
+  /** World bounds of the card the gesture started on. */
+  sourceCardRect?: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  } | null;
 }) {
   const finePointer = useMediaQuery(FINE_POINTER_QUERY);
   const [query, setQuery] = React.useState("");
@@ -382,10 +523,17 @@ export function CellContextualNodeDiscovery({
   const [previewBox, setPreviewBox] = React.useState<DOMRect | null>(null);
   const [viewport, setViewport] = React.useState(readViewportGeometry);
   const rootRef = React.useRef<HTMLDivElement>(null);
+  const [measuredPopup, setMeasuredPopup] = React.useState<{
+    key: string | null;
+    height: number;
+  } | null>(null);
   const searchRef = React.useRef<HTMLInputElement>(null);
   const previewRef = React.useRef<HTMLDivElement>(null);
   const resultRefs = React.useRef(new Map<string, HTMLButtonElement>());
   const autoFocusSessionKeyRef = React.useRef<string | null>(null);
+  const focusRestoreRef = React.useRef<HTMLElement | null>(null);
+  const viewportApi = useCellViewportApi();
+  const canvasViewport = viewportApi?.viewport;
 
   const autoFocusSessionKey = session
     ? JSON.stringify([
@@ -436,17 +584,60 @@ export function CellContextualNodeDiscovery({
 
   React.useLayoutEffect(() => {
     const box = previewRef.current?.getBoundingClientRect() ?? null;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && rootRef.current?.contains(active)) {
+      focusRestoreRef.current = active;
+    }
     setPreviewBox((current) => {
       if (
         current?.left === box?.left &&
         current?.top === box?.top &&
-        current?.right === box?.right
+        current?.right === box?.right &&
+        current?.bottom === box?.bottom &&
+        current?.height === box?.height
       ) {
         return current;
       }
       return box;
     });
-  }, [hoveredChoiceIndex, pendingCandidate, previewedKey, query, session]);
+  }, [
+    canvasViewport?.x,
+    canvasViewport?.y,
+    canvasViewport?.zoom,
+    hoveredChoiceIndex,
+    pendingCandidate,
+    previewedKey,
+    query,
+    session,
+  ]);
+
+  React.useLayoutEffect(() => {
+    const saved = focusRestoreRef.current;
+    if (!(saved instanceof HTMLElement) || !saved.isConnected) return;
+    if (document.activeElement !== document.body) return;
+    if (!rootRef.current?.contains(saved)) return;
+    saved.focus({ preventScroll: true });
+  }, [previewBox]);
+
+  React.useLayoutEffect(() => {
+    const height = rootRef.current?.getBoundingClientRect().height ?? 0;
+    if (height <= 0) return;
+    const rounded = Math.round(height);
+    setMeasuredPopup((current) =>
+      current?.key === autoFocusSessionKey && current.height === rounded
+        ? current
+        : { key: autoFocusSessionKey, height: rounded },
+    );
+  }, [
+    autoFocusSessionKey,
+    hoveredChoiceIndex,
+    pendingCandidate,
+    previewedKey,
+    query,
+    session,
+    viewport.layoutWidth,
+    viewport.visualHeight,
+  ]);
 
   React.useLayoutEffect(() => {
     if (!session) return;
@@ -557,15 +748,34 @@ export function CellContextualNodeDiscovery({
       viewportBottom - popupTopMargin - popupBottomMargin,
     ),
   );
+  const placementHeight =
+    measuredPopup?.key === autoFocusSessionKey
+      ? measuredPopup.height
+      : popupHeight;
+  const screenSource =
+    sourcePoint && viewportApi ? viewportApi.worldToScreen(sourcePoint) : null;
+  const screenCard =
+    sourceCardRect && viewportApi
+      ? clientRectFromWorld(sourceCardRect, viewportApi.worldToScreen)
+      : null;
+  const sourceSpace =
+    screenSource || screenCard
+      ? {
+          ...(screenSource ? { point: screenSource } : {}),
+          ...(screenCard ? { rect: screenCard } : {}),
+        }
+      : undefined;
   const unclampedPosition = popupPositionBesidePreview(
     previewBox,
     session.clientAnchor,
     popupWidth,
-    popupHeight,
+    placementHeight,
     {
       width: viewport.layoutWidth,
       height: viewportBottom - (popupBottomMargin - POPUP_MARGIN),
     },
+    session.direction,
+    sourceSpace,
   );
   const position = {
     left: unclampedPosition.left,
@@ -654,7 +864,9 @@ export function CellContextualNodeDiscovery({
               <CatalogNodePreview
                 spec={previewedCandidate.spec}
                 registry={registry}
-                fields={schemaFields(previewedCandidate.spec.config_schema)}
+                fields={[]}
+                variant="canvas-ghost"
+                renderPortSocket={renderDiscoveryPortSocket}
                 selectedPortKey={
                   previewedChoice
                     ? portKey(previewedChoice.candidatePort)

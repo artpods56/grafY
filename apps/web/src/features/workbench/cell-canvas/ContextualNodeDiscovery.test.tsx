@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
-import { artifactCardOutputPort } from "../artifacts/artifact-connections";
+import {
+  artifactCardOutputPort,
+  artifactDiscoverySourceTitle,
+} from "../artifacts/artifact-connections";
 import {
   artifactDropCommands,
   artifactDropPayload,
@@ -189,29 +192,157 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+const GHOST = {
+  left: 80,
+  top: 120,
+  right: 380,
+  bottom: 340,
+  width: 300,
+  height: 220,
+};
+
 describe("popupPositionBesidePreview", () => {
-  it("places the menu to the right of the canvas preview when there is room", () => {
+  it("places a downstream menu to the right of the canvas preview when there is room", () => {
     expect(
       popupPositionBesidePreview(
-        { left: 80, top: 120, right: 380, width: 300 },
+        GHOST,
         { x: 80, y: 120 },
         340,
         480,
         { width: 1200, height: 800 },
+        "downstream",
       ),
     ).toEqual({ left: 396, top: 120 });
   });
 
-  it("flips to the left when the preview sits near the right edge", () => {
+  it("places a downstream menu below the preview when the right side is blocked", () => {
     expect(
       popupPositionBesidePreview(
-        { left: 900, top: 80, right: 1200, width: 300 },
-        { x: 900, y: 80 },
+        {
+          left: 980,
+          top: 80,
+          right: 1280,
+          bottom: 300,
+          width: 300,
+          height: 220,
+        },
+        { x: 980, y: 80 },
+        340,
+        200,
+        { width: 1400, height: 900 },
+        "downstream",
+      ),
+    ).toEqual({ left: 980, top: 316 });
+  });
+
+  it("places a downstream menu above the preview when right and below are blocked", () => {
+    expect(
+      popupPositionBesidePreview(
+        {
+          left: 980,
+          top: 500,
+          right: 1280,
+          bottom: 720,
+          width: 300,
+          height: 220,
+        },
+        { x: 980, y: 500 },
+        340,
+        200,
+        { width: 1400, height: 800 },
+        "downstream",
+      ),
+    ).toEqual({ left: 980, top: 284 });
+  });
+
+  it("clamps a downstream menu instead of flipping onto the source", () => {
+    expect(
+      popupPositionBesidePreview(
+        {
+          left: 40,
+          top: 40,
+          right: 1360,
+          bottom: 760,
+          width: 1320,
+          height: 720,
+        },
+        { x: 40, y: 40 },
         340,
         480,
-        { width: 1280, height: 800 },
+        { width: 1400, height: 800 },
+        "downstream",
+        {
+          rect: { left: 0, top: 0, right: 40, bottom: 800 },
+        },
       ),
-    ).toEqual({ left: 544, top: 80 });
+    ).toEqual({ left: 1048, top: 40 });
+  });
+
+  it("places an upstream menu to the left of the preview when there is room", () => {
+    expect(
+      popupPositionBesidePreview(
+        {
+          left: 500,
+          top: 100,
+          right: 800,
+          bottom: 320,
+          width: 300,
+          height: 220,
+        },
+        { x: 800, y: 100 },
+        340,
+        200,
+        { width: 1400, height: 900 },
+        "upstream",
+      ),
+    ).toEqual({ left: 144, top: 100 });
+  });
+
+  it("places an upstream menu below the preview instead of over the consumer", () => {
+    expect(
+      popupPositionBesidePreview(
+        { left: 20, top: 80, right: 320, bottom: 280, width: 300, height: 200 },
+        { x: 320, y: 80 },
+        340,
+        180,
+        { width: 1400, height: 900 },
+        "upstream",
+      ),
+    ).toEqual({ left: 20, top: 296 });
+  });
+
+  it("places an upstream menu above the preview when left and below are blocked", () => {
+    expect(
+      popupPositionBesidePreview(
+        {
+          left: 20,
+          top: 500,
+          right: 320,
+          bottom: 720,
+          width: 300,
+          height: 220,
+        },
+        { x: 320, y: 500 },
+        340,
+        200,
+        { width: 1400, height: 800 },
+        "upstream",
+      ),
+    ).toEqual({ left: 20, top: 284 });
+  });
+
+  it("skips a side that would cover the source when another side is free", () => {
+    expect(
+      popupPositionBesidePreview(
+        GHOST,
+        { x: 80, y: 120 },
+        340,
+        200,
+        { width: 1400, height: 900 },
+        "downstream",
+        { rect: { left: 396, top: 120, right: 736, bottom: 320 } },
+      ),
+    ).toEqual({ left: 80, top: 356 });
   });
 
   it("keeps a compact menu inside a phone viewport", () => {
@@ -276,6 +407,36 @@ describe("ContextualNodeDiscovery", () => {
         }),
       }),
     ]);
+  });
+
+  it("heads an artifact-card session with the card contract", async () => {
+    const catalog = registry();
+    const value = {
+      artifact_type: "scalar.text",
+      schema_version: 2,
+      item_refs: [
+        {
+          artifact_id: "page",
+          artifact_type: "scalar.text",
+          schema_version: 2,
+        },
+      ],
+      sequence_id: "sequence-1",
+      ordered: true,
+      index_key: "order_index",
+    };
+    const sourcePortTitle = artifactDiscoverySourceTitle(value, [
+      { key: { id: "scalar.text", schema_version: 2 }, title: "Text value" },
+    ]);
+    const { container } = await renderDiscovery({
+      session: {
+        ...sessionFor(catalog),
+        sourceEndpoint: { kind: "artifact-card" },
+        sourcePortTitle,
+      },
+    });
+    expect(container.textContent).toContain(`Continue from ${sourcePortTitle}`);
+    expect(sourcePortTitle).toBe("List of Text value · v2");
   });
 
   it.each([

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
 import { runEffectReducer } from "@/lib/state/effect-reducer";
 
+import { freshOperatorCardSize } from "../cell-canvas/cell-operator-adapter";
 import {
   CELL_SIZE,
   FIRST_PORT_ROW,
@@ -27,6 +28,7 @@ import {
 import {
   initialServiceEnginePromptState,
   serviceEnginePromptReducer,
+  serviceProviderFootprint,
   type ServiceEngineConsumer,
   type ServiceEngineDraftIds,
   type ServiceEnginePromptAction,
@@ -159,12 +161,43 @@ function vault(
 function world(
   nodes: readonly NodeSpec[],
   vaultOverrides: Partial<ServiceEngineVault> = {},
+  occupiedRects?: ServiceEngineWorld["occupiedRects"],
+  providerFootprints?: ServiceEngineWorld["providerFootprints"],
 ): ServiceEngineWorld {
   return {
     registry: registryOf(nodes),
     catalogNodes: nodes,
     vault: vault(vaultOverrides),
+    ...(occupiedRects ? { occupiedRects } : {}),
+    ...(providerFootprints ? { providerFootprints } : {}),
   };
+}
+
+function leftSlot(y = POSITION.y, height = 150) {
+  return {
+    x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
+    y,
+    width: DEFAULT_NODE_WIDTH,
+    height,
+  };
+}
+
+function boxesOverlap(
+  a: { x: number; y: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  const card = {
+    x: a.x,
+    y: a.y,
+    width: DEFAULT_NODE_WIDTH,
+    height: DEFAULT_NODE_PLACEMENT_HEIGHT,
+  };
+  return (
+    card.x < b.x + b.width &&
+    b.x < card.x + card.width &&
+    card.y < b.y + b.height &&
+    b.y < card.y + card.height
+  );
 }
 
 function consumer(
@@ -866,6 +899,142 @@ describe("service engine prompt", () => {
       x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
       y: POSITION.y - OPERATOR_PORT_ROW_PITCH * OPERATOR_PORT_CELL_SIZE,
     });
+  });
+
+  it("opens the picker below an artifact card sitting in the left slot", () => {
+    const obstacle = leftSlot();
+    const armed = step(IDLE, place()).state;
+    const result = step(
+      armed,
+      commit(armed, consumer(), world([mistral, reducto], {}, [obstacle])),
+    );
+    const effect = openOf(result.effects);
+    const clearY = obstacle.y + obstacle.height + SERVICE_PROVIDER_GAP;
+    expect(effect.providerPosition).toEqual({ x: obstacle.x, y: clearY });
+    expect(effect.flowPosition).toEqual({
+      x: obstacle.x,
+      y: clearY + DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
+    });
+    expect(boxesOverlap(effect.providerPosition, obstacle)).toBe(false);
+  });
+
+  it("clears an obstacle for the ghost and for a provider chosen on its second output", () => {
+    const log = artifactPortFixture({
+      name: "log",
+      title: "Log",
+      direction: "output",
+      required: false,
+    });
+    const shifted = providerSpec("shifted.ocr", "Shifted OCR", ["blocks"], {
+      outputs: [log, enginePort("ocr", "output", "Shifted OCR", ["blocks"])],
+    });
+    const align = OPERATOR_PORT_ROW_PITCH * OPERATOR_PORT_CELL_SIZE;
+    const obstacle = leftSlot(POSITION.y - align, align + 120);
+    const scene = world([mistral, shifted], {}, [obstacle]);
+    const prompting = step(
+      step(IDLE, place()).state,
+      commit(step(IDLE, place()).state, consumer(), scene),
+    );
+    const opened = openOf(prompting.effects);
+    const clearY = obstacle.y + obstacle.height + SERVICE_PROVIDER_GAP;
+    expect(opened.providerPosition).toEqual({ x: obstacle.x, y: clearY });
+    expect(boxesOverlap(opened.providerPosition, obstacle)).toBe(false);
+
+    const candidate = opened.candidates.find(
+      (entry) => entry.spec.operator_id === "shifted.ocr",
+    );
+    const choice = candidate?.choices.find(
+      (entry) => entry.candidatePort.name === "ocr",
+    );
+    if (!candidate || !choice || prompting.state.phase !== "prompting") {
+      throw new Error("picker did not open");
+    }
+    const chosen = step(prompting.state, {
+      type: "provider_chosen",
+      graphId: "graph-1",
+      canEdit: true,
+      running: false,
+      spec: candidate.spec,
+      choice,
+      world: scene,
+      draftIds: DRAFTS,
+    });
+    const node = connectOf(chosen.effects).commands[0];
+    if (node?.kind !== "add_node") throw new Error("expected add_node");
+    expect(node.node.position).toEqual({ x: obstacle.x, y: clearY });
+    expect(boxesOverlap(node.node.position, obstacle)).toBe(false);
+    expect(clearY).toBeGreaterThan(POSITION.y);
+    expect(clearY).toBeGreaterThan(POSITION.y - align);
+  });
+
+  it("keeps a second-output provider on its own row when the blocker covers only the first", () => {
+    const log = artifactPortFixture({
+      name: "log",
+      title: "Log",
+      direction: "output",
+      required: false,
+    });
+    const shifted = providerSpec("shifted.ocr", "Shifted OCR", ["blocks"], {
+      outputs: [log, enginePort("ocr", "output", "Shifted OCR", ["blocks"])],
+    });
+    const align = OPERATOR_PORT_ROW_PITCH * OPERATOR_PORT_CELL_SIZE;
+    const size = serviceProviderFootprint(shifted);
+    const output0Bottom = POSITION.y + size.height;
+    const output1Bottom = POSITION.y - align + size.height;
+    expect(output0Bottom).toBeGreaterThan(output1Bottom);
+    // Sits under the first output's card and stops where the second output's card ends.
+    const obstacle = leftSlot(output1Bottom, output0Bottom - output1Bottom);
+    const scene = world([mistral, shifted], {}, [obstacle], {
+      [`${shifted.operator_id}@${shifted.operator_version}`]: size,
+    });
+    const prompting = step(
+      step(IDLE, place()).state,
+      commit(step(IDLE, place()).state, consumer(), scene),
+    );
+    if (prompting.state.phase !== "prompting") {
+      throw new Error("picker did not open");
+    }
+    const candidate = openOf(prompting.effects).candidates.find(
+      (entry) => entry.spec.operator_id === "shifted.ocr",
+    );
+    const choice = candidate?.choices.find(
+      (entry) => entry.candidatePort.name === "ocr",
+    );
+    if (!candidate || !choice) throw new Error("picker did not open");
+    const chosen = step(prompting.state, {
+      type: "provider_chosen",
+      graphId: "graph-1",
+      canEdit: true,
+      running: false,
+      spec: candidate.spec,
+      choice,
+      world: scene,
+      draftIds: DRAFTS,
+    });
+    const node = connectOf(chosen.effects).commands[0];
+    if (node?.kind !== "add_node") throw new Error("expected add_node");
+    expect(node.node.position).toEqual({
+      x: POSITION.x - size.width - SERVICE_PROVIDER_GAP,
+      y: POSITION.y - align,
+    });
+    expect(freshOperatorCardSize(shifted, scene.registry)).toEqual(size);
+  });
+
+  it("auto-connects the only provider below an artifact card in the left slot", () => {
+    const obstacle = leftSlot();
+    const armed = step(IDLE, place("continue_from_port")).state;
+    const result = step(
+      armed,
+      commit(armed, consumer(), world([localEngine], {}, [obstacle])),
+    );
+    const node = connectOf(result.effects).commands[0];
+    if (node?.kind !== "add_node") throw new Error("expected add_node");
+    expect(node.node.position).toEqual({
+      x: obstacle.x,
+      y: obstacle.y + obstacle.height + SERVICE_PROVIDER_GAP,
+    });
+    expect(boxesOverlap(node.node.position, obstacle)).toBe(false);
+    expect(connectOf(result.effects).selectNodeId).toBe("node-ocr");
   });
 
   it("keeps the copied port pitch equal to the cell canvas", () => {

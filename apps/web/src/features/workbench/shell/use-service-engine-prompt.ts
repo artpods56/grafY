@@ -18,7 +18,9 @@ import type {
   AuthoredGraphOrigin,
   GraphCommand,
 } from "../authoring/graph-document";
-import { catalogNodeSpecs } from "../authoring/node-catalog";
+import { artifactCardFootprint } from "./workbench-artifact-cards";
+import type { ArtifactViewerNode } from "../artifacts/artifact-viewer";
+import { catalogNodeKey, catalogNodeSpecs } from "../authoring/node-catalog";
 import {
   nodeSecretDependencyRevision,
   nodeSecretInputs,
@@ -34,9 +36,12 @@ import {
 import {
   initialServiceEnginePromptState,
   serviceEnginePromptReducer,
+  serviceProviderFootprint,
+  type OccupiedCanvasRect,
   type ServiceEngineConsumer,
   type ServiceEnginePromptEffect,
   type ServiceEngineWorld,
+  type ServiceProviderFootprint,
 } from "../authoring/service-engine-prompt";
 import {
   defaultNodeConfig,
@@ -46,6 +51,7 @@ import {
 } from "../authoring/types";
 import type { ContextualDiscoverySession } from "../cell-canvas/ContextualNodeDiscovery";
 import type { CellCanvasViewportHandle } from "../cell-canvas/CellCanvas";
+import { freshOperatorCardSize } from "../cell-canvas/cell-operator-adapter";
 import type { ContextualRouteChoice } from "../authoring/node-catalog";
 
 export interface EngineConnectNoticeState {
@@ -107,6 +113,91 @@ function deploymentDefaults(
   return defaults;
 }
 
+/** A card's drawn bounds, in the same world units as a node position. */
+export interface CanvasCardBounds {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function layoutOccupiedRect(node: WorkflowNode): OccupiedCanvasRect {
+  const derived = serviceProviderFootprint(node.data.spec);
+  const width = node.data.layout?.width ?? derived.width;
+  const appendix = node.data.layout?.appendixHeight ?? 0;
+  const savedBody = node.data.layout?.bodyHeight ?? 0;
+  return {
+    x: node.position.x,
+    y: node.position.y,
+    width,
+    height: Math.max(derived.height, savedBody) + appendix,
+  };
+}
+
+function canvasOccupiedRects(
+  nodes: readonly WorkflowNode[],
+  artifactCards: readonly ArtifactViewerNode[],
+  canvasCards: readonly CanvasCardBounds[] | null,
+): OccupiedCanvasRect[] {
+  const drawn = new Map(
+    (canvasCards ?? []).map((card) => [card.id, card] as const),
+  );
+  const rects: OccupiedCanvasRect[] = [];
+  for (const node of nodes) {
+    const card = drawn.get(node.id);
+    if (card) {
+      rects.push({
+        x: card.x,
+        y: card.y,
+        width: card.width,
+        height: card.height,
+      });
+      continue;
+    }
+    rects.push(layoutOccupiedRect(node));
+  }
+  for (const card of artifactCards) {
+    const bounds = drawn.get(card.id);
+    if (bounds) {
+      rects.push({
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+      });
+      continue;
+    }
+    const footprint = artifactCardFootprint(card);
+    rects.push({
+      x: card.position.x,
+      y: card.position.y,
+      width: footprint.width,
+      height: footprint.height,
+    });
+  }
+  return rects.filter(
+    (rect) =>
+      Number.isFinite(rect.x) &&
+      Number.isFinite(rect.y) &&
+      Number.isFinite(rect.width) &&
+      Number.isFinite(rect.height) &&
+      rect.width > 0 &&
+      rect.height > 0,
+  );
+}
+
+function providerFootprints(
+  registry: NodeRegistry,
+  specs: readonly NodeSpec[],
+): Readonly<Record<string, ServiceProviderFootprint>> {
+  const footprints: Record<string, ServiceProviderFootprint> = {};
+  for (const spec of specs) {
+    footprints[catalogNodeKey(spec)] = freshOperatorCardSize(spec, registry);
+  }
+  return footprints;
+}
+
 function fallbackAnchor(): { x: number; y: number } {
   if (typeof window === "undefined") return { x: 0, y: 0 };
   return { x: window.innerWidth / 2, y: 120 };
@@ -124,6 +215,7 @@ export function useServiceEnginePrompt({
   running,
   documentRef,
   nodes,
+  artifactCards,
   savedNodes,
   edges,
   origins,
@@ -149,6 +241,8 @@ export function useServiceEnginePrompt({
   running: boolean;
   documentRef: React.RefObject<AuthoredGraphDocument>;
   nodes: readonly WorkflowNode[];
+  /** Artifact cards on the canvas. A provider must not land on one. */
+  artifactCards: readonly ArtifactViewerNode[];
   /** Nodes on the saved head. Null until this graph has a checkpoint. */
   savedNodes: readonly { readonly id: string }[] | null;
   edges: readonly WorkflowEdge[];
@@ -482,11 +576,19 @@ export function useServiceEnginePrompt({
     for (const binding of partitioned.ready) startWrite(binding);
   }, [documentRef, graphId, nodes, savedNodes, startWrite]);
 
+  const canvasCardBoundsRef = React.useRef<readonly CanvasCardBounds[] | null>(
+    null,
+  );
+  const rememberCanvasCards = (cards: readonly CanvasCardBounds[] | null) => {
+    canvasCardBoundsRef.current = cards;
+  };
+
   const world = React.useMemo<ServiceEngineWorld | null>(() => {
     if (!registry) return null;
+    const catalogNodes = catalogNodeSpecs(registry);
     return {
       registry,
-      catalogNodes: catalogNodeSpecs(registry),
+      catalogNodes,
       vault: {
         canEditProject,
         credentials: credentials
@@ -498,8 +600,21 @@ export function useServiceEnginePrompt({
           })),
         deploymentDefaults: deploymentDefaults(nodes, nodeSecretStatuses),
       },
+      providerFootprints: providerFootprints(registry, catalogNodes),
     };
   }, [canEditProject, credentials, nodeSecretStatuses, nodes, registry]);
+
+  const worldWithCards = React.useCallback((): ServiceEngineWorld | null => {
+    if (!world) return null;
+    return {
+      ...world,
+      occupiedRects: canvasOccupiedRects(
+        nodes,
+        artifactCards,
+        canvasCardBoundsRef.current,
+      ),
+    };
+  }, [artifactCards, nodes, world]);
 
   React.useLayoutEffect(() => {
     dispatch({
@@ -546,7 +661,7 @@ export function useServiceEnginePrompt({
             satisfiedInputs: satisfiedInputNames(node.id, edges, origins),
           }
         : null,
-      world,
+      world: worldWithCards(),
       draftIds: draftIds(),
     });
   }, [
@@ -561,7 +676,7 @@ export function useServiceEnginePrompt({
     running,
     savedNodes,
     state,
-    world,
+    worldWithCards,
   ]);
 
   const noteLocalPlacement = React.useCallback(
@@ -628,17 +743,18 @@ export function useServiceEnginePrompt({
         running,
         consumer,
         portName,
-        world,
+        world: worldWithCards(),
         draftIds: draftIds(),
         openPicker: true,
       });
     },
-    [canEdit, dispatch, graphId, running, world],
+    [canEdit, dispatch, graphId, running, worldWithCards],
   );
 
   const chooseProvider = React.useCallback(
     (spec: NodeSpec, choice: ContextualRouteChoice) => {
-      if (!graphId || !world) return;
+      const placed = worldWithCards();
+      if (!graphId || !placed) return;
       dispatch({
         type: "provider_chosen",
         graphId,
@@ -646,11 +762,11 @@ export function useServiceEnginePrompt({
         running,
         spec,
         choice,
-        world,
+        world: placed,
         draftIds: draftIds(),
       });
     },
-    [canEdit, dispatch, graphId, running, world],
+    [canEdit, dispatch, graphId, running, worldWithCards],
   );
 
   const closePrompt = React.useCallback(() => {
@@ -689,5 +805,6 @@ export function useServiceEnginePrompt({
     pickEngine,
     chooseProvider,
     closePrompt,
+    rememberCanvasCards,
   };
 }

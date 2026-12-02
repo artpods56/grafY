@@ -18,12 +18,15 @@ import type {
 import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../artifacts/artifact-card";
 import {
   BODY_HEIGHT_MIN,
+  DEFAULT_NODE_PLACEMENT_HEIGHT,
   DEFAULT_NODE_WIDTH,
   LAYOUT_DIMENSION_MAX,
   NODE_WIDTH_MIN,
   type SavedNodeLayout,
   serializeNodeLayout,
 } from "../authoring/node-layout";
+import { initialInputPlugs } from "../authoring/input-plugs";
+import { defaultNodeConfig, defaultNodeLayout } from "../authoring/types";
 import {
   resolveGraphSemantics,
   type ResolvedGraphSemantics,
@@ -679,6 +682,59 @@ export function buildOperatorCardsAndSurfaces(
   }
 
   return { cards, surfaces, specsByNode };
+}
+
+/**
+ * Pixel size of a provider that has not been placed: the same card the canvas
+ * builds from the spec, its default config, and its default layout. Placement
+ * uses this so the new card is not assumed to be 300×220.
+ */
+export function freshOperatorCardSize(
+  spec: NodeSpec,
+  registry: NodeRegistry,
+): { readonly width: number; readonly height: number } {
+  const listed = registry.nodes.some(
+    (node) =>
+      node.operator_id === spec.operator_id &&
+      node.operator_version === spec.operator_version,
+  );
+  const nodes = listed ? registry.nodes : [...registry.nodes, spec];
+  const { cards } = buildOperatorCardsAndSurfaces(
+    {
+      name: "",
+      nodes: [
+        {
+          id: "fresh-provider",
+          kind: "builtin",
+          operator_id: spec.operator_id,
+          operator_version: spec.operator_version,
+          position: { x: 0, y: 0 },
+          layout: serializeNodeLayout(defaultNodeLayout(spec)),
+          artifact_type_bindings: [],
+          input_plugs: initialInputPlugs(spec).map((plug) => ({
+            id: plug.id,
+            port: plug.portName,
+          })),
+          config: defaultNodeConfig(spec),
+        },
+      ],
+      edges: [],
+      origins: [],
+      agents: [],
+    },
+    { ...registry, nodes },
+  );
+  const card = cards[0];
+  if (!card) {
+    return {
+      width: DEFAULT_NODE_WIDTH,
+      height: DEFAULT_NODE_PLACEMENT_HEIGHT,
+    };
+  }
+  return {
+    width: card.widthCells * CELL_SIZE,
+    height: card.heightCells * CELL_SIZE,
+  };
 }
 
 function serviceInputIsConnected(

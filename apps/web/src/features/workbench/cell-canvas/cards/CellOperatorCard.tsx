@@ -647,6 +647,13 @@ const s = stylex.create({
   },
   portSlotInputDrop: { pointerEvents: "auto" },
   portSlotOutput: { justifyContent: "flex-end" },
+  portAffordanceRow: {
+    minWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: "4px",
+    pointerEvents: "auto",
+  },
   // A port's name sits in a tab flush with the plate's edge, square on the
   // side its stem leaves from, so tab, stem and ring read as one line. With
   // punched wells there is no stem: the tab is a pill beside the hole.
@@ -1745,6 +1752,53 @@ function CellPortTab({ port, punched }: { port: CellPort; punched: boolean }) {
   );
 }
 
+function servicePortAffordanceActive(
+  port: CellPort,
+  connected: boolean,
+  prompt: ServicePortPrompt | undefined,
+  onPick: CellOperatorCardProps["onPickServiceEngine"],
+): boolean {
+  if (!prompt || connected || port.direction !== "input") return false;
+  if (prompt.mode === "empty") return true;
+  return prompt.mode === "pick" && onPick !== undefined;
+}
+
+function InputPortContents({
+  cardId,
+  port,
+  punched,
+  connected,
+  prompt,
+  onPick,
+}: {
+  cardId: string;
+  port: CellPort;
+  punched: boolean;
+  connected: boolean;
+  prompt: ServicePortPrompt | undefined;
+  onPick?: CellOperatorCardProps["onPickServiceEngine"];
+}) {
+  if (!servicePortAffordanceActive(port, connected, prompt, onPick)) {
+    return <CellPortTab port={port} punched={punched} />;
+  }
+  return (
+    <span {...stylex.props(s.portAffordanceRow)} onPointerDown={stopCardDrag}>
+      {port.required ? (
+        <span data-port-required={port.id} {...stylex.props(s.portMeta)}>
+          *
+        </span>
+      ) : null}
+      <ServicePortAffordance
+        cardId={cardId}
+        port={port}
+        connected={connected}
+        prompt={prompt}
+        onPick={onPick}
+      />
+    </span>
+  );
+}
+
 function ServicePortAffordance({
   cardId,
   port,
@@ -2545,11 +2599,11 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
               input && input.kind !== "service" && s.portSlotInputDrop,
             )}
           >
-            {input ? <CellPortTab port={input} punched={punched} /> : null}
             {input ? (
-              <ServicePortAffordance
+              <InputPortContents
                 cardId={card.id}
                 port={input}
+                punched={punched}
                 connected={isPortConnected(connected, input)}
                 prompt={surface.servicePortPrompts?.[input.id]}
                 onPick={onPickServiceEngine}
