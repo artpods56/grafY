@@ -16,12 +16,25 @@ describe("provider presets", () => {
     expect(id("openai_compatible", "https://api.openai.com/v1")).toBe("openai");
     // The server runs a key saved without an endpoint against OpenAI.
     expect(id("openai_compatible", null)).toBe("openai");
+    expect(id("openai_compatible", "https://api.anthropic.com/v1")).toBe(
+      "anthropic",
+    );
     expect(
       id(
         "openai_compatible",
         "https://generativelanguage.googleapis.com/v1beta/openai",
       ),
     ).toBe("gemini");
+    expect(id("openai_compatible", "https://api.mistral.ai/v1")).toBe(
+      "mistral",
+    );
+    expect(id("openai_compatible", "https://api.deepseek.com/v1")).toBe(
+      "deepseek",
+    );
+    expect(id("openai_compatible", "https://api.groq.com/openai/v1")).toBe(
+      "groq",
+    );
+    expect(id("openai_compatible", "https://api.x.ai/v1")).toBe("xai");
     expect(id("openai_compatible", "https://ollama.com/v1")).toBe("ollama");
     expect(id("openai_compatible", "https://llm.example.org/v1")).toBe(
       "custom",
@@ -43,7 +56,12 @@ describe("provider presets", () => {
       "mistral:mistral",
       "openai_compatible:openrouter",
       "openai_compatible:openai",
+      "openai_compatible:anthropic",
       "openai_compatible:gemini",
+      "openai_compatible:mistral",
+      "openai_compatible:deepseek",
+      "openai_compatible:groq",
+      "openai_compatible:xai",
       "openai_compatible:ollama",
       "openai_compatible:custom",
     ]);

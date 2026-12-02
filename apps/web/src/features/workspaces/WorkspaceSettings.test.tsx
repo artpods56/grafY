@@ -461,7 +461,12 @@ describe("WorkspaceSettings", () => {
       "mistral:mistral",
       "openai_compatible:openrouter",
       "openai_compatible:openai",
+      "openai_compatible:anthropic",
       "openai_compatible:gemini",
+      "openai_compatible:mistral",
+      "openai_compatible:deepseek",
+      "openai_compatible:groq",
+      "openai_compatible:xai",
       "openai_compatible:ollama",
       "openai_compatible:custom",
     ]);
