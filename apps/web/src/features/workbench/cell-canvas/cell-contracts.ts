@@ -5,6 +5,7 @@ import type {
   Credential,
   CredentialVerification,
   NodeCredentialStatus,
+  ProviderModelList,
 } from "@/lib/api";
 import type { CredentialProvider } from "@/features/credentials/CredentialForm";
 import type { NodeCredentialSelection } from "../authoring/node-secrets";
@@ -275,6 +276,7 @@ export interface CellSecretInputSpec {
     provider: CredentialProvider;
     select: (selection: NodeCredentialSelection) => Promise<void>;
     verify: () => Promise<CredentialVerification>;
+    listModels?: () => Promise<ProviderModelList>;
     refresh: () => Promise<void>;
     /**
      * Adds a key to the Workspace. Absent, the picker calls the API itself;

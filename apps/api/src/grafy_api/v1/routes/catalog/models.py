@@ -429,6 +429,7 @@ class NodeSecretInputResponse(ApiResponse):
     config_dependencies: list[str]
     provider_kind: str
     supports_verification: bool
+    supports_model_listing: bool = False
     title: str
     description: str | None = None
 
@@ -439,6 +440,7 @@ class NodeSecretInputResponse(ApiResponse):
             config_dependencies=list(spec.config_dependencies),
             provider_kind=spec.provider_kind,
             supports_verification=spec.verifier is not None,
+            supports_model_listing=spec.model_lister is not None,
             title=spec.title,
             description=spec.description,
         )

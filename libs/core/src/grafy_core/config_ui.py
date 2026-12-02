@@ -8,7 +8,13 @@ from typing import Literal, cast, get_args
 from pydantic import JsonValue
 
 WidgetKind = Literal[
-    "textarea", "slider", "color", "segmented", "switch", "one-based-integer"
+    "textarea",
+    "slider",
+    "color",
+    "segmented",
+    "switch",
+    "one-based-integer",
+    "provider-model",
 ]
 
 _FLAG_KEYS = ("x-grafy-advanced", "x-grafy-hidden", "x-grafy-auto-id")

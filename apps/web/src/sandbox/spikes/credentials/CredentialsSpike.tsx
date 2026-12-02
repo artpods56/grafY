@@ -167,6 +167,7 @@ const baseStatus: NodeCredentialStatus = {
   configured: true,
   provider_kind: "openai_compatible",
   supports_verification: true,
+  supports_model_listing: true,
   effective_source: "shared_credential",
   effective_credential_id: openRouterKey.id,
   effective_credential_label: openRouterKey.label,

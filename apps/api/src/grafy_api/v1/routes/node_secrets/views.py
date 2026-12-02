@@ -24,6 +24,7 @@ from grafy_api.v1.routes.node_secrets.models import (
     VerifyNodeSecretRequest,
     NodeSecretStatusResponse,
     ProjectNodeSecretsResponse,
+    ProviderModelListResponse,
 )
 
 
@@ -121,3 +122,26 @@ async def verify_node_secret(
         value=request.value if request else None,
     )
     return CredentialVerificationResponse.model_validate(result)
+
+
+@router.get("/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/models")
+async def list_node_secret_models(
+    project_id: UUID,
+    graph_id: str,
+    node_id: str,
+    name: str,
+    service: NodeSecretDependency,
+    access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
+    ],
+) -> ProviderModelListResponse:
+    result = await service.list_models(
+        workspace_id=access.workspace_id,
+        project_id=project_id,
+        graph_id=graph_id,
+        node_id=node_id,
+        name=name,
+        actor_user_id=access.actor.user_id,
+    )
+    return ProviderModelListResponse.model_validate(result)

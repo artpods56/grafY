@@ -1543,6 +1543,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/models": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List Node Secret Models */
+        readonly get: operations["list_node_secret_models_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__models_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding": {
         readonly parameters: {
             readonly query?: never;
@@ -3889,6 +3906,11 @@ export interface components {
             readonly name: string;
             /** Provider Kind */
             readonly provider_kind: string;
+            /**
+             * Supports Model Listing
+             * @default false
+             */
+            readonly supports_model_listing: boolean;
             /** Supports Verification */
             readonly supports_verification: boolean;
             /** Title */
@@ -3951,6 +3973,11 @@ export interface components {
              * @default false
              */
             readonly shared_credential_missing: boolean;
+            /**
+             * Supports Model Listing
+             * @default false
+             */
+            readonly supports_model_listing: boolean;
             /**
              * Supports Verification
              * @default false
@@ -4535,6 +4562,23 @@ export interface components {
              */
             readonly updated_at: string;
         };
+        /** ProviderModelListResponse */
+        readonly ProviderModelListResponse: {
+            /** Message */
+            readonly message?: string | null;
+            /** Models */
+            readonly models: readonly string[];
+            readonly status: components["schemas"]["ProviderModelListStatus"];
+            /** Total Count */
+            readonly total_count: number;
+            /** Truncated */
+            readonly truncated: boolean;
+        };
+        /**
+         * ProviderModelListStatus
+         * @enum {string}
+         */
+        readonly ProviderModelListStatus: "ok" | "invalid" | "unreachable" | "egress_blocked" | "unsupported";
         /**
          * RefreshNodeCommand
          * @description Advance one node's refresh generation, the non-deterministic node's clock.
@@ -9426,6 +9470,41 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly list_node_secret_models_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__models_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly graph_id: string;
+                readonly name: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ProviderModelListResponse"];
                 };
             };
             /** @description Validation Error */

@@ -13,6 +13,8 @@ export type CredentialVerificationConfig = NonNullable<
   CreateCredential["verify_config"]
 >;
 export type NodeCredentialStatus = Schemas["NodeSecretStatusResponse"];
+export type ProviderModelList = Schemas["ProviderModelListResponse"];
+export type ProviderModelListStatus = Schemas["ProviderModelListStatus"];
 
 function credentialsPath(workspaceId: string): string {
   return `/v1/workspaces/${encodeURIComponent(workspaceId)}/credentials`;
@@ -113,6 +115,17 @@ export function verifyNodeSecret(
     "POST",
     `${nodeSecretPath(address)}/verify`,
     { body },
+  );
+}
+
+export function listNodeSecretModels(
+  address: NodeCredentialAddress,
+  signal?: AbortSignal,
+) {
+  return request<ProviderModelList>(
+    "GET",
+    `${nodeSecretPath(address)}/models`,
+    { signal },
   );
 }
 

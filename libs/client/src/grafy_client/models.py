@@ -432,6 +432,7 @@ class NodeSecretDetail(ClientModel):
     shared_credential_missing: bool = False
     deployment_default_available: bool = False
     supports_verification: bool = False
+    supports_model_listing: bool = False
 
 
 class NodeSecretResolution(ClientModel):

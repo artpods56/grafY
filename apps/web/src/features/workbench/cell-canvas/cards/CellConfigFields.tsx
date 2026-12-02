@@ -51,8 +51,12 @@ import {
   unionFieldState,
   type ShelfPlacement,
 } from "../cell-config-plan";
-import type { CellConfigFieldSpec } from "../cell-contracts";
+import type {
+  CellConfigFieldSpec,
+  CellSecretInputSpec,
+} from "../cell-contracts";
 
+import { ProviderModelField } from "./ProviderModelField";
 import { TextareaFieldModal } from "./TextareaFieldModal";
 
 /**
@@ -456,6 +460,7 @@ type ToggleSection = (key: string, open: boolean) => void;
 interface FieldContext {
   sections?: Readonly<Record<string, boolean>>;
   connectedPorts?: ConnectedInputPortMap;
+  secretInputs?: readonly CellSecretInputSpec[];
   /** Unset on a card that cannot be edited. */
   onToggleSection?: ToggleSection;
   readOnly: boolean;
@@ -612,16 +617,33 @@ function ScalarControl({
   onChange,
   readOnly,
   issue,
+  secretInputs,
 }: {
   field: ScalarSchemaField;
   value: unknown;
   onChange: (value: unknown) => void;
   readOnly: boolean;
   issue?: string;
+  secretInputs?: readonly CellSecretInputSpec[];
 }) {
   // An unset value draws as the schema default the run would use.
   const effective = value === undefined ? field.defaultValue : value;
   const kind = configControlKind(field);
+
+  if (field.type === "string" && field.widget === "provider-model") {
+    return (
+      <ProviderModelField
+        field={field}
+        label={<FieldLabel field={field} issue={issue} />}
+        value={effective}
+        issue={issue}
+        readOnly={readOnly}
+        secretInputs={secretInputs}
+        xstyle={s.labelled}
+        onChange={onChange}
+      />
+    );
+  }
 
   if (field.type === "boolean") {
     const props = {
@@ -1725,7 +1747,13 @@ function SchemaFieldControl({
         />
       );
     default:
-      return <ScalarControl field={field} {...shared} />;
+      return (
+        <ScalarControl
+          field={field}
+          secretInputs={context.secretInputs}
+          {...shared}
+        />
+      );
   }
 }
 
@@ -1885,6 +1913,7 @@ export interface CellConfigBandProps {
   fields: readonly CellConfigFieldSpec[];
   sections?: Readonly<Record<string, boolean>>;
   connectedPorts?: ConnectedInputPortMap;
+  secretInputs?: readonly CellSecretInputSpec[];
   /** The band's top and height on the plate, from the card's layout plan. */
   style: React.CSSProperties;
   /** Unset on a card that cannot be edited: its controls draw disabled. */
@@ -1909,6 +1938,7 @@ export function CellConfigBand({
   fields,
   sections,
   connectedPorts,
+  secretInputs,
   style,
   onChange,
   onToggleSection,
@@ -1919,6 +1949,7 @@ export function CellConfigBand({
   const context: FieldContext = {
     sections,
     connectedPorts,
+    secretInputs,
     onToggleSection,
     readOnly: onChange === undefined,
   };

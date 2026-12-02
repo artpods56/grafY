@@ -21,6 +21,7 @@ from pydantic import SecretStr
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     PROVIDER_KIND_PATTERN,
+    ProviderModelListResult,
 )
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.artifacts import (
@@ -98,6 +99,11 @@ type CredentialVerifier = Callable[
     Awaitable[CredentialVerificationResult],
 ]
 
+type CredentialModelLister = Callable[
+    [SecretStr, Mapping[str, JsonValue], AsyncClient],
+    Awaitable[ProviderModelListResult],
+]
+
 
 @dataclass(frozen=True, slots=True)
 class NodeSecretInput:
@@ -107,6 +113,9 @@ class NodeSecretInput:
     description: str | None = None
     provider_kind: str = "generic"
     verifier: CredentialVerifier | None = field(default=None, repr=False, compare=False)
+    model_lister: CredentialModelLister | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if re.fullmatch(PROVIDER_KIND_PATTERN, self.provider_kind) is None:

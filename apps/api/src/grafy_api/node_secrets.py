@@ -19,6 +19,7 @@ from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
     EncryptedCredential,
     NodeSharedCredentialBinding,
+    ProviderModelListResult,
     SharedCredentialBindingMode,
 )
 from grafy_core.domain.errors import CollaborationHeadConflictError, NotFoundError
@@ -76,6 +77,7 @@ class NodeSecretState:
     shared_credential_missing: bool = False
     deployment_default_available: bool = False
     supports_verification: bool = False
+    supports_model_listing: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,6 +293,30 @@ class NodeSecretService(NodeSecretResolverPort):
             config=verify_config,
         )
 
+    async def list_models(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        graph_id: str,
+        node_id: str,
+        name: str,
+        actor_user_id: UUID,
+    ) -> ProviderModelListResult:
+        credentials = self._credential_service()
+        credentials.check_verify_rate(actor_user_id)
+        async with self._uow_factory() as uow:
+            head = await self._head(uow, workspace_id, project_id)
+            binding = await self._binding(head, graph_id, node_id, name)
+            resolved = await self._resolve_binding(uow, binding)
+            config: dict[str, JsonValue] = dict(binding.dependencies)
+            config.update(resolved.config)
+        return await credentials.list_models_for_candidate(
+            provider_kind=binding.declaration.provider_kind,
+            value=resolved.value,
+            config=config,
+        )
+
     async def _validate_selection(
         self,
         uow: NodeSecretUnitOfWorkPort,
@@ -403,6 +429,7 @@ class NodeSecretService(NodeSecretResolverPort):
             and shared_record is None,
             deployment_default_available=default_available,
             supports_verification=binding.declaration.verifier is not None,
+            supports_model_listing=binding.declaration.model_lister is not None,
         )
 
     async def _resolve_binding(

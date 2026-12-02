@@ -19,6 +19,8 @@ from grafy_core.credential_verification import (
 from grafy_core.domain.credentials import (
     CredentialVerificationResult,
     EncryptedCredential,
+    ProviderModelListResult,
+    ProviderModelListStatus,
 )
 from grafy_core.domain.credentials import (
     CredentialVerificationStatus as Status,
@@ -30,7 +32,11 @@ from grafy_core.egress import (
     EgressRejectedError,
     PinnedPublicAddressTransport,
 )
-from grafy_core.plugins import CredentialVerifier, PluginRegistry
+from grafy_core.plugins import (
+    CredentialModelLister,
+    CredentialVerifier,
+    PluginRegistry,
+)
 from grafy_core.ports.node_secrets import (
     NodeSecretUnavailableError,
     NodeSecretUnitOfWorkPort,
@@ -124,6 +130,7 @@ class CredentialService:
             )
         )
         self._verifiers: dict[str, CredentialVerifier | None] = {}
+        self._model_listers: dict[str, CredentialModelLister | None] = {}
         self._dependencies: dict[str, set[str]] = {}
         for node in plugin_registry.nodes:
             for declaration in node.secret_inputs:
@@ -133,6 +140,11 @@ class CredentialService:
                 )
                 if declaration.verifier is not None or kind not in self._verifiers:
                     self._verifiers[kind] = declaration.verifier
+                if (
+                    declaration.model_lister is not None
+                    or kind not in self._model_listers
+                ):
+                    self._model_listers[kind] = declaration.model_lister
         self._verify_limit = verify_limit
         self._verify_window = verify_window_seconds
         self._clock = clock
@@ -158,6 +170,9 @@ class CredentialService:
 
     def supports_verification(self, provider_kind: str) -> bool:
         return self._verifiers.get(provider_kind) is not None
+
+    def supports_model_listing(self, provider_kind: str) -> bool:
+        return self._model_listers.get(provider_kind) is not None
 
     def _check_provider(self, provider_kind: str) -> None:
         if provider_kind not in self._verifiers:
@@ -196,6 +211,51 @@ class CredentialService:
         if hint is not None and (raw in hint or not hint.isprintable()):
             hint = None
         return CredentialVerificationResult(result.status, message, hint)
+
+    async def list_models_for_candidate(
+        self,
+        *,
+        provider_kind: str,
+        value: SecretStr,
+        config: Mapping[str, JsonValue] | None = None,
+    ) -> ProviderModelListResult:
+        self._check_provider(provider_kind)
+        raw = self._plaintext(value)
+        lister = self._model_listers.get(provider_kind)
+        if lister is None:
+            return ProviderModelListResult(
+                status=ProviderModelListStatus.UNSUPPORTED,
+                message="This provider does not support listing models.",
+            )
+        try:
+            async with self._http_client_factory() as client:
+                result = await lister(value, config or {}, client)
+        except EgressRejectedError:
+            return ProviderModelListResult(
+                status=ProviderModelListStatus.EGRESS_BLOCKED,
+                message="Endpoint is blocked by deployment egress policy.",
+            )
+        except Exception:
+            return ProviderModelListResult(
+                status=ProviderModelListStatus.UNREACHABLE,
+                message="Could not reach provider endpoint to list models.",
+            )
+
+        safe_models = tuple(
+            model
+            for model in result.models
+            if raw not in model and model.isprintable()
+        )
+        message = result.message
+        if message is not None and (raw in message or not message.isprintable()):
+            message = None
+        return ProviderModelListResult(
+            status=result.status,
+            models=safe_models,
+            total_count=max(result.total_count, len(safe_models)),
+            truncated=result.truncated,
+            message=message,
+        )
 
     async def list_shared(
         self, workspace_id: UUID, provider_kind: str | None = None

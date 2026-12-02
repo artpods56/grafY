@@ -2686,6 +2686,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           fields={configFields}
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}
+          secretInputs={secretInputs}
           style={bandStyle(
             layout.configBand.startRow,
             layout.configBand.heightCells,

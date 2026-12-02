@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from grafy_api.node_secrets import NodeSecretResolutionReason, NodeSecretSource
 from grafy_core.domain.credentials import (
     CredentialVerificationStatus,
+    ProviderModelListStatus,
     SharedCredentialBindingMode,
 )
 
@@ -47,10 +48,21 @@ class NodeSecretStatusResponse(NodeSecretApiModel):
     shared_credential_missing: bool = False
     deployment_default_available: bool = False
     supports_verification: bool = False
+    supports_model_listing: bool = False
 
     @classmethod
     def from_state(cls, state: "NodeSecretState") -> "NodeSecretStatusResponse":
         return cls.model_validate(state)
+
+
+class ProviderModelListResponse(NodeSecretApiModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
+
+    status: ProviderModelListStatus
+    models: list[str]
+    total_count: int
+    truncated: bool
+    message: str | None = None
 
 
 class NodeSecretResolutionResponse(NodeSecretApiModel):

@@ -45,6 +45,7 @@ class VisionLlmCropReaderConfig(NodeConfig):
         min_length=1,
         title="Model",
         description="Vision model identifier.",
+        json_schema_extra=field_ui(widget="provider-model"),
     )
     system_prompt: StrictStr = Field(
         default=_DEFAULT_SYSTEM_PROMPT,
