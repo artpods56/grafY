@@ -2153,37 +2153,38 @@ describe("punched wells", () => {
     expect(html).not.toContain("data-port-stem");
     // Synthesized plugs are punched too.
     expect(portTag(html, "images:1")).toContain('data-port-well="punched"');
+    // The plate is masked as a whole: each hole cuts its fill and everything
+    // on it, so the canvas and the pipe under the card show through.
+    const plate = /<article[^>]*>/.exec(html)?.[0] ?? "";
+    expect(plate).toContain("mask-image:radial-gradient");
+    expect(plate).toContain("mask-composite:intersect");
+    // The mask would clip the plate's own drop shadow with it, so the shadow
+    // lives on a transparent sibling behind the plate instead.
+    expect(tagWith(html, "data-plate-shadow", "true")).toContain("plateShadow");
   });
 
   it("runs a connected pipe into its hole and leaves an open hole empty", () => {
     const { html } = renderOperator(operatorSurface(), { well: "punched" });
     const connected = socketOf(html, "result");
     expect(connected).toContain('data-punched-socket="connected"');
-    expect(connected).toContain('data-punched-floor="true"');
-    expect(connected).toContain('data-cell-well-stub="list"');
     expect(connected).toContain('data-port-ring="list"');
-    // The stage's own toned-down well, bored through the plate at r=10.
+    // The socket draws only the hole's cut: its shaded wall and lip, the
+    // glow and the port's fitting. No floor, no stub, no clip: the stage's
+    // pipe runs under the card and shows through the hole cut in the plate.
     expect(connected).toContain('data-cell-well="punched"');
     expect(connected).toContain('data-cell-well-wall="open"');
-    // An output's stub runs out to the card's right edge.
-    expect(connected).toMatch(/d="M0,0 L7\.6/);
-    // ...clipped to the well's lip (18px corner - 8px padding = 10px).
-    expect(connected).toMatch(
-      /<clipPath id="(punch-[^"]+bore)"><circle r="10">/,
-    );
-    expect(connected).toMatch(
-      /data-cell-well-stub="list" clip-path="url\(#punch-[^"]+bore\)"/,
-    );
+    expect(connected).not.toContain("data-cell-well-floor");
+    expect(connected).not.toContain("data-cell-well-stub");
+    expect(connected).not.toContain("clipPath");
     const open = socketOf(html, "report");
     expect(open).toContain('data-punched-socket="open"');
-    expect(open).toContain('data-punched-floor="true"');
     expect(open).not.toContain("data-cell-well-stub");
     expect(open).toContain('data-port-ring="single"');
     // The glow's layer is drawn unlit, so it fades in rather than mounts.
     expect(open).toContain('data-port-glow="off"');
   });
 
-  it("previews the pipe in a hot open hole, running in from the card's left edge", () => {
+  it("glows a hot hole without painting a pipe of its own", () => {
     const { html } = renderOperator(operatorSurface(), {
       well: "punched",
       activePortKey: "merge:source",
@@ -2191,9 +2192,7 @@ describe("punched wells", () => {
     });
     const hot = socketOf(html, "source");
     expect(hot).toContain('data-punched-socket="open"');
-    expect(hot).toContain('data-cell-well-stub="list"');
-    expect(hot).toMatch(/d="M0,0 L-7\.6/);
-    expect(hot).toContain('opacity="0.6"');
+    expect(hot).not.toContain("data-cell-well-stub");
     expect(hot).toContain('data-port-glow="on"');
     // No tinted disc behind the hole: the hole glows instead.
     expect(portTag(html, "source")).not.toMatch(/class="[^"]*portHot/);
@@ -2270,10 +2269,11 @@ describe("punched wells", () => {
     expect(html).not.toContain("data-punched-collar");
     for (const id of ["in", "out"]) {
       const socket = socketOf(html, id);
-      expect(socket).toContain('data-punched-bore="through"');
-      // No floor under the hole, only a thin open wall: the canvas shows.
+      // No floor or stub under the hole, only a thin open wall: the canvas
+      // and the stage's pipe show through the cut in the plate.
       expect(socket).toContain('data-cell-well-wall="open"');
       expect(socket).not.toContain("data-cell-well-floor");
+      expect(socket).not.toContain("data-cell-well-stub");
     }
     expect(socketOf(html, "out")).toContain('data-punched-socket="connected"');
     expect(socketOf(html, "in")).toContain('data-punched-socket="open"');
@@ -2344,12 +2344,14 @@ describe("punched wells", () => {
     expect(tagWith(html, "data-collection-spare-plug", "true")).toContain(
       "padding-inline:30px",
     );
-    // Only an artifact's preview is cut through; a collection's holes keep
-    // their floor in the plate.
+    // An artifact's preview is cut through an interior layer; every other
+    // punched plate, a collection's included, is masked as a whole.
     expect(html).not.toContain("data-plate-interior");
-    expect(html).toContain('data-punched-bore="floored"');
-    expect(html).toContain('data-cell-well-floor="true"');
-    expect(html).not.toContain('data-punched-bore="through"');
+    expect(html).not.toContain("data-cell-well-floor");
+    expect(html).not.toContain("data-cell-well-stub");
+    const plate = /<article[^>]*>/.exec(html)?.[0] ?? "";
+    expect(plate).toContain("mask-image:radial-gradient");
+    expect(plate).toContain("mask-composite:intersect");
   });
 
   it("keeps a punched seam selectable without drawing the pipe", () => {

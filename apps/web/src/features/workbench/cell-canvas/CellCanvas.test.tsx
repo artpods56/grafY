@@ -915,10 +915,12 @@ describe("CellCanvas", () => {
       `[data-port-id="${ARTIFACT_CARD_INPUT_PORT_ID}"]`,
     );
     expect(feed?.querySelector('[data-port-ring="single"]')).not.toBeNull();
+    // The socket paints no stub of its own: the docked pipe runs under the
+    // card and shows through the hole cut in the plate.
+    expect(feed?.querySelector("[data-cell-well-stub]")).toBeNull();
     expect(
-      feed?.querySelector('[data-cell-well-stub="single"]'),
+      feed?.querySelector('[data-punched-socket="connected"]'),
     ).not.toBeNull();
-    expect(feed?.querySelector('[data-cell-well-stub="list"]')).toBeNull();
 
     render({
       ...props,
@@ -1014,12 +1016,13 @@ describe("CellCanvas", () => {
         .querySelector('[data-port-id="in"]')
         ?.getAttribute("data-port-hot"),
     ).toBe("true");
-    // The hole under the drag glows and shows the pipe coming in.
+    // The hole under the drag glows; the pipe being wired is drawn by the
+    // connection preview layer, not by the socket.
     const target = container.querySelector('[data-port-id="in"]');
     expect(
       target?.querySelector("[data-port-glow]")?.getAttribute("data-port-glow"),
     ).toBe("on");
-    expect(target?.querySelector("[data-cell-well-stub]")).not.toBeNull();
+    expect(target?.querySelector("[data-cell-well-stub]")).toBeNull();
     // The pipe being wired is already in the source's hole, and runs on under
     // the cards: its plane sits over the frost (z 2) and under the cards (z 4).
     expect(
