@@ -145,7 +145,8 @@ describe("FeedbackProvider with an open modal", () => {
     );
     expect(trigger?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+F");
     expect(trigger?.style.left).toBe("12px");
-    expect(trigger?.textContent).toContain("Alt+Shift+F");
+    expect(trigger?.textContent?.trim()).toBe("Send feedback");
+    expect(trigger?.getAttribute("title")).toContain("Alt+Shift+F");
     bounds.mockRestore();
 
     await act(async () => {

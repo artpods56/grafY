@@ -75,8 +75,8 @@ open it draws a copy of itself there above the backdrop, because Base UI makes
 the rail inert under a dialog; the copy stays out of the tab order and the
 keyboard path is the shortcut. On a phone the rail lives in the navigation
 drawer, so a report about an open dialog waits until the dialog is closed.
-The expanded rail and the action's tooltip show `Alt+Shift+F`
-(`Option+Shift+F` on macOS).
+The shortcut is not printed in the rail row: the action's tooltip carries
+`Alt+Shift+F` (`Option+Shift+F` on macOS), and `aria-keyshortcuts` announces it.
 
 The shortcut holds pointer-driven gestures and pauses running page animations
 while the user picks a target. Releasing the original drag does not drop the

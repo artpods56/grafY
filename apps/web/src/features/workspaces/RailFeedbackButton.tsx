@@ -21,11 +21,6 @@ const s = stylex.create({
     marginTop: "-6px",
     marginBottom: "-8px",
   },
-  shortcut: {
-    display: "block",
-    fontFamily: "inherit",
-    fontSize: tokens.fontSizeXs,
-  },
   /** The rail's own colours, drawn where the slot is but above the backdrop. */
   raised: {
     position: "fixed",
@@ -127,7 +122,7 @@ export function RailFeedbackButton({
       onPointerDown={(event) => {
         if (floating) event.preventDefault();
       }}
-      title={`Send feedback (${FEEDBACK_SHORTCUT} to freeze the screen)`}
+      title={`Send feedback (${FEEDBACK_SHORTCUT} freezes the screen so a moving target can be picked)`}
       {...stylex.props(railStyles.railItem, floating && s.raised)}
       style={
         floating ? position : { visibility: slotHidden ? "hidden" : undefined }
@@ -149,9 +144,6 @@ export function RailFeedbackButton({
         )}
       >
         Send feedback
-        {!collapsed ? (
-          <kbd {...stylex.props(s.shortcut)}>{FEEDBACK_SHORTCUT}</kbd>
-        ) : null}
       </span>
     </button>
   );
