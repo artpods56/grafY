@@ -12,10 +12,10 @@ from grafy_core.ports.projects import (
 )
 from grafy_core.ports.node_secrets import (
     JsonValue,
-    NodeSecretRepositoryPort,
     NodeSecretResolverPort,
     NodeSecretUnavailableError,
     NodeSecretUnitOfWorkPort,
+    ResolvedNodeSecret,
     UnavailableNodeSecretResolver,
 )
 from grafy_core.ports.identity import (
@@ -41,11 +41,11 @@ __all__ = [
     "IdentityRepositoryPort",
     "IdentityUnitOfWorkPort",
     "JsonValue",
-    "NodeSecretRepositoryPort",
     "NodeSecretResolverPort",
     "NodeSecretUnavailableError",
     "SecurityAuditRepositoryPort",
     "NodeSecretUnitOfWorkPort",
+    "ResolvedNodeSecret",
     "SaveFileCommand",
     "ProjectRepositoryPort",
     "ProjectUnitOfWorkPort",

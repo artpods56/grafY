@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CollaborativeHead } from "./contract";
 import {
-  applyNodeSecret,
   cancelRun,
   checkpointProject,
   createProject,
@@ -13,7 +12,6 @@ import {
   graphFromProjectHead,
   listGraphInstances,
   listRuns,
-  removeNodeSecret,
   startRun,
   submitProjectCommand,
 } from "./projects";
@@ -288,48 +286,6 @@ describe("node secrets", () => {
     const [url] = lastCall();
     expect(url).toBe(
       `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/node-secrets?graph_id=graph%2F1`,
-    );
-  });
-
-  it("writes and removes a secret at the node it belongs to", async () => {
-    // Both writes name the head they were made against: a secret is applied to
-    // a document, and a stale one must not overwrite a newer revision.
-    json({ name: "api_key" });
-    await applyNodeSecret(
-      WORKSPACE_ID,
-      PROJECT_ID,
-      "graph/1",
-      "node/1",
-      "api_key",
-      {
-        value: "secret",
-        expected_head_sequence: 7,
-      },
-    );
-    const [written, writeInit] = lastCall();
-    expect(writeInit.method).toBe("PUT");
-    expect(written).toBe(
-      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}` +
-        `/graphs/graph%2F1/nodes/node%2F1/secrets/api_key`,
-    );
-
-    json({});
-    await removeNodeSecret(
-      WORKSPACE_ID,
-      PROJECT_ID,
-      "graph/1",
-      "node/1",
-      "api_key",
-      7,
-    );
-    const [removed, removeInit] = lastCall();
-    expect(removeInit.method).toBe("DELETE");
-    // A secret is removed from a document, so the caller says which revision it
-    // was looking at; a stale removal is refused rather than silently applied.
-    expect(removed).toBe(
-      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}` +
-        `/graphs/graph%2F1/nodes/node%2F1/secrets/api_key` +
-        `?expected_head_sequence=7`,
     );
   });
 });

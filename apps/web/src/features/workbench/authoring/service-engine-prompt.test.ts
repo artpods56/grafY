@@ -397,7 +397,6 @@ describe("service engine prompt", () => {
               id: "cred-1",
               label: "Team Reducto",
               providerKind: "reducto",
-              scope: "shared",
             },
           ],
         }),
@@ -454,29 +453,14 @@ describe("service engine prompt", () => {
         vault: {
           credentials: [
             {
-              id: "mine",
-              label: "Mine",
-              providerKind: "reducto",
-              scope: "personal",
-            },
-          ],
-        },
-        readiness: "Personal key available",
-      },
-      {
-        vault: {
-          credentials: [
-            {
               id: "a",
               label: "A",
               providerKind: "reducto",
-              scope: "shared",
             },
             {
               id: "b",
               label: "B",
               providerKind: "reducto",
-              scope: "shared",
             },
           ],
         },
@@ -490,7 +474,6 @@ describe("service engine prompt", () => {
               id: "a",
               label: "A",
               providerKind: "reducto",
-              scope: "shared",
             },
           ],
         },
@@ -566,7 +549,6 @@ describe("service engine prompt", () => {
           id: "cred-1",
           label: "Team Reducto",
           providerKind: "reducto",
-          scope: "shared",
         },
       ],
     });

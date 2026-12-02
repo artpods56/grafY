@@ -4,13 +4,10 @@ from typing import override
 from uuid import UUID
 
 from grafy_core.domain.credentials import (
-    CredentialScope,
     CredentialVerificationStatus,
     EncryptedCredential,
     NodeSharedCredentialBinding,
-    NodeUserCredentialOverride,
     SharedCredentialBindingMode,
-    UserCredentialOverrideMode,
 )
 from grafy_core.ports.credentials import (
     CredentialRepositoryPort,
@@ -38,14 +35,6 @@ class SqlCredentialRepository(CredentialRepositoryPort):
         return self._typed(record) if record is not None else None
 
     @override
-    async def list_personal(
-        self, owner_user_id: UUID, provider_kind: str | None = None
-    ) -> list[EncryptedCredential]:
-        return await self._list(
-            owner_user_id=owner_user_id, provider_kind=provider_kind
-        )
-
-    @override
     async def list_shared(
         self, workspace_id: UUID, provider_kind: str | None = None
     ) -> list[EncryptedCredential]:
@@ -65,7 +54,6 @@ class SqlCredentialRepository(CredentialRepositoryPort):
     def _typed(record: EncryptedCredential) -> EncryptedCredential:
         return replace(
             record,
-            scope=CredentialScope(record.scope),
             verification_status=CredentialVerificationStatus(
                 record.verification_status
             ),
@@ -152,65 +140,10 @@ class SqlNodeCredentialSelectionRepository(NodeCredentialSelectionRepositoryPort
             )
         )
 
-    @override
-    async def get_user_override(
-        self,
-        workspace_id: UUID,
-        project_id: UUID,
-        graph_id: str,
-        node_id: str,
-        name: str,
-        user_id: UUID,
-    ) -> NodeUserCredentialOverride | None:
-        row = await self._session.get(
-            NodeUserCredentialOverride,
-            (workspace_id, project_id, graph_id, node_id, name, user_id),
-        )
-        return replace(row, mode=UserCredentialOverrideMode(row.mode)) if row else None
-
-    @override
-    async def list_user_overrides_for_graph(
-        self, workspace_id: UUID, project_id: UUID, graph_id: str, user_id: UUID
-    ) -> list[NodeUserCredentialOverride]:
-        rows = await self._session.scalars(
-            select(NodeUserCredentialOverride).filter_by(
-                workspace_id=workspace_id,
-                project_id=project_id,
-                graph_id=graph_id,
-                user_id=user_id,
-            )
-        )
-        return [replace(row, mode=UserCredentialOverrideMode(row.mode)) for row in rows]
-
-    @override
-    async def upsert_user_override(self, override: NodeUserCredentialOverride) -> None:
-        await self._upsert(schema.node_user_credential_overrides, override)
-
-    @override
-    async def delete_user_override(
-        self,
-        workspace_id: UUID,
-        project_id: UUID,
-        graph_id: str,
-        node_id: str,
-        name: str,
-        user_id: UUID,
-    ) -> None:
-        await self._session.execute(
-            delete(schema.node_user_credential_overrides).filter_by(
-                workspace_id=workspace_id,
-                project_id=project_id,
-                graph_id=graph_id,
-                node_id=node_id,
-                name=name,
-                user_id=user_id,
-            )
-        )
-
     async def _upsert(
         self,
         table: Table,
-        selection: NodeSharedCredentialBinding | NodeUserCredentialOverride,
+        selection: NodeSharedCredentialBinding,
     ) -> None:
         dialect = self._session.get_bind().dialect.name
         if dialect == "sqlite":

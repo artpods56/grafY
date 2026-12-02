@@ -222,14 +222,13 @@ can resume; a client that lost visibility is rejected before the room snapshot.
 Operation-time authorization remains authoritative if the close notification
 races an in-flight message.
 
-Node-secret rows and bindings are workspace-owned and loaded through the exact
-workspace and graph. Only an Owner may configure or physically remove them; an
-Editor checkpoint may make a binding inactive without deleting the protected
-row. Secret values remain exclusively in that workflow. They must not enter
-collaboration snapshots, commands, presence, errors, audit logs, or execution
-announcements. Secret configure/remove requests identify the exact synchronized
-head, checkpoint it when necessary, and publish only configured status after the
-protected write commits.
+Workspace credentials hold encrypted provider keys. Members with
+`manage_secrets` can create, rotate, and delete them. Members with
+`edit_project` can set or clear a binding for a node in that Workspace's
+Graph. The binding write checks the exact synchronized Project head and
+leaves the collaboration sequence unchanged. After the write commits, the
+API publishes derived instance state. Secret values stay out of collaboration
+snapshots, commands, presence, errors, audit logs, and execution announcements.
 
 ## Consequences
 

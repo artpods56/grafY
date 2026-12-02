@@ -1,6 +1,7 @@
 import type { ArtifactPreviewKind, ArtifactRef } from "@/lib/api";
 
 import type {
+  CreateCredential,
   Credential,
   CredentialVerification,
   NodeCredentialStatus,
@@ -234,7 +235,7 @@ export interface CellConfigFieldSpec {
   section?: CellConfigSectionRow;
 }
 
-/** One write-only key a node declares, with what the API says about it. */
+/** A credential slot declared by a node, with its status. */
 export interface CellSecretInputSpec {
   name: string;
   title: string;
@@ -253,15 +254,25 @@ export interface CellSecretInputSpec {
   revision: string;
   vault?: {
     workspaceId: string;
+    /** `manage_secrets`: add, rotate and re-verify the Workspace's keys. */
     canManageShared: boolean;
+    /** `edit_project`: choose which key the node runs with. */
     canEditShared: boolean;
-    canSelectPersonal: boolean;
+    /** `start_run`: ask the provider whether the node's key works. */
+    canVerify: boolean;
+    /** Where the Workspace's keys are managed: its settings page. */
+    settingsHref?: string;
     credentials: readonly Credential[];
     status: NodeCredentialStatus;
     provider: CredentialProvider;
     select: (selection: NodeCredentialSelection) => Promise<void>;
     verify: () => Promise<CredentialVerification>;
     refresh: () => Promise<void>;
+    /**
+     * Adds a key to the Workspace. Absent, the picker calls the API itself;
+     * the sandbox passes its own so a new key lands in its fixture list.
+     */
+    create?: (body: CreateCredential) => Promise<Credential>;
   };
 }
 

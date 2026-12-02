@@ -3,9 +3,7 @@ import type {
   CredentialVerification,
   NodeSecretStatus,
   NodeSpec,
-  PersonalCredentialSelection,
   SavedGraphNode,
-  SharedCredentialBinding,
 } from "@/lib/api";
 
 export interface WorkflowNodeSecretInput {
@@ -18,14 +16,7 @@ export interface WorkflowNodeSecretInput {
 }
 
 export type WorkflowNodeSecretState =
-  | "unknown"
-  | "loading"
-  | "unconfigured"
-  | "configured"
-  | "stale"
-  | "applying"
-  | "removing"
-  | "error";
+  "unknown" | "loading" | "unconfigured" | "configured" | "stale" | "error";
 
 export interface WorkflowNodeSecretStatus {
   state: WorkflowNodeSecretState;
@@ -37,12 +28,11 @@ export type WorkflowNodeSecretStatuses = Readonly<
   Record<string, WorkflowNodeSecretStatus>
 >;
 
+/** The one Workspace-wide binding of a node's secret slot. */
 export type NodeCredentialSelection =
-  | {
-      scope: "shared";
-      binding: Omit<SharedCredentialBinding, "expected_head_sequence">;
-    }
-  | { scope: "personal"; binding: PersonalCredentialSelection };
+  | { mode: "none" }
+  | { mode: "deployment_default" }
+  | { mode: "credential"; credential_id: string };
 
 export interface NodeCredentialController {
   credentials: readonly Credential[];
@@ -179,7 +169,7 @@ export function reconciledNodeSecretStatuses(
         state: remoteByName.get(input.name)?.configured
           ? "configured"
           : "unconfigured",
-        ...(remoteByName.get(input.name)?.effective_source
+        ...(remoteByName.has(input.name)
           ? { remote: remoteByName.get(input.name) }
           : {}),
       } satisfies WorkflowNodeSecretStatus,

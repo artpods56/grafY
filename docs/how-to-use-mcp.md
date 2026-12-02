@@ -86,7 +86,7 @@ Workbench never authorizes MCP.
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
 | library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
 | artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `get_geo_render`, `get_image_info` |
-| secrets | `get_node_secrets`, `set_node_secret`, `bind_node_secret`, `verify_node_secret` |
+| secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
 | agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |
 
 The server also offers a `build-graph` prompt that plans a Graph for a goal, and two

@@ -1,7 +1,5 @@
 import { request } from "./client";
 import type {
-  AppliedNodeSecret,
-  ApplyNodeSecretRequest,
   CheckpointProjectRequest,
   CheckpointProjectResponse,
   CollaborativeHead,
@@ -299,53 +297,5 @@ export function getProjectNodeSecrets(
     "GET",
     `${projectPath(workspaceId, projectId, "/node-secrets")}?${query}`,
     { signal },
-  );
-}
-
-export function applyNodeSecret(
-  workspaceId: string,
-  projectId: string,
-  graphId: string,
-  nodeId: string,
-  name: string,
-  requestBody: ApplyNodeSecretRequest,
-) {
-  return request<AppliedNodeSecret>(
-    "PUT",
-    nodeSecretPath(workspaceId, projectId, graphId, nodeId, name),
-    { body: requestBody },
-  );
-}
-
-export function removeNodeSecret(
-  workspaceId: string,
-  projectId: string,
-  graphId: string,
-  nodeId: string,
-  name: string,
-  expectedHeadSequence: number,
-) {
-  const query = new URLSearchParams({
-    expected_head_sequence: String(expectedHeadSequence),
-  });
-  return request<undefined>(
-    "DELETE",
-    `${nodeSecretPath(workspaceId, projectId, graphId, nodeId, name)}?${query}`,
-  );
-}
-
-function nodeSecretPath(
-  workspaceId: string,
-  projectId: string,
-  graphId: string,
-  nodeId: string,
-  name: string,
-): string {
-  return projectPath(
-    workspaceId,
-    projectId,
-    `/graphs/${encodeURIComponent(graphId)}` +
-      `/nodes/${encodeURIComponent(nodeId)}` +
-      `/secrets/${encodeURIComponent(name)}`,
   );
 }

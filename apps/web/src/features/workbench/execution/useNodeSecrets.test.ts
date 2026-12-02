@@ -4,7 +4,6 @@ import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
-  AppliedNodeSecret,
   NodeSpec,
   ProjectNodeSecrets,
   NodeSecretStatus,
@@ -19,11 +18,15 @@ import { useNodeSecrets, type NodeSecretGraph } from "./useNodeSecrets";
 const api = vi.hoisted(() => ({
   getProjectNodeSecrets:
     vi.fn<typeof import("@/lib/api").getProjectNodeSecrets>(),
-  applyNodeSecret: vi.fn<typeof import("@/lib/api").applyNodeSecret>(),
-  removeNodeSecret: vi.fn<typeof import("@/lib/api").removeNodeSecret>(),
 }));
 
 vi.mock("@/lib/api", () => api);
+const vaultApi = vi.hoisted(() => ({
+  listCredentials: vi.fn(async () => ({ credentials: [] })),
+  setSharedBinding:
+    vi.fn<typeof import("@/lib/api/credentials").setSharedBinding>(),
+}));
+vi.mock("@/lib/api/credentials", () => vaultApi);
 
 const workspaceId = "workspace-1";
 /** A Project is addressed by a Project id — never by a Graph id. */
@@ -34,6 +37,10 @@ const graphId = "main";
 const otherGraphId = "analysis";
 const nodeId = "llm-1";
 const secretName = "api_key";
+const selection = {
+  mode: "credential",
+  credential_id: "workspace-key",
+} as const;
 const savedBaseUrl = "https://api.openai.com/v1";
 
 function secretNodeSpec(): NodeSpec {
@@ -106,10 +113,9 @@ function statusRow(id: string, configured: boolean): NodeSecretStatus {
     name: secretName,
     configured,
     deployment_default_available: false,
-    effective_source: configured ? "inline_legacy" : "none",
-    personal_override_mode: "none",
+    effective_source: configured ? "shared_credential" : "none",
     provider_kind: "openai_compatible",
-    shared_binding_mode: "none",
+    shared_binding_mode: configured ? "credential" : "none",
     shared_credential_missing: false,
     supports_verification: true,
   };
@@ -145,14 +151,9 @@ function headMoved(): Error {
   );
 }
 
-function applied(configured = true): AppliedNodeSecret {
-  return { node_id: nodeId, name: secretName, configured };
-}
-
 beforeEach(() => {
   api.getProjectNodeSecrets.mockReset();
-  api.applyNodeSecret.mockReset();
-  api.removeNodeSecret.mockReset();
+  vaultApi.setSharedBinding.mockReset();
 });
 
 describe("useNodeSecrets", () => {
@@ -385,7 +386,7 @@ describe("useNodeSecrets", () => {
       savedNode(savedBaseUrl, otherNodeId),
     ]);
     const refreshResponse = deferred<ProjectNodeSecrets>();
-    const applyResponse = deferred<AppliedNodeSecret>();
+    const applyResponse = deferred<NodeSecretStatus>();
     api.getProjectNodeSecrets
       .mockResolvedValueOnce({
         project_id: activeGraph.id,
@@ -395,7 +396,7 @@ describe("useNodeSecrets", () => {
         secrets: [statusRow(nodeId, false), statusRow(otherNodeId, false)],
       })
       .mockReturnValueOnce(refreshResponse.promise);
-    api.applyNodeSecret.mockReturnValue(applyResponse.promise);
+    vaultApi.setSharedBinding.mockReturnValue(applyResponse.promise);
     const hook = await renderHook(
       ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
         useNodeSecrets(workspaceId, nodes),
@@ -408,12 +409,12 @@ describe("useNodeSecrets", () => {
         otherNode,
       ]);
     });
-    let applying!: Promise<boolean>;
+    let applying!: Promise<void>;
     await React.act(() => {
-      applying = hook.result.current.applyConfiguredNodeSecret(
+      applying = hook.result.current.selectCredential(
         nodeId,
         secretName,
-        "sk-concurrent-write",
+        selection,
       );
     });
     const nextUrl = "https://provider.example/v2";
@@ -430,17 +431,13 @@ describe("useNodeSecrets", () => {
     });
     expect(
       hook.result.current.nodeSecretStatuses[nodeId]?.[secretName]?.state,
-    ).toBe("applying");
+    ).toBe("loading");
     expect(
       hook.result.current.nodeSecretStatuses[otherNodeId]?.[secretName]?.state,
     ).toBe("loading");
 
     await React.act(async () => {
-      applyResponse.resolve({
-        node_id: nodeId,
-        name: secretName,
-        configured: true,
-      });
+      applyResponse.resolve(statusRow(nodeId, true));
       await applying;
     });
     expect(
@@ -470,66 +467,6 @@ describe("useNodeSecrets", () => {
     ).toBe("configured");
   });
 
-  it("sends the exact write-only value and stores only lifecycle metadata", async () => {
-    const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 7);
-    api.getProjectNodeSecrets.mockResolvedValue(
-      projectSecrets(activeGraph, false),
-    );
-    const applyResponse = deferred<AppliedNodeSecret>();
-    api.applyNodeSecret.mockReturnValue(applyResponse.promise);
-    const hook = await renderHook(
-      ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
-        useNodeSecrets(workspaceId, nodes),
-      { nodes: [node] },
-    );
-    await React.act(async () => {
-      await hook.result.current.refreshNodeSecretStatuses(activeGraph, [node]);
-    });
-
-    const plaintext = "sk-test-plaintext-value";
-    let applying!: Promise<boolean>;
-    await React.act(() => {
-      applying = hook.result.current.applyConfiguredNodeSecret(
-        nodeId,
-        secretName,
-        plaintext,
-      );
-    });
-
-    expect(api.applyNodeSecret).toHaveBeenCalledWith(
-      workspaceId,
-      activeGraph.id,
-      activeGraph.graphId,
-      nodeId,
-      secretName,
-      { value: plaintext, expected_head_sequence: activeGraph.revision },
-    );
-    expect(hook.result.current.nodeSecretStatuses).toMatchObject({
-      [nodeId]: { [secretName]: { state: "applying" } },
-    });
-    expect(
-      JSON.stringify(hook.result.current.nodeSecretStatuses),
-    ).not.toContain(plaintext);
-
-    let applied = false;
-    await React.act(async () => {
-      applyResponse.resolve({
-        node_id: nodeId,
-        name: secretName,
-        configured: true,
-      });
-      applied = await applying;
-    });
-    expect(applied).toBe(true);
-    expect(hook.result.current.nodeSecretStatuses).toMatchObject({
-      [nodeId]: { [secretName]: { state: "configured" } },
-    });
-    expect(
-      JSON.stringify(hook.result.current.nodeSecretStatuses),
-    ).not.toContain(plaintext);
-  });
-
   it("fails closed when a secret dependency no longer matches the saved node", async () => {
     const node = workflowNode("https://openrouter.ai/api/v1");
     const activeGraph = graph(projectId, graphId, 4);
@@ -546,68 +483,16 @@ describe("useNodeSecrets", () => {
     });
 
     await expect(
-      hook.result.current.applyConfiguredNodeSecret(
-        nodeId,
-        secretName,
-        "must-not-be-sent",
-      ),
-    ).resolves.toBe(false);
+      hook.result.current.selectCredential(nodeId, secretName, selection),
+    ).rejects.toThrow("Save this node");
 
-    expect(api.applyNodeSecret).not.toHaveBeenCalled();
+    expect(vaultApi.setSharedBinding).not.toHaveBeenCalled();
     expect(hook.result.current.nodeSecretStatuses).toMatchObject({
       [nodeId]: { [secretName]: { state: "configured" } },
     });
   });
 
-  it("removes a secret at the head the listing was read at", async () => {
-    const node = workflowNode();
-    // The canvas was opened at head 6; the Project head has moved to 9 since.
-    // The listing says so, and a write has to name 9 to land at all.
-    const activeGraph = graph(projectId, graphId, 6);
-    api.getProjectNodeSecrets.mockResolvedValue(
-      projectSecrets(activeGraph, true, 9),
-    );
-    const removal = deferred<undefined>();
-    api.removeNodeSecret.mockReturnValue(removal.promise);
-    const hook = await renderHook(
-      ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
-        useNodeSecrets(workspaceId, nodes),
-      { nodes: [node] },
-    );
-    await React.act(async () => {
-      await hook.result.current.refreshNodeSecretStatuses(activeGraph, [node]);
-    });
-
-    let removing!: Promise<boolean>;
-    await React.act(() => {
-      removing = hook.result.current.removeConfiguredNodeSecret(
-        nodeId,
-        secretName,
-      );
-    });
-
-    expect(api.removeNodeSecret).toHaveBeenCalledWith(
-      workspaceId,
-      activeGraph.id,
-      activeGraph.graphId,
-      nodeId,
-      secretName,
-      9,
-    );
-    expect(hook.result.current.nodeSecretStatuses).toMatchObject({
-      [nodeId]: { [secretName]: { state: "removing" } },
-    });
-
-    await React.act(async () => {
-      removal.resolve(undefined);
-      await expect(removing).resolves.toBe(true);
-    });
-    expect(hook.result.current.nodeSecretStatuses).toMatchObject({
-      [nodeId]: { [secretName]: { state: "unconfigured" } },
-    });
-  });
-
-  it("applies a secret whose head moved between the listing and the write", async () => {
+  it("binds a credential whose head moved between the listing and the write", async () => {
     const node = workflowNode();
     // The canvas was opened at head 4. One accepted batch — this tab dragging a
     // node, a peer editing the same Project — moves the head to 7 without a
@@ -617,9 +502,9 @@ describe("useNodeSecrets", () => {
     api.getProjectNodeSecrets
       .mockResolvedValueOnce(projectSecrets(activeGraph, false))
       .mockResolvedValueOnce(projectSecrets(activeGraph, false, 7));
-    api.applyNodeSecret
+    vaultApi.setSharedBinding
       .mockRejectedValueOnce(headMoved())
-      .mockResolvedValueOnce(applied());
+      .mockResolvedValueOnce(statusRow(nodeId, true));
     const hook = await renderHook(
       ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
         useNodeSecrets(workspaceId, nodes),
@@ -629,33 +514,19 @@ describe("useNodeSecrets", () => {
       await hook.result.current.refreshNodeSecretStatuses(activeGraph, [node]);
     });
 
-    let appliedResult = false;
     await React.act(async () => {
-      appliedResult = await hook.result.current.applyConfiguredNodeSecret(
-        nodeId,
-        secretName,
-        "sk-after-a-drag",
-      );
+      await hook.result.current.selectCredential(nodeId, secretName, selection);
     });
 
-    expect(appliedResult).toBe(true);
-    expect(api.applyNodeSecret).toHaveBeenNthCalledWith(
+    expect(vaultApi.setSharedBinding).toHaveBeenNthCalledWith(
       1,
-      workspaceId,
-      activeGraph.id,
-      activeGraph.graphId,
-      nodeId,
-      secretName,
-      { value: "sk-after-a-drag", expected_head_sequence: 4 },
+      { workspaceId, projectId, graphId, nodeId, name: secretName },
+      { ...selection, expected_head_sequence: 4 },
     );
-    expect(api.applyNodeSecret).toHaveBeenNthCalledWith(
+    expect(vaultApi.setSharedBinding).toHaveBeenNthCalledWith(
       2,
-      workspaceId,
-      activeGraph.id,
-      activeGraph.graphId,
-      nodeId,
-      secretName,
-      { value: "sk-after-a-drag", expected_head_sequence: 7 },
+      { workspaceId, projectId, graphId, nodeId, name: secretName },
+      { ...selection, expected_head_sequence: 7 },
     );
     // The retry's token came from a listing the server answered at 7 — the only
     // source this hook will take a head from.
@@ -665,65 +536,13 @@ describe("useNodeSecrets", () => {
     });
   });
 
-  it("removes a secret whose head moved between the listing and the write", async () => {
-    const node = workflowNode();
-    const activeGraph = graph(projectId, graphId, 6);
-    api.getProjectNodeSecrets
-      .mockResolvedValueOnce(projectSecrets(activeGraph, true, 9))
-      .mockResolvedValueOnce(projectSecrets(activeGraph, true, 10));
-    api.removeNodeSecret
-      .mockRejectedValueOnce(headMoved())
-      .mockResolvedValueOnce(undefined);
-    const hook = await renderHook(
-      ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
-        useNodeSecrets(workspaceId, nodes),
-      { nodes: [node] },
-    );
-    await React.act(async () => {
-      await hook.result.current.refreshNodeSecretStatuses(activeGraph, [node]);
-    });
-
-    let removed = false;
-    await React.act(async () => {
-      removed = await hook.result.current.removeConfiguredNodeSecret(
-        nodeId,
-        secretName,
-      );
-    });
-
-    expect(removed).toBe(true);
-    expect(api.removeNodeSecret).toHaveBeenNthCalledWith(
-      1,
-      workspaceId,
-      activeGraph.id,
-      activeGraph.graphId,
-      nodeId,
-      secretName,
-      9,
-    );
-    expect(api.removeNodeSecret).toHaveBeenNthCalledWith(
-      2,
-      workspaceId,
-      activeGraph.id,
-      activeGraph.graphId,
-      nodeId,
-      secretName,
-      10,
-    );
-    expect(hook.result.current.nodeSecretStatuses).toMatchObject({
-      [nodeId]: { [secretName]: { state: "unconfigured" } },
-    });
-  });
-
   it("re-reads the listing for no other failure than a head conflict", async () => {
     const node = workflowNode();
     const activeGraph = graph(projectId, graphId, 4);
     api.getProjectNodeSecrets.mockResolvedValue(
       projectSecrets(activeGraph, false),
     );
-    // 503 is the encryption key refusing to load. Retrying it at a fresh head
-    // would send a value the server may already have stored.
-    api.applyNodeSecret.mockRejectedValue(
+    vaultApi.setSharedBinding.mockRejectedValue(
       Object.assign(new Error("API error 503: node secret store unavailable"), {
         name: "ApiError",
         status: 503,
@@ -738,104 +557,22 @@ describe("useNodeSecrets", () => {
       await hook.result.current.refreshNodeSecretStatuses(activeGraph, [node]);
     });
 
-    let appliedResult = true;
-    await React.act(async () => {
-      appliedResult = await hook.result.current.applyConfiguredNodeSecret(
-        nodeId,
-        secretName,
-        "sk-once-only",
-      );
-    });
+    await expect(
+      hook.result.current.selectCredential(nodeId, secretName, selection),
+    ).rejects.toThrow("node secret store unavailable");
 
-    expect(appliedResult).toBe(false);
-    expect(api.applyNodeSecret).toHaveBeenCalledTimes(1);
+    expect(vaultApi.setSharedBinding).toHaveBeenCalledTimes(1);
     expect(api.getProjectNodeSecrets).toHaveBeenCalledTimes(1);
     expect(hook.result.current.nodeSecretStatuses).toMatchObject({
       [nodeId]: {
         [secretName]: {
-          state: "error",
-          message: "The secret could not be applied.",
+          state: "unconfigured",
         },
       },
     });
   });
 
-  it("keeps the head a conflict revealed so the next write lands", async () => {
-    const node = workflowNode();
-    // The head moved to 4 and moved again before the retry could land, so this
-    // attempt is reported rather than chased. What it must not do is stay stuck:
-    // the listing read during recovery is the next write's token.
-    const activeGraph = graph(projectId, graphId, 3);
-    api.getProjectNodeSecrets
-      .mockResolvedValueOnce(projectSecrets(activeGraph, false))
-      .mockResolvedValueOnce(projectSecrets(activeGraph, false, 4));
-    api.applyNodeSecret
-      .mockRejectedValueOnce(headMoved())
-      .mockRejectedValueOnce(headMoved())
-      .mockResolvedValueOnce(applied());
-    const hook = await renderHook(
-      ({ nodes }: { nodes: readonly WorkflowNode[] }) =>
-        useNodeSecrets(workspaceId, nodes),
-      { nodes: [node] },
-    );
-    await React.act(async () => {
-      await hook.result.current.refreshNodeSecretStatuses(activeGraph, [node]);
-    });
-
-    let firstAttempt = true;
-    await React.act(async () => {
-      firstAttempt = await hook.result.current.applyConfiguredNodeSecret(
-        nodeId,
-        secretName,
-        "sk-conflicted",
-      );
-    });
-    expect(firstAttempt).toBe(false);
-    expect(api.applyNodeSecret).toHaveBeenNthCalledWith(
-      2,
-      workspaceId,
-      activeGraph.id,
-      activeGraph.graphId,
-      nodeId,
-      secretName,
-      { value: "sk-conflicted", expected_head_sequence: 4 },
-    );
-    expect(hook.result.current.nodeSecretStatuses).toMatchObject({
-      [nodeId]: {
-        [secretName]: {
-          state: "error",
-          message: "The secret could not be applied.",
-        },
-      },
-    });
-
-    // Pressing Apply again must not need another listing: the token it holds
-    // already names head 4, which is what the server answered last.
-    let secondAttempt = false;
-    await React.act(async () => {
-      secondAttempt = await hook.result.current.applyConfiguredNodeSecret(
-        nodeId,
-        secretName,
-        "sk-conflicted",
-      );
-    });
-    expect(secondAttempt).toBe(true);
-    expect(api.applyNodeSecret).toHaveBeenNthCalledWith(
-      3,
-      workspaceId,
-      activeGraph.id,
-      activeGraph.graphId,
-      nodeId,
-      secretName,
-      { value: "sk-conflicted", expected_head_sequence: 4 },
-    );
-    expect(api.getProjectNodeSecrets).toHaveBeenCalledTimes(2);
-    expect(hook.result.current.nodeSecretStatuses).toMatchObject({
-      [nodeId]: { [secretName]: { state: "configured" } },
-    });
-  });
-
-  it("writes no secret when no listing has told it the head to guard", async () => {
+  it("writes no binding when no listing has told it the head to guard", async () => {
     const node = workflowNode();
     const activeGraph = graph(projectId, graphId, 3);
     api.getProjectNodeSecrets.mockRejectedValue(new Error("offline"));
@@ -861,14 +598,15 @@ describe("useNodeSecrets", () => {
     // A Project head starts at 0 and the API accepts 0, so a write with no
     // listing behind it would overwrite the live document rather than fail.
     await expect(
-      hook.result.current.applyConfiguredNodeSecret(nodeId, secretName, "sk-x"),
-    ).resolves.toBe(false);
+      hook.result.current.selectCredential(nodeId, secretName, selection),
+    ).rejects.toThrow("Save this node");
     await expect(
-      hook.result.current.removeConfiguredNodeSecret(nodeId, secretName),
-    ).resolves.toBe(false);
+      hook.result.current.selectCredential(nodeId, secretName, {
+        mode: "none",
+      }),
+    ).rejects.toThrow("Save this node");
 
-    expect(api.applyNodeSecret).not.toHaveBeenCalled();
-    expect(api.removeNodeSecret).not.toHaveBeenCalled();
+    expect(vaultApi.setSharedBinding).not.toHaveBeenCalled();
   });
 
   it("does not carry one Graph's head into another Graph of the same Project", async () => {
@@ -894,10 +632,12 @@ describe("useNodeSecrets", () => {
     });
 
     await expect(
-      hook.result.current.removeConfiguredNodeSecret(nodeId, secretName),
-    ).resolves.toBe(false);
+      hook.result.current.selectCredential(nodeId, secretName, {
+        mode: "none",
+      }),
+    ).rejects.toThrow("Save this node");
 
-    expect(api.removeNodeSecret).not.toHaveBeenCalled();
+    expect(vaultApi.setSharedBinding).not.toHaveBeenCalled();
     switchResponse.resolve(projectSecrets(switchingGraph, false));
   });
 });

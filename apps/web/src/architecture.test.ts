@@ -209,6 +209,8 @@ function workbenchSlice(module: string): string | null {
   return rest.slice(0, rest.indexOf("/"));
 }
 
+const CREDENTIALS = "features/credentials";
+
 /** A reducer the framework-free rule cannot apply to: the React host that runs them. */
 const REDUCER_REACT_HOST = "lib/state/use-effect-reducer.ts";
 
@@ -352,6 +354,32 @@ describe("module architecture", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("keeps features/credentials a leaf the workbench and Settings both draw from", () => {
+    // The node dialog and the Settings page share one add flow and one preset
+    // table; if credentials reached back into either host, they would cycle.
+    const offenders: string[] = [];
+    for (const [from, targets] of graph) {
+      if (!from.startsWith(`${CREDENTIALS}/`)) continue;
+      for (const to of targets) {
+        if (to.startsWith("features/") && !to.startsWith(`${CREDENTIALS}/`)) {
+          offenders.push(`${from} -> ${to}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+    // Its `.ts` modules other than hooks are pure state and data.
+    const pure = [...graph.keys()].filter(
+      (name) =>
+        name.startsWith(`${CREDENTIALS}/`) &&
+        name.endsWith(".ts") &&
+        !path.basename(name).startsWith("use"),
+    );
+    expect(pure).toContain(`${CREDENTIALS}/provider-presets.ts`);
+    for (const name of pure) {
+      expect(importsUiFramework(path.join(SRC_ROOT, name)), name).toEqual([]);
+    }
   });
 
   it("keeps extracted reducers free of the UI framework", () => {

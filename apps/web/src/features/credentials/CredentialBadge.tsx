@@ -111,6 +111,71 @@ export function VerificationBadge({
   );
 }
 
+const mark = stylex.create({
+  root: {
+    flexShrink: 0,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "6px",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 500,
+    whiteSpace: "nowrap",
+  },
+  /** A small dot in the status colour, inside a faint ring of the same. */
+  dot: {
+    flexShrink: 0,
+    width: "7px",
+    height: "7px",
+    borderRadius: "9999px",
+    backgroundColor: "currentColor",
+    boxShadow: "0 0 0 2.5px color-mix(in srgb, currentColor 18%, transparent)",
+  },
+  /** Nothing known yet: an open ring. */
+  open: {
+    backgroundColor: "transparent",
+    boxShadow: "inset 0 0 0 1.5px currentColor",
+  },
+  word: { color: tokens.colorMuted },
+  success: { color: tokens.colorSuccess },
+  warning: { color: tokens.colorWarning },
+  danger: { color: tokens.colorDanger },
+  neutral: { color: tokens.colorSubtle },
+});
+
+/**
+ * A verification result as a toned dot. Bare in a dense row, where its tooltip
+ * names it; `labelled` writes the word beside it.
+ */
+export function VerificationDot({
+  status,
+  labelled = false,
+}: {
+  status: CredentialVerificationStatus;
+  labelled?: boolean;
+}) {
+  const tone = credentialStatusTone(status);
+  const words = `${credentialStatusLabel[status]}: ${credentialStatusDescription[status]}`;
+  return (
+    <span
+      role="img"
+      aria-label={credentialStatusLabel[status]}
+      title={words}
+      data-verification-dot={status}
+      {...stylex.props(mark.root, mark[tone])}
+    >
+      <span
+        aria-hidden="true"
+        {...stylex.props(mark.dot, tone === "neutral" && mark.open)}
+      />
+      {labelled ? (
+        <span {...stylex.props(mark.word)}>
+          {credentialStatusLabel[status]}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 const callout = stylex.create({
   root: {
     display: "grid",
@@ -127,6 +192,7 @@ const callout = stylex.create({
   },
   icon: { marginTop: "1px" },
   title: { fontWeight: 600 },
+  body: { minWidth: 0, display: "grid", gap: "2px" },
   message: { color: tokens.colorText, overflowWrap: "anywhere" },
   success: {
     borderColor: `color-mix(in oklab, ${tokens.colorSuccess} 30%, transparent)`,
@@ -158,7 +224,8 @@ const TONE_ICON: Record<CredentialTone, typeof CircleCheck> = {
 };
 
 /**
- * One verification outcome, spelled out: `Verified · 42 models available`.
+ * One verification outcome, spelled out: its title, then what the provider
+ * said on the line below.
  * A danger or warning outcome is announced as an alert.
  */
 export function CredentialCallout({
@@ -178,10 +245,10 @@ export function CredentialCallout({
       {...stylex.props(callout.root, callout[tone])}
     >
       <Icon size={13} aria-hidden="true" {...stylex.props(callout.icon)} />
-      <span>
+      <span {...stylex.props(callout.body)}>
         <span {...stylex.props(callout.title)}>{title}</span>
         {children != null && children !== "" ? (
-          <span {...stylex.props(callout.message)}> · {children}</span>
+          <span {...stylex.props(callout.message)}>{children}</span>
         ) : null}
       </span>
     </p>

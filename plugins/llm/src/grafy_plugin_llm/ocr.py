@@ -9,16 +9,17 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import (
     NodeHttpEgressContract,
-    NodeHttpEgressInput,
     NodeSecretInput,
     PluginRuntimeContext,
 )
 from grafy_core.ports.node_secrets import NodeSecretResolverPort
-from pydantic import Field, SecretStr, StrictStr, field_validator
+from pydantic import Field, SecretStr, StrictStr, model_validator
 
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.openai_compatible import (
-    validate_openai_base_url,
+    DEFAULT_OPENAI_BASE_URL,
+    drop_legacy_base_url,
+    resolve_openai_base_url,
     verify_openai_compatible_api_key,
 )
 from grafy_plugin_llm.reasoning import (
@@ -34,13 +35,6 @@ _DEFAULT_SYSTEM_PROMPT = (
 
 
 class VisionLlmOcrConfig(NodeConfig):
-    base_url: StrictStr = Field(
-        default="https://api.openai.com/v1",
-        min_length=1,
-        title="Base URL",
-        description="OpenAI-compatible API base URL, including its version path.",
-        json_schema_extra=field_ui(advanced=True),
-    )
     model: StrictStr = Field(
         default="gpt-4.1-mini",
         min_length=1,
@@ -108,10 +102,10 @@ class VisionLlmOcrConfig(NodeConfig):
         json_schema_extra=field_ui(advanced=True),
     )
 
-    @field_validator("base_url")
+    @model_validator(mode="before")
     @classmethod
-    def validate_base_url(cls, value: str) -> str:
-        return validate_openai_base_url(value)
+    def _ignore_legacy_base_url(cls, data: object) -> object:
+        return drop_legacy_base_url(data)
 
 
 class VisionLlmOcrProvider(Protocol):
@@ -122,6 +116,7 @@ class VisionLlmOcrProvider(Protocol):
         config: VisionLlmOcrConfig,
         api_key: SecretStr,
         workspace_id: UUID,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
     ) -> DocumentOcrResult: ...
 
 
@@ -139,11 +134,13 @@ class VisionLlmOcrReader(DocumentOcr):
         api_key: SecretStr,
         workspace_id: UUID,
         provider: VisionLlmOcrProvider,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
     ) -> None:
         self._config = config
         self._api_key = api_key
         self._workspace_id = workspace_id
         self._provider = provider
+        self._base_url = base_url
 
     async def read(self, document: RasterImage | PdfFile) -> DocumentOcrResult:
         return await self._provider.process(
@@ -151,6 +148,7 @@ class VisionLlmOcrReader(DocumentOcr):
             config=self._config,
             api_key=self._api_key,
             workspace_id=self._workspace_id,
+            base_url=self._base_url,
         )
 
 
@@ -170,12 +168,11 @@ class VisionLlmOcrProviderOutput(NodeOutput):
     ]
 
 
-#: The credential this node reads with `context.secrets.require(OCR_API_KEY.name)`.
+#: The credential this node reads with `context.secrets.require_with_config(OCR_API_KEY.name)`.
 OCR_API_KEY = NodeSecretInput(
     name="api_key",
     title="API key",
     description="Write-only bearer credential for the configured API base URL.",
-    config_dependencies=("base_url",),
     provider_kind="openai_compatible",
     verifier=verify_openai_compatible_api_key,
 )
@@ -202,9 +199,7 @@ def build_vision_llm_ocr_provider_node(
         PluginRuntimeCapability.NODE_SECRETS,
     ),
     secret_inputs=(OCR_API_KEY,),
-    http_egress=NodeHttpEgressContract(
-        configured_inputs=(NodeHttpEgressInput(config_field="base_url"),),
-    ),
+    http_egress=NodeHttpEgressContract(dynamic_destinations=True),
 )
 @final
 class VisionLlmOcrProviderNode(
@@ -231,22 +226,23 @@ class VisionLlmOcrProviderNode(
     ) -> VisionLlmOcrProviderOutput:
         try:
             if context.secrets.workspace_id is not None:
-                api_key = await context.secrets.require(OCR_API_KEY.name)
+                resolved = await context.secrets.require_with_config(OCR_API_KEY.name)
             else:
-                api_key = await self._node_secrets.resolve_secret(
+                resolved = await self._node_secrets.resolve_secret_with_config(
                     workspace_id=context.workspace_id,
                     project_id=context.project_id,
                     graph_id=context.graph_id,
                     node_id=context.node_id,
                     name=OCR_API_KEY.name,
-                    dependencies={"base_url": config.base_url},
+                    dependencies={},
                     actor_user_id=context.actor_user_id,
                 )
+            api_key = resolved.value
+            base_url = resolve_openai_base_url(resolved.config)
         except Exception as exc:
             raise VisionLlmOcrProviderError(
                 "Vision LLM OCR could not resolve its API key for "
-                f"node {context.node_id!r}, model {config.model!r}, and base URL "
-                f"{config.base_url!r}"
+                f"node {context.node_id!r} and model {config.model!r}"
             ) from exc
         return VisionLlmOcrProviderOutput(
             engine=VisionLlmOcrReader(
@@ -254,5 +250,6 @@ class VisionLlmOcrProviderNode(
                 api_key=api_key,
                 workspace_id=context.workspace_id,
                 provider=self._provider,
+                base_url=base_url,
             )
         )

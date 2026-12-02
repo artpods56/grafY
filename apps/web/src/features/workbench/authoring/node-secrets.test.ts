@@ -65,7 +65,6 @@ describe("write-only node secret metadata", () => {
       deployment_default_available: false,
       effective_source: "shared_credential",
       effective_credential_id: "shared-key",
-      personal_override_mode: "none",
       provider_kind: "openai_compatible",
       shared_binding_mode: "credential",
       shared_credential_missing: false,

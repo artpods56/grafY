@@ -2,43 +2,47 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { FlaskConical, LoaderCircle, Plus } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Select } from "@/components/ui/select";
 import {
   createCredential,
   credentialVerificationFailure,
-  verifyCredential,
   type Credential,
-  type CredentialLocation,
-  type CredentialScope,
 } from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { CredentialBadge, CredentialCallout } from "./CredentialBadge";
+import { CredentialCallout } from "./CredentialBadge";
 import {
-  checkAllowsSaveAnyway,
   credentialFormReducer,
-  type CredentialCandidate,
-  type CredentialCheck,
+  type CredentialFormState,
 } from "./credential-form-state";
 import {
   credentialFieldLabel,
   credentialStatusLabel,
   credentialStatusTone,
-  providerDisplayName,
 } from "./credential-display";
+import {
+  BASE_URL_FIELD,
+  choiceFields,
+  credentialHost,
+  providerChoices,
+  type CredentialProvider,
+  type ProviderChoice,
+} from "./provider-presets";
+import { ProviderIcon } from "./ProviderIcon";
 
 export { credentialStatusLabel } from "./credential-display";
+export type { CredentialProvider } from "./provider-presets";
 
 const spin = stylex.keyframes({
   from: { transform: "rotate(0deg)" },
   to: { transform: "rotate(360deg)" },
 });
+
+const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 const styles = stylex.create({
   stack: { display: "grid", gap: "6px" },
@@ -46,33 +50,109 @@ const styles = stylex.create({
     display: "grid",
     boxSizing: "border-box",
     minWidth: 0,
+    gap: "14px",
+    padding: "14px",
+    borderRadius: tokens.radiusLg,
     borderWidth: "1px",
     borderStyle: "solid",
     borderColor: tokens.colorBorder,
     backgroundColor: tokens.colorSurface,
   },
-  formMd: { gap: "12px", padding: "14px", borderRadius: tokens.radiusLg },
-  header: {
+  /** Inside a dialog slot the slot is the frame: no second border around it. */
+  formBare: {
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: "transparent",
+  },
+  /** The step's one top row: the way back, then what the step is. */
+  nav: {
     minWidth: 0,
     display: "flex",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: "8px",
+    gap: "6px",
+  },
+  /**
+   * The way back, pulled out by the button's own inline padding so its arrow
+   * sits on the content's left edge rather than indented from it.
+   */
+  back: {
+    flexShrink: 0,
+    marginInlineStart: "-10px",
+    color: {
+      default: tokens.colorSubtle,
+      ":hover:not(:disabled)": tokens.colorTextEmphasis,
+    },
   },
   title: {
     margin: 0,
+    minWidth: 0,
+    flexGrow: 1,
     color: tokens.colorTextEmphasis,
     fontSize: tokens.fontSizeMd,
     fontWeight: 600,
   },
-  scope: { display: "grid", gap: "3px" },
-  helper: {
+  /** Two columns: the four known providers as a square, Custom underneath. */
+  tiles: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: "8px",
+  },
+  /** One preset: the provider's mark large and bare, its name beside it. */
+  tile: {
+    height: "auto",
+    minWidth: 0,
+    justifyContent: "flex-start",
+    gap: "12px",
+    paddingBlock: "12px",
+    paddingInline: "12px",
+    borderWidth: 0,
+    borderRadius: tokens.radiusLg,
+    backgroundColor: {
+      default: tokens.colorSurface,
+      ":hover:not(:disabled)": tokens.colorSurfaceRaised,
+    },
+    boxShadow: {
+      default: `inset 0 0 0 1px ${tokens.colorBorder}`,
+      ":hover:not(:disabled)": `inset 0 0 0 1px ${tokens.colorBorderStrong}`,
+    },
+    whiteSpace: "normal",
+    textAlign: "start",
+    lineHeight: 1.3,
+  },
+  /** An odd last tile takes the whole row instead of leaving half of it empty. */
+  tileWide: { gridColumn: "1 / -1" },
+  tileText: { minWidth: 0, display: "grid", gap: "2px" },
+  tileName: {
+    color: tokens.colorTextEmphasis,
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 600,
+  },
+  tileDescription: {
+    color: tokens.colorSubtle,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 400,
+  },
+  /** The chosen provider: its mark, its name, and the endpoint the key is for. */
+  identity: {
+    minWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+  },
+  identityText: { minWidth: 0, display: "grid", gap: "2px" },
+  identityDetail: {
     margin: 0,
+    minWidth: 0,
+    overflow: "hidden",
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,
     lineHeight: 1.4,
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
-  fields: { display: "grid", gap: "8px" },
+  mono: { fontFamily: MONO_FONT },
+  fields: { display: "grid", gap: "10px" },
   /** Two columns where there is room: the full-page credential manager. */
   fieldsGrid: {
     gridTemplateColumns: {
@@ -82,7 +162,8 @@ const styles = stylex.create({
     gap: "10px 12px",
   },
   /** One column: a narrow dialog, where a URL needs the whole line. */
-  fieldsStack: { gridTemplateColumns: "minmax(0, 1fr)", gap: "10px" },
+  fieldsStack: { gridTemplateColumns: "minmax(0, 1fr)" },
+  wide: { gridColumn: "1 / -1" },
   actions: {
     display: "flex",
     alignItems: "center",
@@ -101,115 +182,189 @@ const styles = stylex.create({
   },
 });
 
-export interface CredentialProvider {
-  kind: string;
-  fields: readonly string[];
-  defaults?: Readonly<Record<string, string>>;
-  /** Whether the provider can check a key; hides "Test key" when it cannot. */
-  supportsVerification?: boolean;
+const ICON_SIZE = 13;
+
+/**
+ * The name a key is saved under: what was typed, else the endpoint's host for
+ * a key whose endpoint was typed in, else the provider's name.
+ */
+function defaultLabel(choice: ProviderChoice, baseUrl: string | undefined) {
+  if (choice.preset.editUrl) {
+    const host = credentialHost(baseUrl);
+    if (host) return host;
+  }
+  return choice.preset.name;
 }
 
-const SCOPE_HELP: Record<CredentialScope, string> = {
-  personal: "Only you can use this key.",
-  shared: "Members who can run graphs in this workspace can use it.",
-};
-
-function credentialLocation(
-  scope: CredentialScope,
-  workspaceId: string,
-): CredentialLocation {
-  return scope === "shared" ? { scope, workspaceId } : { scope: "personal" };
-}
-
-/** The candidate key the form holds now, or nothing while it is incomplete. */
-function readCandidate(
-  form: HTMLFormElement,
-  provider: CredentialProvider,
-): (CredentialCandidate & { label: string }) | null {
+/** The key the form holds now, or nothing while it is incomplete. */
+function readCandidate(form: HTMLFormElement, choice: ProviderChoice) {
   const data = new FormData(form);
   const label = data.get("label");
   const value = data.get("value");
-  if (typeof label !== "string" || typeof value !== "string" || !value) {
-    return null;
+  if (typeof value !== "string" || !value) return null;
+  const config: Record<string, string> = {};
+  for (const field of choiceFields(choice)) {
+    const entry = data.get(field);
+    if (typeof entry === "string" && entry.trim()) config[field] = entry.trim();
   }
-  const config = Object.fromEntries(
-    provider.fields.flatMap((field) => {
-      const entry = data.get(field);
-      return typeof entry === "string" && entry.trim()
-        ? [[field, entry.trim()]]
-        : [];
-    }),
-  );
-  return { label, value, provider_kind: provider.kind, config };
+  const typed = typeof label === "string" ? label.trim() : "";
+  return {
+    label: typed || defaultLabel(choice, config[BASE_URL_FIELD]),
+    value,
+    config,
+  };
 }
 
-function Spinner({ size }: { size: number }) {
+function Spinner() {
   return (
     <LoaderCircle
-      size={size}
+      size={ICON_SIZE}
       aria-hidden="true"
       {...stylex.props(styles.spinner)}
     />
   );
 }
 
-function CheckCallout({ check }: { check: CredentialCheck }) {
-  if (check.kind === "error") {
-    return (
-      <CredentialCallout tone="danger" title="Test failed">
-        {check.message}
-      </CredentialCallout>
-    );
-  }
-  const { status, message, account_hint } = check.verification;
+function BackButton({
+  label,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
   return (
-    <CredentialCallout
-      tone={credentialStatusTone(status)}
-      title={credentialStatusLabel[status]}
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      disabled={disabled}
+      data-credential-back="true"
+      xstyle={styles.back}
+      onClick={onClick}
     >
-      {[message, account_hint].filter(Boolean).join(" · ")}
-    </CredentialCallout>
+      <ArrowLeft size={ICON_SIZE} aria-hidden="true" />
+      {label}
+    </Button>
+  );
+}
+
+/** Custom keys go last, so the known providers stay together at the top. */
+function tileOrder(choices: readonly ProviderChoice[]) {
+  return [
+    ...choices.filter((choice) => !choice.preset.editUrl),
+    ...choices.filter((choice) => choice.preset.editUrl),
+  ];
+}
+
+/** Step 1: one tile per provider preset. */
+function ProviderStep({
+  choices,
+  selected,
+  bare,
+  onBack,
+  onCancel,
+  onChoose,
+}: {
+  choices: readonly ProviderChoice[];
+  /** The tile picked before coming back to this step, if any. */
+  selected: string | undefined;
+  bare: boolean;
+  /** Back to whatever the host showed before the form. */
+  onBack?: () => void;
+  /** Close the form in place, where the host has nothing to go back to. */
+  onCancel?: () => void;
+  onChoose: (choice: ProviderChoice) => void;
+}) {
+  const tiles = tileOrder(choices);
+  const oddLast = tiles.length % 2 === 1 ? tiles.length - 1 : -1;
+  return (
+    <div
+      role="group"
+      aria-label="Choose a provider"
+      data-credential-form="choosing"
+      {...stylex.props(styles.form, bare && styles.formBare)}
+    >
+      <div {...stylex.props(styles.nav)}>
+        {onBack && <BackButton label="Back" onClick={onBack} />}
+        <h4 {...stylex.props(styles.title)}>Choose a provider</h4>
+        {onCancel && (
+          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
+      <div {...stylex.props(styles.tiles)}>
+        {tiles.map((choice, index) => (
+          <Button
+            key={choice.id}
+            type="button"
+            variant="secondary"
+            data-provider-choice={choice.id}
+            aria-pressed={choice.id === selected}
+            xstyle={[styles.tile, index === oddLast && styles.tileWide]}
+            onClick={() => onChoose(choice)}
+          >
+            <ProviderIcon name={choice.preset.icon} size="lg" />
+            <span {...stylex.props(styles.tileText)}>
+              <span {...stylex.props(styles.tileName)}>
+                {choice.preset.name}
+              </span>
+              <span {...stylex.props(styles.tileDescription)}>
+                {choice.preset.description}
+              </span>
+            </span>
+          </Button>
+        ))}
+      </div>
+    </div>
   );
 }
 
 /**
- * Adds one provider key to the personal or the shared vault. "Test key" checks
- * the pasted key without saving it; "Verify & save" checks it and saves it,
- * and "Save anyway" keeps a key the provider could not be asked about.
+ * Adds one provider key to the Workspace, in two steps: which provider
+ * (skipped when there is only one), then the key and its endpoint. A key made
+ * inside a Workspace always belongs to it. "Verify & save" asks the provider
+ * about the key before keeping it, and "Save anyway" keeps a key the provider
+ * could not be asked about.
  */
 export function CredentialForm({
   workspaceId,
   providers,
-  scopes,
   layout = "grid",
   keyLabel = "API key",
+  startOpen = false,
+  onCancel,
   onSaved,
 }: {
   workspaceId: string;
   providers: readonly CredentialProvider[];
-  scopes: readonly CredentialScope[];
-  /** The field grid: `grid` for the full page, `stack` for a narrow dialog. */
+  /** `grid` for the full page, `stack` for a narrow dialog slot. */
   layout?: "grid" | "stack";
   /** The key field's label, e.g. the node's own name for its secret. */
   keyLabel?: string;
+  /** Open at the first step instead of behind an "Add credential" button. */
+  startOpen?: boolean;
+  /**
+   * Leaving the form: the host that opened it takes the slot back, through a
+   * "Back" at the top. Without it the form closes itself with "Cancel".
+   */
+  onCancel?: () => void;
   onSaved: (saved: Credential) => Promise<unknown>;
 }) {
+  const choices = React.useMemo(() => providerChoices(providers), [providers]);
+  const canChoose = choices.length > 1;
   const [state, dispatch] = useEffectReducer(
     credentialFormReducer,
-    { kind: "closed" },
+    (): CredentialFormState =>
+      !startOpen
+        ? { kind: "closed" }
+        : canChoose
+          ? { kind: "choosing" }
+          : { kind: "editing" },
     (effect, dispatch) => {
-      if (effect.kind === "test") {
-        void verifyCredential(effect.location, effect.candidate).then(
-          (verification) => dispatch({ kind: "tested", verification }),
-          (error: unknown) =>
-            dispatch({
-              kind: "test-failed",
-              message: credentialVerificationFailure(error).message,
-            }),
-        );
-        return;
-      }
-      void createCredential(effect.location, effect.body).then(
+      void createCredential(effect.workspaceId, effect.body).then(
         (saved) => {
           dispatch({ kind: "resolve", saved });
           void onSaved(saved).catch(() => undefined);
@@ -220,13 +375,18 @@ export function CredentialForm({
     },
     { flush: "sync" },
   );
-  const [kind, setKind] = React.useState<string>();
-  const [scope, setScope] = React.useState<CredentialScope>();
-  const provider = providers.find((item) => item.kind === kind) ?? providers[0];
-  const activeScope =
-    scope && scopes.includes(scope) ? scope : (scopes[0] ?? "personal");
-  const iconSize = 13;
-  if (!provider || scopes.length === 0) return null;
+  const [choiceId, setChoiceId] = React.useState<string>();
+  /** The host of a typed-in endpoint: what an unnamed key will be called. */
+  const [typedHost, setTypedHost] = React.useState<string | null>(null);
+  const choice =
+    choices.find((item) => item.id === choiceId) ?? choices[0] ?? null;
+  if (!choice) return null;
+
+  const bare = layout === "stack" && startOpen;
+  const close = () => {
+    dispatch({ kind: "close" });
+    onCancel?.();
+  };
 
   if (state.kind === "closed" || state.kind === "saved") {
     return (
@@ -245,115 +405,155 @@ export function CredentialForm({
           size="sm"
           variant="dashed"
           block
-          onClick={() => dispatch({ kind: "open" })}
+          onClick={() => dispatch({ kind: "open", choose: canChoose })}
         >
-          <Plus size={iconSize} aria-hidden="true" />
+          <Plus size={ICON_SIZE} aria-hidden="true" />
           Add credential
         </Button>
       </div>
     );
   }
 
+  if (state.kind === "choosing") {
+    return (
+      <ProviderStep
+        choices={choices}
+        selected={choiceId}
+        bare={bare}
+        onBack={onCancel}
+        onCancel={onCancel ? undefined : close}
+        onChoose={(next) => {
+          setChoiceId(next.id);
+          setTypedHost(null);
+          dispatch({ kind: "choose" });
+        }}
+      />
+    );
+  }
+
+  const { provider, preset } = choice;
   const saving = state.kind === "saving";
-  const testing = state.kind === "testing";
-  const busy = saving || testing;
-  const check = state.kind === "editing" ? state.check : undefined;
-  const canSaveAnyway =
-    (state.kind === "failed" && state.canSave) || checkAllowsSaveAnyway(check);
-  const canTest = provider.supportsVerification !== false;
+  const canSaveAnyway = state.kind === "failed" && state.canSave;
+  const canVerify = provider.supportsVerification !== false;
+  const presetUrl = preset.baseUrl || provider.defaults?.[BASE_URL_FIELD];
+  const showUrlInput = preset.editUrl || !presetUrl;
+  const fixedUrl = showUrlInput ? null : presetUrl;
+  const configFields = choiceFields(choice).filter(
+    (field) => field !== BASE_URL_FIELD || showUrlInput,
+  );
+  const submitLabel = canVerify
+    ? saving
+      ? "Verifying…"
+      : "Verify & save"
+    : saving
+      ? "Saving…"
+      : "Save";
+  // One way back: to the tiles when there were tiles, else out to the host.
+  const back = canChoose
+    ? {
+        label: "Providers",
+        onClick: () => dispatch({ kind: "change-provider" }),
+      }
+    : onCancel
+      ? { label: "Back", onClick: onCancel }
+      : null;
 
   return (
     <form
       aria-label="Add credential"
       data-credential-form={state.kind}
-      {...stylex.props(styles.form, styles.formMd)}
+      data-provider-preset={preset.id}
+      {...stylex.props(styles.form, bare && styles.formBare)}
       onChange={(event) => {
         const target = event.target;
-        dispatch({
-          kind: "edit",
-          field: target instanceof HTMLInputElement ? target.name : "",
-        });
+        if (
+          target instanceof HTMLInputElement &&
+          target.name === BASE_URL_FIELD
+        ) {
+          setTypedHost(credentialHost(target.value.trim()));
+        }
+        dispatch({ kind: "edit" });
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (busy) return;
-        const candidate = readCandidate(event.currentTarget, provider);
+        if (saving) return;
+        const candidate = readCandidate(event.currentTarget, choice);
         if (!candidate) return;
         const save_if_unverified =
           event.nativeEvent instanceof SubmitEvent &&
           event.nativeEvent.submitter?.getAttribute("value") === "save-anyway";
         dispatch({
           kind: "submit",
-          location: credentialLocation(activeScope, workspaceId),
+          workspaceId,
           body: {
-            provider_kind: candidate.provider_kind,
+            provider_kind: provider.kind,
             label: candidate.label,
             value: candidate.value,
-            verify: true,
+            verify: canVerify,
             verify_config: candidate.config,
             save_if_unverified,
           },
         });
       }}
     >
-      <div {...stylex.props(styles.header)}>
-        <h4 {...stylex.props(styles.title)}>New credential</h4>
-        {providers.length === 1 && (
-          <CredentialBadge tone="outline">
-            {providerDisplayName(provider.kind)}
-          </CredentialBadge>
-        )}
-      </div>
-      {scopes.length > 1 && (
-        <div {...stylex.props(styles.scope)}>
-          <SegmentedControl
-            size="md"
-            aria-label="Credential scope"
-            value={activeScope}
-            disabled={busy}
-            options={scopes.map((option) => ({
-              value: option,
-              label: option === "personal" ? "Personal" : "Shared",
-            }))}
-            onValueChange={setScope}
+      {back && (
+        <div {...stylex.props(styles.nav)}>
+          <BackButton
+            label={back.label}
+            disabled={saving}
+            onClick={back.onClick}
           />
-          <p {...stylex.props(styles.helper)}>{SCOPE_HELP[activeScope]}</p>
         </div>
       )}
+      <div {...stylex.props(styles.identity)}>
+        <ProviderIcon name={preset.icon} size="lg" />
+        <div {...stylex.props(styles.identityText)}>
+          <h4 {...stylex.props(styles.title)}>{preset.name}</h4>
+          {fixedUrl ? (
+            <p
+              data-credential-url="fixed"
+              title={fixedUrl}
+              {...stylex.props(styles.identityDetail, styles.mono)}
+            >
+              <input type="hidden" name={BASE_URL_FIELD} value={fixedUrl} />
+              {fixedUrl}
+            </p>
+          ) : (
+            <p {...stylex.props(styles.identityDetail)}>{preset.description}</p>
+          )}
+        </div>
+      </div>
       <div
         {...stylex.props(
           styles.fields,
           layout === "stack" ? styles.fieldsStack : styles.fieldsGrid,
         )}
       >
-        {providers.length > 1 && (
-          <Field label="Provider">
-            <Select
-              value={provider.kind}
-              disabled={busy}
-              onChange={(event) => setKind(event.currentTarget.value)}
-            >
-              {providers.map(({ kind: option }) => (
-                <option key={option} value={option}>
-                  {providerDisplayName(option)}
-                </option>
-              ))}
-            </Select>
+        {configFields.map((field) => (
+          <Field
+            key={`${choice.id}:${field}`}
+            label={credentialFieldLabel(field)}
+            xstyle={field === BASE_URL_FIELD ? styles.wide : undefined}
+          >
+            <TextInput
+              name={field}
+              type="url"
+              mono
+              placeholder="https://…"
+              defaultValue={
+                field === BASE_URL_FIELD
+                  ? presetUrl
+                  : provider.defaults?.[field]
+              }
+              disabled={saving}
+              required
+            />
           </Field>
-        )}
-        <Field label="Label">
-          <TextInput
-            name="label"
-            placeholder="e.g. Team gateway"
-            maxLength={160}
-            disabled={busy}
-            required
-          />
-        </Field>
+        ))}
         <Field label={keyLabel}>
           <TextInput
             name="value"
-            placeholder="Paste key"
+            placeholder={preset.keyHint ?? "Paste key"}
             type="password"
             mono
             autoComplete="off"
@@ -362,28 +562,19 @@ export function CredentialForm({
             data-1p-ignore
             data-lpignore="true"
             data-bwignore
-            disabled={busy}
+            disabled={saving}
             required
           />
         </Field>
-        {provider.fields.map((field) => (
-          <Field
-            key={`${provider.kind}:${field}`}
-            label={credentialFieldLabel(field)}
-          >
-            <TextInput
-              name={field}
-              type="url"
-              mono
-              placeholder="https://…"
-              defaultValue={provider.defaults?.[field]}
-              disabled={busy}
-              required={field !== "base_url"}
-            />
-          </Field>
-        ))}
+        <Field label="Name" aside="Optional">
+          <TextInput
+            name="label"
+            placeholder={(preset.editUrl && typedHost) || preset.name}
+            maxLength={160}
+            disabled={saving}
+          />
+        </Field>
       </div>
-      {check && <CheckCallout check={check} />}
       {state.kind === "failed" && (
         <CredentialCallout
           tone={state.canSave ? "warning" : "danger"}
@@ -393,9 +584,9 @@ export function CredentialForm({
         </CredentialCallout>
       )}
       <div {...stylex.props(styles.actions)}>
-        <Button type="submit" size="sm" variant="primary" disabled={busy}>
-          {saving ? <Spinner size={iconSize} /> : null}
-          {saving ? "Verifying…" : "Verify & save"}
+        <Button type="submit" size="sm" variant="primary" disabled={saving}>
+          {saving ? <Spinner /> : null}
+          {submitLabel}
         </Button>
         {canSaveAnyway && (
           <Button
@@ -403,61 +594,23 @@ export function CredentialForm({
             value="save-anyway"
             size="sm"
             variant="secondary"
-            disabled={busy}
+            disabled={saving}
           >
             Save anyway
           </Button>
         )}
-        {canTest && (
+        {!onCancel && (
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            disabled={busy}
-            onClick={(event) => {
-              const form = event.currentTarget.form;
-              if (!form) return;
-              // Testing needs the key and its settings, not a label.
-              for (const element of form.elements) {
-                if (
-                  element instanceof HTMLInputElement &&
-                  element.name !== "label" &&
-                  !element.reportValidity()
-                ) {
-                  return;
-                }
-              }
-              const candidate = readCandidate(form, provider);
-              if (!candidate) return;
-              dispatch({
-                kind: "test",
-                location: credentialLocation(activeScope, workspaceId),
-                candidate: {
-                  provider_kind: candidate.provider_kind,
-                  value: candidate.value,
-                  config: candidate.config,
-                },
-              });
-            }}
+            disabled={saving}
+            xstyle={styles.push}
+            onClick={close}
           >
-            {testing ? (
-              <Spinner size={iconSize} />
-            ) : (
-              <FlaskConical size={iconSize} aria-hidden="true" />
-            )}
-            {testing ? "Testing…" : "Test key"}
+            Cancel
           </Button>
         )}
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          xstyle={styles.push}
-          onClick={() => dispatch({ kind: "close" })}
-        >
-          Cancel
-        </Button>
       </div>
     </form>
   );

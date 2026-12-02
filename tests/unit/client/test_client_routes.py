@@ -11,7 +11,6 @@ from pydantic import SecretStr
 
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
-    UserCredentialOverrideMode,
 )
 
 from grafy_client import (
@@ -93,12 +92,11 @@ def _organization_payload(
 def _node_secret_detail_payload(
     *,
     shared_mode: str = "none",
-    personal_mode: str = "none",
 ) -> dict[str, Any]:
     return {
         "node_id": "llm",
         "name": "api_key",
-        "configured": shared_mode != "none" or personal_mode != "none",
+        "configured": shared_mode != "none",
         "provider_kind": "openai",
         "effective_source": "shared_credential" if shared_mode != "none" else "none",
         "effective_credential_id": (
@@ -116,13 +114,6 @@ def _node_secret_detail_payload(
         ),
         "shared_credential_label": "Team Key" if shared_mode == "credential" else None,
         "shared_credential_missing": False,
-        "personal_override_mode": personal_mode,
-        "personal_credential_id": (
-            str(CREDENTIAL_ID) if personal_mode == "credential" else None
-        ),
-        "personal_credential_label": (
-            "My Key" if personal_mode == "credential" else None
-        ),
         "deployment_default_available": True,
         "supports_verification": True,
     }
@@ -393,21 +384,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         ),
     ),
     RouteCase(
-        name="projects.delete_secret",
-        call=lambda c: c.projects.delete_secret(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            node_id="llm",
-            secret_name="api_key",
-            head=_head(7),
-        ),
-        expected_method="DELETE",
-        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/nodes/llm/secrets/api_key",
-        expected_query={"expected_head_sequence": ["7"]},
-        response_status=204,
-    ),
-    RouteCase(
         name="projects.set_secret_shared_binding",
         call=lambda c: c.projects.set_secret_shared_binding(
             WORKSPACE_ID,
@@ -431,29 +407,6 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
         },
         response_json=_node_secret_detail_payload(shared_mode="credential"),
         assert_result=lambda r: assert_eq(r.shared_credential_id, CREDENTIAL_ID),
-    ),
-    RouteCase(
-        name="projects.set_secret_personal_selection",
-        call=lambda c: c.projects.set_secret_personal_selection(
-            WORKSPACE_ID,
-            PROJECT_ID,
-            graph_id="main",
-            node_id="llm",
-            secret_name="api_key",
-            mode=UserCredentialOverrideMode.CREDENTIAL,
-            credential_id=CREDENTIAL_ID,
-        ),
-        expected_method="PUT",
-        expected_path=(
-            f"{PROJECTS}/{PROJECT_ID}/graphs/main/nodes/llm/secrets/api_key"
-            "/personal-selection"
-        ),
-        expected_json={
-            "mode": "credential",
-            "credential_id": str(CREDENTIAL_ID),
-        },
-        response_json=_node_secret_detail_payload(personal_mode="credential"),
-        assert_result=lambda r: assert_eq(r.personal_credential_id, CREDENTIAL_ID),
     ),
     RouteCase(
         name="projects.verify_secret.saved",

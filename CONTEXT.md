@@ -259,19 +259,14 @@ _Avoid_: execution, workflow run
 
 ### Provider credential
 
-An encrypted, write-only provider key with a label, provider kind, and verification
-status. A Personal credential belongs to a user. A Shared credential belongs to one
-Workspace, and only members with `manage_secrets` can create, rotate, verify, or
-delete it in the vault. A node's Graph binding can select a Shared credential,
-require a Personal credential, or select a deployment default. A user's selection
-takes precedence for Runs that user starts. Selections live outside the Graph
-document and its checkpoints.
-
-A Shared credential's Graph binding contributes its revision to the Workspace's
-fingerprints. A binding that requires Personal credentials contributes the binding
-mode. Personal selections and Personal credential identities stay out of shared
-fingerprints. Runs still share stored results and in-flight work at the Workspace
-fingerprint.
+A Provider credential belongs to exactly one Workspace. Workspace members with
+`manage_secrets` can create, rotate, verify, and delete credentials; members
+with `view_project` can list them. A node secret binding selects a Workspace
+credential or an explicitly selected deployment default. An unbound slot has
+no usable key. Members with `edit_project` can change the binding, and members
+with `start_run` can run using it. There are
+no personal credential scopes or per-user node overrides. A Personal Workspace
+keeps its credentials private through Workspace membership.
 
 ### Library artifact
 

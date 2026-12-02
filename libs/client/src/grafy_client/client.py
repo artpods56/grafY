@@ -18,7 +18,6 @@ from grafy_core.domain.collaboration import (
 )
 from grafy_core.domain.credentials import (
     SharedCredentialBindingMode,
-    UserCredentialOverrideMode,
 )
 from grafy_core.domain.graph_documents import GraphDocument
 
@@ -37,7 +36,6 @@ from .models import (
     InstanceState,
     NodeCatalog,
     NodeSecretDetail,
-    NodeSecretStatus,
     Project,
     ProjectCheckpoint,
     ProjectCheckpointSummary,
@@ -346,36 +344,6 @@ class ProjectClient:
         )
         return ProjectHead.model_validate(_mapping(payload)["head"])
 
-    async def configure_secret(
-        self,
-        workspace_id: UUID,
-        project_id: UUID,
-        *,
-        graph_id: str,
-        node_id: str,
-        secret_name: str,
-        value: SecretStr,
-        head: ProjectHead,
-    ) -> NodeSecretStatus:
-        secret = value.get_secret_value()
-        if secret == "":
-            raise ValueError("Node secret value must not be empty")
-        payload = await self._transport.request_json(
-            operation="configure node secret",
-            method="PUT",
-            path=self._path(
-                workspace_id,
-                f"/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/"
-                f"{secret_name}",
-            ),
-            json_payload={
-                "value": secret,
-                "expected_head_sequence": head.collaboration_sequence,
-            },
-            sensitive_values=(secret,),
-        )
-        return NodeSecretStatus.model_validate(payload)
-
     async def list_folders(self, workspace_id: UUID) -> list[ProjectFolder]:
         payload = await self._transport.request_json(
             operation="list project folders",
@@ -581,27 +549,6 @@ class ProjectClient:
         )
         return ProjectNodeSecrets.model_validate(payload)
 
-    async def delete_secret(
-        self,
-        workspace_id: UUID,
-        project_id: UUID,
-        *,
-        graph_id: str,
-        node_id: str,
-        secret_name: str,
-        head: ProjectHead,
-    ) -> None:
-        _ = await self._transport.send(
-            operation="delete node secret",
-            method="DELETE",
-            path=self._path(
-                workspace_id,
-                f"/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/"
-                f"{secret_name}",
-            ),
-            params={"expected_head_sequence": head.collaboration_sequence},
-        )
-
     async def set_secret_shared_binding(
         self,
         workspace_id: UUID,
@@ -628,34 +575,6 @@ class ProjectClient:
                     str(credential_id) if credential_id is not None else None
                 ),
                 "expected_head_sequence": head.collaboration_sequence,
-            },
-        )
-        return NodeSecretDetail.model_validate(payload)
-
-    async def set_secret_personal_selection(
-        self,
-        workspace_id: UUID,
-        project_id: UUID,
-        *,
-        graph_id: str,
-        node_id: str,
-        secret_name: str,
-        mode: UserCredentialOverrideMode | Literal["none"],
-        credential_id: UUID | None = None,
-    ) -> NodeSecretDetail:
-        payload = await self._transport.request_json(
-            operation="set node secret personal selection",
-            method="PUT",
-            path=self._path(
-                workspace_id,
-                f"/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/"
-                f"{secret_name}/personal-selection",
-            ),
-            json_payload={
-                "mode": str(mode),
-                "credential_id": (
-                    str(credential_id) if credential_id is not None else None
-                ),
             },
         )
         return NodeSecretDetail.model_validate(payload)

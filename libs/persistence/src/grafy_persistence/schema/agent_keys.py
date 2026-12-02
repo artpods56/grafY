@@ -1,9 +1,7 @@
 """Encrypted per-Agent model key SQL schema (ADR 0021, issue #202).
 
-One row per Agent, keyed by where the Agent sits. The columns are seal material and
-binding only — there is no column a key could be read out of. See
-``grafy_core.domain.agent_keys`` for why the binding is the Agent's coordinates and not
-an operator contract, which is what separates this from ``node_secrets``.
+One row per Agent stores the encrypted key and binds it to the Agent's Graph
+coordinates. See ``grafy_core.domain.agent_keys`` for the binding contract.
 """
 
 from sqlalchemy import (

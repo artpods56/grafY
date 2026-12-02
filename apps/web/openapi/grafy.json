@@ -1477,52 +1477,6 @@
         "title": "ConfigureAgentCommand",
         "type": "object"
       },
-      "ConfigureNodeSecretRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "expected_head_sequence": {
-            "minimum": 0.0,
-            "title": "Expected Head Sequence",
-            "type": "integer"
-          },
-          "value": {
-            "format": "password",
-            "title": "Value",
-            "type": "string",
-            "writeOnly": true
-          }
-        },
-        "required": [
-          "value",
-          "expected_head_sequence"
-        ],
-        "title": "ConfigureNodeSecretRequest",
-        "type": "object"
-      },
-      "ConfigureNodeSecretResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "configured": {
-            "title": "Configured",
-            "type": "boolean"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "node_id": {
-            "title": "Node Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "node_id",
-          "name",
-          "configured"
-        ],
-        "title": "ConfigureNodeSecretResponse",
-        "type": "object"
-      },
       "ConfirmationRequestedPayload": {
         "additionalProperties": false,
         "description": "The turn stopped before a further tool call, and asks a person to go on.\n\nThe model wanted more calls than a turn may make unprompted. The call it asked\nfor is not stored and not run; a person's reply is a new turn, which carries on\nfrom the results already in the conversation.",
@@ -1929,6 +1883,17 @@
       "CredentialResponse": {
         "additionalProperties": false,
         "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1957,9 +1922,6 @@
           "provider_kind": {
             "title": "Provider Kind",
             "type": "string"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/CredentialScope"
           },
           "supports_verification": {
             "title": "Supports Verification",
@@ -2014,7 +1976,6 @@
         },
         "required": [
           "id",
-          "scope",
           "provider_kind",
           "label",
           "key_hint",
@@ -2029,14 +1990,6 @@
         ],
         "title": "CredentialResponse",
         "type": "object"
-      },
-      "CredentialScope": {
-        "enum": [
-          "personal",
-          "shared"
-        ],
-        "title": "CredentialScope",
-        "type": "string"
       },
       "CredentialVerificationFailureDetail": {
         "additionalProperties": false,
@@ -5724,10 +5677,8 @@
       },
       "NodeSecretSource": {
         "enum": [
-          "personal_credential",
           "shared_credential",
           "deployment_default",
-          "inline_legacy",
           "none"
         ],
         "type": "string"
@@ -5788,42 +5739,6 @@
           "node_id": {
             "title": "Node Id",
             "type": "string"
-          },
-          "personal_credential_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Personal Credential Id"
-          },
-          "personal_credential_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Personal Credential Label"
-          },
-          "personal_override_mode": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UserCredentialOverrideMode"
-              },
-              {
-                "const": "none",
-                "type": "string"
-              }
-            ],
-            "default": "none",
-            "title": "Personal Override Mode"
           },
           "provider_kind": {
             "default": "generic",
@@ -6199,40 +6114,6 @@
         ],
         "title": "PersonalAccessTokenScope",
         "type": "string"
-      },
-      "PersonalCredentialSelectionRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "credential_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Credential Id"
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UserCredentialOverrideMode"
-              },
-              {
-                "const": "none",
-                "type": "string"
-              }
-            ],
-            "title": "Mode"
-          }
-        },
-        "required": [
-          "mode"
-        ],
-        "title": "PersonalCredentialSelectionRequest",
-        "type": "object"
       },
       "PluginSpecResponse": {
         "properties": {
@@ -8050,7 +7931,6 @@
       "SharedCredentialBindingMode": {
         "enum": [
           "credential",
-          "personal",
           "deployment_default"
         ],
         "title": "SharedCredentialBindingMode",
@@ -9082,15 +8962,6 @@
           }
         ],
         "title": "UploadTargetResponse"
-      },
-      "UserCredentialOverrideMode": {
-        "enum": [
-          "credential",
-          "shared",
-          "deployment_default"
-        ],
-        "title": "UserCredentialOverrideMode",
-        "type": "string"
       },
       "UserMessagePayload": {
         "additionalProperties": false,
@@ -10441,312 +10312,6 @@
         "summary": "Submit Feedback",
         "tags": [
           "feedback"
-        ]
-      }
-    },
-    "/v1/me/credentials": {
-      "get": {
-        "operationId": "list_personal_credentials_v1_me_credentials_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "provider_kind",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Provider Kind"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialListResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "List Personal Credentials",
-        "tags": [
-          "credentials"
-        ]
-      },
-      "post": {
-        "operationId": "create_personal_credential_v1_me_credentials_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateCredentialRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialVerificationFailureResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Create Personal Credential",
-        "tags": [
-          "credentials"
-        ]
-      }
-    },
-    "/v1/me/credentials/verify": {
-      "post": {
-        "operationId": "verify_personal_candidate_v1_me_credentials_verify_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VerifyCandidateCredentialRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialVerificationResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Verify Personal Candidate",
-        "tags": [
-          "credentials"
-        ]
-      }
-    },
-    "/v1/me/credentials/{credential_id}": {
-      "delete": {
-        "operationId": "delete_personal_credential_v1_me_credentials__credential_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "credential_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Credential Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Delete Personal Credential",
-        "tags": [
-          "credentials"
-        ]
-      },
-      "patch": {
-        "operationId": "update_personal_credential_v1_me_credentials__credential_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "credential_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Credential Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateCredentialRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialVerificationFailureResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Update Personal Credential",
-        "tags": [
-          "credentials"
-        ]
-      }
-    },
-    "/v1/me/credentials/{credential_id}/verify": {
-      "post": {
-        "operationId": "verify_saved_personal_credential_v1_me_credentials__credential_id__verify_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "credential_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Credential Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/VerifySavedCredentialRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          }
-        ],
-        "summary": "Verify Saved Personal Credential",
-        "tags": [
-          "credentials"
         ]
       }
     },
@@ -17073,291 +16638,6 @@
         "summary": "Stream Node Preview",
         "tags": [
           "runs"
-        ]
-      }
-    },
-    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}": {
-      "delete": {
-        "operationId": "delete_node_secret_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "graph_id",
-            "required": true,
-            "schema": {
-              "title": "Graph Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "node_id",
-            "required": true,
-            "schema": {
-              "title": "Node Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Workspace Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "expected_head_sequence",
-            "required": true,
-            "schema": {
-              "minimum": 0,
-              "title": "Expected Head Sequence",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Delete Node Secret",
-        "tags": [
-          "node secrets"
-        ]
-      },
-      "put": {
-        "operationId": "configure_node_secret_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "graph_id",
-            "required": true,
-            "schema": {
-              "title": "Graph Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "node_id",
-            "required": true,
-            "schema": {
-              "title": "Node Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Workspace Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConfigureNodeSecretRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConfigureNodeSecretResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Configure Node Secret",
-        "tags": [
-          "node secrets"
-        ]
-      }
-    },
-    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/personal-selection": {
-      "put": {
-        "operationId": "set_personal_selection_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__secrets__name__personal_selection_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "graph_id",
-            "required": true,
-            "schema": {
-              "title": "Graph Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "node_id",
-            "required": true,
-            "schema": {
-              "title": "Node Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "workspace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Workspace Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PersonalCredentialSelectionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NodeSecretStatusResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "APIKeyCookie": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Set Personal Selection",
-        "tags": [
-          "node secrets"
         ]
       }
     },

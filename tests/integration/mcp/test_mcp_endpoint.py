@@ -49,7 +49,11 @@ def test_mcp_admits_only_a_bearer_personal_access_token(tmp_path: Path) -> None:
         "get_geo_render",
         "create_artifact",
         "list_authorable_artifact_types",
+        "get_node_secrets",
+        "bind_node_secret",
+        "verify_node_secret",
     } <= names
+    assert names.isdisjoint({"set_node_secret", "delete_node_secret"})
 
 
 def test_artifact_authoring_rest_round_trips(tmp_path: Path) -> None:

@@ -230,12 +230,6 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
     sectionKey: string,
     open: boolean,
   ) => void;
-  onOperatorApplySecret?: (
-    cardId: string,
-    name: string,
-    value: string,
-  ) => Promise<boolean>;
-  onOperatorRemoveSecret?: (cardId: string, name: string) => Promise<boolean>;
   onOperatorAddPlug?: (cardId: string, portName: string) => void;
   onOperatorRemovePlug?: (
     cardId: string,
@@ -535,8 +529,6 @@ export function CellCanvas({
   onOperatorRun,
   onOperatorConfigChange,
   onOperatorToggleConfigSection,
-  onOperatorApplySecret,
-  onOperatorRemoveSecret,
   onOperatorAddPlug,
   onOperatorRemovePlug,
   onOperatorToggleAppendix,
@@ -2189,8 +2181,6 @@ export function CellCanvas({
             onRemovePlug={editable ? onOperatorRemovePlug : undefined}
             onConfigChange={editable ? onOperatorConfigChange : undefined}
             onToggleConfigSection={onOperatorToggleConfigSection}
-            onApplySecret={editable ? onOperatorApplySecret : undefined}
-            onRemoveSecret={editable ? onOperatorRemoveSecret : undefined}
             onToggleAppendix={onOperatorToggleAppendix}
             onPickServiceEngine={editable ? onPickServiceEngine : undefined}
           />

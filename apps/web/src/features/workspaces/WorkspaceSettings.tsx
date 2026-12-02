@@ -493,10 +493,8 @@ export function WorkspaceSettings() {
 
             <WorkspaceCredentials
               workspaceId={workspace.id}
-              canManageShared={workspace.capabilities.includes(
-                "manage_secrets",
-              )}
-              canViewShared={workspace.capabilities.includes("view_project")}
+              canManage={workspace.capabilities.includes("manage_secrets")}
+              canView={workspace.capabilities.includes("view_project")}
             />
 
             {workspace.kind === "shared" ? (

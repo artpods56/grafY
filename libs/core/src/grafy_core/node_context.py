@@ -9,6 +9,7 @@ from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.ports.node_secrets import (
     NodeSecretResolverPort,
+    ResolvedNodeSecret,
     UnavailableNodeSecretResolver,
 )
 
@@ -118,14 +119,9 @@ class NodeSecrets:
 
     actor_user_id: UUID | None = None
 
-    async def require(self, name: str) -> SecretStr:
-        """Read one secret this node declared.
-
-        A name the node did not declare raises immediately. A declared secret that
-        neither the graph nor the deployment carries is a state of the graph, so it
-        surfaces as the user-facing failure the node would have raised itself.
-        """
-
+    def _prepare_resolution(
+        self, name: str
+    ) -> tuple["NodeSecretInput", UUID, dict[str, JsonValue]]:
         declaration: NodeSecretInput | None = None
         for candidate in self.secret_inputs:
             if candidate.name == name:
@@ -150,8 +146,38 @@ class NodeSecrets:
                 f"Node {self.node_id!r} secret {name!r} dependency {exc.args[0]!r} "
                 "is not in the node's configuration"
             ) from exc
+        return declaration, workspace_id, dependencies
+
+    async def require(self, name: str) -> SecretStr:
+        """Read one secret this node declared.
+
+        A name the node did not declare raises immediately. A declared secret that
+        neither the graph nor the deployment carries is a state of the graph, so it
+        surfaces as the user-facing failure the node would have raised itself.
+        """
+
+        declaration, workspace_id, dependencies = self._prepare_resolution(name)
         try:
             return await self.resolver.resolve_secret(
+                workspace_id=workspace_id,
+                project_id=self.project_id,
+                graph_id=self.graph_id,
+                node_id=self.node_id,
+                name=name,
+                dependencies=dependencies,
+                actor_user_id=self.actor_user_id,
+            )
+        except Exception as exc:
+            raise UserFacingNodeError(
+                f"Node {self.node_id!r} could not resolve its {declaration.title}"
+            ) from exc
+
+    async def require_with_config(self, name: str) -> ResolvedNodeSecret:
+        """Read one secret this node declared together with its bound config."""
+
+        declaration, workspace_id, dependencies = self._prepare_resolution(name)
+        try:
+            return await self.resolver.resolve_secret_with_config(
                 workspace_id=workspace_id,
                 project_id=self.project_id,
                 graph_id=self.graph_id,

@@ -13,7 +13,6 @@ if TYPE_CHECKING:
         IdentityRepositoryPort,
         SecurityAuditRepositoryPort,
     )
-    from grafy_core.ports.node_secrets import NodeSecretRepositoryPort
     from grafy_core.ports.projects import ProjectRepositoryPort
 
 
@@ -68,9 +67,6 @@ class CollaborationUnitOfWorkPort(TransactionPort, Protocol):
 
     @property
     def projects(self) -> "ProjectRepositoryPort": ...
-
-    @property
-    def node_secrets(self) -> "NodeSecretRepositoryPort": ...
 
     @property
     def identity(self) -> "IdentityRepositoryPort": ...

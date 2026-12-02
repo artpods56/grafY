@@ -8,11 +8,6 @@ from uuid import UUID
 PROVIDER_KIND_PATTERN = r"^[a-z][a-z0-9_]{0,127}$"
 
 
-class CredentialScope(StrEnum):
-    PERSONAL = "personal"
-    SHARED = "shared"
-
-
 class CredentialVerificationStatus(StrEnum):
     UNVERIFIED = "unverified"
     VALID = "valid"
@@ -38,9 +33,7 @@ class CredentialVerificationResult:
 @dataclass(repr=False)
 class EncryptedCredential:
     id: UUID
-    scope: CredentialScope
-    owner_user_id: UUID | None
-    workspace_id: UUID | None
+    workspace_id: UUID
     provider_kind: str
     label: str
     key_hint: str | None
@@ -57,10 +50,6 @@ class EncryptedCredential:
     updated_at: datetime
 
     def __post_init__(self) -> None:
-        if (self.owner_user_id is not None) != (
-            self.scope == CredentialScope.PERSONAL
-        ) or (self.workspace_id is not None) != (self.scope == CredentialScope.SHARED):
-            raise ValueError("Credential owner must match its scope")
         if re.fullmatch(PROVIDER_KIND_PATTERN, self.provider_kind) is None:
             raise ValueError("Invalid credential provider kind")
         if not self.label.strip() or len(self.label) > 160:
@@ -84,13 +73,6 @@ class EncryptedCredential:
 
 class SharedCredentialBindingMode(StrEnum):
     CREDENTIAL = "credential"
-    PERSONAL = "personal"
-    DEPLOYMENT_DEFAULT = "deployment_default"
-
-
-class UserCredentialOverrideMode(StrEnum):
-    CREDENTIAL = "credential"
-    SHARED = "shared"
     DEPLOYMENT_DEFAULT = "deployment_default"
 
 
@@ -104,19 +86,5 @@ class NodeSharedCredentialBinding:
     mode: SharedCredentialBindingMode
     credential_id: UUID | None
     updated_by_user_id: UUID | None
-    created_at: datetime
-    updated_at: datetime
-
-
-@dataclass
-class NodeUserCredentialOverride:
-    workspace_id: UUID
-    project_id: UUID
-    graph_id: str
-    node_id: str
-    name: str
-    user_id: UUID
-    mode: UserCredentialOverrideMode
-    credential_id: UUID | None
     created_at: datetime
     updated_at: datetime

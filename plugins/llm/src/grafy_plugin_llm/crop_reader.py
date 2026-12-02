@@ -12,16 +12,19 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import (
     NodeHttpEgressContract,
-    NodeHttpEgressInput,
     PluginRuntimeContext,
 )
 from grafy_core.ports.node_secrets import NodeSecretResolverPort
-from pydantic import Field, SecretStr, StrictStr, field_validator
+from pydantic import Field, SecretStr, StrictStr, model_validator
 
 from grafy_plugin_llm.crop_sheet import SHEET_FORMAT_VERSION
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.ocr import OCR_API_KEY
-from grafy_plugin_llm.openai_compatible import validate_openai_base_url
+from grafy_plugin_llm.openai_compatible import (
+    DEFAULT_OPENAI_BASE_URL,
+    drop_legacy_base_url,
+    resolve_openai_base_url,
+)
 from grafy_plugin_llm.reasoning import (
     REASONING_EFFORT_LABELS,
     ReasoningEffortChoice,
@@ -37,13 +40,6 @@ _MAX_WAVE_BATCH_SIZE = 128
 
 
 class VisionLlmCropReaderConfig(NodeConfig):
-    base_url: StrictStr = Field(
-        default="https://api.openai.com/v1",
-        min_length=1,
-        title="Base URL",
-        description="OpenAI-compatible API base URL, including its version path.",
-        json_schema_extra=field_ui(advanced=True),
-    )
     model: StrictStr = Field(
         default="gpt-4.1-mini",
         min_length=1,
@@ -138,10 +134,10 @@ class VisionLlmCropReaderConfig(NodeConfig):
         json_schema_extra=field_ui(advanced=True),
     )
 
-    @field_validator("base_url")
+    @model_validator(mode="before")
     @classmethod
-    def validate_base_url(cls, value: str) -> str:
-        return validate_openai_base_url(value)
+    def _ignore_legacy_base_url(cls, data: object) -> object:
+        return drop_legacy_base_url(data)
 
 
 class VisionLlmCropReaderError(UserFacingNodeError):
@@ -156,6 +152,7 @@ class VisionLlmCropReaderProvider(Protocol):
         config: VisionLlmCropReaderConfig,
         api_key: SecretStr,
         workspace_id: UUID,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
     ) -> list[TextReading]: ...
 
 
@@ -178,11 +175,13 @@ class VisionLlmCropTextReader(CropTextReader):
         api_key: SecretStr,
         workspace_id: UUID,
         provider: VisionLlmCropReaderProvider,
+        base_url: str = DEFAULT_OPENAI_BASE_URL,
     ) -> None:
         self._config = config
         self._api_key = api_key
         self._workspace_id = workspace_id
         self._provider = provider
+        self._base_url = base_url
 
     @property
     def preferred_batch_size(self) -> int:
@@ -196,7 +195,7 @@ class VisionLlmCropTextReader(CropTextReader):
 
     def cache_identity(self) -> ServiceCacheIdentity:
         options: dict[str, object] = {
-            "base_url": self._config.base_url,
+            "base_url": self._base_url,
             "model": self._config.model,
             "system_prompt": self._config.system_prompt,
             "user_prompt": self._config.user_prompt,
@@ -224,6 +223,7 @@ class VisionLlmCropTextReader(CropTextReader):
             config=self._config,
             api_key=self._api_key,
             workspace_id=self._workspace_id,
+            base_url=self._base_url,
         )
 
 
@@ -264,9 +264,7 @@ def build_vision_llm_crop_reader_node(
         PluginRuntimeCapability.NODE_SECRETS,
     ),
     secret_inputs=(OCR_API_KEY,),
-    http_egress=NodeHttpEgressContract(
-        configured_inputs=(NodeHttpEgressInput(config_field="base_url"),),
-    ),
+    http_egress=NodeHttpEgressContract(dynamic_destinations=True),
 )
 @final
 class VisionLlmCropReaderNode(
@@ -297,22 +295,23 @@ class VisionLlmCropReaderNode(
     ) -> VisionLlmCropReaderOutput:
         try:
             if context.secrets.workspace_id is not None:
-                api_key = await context.secrets.require(OCR_API_KEY.name)
+                resolved = await context.secrets.require_with_config(OCR_API_KEY.name)
             else:
-                api_key = await self._node_secrets.resolve_secret(
+                resolved = await self._node_secrets.resolve_secret_with_config(
                     workspace_id=context.workspace_id,
                     project_id=context.project_id,
                     graph_id=context.graph_id,
                     node_id=context.node_id,
                     name=OCR_API_KEY.name,
-                    dependencies={"base_url": config.base_url},
+                    dependencies={},
                     actor_user_id=context.actor_user_id,
                 )
+            api_key = resolved.value
+            base_url = resolve_openai_base_url(resolved.config)
         except Exception as exc:
             raise VisionLlmCropReaderError(
                 "Vision LLM text recognizer could not resolve its API key for "
-                f"node {context.node_id!r}, model {config.model!r}, and base URL "
-                f"{config.base_url!r}"
+                f"node {context.node_id!r} and model {config.model!r}"
             ) from exc
         return VisionLlmCropReaderOutput(
             recognizer=VisionLlmCropTextReader(
@@ -320,5 +319,6 @@ class VisionLlmCropReaderNode(
                 api_key=api_key,
                 workspace_id=context.workspace_id,
                 provider=self._provider,
+                base_url=base_url,
             )
         )

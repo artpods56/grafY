@@ -45,10 +45,14 @@ from grafy_api.v1.routes.node_secrets.dependencies import (
     node_secret_service,
     run_service,
 )
-from grafy_api.v1.routes.node_secrets.models import ConfigureNodeSecretRequest
+from grafy_api.v1.routes.node_secrets.models import (
+    NodeSecretStatusResponse,
+    SharedCredentialBindingRequest,
+)
 
 from tests.integration.node_secrets.test_node_secrets import (
     SECRET_TEST_PLUGIN,
+    _create_credential,
     _encryption_key,
     _secret_document,
     _secret_project,
@@ -103,6 +107,7 @@ class Stage:
 
     api: GrafyApi
     project_id: UUID
+    credential_id: UUID
     runs: _RecordingRuns | None
     resources: AppResources
     room: Room | None = None
@@ -110,6 +115,19 @@ class Stage:
     @property
     def secrets(self) -> NodeSecretsApi:
         return self.api.workspace(WORKSPACE_ID).node_secrets
+
+    def bind(self, credential_id: UUID | None) -> NodeSecretStatusResponse:
+        return self.secrets.set_shared_binding_ok(
+            self.project_id,
+            MAIN_GRAPH_ID,
+            "llm",
+            "api_key",
+            SharedCredentialBindingRequest(
+                mode="credential" if credential_id is not None else "none",
+                credential_id=credential_id,
+                expected_head_sequence=0,
+            ),
+        )
 
     @property
     def projects(self) -> ProjectsApi:
@@ -132,13 +150,14 @@ def _stage(tmp_path: Path, name: str, *, announce: bool = True) -> Iterator[Stag
     registry.install(TEXT)
     registry.freeze()
 
-    async def prepare() -> UUID:
+    async def prepare() -> tuple[UUID, UUID]:
         async with database.engine.begin() as connection:
             await connection.run_sync(metadata.create_all)
         await seed_shared_workspace(database)
-        return await _secret_project(database, document=_secret_document())
+        project_id = await _secret_project(database, document=_secret_document())
+        return project_id, await _create_credential(database, registry, PLAINTEXT)
 
-    project_id = asyncio.run(prepare())
+    project_id, credential_id = asyncio.run(prepare())
     service = _secret_service(database, registry, key=_encryption_key())
     components = build_workbench_components(
         plugin_registry=registry,
@@ -168,6 +187,7 @@ def _stage(tmp_path: Path, name: str, *, announce: bool = True) -> Iterator[Stag
             yield Stage(
                 api=GrafyApi(client),
                 project_id=project_id,
+                credential_id=credential_id,
                 runs=recorder,
                 resources=get_resources(client.app),
             )
@@ -175,17 +195,9 @@ def _stage(tmp_path: Path, name: str, *, announce: bool = True) -> Iterator[Stag
             asyncio.run(database.dispose())
 
 
-def _secret_request(sequence: int = 0) -> ConfigureNodeSecretRequest:
-    return ConfigureNodeSecretRequest(
-        value=SecretStr(PLAINTEXT), expected_head_sequence=sequence
-    )
-
-
 def test_configuring_a_secret_recomputes_the_project(tmp_path: Path) -> None:
     with _stage(tmp_path, "apply.sqlite3") as stage:
-        configured = stage.secrets.configure_secret_ok(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", _secret_request()
-        )
+        configured = stage.bind(stage.credential_id)
 
         assert configured.configured is True
         # One recompute of the Project the secret belongs to, asked for after the write:
@@ -196,17 +208,13 @@ def test_configuring_a_secret_recomputes_the_project(tmp_path: Path) -> None:
 
 def test_removing_a_secret_recomputes_the_project(tmp_path: Path) -> None:
     with _stage(tmp_path, "remove.sqlite3") as stage:
-        stage.secrets.configure_secret_ok(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", _secret_request()
-        )
+        stage.bind(stage.credential_id)
         assert stage.runs is not None
         stage.runs.calls.clear()
 
-        removed = stage.secrets.remove_secret(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", 0
-        )
+        removed = stage.bind(None)
 
-        assert removed.status_code == 204
+        assert not removed.configured
         # A removal moves the node's fingerprint exactly as an apply does, so it is owed
         # the same recompute — and it, too, is asked for after the row is gone.
         assert stage.runs.calls == [(WORKSPACE_ID, stage.project_id, (False,))]
@@ -220,15 +228,9 @@ def test_a_failing_recompute_leaves_a_configured_secret_answered_as_configured(
         stage.runs.error = RuntimeError("instance derivation unavailable")
         caplog.set_level("ERROR")
 
-        configured = stage.secrets.configure_secret_ok(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", _secret_request()
-        )
+        configured = stage.bind(stage.credential_id)
 
-        assert configured.model_dump(mode="json") == {
-            "node_id": "llm",
-            "name": "api_key",
-            "configured": True,
-        }
+        assert configured.effective_credential_id == stage.credential_id
         assert stage.secrets.list_secrets_ok(stage.project_id).secrets[0].configured
         assert _publish_failures(caplog) == 1
         # The failure is not swallowed: the write is answered and the recompute is reported.
@@ -239,19 +241,14 @@ def test_a_failing_recompute_leaves_a_removal_answered_as_removed(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     with _stage(tmp_path, "remove-fails.sqlite3") as stage:
-        stage.secrets.configure_secret_ok(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", _secret_request()
-        )
+        stage.bind(stage.credential_id)
         assert stage.runs is not None
         stage.runs.error = RuntimeError("instance derivation unavailable")
         caplog.set_level("ERROR")
 
-        removed = stage.secrets.remove_secret(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", 0
-        )
+        removed = stage.bind(None)
 
-        assert removed.status_code == 204
-        assert removed.content == b""
+        assert not removed.configured
         assert (
             stage.secrets.list_secrets_ok(stage.project_id).secrets[0].configured
             is False
@@ -272,16 +269,12 @@ def test_a_secret_write_never_moves_the_collaboration_head(tmp_path: Path) -> No
     with _stage(tmp_path, "head.sqlite3", announce=False) as stage:
         before = stage.projects.get_head_ok(stage.project_id)
 
-        configured = stage.secrets.configure_secret_ok(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", _secret_request()
-        )
+        configured = stage.bind(stage.credential_id)
         mid = stage.projects.get_head_ok(stage.project_id)
-        removed = stage.secrets.remove_secret(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", 0
-        )
+        removed = stage.bind(None)
 
         assert configured.configured is True
-        assert removed.status_code == 204
+        assert not removed.configured
         after = stage.projects.get_head_ok(stage.project_id)
         for head in (mid, after):
             assert head.collaboration_sequence == before.collaboration_sequence == 0
@@ -347,13 +340,21 @@ def _room_stage(tmp_path: Path, name: str) -> Iterator[Stage]:
         registry.install(family)
     registry.freeze()
 
-    async def prepare() -> UUID:
+    async def prepare() -> tuple[UUID, UUID]:
         async with database.engine.begin() as connection:
             await connection.run_sync(metadata.create_all)
         await seed_shared_workspace(database)
-        return await _secret_project(database, document=_llm_document())
+        project_id = await _secret_project(database, document=_llm_document())
+        credential_id = await _create_credential(
+            database,
+            registry,
+            PLAINTEXT,
+            provider_kind="openai_compatible",
+            dependencies={"base_url": "https://llm.example/v1"},
+        )
+        return project_id, credential_id
 
-    project_id = asyncio.run(prepare())
+    project_id, credential_id = asyncio.run(prepare())
     service = _secret_service(database, registry)
     components = build_workbench_components(
         plugin_registry=registry,
@@ -394,6 +395,7 @@ def _room_stage(tmp_path: Path, name: str) -> Iterator[Stage]:
                     yield Stage(
                         api=GrafyApi(client),
                         project_id=project_id,
+                        credential_id=credential_id,
                         runs=None,
                         resources=resources,
                         room=room,
@@ -416,16 +418,12 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
         head = stage.projects.get_head_ok(stage.project_id)
         assert head.collaboration_sequence == 0
 
-        configured = stage.secrets.configure_secret_ok(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", _secret_request()
-        )
+        configured = stage.bind(stage.credential_id)
         applied = stage.room.until("instances.changed", limit=6, timeout=5)
         assert [item["node_id"] for item in applied["changed"]] == ["llm"]
 
-        removed = stage.secrets.remove_secret(
-            stage.project_id, MAIN_GRAPH_ID, "llm", "api_key", 0
-        )
-        assert removed.status_code == 204
+        removed = stage.bind(None)
+        assert not removed.configured
         after_removal = stage.room.until("instances.changed", limit=6, timeout=5)
         assert [item["node_id"] for item in after_removal["changed"]] == ["llm"]
 

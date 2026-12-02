@@ -134,9 +134,7 @@ export interface CellNodeRunState {
 }
 
 /**
- * What the secret store knows about a graph's write-only keys. The caller owns
- * the store, so this adapter only reads statuses and the saved nodes a key is
- * bound to.
+ * Credential statuses and saved nodes for one Graph. The caller owns the store.
  */
 export interface CellNodeSecretState {
   statuses: Readonly<Record<string, WorkflowNodeSecretStatuses>>;
@@ -148,14 +146,14 @@ export interface CellNodeSecretState {
     workspaceId: string;
     canManageShared: boolean;
     canEditShared: boolean;
-    canSelectPersonal: boolean;
+    canVerify: boolean;
+    settingsHref?: string;
   };
 }
 
 /**
- * Each key a node declares, with its status. A key saved for settings that
- * have since changed cannot be trusted, so a configured status only counts
- * while the binding it was saved for still holds.
+ * Each credential slot a node declares, with its status. A configured binding
+ * is stale if the node's local settings differ from the saved settings.
  */
 function nodeSecretSurface(
   node: AuthoredGraphNode,
@@ -188,7 +186,10 @@ function nodeSecretSurface(
               workspaceId: vault.workspaceId,
               canManageShared: vault.canManageShared,
               canEditShared: vault.canEditShared,
-              canSelectPersonal: vault.canSelectPersonal,
+              canVerify: vault.canVerify,
+              ...(vault.settingsHref
+                ? { settingsHref: vault.settingsHref }
+                : {}),
               credentials: vault.credentials.filter(
                 (credential) => credential.provider_kind === input.providerKind,
               ),

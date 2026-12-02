@@ -4,7 +4,6 @@ from uuid import UUID
 
 from grafy_core.domain.credentials import (
     PROVIDER_KIND_PATTERN,
-    CredentialScope,
     CredentialVerificationStatus,
 )
 from grafy_core.domain.node_secrets import JsonValue
@@ -25,7 +24,6 @@ class CredentialResponse(CredentialApiModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(from_attributes=True)
 
     id: UUID
-    scope: CredentialScope
     provider_kind: str
     label: str
     key_hint: str | None
@@ -37,6 +35,7 @@ class CredentialResponse(CredentialApiModel):
     verified_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    base_url: str | None = None
 
 
 class CredentialListResponse(CredentialApiModel):
