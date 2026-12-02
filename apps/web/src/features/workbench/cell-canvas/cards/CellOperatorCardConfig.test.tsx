@@ -316,7 +316,7 @@ describe("CellOperatorCard credentials dialog", () => {
   }
 
   const COMPATIBILITY =
-    "Works with OpenRouter, OpenAI, Gemini, Ollama and other compatible providers";
+    "Works with OpenRouter, OpenAI, Anthropic, Gemini, Mistral, DeepSeek, Groq, xAI, Ollama and other compatible providers";
 
   function buttonNamed(root: ParentNode, text: string) {
     return (
@@ -370,7 +370,7 @@ describe("CellOperatorCard credentials dialog", () => {
     expect(trigger).not.toBeNull();
     await React.act(async () => trigger!.click());
     const choices = document.body.querySelectorAll("[data-vault-draft-choice]");
-    expect(choices.length).toBe(5);
+    expect(choices.length).toBe(10);
     const choice = document.body.querySelector<HTMLElement>(
       `[data-vault-draft-choice="${preset}"]`,
     );

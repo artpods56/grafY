@@ -88,7 +88,12 @@ describe("CredentialForm", () => {
       "MistralMistral AI platform",
       "OpenRouter200+ models, one key",
       "OpenAIOpenAI platform",
+      "AnthropicClaude models",
       "GeminiGoogle AI Studio",
+      "MistralMistral AI platform",
+      "DeepSeekDeepSeek platform",
+      "GroqFast inference",
+      "xAIGrok models",
       "OllamaOllama Cloud",
       "CustomAny compatible endpoint",
     ]);

@@ -19,9 +19,13 @@ export interface CredentialProvider {
 export type ProviderIconName =
   | "openrouter"
   | "openai"
+  | "anthropic"
   | "gemini"
-  | "ollama"
   | "mistral"
+  | "deepseek"
+  | "groq"
+  | "xai"
+  | "ollama"
   | "globe"
   | "server"
   | "key";
@@ -70,6 +74,16 @@ export const OPENAI_COMPATIBLE_PRESETS: readonly ProviderPreset[] = [
     editUrl: false,
   },
   {
+    id: "anthropic",
+    providerKind: OPENAI_COMPATIBLE,
+    name: "Anthropic",
+    description: "Claude models",
+    icon: "anthropic",
+    baseUrl: "https://api.anthropic.com/v1",
+    keyHint: "sk-ant-…",
+    editUrl: false,
+  },
+  {
     id: "gemini",
     providerKind: OPENAI_COMPATIBLE,
     name: "Gemini",
@@ -77,6 +91,44 @@ export const OPENAI_COMPATIBLE_PRESETS: readonly ProviderPreset[] = [
     icon: "gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     keyHint: "AIza…",
+    editUrl: false,
+  },
+  {
+    id: "mistral",
+    providerKind: OPENAI_COMPATIBLE,
+    name: "Mistral",
+    description: "Mistral AI platform",
+    icon: "mistral",
+    baseUrl: "https://api.mistral.ai/v1",
+    editUrl: false,
+  },
+  {
+    id: "deepseek",
+    providerKind: OPENAI_COMPATIBLE,
+    name: "DeepSeek",
+    description: "DeepSeek platform",
+    icon: "deepseek",
+    baseUrl: "https://api.deepseek.com/v1",
+    editUrl: false,
+  },
+  {
+    id: "groq",
+    providerKind: OPENAI_COMPATIBLE,
+    name: "Groq",
+    description: "Fast inference",
+    icon: "groq",
+    baseUrl: "https://api.groq.com/openai/v1",
+    keyHint: "gsk_…",
+    editUrl: false,
+  },
+  {
+    id: "xai",
+    providerKind: OPENAI_COMPATIBLE,
+    name: "xAI",
+    description: "Grok models",
+    icon: "xai",
+    baseUrl: "https://api.x.ai/v1",
+    keyHint: "xai-…",
     editUrl: false,
   },
   {
