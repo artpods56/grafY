@@ -82,7 +82,7 @@ def test_catalog_artifact_types_declare_preview_kinds() -> None:
     assert kinds["file.tiff"] is ArtifactPreviewKind.TIFF
     assert kinds["file.webp"] is ArtifactPreviewKind.IMAGE
     assert kinds["file.bmp"] is ArtifactPreviewKind.IMAGE
-    assert kinds["file.pdf"] is ArtifactPreviewKind.FILE
+    assert kinds["file.pdf"] is ArtifactPreviewKind.PDF
     assert kinds["file.xlsx"] is ArtifactPreviewKind.FILE
     assert kinds["file.geojson"] is ArtifactPreviewKind.TEXT
     assert kinds["file.json"] is ArtifactPreviewKind.TEXT

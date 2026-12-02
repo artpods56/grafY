@@ -257,7 +257,7 @@ class ArtifactImageService:
             tiler_renderer_version=self._config.tiler_renderer_version,
         )
 
-        if _matches_current_etag(if_none_match, etag):
+        if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
 
         info = await self._tiler.info(source)
@@ -290,7 +290,7 @@ class ArtifactImageService:
             tiler_renderer_version=self._config.tiler_renderer_version,
         )
 
-        if _matches_current_etag(if_none_match, etag):
+        if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
 
         image = await self._tiler.tile(source, z=z, x=x, y=y, extension=extension)
@@ -320,7 +320,7 @@ class ArtifactImageService:
             tiler_renderer_version=self._config.tiler_renderer_version,
         )
 
-        if _matches_current_etag(if_none_match, etag):
+        if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
 
         image = await self._tiler.thumbnail(source, edge=edge)
@@ -328,7 +328,7 @@ class ArtifactImageService:
         return ImageRead(image.body, image.content_type, etag)
 
 
-def _matches_current_etag(if_none_match: str | None, etag: str) -> bool:
+def matches_current_etag(if_none_match: str | None, etag: str) -> bool:
     # check if have this resource
     if if_none_match is None:
         return False
