@@ -77,13 +77,16 @@ uses while a card is dragged. Its socket faces the source. When the footprint
 overlaps a card, the outline reads **No space** and releasing the wire cancels
 the gesture.
 
-A free drop opens a searchable list docked on the footprint's header line, or
-above it when a preview card already occupies the slot. It groups compatible
-nodes in the same Pack order as Add node. A solid
-pipe ending in a circle connector connects the source to the empty socket. Hover highlights a row. A click
-or arrow key selects it, checks the row, and draws the actual card with its
-matching socket at the drop. The card may need more space than the initial
-footprint. A blocked preview shows **No space**.
+A free drop opens a searchable list whose search bar docks directly on the
+footprint's header line (matching the selected card header pill), with the
+compatible node list rising above it — or flipping below the card when space
+near the top edge is tight. It groups compatible nodes in the same Pack order
+as Add node. A solid pipe ending in a circle connector connects the source to
+the empty socket without being obscured by the selector. Hover highlights a
+row. A click or arrow key selects it, checks the row, updates the header
+placeholder to the selected node title, and draws the actual card in place
+beneath the header with its matching socket at the drop. The card may need more
+space than the initial footprint. A blocked preview shows **No space**.
 
 A second click on the row, a double-click, Enter, or a click on the preview
 confirms the selection. From an empty selection, Enter first selects the top

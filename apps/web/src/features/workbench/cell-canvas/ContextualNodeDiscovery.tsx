@@ -28,6 +28,8 @@ import { portColor, previewPoints } from "./cell-canvas-interaction-reducer";
 import { cellCornerRadius, type CellGlassLook } from "./cell-glass-stage";
 import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
 import {
+  CARD_HEADER_HEIGHT,
+  CARD_PLATE_INSET_X,
   CELL_SIZE,
   cellToWorldOrigin,
   type CellRect,
@@ -95,6 +97,7 @@ export interface ContextualNodeDiscoveryProps {
 
 const POPUP_MARGIN = 12;
 const POPUP_MAX_HEIGHT = 320;
+const MIN_POPUP_WIDTH = 196;
 const SLOT_GAP = 10;
 interface ViewportGeometry {
   layoutWidth: number;
@@ -171,6 +174,12 @@ const s = stylex.create({
     color: tokens.colorSubtle,
     borderBottom: `1px solid ${tokens.colorBorder}`,
   },
+  searchWrapHeader: {
+    borderBottomWidth: 0,
+    padding: "2px 10px",
+    backgroundColor: tokens.colorAccent,
+    color: tokens.colorOnAccent,
+  },
   search: {
     width: "100%",
     minWidth: 0,
@@ -180,6 +189,21 @@ const s = stylex.create({
     outline: "none",
     fontSize: tokens.fontSizeSm,
     height: { default: 28, "@media (pointer: coarse)": 44 },
+  },
+  searchHeader: {
+    color: tokens.colorOnAccent,
+    fontSize: "12px",
+    fontWeight: 500,
+    height: { default: 26, "@media (pointer: coarse)": 44 },
+    "::placeholder": {
+      color: "color-mix(in srgb, currentColor 58%, transparent)",
+    },
+  },
+  searchHeaderSelected: {
+    "::placeholder": {
+      color: tokens.colorOnAccent,
+      opacity: 1,
+    },
   },
   list: {
     minHeight: 0,
@@ -241,38 +265,36 @@ export function discoveryPopupPosition(
   slot: ScreenRect,
   bounds: ScreenRect,
   contentHeight: number,
-  anchor: "header" | "above" = "above",
+  headerBottom: number = slot.top,
 ) {
-  const width = Math.min(slot.right - slot.left, bounds.right - bounds.left);
+  const width = Math.min(
+    Math.max(MIN_POPUP_WIDTH, slot.right - slot.left),
+    bounds.right - bounds.left,
+  );
   const height = Math.min(POPUP_MAX_HEIGHT, contentHeight);
-  // While the slot is an empty footprint, the selector docks on its header
-  // line, like the header of the card that will land there. With a preview
-  // card on the slot it floats above the card so both stay visible.
-  const above = slot.top - SLOT_GAP - bounds.top;
+  // Dock the selector on the card's header line with its list rising above,
+  // so the dotted footprint, pipe connector, and preview card below stay
+  // completely unobstructed and never jump when a row is selected. Flip below
+  // only when space above is tighter than space below.
+  const above = headerBottom - bounds.top;
   const below = bounds.bottom - slot.bottom - SLOT_GAP;
-  const placeAbove =
-    anchor === "above"
-      ? height <= above || (height > below && above >= below)
-      : false;
+  const placeAbove = height <= above || (height > below && above >= below);
+  const placement: "above" | "below" = placeAbove ? "above" : "below";
   // If the card fills the screen, keep the controls reachable.
-  const available =
-    anchor === "header" ? bounds.bottom - slot.top : placeAbove ? above : below;
+  const available = placeAbove ? above : below;
   const maxHeight = Math.min(
     POPUP_MAX_HEIGHT,
     Math.max(110, available),
     bounds.bottom - bounds.top,
   );
   const actualHeight = Math.min(height, maxHeight);
-  const top = placeAbove
-    ? slot.top - SLOT_GAP - actualHeight
-    : anchor === "header"
-      ? slot.top
-      : slot.bottom + SLOT_GAP;
+  const top = placeAbove ? headerBottom - actualHeight : slot.bottom + SLOT_GAP;
   return {
     width,
     maxHeight,
     left: Math.max(bounds.left, Math.min(slot.left, bounds.right - width)),
     top: Math.max(bounds.top, Math.min(top, bounds.bottom - actualHeight)),
+    placement,
   };
 }
 
@@ -297,8 +319,13 @@ export function CellContextualNodeDiscovery({
   const finePointer = useMediaQuery(FINE_POINTER_QUERY);
   const viewportApi = useCellViewportApi();
   const [viewport, setViewport] = React.useState(readViewportGeometry);
+  const [canvasBounds, setCanvasBounds] = React.useState<{
+    left: number;
+    right: number;
+  } | null>(null);
   const [height, setHeight] = React.useState(POPUP_MAX_HEIGHT);
   const [fade, setFade] = React.useState({ top: false, bottom: false });
+  const chrome = React.useRef<HTMLDivElement>(null);
   const root = React.useRef<HTMLDivElement>(null);
   const search = React.useRef<HTMLInputElement>(null);
   const list = React.useRef<HTMLDivElement>(null);
@@ -376,16 +403,26 @@ export function CellContextualNodeDiscovery({
   const anchor = viewportApi?.worldToScreen(origin) ?? origin;
   const zoom = viewportApi?.viewport.zoom ?? 1;
   const compact = viewport.layoutWidth <= 620;
+  const plateInset = CARD_PLATE_INSET_X * zoom;
+  const boundsLeft =
+    (compact ? 0 : Math.max(0, canvasBounds?.left ?? 0)) + POPUP_MARGIN;
+  const boundsRight =
+    (compact
+      ? viewport.layoutWidth
+      : Math.min(
+          viewport.layoutWidth,
+          canvasBounds?.right ?? viewport.layoutWidth,
+        )) - POPUP_MARGIN;
   const position = discoveryPopupPosition(
     {
-      left: anchor.x,
+      left: anchor.x + plateInset,
       top: anchor.y,
-      right: anchor.x + slot.widthCells * CELL_SIZE * zoom,
+      right: anchor.x + rect.widthCells * CELL_SIZE * zoom - plateInset,
       bottom: anchor.y + size.height * zoom,
     },
     {
-      left: POPUP_MARGIN,
-      right: viewport.layoutWidth - POPUP_MARGIN,
+      left: boundsLeft,
+      right: boundsRight,
       top:
         viewport.visualTop +
         (compact ? viewport.mobileOverlayTop : POPUP_MARGIN),
@@ -395,8 +432,9 @@ export function CellContextualNodeDiscovery({
         (!compact && viewport.visualHeight <= 520 ? 72 : POPUP_MARGIN),
     },
     height,
-    preview ? "above" : "header",
+    anchor.y + CARD_HEADER_HEIGHT * zoom,
   );
+  const dockedHeader = position.placement === "above";
   const radius = cellCornerRadius(look.corners);
   const end = preview?.socket ?? socket;
   const points = sourcePoint
@@ -456,15 +494,37 @@ export function CellContextualNodeDiscovery({
   }, [onClose]);
 
   React.useLayoutEffect(() => {
-    const update = () => setViewport(readViewportGeometry());
+    const updateCanvasBounds = () => {
+      const parent = chrome.current?.parentElement;
+      if (!parent) return;
+      const box = parent.getBoundingClientRect();
+      if (box.width <= 0) return;
+      setCanvasBounds((prev) =>
+        prev && prev.left === box.left && prev.right === box.right
+          ? prev
+          : { left: box.left, right: box.right },
+      );
+    };
+    const update = () => {
+      setViewport(readViewportGeometry());
+      updateCanvasBounds();
+    };
+    updateCanvasBounds();
     window.addEventListener("resize", update);
     const visual = window.visualViewport;
     visual?.addEventListener("resize", update);
     visual?.addEventListener("scroll", update);
+    const parent = chrome.current?.parentElement;
+    const observer =
+      typeof ResizeObserver !== "undefined" && parent
+        ? new ResizeObserver(updateCanvasBounds)
+        : null;
+    if (observer && parent) observer.observe(parent);
     return () => {
       window.removeEventListener("resize", update);
       visual?.removeEventListener("resize", update);
       visual?.removeEventListener("scroll", update);
+      observer?.disconnect();
     };
   }, []);
   const measure = React.useCallback(() => {
@@ -568,8 +628,45 @@ export function CellContextualNodeDiscovery({
       ? `linear-gradient(to bottom, ${fade.top ? "transparent, black 12px" : "black"}, ${fade.bottom ? "black calc(100% - 12px), transparent" : "black"})`
       : undefined;
 
+  const searchBar = (
+    <label {...stylex.props(s.searchWrap, dockedHeader && s.searchWrapHeader)}>
+      <Search size={dockedHeader ? 13 : 14} aria-hidden="true" />
+      <input
+        ref={search}
+        aria-label="Search compatible nodes"
+        placeholder={
+          dockedHeader && selected ? selected.spec.title : "Search node…"
+        }
+        value={state.query}
+        {...stylex.props(
+          s.search,
+          dockedHeader && s.searchHeader,
+          dockedHeader && selected && s.searchHeaderSelected,
+        )}
+        onChange={(e) =>
+          dispatch({ type: "search", query: e.currentTarget.value })
+        }
+      />
+    </label>
+  );
+
+  const popupStyle: React.CSSProperties = {
+    width: position.width,
+    maxHeight: position.maxHeight,
+    left: position.left,
+    top: position.top,
+    ...(compact && {
+      top: `max(${position.top}px, calc(var(--grafy-mobile-overlay-top) + env(safe-area-inset-top, 0px)))`,
+      maxHeight: `min(${position.maxHeight}px, calc(100dvh - var(--grafy-mobile-overlay-top) - 12px - env(safe-area-inset-bottom, 0px)))`,
+      left: `clamp(calc(12px + env(safe-area-inset-left, 0px)), ${position.left}px, calc(100vw - ${position.width + 12}px - env(safe-area-inset-right, 0px)))`,
+      maxWidth:
+        "calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))",
+    }),
+  };
+
   return (
     <div
+      ref={chrome}
       data-cell-canvas-chrome="true"
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -596,22 +693,6 @@ export function CellContextualNodeDiscovery({
         </CellViewportLayer>
       )}
       <CellViewportLayer layer="over-cards">
-        {points && !preview && (
-          <svg
-            aria-hidden="true"
-            width={1}
-            height={1}
-            data-discovery-connector="true"
-            {...stylex.props(s.edge)}
-          >
-            <ConnectorFitting
-              centre={end}
-              color={pipeAccent}
-              sequence={pipeSequence}
-              design="opus"
-            />
-          </svg>
-        )}
         <div ref={previewArea}>
           {preview ? (
             <>
@@ -667,37 +748,33 @@ export function CellContextualNodeDiscovery({
             </>
           )}
         </div>
+        {points && !preview && (
+          <svg
+            aria-hidden="true"
+            width={1}
+            height={1}
+            data-discovery-connector="true"
+            {...stylex.props(s.edge)}
+          >
+            <ConnectorFitting
+              centre={end}
+              color={pipeAccent}
+              sequence={pipeSequence}
+              design="opus"
+            />
+          </svg>
+        )}
       </CellViewportLayer>
       <div
         role="dialog"
         aria-label="Connect a node"
+        data-discovery-placement={position.placement}
         ref={root}
         {...stylex.props(overlay.popup, s.popup)}
-        style={{
-          ...position,
-          ...(compact && {
-            top: `max(${position.top}px, calc(var(--grafy-mobile-overlay-top) + env(safe-area-inset-top, 0px)))`,
-            maxHeight: `min(${position.maxHeight}px, calc(100dvh - var(--grafy-mobile-overlay-top) - 12px - env(safe-area-inset-bottom, 0px)))`,
-            left: `clamp(calc(12px + env(safe-area-inset-left, 0px)), ${position.left}px, calc(100vw - ${position.width + 12}px - env(safe-area-inset-right, 0px)))`,
-            maxWidth:
-              "calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))",
-          }),
-        }}
+        style={popupStyle}
         onKeyDown={navigate}
       >
-        <label {...stylex.props(s.searchWrap)}>
-          <Search size={14} aria-hidden="true" />
-          <input
-            ref={search}
-            aria-label="Search compatible nodes"
-            placeholder="Search node…"
-            value={state.query}
-            {...stylex.props(s.search)}
-            onChange={(e) =>
-              dispatch({ type: "search", query: e.currentTarget.value })
-            }
-          />
-        </label>
+        {!dockedHeader && searchBar}
         <div
           role="listbox"
           aria-label={
@@ -812,6 +889,7 @@ export function CellContextualNodeDiscovery({
             )}
           </footer>
         )}
+        {dockedHeader && searchBar}
       </div>
     </div>
   );

@@ -1,11 +1,34 @@
+import * as stylex from "@stylexjs/stylex";
+
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-import { CELL_SIZE, type CellRect, type WorldPoint } from "./cell-model";
+import type { CellRect, WorldPoint } from "./cell-model";
 import { CellLandingOutline } from "./CellGlassOverlays";
+
+const s = stylex.create({
+  root: {
+    pointerEvents: "none",
+  },
+  blockedLabel: {
+    padding: "3px 10px",
+    borderRadius: "9999px",
+    backgroundColor: tokens.colorSurface,
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: `color-mix(in srgb, ${tokens.colorDanger} 45%, transparent)`,
+    boxShadow: tokens.shadowNode,
+    color: tokens.colorDanger,
+    fontSize: "11px",
+    fontWeight: 600,
+    lineHeight: 1.2,
+    userSelect: "none",
+  },
+});
 
 /**
  * The wire-drop footprint: the same animated dotted landing outline the
- * canvas shows while a card is dragged, tinted by the discovery pipe.
+ * canvas shows while a card is dragged, danger-tinted with a No space label
+ * when overlapping an existing card.
  */
 export function DiscoverySkeleton({
   rect,
@@ -18,40 +41,20 @@ export function DiscoverySkeleton({
   radius: number;
   blocked?: boolean;
 }) {
-  const left = rect.col * CELL_SIZE,
-    top = rect.row * CELL_SIZE;
-  const width = rect.widthCells * CELL_SIZE,
-    height = rect.heightCells * CELL_SIZE;
   return (
     <div
       aria-hidden="true"
       data-discovery-skeleton={blocked ? "blocked" : "free"}
-      style={{ pointerEvents: "none" }}
+      {...stylex.props(s.root)}
     >
       <CellLandingOutline
         cardId="discovery"
         bounds={rect}
         exiting={false}
         color={blocked ? tokens.colorDanger : undefined}
-      />
-      {blocked && (
-        <div
-          style={{
-            position: "absolute",
-            left,
-            top,
-            width,
-            height,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: tokens.colorDanger,
-            fontSize: 13,
-          }}
-        >
-          No space
-        </div>
-      )}
+      >
+        {blocked && <span {...stylex.props(s.blockedLabel)}>No space</span>}
+      </CellLandingOutline>
     </div>
   );
 }

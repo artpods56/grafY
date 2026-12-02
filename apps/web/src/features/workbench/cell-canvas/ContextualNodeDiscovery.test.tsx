@@ -605,27 +605,40 @@ describe("CellContextualNodeDiscovery", () => {
     expect(onPlaceOutputCard).toHaveBeenCalledOnce();
   });
 
-  it("docks the selector on the slot header and clamps it near the bottom", () => {
+  it("docks the selector on the card header line above the plate and flips below near the top", () => {
     const bounds = { left: 12, top: 12, right: 988, bottom: 750 },
-      slot = { left: 200, right: 500, top: 400, bottom: 550 };
-    expect(discoveryPopupPosition(slot, bounds, 180, "header")).toMatchObject({
-      left: 200,
-      top: 400,
-      width: 300,
+      slot = { left: 204, right: 496, top: 400, bottom: 550 };
+    expect(discoveryPopupPosition(slot, bounds, 180, 418)).toMatchObject({
+      left: 204,
+      top: 238,
+      width: 292,
+      placement: "above",
+    });
+    expect(
+      discoveryPopupPosition(
+        { ...slot, top: 30, bottom: 180 },
+        bounds,
+        180,
+        48,
+      ),
+    ).toMatchObject({
+      left: 204,
+      top: 190,
+      width: 292,
+      placement: "below",
     });
     expect(
       discoveryPopupPosition(
         { ...slot, top: 700, bottom: 850 },
         bounds,
         180,
-        "header",
+        718,
       ),
-    ).toMatchObject({ left: 200, top: 640 });
-    // With a preview card on the slot the selector floats above it.
-    expect(discoveryPopupPosition(slot, bounds, 180, "above")).toMatchObject({
-      left: 200,
-      top: 210,
-      width: 300,
+    ).toMatchObject({
+      left: 204,
+      top: 538,
+      width: 292,
+      placement: "above",
     });
   });
 
@@ -639,7 +652,7 @@ describe("CellContextualNodeDiscovery", () => {
     );
     const { container } = await renderDiscovery();
     const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(dialog.style.width).toBe("296px");
+    expect(dialog.style.width).toBe("292px");
     expect(dialog.style.top).toContain("safe-area-inset-top");
     await React.act(async () => {
       Object.assign(viewport, { height: 230 });
