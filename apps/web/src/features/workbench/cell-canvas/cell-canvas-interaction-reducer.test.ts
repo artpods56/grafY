@@ -887,6 +887,8 @@ describe("connect", () => {
     });
     const lifted = act(near.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 100 + TOUCH_SLOP_PX - 1, y: 100 },
       isCancel: false,
@@ -913,6 +915,8 @@ describe("connect", () => {
     });
     const lifted = act(near.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 100 + TOUCH_SLOP_PX, y: 100 },
       isCancel: false,
@@ -924,6 +928,8 @@ describe("connect", () => {
   it("never opens the chooser for a mouse click on a port", () => {
     const lifted = act(begin().state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 0, y: 0 },
       isCancel: false,
@@ -969,6 +975,8 @@ describe("connect", () => {
 
     const committed = act(near.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 12, y: 14 },
       isCancel: false,
@@ -987,9 +995,11 @@ describe("connect", () => {
   });
 
   it("records an empty drop and ignores a cancelled release", () => {
-    const started = begin({ x: 40, y: 80 });
+    const started = begin({ x: 1040, y: 1080 });
     const dropped = act(started.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 3, y: 4 },
       isCancel: false,
@@ -998,8 +1008,9 @@ describe("connect", () => {
       sourceCardId: "source",
       sourcePortId: "out",
       direction: "downstream",
-      worldPoint: { x: 40, y: 80 },
-      targetCell: { col: 1, row: 3 },
+      worldPoint: { x: 1040, y: 1080 },
+      targetCell: { col: 41, row: 43 },
+      slot: { col: 42, row: 42, widthCells: 12, heightCells: 6 },
       clientPoint: { x: 3, y: 4 },
     });
     expect(kinds(dropped.effects)).toEqual([
@@ -1011,6 +1022,8 @@ describe("connect", () => {
     const again = begin();
     const cancelled = act(again.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 1, y: 1 },
       isCancel: true,

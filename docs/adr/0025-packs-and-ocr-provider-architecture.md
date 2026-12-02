@@ -40,6 +40,7 @@ The three OCR service contracts live under `grafy_core.contracts.ocr` and are na
 When `cache_identity().revision` is `None`, consumers bypass `ProviderCache` (honoring `docs/design/provider-operation-cache.md`).
 
 Service provider registration is validated in `Plugin.node` and `validate_service_node`:
+
 - Every registered node (operator or provider) must define its own non-empty `__doc__` (`node_class.__dict__.get("__doc__")`), preventing `ABC.__doc__` leaks.
 - A provider node has zero input ports, exactly one service output port, and implements **one** service contract in v1 (multi-contract providers are deferred until cache-identity and cost semantics warrant them; invalid shapes raise `NodeContractError`).
 - Optional consumer output ports declare `RequiresServiceFeature(input_port, feature)`. Provider `service_features` are scoped by contract key in `PortResponse`. `NodeRuntime.run_node` enforces feature/output agreement generically (covering both scalar and `MAP` runs) using provider metadata passed from `node_runner.py`, eliminating `OcrReader.title`, `_FEATURE_PORTS`, and the frontend port-name matching heuristic.
@@ -62,13 +63,12 @@ configuration and Vault credential selection. Placing a consumer, from Add node
 or from a wire drop, does not spawn a provider and does not open a picker.
 
 An unsatisfied required service input stays on the card. With at least one
-visible provider it offers **Pick**. Clicking **Pick**, and dropping a wire
-from that input onto empty canvas, both list the same engines. Each row shows
-a credential readiness badge, capability pills, and the node's two-line
-description. **Pick** opens that list beside the port even when only one
-provider is visible, and the chosen provider lands to the left of the consumer,
-clear of cards already there. A wire drop places the chosen provider at the
-drop. Either confirmation binds a Shared Workspace credential when every secret
+visible provider it offers **Pick**. Pick opens the canvas node selector above
+a dashed footprint in a free slot to the left of the consumer. Dropping a wire
+from the service port opens the same selector at the drop. Providers appear
+under **Engines** in the searchable category list. Selecting a row previews the
+provider card and its connection. Confirming places the provider at that socket.
+Either confirmation binds a Shared Workspace credential when every secret
 is a deployment default or exactly one usable Workspace key. If no provider is
 visible, the port reads **No engine enabled**.
 

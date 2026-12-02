@@ -1113,6 +1113,36 @@ describe("CellCanvas", () => {
     ).toBeNull();
   });
 
+  it("shows a blocked footprint during wiring and cancels that drop", () => {
+    const onConnectDropEmpty = vi.fn();
+    const { container } = mountCanvas({
+      graph: { ...TEST_GRAPH, pipes: [] },
+      autoFitOnMount: false,
+      onConnectDropEmpty,
+    });
+    const out = container.querySelector<HTMLElement>('[data-port-id="out"]')!;
+    const event = (type: string, x: number, y: number) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        pointerId: 22,
+        clientX: x,
+        clientY: y,
+      });
+    React.act(() => out.dispatchEvent(event("pointerdown", 350, 112)));
+    React.act(() => window.dispatchEvent(event("pointermove", 850, 400)));
+    expect(
+      container.querySelector("[data-discovery-skeleton=free]"),
+    ).toBeTruthy();
+    React.act(() => window.dispatchEvent(event("pointermove", 400, 150)));
+    expect(
+      container.querySelector("[data-discovery-skeleton=blocked]")?.textContent,
+    ).toBe("No space");
+    React.act(() => window.dispatchEvent(event("pointerup", 400, 150)));
+    expect(onConnectDropEmpty).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-discovery-skeleton]")).toBeNull();
+  });
+
   it("updates lastConnectDropEmpty synchronously when a wire drops on empty space", () => {
     const onConnectDropEmpty = vi.fn();
     const { container } = mountCanvas({

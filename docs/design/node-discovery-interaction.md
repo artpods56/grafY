@@ -12,8 +12,7 @@
 Node discovery has two surfaces that share one frontend filtering model:
 
 1. **Add node** — global browse/insert for operators, the Graph boundary operators, and the sibling Graphs of the open Project as call nodes.
-2. **Continue from {port}** opens when a wire drag ends on empty canvas. The
-   picker lists consumers for an output and producers for an input.
+2. **Connect a node** opens at a free canvas slot. It lists consumers for an output and producers for an input, including service providers.
 
 Artifact types and collection shapes are the browse source of truth. Existing
 port compatibility (`connectionRoutesFor` and collection-mode rules) remains
@@ -24,15 +23,15 @@ authoritative for connections. No backend discovery tags or plugin API changes.
 Replace goal categories (`Suggested`, `Add data`, `Transform`, `Analyze`,
 `Present`) with:
 
-| Filter | Match rule |
-| --- | --- |
-| All | Every catalog-visible node |
-| Text | Any input or output using `scalar.text` or a `text.*` artifact |
-| Images | Any input or output using an `image.*` artifact |
-| Tables | Any input or output using a `table.*` artifact |
-| Spatial | Any input or output using a `geo.*` artifact |
-| Prompts | Any input or output using a `prompt.*` artifact |
-| Sequences | Declared output shape `many`, or accepted input shapes include `many` |
+| Filter         | Match rule                                                                       |
+| -------------- | -------------------------------------------------------------------------------- |
+| All            | Every catalog-visible node                                                       |
+| Text           | Any input or output using `scalar.text` or a `text.*` artifact                   |
+| Images         | Any input or output using an `image.*` artifact                                  |
+| Tables         | Any input or output using a `table.*` artifact                                   |
+| Spatial        | Any input or output using a `geo.*` artifact                                     |
+| Prompts        | Any input or output using a `prompt.*` artifact                                  |
+| Sequences      | Declared output shape `many`, or accepted input shapes include `many`            |
 | Project Graphs | Call nodes for the sibling Graphs the open Graph may call without making a cycle |
 
 These families are a frontend projection over exact registered artifact
@@ -70,28 +69,28 @@ port/config schema live behind **Technical details**.
 A call node uses the same preview and port-scoped Works with list; its ports are
 the callee's interface.
 
-## Continue from {port}
+## Connect a node
 
-When a wire from a port or artifact card ends on empty canvas, **Continue from
-{port title}** opens at the drop point. The pipe leads to the picker's edge so
-the person can see which connection they are completing. Search appears when
-the picker has more than five results.
+Dragging a wire from an output port, an artifact card, or an input port shows a
+dashed 12 × 6 cell footprint. Its socket faces the source. When the footprint
+overlaps a card, it reads **No space** and releasing the wire cancels the gesture.
 
-Each compatible node appears once. Selecting a node with one compatible route
-creates and connects it immediately. With several routes, the same picker lists
-the exact ports and routes before confirmation. Escape or an outside click
-dismisses the picker. Back returns to the candidate list.
+A free drop opens a searchable list above the footprint, or below when space is
+tight. It groups compatible nodes in the same Pack order as Add node. A solid
+pipe ending in a circle connector connects the source to the empty socket. Hover highlights a row. A click
+or arrow key selects it, checks the row, and draws the actual card with its
+matching socket at the drop. The card may need more space than the initial
+footprint. A blocked preview shows **No space**.
 
-The new card's chosen socket lands on the nearest point of the canvas grid to
-the drop. Insertion and connection submit together through the semantic
-authoring path. The new card takes selection.
+A second click on the row, a double-click, Enter, or a click on the preview
+confirms the selection. From an empty selection, Enter first selects the top
+match. When several ports or routes fit, the list offers each connection and
+a Back action. Escape or a press outside the selector and preview cancels.
+Artifact outputs also offer **Place output card on canvas** in the footer.
 
-A drop from a service input is that same popup, and each engine row adds a
-credential readiness badge, capability pills, and the node's two-line
-description. Confirming a row places that provider at the drop and connects
-it. The provider takes selection when it still needs an API key or mandatory
-configuration; otherwise the consumer stays selected. Placing the consumer
-does not open a follow-up picker and does not add a provider. The unsatisfied
-service input waits on the card: **Pick** when a provider is visible, **No
-engine enabled** otherwise. **Pick** lists the same engines beside the port,
-and the chosen provider lands to the left of the consumer.
+Confirmation inserts and connects the previewed card in one authoring action.
+A service input's **Pick** action opens the same selector at a free slot to
+the left of the consumer. A service wire drop uses its own drop point. Both
+bind an unambiguous Shared Workspace credential and offer Undo. A provider
+that needs a key or configuration takes selection. Otherwise the consumer
+stays selected. An input with no visible provider reads **No engine enabled**.

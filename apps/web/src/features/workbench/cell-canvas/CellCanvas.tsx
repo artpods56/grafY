@@ -9,6 +9,12 @@ import { deferWhileFeedbackFrozen } from "@/features/feedback/use-feedback-freez
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
+import { DiscoverySkeleton } from "./DiscoverySkeleton";
+import {
+  skeletonFitsOnCanvas,
+  skeletonRectForDrop,
+  skeletonSocket,
+} from "./discovery-slot";
 import { CellCanvasProvider, CellViewportLayer } from "./CellCanvasContext";
 import { CellFocusView } from "./CellFocusView";
 import { focusFitFor, focusTargets } from "./card-focus";
@@ -77,6 +83,7 @@ import {
 } from "./cell-canvas-interaction-reducer";
 import { detectCellDockedJoins } from "./cell-docking";
 import {
+  cellCornerRadius,
   CellConnectionPreview,
   CellGlassStage,
   type CellGlassLook,
@@ -804,8 +811,11 @@ export function CellCanvas({
               });
               return;
             }
+            if (event.type !== "pointercancel") move(event);
             dispatchAction({
               kind: "connectEnd",
+              cards: graphRef.current.cards,
+              punched: punchedRef.current,
               pointerId,
               clientPoint: { x: event.clientX, y: event.clientY },
               isCancel: event.type === "pointercancel",
@@ -1359,10 +1369,12 @@ export function CellCanvas({
             : card.col * CELL_SIZE - gap - DEFAULT_NODE_WIDTH,
         y: anchor.y,
       };
+      const direction = port.direction === "output" ? "downstream" : "upstream";
       const event: CellConnectDropEmptyEvent = {
+        slot: skeletonRectForDrop(worldPoint, direction, punchedRef.current),
         sourceCardId: card.id,
         sourcePortId: port.id,
-        direction: port.direction === "output" ? "downstream" : "upstream",
+        direction,
         worldPoint,
         targetCell: {
           col: Math.floor(worldPoint.x / CELL_SIZE),
@@ -1816,12 +1828,26 @@ export function CellCanvas({
     [dispatch, screenToWorld, touchDownAction],
   );
 
+  const wireDirection =
+    wiring?.fromPort.direction === "input" ? "upstream" : "downstream";
+  const dropSlot = React.useMemo(
+    () =>
+      wiring && !wiring.target
+        ? skeletonRectForDrop(wiring.cursor, wireDirection, punched)
+        : null,
+    [wiring, wireDirection, punched],
+  );
+  const dropSocket = React.useMemo(
+    () => dropSlot && skeletonSocket(dropSlot, wireDirection, punched),
+    [dropSlot, wireDirection, punched],
+  );
+
   const connectionPreview = React.useMemo<LiveConnectionPreview | null>(() => {
     if (!wiring) return null;
     const from = index.cardsById.get(wiring.fromCardId);
     if (!from) return null;
     const start = portAnchorCenter(from, wiring.fromPort, punched);
-    const end = wiring.target?.centre ?? wiring.cursor;
+    const end = wiring.target?.centre ?? dropSocket ?? wiring.cursor;
     const sourcePort =
       wiring.fromPort.direction === "output"
         ? wiring.fromPort
@@ -1832,7 +1858,7 @@ export function CellCanvas({
       sequence: sourcePort.shape === "many",
       cursor: end,
     };
-  }, [wiring, index, punched]);
+  }, [wiring, index, punched, dropSocket]);
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2441,6 +2467,16 @@ export function CellCanvas({
           />
           <CellMarqueeOverlay marquee={marquee} />
         </CellViewportLayer>
+        {dropSlot && dropSocket && (
+          <CellViewportLayer layer="over-cards" viewport={viewport}>
+            <DiscoverySkeleton
+              rect={dropSlot}
+              socket={dropSocket}
+              radius={cellCornerRadius(look.corners)}
+              blocked={!skeletonFitsOnCanvas(dropSlot, effectiveGraph.cards)}
+            />
+          </CellViewportLayer>
+        )}
         {children}
       </div>
       {/* Outside the root: a press on its portalled backdrop must not pan. */}

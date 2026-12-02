@@ -327,14 +327,14 @@ describe("discovery node placement", () => {
         ...placement,
         direction: "input",
         drop: { x: 472, y: 312.5 },
-      }),
+      })?.position,
     ).toEqual({ x: 450, y: 225 });
     expect(
       placeOperatorAtPort({
         ...placement,
         direction: "output",
         drop: { x: 728, y: 312.5 },
-      }),
+      })?.position,
     ).toEqual({ x: 450, y: 225 });
   });
 
@@ -351,7 +351,7 @@ describe("discovery node placement", () => {
         direction: "input",
         punched: false,
         drop: { x: 437.5, y: 312.5 },
-      }),
+      })?.position,
     ).toEqual({ x: 450, y: 225 });
   });
 });

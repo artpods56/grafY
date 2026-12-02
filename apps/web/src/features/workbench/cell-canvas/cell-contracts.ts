@@ -16,7 +16,7 @@ import type { WorkflowNodeSecretState } from "../authoring/node-secrets";
 import type { TiffWindowSelection } from "../artifacts/TiffWindowSelector";
 
 import type { StageViewport } from "./cell-glass-stage";
-import type { CellCoord, PortShape, WorldPoint } from "./cell-model";
+import type { CellCoord, CellRect, PortShape, WorldPoint } from "./cell-model";
 import type { WorldBounds } from "./use-cell-viewport";
 
 export type { ArtifactPreviewKind };
@@ -177,6 +177,7 @@ export interface CellResizeCommit {
 export interface CellConnectDropEmptyEvent {
   sourceCardId: string;
   sourcePortId: string;
+  slot: CellRect;
   direction: "downstream" | "upstream";
   worldPoint: WorldPoint;
   targetCell: CellCoord;

@@ -2,33 +2,53 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Search } from "lucide-react";
-
-import { CellViewportLayer, useCellViewportApi } from "./CellCanvasContext";
-import { previewPoints } from "./cell-canvas-interaction-reducer";
-import { cellCornerRadius, type CellGlassLook } from "./cell-glass-stage";
-import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
-import { pipePath, twinPaths } from "./pipe-path";
-import { PipeBody, pipeDesign } from "./pipe-visuals";
+import { Check, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { NodeRegistry } from "@/lib/api";
+import type { NodeRegistry, NodeSpec } from "@/lib/api";
 import { FINE_POINTER_QUERY, useMediaQuery } from "@/hooks/use-media-query";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
-import { artifactTypeColor } from "../config-ui/nodes.css";
 import type { ArtifactTypeCatalog } from "../artifacts/artifact-type-label";
-import { portArtifactType, type PortMeta } from "../authoring/types";
+import {
+  createWorkflowNodeData,
+  type PortMeta,
+  type WorkflowNodeData,
+} from "../authoring/types";
 import { connectionRouteTitle } from "../authoring/graph-authoring";
 import {
+  buildSourceFilters,
   catalogNodeKey,
-  catalogNodePortSummary,
-  catalogNodeProviderLabel,
+  groupCatalogNodes,
+  filterAndSearchCatalogNodes,
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../authoring/node-catalog";
-import type { ServiceEngineCandidateRow } from "../authoring/service-engine-prompt";
-export type ContextualDiscoveryDirection = "downstream" | "upstream";
-
+import { CellViewportLayer, useCellViewportApi } from "./CellCanvasContext";
+import { portColor, previewPoints } from "./cell-canvas-interaction-reducer";
+import { cellCornerRadius, type CellGlassLook } from "./cell-glass-stage";
+import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
+import {
+  CELL_SIZE,
+  cellToWorldOrigin,
+  type CellRect,
+  type CellPort,
+  type WorldPoint,
+} from "./cell-model";
+import { DiscoverySkeleton } from "./DiscoverySkeleton";
+import {
+  skeletonFitsOnCanvas,
+  skeletonSocket,
+  type DiscoveryDirection as ContextualDiscoveryDirection,
+} from "./discovery-slot";
+import {
+  initialDiscoverySelection,
+  discoverySelection,
+} from "./discovery-selection";
+import { placeOperatorAtPort } from "./cell-operator-adapter";
+import { CellOperatorCard } from "./cards/CellOperatorCard";
+import { CellCollectionCard } from "./cards/CellArtifactCard";
+import { pipePath, twinPaths } from "./pipe-path";
+import { ConnectorFitting, PipeBody, pipeDesign } from "./pipe-visuals";
 export type ContextualDiscoveryEndpoint =
   | { readonly kind: "artifact-card" }
   | {
@@ -46,42 +66,36 @@ export interface ContextualDiscoverySession {
   sourceEndpoint: ContextualDiscoveryEndpoint;
   sourcePortTitle: string;
   direction: ContextualDiscoveryDirection;
-  clientAnchor: { x: number; y: number };
-  /** World position of the wire drop or service socket. */
-  flowPosition: { x: number; y: number };
+  slot: CellRect;
   candidates: readonly ContextualCandidate[];
-  /** Drag keeps the continue-from heading. A port prompt asks for the engine. */
   trigger?: "drag" | "port_prompt";
-  /** Capability pills and credential readiness, keyed by catalog node key. */
-  engineRows?: Readonly<Record<string, ServiceEngineCandidateRow>>;
 }
 
+export type DiscoveryPlacement = NonNullable<
+  ReturnType<typeof placeOperatorAtPort>
+>;
 export interface ContextualNodeDiscoveryProps {
-  session: ContextualDiscoverySession | null;
+  session: ContextualDiscoverySession;
   registry: NodeRegistry;
   canInsert: boolean;
   insertDisabledReason?: string;
+  sourcePoint: WorldPoint | null;
+  sourcePort?: CellPort;
+  look?: CellGlassLook;
+  cards?: readonly CellRect[];
+  makeNodeData?: (spec: NodeSpec) => WorkflowNodeData;
   onClose: () => void;
   onPlaceOutputCard?: () => void;
   onConfirm: (
     candidate: ContextualCandidate,
     choice: ContextualRouteChoice,
+    placement: DiscoveryPlacement,
   ) => void;
 }
 
-const DROP_MENU_WIDTH = 260;
-const ENGINE_MENU_WIDTH = 240;
-const SEARCH_THRESHOLD = 5;
-const ANCHOR_INSET = 18;
-const POPUP_MAX_HEIGHT = 480;
-const PORT_MENU_GAP = 8;
 const POPUP_MARGIN = 12;
-const MOBILE_OVERLAY_TOP = "var(--grafy-mobile-overlay-top)";
-const SAFE_AREA_TOP = "env(safe-area-inset-top, 0px)";
-const SAFE_AREA_BOTTOM = "env(safe-area-inset-bottom, 0px)";
-const SAFE_AREA_LEFT = "env(safe-area-inset-left, 0px)";
-const SAFE_AREA_RIGHT = "env(safe-area-inset-right, 0px)";
-
+const POPUP_MAX_HEIGHT = 320;
+const SLOT_GAP = 10;
 interface ViewportGeometry {
   layoutWidth: number;
   visualTop: number;
@@ -92,7 +106,7 @@ interface ViewportGeometry {
 function readViewportGeometry(): ViewportGeometry {
   if (typeof window === "undefined") {
     return {
-      layoutWidth: DROP_MENU_WIDTH + POPUP_MARGIN * 2,
+      layoutWidth: 300 + POPUP_MARGIN * 2,
       visualTop: 0,
       visualHeight: POPUP_MAX_HEIGHT + POPUP_MARGIN * 2,
       mobileOverlayTop: 0,
@@ -118,310 +132,6 @@ function readViewportGeometry(): ViewportGeometry {
   };
 }
 
-const s = stylex.create({
-  popup: {
-    position: "fixed",
-    zIndex: {
-      default: 40,
-      "@media (max-width: 620px)": 85,
-    },
-    boxSizing: "border-box",
-    maxWidth: {
-      default: `calc(100vw - ${POPUP_MARGIN * 2}px)`,
-      "@media (max-width: 620px)": `calc(100vw - ${POPUP_MARGIN * 2}px - ${SAFE_AREA_LEFT} - ${SAFE_AREA_RIGHT})`,
-    },
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden",
-  },
-  header: {
-    display: "grid",
-    gap: "8px",
-    padding: "9px 10px",
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorBorder,
-  },
-  heading: {
-    display: "flex",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: "8px",
-  },
-  title: {
-    color: tokens.colorTextEmphasis,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 740,
-  },
-  subtitle: {
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeXs,
-    flexShrink: 0,
-  },
-  searchWrap: { position: "relative" },
-  searchIcon: {
-    position: "absolute",
-    top: {
-      default: "10px",
-      "@media (max-width: 620px)": "14px",
-      "@media (pointer: coarse)": "14px",
-    },
-    left: "11px",
-    color: tokens.colorSubtle,
-    pointerEvents: "none",
-  },
-  search: {
-    width: "100%",
-    height: "36px",
-    padding: "0 10px 0 32px",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: {
-      default: tokens.colorBorder,
-      ":focus": tokens.colorBorderStrong,
-    },
-    borderRadius: tokens.radiusSm,
-    outline: "none",
-    backgroundColor: tokens.colorSurfaceSunken,
-    color: tokens.colorText,
-    fontSize: tokens.fontSizeSm,
-  },
-  list: {
-    minHeight: 0,
-    overflowY: "auto",
-    display: "flex",
-    flexDirection: "column",
-    gap: "2px",
-    padding: "4px",
-  },
-  /**
-   * An option spans the list with its two lines stacked. `Button` draws the box,
-   * the highlight and the focus ring; this only lays out the row.
-   */
-  item: {
-    width: "100%",
-    height: "auto",
-    minHeight: "32px",
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    justifyContent: "stretch",
-    justifyItems: "start",
-    gap: "4px",
-    paddingBlock: "5px",
-    paddingInline: "6px",
-    textAlign: "left",
-    whiteSpace: "normal",
-  },
-  itemHeading: {
-    display: "flex",
-    width: "100%",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: "6px",
-  },
-  itemTitle: {
-    width: "100%",
-    minWidth: 0,
-    overflow: "hidden",
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 730,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  itemDescription: {
-    display: "-webkit-box",
-    overflow: "hidden",
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeXs,
-    lineHeight: 1.4,
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 2,
-  },
-  pills: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: "4px",
-  },
-  pill: {
-    borderRadius: "9999px",
-    backgroundColor: tokens.colorSurfaceSunken,
-    color: tokens.colorText,
-    fontSize: tokens.fontSizeXs,
-    lineHeight: 1.4,
-    padding: "1px 6px",
-  },
-  badge: {
-    flexShrink: 0,
-    fontSize: tokens.fontSizeXs,
-    color: tokens.colorSubtle,
-  },
-  badgeNeedsKey: {
-    color: tokens.colorWarning,
-  },
-  empty: {
-    padding: "28px 16px",
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeXs,
-    lineHeight: 1.45,
-    textAlign: "center",
-  },
-  footer: {
-    display: "flex",
-    justifyContent: "space-between",
-    gap: "8px",
-    padding: {
-      default: "3px 4px",
-      "@media (max-width: 620px)":
-        "3px 4px calc(3px + env(safe-area-inset-bottom, 0px))",
-    },
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: tokens.colorBorder,
-  },
-  /**
-   * The phone's 44px floor, and a finger's at any width: a phone on its side is
-   * wider than 620px yet still a thumb on glass. Local rather than
-   * `phoneTouch.on` plus a second rule, because both would set `min-height`.
-   */
-  touchTarget: {
-    minHeight: {
-      default: "32px",
-      "@media (max-width: 620px)": "44px",
-      "@media (pointer: coarse)": "44px",
-    },
-  },
-  hint: {
-    alignSelf: "center",
-    color: tokens.colorSubtle,
-    fontSize: "10px",
-  },
-  notch: {
-    position: "fixed",
-    width: "8px",
-    height: "8px",
-    transform: "translate(-50%, -50%) rotate(45deg)",
-    borderRight: `1px solid ${tokens.colorBorder}`,
-    borderTop: `1px solid ${tokens.colorBorder}`,
-    backgroundColor: tokens.colorSurface,
-    zIndex: {
-      default: 41,
-      "@media (max-width: 620px)": 86,
-    },
-    pointerEvents: "none",
-  },
-  canvasEdge: {
-    position: "absolute",
-    overflow: "visible",
-    pointerEvents: "none",
-  },
-});
-
-type PopupSourceRect = {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-};
-
-function clientRectFromWorld(
-  rect: { x: number; y: number; width: number; height: number },
-  worldToScreen: (point: { x: number; y: number }) => { x: number; y: number },
-): PopupSourceRect {
-  const topLeft = worldToScreen({ x: rect.x, y: rect.y });
-  const bottomRight = worldToScreen({
-    x: rect.x + rect.width,
-    y: rect.y + rect.height,
-  });
-  return {
-    left: topLeft.x,
-    top: topLeft.y,
-    right: bottomRight.x,
-    bottom: bottomRight.y,
-  };
-}
-
-function clampPopup(value: number, min: number, max: number): number {
-  return Math.min(Math.max(min, value), Math.max(min, max));
-}
-
-/** Keep the menu beside the drop or socket, moving off the source card when space permits. */
-export function discoveryPopupPosition({
-  anchor,
-  width,
-  height,
-  bounds,
-  direction,
-  source,
-  portPrompt,
-}: {
-  anchor: { x: number; y: number };
-  width: number;
-  height: number;
-  bounds: PopupSourceRect;
-  direction: ContextualDiscoveryDirection;
-  source: PopupSourceRect | null;
-  portPrompt: boolean;
-}): { left: number; top: number } {
-  const maxLeft = bounds.right - width;
-  const maxTop = bounds.bottom - height;
-  const besideTop = clampPopup(anchor.y - ANCHOR_INSET, bounds.top, maxTop);
-  const stackLeft = clampPopup(
-    direction === "upstream" ? anchor.x - width : anchor.x,
-    bounds.left,
-    maxLeft,
-  );
-  const left = {
-    left:
-      portPrompt && source
-        ? source.left - PORT_MENU_GAP - width
-        : anchor.x - width,
-    top: besideTop,
-  };
-  const right = {
-    left: portPrompt && source ? source.right + PORT_MENU_GAP : anchor.x,
-    top: besideTop,
-  };
-  const below = {
-    left: stackLeft,
-    top:
-      portPrompt && source
-        ? source.bottom + PORT_MENU_GAP
-        : anchor.y + PORT_MENU_GAP,
-  };
-  const above = {
-    left: stackLeft,
-    top:
-      (portPrompt && source ? source.top : anchor.y) - PORT_MENU_GAP - height,
-  };
-  const preferred = direction === "upstream" ? left : right;
-  const opposite = direction === "upstream" ? right : left;
-  const positions = [preferred, below, above, opposite];
-  const clamped = positions.map(({ left, top }) => ({
-    left: clampPopup(left, bounds.left, maxLeft),
-    top: clampPopup(top, bounds.top, maxTop),
-  }));
-  const clearsSource = ({ left, top }: { left: number; top: number }) =>
-    !source ||
-    left >= source.right ||
-    left + width <= source.left ||
-    top >= source.bottom ||
-    top + height <= source.top;
-  return (
-    positions.find(
-      ({ left, top }) =>
-        left >= bounds.left &&
-        left <= maxLeft &&
-        top >= bounds.top &&
-        top <= maxTop &&
-        clearsSource({ left, top }),
-    ) ??
-    clamped.find(clearsSource) ?? {
-      left: clampPopup(preferred.left, bounds.left, maxLeft),
-      top: besideTop,
-    }
-  );
-}
-
 function choiceLabel(
   direction: ContextualDiscoveryDirection,
   sourcePortTitle: string,
@@ -444,619 +154,654 @@ function choiceLabel(
     .join(" · ");
 }
 
+const s = stylex.create({
+  popup: {
+    position: "fixed",
+    zIndex: { default: 40, "@media (max-width: 620px)": 85 },
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    overflow: "hidden",
+  },
+  searchWrap: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "5px 10px",
+    color: tokens.colorSubtle,
+    borderBottom: `1px solid ${tokens.colorBorder}`,
+  },
+  search: {
+    width: "100%",
+    minWidth: 0,
+    backgroundColor: "transparent",
+    color: tokens.colorText,
+    borderWidth: 0,
+    outline: "none",
+    fontSize: tokens.fontSizeSm,
+    height: { default: 28, "@media (pointer: coarse)": 44 },
+  },
+  list: {
+    minHeight: 0,
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    scrollbarWidth: "thin",
+    padding: "4px",
+  },
+  category: {
+    padding: "6px 6px 2px",
+    color: tokens.colorSubtle,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 650,
+  },
+  row: {
+    width: "100%",
+    justifyContent: "space-between",
+    height: "auto",
+    minHeight: { default: 28, "@media (pointer: coarse)": 44 },
+    padding: "2px 6px",
+    textAlign: "left",
+  },
+  title: { overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" },
+  empty: {
+    padding: 10,
+    color: tokens.colorSubtle,
+    fontSize: tokens.fontSizeSm,
+  },
+  footer: { padding: 4, borderTop: `1px solid ${tokens.colorBorder}` },
+  edge: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    overflow: "visible",
+    pointerEvents: "none",
+  },
+  inertCard: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    zIndex: 0,
+    pointerEvents: "none",
+  },
+  hit: {
+    zIndex: 1,
+    position: "absolute",
+    pointerEvents: "auto",
+    padding: 0,
+    borderWidth: 0,
+    borderStyle: "none",
+    backgroundColor: "transparent",
+    cursor: "pointer",
+  },
+});
+
+type ScreenRect = { left: number; top: number; right: number; bottom: number };
+
+export function discoveryPopupPosition(
+  slot: ScreenRect,
+  bounds: ScreenRect,
+  contentHeight: number,
+) {
+  const width = Math.min(slot.right - slot.left, bounds.right - bounds.left);
+  const height = Math.min(POPUP_MAX_HEIGHT, contentHeight);
+  const above = slot.top - SLOT_GAP - bounds.top;
+  const below = bounds.bottom - slot.bottom - SLOT_GAP;
+  const placeAbove = height <= above || (height > below && above >= below);
+  // If the card fills the screen, keep the controls reachable.
+  const available = placeAbove ? above : below;
+  const maxHeight = Math.min(
+    POPUP_MAX_HEIGHT,
+    Math.max(110, available),
+    bounds.bottom - bounds.top,
+  );
+  const actualHeight = Math.min(height, maxHeight);
+  const top = placeAbove
+    ? slot.top - SLOT_GAP - actualHeight
+    : slot.bottom + SLOT_GAP;
+  return {
+    width,
+    maxHeight,
+    left: Math.max(bounds.left, Math.min(slot.left, bounds.right - width)),
+    top: Math.max(bounds.top, Math.min(top, bounds.bottom - actualHeight)),
+  };
+}
+
 export function CellContextualNodeDiscovery({
   session,
   registry,
   canInsert,
-  insertDisabledReason = "You do not have permission to edit this graph.",
+  insertDisabledReason,
   onClose,
   onConfirm,
   onPlaceOutputCard,
   sourcePoint,
-  sourceCardRect = null,
+  sourcePort,
+  cards = [],
+  makeNodeData = createWorkflowNodeData,
   look = DEFAULT_CELL_GLASS_LOOK,
-}: ContextualNodeDiscoveryProps & {
-  sourcePoint: { x: number; y: number } | null;
-  look?: CellGlassLook;
-  /** World bounds of the card the gesture started on. */
-  sourceCardRect?: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-  } | null;
-}) {
+}: ContextualNodeDiscoveryProps) {
+  const [state, dispatch] = React.useReducer(
+    discoverySelection,
+    initialDiscoverySelection,
+  );
   const finePointer = useMediaQuery(FINE_POINTER_QUERY);
-  const [query, setQuery] = React.useState("");
-  const [pendingCandidate, setPendingCandidate] =
-    React.useState<ContextualCandidate | null>(null);
-  const [previewedKey, setPreviewedKey] = React.useState<string | null>(null);
-  const [hoveredChoiceIndex, setHoveredChoiceIndex] = React.useState(0);
-  const [viewport, setViewport] = React.useState(readViewportGeometry);
-  const rootRef = React.useRef<HTMLDivElement>(null);
-  const [measuredPopup, setMeasuredPopup] = React.useState<{
-    key: string | null;
-    height: number;
-  } | null>(null);
-  const searchRef = React.useRef<HTMLInputElement>(null);
-  const resultRefs = React.useRef(new Map<string, HTMLButtonElement>());
-  const autoFocusSessionKeyRef = React.useRef<string | null>(null);
   const viewportApi = useCellViewportApi();
-  const showSearch = (session?.candidates.length ?? 0) > SEARCH_THRESHOLD;
-
-  const backToCandidates = React.useCallback(() => {
-    const key = pendingCandidate ? catalogNodeKey(pendingCandidate.spec) : null;
-    setPendingCandidate(null);
-    setHoveredChoiceIndex(0);
-    window.requestAnimationFrame(() => {
-      const result = key ? resultRefs.current.get(key) : undefined;
-      (result ?? searchRef.current)?.focus({ preventScroll: true });
-    });
-  }, [pendingCandidate]);
-
-  const autoFocusSessionKey = session
-    ? JSON.stringify([
-        session.graphId,
-        session.sourceNodeId,
-        session.sourceEndpoint,
-        session.direction,
-        session.flowPosition.x,
-        session.flowPosition.y,
-      ])
-    : null;
-
-  React.useEffect(() => {
-    if (!autoFocusSessionKey) {
-      autoFocusSessionKeyRef.current = null;
-      return;
-    }
-    if (autoFocusSessionKeyRef.current === autoFocusSessionKey) return;
-    autoFocusSessionKeyRef.current = autoFocusSessionKey;
-    if (!finePointer) return;
-    const focusFrame = window.requestAnimationFrame(() => {
-      const firstOption = rootRef.current?.querySelector<HTMLButtonElement>(
-        '[role="option"]:not(:disabled)',
-      );
-      (searchRef.current ?? firstOption ?? rootRef.current)?.focus({
-        preventScroll: true,
+  const [viewport, setViewport] = React.useState(readViewportGeometry);
+  const [height, setHeight] = React.useState(POPUP_MAX_HEIGHT);
+  const [fade, setFade] = React.useState({ top: false, bottom: false });
+  const root = React.useRef<HTMLDivElement>(null);
+  const search = React.useRef<HTMLInputElement>(null);
+  const list = React.useRef<HTMLDivElement>(null);
+  const previewArea = React.useRef<HTMLDivElement>(null);
+  const started = React.useRef(false);
+  const groups = React.useMemo(
+    () =>
+      groupCatalogNodes(
+        filterAndSearchCatalogNodes(
+          session.candidates.map((c) => c.spec),
+          [],
+          state.query,
+          registry,
+        ),
+        buildSourceFilters(registry),
+      ),
+    [session.candidates, state.query, registry],
+  );
+  const byKey = React.useMemo(
+    () => new Map(session.candidates.map((c) => [catalogNodeKey(c.spec), c])),
+    [session.candidates],
+  );
+  const keys = groups.flatMap((group) => group.nodes.map(catalogNodeKey));
+  const selected = state.selectedKey ? byKey.get(state.selectedKey) : undefined;
+  const routeIndex = state.phase === "routes" ? state.routeIndex : 0;
+  const choice = selected?.choices[routeIndex];
+  const punched = look.well === "punched";
+  const { slot, direction } = session;
+  const socket = skeletonSocket(slot, direction, punched);
+  const prepare = React.useCallback(
+    (selected: ContextualCandidate, choice: ContextualRouteChoice) => {
+      const data = makeNodeData(selected.spec);
+      const binding = choice.route.artifactTypeBinding;
+      if (
+        binding?.endpoint === (direction === "upstream" ? "source" : "target")
+      ) {
+        data.artifactTypeBindings = {
+          ...data.artifactTypeBindings,
+          [binding.variable]: binding.artifactType,
+        };
+      }
+      const plugId = choice.usesInstancePlug
+        ? data.inputPlugs.find((p) => p.portName === choice.candidatePort.name)
+            ?.id
+        : undefined;
+      // Flat card ports sit half a cell outside their edge. The empty slot marks the edge itself.
+      const gutter = punched
+        ? 0
+        : direction === "upstream"
+          ? CELL_SIZE / 2
+          : -CELL_SIZE / 2;
+      return placeOperatorAtPort({
+        data,
+        registry,
+        portName: choice.candidatePort.name,
+        direction: choice.candidatePort.direction,
+        plugId,
+        drop: { x: socket.x + gutter, y: socket.y },
+        punched,
       });
-    });
-    return () => window.cancelAnimationFrame(focusFrame);
-  }, [autoFocusSessionKey, finePointer]);
+    },
+    [makeNodeData, direction, socket.x, socket.y, registry, punched],
+  );
+  const preview = React.useMemo(
+    () => (selected && choice ? prepare(selected, choice) : null),
+    [selected, choice, prepare],
+  );
+  const rect = preview?.card ?? slot;
+  const fits = skeletonFitsOnCanvas(rect, cards);
+  const origin = cellToWorldOrigin(rect.col, rect.row);
+  const size = {
+    width: rect.widthCells * CELL_SIZE,
+    height: rect.heightCells * CELL_SIZE,
+  };
+  const anchor = viewportApi?.worldToScreen(origin) ?? origin;
+  const zoom = viewportApi?.viewport.zoom ?? 1;
+  const compact = viewport.layoutWidth <= 620;
+  const position = discoveryPopupPosition(
+    {
+      left: anchor.x,
+      top: anchor.y,
+      right: anchor.x + slot.widthCells * CELL_SIZE * zoom,
+      bottom: anchor.y + size.height * zoom,
+    },
+    {
+      left: POPUP_MARGIN,
+      right: viewport.layoutWidth - POPUP_MARGIN,
+      top:
+        viewport.visualTop +
+        (compact ? viewport.mobileOverlayTop : POPUP_MARGIN),
+      bottom:
+        viewport.visualTop +
+        viewport.visualHeight -
+        (!compact && viewport.visualHeight <= 520 ? 72 : POPUP_MARGIN),
+    },
+    height,
+  );
+  const radius = cellCornerRadius(look.corners);
+  const end = preview?.socket ?? socket;
+  const points = sourcePoint
+    ? previewPoints(
+        sourcePoint,
+        direction === "upstream" ? "left" : "right",
+        end,
+        punched,
+      )
+    : null;
+  const pipeSequence =
+    sourcePort?.shape === "many" && choice?.collectionMode !== "map";
+  const pipeAccent = sourcePort ? portColor(sourcePort) : tokens.colorAccent;
+  const pipeBodyDesign = pipeDesign(look.pipe, "opus");
 
   React.useEffect(() => {
-    if (!session) return;
-    const onKeyDown = (event: KeyboardEvent) => {
+    if (started.current) return;
+    started.current = true;
+    if (finePointer) search.current?.focus({ preventScroll: true });
+  }, [finePointer]);
+  React.useEffect(() => {
+    const trigger = document.activeElement;
+    const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       const dialog =
-        event.target instanceof Element
-          ? event.target.closest('[role="dialog"], [role="alertdialog"]')
-          : null;
-      if (dialog && dialog !== rootRef.current) return;
+        event.target instanceof Element &&
+        event.target.closest('[role="dialog"], [role="alertdialog"]');
+      if (dialog && dialog !== root.current) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (pendingCandidate) backToCandidates();
-      else onClose();
+      onClose();
     };
-    const onPointerDown = (event: MouseEvent) => {
+    const outside = (event: PointerEvent) => {
       const target = event.target;
-      if (!(target instanceof Element) || rootRef.current?.contains(target))
-        return;
       if (
-        session.trigger === "port_prompt" &&
+        !(target instanceof Element) ||
+        root.current?.contains(target) ||
+        previewArea.current?.contains(target) ||
         target.closest('[data-pick-engine][aria-expanded="true"]')
       )
         return;
       onClose();
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("keydown", key, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("mousedown", onPointerDown);
-    };
-  }, [backToCandidates, onClose, pendingCandidate, session]);
-
-  React.useEffect(() => {
-    const trigger = document.activeElement;
-    if (
-      !(trigger instanceof HTMLElement) ||
-      !trigger.matches("[data-pick-engine]")
-    )
-      return;
-    return () => {
-      if (trigger.isConnected && document.activeElement === document.body) {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("keydown", key, true);
+      if (
+        trigger instanceof HTMLElement &&
+        trigger.matches("[data-pick-engine]") &&
+        trigger.isConnected &&
+        document.activeElement === document.body
+      )
         trigger.focus({ preventScroll: true });
-      }
+    };
+  }, [onClose]);
+
+  React.useLayoutEffect(() => {
+    const update = () => setViewport(readViewportGeometry());
+    window.addEventListener("resize", update);
+    const visual = window.visualViewport;
+    visual?.addEventListener("resize", update);
+    visual?.addEventListener("scroll", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      visual?.removeEventListener("resize", update);
+      visual?.removeEventListener("scroll", update);
     };
   }, []);
-
-  React.useLayoutEffect(() => {
-    const height = rootRef.current?.getBoundingClientRect().height ?? 0;
-    if (height <= 0) return;
-    const rounded = Math.round(height);
-    setMeasuredPopup((current) =>
-      current?.key === autoFocusSessionKey && current.height === rounded
-        ? current
-        : { key: autoFocusSessionKey, height: rounded },
+  const measure = React.useCallback(() => {
+    if (!root.current || !list.current) return;
+    const box = list.current;
+    const naturalHeight =
+      root.current.offsetHeight - box.clientHeight + box.scrollHeight;
+    if (naturalHeight > 0) setHeight(naturalHeight);
+    const top = box.scrollTop > 1,
+      bottom = box.scrollTop + box.clientHeight < box.scrollHeight - 1;
+    setFade((previous) =>
+      previous.top === top && previous.bottom === bottom
+        ? previous
+        : { top, bottom },
     );
-  }, [
-    autoFocusSessionKey,
-    pendingCandidate,
-    query,
-    session,
-    viewport.layoutWidth,
-    viewport.visualHeight,
-  ]);
-
+  }, []);
   React.useLayoutEffect(() => {
-    if (!session) return;
-    const updateViewport = () => setViewport(readViewportGeometry());
-    const visualViewport = window.visualViewport;
-    updateViewport();
-    window.addEventListener("resize", updateViewport);
-    visualViewport?.addEventListener("resize", updateViewport);
-    visualViewport?.addEventListener("scroll", updateViewport);
-    return () => {
-      window.removeEventListener("resize", updateViewport);
-      visualViewport?.removeEventListener("resize", updateViewport);
-      visualViewport?.removeEventListener("scroll", updateViewport);
-    };
-  }, [session]);
+    measure();
+    if (typeof ResizeObserver === "undefined" || !root.current || !list.current)
+      return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(root.current);
+    observer.observe(list.current);
+    for (const child of list.current.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [measure, groups, state.phase, viewport]);
 
-  if (!session) return null;
-
-  const normalized = query.trim().toLowerCase();
-  const candidates = session.candidates.filter((candidate) => {
-    if (!normalized) return true;
-    const engineRow = session.engineRows?.[catalogNodeKey(candidate.spec)];
-    const haystack = [
-      candidate.spec.title,
-      candidate.spec.description,
-      catalogNodeProviderLabel(candidate.spec, registry),
-      catalogNodePortSummary(candidate.spec, registry),
-      ...(engineRow?.pills ?? []),
-      engineRow?.readiness ?? "",
-      ...candidate.choices.flatMap((choice) => [
-        // Match both what the choice reads as and the raw identity behind it.
-        choiceLabel(
-          session.direction,
-          session.sourcePortTitle,
-          choice,
-          registry.artifact_types,
-        ),
-        choiceLabel(session.direction, session.sourcePortTitle, choice, null),
-      ]),
-    ]
-      .join(" ")
-      .toLowerCase();
-    return haystack.includes(normalized);
-  });
-
-  const previewedCandidate =
-    pendingCandidate ??
-    candidates.find(
-      (candidate) => catalogNodeKey(candidate.spec) === previewedKey,
-    ) ??
-    candidates[0] ??
-    null;
-  const previewedChoice =
-    previewedCandidate?.choices[
-      Math.min(
-        hoveredChoiceIndex,
-        Math.max(0, (previewedCandidate?.choices.length ?? 1) - 1),
-      )
-    ] ??
-    previewedCandidate?.choices[0] ??
-    null;
-  const representativePort =
-    previewedChoice?.candidatePort ??
-    (session.direction === "upstream"
-      ? (previewedCandidate?.spec.outputs[0] ??
-        previewedCandidate?.spec.inputs[0])
-      : (previewedCandidate?.spec.inputs[0] ??
-        previewedCandidate?.spec.outputs[0]));
-  const representativeArtifact = representativePort
-    ? portArtifactType(representativePort)
-    : null;
-  const accent = representativeArtifact
-    ? artifactTypeColor(representativeArtifact.id, tokens.colorAccent)
-    : tokens.colorAccent;
-
-  const portPrompt = session.trigger === "port_prompt";
-  const viewportBottom = viewport.visualTop + viewport.visualHeight;
-  const compactViewport = viewport.layoutWidth <= 620;
-  const popupWidth = Math.min(
-    portPrompt ? ENGINE_MENU_WIDTH : DROP_MENU_WIDTH,
-    viewport.layoutWidth - POPUP_MARGIN * 2,
-  );
-  const popupTopOffset = compactViewport
-    ? viewport.mobileOverlayTop
-    : POPUP_MARGIN;
-  const popupBottomMargin =
-    !compactViewport && viewport.visualHeight <= 520 ? 72 : POPUP_MARGIN;
-  const popupTopMargin = viewport.visualTop + popupTopOffset;
-  const popupHeight = Math.max(
-    0,
-    Math.min(
-      POPUP_MAX_HEIGHT,
-      viewportBottom - popupTopMargin - popupBottomMargin,
-    ),
-  );
-  const placementHeight =
-    measuredPopup?.key === autoFocusSessionKey
-      ? measuredPopup.height
-      : popupHeight;
-  const screenCard =
-    sourceCardRect && viewportApi
-      ? clientRectFromWorld(sourceCardRect, viewportApi.worldToScreen)
-      : null;
-  const anchor = viewportApi
-    ? viewportApi.worldToScreen(
-        portPrompt
-          ? (sourcePoint ?? session.flowPosition)
-          : session.flowPosition,
-      )
-    : session.clientAnchor;
-  const position = discoveryPopupPosition({
-    anchor,
-    width: popupWidth,
-    height: placementHeight,
-    bounds: {
-      left: POPUP_MARGIN,
-      top: popupTopMargin,
-      right: viewport.layoutWidth - POPUP_MARGIN,
-      bottom: viewportBottom - popupBottomMargin,
-    },
-    direction: session.direction,
-    source: screenCard,
-    portPrompt,
-  });
-  const compactPopupTop = `max(${position.top}px, calc(${MOBILE_OVERLAY_TOP} + ${SAFE_AREA_TOP}))`;
-  const compactPopupLeft = `clamp(calc(${POPUP_MARGIN}px + ${SAFE_AREA_LEFT}), ${position.left}px, max(calc(${POPUP_MARGIN}px + ${SAFE_AREA_LEFT}), calc(100vw - ${popupWidth + POPUP_MARGIN}px - ${SAFE_AREA_RIGHT})))`;
-  const compactPopupMaxHeight = `min(${popupHeight}px, calc(100dvh - ${MOBILE_OVERLAY_TOP} - ${POPUP_MARGIN}px - ${SAFE_AREA_TOP} - ${SAFE_AREA_BOTTOM}))`;
-  const browseTitle = portPrompt
-    ? `Choose ${session.sourcePortTitle}`
-    : `Continue from ${session.sourcePortTitle}`;
-  const title = pendingCandidate
-    ? `Connect ${pendingCandidate.spec.title}`
-    : browseTitle;
-  const itemName = portPrompt ? "engine" : "node";
-
-  const selectCandidate = (candidate: ContextualCandidate) => {
+  const commitRoute = (
+    candidate: ContextualCandidate,
+    route: ContextualRouteChoice,
+  ) => {
+    const placement =
+      candidate === selected && route === choice
+        ? preview
+        : prepare(candidate, route);
+    if (canInsert && placement && skeletonFitsOnCanvas(placement.card, cards))
+      onConfirm(candidate, route, placement);
+  };
+  const confirm = (candidate = selected) => {
+    if (!canInsert || !candidate) return;
+    if (state.phase === "nodes" && candidate.choices.length > 1) {
+      dispatch({ type: "routes", key: catalogNodeKey(candidate.spec) });
+      search.current?.focus({ preventScroll: true });
+    } else {
+      const route = candidate.choices[routeIndex];
+      if (route) commitRoute(candidate, route);
+    }
+  };
+  const selectRow = (key: string) => {
+    if (state.selectedKey === key) confirm();
+    else dispatch({ type: "select", key });
+  };
+  const navigate = (event: React.KeyboardEvent) => {
     if (!canInsert) return;
-    const [only, alternative] = candidate.choices;
-    if (only && !alternative) {
-      onConfirm(candidate, only);
+    if (event.target instanceof Element && event.target.closest("footer"))
+      return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const rowKey =
+        event.target instanceof HTMLElement
+          ? event.target.closest<HTMLElement>("[data-node-key]")?.dataset
+              .nodeKey
+          : undefined;
+      if (rowKey) selectRow(rowKey);
+      else if (selected) confirm();
+      else if (keys[0]) dispatch({ type: "select", key: keys[0] });
       return;
     }
-    setPendingCandidate(candidate);
-    setHoveredChoiceIndex(0);
-    window.requestAnimationFrame(() => {
-      rootRef.current
-        ?.querySelector<HTMLButtonElement>('[role="option"]')
-        ?.focus({ preventScroll: true });
-    });
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    if (
+      event.target === search.current &&
+      (event.key === "Home" || event.key === "End")
+    )
+      return;
+    event.preventDefault();
+    const routes = state.phase === "routes";
+    const count = routes ? (selected?.choices.length ?? 0) : keys.length;
+    if (!count) return;
+    const current = routes ? routeIndex : keys.indexOf(state.selectedKey ?? "");
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End" || (event.key === "ArrowUp" && current < 0)
+          ? count - 1
+          : Math.max(
+              0,
+              Math.min(
+                count - 1,
+                current + (event.key === "ArrowDown" ? 1 : -1),
+              ),
+            );
+    if (routes) dispatch({ type: "route", index: next });
+    else dispatch({ type: "select", key: keys[next]! });
+    list.current
+      ?.querySelectorAll<HTMLButtonElement>('[role="option"]')
+      [next]?.focus();
   };
-
-  const selectChoice = (choice: ContextualRouteChoice) => {
-    if (!pendingCandidate || !canInsert) return;
-    onConfirm(pendingCandidate, choice);
-  };
-
-  const focusCandidateAt = (index: number) => {
-    const candidate = candidates[index];
-    if (!candidate) return;
-    const key = catalogNodeKey(candidate.spec);
-    setPreviewedKey(key);
-    resultRefs.current.get(key)?.focus();
-  };
-
-  const popupRight = position.left + popupWidth;
-  const edgeOnRight =
-    (viewportApi && sourcePoint
-      ? viewportApi.worldToScreen(sourcePoint).x
-      : anchor.x) >
-    position.left + popupWidth / 2;
-  const edgePoint = {
-    x: edgeOnRight ? popupRight : position.left,
-    y: clampPopup(
-      anchor.y,
-      position.top + 10,
-      position.top + placementHeight - 10,
-    ),
-  };
-  const previewPipePoints =
-    !portPrompt && sourcePoint && previewedCandidate
-      ? previewPoints(
-          sourcePoint,
-          session.direction === "upstream" ? "left" : "right",
-          viewportApi?.screenToWorld(edgePoint.x, edgePoint.y) ??
-            session.flowPosition,
-          look.well === "punched",
-        )
-      : null;
-  const previewSequence =
-    representativePort?.shape === "many" &&
-    previewedChoice?.collectionMode !== "map";
-  const previewPipeDesign = pipeDesign(look.pipe, "opus");
-  const previewPipeRadius = cellCornerRadius(look.corners);
-  const showNotch =
-    portPrompt &&
-    !compactViewport &&
-    popupRight < anchor.x &&
-    anchor.y >= position.top + 10 &&
-    anchor.y <= position.top + placementHeight - 10;
+  const style = { left: origin.x, top: origin.y, ...size };
+  const mask =
+    fade.top || fade.bottom
+      ? `linear-gradient(to bottom, ${fade.top ? "transparent, black 12px" : "black"}, ${fade.bottom ? "black calc(100% - 12px), transparent" : "black"})`
+      : undefined;
 
   return (
     <div
       data-cell-canvas-chrome="true"
-      onPointerDown={(event) => event.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
     >
-      {previewPipePoints ? (
+      {points && (
         <CellViewportLayer layer="under-cards">
           <svg
             aria-hidden="true"
-            data-discovery-pipe="true"
             width={1}
             height={1}
-            {...stylex.props(s.canvasEdge)}
-            style={{ left: 0, top: 0 }}
+            data-discovery-pipe="true"
+            {...stylex.props(s.edge)}
           >
-            <g opacity={0.82}>
+            <g>
               <PipeBody
-                design={previewPipeDesign}
-                {...(previewSequence
-                  ? twinPaths(previewPipePoints, previewPipeRadius)
-                  : { path: pipePath(previewPipePoints, previewPipeRadius) })}
-                color={accent}
+                design={pipeBodyDesign}
+                {...(pipeSequence
+                  ? twinPaths(points, radius)
+                  : { path: pipePath(points, radius) })}
+                color={pipeAccent}
                 sharp
               />
             </g>
           </svg>
         </CellViewportLayer>
-      ) : null}
-
-      {showNotch ? (
-        <span
-          aria-hidden="true"
-          {...stylex.props(s.notch)}
-          style={{ left: popupRight, top: anchor.y }}
-        />
-      ) : null}
+      )}
+      <CellViewportLayer layer="over-cards">
+        {points && !preview && (
+          <svg
+            aria-hidden="true"
+            width={1}
+            height={1}
+            data-discovery-connector="true"
+            {...stylex.props(s.edge)}
+          >
+            <ConnectorFitting
+              centre={end}
+              color={pipeAccent}
+              sequence={pipeSequence}
+              design="opus"
+            />
+          </svg>
+        )}
+        <div ref={previewArea}>
+          {preview ? (
+            <>
+              <div
+                inert
+                data-discovery-preview="true"
+                {...stylex.props(s.inertCard)}
+              >
+                {preview.surface.kind === "collection" ? (
+                  <CellCollectionCard
+                    {...look}
+                    selected
+                    card={preview.card}
+                    surface={preview.surface}
+                  />
+                ) : (
+                  <CellOperatorCard
+                    {...look}
+                    selected
+                    card={preview.card}
+                    surface={preview.surface}
+                  />
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label={`Connect ${selected?.spec.title}`}
+                {...stylex.props(s.hit)}
+                style={style}
+                disabled={
+                  !canInsert || (!fits && selected?.choices.length === 1)
+                }
+                onClick={() => confirm()}
+              />
+              {!fits && (
+                <DiscoverySkeleton
+                  rect={rect}
+                  socket={end}
+                  blocked
+                  radius={radius}
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <DiscoverySkeleton
+                rect={slot}
+                socket={socket}
+                radius={radius}
+                blocked={!fits}
+              />
+              <div aria-hidden="true" {...stylex.props(s.hit)} style={style} />
+            </>
+          )}
+        </div>
+      </CellViewportLayer>
       <div
-        ref={rootRef}
         role="dialog"
-        tabIndex={-1}
-        aria-label={title}
+        aria-label="Connect a node"
+        ref={root}
         {...stylex.props(overlay.popup, s.popup)}
         style={{
-          width: popupWidth,
-          left: compactViewport ? compactPopupLeft : position.left,
-          top: compactViewport ? compactPopupTop : position.top,
-          maxHeight: compactViewport ? compactPopupMaxHeight : popupHeight,
+          ...position,
+          ...(compact && {
+            top: `max(${position.top}px, calc(var(--grafy-mobile-overlay-top) + env(safe-area-inset-top, 0px)))`,
+            maxHeight: `min(${position.maxHeight}px, calc(100dvh - var(--grafy-mobile-overlay-top) - 12px - env(safe-area-inset-bottom, 0px)))`,
+            left: `clamp(calc(12px + env(safe-area-inset-left, 0px)), ${position.left}px, calc(100vw - ${position.width + 12}px - env(safe-area-inset-right, 0px)))`,
+            maxWidth:
+              "calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))",
+          }),
         }}
+        onKeyDown={navigate}
       >
-        <div {...stylex.props(s.header)}>
-          <div {...stylex.props(s.heading)}>
-            <div {...stylex.props(s.title)}>{title}</div>
-            {pendingCandidate ? null : (
-              <span {...stylex.props(s.subtitle)}>
-                {candidates.length} {itemName}
-                {candidates.length === 1 ? "" : "s"}
-              </span>
-            )}
-          </div>
-          {showSearch && !pendingCandidate ? (
-            <div {...stylex.props(s.searchWrap)}>
-              <Search size={13} {...stylex.props(s.searchIcon)} />
-              <input
-                ref={searchRef}
-                aria-label={
-                  portPrompt
-                    ? "Search compatible engines"
-                    : "Search compatible nodes"
-                }
-                value={query}
-                placeholder={portPrompt ? "Search engines…" : "Search nodes…"}
-                {...stylex.props(s.search, s.touchTarget)}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                    event.preventDefault();
-                    focusCandidateAt(
-                      event.key === "ArrowDown" ? 0 : candidates.length - 1,
-                    );
-                  } else if (event.key === "Enter" && previewedCandidate) {
-                    event.preventDefault();
-                    selectCandidate(previewedCandidate);
-                  }
-                }}
-                onChange={(event) => {
-                  setQuery(event.currentTarget.value);
-                  setPreviewedKey(null);
-                }}
-              />
-            </div>
-          ) : null}
-        </div>
-
-        {onPlaceOutputCard && !pendingCandidate && !portPrompt ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!canInsert}
-            xstyle={s.touchTarget}
-            onClick={onPlaceOutputCard}
-          >
-            Place output card on canvas
-          </Button>
-        ) : null}
-        <div {...stylex.props(s.list)} role="listbox">
-          {pendingCandidate ? (
-            pendingCandidate.choices.map((choice, index) => {
-              const active = index === hoveredChoiceIndex;
-              return (
+        <label {...stylex.props(s.searchWrap)}>
+          <Search size={14} aria-hidden="true" />
+          <input
+            ref={search}
+            aria-label="Search compatible nodes"
+            placeholder="Search node…"
+            value={state.query}
+            {...stylex.props(s.search)}
+            onChange={(e) =>
+              dispatch({ type: "search", query: e.currentTarget.value })
+            }
+          />
+        </label>
+        <div
+          role="listbox"
+          aria-label={
+            state.phase === "nodes"
+              ? "Compatible nodes"
+              : "Compatible connections"
+          }
+          ref={list}
+          data-fade-top={fade.top}
+          data-fade-bottom={fade.bottom}
+          {...stylex.props(s.list)}
+          style={{ maskImage: mask }}
+          onScroll={measure}
+        >
+          {state.phase === "routes" && selected
+            ? selected.choices.map((route, index) => (
                 <Button
-                  key={`${choice.candidatePort.name}-${index}-${connectionRouteTitle(choice.route, null)}`}
+                  key={index}
                   role="option"
-                  aria-selected={active}
-                  variant={active ? "soft" : "ghost"}
+                  aria-selected={index === routeIndex}
                   size="sm"
+                  variant={index === routeIndex ? "soft" : "ghost"}
+                  xstyle={s.row}
                   disabled={!canInsert}
-                  xstyle={[s.item, s.touchTarget]}
-                  onMouseEnter={() => setHoveredChoiceIndex(index)}
-                  onFocus={() => setHoveredChoiceIndex(index)}
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                      event.preventDefault();
-                      const options =
-                        rootRef.current?.querySelectorAll<HTMLButtonElement>(
-                          '[role="option"]',
-                        );
-                      options?.[
-                        index + (event.key === "ArrowDown" ? 1 : -1)
-                      ]?.focus();
-                    }
+                  onClick={() => {
+                    commitRoute(selected, route);
                   }}
-                  onClick={() => selectChoice(choice)}
                 >
-                  <span {...stylex.props(s.itemTitle)}>
-                    {choice.candidatePort.title ?? choice.candidatePort.name}
-                  </span>
-                  <span {...stylex.props(s.itemDescription)}>
+                  <span {...stylex.props(s.title)}>
                     {choiceLabel(
-                      session.direction,
+                      direction,
                       session.sourcePortTitle,
-                      choice,
+                      route,
                       registry.artifact_types,
                     )}
                   </span>
+                  {index === routeIndex && <Check size={14} />}
                 </Button>
-              );
-            })
-          ) : candidates.length ? (
-            candidates.map((candidate, index) => {
-              const key = catalogNodeKey(candidate.spec);
-              const engineRow = session.engineRows?.[key];
-              const active =
-                catalogNodeKey(previewedCandidate?.spec ?? candidate.spec) ===
-                key;
-              return (
-                <Button
-                  key={key}
-                  role="option"
-                  aria-selected={active}
-                  variant={active ? "soft" : "ghost"}
-                  size="sm"
-                  disabled={!canInsert}
-                  xstyle={[s.item, s.touchTarget]}
-                  ref={(element) => {
-                    if (element) resultRefs.current.set(key, element);
-                    else resultRefs.current.delete(key);
-                  }}
-                  onMouseEnter={() => setPreviewedKey(key)}
-                  onFocus={() => setPreviewedKey(key)}
-                  onClick={() => selectCandidate(candidate)}
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowDown") {
-                      event.preventDefault();
-                      focusCandidateAt(index + 1);
-                    } else if (event.key === "ArrowUp") {
-                      event.preventDefault();
-                      focusCandidateAt(index - 1);
-                    } else if (event.key === "Home") {
-                      event.preventDefault();
-                      focusCandidateAt(0);
-                    } else if (event.key === "End") {
-                      event.preventDefault();
-                      focusCandidateAt(candidates.length - 1);
-                    } else if (event.key === "Enter") {
-                      event.preventDefault();
-                      selectCandidate(candidate);
-                    }
-                  }}
+              ))
+            : groups.map((group) => (
+                <div
+                  role="group"
+                  aria-label={group.title ?? undefined}
+                  key={group.key}
                 >
-                  <span {...stylex.props(s.itemHeading)}>
-                    <span {...stylex.props(s.itemTitle)}>
-                      {candidate.spec.title}
-                    </span>
-                    {engineRow ? (
-                      <span
-                        data-engine-readiness={engineRow.readiness}
-                        {...stylex.props(
-                          s.badge,
-                          engineRow.readiness === "Needs API key" &&
-                            s.badgeNeedsKey,
-                        )}
+                  {group.title && (
+                    <div {...stylex.props(s.category)}>{group.title}</div>
+                  )}
+                  {group.nodes.map((spec) => {
+                    const key = catalogNodeKey(spec),
+                      active = key === state.selectedKey;
+                    return (
+                      <Button
+                        key={key}
+                        role="option"
+                        aria-selected={active}
+                        size="sm"
+                        variant={active ? "soft" : "ghost"}
+                        disabled={!canInsert}
+                        xstyle={s.row}
+                        data-node-key={key}
+                        onClick={(e) => {
+                          if (e.detail <= 1) selectRow(key);
+                        }}
+                        onDoubleClick={() => confirm(byKey.get(key))}
                       >
-                        {engineRow.readiness}
-                      </span>
-                    ) : null}
-                  </span>
-                  {engineRow && engineRow.pills.length > 0 ? (
-                    <span {...stylex.props(s.pills)}>
-                      {engineRow.pills.map((pill) => (
-                        <span
-                          key={pill}
-                          data-engine-pill={pill}
-                          {...stylex.props(s.pill)}
-                        >
-                          {pill}
-                        </span>
-                      ))}
-                    </span>
-                  ) : null}
-                  {candidate.spec.description ||
-                  candidate.choices.length > 1 ? (
-                    <span {...stylex.props(s.itemDescription)}>
-                      {candidate.spec.description}
-                      {candidate.choices.length > 1
-                        ? `${candidate.spec.description ? " · " : ""}${candidate.choices.length} ways to connect`
-                        : ""}
-                    </span>
-                  ) : null}
-                </Button>
-              );
-            })
-          ) : (
+                        <span {...stylex.props(s.title)}>{spec.title}</span>
+                        {active && <Check size={14} aria-hidden="true" />}
+                      </Button>
+                    );
+                  })}
+                </div>
+              ))}
+          {!groups.length && (
             <div {...stylex.props(s.empty)}>
-              {normalized
-                ? `No compatible ${itemName}s match your search.`
-                : `No compatible ${itemName}s available.`}
+              {state.query
+                ? "No compatible nodes match your search."
+                : "No compatible nodes available."}
             </div>
           )}
         </div>
-
-        <div {...stylex.props(s.footer)}>
-          {pendingCandidate ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              xstyle={s.touchTarget}
-              onClick={backToCandidates}
-            >
-              Back
-            </Button>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              xstyle={s.touchTarget}
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
-          )}
-          {canInsert ? null : (
-            <span {...stylex.props(s.hint)}>{insertDisabledReason}</span>
-          )}
-        </div>
+        {(state.phase === "routes" || onPlaceOutputCard || !canInsert) && (
+          <footer {...stylex.props(s.footer)}>
+            {state.phase === "routes" ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  dispatch({ type: "back" });
+                  search.current?.focus();
+                }}
+              >
+                Back
+              </Button>
+            ) : (
+              onPlaceOutputCard && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canInsert || !skeletonFitsOnCanvas(slot, cards)}
+                  onClick={onPlaceOutputCard}
+                >
+                  Place output card on canvas
+                </Button>
+              )
+            )}
+            {!canInsert && (
+              <span {...stylex.props(s.empty)}>
+                {insertDisabledReason ??
+                  "You do not have permission to edit this graph."}
+              </span>
+            )}
+          </footer>
+        )}
       </div>
     </div>
   );
 }
-
-export type {
-  ContextualCandidate,
-  ContextualRouteChoice,
-} from "../authoring/node-catalog";

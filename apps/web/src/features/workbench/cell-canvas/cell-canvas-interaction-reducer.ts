@@ -1,3 +1,4 @@
+import { skeletonFitsOnCanvas, skeletonRectForDrop } from "./discovery-slot";
 import type { EffectReducer, ExecEffect } from "@/lib/state/effect-reducer";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -484,6 +485,8 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "connectEnd";
+      readonly cards: readonly CellCardModel[];
+      readonly punched: boolean;
       readonly pointerId: number;
       readonly clientPoint: WorldPoint;
       readonly isCancel: boolean;
@@ -2036,11 +2039,16 @@ function onConnectEnd(
     return { ...state, phase: IDLE_PHASE };
   }
   if (phase.target === null) {
+    const direction =
+      phase.fromPort.direction === "output" ? "downstream" : "upstream";
+    const slot = skeletonRectForDrop(phase.cursor, direction, action.punched);
+    if (!skeletonFitsOnCanvas(slot, action.cards))
+      return { ...state, phase: IDLE_PHASE };
     const event: CellConnectDropEmptyEvent = {
+      slot,
       sourceCardId: phase.fromCardId,
       sourcePortId: phase.fromPort.id,
-      direction:
-        phase.fromPort.direction === "output" ? "downstream" : "upstream",
+      direction,
       worldPoint: phase.cursor,
       targetCell: {
         col: Math.floor(phase.cursor.x / CELL_SIZE),

@@ -698,7 +698,7 @@ function freshOperatorCard(data: WorkflowNodeData, registry: NodeRegistry) {
       node.operator_version === spec.operator_version,
   );
   const nodes = listed ? registry.nodes : [...registry.nodes, spec];
-  const { cards } = buildOperatorCardsAndSurfaces(
+  const { cards, surfaces } = buildOperatorCardsAndSurfaces(
     {
       name: "",
       nodes: [addNodeCommand("fresh-operator", data, { x: 0, y: 0 }).node],
@@ -708,14 +708,14 @@ function freshOperatorCard(data: WorkflowNodeData, registry: NodeRegistry) {
     },
     { ...registry, nodes },
   );
-  return cards[0];
+  return { card: cards[0], surface: surfaces.get("fresh-operator") };
 }
 
 export function freshOperatorCardSize(
   spec: NodeSpec,
   registry: NodeRegistry,
 ): { readonly width: number; readonly height: number } {
-  const card = freshOperatorCard(createWorkflowNodeData(spec), registry);
+  const { card } = freshOperatorCard(createWorkflowNodeData(spec), registry);
   if (!card) {
     return {
       width: DEFAULT_NODE_WIDTH,
@@ -745,19 +745,32 @@ export function placeOperatorAtPort({
   direction: Port["direction"];
   drop: WorldPoint;
   punched: boolean;
-}): WorldPoint {
-  const card = freshOperatorCard(data, registry);
+}) {
+  const { card, surface } = freshOperatorCard(data, registry);
   const id = targetPortId(portName, plugId);
   const port = card?.ports.find(
     (port) => port.id === id && port.direction === direction,
   );
-  if (!card || !port) return drop;
+  if (
+    !card ||
+    !port ||
+    (surface?.kind !== "operator" && surface?.kind !== "collection")
+  )
+    return null;
   const anchor = portAnchorCenter(card, port, punched);
   const { col, row } = cellOriginFromWorld({
     x: drop.x - anchor.x,
     y: drop.y - anchor.y,
   });
-  return cellToWorldOrigin(col, row);
+  const positioned = { ...card, col, row };
+  return {
+    card: positioned,
+    surface,
+    socket: portAnchorCenter(positioned, port, punched),
+    position: cellToWorldOrigin(col, row),
+    plugId,
+    data,
+  };
 }
 
 function serviceInputIsConnected(

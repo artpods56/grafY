@@ -8,7 +8,6 @@ import {
   type Credential,
   type NodeRegistry,
   type NodeSpec,
-  type Port,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
@@ -24,7 +23,6 @@ import type { ArtifactViewerNode } from "../artifacts/artifact-viewer";
 import {
   catalogNodeKey,
   catalogNodeSpecs,
-  type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../authoring/node-catalog";
 import {
@@ -41,7 +39,6 @@ import {
 } from "../authoring/pending-shared-binding";
 import {
   initialServiceEnginePromptState,
-  serviceEngineCandidateRows,
   serviceEnginePromptReducer,
   serviceProviderFootprint,
   type OccupiedCanvasRect,
@@ -57,7 +54,7 @@ import {
   type WorkflowNode,
 } from "../authoring/types";
 import type { ContextualDiscoverySession } from "../cell-canvas/ContextualNodeDiscovery";
-import type { CellCanvasViewportHandle } from "../cell-canvas/CellCanvas";
+import { skeletonAtOrigin } from "../cell-canvas/discovery-slot";
 import { freshOperatorCardSize } from "../cell-canvas/cell-operator-adapter";
 
 export interface EngineConnectNoticeState {
@@ -151,31 +148,13 @@ function canvasOccupiedRects(
   const drawn = new Map(
     (canvasCards ?? []).map((card) => [card.id, card] as const),
   );
-  const rects: OccupiedCanvasRect[] = [];
+  const rects: OccupiedCanvasRect[] = [...drawn.values()];
   for (const node of nodes) {
-    const card = drawn.get(node.id);
-    if (card) {
-      rects.push({
-        x: card.x,
-        y: card.y,
-        width: card.width,
-        height: card.height,
-      });
-      continue;
-    }
+    if (drawn.has(node.id)) continue;
     rects.push(layoutOccupiedRect(node));
   }
   for (const card of artifactCards) {
-    const bounds = drawn.get(card.id);
-    if (bounds) {
-      rects.push({
-        x: bounds.x,
-        y: bounds.y,
-        width: bounds.width,
-        height: bounds.height,
-      });
-      continue;
-    }
+    if (drawn.has(card.id)) continue;
     const footprint = artifactCardFootprint(card);
     rects.push({
       x: card.position.x,
@@ -206,11 +185,6 @@ function providerFootprints(
   return footprints;
 }
 
-function fallbackAnchor(): { x: number; y: number } {
-  if (typeof window === "undefined") return { x: 0, y: 0 };
-  return { x: window.innerWidth / 2, y: 120 };
-}
-
 /**
  * React host for the engine prompt. The reducer decides; this applies the
  * authoring batch, the shared-key write, and the selection hand-off.
@@ -237,7 +211,6 @@ export function useServiceEnginePrompt({
   refreshCredentials,
   openDiscovery,
   closeDiscovery,
-  viewportHandle,
   onRejected,
   clearError,
 }: {
@@ -264,14 +237,12 @@ export function useServiceEnginePrompt({
   refreshCredentials: () => Promise<void>;
   openDiscovery: (session: ContextualDiscoverySession) => void;
   closeDiscovery: () => void;
-  viewportHandle: CellCanvasViewportHandle | null;
   onRejected: (message: string) => void;
   clearError: () => void;
 }) {
   const nodesRef = React.useRef(nodes);
   const edgesRef = React.useRef(edges);
   const originsRef = React.useRef(origins);
-  const viewportRef = React.useRef(viewportHandle);
   const applyRef = React.useRef(applyAuthoringCommands);
   const selectNodeRef = React.useRef(selectNode);
   const openDiscoveryRef = React.useRef(openDiscovery);
@@ -327,9 +298,6 @@ export function useServiceEnginePrompt({
             dispatch({ type: "prompt_closed" });
             return;
           }
-          const screen = viewportRef.current?.worldToScreen(
-            effect.flowPosition,
-          );
           openDiscoveryRef.current({
             graphId: effect.graphId,
             sourceNodeId: effect.consumerNodeId,
@@ -341,11 +309,9 @@ export function useServiceEnginePrompt({
             },
             sourcePortTitle: effect.portTitle,
             direction: "upstream",
-            clientAnchor: screen ?? fallbackAnchor(),
-            flowPosition: effect.flowPosition,
+            slot: skeletonAtOrigin(effect.slotOrigin),
             candidates: effect.candidates,
             trigger: "port_prompt",
-            engineRows: effect.rows,
           });
           return;
         }
@@ -421,7 +387,6 @@ export function useServiceEnginePrompt({
     nodesRef.current = nodes;
     edgesRef.current = edges;
     originsRef.current = origins;
-    viewportRef.current = viewportHandle;
     applyRef.current = applyAuthoringCommands;
     selectNodeRef.current = selectNode;
     openDiscoveryRef.current = openDiscovery;
@@ -644,23 +609,6 @@ export function useServiceEnginePrompt({
     if (hasKeyedEngines) void refreshCredentialRows();
   }, [hasKeyedEngines, refreshCredentialRows]);
 
-  const engineRowsFor = React.useCallback(
-    (
-      consumerSpec: NodeSpec,
-      port: Port,
-      candidates: readonly ContextualCandidate[],
-    ) => {
-      if (!world) return {};
-      return serviceEngineCandidateRows({
-        candidates,
-        port,
-        consumer: consumerSpec,
-        vault: world.vault,
-      });
-    },
-    [world],
-  );
-
   const pickEngine = React.useCallback(
     (nodeId: string, portName: string) => {
       if (!graphId) return;
@@ -713,11 +661,16 @@ export function useServiceEnginePrompt({
   );
 
   const chooseProvider = React.useCallback(
-    (spec: NodeSpec, choice: ContextualRouteChoice) => {
+    (
+      spec: NodeSpec,
+      choice: ContextualRouteChoice,
+      placedPosition: WireDropEngineConnect["placedPosition"],
+    ) => {
       const placed = worldWithCards();
       if (!graphId || !placed) return;
       dispatch({
         type: "provider_chosen",
+        placedPosition,
         graphId,
         canEdit,
         running,
@@ -760,7 +713,6 @@ export function useServiceEnginePrompt({
     notice,
     dismissNotice,
     undoNotice,
-    engineRowsFor,
     pickEngine,
     connectFromWireDrop,
     chooseProvider,
