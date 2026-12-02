@@ -262,8 +262,8 @@ def build_openai_compatible_node(
     )
 
 
-MAX_PROVIDER_MODELS = 200
-_MAX_MODELS_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_PROVIDER_MODELS = 2_000
+_MAX_MODELS_RESPONSE_BYTES = 4 * 1024 * 1024
 _UNREACHABLE_MODELS = "Could not reach provider endpoint to list models."
 _NON_CHAT_MODEL_FRAGMENTS = (
     "embedding",
@@ -286,14 +286,27 @@ def _is_non_chat_model(model_id: str) -> bool:
     return False
 
 
-def _extract_model_entries(body: object) -> list[tuple[str, float]]:
+def _supports_image_input(item: dict[str, object]) -> bool | None:
+    architecture = item.get("architecture")
+    if not isinstance(architecture, dict):
+        return None
+    modalities = cast(dict[str, object], architecture).get("input_modalities")
+    if not isinstance(modalities, list) or not modalities:
+        return None
+    for modality in cast(list[object], modalities):
+        if isinstance(modality, str) and modality.strip().lower() == "image":
+            return True
+    return False
+
+
+def _extract_model_entries(body: object) -> list[tuple[str, float, bool | None]]:
     if not isinstance(body, dict):
         return []
     raw_models = cast(dict[str, object], body).get("data")
     if not isinstance(raw_models, list):
         return []
     seen: set[str] = set()
-    entries: list[tuple[str, float]] = []
+    entries: list[tuple[str, float, bool | None]] = []
     for item in cast(list[object], raw_models):
         if not isinstance(item, dict):
             continue
@@ -312,7 +325,7 @@ def _extract_model_entries(body: object) -> list[tuple[str, float]]:
             and not isinstance(raw_created, bool)
             else 0.0
         )
-        entries.append((cleaned, created))
+        entries.append((cleaned, created, _supports_image_input(item_map)))
     return entries
 
 
@@ -320,6 +333,7 @@ async def list_openai_compatible_models(
     context: FieldOptionsContext,
     *,
     max_models: int = MAX_PROVIDER_MODELS,
+    require_image_input: bool = False,
 ) -> FieldOptionsResult:
     """Offer the configured origin's ``/models`` entries for a model field."""
 
@@ -386,14 +400,30 @@ async def list_openai_compatible_models(
     entries = _extract_model_entries(parsed)
     filtered = [entry for entry in entries if not _is_non_chat_model(entry[0])]
     candidates = filtered if filtered else entries
+    if require_image_input:
+        vision_candidates = [entry for entry in candidates if entry[2] is True]
+        if vision_candidates:
+            candidates = vision_candidates
     candidates.sort(key=lambda item: (-item[1], item[0].lower()))
     total_count = len(candidates)
     limited = candidates[:max_models]
     return FieldOptionsResult(
         status=FieldOptionsStatus.OK,
-        options=tuple(FieldOption(value=model_id) for model_id, _ in limited),
+        options=tuple(FieldOption(value=model_id) for model_id, _, _ in limited),
         total_count=total_count,
         truncated=total_count > len(limited),
+    )
+
+
+async def list_openai_compatible_vision_models(
+    context: FieldOptionsContext,
+    *,
+    max_models: int = MAX_PROVIDER_MODELS,
+) -> FieldOptionsResult:
+    """Offer vision-capable ``/models`` entries when the provider reports modalities."""
+
+    return await list_openai_compatible_models(
+        context, max_models=max_models, require_image_input=True
     )
 
 
