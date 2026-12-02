@@ -1779,7 +1779,7 @@ describe("punched pipe geometry", () => {
     ).toEqual([source, { x: 362.5, y: 112.5 }, { x: 362.5, y: 162.5 }, target]);
   });
 
-  it("pins an artifact card's holes concentrically in its top-left and bottom-right corners", () => {
+  it("pins an artifact card's output hole 22px in from its right and bottom while keeping its input on its row midline", () => {
     const card = {
       id: "photo",
       kind: "artifact" as const,
@@ -1812,7 +1812,7 @@ describe("punched pipe geometry", () => {
       x: 312.5,
       y: 262.5,
     });
-    // The feed's hole takes the top-left corner: 18px in from plate top (26) and left (4).
+    // The feed's hole stays on its row midline so it aligns with operator outputs.
     expect(
       punchedPortCardCentre(card, {
         ...output,
@@ -1820,7 +1820,7 @@ describe("punched pipe geometry", () => {
         direction: "input",
         rowOffset: 2,
       }),
-    ).toEqual({ x: 22, y: 44 });
+    ).toEqual({ x: 22, y: 62.5 });
     // Any other output stays on its row midline.
     expect(
       punchedPortWorldCenter(card, { ...output, id: "out", rowOffset: 3 }),

@@ -14,7 +14,6 @@ import {
   type PipeFamily,
 } from "./pipe-visuals";
 import { pipePath, twinPaths, type Point } from "./pipe-path";
-import { PUNCHED_ARTIFACT_CORNER_RADIUS } from "./cell-model";
 
 /**
  * The cell canvas's glass stage: the floor, the pipes lying on it, a frosted
@@ -141,21 +140,6 @@ export function cardPlateFill(
 
 export function cellCornerRadius(corners: CellCorners): number {
   return corners === "rounded" ? ROUNDED_CORNER_RADIUS : 0;
-}
-
-/**
- * Plate corner radius for an artifact card: when rounded with punched wells,
- * it matches the corner hole's inset (`18px`) so the corner arc is concentric
- * with the top-left and bottom-right holes.
- */
-export function artifactPlateCornerRadius(
-  corners: CellCorners,
-  well?: CellWellStyle,
-): number {
-  if (corners !== "rounded") return 0;
-  return well === "punched"
-    ? PUNCHED_ARTIFACT_CORNER_RADIUS
-    : ROUNDED_CORNER_RADIUS;
 }
 
 /**

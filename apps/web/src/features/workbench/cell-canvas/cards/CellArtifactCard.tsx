@@ -53,10 +53,7 @@ import type {
   CollectionCardSurfaceData,
   InlineArtifactEditingProps,
 } from "../cell-contracts";
-import {
-  artifactPlateCornerRadius,
-  type CellStackStyle,
-} from "../cell-glass-stage";
+import { cellCornerRadius, type CellStackStyle } from "../cell-glass-stage";
 import {
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   artifactCardOutputRow,
@@ -86,10 +83,11 @@ import {
  * boxes with the shared card shell: their ports sit on the card's own edges,
  * in the glass stage's wells, with no rail floating outside the card. With
  * punched wells the shell drills each port through the plate instead: an
- * artifact card's two holes sit concentrically in its top-left (input) and
- * bottom-right (output) corners, visual media previews bleed under them,
- * structured/text previews keep per-port side gutters clear of them, and a
- * collection's rows start past its holes.
+ * artifact card's input sits on its row's midline (aligned with operator
+ * ports and flush docked joins) and its output sits in the bottom-right
+ * corner, visual media previews bleed under them, structured/text previews
+ * keep per-port side gutters clear of them, and a collection's rows start
+ * past its holes.
  */
 
 /**
@@ -1036,10 +1034,7 @@ export function ArtifactStackBacks({
   const clampedScale = Math.max(0, Math.min(1, depthScale));
   const { plateWidth, plateHeight } = stackBackGeometry(card);
   const output = stackOutputPort(card);
-  const radius = artifactPlateCornerRadius(
-    corners,
-    punched ? "punched" : undefined,
-  );
+  const radius = cellCornerRadius(corners);
   const holeOrigin = { x: CARD_PLATE_INSET_X, y: CARD_PLATE_TOP };
   // The farthest back paints first, so the nearer one covers it.
   const slots = Array.from({ length: drawn }, (_, index) => index).reverse();

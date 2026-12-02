@@ -2393,7 +2393,6 @@ export function CellCanvas({
               corners={look.corners}
               stackStyle={look.stackStyle}
               cardFill={look.cardFill}
-              well={look.well}
               externalInsertSlot={
                 spreadInsertTarget?.spreadCardId === openSequence.card.id
                   ? spreadInsertTarget.slot

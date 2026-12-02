@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { detectCellDockedJoins, isPortPairDocked } from "./cell-docking";
 import {
+  ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
   type CellCardModel,
   type CellPipeModel,
@@ -128,6 +129,31 @@ describe("detectCellDockedJoins", () => {
     expect(
       detectCellDockedJoins(graph, () => "c", { punched: true }).dockedPipeIds,
     ).toEqual(new Set(["pipe"]));
+  });
+
+  it("docks an operator output flush into a punched artifact card's input port", () => {
+    const feed: CellPort = {
+      ...input,
+      id: ARTIFACT_CARD_INPUT_PORT_ID,
+      rowOffset: 2,
+    };
+    const artifact: CellCardModel = {
+      ...target,
+      kind: "artifact",
+      row: source.row,
+      ports: [feed],
+    };
+    const intoFeed: CellPipeModel = {
+      ...pipe,
+      targetPortId: feed.id,
+    };
+    const result = detectCellDockedJoins(
+      { cards: [source, artifact], pipes: [intoFeed] },
+      () => "c",
+      { punched: true },
+    );
+    expect(result.dockedPipeIds).toEqual(new Set(["pipe"]));
+    expect(result.routablePipes).toEqual([]);
   });
 });
 

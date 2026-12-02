@@ -43,7 +43,7 @@ export const ARTIFACT_CARD_INPUT_PORT_ID = "artifact-viewer-input";
 export const ARTIFACT_CARD_OUTPUT_PORT_ID = "artifact-card-output";
 /**
  * The artifact card's output row: on the bottom-right corner, one row clear
- * of the plate's lower edge so its punched well keeps the corner.
+ * of the plate's lower edge so its punched well keeps the 12px corner.
  */
 export function artifactCardOutputRow(heightCells: number): number {
   return Math.max(STRIP_FIRST_PORT_ROW, heightCells - 2);
@@ -332,32 +332,17 @@ export function portWorldCenter(
 export const PUNCHED_PORT_INSET = 22;
 
 /**
- * Corner radius of a rounded punched artifact card's plate: equals the hole's
- * inset from the plate's outer edge (`PUNCHED_PORT_INSET - CARD_PLATE_INSET_X`
- * = 18px), so the corner arc is concentric with the top-left and bottom-right
- * punched holes.
- */
-export const PUNCHED_ARTIFACT_CORNER_RADIUS =
-  PUNCHED_PORT_INSET - CARD_PLATE_INSET_X;
-
-/**
  * A punched port's centre relative to the card's outer origin: the single
  * source of truth for the hole the card draws, the hit test, and the pipe's
  * lead-in. A port sits `PUNCHED_PORT_INSET` in from its side, on its row's
- * midline, except an artifact card's ports, which are pinned symmetrically to
- * the top-left (input) and bottom-right (output) corners `18px` inside the
- * plate's outer edges, concentric with {@link PUNCHED_ARTIFACT_CORNER_RADIUS}.
+ * midline, except the artifact card's output, which is pinned to the
+ * bottom-right corner the same inset in from both edges (18px inside the 4px
+ * plate border on each), so its two gaps match.
  */
 export function punchedPortCardCentre(
   card: Pick<CellCardModel, "widthCells" | "heightCells">,
   port: Pick<CellPort, "id" | "direction" | "rowOffset">,
 ): WorldPoint {
-  if (port.id === ARTIFACT_CARD_INPUT_PORT_ID) {
-    return {
-      x: PUNCHED_PORT_INSET,
-      y: CARD_PLATE_TOP + PUNCHED_ARTIFACT_CORNER_RADIUS,
-    };
-  }
   if (port.id === ARTIFACT_CARD_OUTPUT_PORT_ID) {
     return {
       x: card.widthCells * CELL_SIZE - PUNCHED_PORT_INSET,

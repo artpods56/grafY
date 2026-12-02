@@ -50,7 +50,6 @@ import type {
   ServicePortPrompt,
 } from "../cell-contracts";
 import {
-  artifactPlateCornerRadius,
   cardPlateFill,
   cellCornerRadius,
   type CellCorners,
@@ -1345,10 +1344,7 @@ export function CellCardShell({
           {
             height: height - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET,
             marginInline: CARD_PLATE_INSET_X,
-            borderRadius:
-              kind === "artifact"
-                ? artifactPlateCornerRadius(corners, well)
-                : cellCornerRadius(corners),
+            borderRadius: cellCornerRadius(corners),
             cursor: grab,
             backgroundColor: seeThrough ? "transparent" : plateFill,
             ...plateStyle,

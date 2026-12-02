@@ -36,7 +36,6 @@ import type {
 import {
   ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
-  PUNCHED_ARTIFACT_CORNER_RADIUS,
   artifactCardOutputRow,
   type CellCardModel,
   type CellPort,
@@ -2014,7 +2013,7 @@ function socketOf(html: string, portId: string): string {
 }
 
 describe("punched wells", () => {
-  it("pins an artifact card's punched ports concentrically to its top-left and bottom-right corners", () => {
+  it("pins an artifact card's punched output to its bottom-right corner and keeps its input on its row midline", () => {
     const card: CellCardModel = {
       ...ARTIFACT_CARD,
       ports: [
@@ -2034,17 +2033,14 @@ describe("punched wells", () => {
       ],
     };
     const punched = renderArtifact(PREVIEWS.image, { card, well: "punched" });
-    expect(PUNCHED_ARTIFACT_CORNER_RADIUS).toBe(18);
-    expect(punched).toContain("border-radius:18px");
+    expect(punched).toContain("border-radius:12px");
     const hole = portTag(punched, ARTIFACT_CARD_OUTPUT_PORT_ID);
     expect(hole).toContain('data-port-well="punched"');
     // (250 - 22, 200 - 22), less half the 30px hit target.
     expect(hole).toContain("left:213px");
     expect(hole).toContain("top:163px");
-    const feed = portTag(punched, ARTIFACT_CARD_INPUT_PORT_ID);
-    // (22, 26 + 18 = 44), less half the 30px hit target.
-    expect(feed).toContain("left:7px");
-    expect(feed).toContain("top:29px");
+    // The input keeps its row midline, aligned with operator ports.
+    expectPortPunched(punched, card.ports[0]!, 10);
     // Recessed, both stay on their row's gutter cells with standard 12px radius.
     const recessed = renderArtifact(PREVIEWS.image, { card });
     expect(recessed).toContain("border-radius:12px");

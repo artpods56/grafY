@@ -49,8 +49,8 @@ export function isPortPairDocked(
 }
 
 /**
- * A punched hole off its row's midline, as an artifact card's corner ports
- * are: a flush seam bridges midline to midline, so it cannot dock there and the
+ * A punched hole off its row's midline, as the artifact card's corner output
+ * is: a flush seam bridges midline to midline, so it cannot dock there and the
  * pipe routes into the hole instead.
  */
 function isPunchedOffMidline(card: CellCardModel, port: CellPort): boolean {
