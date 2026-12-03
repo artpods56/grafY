@@ -22,7 +22,6 @@ import {
 import * as stylex from "@stylexjs/stylex";
 import { Toast } from "@base-ui/react/toast";
 import {
-  Bot,
   Cable,
   Circle,
   Copy,
@@ -4770,37 +4769,6 @@ function WorkbenchBody({
             </div>
           ) : null}
         </div>
-        <IconButton
-          size="lg"
-          variant="ghost"
-          label="Add Agent"
-          title="Add an Agent to chat with on the canvas"
-          disabled={!canEditProject}
-          xstyle={[s.dockTouch, s.dockButton]}
-          {...firefoxDynamicButtonProps}
-          onClick={() => {
-            const id = createUuid();
-            applyAuthoringCommands([
-              {
-                kind: "add_agent",
-                agent: {
-                  id,
-                  name: "Agent",
-                  instructions: "",
-                  model: { kind: "deployment" },
-                  context: [],
-                  tools: [],
-                  position: canvasCenter({ x: 480, y: 240 }),
-                  width: 360,
-                  height: 480,
-                },
-              },
-            ]);
-            canvasSelection.selectOnly({ agentIds: [id] });
-          }}
-        >
-          <Bot size={14} />
-        </IconButton>
         <span aria-hidden="true" {...stylex.props(s.railDivider)} />
         <IconButton
           size="lg"
