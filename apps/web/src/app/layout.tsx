@@ -35,8 +35,7 @@ export const metadata: Metadata = {
 /**
  * `viewportFit: "cover"` lets the page run under a notch, the Dynamic Island,
  * and the home bar, which is what makes `env(safe-area-inset-*)` report real
- * insets; without it every inset the phone shell pads by is 0px. Page zoom
- * stays on: the canvas refuses it on its own root, nowhere else.
+ * insets; without it every inset the phone shell pads by is 0px.
  */
 export const viewport: Viewport = {
   width: "device-width",

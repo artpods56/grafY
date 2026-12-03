@@ -1247,9 +1247,8 @@ export function CellCanvas({
   }, [store]);
 
   // Safari's own pinch: iOS and macOS Safari raise `gesture*` events for two
-  // fingers or a trackpad pinch, and left alone they zoom the whole page. On
-  // the canvas root only, that page zoom is refused; elsewhere the page still
-  // zooms. A touch screen's pinch already reaches the camera as two pointers.
+  // fingers or a trackpad pinch. Cancel their default page zoom on the canvas.
+  // A touch screen's pinch already reaches the camera as two pointers.
   // A Mac trackpad's may arrive only as these events, so on a device without
   // touch points they drive the camera around the fingers — unless the same
   // pinch also sends Ctrl-wheel, which the wheel zoom already follows.

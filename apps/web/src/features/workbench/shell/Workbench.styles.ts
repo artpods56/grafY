@@ -34,6 +34,8 @@ export const workbenchStyles = stylex.create({
     minWidth: 0,
     height: "100svh",
     overflow: "hidden",
+    // Keep native scrolling while preventing page pinch zoom over canvas controls.
+    touchAction: "pan-x pan-y",
     backgroundColor: tokens.colorBg,
     color: tokens.colorText,
   },
