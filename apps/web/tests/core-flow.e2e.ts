@@ -18,9 +18,20 @@ test("sign in, create a Graph, and run after a live edit", async ({
   await expect(browser).toHaveURL(/\/workspaces\/[^/]+\/projects\/new$/, {
     timeout: 120_000,
   });
+  const canvasActions = screen.getByRole("complementary", {
+    name: "Canvas actions",
+  });
+  const addNode = canvasActions.getByRole("button", {
+    name: "Add node",
+    exact: true,
+  });
+  await expect(addNode).toBeVisible();
+  await expect(
+    canvasActions.getByRole("button", { name: "Add Agent", exact: true }),
+  ).toHaveCount(0);
   // The empty-canvas starter covers the middle of a new canvas, so add the
   // step from the toolbar.
-  await screen.getByRole("button", { name: "Add node", exact: true }).click();
+  await addNode.click();
   const search = screen.getByRole("textbox", {
     name: "Search nodes",
     exact: true,
