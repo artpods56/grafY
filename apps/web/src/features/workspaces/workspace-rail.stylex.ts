@@ -717,6 +717,8 @@ export const railStyles = stylex.create({
   },
   accountMenu: {
     minWidth: "212px",
+    maxHeight: "var(--available-height)",
+    overflowY: "auto",
     padding: "6px",
     borderWidth: "1px",
     borderStyle: "solid",
@@ -772,6 +774,14 @@ export const railStyles = stylex.create({
       default: "transparent",
       ":hover:not(:disabled)": tokens.colorDangerHover,
     },
+  },
+  accountInstallHelp: {
+    maxWidth: "210px",
+    margin: 0,
+    padding: "0 10px 8px",
+    fontSize: tokens.fontSizeSm,
+    lineHeight: 1.45,
+    color: tokens.colorMuted,
   },
 
   graphRow: {

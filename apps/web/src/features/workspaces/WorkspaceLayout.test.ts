@@ -589,4 +589,28 @@ describe("workspace rail route lifecycle", () => {
     await act(async () => darkOption?.click());
     expect(testState.setPreference).toHaveBeenCalledWith("dark");
   });
+
+  it("opens and closes the Safari installation instructions from the account popover", async () => {
+    const { container } = await renderWorkspaceRail();
+    const accountTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Account menu"]',
+    );
+    await act(async () => accountTrigger?.click());
+
+    const help = document.body.querySelector<HTMLDetailsElement>(
+      "[data-account-menu] details",
+    );
+    const summary = help?.querySelector("summary");
+    expect(summary?.textContent).toBe("Add to Home Screen");
+    expect(help?.open).toBe(false);
+
+    await act(async () => summary?.click());
+    expect(help?.open).toBe(true);
+    expect(help?.querySelector("p")?.textContent).toBe(
+      "On iPhone or iPad, open Grafy in Safari. Tap Share, then Add to Home Screen. If you see Open as Web App, turn it on. Tap Add.",
+    );
+
+    await act(async () => summary?.click());
+    expect(help?.open).toBe(false);
+  });
 });

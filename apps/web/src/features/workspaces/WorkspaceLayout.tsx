@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
 import {
+  ChevronDown,
   ChevronsUpDown,
   Download,
   FolderTree,
@@ -1554,6 +1555,27 @@ export function WorkspaceRail({
                       Feedback reports
                     </button>
                   ) : null}
+                  <details>
+                    <summary
+                      className={
+                        stylex.props(railStyles.accountMenuItem).className
+                      }
+                    >
+                      <ChevronDown size={14} aria-hidden="true" />
+                      Add to Home Screen
+                    </summary>
+                    <p
+                      className={
+                        stylex.props(railStyles.accountInstallHelp).className
+                      }
+                    >
+                      On iPhone or iPad, open Grafy in Safari. Tap{" "}
+                      <strong>Share</strong>, then{" "}
+                      <strong>Add to Home Screen</strong>. If you see{" "}
+                      <strong>Open as Web App</strong>, turn it on. Tap{" "}
+                      <strong>Add</strong>.
+                    </p>
+                  </details>
                   <button
                     type="button"
                     className={
