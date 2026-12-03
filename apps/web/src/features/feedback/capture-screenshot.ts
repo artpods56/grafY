@@ -76,23 +76,30 @@ function overlapsCrop(box: DOMRect, crop: Box): boolean {
   );
 }
 
+function isTinyCssSize(value: string): boolean {
+  return value.endsWith("px") && Number.parseFloat(value) < 2;
+}
+
 /**
  * Whether the redraw needs `node`. An element taken out of flow (a canvas card, a
  * popover) is left out when it does not reach into the crop: dropping it cannot
  * move anything else, and it is where scans, maps and tables live. A box under
  * 2px is a wrapper such as the canvas's 1px world plane, whose cards hang outside
- * it, so its children are judged one by one. A light retry also drops every image,
- * canvas and frame, accepting that in-flow content may shift.
+ * it, so its children are judged one by one; checking its unscaled CSS size too
+ * keeps the plane at 200%+ zoom where `getBoundingClientRect()` scales past 2px.
+ * A light retry also drops every image, canvas and frame, accepting that in-flow
+ * content may shift.
  */
-function redrawNeeds(node: Node, crop: Box, light: boolean): boolean {
+export function redrawNeeds(node: Node, crop: Box, light: boolean): boolean {
   if (!(node instanceof Element)) return true;
   if (node.hasAttribute(FEEDBACK_UI_ATTRIBUTE)) return false;
   if (light && HEAVY_TAGS.has(node.tagName)) return false;
   const box = node.getBoundingClientRect();
   if (box.width < 2 || box.height < 2) return true;
   if (overlapsCrop(box, crop)) return true;
-  const position = getComputedStyle(node).position;
-  return position !== "absolute" && position !== "fixed";
+  const style = getComputedStyle(node);
+  if (style.position !== "absolute" && style.position !== "fixed") return true;
+  return isTinyCssSize(style.width) || isTinyCssSize(style.height);
 }
 
 /**
