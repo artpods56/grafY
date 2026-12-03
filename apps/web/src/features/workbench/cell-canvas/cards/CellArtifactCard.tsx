@@ -759,8 +759,10 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         "data-stack-rebound": rebounding ? "true" : "false",
       }}
       behindPlate={
-        // Drawn for every picture, so a back that leaves can fold away.
-        stackable ? (
+        // Drawn for every picture, so a back that leaves can fold away. The
+        // focus view steps through the items instead; its backs would fill
+        // the whole pane and show through the glass around a fitted picture.
+        stackable && !props.focused ? (
           <ArtifactStackBacks
             card={card}
             corners={props.corners ?? "rounded"}

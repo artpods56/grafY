@@ -1227,6 +1227,25 @@ describe("CellArtifactCard", () => {
     );
   });
 
+  it("draws no backs behind the focused copy of a stack", () => {
+    // The focused plate fills the pane and fits its picture inside the glass,
+    // so a back behind it would show through as an enlarged, blurred page.
+    const html = renderArtifact(
+      {
+        ...PREVIEWS.image,
+        dimensionsLabel: "3 items",
+        itemCount: 3,
+        stackImageUrls: [
+          "https://example.test/2.png",
+          "https://example.test/3.png",
+        ],
+      },
+      { focused: true },
+    );
+    expect(html).not.toContain("data-artifact-stack-back");
+    expect(html).not.toContain('src="https://example.test/2.png"');
+  });
+
   it("makes a sequence's count in the header the button that lays it open", () => {
     const surface = { ...PREVIEWS.image, itemCount: 3, stackImageUrls: [] };
     const html = renderArtifact(surface, { onExpandSequence: () => {} });
