@@ -144,7 +144,13 @@ function renderTrigger(): {
 function pointer(
   target: Element,
   type: string,
-  init: { x: number; y: number; button?: number; pointerType?: string },
+  init: {
+    x: number;
+    y: number;
+    button?: number;
+    pointerType?: string;
+    pointerId?: number;
+  },
 ): void {
   const event = new MouseEvent(type, {
     bubbles: true,
@@ -155,7 +161,7 @@ function pointer(
   });
   Object.defineProperties(event, {
     pointerType: { value: init.pointerType ?? "mouse" },
-    pointerId: { value: 1 },
+    pointerId: { value: init.pointerId ?? 1 },
     isPrimary: { value: true },
   });
   React.act(() => {
@@ -243,7 +249,7 @@ describe("useCanvasMenuTrigger", () => {
     );
   });
 
-  it("opens on a held finger's lift, never on a tap or a pan", () => {
+  it("opens while the finger is held still, never on a tap or a pan", () => {
     vi.useFakeTimers();
     try {
       const { onOpen } = renderTrigger();
@@ -263,15 +269,34 @@ describe("useCanvasMenuTrigger", () => {
       pointer(document.body, "pointerup", { x: 58, y: 50, ...touch });
       expect(onOpen).not.toHaveBeenCalled();
 
-      // A finger held still, then lifted.
+      // A canceled touch cannot open a menu later.
       pointer(pane, "pointerdown", { x: 50, y: 50, ...touch });
+      pointer(document.body, "pointercancel", { x: 50, y: 50, ...touch });
       React.act(() => void vi.advanceTimersByTime(600));
       expect(onOpen).not.toHaveBeenCalled();
-      pointer(document.body, "pointerup", { x: 51, y: 50, ...touch });
-      expect(onOpen).toHaveBeenCalledWith({
+
+      // A second finger cancels the hold before a pinch.
+      pointer(pane, "pointerdown", { x: 50, y: 50, ...touch });
+      pointer(document.body, "pointerdown", {
+        x: 90,
+        y: 50,
+        ...touch,
+        pointerId: 2,
+      });
+      React.act(() => void vi.advanceTimersByTime(600));
+      expect(onOpen).not.toHaveBeenCalled();
+
+      // The menu opens before the finger lifts.
+      pointer(pane, "pointerdown", { x: 50, y: 50, ...touch });
+      React.act(() => void vi.advanceTimersByTime(600));
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith({
         point: { x: 50, y: 50 },
         target: { kind: "pane" },
       });
+
+      pointer(document.body, "pointermove", { x: 61, y: 50, ...touch });
+      pointer(document.body, "pointerup", { x: 61, y: 50, ...touch });
+      expect(onOpen).toHaveBeenCalledTimes(1);
 
       // The tap the lift stands for does not reach the canvas.
       const tap = new MouseEvent("mousedown", {

@@ -23,7 +23,7 @@ function distance(from: Point, to: Point): number {
 
 /**
  * After a touch ends the browser still sends the mouse events a tap stands
- * for: mousedown, mouseup, click. The menu that opens on the lift would read
+ * for: mousedown, mouseup, click. The open menu would read
  * that mousedown as a press outside it and close, so the lift eats them. The
  * menu listens on the document too, hence stopping the listeners beside this
  * one as well.
@@ -104,11 +104,6 @@ export function useCanvasMenuTrigger(
     ]);
   }
 
-  /**
-   * A finger held still arms the menu; lifting it opens the menu. Opening on
-   * the lift, not under the finger, keeps the lift from reading as a press
-   * outside the menu that closes it again.
-   */
   function onTouchPress(
     event: React.PointerEvent<HTMLElement>,
     target: Element,
@@ -117,9 +112,10 @@ export function useCanvasMenuTrigger(
     if (!menuTarget) return;
     const start = { x: event.clientX, y: event.clientY };
     const pointerId = event.pointerId;
-    let armed = false;
+    let opened = false;
     const timer = window.setTimeout(() => {
-      armed = true;
+      opened = true;
+      onOpenRef.current({ point: start, target: menuTarget });
       navigator.vibrate?.(10);
     }, TOUCH_LONG_PRESS_MS);
     // Every way a press ends also ends its timer.
@@ -132,7 +128,7 @@ export function useCanvasMenuTrigger(
       [
         "pointermove",
         ((move: PointerEvent) => {
-          if (move.pointerId !== pointerId) return;
+          if (opened || move.pointerId !== pointerId) return;
           const moved = { x: move.clientX, y: move.clientY };
           if (distance(start, moved) >= TOUCH_SLOP_PX) end();
         }) as EventListener,
@@ -141,12 +137,8 @@ export function useCanvasMenuTrigger(
         "pointerup",
         ((up: PointerEvent) => {
           if (up.pointerId !== pointerId) return;
-          const open = armed;
           end();
-          if (!open) return;
-          // The same lift must not also tap the canvas under the menu.
-          swallowTapMouseEvents();
-          onOpenRef.current({ point: start, target: menuTarget });
+          if (opened) swallowTapMouseEvents();
         }) as EventListener,
       ],
       ["pointercancel", end],
@@ -154,7 +146,7 @@ export function useCanvasMenuTrigger(
       [
         "pointerdown",
         ((down: PointerEvent) => {
-          if (down.pointerId !== pointerId) end();
+          if (!opened && down.pointerId !== pointerId) end();
         }) as EventListener,
       ],
     ]);
