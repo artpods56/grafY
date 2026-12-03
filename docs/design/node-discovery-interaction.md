@@ -71,30 +71,43 @@ the callee's interface.
 
 ## Connect a node
 
-Dragging a wire from an output port, an artifact card, or an input port shows a
-12 × 6 cell footprint with the same animated dotted landing outline the canvas
-uses while a card is dragged. Its socket faces the source. When the footprint
-overlaps a card, the outline reads **No space** and releasing the wire cancels
-the gesture.
+Dragging a wire from an output port, an artifact card, or an input port over
+empty canvas shows a 12 × 6 cell ghost card: a real card's empty header and
+plate with a shine crossing it, because nobody has said yet which node it will
+be. Its socket faces the source; with punched wells it is the plate's own well,
+as on a real card. The ghost moves the way a dragged card does: its cell
+changes only past the drag's hysteresis, it glides there on the settle spring,
+and the dashed landing outline marks where it will land. Over another card it
+still follows the cursor while the outline keeps to the nearest free cell, the
+same search a dropped card uses; frames drawn under cards do not count. A
+release places it at the outline and the ghost glides there.
 
-A free drop opens a searchable list whose search bar docks directly on the
-footprint's header line (matching the selected card header pill), with the
-compatible node list rising above it — or flipping below the card when space
-near the top edge is tight. It groups compatible nodes in the same Pack order
-as Add node. A solid pipe ending in a circle connector connects the source to
-the empty socket without being obscured by the selector. Hover highlights a
-row. A click or arrow key selects it, checks the row, updates the header
-placeholder to the selected node title, and draws the actual card in place
-beneath the header with its matching socket at the drop. The card may need more
-space than the initial footprint. A blocked preview shows **No space**.
+After the drop the ghost's header becomes the search: an editable title tab
+that hugs what is typed, up to the plate's width. The compatible node list rises
+above the stripe, or flips below the card when space near the top edge is
+tight, so the ghost and its pipe stay in view. The list
+groups compatible nodes in the same Pack order as Add node. The top match is
+highlighted; the arrow keys move the highlight while the caret stays in the
+stripe.
 
-A second click on the row, a double-click, Enter, or a click on the preview
-confirms the selection. From an empty selection, Enter first selects the top
-match. When several ports or routes fit, the list offers each connection and
-a Back action. Escape or a press outside the selector and preview cancels.
-Artifact outputs also offer **Place output card on canvas** in the footer.
+Placing is one step. A click on a row, or Enter on the highlighted row, inserts
+and connects that node: the search closes in on the node's name and moves onto
+its card's title tab, which the placed card then draws in the same spot. A node
+whose card needs more room than the ghost's lands in the nearest free cell
+instead, and its pipe follows. When several ports or routes
+fit, the pick draws the node's card and the list offers each connection and a
+Back action; a click or Enter on a connection places it. Escape or a press
+outside the selector and the ghost cancels. Artifact outputs also offer
+**Place output card on canvas** in the footer.
 
-Confirmation inserts and connects the previewed card in one authoring action.
+Placing inserts and connects the card in one authoring action.
+
+A click on the title tab of a node that is already selected opens the same
+search on that title, listing the nodes that could take its place without
+dropping a connection: every edge finds a compatible port, no input is fed
+twice, and each artifact fed to it finds an input of the same type. A pick
+replaces the node in one authoring action, at the same position with every
+connection carried over; its configuration and results do not carry over.
 A service input's **Pick** action opens the same selector at a free slot to
 the left of the consumer. A service wire drop uses its own drop point. Both
 bind an unambiguous Shared Workspace credential and offer Undo. A provider

@@ -148,6 +148,10 @@ export interface CellCardBaseProps {
    * and a "Focus" menu item.
    */
   onFocusCard?: (cardId: string) => void;
+  /** A click on the title tab of a card that was already selected. */
+  onTitleClick?: (cardId: string) => void;
+  /** The swap search stands in for the title tab, which hides under it. */
+  titleHidden?: boolean;
   /**
    * The copy drawn in the focus view: its header actions always show, and it
    * has no drag or resize grip, which belong to the canvas copy. Its ports
@@ -270,6 +274,9 @@ const s = stylex.create({
     backgroundColor: tokens.colorAccent,
     color: tokens.colorChrome,
   },
+  // A selected node's title opens the swap list on a click.
+  titleSwappable: { cursor: "pointer" },
+  titleHidden: { visibility: "hidden" },
   // At rest only the title floats above the plate. Selected and at rest, or
   // while the "⋯" menu is open, the header's actions (run, status, sizes,
   // counts, then the "⋯") fade in together beside the title.
@@ -1185,6 +1192,8 @@ export function CellCardShell({
   onRemove,
   onConnectPorts,
   onFocusCard,
+  onTitleClick,
+  titleHidden = false,
   focused = false,
   headerExtra,
   headerMeta,
@@ -1244,6 +1253,29 @@ export function CellCardShell({
   }
   const handleCardPointerDown = (event: React.PointerEvent<HTMLDivElement>) =>
     onCardPointerDown?.(card.id, event);
+  // A press on the title of a card that was already selected, released where
+  // it started: a click, not the select that came first or a drag.
+  const titlePress = React.useRef<{ x: number; y: number } | null>(null);
+  const titleClick =
+    onTitleClick && !focused
+      ? {
+          onPointerDown: (event: React.PointerEvent) => {
+            titlePress.current =
+              selected && !dragging
+                ? { x: event.clientX, y: event.clientY }
+                : null;
+          },
+          onClick: (event: React.MouseEvent) => {
+            const press = titlePress.current;
+            titlePress.current = null;
+            if (
+              press &&
+              Math.hypot(event.clientX - press.x, event.clientY - press.y) < 4
+            )
+              onTitleClick(card.id);
+          },
+        }
+      : undefined;
 
   return (
     <div
@@ -1288,11 +1320,14 @@ export function CellCardShell({
         <span
           data-card-title={active ? "selected" : "rest"}
           title={card.title}
+          {...titleClick}
           {...stylex.props(
             s.title,
             kind === "artifact" && s.titleFixed,
             active && s.titleSelected,
             shareTitle && s.titleShare,
+            onTitleClick && !focused && selected && s.titleSwappable,
+            titleHidden && s.titleHidden,
           )}
         >
           {card.title}

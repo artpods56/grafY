@@ -178,6 +178,11 @@ export interface CellConnectDropEmptyEvent {
   sourceCardId: string;
   sourcePortId: string;
   slot: CellRect;
+  /**
+   * Where the drop card was drawn at the release, if a wire was dragged: it
+   * glides from there into `slot`.
+   */
+  ghostOrigin?: WorldPoint;
   direction: "downstream" | "upstream";
   worldPoint: WorldPoint;
   targetCell: CellCoord;

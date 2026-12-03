@@ -24,6 +24,7 @@ import {
   punchedPortWorldCenter,
   type CellGraph,
 } from "./cell-model";
+import { skeletonFitsOnCanvas } from "./discovery-slot";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -1113,7 +1114,7 @@ describe("CellCanvas", () => {
     ).toBeNull();
   });
 
-  it("shows a blocked footprint during wiring and cancels that drop", () => {
+  it("lands the wire's drop card in the nearest free space when a card is in the way", () => {
     const onConnectDropEmpty = vi.fn();
     const { container } = mountCanvas({
       graph: { ...TEST_GRAPH, pipes: [] },
@@ -1131,15 +1132,21 @@ describe("CellCanvas", () => {
       });
     React.act(() => out.dispatchEvent(event("pointerdown", 350, 112)));
     React.act(() => window.dispatchEvent(event("pointermove", 850, 400)));
+    expect(container.querySelector("[data-discovery-skeleton]")).toBeTruthy();
+    // Like a dragged card, the drop card has a landing outline in its cell.
     expect(
-      container.querySelector("[data-discovery-skeleton=free]"),
+      container.querySelector('[data-cell-ghost="wire-drop"]'),
     ).toBeTruthy();
+    // Over a card it follows the pointer and the outline keeps to free space.
     React.act(() => window.dispatchEvent(event("pointermove", 400, 150)));
+    expect(container.textContent).not.toContain("No space");
     expect(
-      container.querySelector("[data-discovery-skeleton=blocked]")?.textContent,
-    ).toBe("No space");
+      container.querySelector('[data-cell-ghost="wire-drop"]'),
+    ).toBeTruthy();
     React.act(() => window.dispatchEvent(event("pointerup", 400, 150)));
-    expect(onConnectDropEmpty).not.toHaveBeenCalled();
+    expect(onConnectDropEmpty).toHaveBeenCalledOnce();
+    const { slot } = onConnectDropEmpty.mock.calls[0]![0];
+    expect(skeletonFitsOnCanvas(slot, TEST_GRAPH.cards)).toBe(true);
     expect(container.querySelector("[data-discovery-skeleton]")).toBeNull();
   });
 

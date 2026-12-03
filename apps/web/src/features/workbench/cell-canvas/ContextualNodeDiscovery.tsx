@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Check, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { NodeRegistry, NodeSpec } from "@/lib/api";
 import { FINE_POINTER_QUERY, useMediaQuery } from "@/hooks/use-media-query";
@@ -29,6 +29,7 @@ import { cellCornerRadius, type CellGlassLook } from "./cell-glass-stage";
 import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
 import {
   CARD_HEADER_HEIGHT,
+  CARD_HEADER_TOP,
   CARD_PLATE_INSET_X,
   CELL_SIZE,
   cellToWorldOrigin,
@@ -38,7 +39,7 @@ import {
 } from "./cell-model";
 import { DiscoverySkeleton } from "./DiscoverySkeleton";
 import {
-  skeletonFitsOnCanvas,
+  nearestFreeRect,
   skeletonSocket,
   type DiscoveryDirection as ContextualDiscoveryDirection,
 } from "./discovery-slot";
@@ -47,12 +48,20 @@ import {
   discoverySelection,
 } from "./discovery-selection";
 import { placeOperatorAtPort } from "./cell-operator-adapter";
+import {
+  createCardSettle,
+  retargetCardSettle,
+  shouldAnimateMotion,
+  stepCardSettle,
+} from "./cell-transitions";
 import { CellOperatorCard } from "./cards/CellOperatorCard";
 import { CellCollectionCard } from "./cards/CellArtifactCard";
 import { pipePath, twinPaths } from "./pipe-path";
 import { ConnectorFitting, PipeBody, pipeDesign } from "./pipe-visuals";
 export type ContextualDiscoveryEndpoint =
   | { readonly kind: "artifact-card" }
+  /** The placed node itself, offered for a swap from its title tab. */
+  | { readonly kind: "node" }
   | {
       readonly kind: "port";
       readonly portName: string;
@@ -69,6 +78,11 @@ export interface ContextualDiscoverySession {
   sourcePortTitle: string;
   direction: ContextualDiscoveryDirection;
   slot: CellRect;
+  /**
+   * Where the wire's drop card was drawn at the release: it glides from there
+   * into `slot`, as a dropped card glides into its landing.
+   */
+  enterFrom?: WorldPoint;
   candidates: readonly ContextualCandidate[];
   trigger?: "drag" | "port_prompt";
 }
@@ -88,6 +102,8 @@ export interface ContextualNodeDiscoveryProps {
   makeNodeData?: (spec: NodeSpec) => WorkflowNodeData;
   onClose: () => void;
   onPlaceOutputCard?: () => void;
+  /** Swapping a placed node: the pick takes its place. */
+  onSwap?: (candidate: ContextualCandidate) => void;
   onConfirm: (
     candidate: ContextualCandidate,
     choice: ContextualRouteChoice,
@@ -99,6 +115,8 @@ const POPUP_MARGIN = 12;
 const POPUP_MAX_HEIGHT = 320;
 const MIN_POPUP_WIDTH = 196;
 const SLOT_GAP = 10;
+/** Air between the list and the search stripe it rises from. */
+const STRIPE_GAP = 4;
 interface ViewportGeometry {
   layoutWidth: number;
   visualTop: number;
@@ -157,6 +175,18 @@ function choiceLabel(
     .join(" · ");
 }
 
+/** How long the search takes to turn into the placed node's title tab. */
+const STRIPE_MORPH_MS = 180;
+/** The stripe's inline padding, the title tab's own. */
+const STRIPE_PADDING_X = 10;
+/** The search icon and the gap after it. */
+const STRIPE_ICON_WIDTH = 16;
+
+const fadeIn = stylex.keyframes({
+  from: { opacity: 0 },
+  to: { opacity: 1 },
+});
+
 const s = stylex.create({
   popup: {
     position: "fixed",
@@ -166,44 +196,78 @@ const s = stylex.create({
     flexDirection: "column",
     overflow: "hidden",
   },
-  searchWrap: {
+  popupPlacing: {
+    opacity: 0,
+    pointerEvents: "none",
+    transitionProperty: "opacity",
+    transitionDuration: "120ms",
+  },
+  // The card's title tab, made editable. It hugs what is typed and keeps the
+  // selected title's ink and type, so on a pick it closes in on the node's
+  // name and the placed card's own tab takes over in the same spot.
+  stripe: {
+    zIndex: 2,
+    position: "absolute",
+    boxSizing: "border-box",
     display: "flex",
     alignItems: "center",
-    gap: 8,
-    padding: "5px 10px",
-    color: tokens.colorSubtle,
-    borderBottom: `1px solid ${tokens.colorBorder}`,
-  },
-  searchWrapHeader: {
-    borderBottomWidth: 0,
-    padding: "2px 10px",
+    overflow: "hidden",
+    paddingInline: STRIPE_PADDING_X,
+    borderRadius: tokens.radiusMd,
     backgroundColor: tokens.colorAccent,
-    color: tokens.colorOnAccent,
+    color: tokens.colorChrome,
+    pointerEvents: "auto",
+    cursor: "text",
+    transitionProperty: "width, left, top",
+    transitionDuration: {
+      default: `${STRIPE_MORPH_MS}ms`,
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
   },
-  search: {
-    width: "100%",
-    minWidth: 0,
-    backgroundColor: "transparent",
-    color: tokens.colorText,
-    borderWidth: 0,
-    outline: "none",
-    fontSize: tokens.fontSizeSm,
-    height: { default: 28, "@media (pointer: coarse)": 44 },
+  stripePlacing: { pointerEvents: "none" },
+  stripeIcon: {
+    flexShrink: 0,
+    display: "inline-flex",
+    width: STRIPE_ICON_WIDTH,
+    overflow: "hidden",
+    transitionProperty: "width, opacity",
+    transitionDuration: {
+      default: `${STRIPE_MORPH_MS}ms`,
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
   },
-  searchHeader: {
-    color: tokens.colorOnAccent,
+  stripeIconGone: { width: 0, opacity: 0 },
+  // Measures the stripe's text in the input's type.
+  sizer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    visibility: "hidden",
+    whiteSpace: "pre",
     fontSize: "12px",
     fontWeight: 500,
-    height: { default: 26, "@media (pointer: coarse)": 44 },
+    pointerEvents: "none",
+  },
+  search: {
+    flex: 1,
+    minWidth: 0,
+    height: "100%",
+    padding: 0,
+    backgroundColor: "transparent",
+    color: "inherit",
+    borderWidth: 0,
+    outline: "none",
+    fontFamily: "inherit",
+    letterSpacing: "inherit",
+    fontSize: "12px",
+    fontWeight: 500,
     "::placeholder": {
       color: "color-mix(in srgb, currentColor 58%, transparent)",
     },
   },
-  searchHeaderSelected: {
-    "::placeholder": {
-      color: tokens.colorOnAccent,
-      opacity: 1,
-    },
+  searchSelected: {
+    "::placeholder": { color: "inherit", opacity: 1 },
   },
   list: {
     minHeight: 0,
@@ -246,6 +310,11 @@ const s = stylex.create({
     top: 0,
     zIndex: 0,
     pointerEvents: "none",
+    animationName: fadeIn,
+    animationDuration: {
+      default: "140ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
   },
   hit: {
     zIndex: 1,
@@ -261,22 +330,23 @@ const s = stylex.create({
 
 type ScreenRect = { left: number; top: number; right: number; bottom: number };
 
+/**
+ * Where the list goes: rising from the search stripe in the card's header,
+ * so the card, its pipe and its connector stay in view. It flips below the
+ * card only when the space above is tighter than the space below.
+ */
 export function discoveryPopupPosition(
   slot: ScreenRect,
   bounds: ScreenRect,
   contentHeight: number,
-  headerBottom: number = slot.top,
+  stripeTop: number = slot.top,
 ) {
   const width = Math.min(
     Math.max(MIN_POPUP_WIDTH, slot.right - slot.left),
     bounds.right - bounds.left,
   );
   const height = Math.min(POPUP_MAX_HEIGHT, contentHeight);
-  // Dock the selector on the card's header line with its list rising above,
-  // so the dotted footprint, pipe connector, and preview card below stay
-  // completely unobstructed and never jump when a row is selected. Flip below
-  // only when space above is tighter than space below.
-  const above = headerBottom - bounds.top;
+  const above = stripeTop - STRIPE_GAP - bounds.top;
   const below = bounds.bottom - slot.bottom - SLOT_GAP;
   const placeAbove = height <= above || (height > below && above >= below);
   const placement: "above" | "below" = placeAbove ? "above" : "below";
@@ -288,7 +358,9 @@ export function discoveryPopupPosition(
     bounds.bottom - bounds.top,
   );
   const actualHeight = Math.min(height, maxHeight);
-  const top = placeAbove ? headerBottom - actualHeight : slot.bottom + SLOT_GAP;
+  const top = placeAbove
+    ? stripeTop - STRIPE_GAP - actualHeight
+    : slot.bottom + SLOT_GAP;
   return {
     width,
     maxHeight,
@@ -296,6 +368,33 @@ export function discoveryPopupPosition(
     top: Math.max(bounds.top, Math.min(top, bounds.bottom - actualHeight)),
     placement,
   };
+}
+
+const NO_CARDS: readonly CellRect[] = [];
+
+/**
+ * A point gliding from `from` to `to` on the drag's settle spring, frame by
+ * frame; `to` at once without `from` or under reduced motion.
+ */
+function useSettleFrom(from: WorldPoint | undefined, to: WorldPoint) {
+  const animate = from !== undefined && shouldAnimateMotion();
+  const [current, setCurrent] = React.useState(animate ? from : to);
+  const { x: toX, y: toY } = to;
+  React.useEffect(() => {
+    if (!from || !shouldAnimateMotion()) return;
+    let settle = retargetCardSettle(
+      createCardSettle(from),
+      { x: toX, y: toY },
+      performance.now(),
+    );
+    let frame = requestAnimationFrame(function step(now) {
+      settle = stepCardSettle(settle, now);
+      setCurrent(settle.current);
+      if (settle.active) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [from, toX, toY]);
+  return animate ? current : to;
 }
 
 export function CellContextualNodeDiscovery({
@@ -306,9 +405,10 @@ export function CellContextualNodeDiscovery({
   onClose,
   onConfirm,
   onPlaceOutputCard,
+  onSwap,
   sourcePoint,
   sourcePort,
-  cards = [],
+  cards = NO_CARDS,
   makeNodeData = createWorkflowNodeData,
   look = DEFAULT_CELL_GLASS_LOOK,
 }: ContextualNodeDiscoveryProps) {
@@ -325,9 +425,17 @@ export function CellContextualNodeDiscovery({
   } | null>(null);
   const [height, setHeight] = React.useState(POPUP_MAX_HEIGHT);
   const [fade, setFade] = React.useState({ top: false, bottom: false });
+  const listId = React.useId();
   const chrome = React.useRef<HTMLDivElement>(null);
   const root = React.useRef<HTMLDivElement>(null);
   const search = React.useRef<HTMLInputElement>(null);
+  const sizer = React.useRef<HTMLSpanElement>(null);
+  const [textWidth, setTextWidth] = React.useState(0);
+  const confirmRef = React.useRef(onConfirm);
+  const swapRef = React.useRef(onSwap);
+  // Swapping, the card under the search is the placed node: no ghost, no pipe.
+  const swapping = session.sourceEndpoint.kind === "node";
+  const searchPlaceholder = swapping ? session.sourcePortTitle : "Search node…";
   const list = React.useRef<HTMLDivElement>(null);
   const previewArea = React.useRef<HTMLDivElement>(null);
   const started = React.useRef(false);
@@ -349,12 +457,33 @@ export function CellContextualNodeDiscovery({
     [session.candidates],
   );
   const keys = groups.flatMap((group) => group.nodes.map(catalogNodeKey));
-  const selected = state.selectedKey ? byKey.get(state.selectedKey) : undefined;
-  const routeIndex = state.phase === "routes" ? state.routeIndex : 0;
+  const routes = state.phase === "routes";
+  // Browsing, the arrow keys rest on a row and Enter places it; with none
+  // chosen yet that is the top match.
+  const activeKey =
+    state.phase === "nodes" &&
+    state.activeKey !== null &&
+    keys.includes(state.activeKey)
+      ? state.activeKey
+      : (keys[0] ?? null);
+  const placing = state.phase === "placing";
+  // The real card shows only once a node is picked: while its connection is
+  // chosen, while it is placed, or when it has no room at the drop.
+  const selectedKey = state.phase === "nodes" ? null : state.selectedKey;
+  const selected = selectedKey ? byKey.get(selectedKey) : undefined;
+  const routeIndex = state.phase === "nodes" ? 0 : state.routeIndex;
   const choice = selected?.choices[routeIndex];
   const punched = look.well === "punched";
   const { slot, direction } = session;
   const socket = skeletonSocket(slot, direction, punched);
+  // Released over a card, the drop card glides into its free slot; the pipe's
+  // end and the search ride along until it lands.
+  const slotOrigin = cellToWorldOrigin(slot.col, slot.row);
+  const ghostOrigin = useSettleFrom(session.enterFrom, slotOrigin);
+  const glide = {
+    x: ghostOrigin.x - slotOrigin.x,
+    y: ghostOrigin.y - slotOrigin.y,
+  };
   const prepare = React.useCallback(
     (selected: ContextualCandidate, choice: ContextualRouteChoice) => {
       const data = makeNodeData(selected.spec);
@@ -377,7 +506,7 @@ export function CellContextualNodeDiscovery({
         : direction === "upstream"
           ? CELL_SIZE / 2
           : -CELL_SIZE / 2;
-      return placeOperatorAtPort({
+      const placement = placeOperatorAtPort({
         data,
         registry,
         portName: choice.candidatePort.name,
@@ -386,15 +515,30 @@ export function CellContextualNodeDiscovery({
         drop: { x: socket.x + gutter, y: socket.y },
         punched,
       });
+      if (!placement) return null;
+      // A card bigger than the free space at the drop moves to the nearest
+      // free cell, as a dropped card does; its pipe follows.
+      const free = nearestFreeRect(placement.card, cards);
+      const dx = (free.col - placement.card.col) * CELL_SIZE;
+      const dy = (free.row - placement.card.row) * CELL_SIZE;
+      if (dx === 0 && dy === 0) return placement;
+      return {
+        ...placement,
+        card: { ...placement.card, col: free.col, row: free.row },
+        socket: { x: placement.socket.x + dx, y: placement.socket.y + dy },
+        position: {
+          x: placement.position.x + dx,
+          y: placement.position.y + dy,
+        },
+      };
     },
-    [makeNodeData, direction, socket.x, socket.y, registry, punched],
+    [makeNodeData, direction, socket.x, socket.y, registry, punched, cards],
   );
   const preview = React.useMemo(
     () => (selected && choice ? prepare(selected, choice) : null),
     [selected, choice, prepare],
   );
   const rect = preview?.card ?? slot;
-  const fits = skeletonFitsOnCanvas(rect, cards);
   const origin = cellToWorldOrigin(rect.col, rect.row);
   const size = {
     width: rect.widthCells * CELL_SIZE,
@@ -417,7 +561,7 @@ export function CellContextualNodeDiscovery({
     {
       left: anchor.x + plateInset,
       top: anchor.y,
-      right: anchor.x + rect.widthCells * CELL_SIZE * zoom - plateInset,
+      right: anchor.x + size.width * zoom - plateInset,
       bottom: anchor.y + size.height * zoom,
     },
     {
@@ -432,11 +576,13 @@ export function CellContextualNodeDiscovery({
         (!compact && viewport.visualHeight <= 520 ? 72 : POPUP_MARGIN),
     },
     height,
-    anchor.y + CARD_HEADER_HEIGHT * zoom,
+    anchor.y + CARD_HEADER_TOP * zoom,
   );
-  const dockedHeader = position.placement === "above";
   const radius = cellCornerRadius(look.corners);
-  const end = preview?.socket ?? socket;
+  const end = preview?.socket ?? {
+    x: socket.x + glide.x,
+    y: socket.y + glide.y,
+  };
   const points = sourcePoint
     ? previewPoints(
         sourcePoint,
@@ -449,6 +595,58 @@ export function CellContextualNodeDiscovery({
     sourcePort?.shape === "many" && choice?.collectionMode !== "map";
   const pipeAccent = sourcePort ? portColor(sourcePort) : tokens.colorAccent;
   const pipeBodyDesign = pipeDesign(look.pipe, "opus");
+  const nodeOptionId = (key: string) => `${listId}-node-${key}`;
+  const routeOptionId = (index: number) => `${listId}-route-${index}`;
+  const activeOptionId = routes
+    ? routeOptionId(routeIndex)
+    : activeKey
+      ? nodeOptionId(activeKey)
+      : undefined;
+
+  const stripeText = placing
+    ? (selected?.spec.title ?? "")
+    : state.query || (selected ? selected.spec.title : searchPlaceholder);
+  const stripeWidth = Math.min(
+    size.width - CARD_PLATE_INSET_X * 2,
+    STRIPE_PADDING_X * 2 +
+      (placing ? 0 : STRIPE_ICON_WIDTH + 2) +
+      Math.ceil(textWidth),
+  );
+
+  React.useEffect(() => {
+    confirmRef.current = onConfirm;
+    swapRef.current = onSwap;
+  }, [onConfirm, onSwap]);
+  // The stripe hugs its text: measure it in the input's type, again once the
+  // canvas font has loaded.
+  React.useLayoutEffect(() => {
+    const element = sizer.current;
+    if (!element) return;
+    const measure = () => setTextWidth(element.offsetWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [stripeText]);
+  // The search closes in on the node's title, then the node is inserted and
+  // its own title tab takes the stripe's place.
+  React.useEffect(() => {
+    if (!placing || !selected) return;
+    if (swapping) {
+      const timer = window.setTimeout(
+        () => swapRef.current?.(selected),
+        STRIPE_MORPH_MS,
+      );
+      return () => window.clearTimeout(timer);
+    }
+    if (!choice || !preview) return;
+    const timer = window.setTimeout(
+      () => confirmRef.current(selected, choice, preview),
+      STRIPE_MORPH_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [placing, swapping, selected, choice, preview]);
 
   React.useEffect(() => {
     if (started.current) return;
@@ -552,7 +750,9 @@ export function CellContextualNodeDiscovery({
     return () => observer.disconnect();
   }, [measure, groups, state.phase, viewport]);
 
-  const commitRoute = (
+  // Placing is one step: the pick is inserted at once, in the nearest space
+  // its card fits.
+  const place = (
     candidate: ContextualCandidate,
     route: ContextualRouteChoice,
   ) => {
@@ -560,54 +760,63 @@ export function CellContextualNodeDiscovery({
       candidate === selected && route === choice
         ? preview
         : prepare(candidate, route);
-    if (canInsert && placement && skeletonFitsOnCanvas(placement.card, cards))
-      onConfirm(candidate, route, placement);
+    if (!canInsert || !placement) return;
+    if (!shouldAnimateMotion()) onConfirm(candidate, route, placement);
+    else
+      dispatch({
+        type: "placing",
+        key: catalogNodeKey(candidate.spec),
+        routeIndex: candidate.choices.indexOf(route),
+      });
   };
-  const confirm = (candidate = selected) => {
-    if (!canInsert || !candidate) return;
-    if (state.phase === "nodes" && candidate.choices.length > 1) {
-      dispatch({ type: "routes", key: catalogNodeKey(candidate.spec) });
-      search.current?.focus({ preventScroll: true });
-    } else {
-      const route = candidate.choices[routeIndex];
-      if (route) commitRoute(candidate, route);
+  const pick = (key: string) => {
+    const candidate = byKey.get(key);
+    if (!canInsert || placing || !candidate) return;
+    if (swapping) {
+      if (!shouldAnimateMotion()) onSwap?.(candidate);
+      else dispatch({ type: "placing", key, routeIndex: 0 });
+      return;
     }
+    if (candidate.choices.length > 1) {
+      dispatch({ type: "routes", key });
+      search.current?.focus({ preventScroll: true });
+      return;
+    }
+    const route = candidate.choices[0];
+    if (route) place(candidate, route);
   };
-  const selectRow = (key: string) => {
-    if (state.selectedKey === key) confirm();
-    else dispatch({ type: "select", key });
+  const pickRoute = (index: number) => {
+    const route = selected?.choices[index];
+    if (!placing && selected && route) place(selected, route);
   };
   const navigate = (event: React.KeyboardEvent) => {
-    if (!canInsert) return;
-    if (event.target instanceof Element && event.target.closest("footer"))
-      return;
+    if (!canInsert || placing) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (target?.closest("footer")) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      const rowKey =
-        event.target instanceof HTMLElement
-          ? event.target.closest<HTMLElement>("[data-node-key]")?.dataset
-              .nodeKey
-          : undefined;
-      if (rowKey) selectRow(rowKey);
-      else if (selected) confirm();
-      else if (keys[0]) dispatch({ type: "select", key: keys[0] });
+      if (routes) {
+        const row = target?.closest<HTMLElement>("[data-route-index]");
+        pickRoute(row ? Number(row.dataset.routeIndex) : routeIndex);
+        return;
+      }
+      const key =
+        target?.closest<HTMLElement>("[data-node-key]")?.dataset.nodeKey ??
+        activeKey;
+      if (key) pick(key);
       return;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    if (
-      event.target === search.current &&
-      (event.key === "Home" || event.key === "End")
-    )
-      return;
+    const typing = target === search.current;
+    if (typing && (event.key === "Home" || event.key === "End")) return;
     event.preventDefault();
-    const routes = state.phase === "routes";
     const count = routes ? (selected?.choices.length ?? 0) : keys.length;
     if (!count) return;
-    const current = routes ? routeIndex : keys.indexOf(state.selectedKey ?? "");
+    const current = routes ? routeIndex : keys.indexOf(activeKey ?? "");
     const next =
       event.key === "Home"
         ? 0
-        : event.key === "End" || (event.key === "ArrowUp" && current < 0)
+        : event.key === "End"
           ? count - 1
           : Math.max(
               0,
@@ -617,38 +826,18 @@ export function CellContextualNodeDiscovery({
               ),
             );
     if (routes) dispatch({ type: "route", index: next });
-    else dispatch({ type: "select", key: keys[next]! });
-    list.current
-      ?.querySelectorAll<HTMLButtonElement>('[role="option"]')
-      [next]?.focus();
+    else dispatch({ type: "highlight", key: keys[next]! });
+    // Typing keeps the caret in the stripe; a row that has focus hands it on.
+    const option =
+      list.current?.querySelectorAll<HTMLElement>('[role="option"]')[next];
+    if (typing) option?.scrollIntoView?.({ block: "nearest" });
+    else option?.focus();
   };
   const style = { left: origin.x, top: origin.y, ...size };
   const mask =
     fade.top || fade.bottom
       ? `linear-gradient(to bottom, ${fade.top ? "transparent, black 12px" : "black"}, ${fade.bottom ? "black calc(100% - 12px), transparent" : "black"})`
       : undefined;
-
-  const searchBar = (
-    <label {...stylex.props(s.searchWrap, dockedHeader && s.searchWrapHeader)}>
-      <Search size={dockedHeader ? 13 : 14} aria-hidden="true" />
-      <input
-        ref={search}
-        aria-label="Search compatible nodes"
-        placeholder={
-          dockedHeader && selected ? selected.spec.title : "Search node…"
-        }
-        value={state.query}
-        {...stylex.props(
-          s.search,
-          dockedHeader && s.searchHeader,
-          dockedHeader && selected && s.searchHeaderSelected,
-        )}
-        onChange={(e) =>
-          dispatch({ type: "search", query: e.currentTarget.value })
-        }
-      />
-    </label>
-  );
 
   const popupStyle: React.CSSProperties = {
     width: position.width,
@@ -669,6 +858,7 @@ export function CellContextualNodeDiscovery({
       ref={chrome}
       data-cell-canvas-chrome="true"
       onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={navigate}
     >
       {points && (
         <CellViewportLayer layer="under-cards">
@@ -694,7 +884,7 @@ export function CellContextualNodeDiscovery({
       )}
       <CellViewportLayer layer="over-cards">
         <div ref={previewArea}>
-          {preview ? (
+          {swapping ? null : preview ? (
             <>
               <div
                 inert
@@ -722,33 +912,67 @@ export function CellContextualNodeDiscovery({
                 aria-label={`Connect ${selected?.spec.title}`}
                 {...stylex.props(s.hit)}
                 style={style}
-                disabled={
-                  !canInsert || (!fits && selected?.choices.length === 1)
-                }
-                onClick={() => confirm()}
+                disabled={!canInsert || placing}
+                onClick={() => pickRoute(routeIndex)}
               />
-              {!fits && (
-                <DiscoverySkeleton
-                  rect={rect}
-                  socket={end}
-                  blocked
-                  radius={radius}
-                />
-              )}
             </>
           ) : (
             <>
               <DiscoverySkeleton
                 rect={slot}
-                socket={socket}
-                radius={radius}
-                blocked={!fits}
+                offset={glide}
+                direction={direction}
+                look={look}
+                port={{
+                  color: pipeAccent,
+                  sequence: pipeSequence,
+                  connected: points !== null,
+                }}
               />
               <div aria-hidden="true" {...stylex.props(s.hit)} style={style} />
             </>
           )}
+          <label
+            data-discovery-stripe={placing ? "placing" : "search"}
+            {...stylex.props(s.stripe, placing && s.stripePlacing)}
+            style={{
+              left: origin.x + CARD_PLATE_INSET_X,
+              top: origin.y + CARD_HEADER_TOP,
+              transform: preview
+                ? undefined
+                : `translate(${glide.x}px, ${glide.y}px)`,
+              width: stripeWidth,
+              height: CARD_HEADER_HEIGHT,
+            }}
+          >
+            <span
+              aria-hidden="true"
+              {...stylex.props(s.stripeIcon, placing && s.stripeIconGone)}
+            >
+              <Search size={11} />
+            </span>
+            <span ref={sizer} aria-hidden="true" {...stylex.props(s.sizer)}>
+              {stripeText}
+            </span>
+            <input
+              ref={search}
+              role="combobox"
+              aria-label="Search compatible nodes"
+              aria-autocomplete="list"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-activedescendant={activeOptionId}
+              placeholder={selected ? selected.spec.title : searchPlaceholder}
+              value={placing ? "" : state.query}
+              {...stylex.props(s.search, selected && s.searchSelected)}
+              onChange={(e) =>
+                dispatch({ type: "search", query: e.currentTarget.value })
+              }
+            />
+          </label>
         </div>
-        {points && !preview && (
+        {/* A punched ghost takes the wire in its own well. */}
+        {points && !preview && !punched && (
           <svg
             aria-hidden="true"
             width={1}
@@ -770,18 +994,13 @@ export function CellContextualNodeDiscovery({
         aria-label="Connect a node"
         data-discovery-placement={position.placement}
         ref={root}
-        {...stylex.props(overlay.popup, s.popup)}
+        {...stylex.props(overlay.popup, s.popup, placing && s.popupPlacing)}
         style={popupStyle}
-        onKeyDown={navigate}
       >
-        {!dockedHeader && searchBar}
         <div
+          id={listId}
           role="listbox"
-          aria-label={
-            state.phase === "nodes"
-              ? "Compatible nodes"
-              : "Compatible connections"
-          }
+          aria-label={routes ? "Compatible connections" : "Compatible nodes"}
           ref={list}
           data-fade-top={fade.top}
           data-fade-bottom={fade.bottom}
@@ -789,19 +1008,19 @@ export function CellContextualNodeDiscovery({
           style={{ maskImage: mask }}
           onScroll={measure}
         >
-          {state.phase === "routes" && selected
+          {routes && selected
             ? selected.choices.map((route, index) => (
                 <Button
                   key={index}
+                  id={routeOptionId(index)}
                   role="option"
                   aria-selected={index === routeIndex}
                   size="sm"
                   variant={index === routeIndex ? "soft" : "ghost"}
                   xstyle={s.row}
+                  data-route-index={index}
                   disabled={!canInsert}
-                  onClick={() => {
-                    commitRoute(selected, route);
-                  }}
+                  onClick={() => pickRoute(index)}
                 >
                   <span {...stylex.props(s.title)}>
                     {choiceLabel(
@@ -811,7 +1030,6 @@ export function CellContextualNodeDiscovery({
                       registry.artifact_types,
                     )}
                   </span>
-                  {index === routeIndex && <Check size={14} />}
                 </Button>
               ))
             : groups.map((group) => (
@@ -825,10 +1043,11 @@ export function CellContextualNodeDiscovery({
                   )}
                   {group.nodes.map((spec) => {
                     const key = catalogNodeKey(spec),
-                      active = key === state.selectedKey;
+                      active = key === activeKey;
                     return (
                       <Button
                         key={key}
+                        id={nodeOptionId(key)}
                         role="option"
                         aria-selected={active}
                         size="sm"
@@ -836,13 +1055,9 @@ export function CellContextualNodeDiscovery({
                         disabled={!canInsert}
                         xstyle={s.row}
                         data-node-key={key}
-                        onClick={(e) => {
-                          if (e.detail <= 1) selectRow(key);
-                        }}
-                        onDoubleClick={() => confirm(byKey.get(key))}
+                        onClick={() => pick(key)}
                       >
                         <span {...stylex.props(s.title)}>{spec.title}</span>
-                        {active && <Check size={14} aria-hidden="true" />}
                       </Button>
                     );
                   })}
@@ -856,15 +1071,15 @@ export function CellContextualNodeDiscovery({
             </div>
           )}
         </div>
-        {(state.phase === "routes" || onPlaceOutputCard || !canInsert) && (
+        {(routes || onPlaceOutputCard || !canInsert) && (
           <footer {...stylex.props(s.footer)}>
-            {state.phase === "routes" ? (
+            {routes ? (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => {
                   dispatch({ type: "back" });
-                  search.current?.focus();
+                  search.current?.focus({ preventScroll: true });
                 }}
               >
                 Back
@@ -874,7 +1089,7 @@ export function CellContextualNodeDiscovery({
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={!canInsert || !skeletonFitsOnCanvas(slot, cards)}
+                  disabled={!canInsert}
                   onClick={onPlaceOutputCard}
                 >
                   Place output card on canvas
@@ -889,7 +1104,6 @@ export function CellContextualNodeDiscovery({
             )}
           </footer>
         )}
-        {dockedHeader && searchBar}
       </div>
     </div>
   );

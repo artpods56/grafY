@@ -230,9 +230,6 @@ const s = stylex.create({
     position: "absolute",
     top: 0,
     left: 0,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
     transitionProperty: "transform, opacity",
     transitionTimingFunction: "ease-out",
     transitionDuration: {
@@ -716,19 +713,13 @@ export function CellLandingOutlines({
   ));
 }
 
-export function CellLandingOutline({
+function CellLandingOutline({
   cardId,
   bounds,
   peer,
   exiting,
-  color: colorOverride,
-  children,
-}: LandingOutline & {
-  exiting: boolean;
-  color?: string;
-  children?: React.ReactNode;
-}) {
-  const color = colorOverride ?? peer?.color ?? tokens.colorAccent;
+}: LandingOutline & { exiting: boolean }) {
+  const color = peer?.color ?? tokens.colorAccent;
   return (
     <div
       aria-hidden="true"
@@ -746,9 +737,7 @@ export function CellLandingOutline({
         s.ghost,
         exiting && s.ghostExiting,
       )}
-    >
-      {children}
-    </div>
+    />
   );
 }
 

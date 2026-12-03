@@ -198,11 +198,28 @@ export function resolveNonOverlappingDelta(
     });
   }
 
-  const col = normalizeZero(proposedDelta.col);
-  const row = normalizeZero(proposedDelta.row);
-  if (canPlace(col, row)) return { col, row };
+  // Keep the original positions when there is no valid placement in range.
+  return (
+    nearestPlaceableCell(proposedDelta, canPlace, maxSearchRadius) ?? {
+      col: 0,
+      row: 0,
+    }
+  );
+}
 
-  // Visit each Manhattan ring in row order, trying the left candidate first.
+/**
+ * The cell nearest `proposed` where `canPlace` holds: `proposed` itself, then
+ * each Manhattan ring in row order, the left candidate first. `null` when no
+ * cell within `maxSearchRadius` will do.
+ */
+export function nearestPlaceableCell(
+  proposed: CellCoord,
+  canPlace: (col: number, row: number) => boolean,
+  maxSearchRadius = 48,
+): CellCoord | null {
+  const col = normalizeZero(proposed.col);
+  const row = normalizeZero(proposed.row);
+  if (canPlace(col, row)) return { col, row };
   for (let distance = 1; distance <= maxSearchRadius; distance += 1) {
     for (let dy = -distance; dy <= distance; dy += 1) {
       const dx = distance - Math.abs(dy);
@@ -214,8 +231,7 @@ export function resolveNonOverlappingDelta(
       }
     }
   }
-  // Keep the original positions when there is no valid placement in range.
-  return { col: 0, row: 0 };
+  return null;
 }
 
 export function minCardHeightCellsForPorts(

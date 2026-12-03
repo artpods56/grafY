@@ -24,6 +24,8 @@ import {
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
+import { skeletonFitsOnCanvas } from "./discovery-slot";
 import {
   CellContextualNodeDiscovery,
   discoveryPopupPosition,
@@ -192,7 +194,7 @@ afterEach(async () => {
 });
 
 describe("CellContextualNodeDiscovery", () => {
-  it("offers compatible nodes from an artifact card without a second card action", async () => {
+  it("places a compatible node from an artifact card with one click", async () => {
     const catalog = registry();
     const source = artifactCardOutputPort({
       artifact_id: "page",
@@ -218,8 +220,6 @@ describe("CellContextualNodeDiscovery", () => {
     const candidate = [...container.querySelectorAll("button")].find((button) =>
       button.textContent?.includes("Transform text"),
     );
-    await React.act(async () => candidate?.click());
-    expect(onConfirm).not.toHaveBeenCalled();
     await React.act(async () => candidate?.click());
     expect(onConfirm).toHaveBeenCalledOnce();
     const choice = onConfirm.mock.calls[0]?.[1];
@@ -349,106 +349,173 @@ describe("CellContextualNodeDiscovery", () => {
     await React.act(async () => element.click());
   }
 
-  it("shows only the landing ghost until a row is selected", async () => {
+  it("shows a ghost card with the search in its header and places a node with one click", async () => {
     const onConfirm = vi.fn();
     const { container } = await renderDiscovery({
       sourcePoint: { x: 120, y: 260 },
       onConfirm,
     });
-    const transform = row("Transform text");
-    expect(
-      container.querySelector("[data-discovery-skeleton=free]"),
-    ).toBeTruthy();
+    expect(container.querySelector("[data-discovery-skeleton]")).toBeTruthy();
     expect(
       container.querySelector("[data-discovery-pipe] [stroke-dasharray]"),
     ).toBeNull();
+    // Punched wells: the wire ends in the ghost's own well, not a hanging ring.
     expect(
-      container.querySelector("[data-discovery-connector] circle"),
+      container.querySelector(
+        "[data-discovery-skeleton] [data-discovery-socket] [data-punched-socket=connected]",
+      ),
     ).toBeTruthy();
-    expect(container.querySelector('[aria-selected="true"]')).toBeNull();
+    expect(container.querySelector("[data-discovery-connector]")).toBeNull();
+    // The stripe is the ghost's title tab: in the tab's place, hugging its text.
+    const stripe = container.querySelector<HTMLElement>(
+      "[data-discovery-stripe=search]",
+    )!;
+    expect(stripe.querySelector('input[role="combobox"]')).toBeTruthy();
+    expect(stripe.style).toMatchObject({
+      left: `${16 * 25 + 4}px`,
+      top: `${12 * 25}px`,
+      height: "18px",
+    });
+    expect(parseFloat(stripe.style.width)).toBeLessThan(292);
+    expect(container.querySelector('[role="dialog"]')?.contains(stripe)).toBe(
+      false,
+    );
+    const transform = row("Transform text");
     await React.act(async () => {
       transform.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     });
     expect(container.querySelector("[data-discovery-preview]")).toBeNull();
-    await click(transform);
-    expect(transform.getAttribute("aria-selected")).toBe("true");
-    expect(transform.querySelector("svg")).toBeTruthy();
-    expect(
-      container.querySelector("[data-discovery-preview] [data-cell-card]"),
-    ).toBeTruthy();
-    expect(container.querySelector("[data-discovery-skeleton]")).toBeNull();
     expect(onConfirm).not.toHaveBeenCalled();
     await click(transform);
     expect(onConfirm).toHaveBeenCalledOnce();
     expect(onConfirm.mock.calls[0]?.[2].card.title).toBe("Transform text");
   });
 
-  it.each(["ArrowDown", "Enter"])(
-    "selects the first result with %s and confirms with Enter",
-    async (key) => {
-      const reg = registry();
-      const session = sessionFor(reg);
-      const onConfirm = vi.fn();
-      await renderDiscovery({
-        session: {
-          ...session,
-          candidates: session.candidates.filter(
-            (c) => c.spec.title === "Transform text",
-          ),
-        },
-        onConfirm,
-      });
-      await press(document.querySelector("input")!, key);
-      expect(row("Transform text").getAttribute("aria-selected")).toBe("true");
-      expect(document.querySelector("[data-discovery-preview]")).toBeTruthy();
-      expect(onConfirm).not.toHaveBeenCalled();
-      await press(
-        document.activeElement?.matches('[role="option"]')
-          ? document.activeElement
-          : document.querySelector("input")!,
-        "Enter",
-      );
-      expect(onConfirm).toHaveBeenCalledOnce();
-    },
-  );
+  it("hangs the wire's connector in the gutter when wells are not punched", async () => {
+    const { container } = await renderDiscovery({
+      sourcePoint: { x: 120, y: 260 },
+      look: { ...DEFAULT_CELL_GLASS_LOOK, well: "recessed" },
+    });
+    expect(
+      container.querySelector("[data-discovery-connector] circle"),
+    ).toBeTruthy();
+    expect(container.querySelector("[data-discovery-socket]")).toBeNull();
+  });
 
-  it.each(["double click", "preview card"])(
-    "commits from the %s",
-    async (mode) => {
-      const onConfirm = vi.fn();
-      await renderDiscovery({ onConfirm });
-      const option = row("Transform text");
-      await click(option);
-      if (mode === "preview card")
-        await click(
-          document.querySelector<HTMLButtonElement>(
-            'button[aria-label="Connect Transform text"]',
-          )!,
-        );
-      else
-        await React.act(async () => {
-          option.dispatchEvent(
-            new MouseEvent("click", { bubbles: true, detail: 2 }),
-          );
-          option.dispatchEvent(
-            new MouseEvent("dblclick", { bubbles: true, detail: 2 }),
-          );
-        });
-      expect(onConfirm).toHaveBeenCalledOnce();
-    },
-  );
+  it("highlights the top match, moves with the arrows and places with Enter", async () => {
+    const reg = registry();
+    const session = sessionFor(reg);
+    const onConfirm = vi.fn();
+    await renderDiscovery({
+      session: {
+        ...session,
+        candidates: session.candidates.filter(
+          (c) => c.spec.title === "Transform text",
+        ),
+      },
+      onConfirm,
+    });
+    const input = document.querySelector("input")!;
+    expect(row("Transform text").getAttribute("aria-selected")).toBe("true");
+    expect(input.getAttribute("aria-activedescendant")).toBe(
+      row("Transform text").id,
+    );
+    input.focus();
+    await press(input, "ArrowDown");
+    expect(document.activeElement).toBe(input);
+    expect(document.querySelector("[data-discovery-preview]")).toBeNull();
+    expect(onConfirm).not.toHaveBeenCalled();
+    await press(input, "Enter");
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(onConfirm.mock.calls[0]?.[2].card.title).toBe("Transform text");
+  });
 
-  it("keeps route choice and Back in the selector until a route is confirmed", async () => {
+  it("moves the highlight between rows with the arrow keys", async () => {
+    const onConfirm = vi.fn();
+    await renderDiscovery({ onConfirm });
+    const input = document.querySelector("input")!;
+    expect(row("Annotate text").getAttribute("aria-selected")).toBe("true");
+    await press(input, "ArrowDown");
+    expect(row("Transform text").getAttribute("aria-selected")).toBe("true");
+    expect(row("Annotate text").getAttribute("aria-selected")).toBe("false");
+    await press(input, "ArrowUp");
+    await press(input, "ArrowDown");
+    await press(input, "Enter");
+    expect(onConfirm.mock.calls[0]?.[2].card.title).toBe("Transform text");
+  });
+
+  it("places a node with no room at the drop in the nearest free space", async () => {
+    const probe = vi.fn();
+    await renderDiscovery({ onConfirm: probe });
+    await click(row("Transform text"));
+    const card = probe.mock.calls[0]?.[2].card;
+    expect(card).toBeTruthy();
+    for (const [root, container] of roots) {
+      await React.act(async () => root.unmount());
+      container.remove();
+    }
+    roots.clear();
+
+    const onConfirm = vi.fn();
+    const { container } = await renderDiscovery({ onConfirm, cards: [card] });
+    expect(container.textContent).not.toContain("No space");
+    await click(row("Transform text"));
+    expect(onConfirm).toHaveBeenCalledOnce();
+    const placed = onConfirm.mock.calls[0]?.[2];
+    expect(skeletonFitsOnCanvas(placed.card, [card])).toBe(true);
+    // Moved, its socket and position move with it.
+    const dx = (placed.card.col - card.col) * 25;
+    const dy = (placed.card.row - card.row) * 25;
+    expect(Math.abs(dx) + Math.abs(dy)).toBeGreaterThan(0);
+    expect(placed.position).toEqual({
+      x: placed.card.col * 25,
+      y: placed.card.row * 25,
+    });
+  });
+
+  it("swaps a placed node from its own title with one click", async () => {
+    const reg = registry();
+    const onSwap = vi.fn();
+    const onConfirm = vi.fn();
+    const { container } = await renderDiscovery({
+      registry: reg,
+      sourcePoint: null,
+      onSwap,
+      onConfirm,
+      session: {
+        ...sessionFor(reg),
+        sourceEndpoint: { kind: "node" },
+        sourcePortTitle: "Annotate text",
+        candidates: reg.nodes
+          .filter((spec) => spec.title === "Transform text")
+          .map((spec) => ({ spec, choices: [] })),
+      },
+    });
+    // No ghost, no pipe: the search sits on the node's own title.
+    expect(container.querySelector("[data-discovery-skeleton]")).toBeNull();
+    expect(
+      container
+        .querySelector<HTMLInputElement>("[data-discovery-stripe] input")
+        ?.getAttribute("placeholder"),
+    ).toBe("Annotate text");
+    await click(row("Transform text"));
+    expect(onSwap).toHaveBeenCalledOnce();
+    expect(onSwap.mock.calls[0]?.[0].spec.title).toBe("Transform text");
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("asks which connection to make when a node fits several ways", async () => {
     const onConfirm = vi.fn();
     await renderDiscovery({ onConfirm });
     await click(row("Annotate text"));
-    await click(row("Annotate text"));
     expect(onConfirm).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-discovery-preview]")).toBeTruthy();
     const back = [...document.querySelectorAll("footer button")].find(
       (b) => b.textContent === "Back",
     )!;
     await click(back as HTMLButtonElement);
     expect(row("Annotate text").getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector("[data-discovery-preview]")).toBeNull();
     await click(row("Annotate text"));
     await click(row("Body"));
     expect(onConfirm).toHaveBeenCalledOnce();
@@ -484,7 +551,7 @@ describe("CellContextualNodeDiscovery", () => {
     expect(container.querySelector('[role="listbox"]')?.textContent).toBe(
       "Annotate text",
     );
-    expect(container.querySelector('[aria-selected="true"]')).toBeNull();
+    expect(row("Annotate text").getAttribute("aria-selected")).toBe("true");
   });
 
   it("updates the list mask at the top, middle and bottom of the scroll range", async () => {
@@ -564,12 +631,10 @@ describe("CellContextualNodeDiscovery", () => {
         container.querySelector('[role="group"][aria-label="Engines"]')
           ?.textContent,
       ).toBe("EnginesMistral OCR");
-      expect(
-        container.querySelector("[data-discovery-skeleton=free]"),
-      ).toBeTruthy();
+      expect(container.querySelector("[data-discovery-skeleton]")).toBeTruthy();
       expect(container.querySelector("[data-discovery-pipe]")).toBeTruthy();
       await click(row("Mistral OCR"));
-      await click(row("Mistral OCR"));
+      expect(onConfirm).toHaveBeenCalledOnce();
       expect(onConfirm.mock.calls[0]?.[1].candidatePort.direction).toBe(
         "output",
       );
@@ -584,8 +649,12 @@ describe("CellContextualNodeDiscovery", () => {
     await React.act(async () => {
       inside.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     });
+    await React.act(async () => {
+      document
+        .querySelector("[data-discovery-stripe]")!
+        .dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
     expect(onClose).not.toHaveBeenCalled();
-    await click(row("Annotate text"));
     await click(row("Annotate text"));
     await press(document.querySelector("input")!, "Escape");
     await React.act(async () => {
@@ -605,12 +674,12 @@ describe("CellContextualNodeDiscovery", () => {
     expect(onPlaceOutputCard).toHaveBeenCalledOnce();
   });
 
-  it("docks the selector on the card header line above the plate and flips below near the top", () => {
+  it("raises the list from the header stripe and flips below the card near the top", () => {
     const bounds = { left: 12, top: 12, right: 988, bottom: 750 },
       slot = { left: 204, right: 496, top: 400, bottom: 550 };
-    expect(discoveryPopupPosition(slot, bounds, 180, 418)).toMatchObject({
+    expect(discoveryPopupPosition(slot, bounds, 180, 400)).toMatchObject({
       left: 204,
-      top: 238,
+      top: 216,
       width: 292,
       placement: "above",
     });
@@ -619,7 +688,7 @@ describe("CellContextualNodeDiscovery", () => {
         { ...slot, top: 30, bottom: 180 },
         bounds,
         180,
-        48,
+        30,
       ),
     ).toMatchObject({
       left: 204,
@@ -632,11 +701,11 @@ describe("CellContextualNodeDiscovery", () => {
         { ...slot, top: 700, bottom: 850 },
         bounds,
         180,
-        718,
+        700,
       ),
     ).toMatchObject({
       left: 204,
-      top: 538,
+      top: 516,
       width: 292,
       placement: "above",
     });

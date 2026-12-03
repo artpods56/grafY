@@ -63,12 +63,12 @@ configuration and Vault credential selection. Placing a consumer, from Add node
 or from a wire drop, does not spawn a provider and does not open a picker.
 
 An unsatisfied required service input stays on the card. With at least one
-visible provider it offers **Pick**. Pick opens the canvas node selector above
-a dashed footprint in a free slot to the left of the consumer. Dropping a wire
-from the service port opens the same selector at the drop. Providers appear
-under **Engines** in the searchable category list. Selecting a row previews the
-provider card and its connection. Confirming places the provider at that socket.
-Either confirmation binds a Shared Workspace credential when every secret
+visible provider it offers **Pick**. Pick opens the canvas node selector on a
+ghost card in a free slot to the left of the consumer. Dropping a wire from the
+service port opens the same selector at the drop. Providers appear under
+**Engines** in the searchable category list. Clicking a row places the provider
+at the ghost's socket and connects it.
+Either placement binds a Shared Workspace credential when every secret
 is a deployment default or exactly one usable Workspace key. If no provider is
 visible, the port reads **No engine enabled**.
 
