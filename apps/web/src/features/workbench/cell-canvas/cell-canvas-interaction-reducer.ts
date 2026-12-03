@@ -79,9 +79,8 @@ export const DRAG_THRESHOLD_PX = 3;
  */
 export const TOUCH_SLOP_PX = 8;
 /**
- * A finger held this long is a long press, not a tap: its lift belongs to the
- * canvas menu, which opens then, so it neither clears nor narrows the
- * selection. The menu trigger uses the same threshold.
+ * The menu trigger opens after a stationary hold of this duration. Releasing
+ * a long press leaves the selection to the menu.
  */
 export const TOUCH_LONG_PRESS_MS = 500;
 /** How close, in flow units, the cursor must come to a port to wire to it. */
