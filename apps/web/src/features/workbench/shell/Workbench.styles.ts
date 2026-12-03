@@ -47,7 +47,12 @@ export const workbenchStyles = stylex.create({
     fontSize: tokens.fontSizeSm,
     zIndex: 1,
   },
-  canvas: { position: "absolute", inset: 0 },
+  canvas: {
+    position: "absolute",
+    inset: 0,
+    userSelect: "none",
+    WebkitUserSelect: "none",
+  },
   /*
    * Canvas tools dock over the canvas; the left edge belongs to app navigation.
    * On a phone the dock hugs the bottom-left corner at its content width, so the

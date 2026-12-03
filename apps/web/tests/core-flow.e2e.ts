@@ -44,12 +44,34 @@ test("sign in, create a Graph, and run after a live edit", async ({
   await expect(
     browser.locator('[role="status"]').filter({ hasText: "Graph current" }),
   ).toHaveCount(1);
-  // Select the card from its blank corner: its middle is the text box.
-  await node.click({ position: { x: 16, y: 16 } });
+  await expect(screen.getByRole("tab", { selected: true })).toBeVisible();
+  const sectionSelection = await browser.evaluate(() => {
+    const section = document.querySelector(
+      'section[aria-label="Workflow canvas"]',
+    );
+    return section ? getComputedStyle(section).userSelect : null;
+  });
+  expect(sectionSelection).toBe("none");
+
+  await node.getByText("Text input", { exact: true }).click();
   const run = node.getByRole("button", { name: "Run Text input", exact: true });
   await expect(run).toBeEnabled();
   const input = node.getByRole("textbox");
   await input.fill("Hello from the live room");
+  await input.press("ControlOrMeta+A");
+  const selectedText = await browser.evaluate(() => {
+    const field = document.activeElement;
+    if (!(
+      field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement
+    )) {
+      return null;
+    }
+    return field.value.slice(
+      field.selectionStart ?? 0,
+      field.selectionEnd ?? 0,
+    );
+  });
+  expect(selectedText).toBe("Hello from the live room");
   await input.press("Tab");
   await expect(
     rail.getByRole("button", { name: "Saved", exact: true }),
