@@ -776,6 +776,23 @@ describe("CellCanvas", () => {
       ?.getAttribute("d");
     expect(path?.startsWith("M328,112.5")).toBe(true);
     expect(path?.endsWith("L472,112.5")).toBe(true);
+
+    // The pipe seen in the holes is that same pipe, sharp: the through layer
+    // redraws its path above the frost, clipped to the two discs the plates
+    // cut — the frost is bored under the card, like the plate.
+    const through = container.querySelector(
+      '[data-pipe-through="pipe-1"] path',
+    );
+    expect(through?.getAttribute("d")).toBe(path);
+    const discs = container.querySelectorAll(
+      'clipPath[id^="cell-stage-through-"] circle',
+    );
+    expect(discs).toHaveLength(2);
+    expect(discs[0]?.getAttribute("cx")).toBe("328");
+    expect(discs[0]?.getAttribute("cy")).toBe("112.5");
+    expect(discs[0]?.getAttribute("r")).toBe("10");
+    expect(discs[1]?.getAttribute("cx")).toBe("472");
+    expect(discs[1]?.getAttribute("cy")).toBe("112.5");
   });
 
   it("routes a flush artifact corner output into its hole instead of docking it when punched", () => {
@@ -916,10 +933,21 @@ describe("CellCanvas", () => {
       `[data-port-id="${ARTIFACT_CARD_INPUT_PORT_ID}"]`,
     );
     expect(feed?.querySelector('[data-port-ring="single"]')).not.toBeNull();
+    // The socket paints no stub of its own: the docked pipe runs under the
+    // card and shows through the hole cut in the plate.
+    expect(feed?.querySelector("[data-cell-well-stub]")).toBeNull();
+    // What shows through is the pipe itself: the through layer redraws the
+    // same path above the frost, clipped to the holes' discs.
     expect(
-      feed?.querySelector('[data-cell-well-stub="single"]'),
+      container
+        .querySelector('[data-pipe-through="pipe-1"] path')
+        ?.getAttribute("d"),
+    ).toBe(
+      container.querySelector('[data-pipe="pipe-1"] path')?.getAttribute("d"),
+    );
+    expect(
+      feed?.querySelector('[data-punched-socket="connected"]'),
     ).not.toBeNull();
-    expect(feed?.querySelector('[data-cell-well-stub="list"]')).toBeNull();
 
     render({
       ...props,
@@ -1015,12 +1043,13 @@ describe("CellCanvas", () => {
         .querySelector('[data-port-id="in"]')
         ?.getAttribute("data-port-hot"),
     ).toBe("true");
-    // The hole under the drag glows and shows the pipe coming in.
+    // The hole under the drag glows; the pipe being wired is drawn by the
+    // connection preview layer, not by the socket.
     const target = container.querySelector('[data-port-id="in"]');
     expect(
       target?.querySelector("[data-port-glow]")?.getAttribute("data-port-glow"),
     ).toBe("on");
-    expect(target?.querySelector("[data-cell-well-stub]")).not.toBeNull();
+    expect(target?.querySelector("[data-cell-well-stub]")).toBeNull();
     // The pipe being wired is already in the source's hole, and runs on under
     // the cards: its plane sits over the frost (z 2) and under the cards (z 4).
     expect(
@@ -2375,5 +2404,100 @@ describe("CellCanvas stack transitions", () => {
     ).not.toBeNull();
     render({ graph: stackGraph, surfaceById: { stack: image() } });
     expect(container.querySelector("[data-artifact-stack-back]")).toBeNull();
+  });
+
+  it("expands a multi-page PDF card into a read-only page spread and collapses back", () => {
+    const pdfCard = artifactCard("pdf-doc", 2, 2);
+    const pdfSurface: CellCardSurfaceData = {
+      kind: "artifact",
+      previewKind: "pdf",
+      artifactTypeId: "file.pdf",
+      typeLabel: "PDF document",
+      filename: "manual.pdf",
+      imageUrl: "https://example.test/pdf/pages/0",
+      stackImageUrls: [
+        "https://example.test/pdf/pages/1",
+        "https://example.test/pdf/pages/2",
+      ],
+      stackItems: [
+        {
+          artifactId: "doc-1:page-0",
+          imageUrl: "https://example.test/pdf/pages/0",
+          label: "Page 1",
+        },
+        {
+          artifactId: "doc-1:page-1",
+          imageUrl: "https://example.test/pdf/pages/1",
+          label: "Page 2",
+        },
+        {
+          artifactId: "doc-1:page-2",
+          imageUrl: "https://example.test/pdf/pages/2",
+          label: "Page 3",
+        },
+      ],
+    };
+    const onReorder = vi.fn();
+    const onExtract = vi.fn();
+    const onRemoveItem = vi.fn();
+    const { container } = mountCanvas({
+      graph: { cards: [pdfCard], pipes: [] },
+      surfaceById: { "pdf-doc": pdfSurface },
+      editable: true,
+      onReorderArtifactCardItem: onReorder,
+      onExtractArtifactCardItem: onExtract,
+      onRemoveArtifactCardItem: onRemoveItem,
+    });
+
+    const expandButton = container.querySelector<HTMLButtonElement>(
+      'button[data-artifact-stack-count="3"]',
+    );
+    expect(expandButton?.textContent).toBe("3 pages");
+
+    React.act(() => {
+      expandButton?.click();
+    });
+
+    const spread = container.querySelector<HTMLElement>(
+      '[data-artifact-sequence-spread="pdf-doc"]',
+    );
+    expect(spread).not.toBeNull();
+    expect(spread?.getAttribute("aria-label")).toBe(
+      "PDF document pages, 3 pages",
+    );
+    expect(spread?.querySelectorAll("[data-sequence-item]")).toHaveLength(3);
+    expect(
+      spread
+        ?.querySelector('[data-sequence-item="0"] img')
+        ?.getAttribute("src"),
+    ).toBe("https://example.test/pdf/pages/0");
+    expect(
+      spread
+        ?.querySelector('[data-sequence-item="1"] img')
+        ?.getAttribute("src"),
+    ).toBe("https://example.test/pdf/pages/1");
+    expect(
+      spread
+        ?.querySelector('[data-sequence-item="2"] img')
+        ?.getAttribute("src"),
+    ).toBe("https://example.test/pdf/pages/2");
+
+    // Collapse back into the PDF card.
+    const collapseButton = spread?.querySelector<HTMLButtonElement>(
+      'button[data-sequence-collapse="true"]',
+    );
+    expect(collapseButton?.getAttribute("aria-label")).toBe("Collapse pages");
+    React.act(() => {
+      collapseButton?.click();
+    });
+    expect(
+      container.querySelector('[data-artifact-sequence-spread="pdf-doc"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('button[data-artifact-stack-count="3"]'),
+    ).not.toBeNull();
+    expect(onReorder).not.toHaveBeenCalled();
+    expect(onExtract).not.toHaveBeenCalled();
+    expect(onRemoveItem).not.toHaveBeenCalled();
   });
 });

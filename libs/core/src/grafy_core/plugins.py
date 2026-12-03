@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from inspect import Parameter, cleandoc, iscoroutinefunction, signature
 from pathlib import Path
+from types import MappingProxyType
 from typing import (
     Any,
     Final,
@@ -37,6 +38,7 @@ from grafy_core.runtime.artifact_values import Artifact, ArtifactValues
 from grafy_core.declared_values import note_declaration
 from grafy_core.callable_nodes import callable_node_class, own_callable_doc
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
+from grafy_core.field_options import NodeFieldOptionsProvider
 from grafy_core.provider_cache import ProviderCache
 from grafy_core.contracts.ocr import TiffPageOpener
 from grafy_core.nodes import (
@@ -201,6 +203,9 @@ class NodeRegistration:
     required_capabilities: tuple[PluginRuntimeCapability, ...] = ()
     cache_policy: NodeCachePolicy = NodeCachePolicy.NEVER
     listed: bool = True
+    field_options: Mapping[str, NodeFieldOptionsProvider] = field(
+        default_factory=dict[str, NodeFieldOptionsProvider], repr=False, compare=False
+    )
 
     @property
     def plugin_slug(self) -> str:
@@ -286,6 +291,7 @@ class Plugin:
         required_capabilities: tuple[PluginRuntimeCapability, ...] = (),
         cache_policy: NodeCachePolicy = NodeCachePolicy.NEVER,
         listed: bool = True,
+        field_options: Mapping[str, NodeFieldOptionsProvider] | None = None,
     ) -> Callable[[type[NodeT]], type[NodeT]]:
         if operator_id.strip() == "":
             raise PluginRegistrationError(
@@ -361,6 +367,16 @@ class Plugin:
                         f"Plugin {self.slug!r} node {operator_id!r} HTTP egress "
                         f"inputs reference missing config fields: {rendered}"
                     )
+            declared_field_options = dict(field_options or {})
+            unknown_option_fields = sorted(
+                set(declared_field_options) - set(config_fields)
+            )
+            if unknown_option_fields:
+                rendered = ", ".join(unknown_option_fields)
+                raise PluginRegistrationError(
+                    f"Plugin {self.slug!r} node {operator_id!r} field options "
+                    f"reference missing config fields: {rendered}"
+                )
             normalized_capabilities = tuple(
                 sorted(
                     {
@@ -401,6 +417,7 @@ class Plugin:
                 required_capabilities=normalized_capabilities,
                 cache_policy=cache_policy,
                 listed=listed,
+                field_options=MappingProxyType(declared_field_options),
             )
             self._nodes[key] = registration
             return node_class

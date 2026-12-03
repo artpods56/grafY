@@ -42,6 +42,8 @@ interface SchemaFieldBase {
   advanced?: boolean;
   defaultValue?: unknown;
   widget?: ConfigWidgetKind;
+  /** The family offers choices for this field; any value still counts. */
+  dynamicOptions?: boolean;
   enumLabels?: Readonly<Record<string, string>>;
   group?: string;
   visibleWhen?: VisibleWhenPredicate;
@@ -668,6 +670,9 @@ function fieldMetadata(
     ...(isNonEmptyString(group) ? { group } : {}),
     ...(visibleWhen ? { visibleWhen } : {}),
     ...(schema["x-grafy-auto-id"] === true ? { autoId: true } : {}),
+    ...(schema["x-grafy-dynamic-options"] === true
+      ? { dynamicOptions: true }
+      : {}),
     ...(Array.isArray(schema.examples) ? { examples: schema.examples } : {}),
   };
 }

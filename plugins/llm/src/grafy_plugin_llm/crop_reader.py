@@ -23,6 +23,7 @@ from grafy_plugin_llm.ocr import OCR_API_KEY
 from grafy_plugin_llm.openai_compatible import (
     DEFAULT_OPENAI_BASE_URL,
     drop_legacy_base_url,
+    list_openai_compatible_vision_models,
     resolve_openai_base_url,
 )
 from grafy_plugin_llm.reasoning import (
@@ -45,6 +46,7 @@ class VisionLlmCropReaderConfig(NodeConfig):
         min_length=1,
         title="Model",
         description="Vision model identifier.",
+        json_schema_extra=field_ui(dynamic_options=True),
     )
     system_prompt: StrictStr = Field(
         default=_DEFAULT_SYSTEM_PROMPT,
@@ -265,6 +267,7 @@ def build_vision_llm_crop_reader_node(
     ),
     secret_inputs=(OCR_API_KEY,),
     http_egress=NodeHttpEgressContract(dynamic_destinations=True),
+    field_options={"model": list_openai_compatible_vision_models},
 )
 @final
 class VisionLlmCropReaderNode(

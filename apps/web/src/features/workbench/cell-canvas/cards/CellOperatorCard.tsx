@@ -44,6 +44,8 @@ import {
 import type {
   CellExecutionAppendixOutput,
   CellExecutionAppendixSpec,
+  CellFieldOptionsLister,
+  CellFieldOptionsSource,
   CellNodeLiveProgress,
   CellResizeEdge,
   OperatorCardSurfaceData,
@@ -71,15 +73,13 @@ import {
   cellPortKey,
   isPortActive,
   isPortConnected,
+  PUNCH_OUTER_RADIUS,
 } from "../cell-model";
 import { ConnectorFitting, type PipeFamily } from "../pipe-visuals";
-import {
-  PUNCH_OUTER_RADIUS,
-  PUNCHED_LABEL_INSET,
-  PunchedPortSocket,
-} from "../punched-port";
+import { PUNCHED_LABEL_INSET, PunchedPortSocket } from "../punched-port";
 
 import { CellConfigBand } from "./CellConfigFields";
+import { fieldOptionCacheScope } from "./dynamic-field-options";
 import { useOverflowsY } from "./use-overflows-y";
 import { CellCredentialsDialog } from "./CellCredentialsDialog";
 
@@ -355,6 +355,18 @@ const s = stylex.create({
   liquidShadowActive: {
     boxShadow: `${LIQUID_SPECULAR}, ${SELECTION_HALO}, ${REST_SHADOW}`,
   },
+  // A punched plate is masked, and a mask clips its own drop shadow and
+  // selection halo with it. They live on this transparent sibling behind the
+  // plate instead: an outer shadow never paints under its own box, so the
+  // holes stay clear of it.
+  plateShadow: {
+    position: "absolute",
+    pointerEvents: "none",
+  },
+  plateOuterShadow: { boxShadow: REST_SHADOW },
+  plateOuterShadowActive: { boxShadow: `${SELECTION_HALO}, ${REST_SHADOW}` },
+  // The masked plate keeps only the inset speculars of the liquid material.
+  plateLiquidSpecular: { boxShadow: LIQUID_SPECULAR },
   // An artifact's plate under punched wells: the fill and the preview sit on
   // this layer, which the shell cuts the holes out of, so the canvas shows
   // through them. The plate itself keeps its border and its drop shadow.
@@ -1218,8 +1230,13 @@ export function CellCardShell({
   const x = card.col * CELL_SIZE + (visualOffset?.x ?? 0);
   const y = card.row * CELL_SIZE + (visualOffset?.y ?? 0);
   const active = selected || dragging;
-  // Over an artifact's preview a punched port is a real hole through the card.
+  // Over an artifact's preview a punched port is a real hole through the
+  // card.
   const seeThrough = well === "punched" && kind === "artifact";
+  // Every other punched plate is masked as a whole: the fill, the border and
+  // everything on the plate are cut, so the canvas and the pipe under the
+  // card show through the hole.
+  const plateHoled = well === "punched" && !seeThrough;
   const plateFill = cardPlateFill(material, cardFill);
   const showHeaderActions = focused || (selected && !dragging) || menuOpen;
   const focusCard = !focused && onFocusCard ? onFocusCard : undefined;
@@ -1382,6 +1399,22 @@ export function CellCardShell({
         ) : null}
       </div>
       {behindPlate}
+      {plateHoled ? (
+        <div
+          data-plate-shadow="true"
+          {...styled(
+            {
+              top: CARD_PLATE_TOP,
+              left: CARD_PLATE_INSET_X,
+              width: width - CARD_PLATE_INSET_X * 2,
+              height: height - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET,
+              borderRadius: cardPlateCornerRadius(corners, well),
+            },
+            s.plateShadow,
+            active ? s.plateOuterShadowActive : s.plateOuterShadow,
+          )}
+        />
+      ) : null}
       <article
         onPointerDown={handleCardPointerDown}
         {...styled(
@@ -1391,18 +1424,28 @@ export function CellCardShell({
             borderRadius: cardPlateCornerRadius(corners, well),
             cursor: grab,
             backgroundColor: seeThrough ? "transparent" : plateFill,
+            ...(plateHoled
+              ? punchedHoleMask(card, ports, {
+                  x: CARD_PLATE_INSET_X,
+                  y: CARD_PLATE_TOP,
+                })
+              : null),
             ...plateStyle,
           },
           s.plate,
           material === "liquid" ? s.plateLiquid : s.plateFrost,
           active && s.plateActive,
-          material === "liquid"
-            ? active
-              ? s.liquidShadowActive
-              : s.liquidShadow
-            : active
-              ? s.frostShadowActive
-              : s.frostShadow,
+          plateHoled
+            ? material === "liquid"
+              ? s.plateLiquidSpecular
+              : null
+            : material === "liquid"
+              ? active
+                ? s.liquidShadowActive
+                : s.liquidShadow
+              : active
+                ? s.frostShadowActive
+                : s.frostShadow,
           focused && s.focusedTouch,
           plateXstyle,
         )}
@@ -1449,7 +1492,7 @@ export function CellCardShell({
           connected={isPortConnected(connectedPortIds, port)}
           hot={isPortActive(activePortKey, card.id, port)}
           punched={well === "punched"}
-          open={seeThrough}
+          painted={focused}
           material={material}
           pipe={pipe}
           onPortPointerDown={onPortPointerDown}
@@ -1572,7 +1615,7 @@ function CellCardPort({
   connected,
   hot,
   punched,
-  open,
+  painted,
   material,
   pipe,
   onPortPointerDown,
@@ -1583,7 +1626,8 @@ function CellCardPort({
   connected: boolean;
   hot: boolean;
   punched: boolean;
-  open: boolean;
+  /** No glass stage lies beneath this card: the socket paints its own pipe. */
+  painted: boolean;
   material: CellGlassMaterial;
   pipe: PipeFamily;
   onPortPointerDown: CellCardBaseProps["onPortPointerDown"];
@@ -1685,7 +1729,7 @@ function CellCardPort({
             connected={connected}
             hot={hot}
             hovered={hovered}
-            open={open}
+            painted={painted}
             material={material}
             pipe={pipe}
           />
@@ -1735,6 +1779,11 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
   openServicePortId?: string;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
+  /**
+   * The choices one of this card's fields could hold, read from the saved node.
+   * Unset where the node has no family to ask, and its fields stay plain text.
+   */
+  onListFieldOptions?: CellFieldOptionsLister;
 }
 
 const STATUS_TEXT = {
@@ -2405,6 +2454,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     onOutputPortClick,
     openServicePortId,
     onPickServiceEngine,
+    onListFieldOptions,
   } = props;
   const state = useResolvedCardState(card.id, props);
   const punched = props.well === "punched";
@@ -2414,6 +2464,19 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const groups = surface.instancePlugGroups ?? [];
   const configFields = surface.configFields ?? [];
   const secretInputs = surface.secretInputs ?? [];
+  // A field's choices were listed against the keys this card held, so the
+  // listing goes stale with that binding and with nothing else.
+  const fieldOptionsScope = fieldOptionCacheScope(card.id, secretInputs);
+  const fieldOptions: CellFieldOptionsSource | undefined = React.useMemo(
+    () =>
+      onListFieldOptions
+        ? {
+            scope: fieldOptionsScope,
+            list: (fieldName: string) => onListFieldOptions(card.id, fieldName),
+          }
+        : undefined,
+    [card.id, fieldOptionsScope, onListFieldOptions],
+  );
   const appendix = surface.appendix ?? null;
 
   // Every instance plug is an input port on its own row: one the model already
@@ -2705,6 +2768,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           fields={configFields}
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}
+          fieldOptions={fieldOptions}
           style={bandStyle(
             layout.configBand.startRow,
             layout.configBand.heightCells,

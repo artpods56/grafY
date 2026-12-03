@@ -295,4 +295,60 @@ describe("ImageCardPreview", () => {
     expect(zoomLabel.textContent).toBe("100%");
     expect(img.style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
   });
+
+  it("steps through pages in focused view and resets zoom on page change", () => {
+    const host = mount(
+      <ImageCardPreview
+        imageUrl="/pdf/pages/0"
+        alt="Sample document"
+        focused
+        unit="page"
+        pages={[
+          { imageUrl: "/pdf/pages/0", label: "Page 1" },
+          { imageUrl: "/pdf/pages/1", label: "Page 2" },
+          { imageUrl: "/pdf/pages/2", label: "Page 3" },
+        ]}
+      />,
+    );
+    const prev = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Previous page"]',
+    );
+    const next = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Next page"]',
+    );
+    const zoomIn = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Zoom in"]',
+    );
+    const pageLabel = host.querySelector("[data-image-page-label]");
+    const zoomLabel = host.querySelector("[data-image-zoom-label]");
+    if (!prev || !next || !zoomIn || !pageLabel || !zoomLabel) {
+      throw new Error("Missing focused page controls");
+    }
+
+    expect(prev.disabled).toBe(true);
+    expect(next.disabled).toBe(false);
+    expect(pageLabel.textContent).toBe("1 / 3");
+    expect(host.querySelector("img")?.getAttribute("src")).toBe("/pdf/pages/0");
+
+    act(() => {
+      zoomIn.click();
+    });
+    expect(zoomLabel.textContent).toBe("125%");
+
+    act(() => {
+      next.click();
+    });
+    expect(pageLabel.textContent).toBe("2 / 3");
+    expect(host.querySelector("img")?.getAttribute("src")).toBe("/pdf/pages/1");
+    expect(zoomLabel.textContent).toBe("100%");
+    expect(prev.disabled).toBe(false);
+    expect(next.disabled).toBe(false);
+
+    act(() => {
+      next.click();
+    });
+    expect(pageLabel.textContent).toBe("3 / 3");
+    expect(host.querySelector("img")?.getAttribute("src")).toBe("/pdf/pages/2");
+    expect(next.disabled).toBe(true);
+  });
 });

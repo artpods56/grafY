@@ -130,6 +130,58 @@ describe("CellGlassStage frost sheet", () => {
   });
 });
 
+describe("CellGlassStage through layer", () => {
+  const holeToHole: StagePipe = {
+    id: "p1",
+    points: [
+      { x: 30, y: 40 },
+      { x: 60, y: 40 },
+      { x: 60, y: 90 },
+      { x: 110, y: 90 },
+    ],
+    color: "#59f",
+    sequence: false,
+    depth: 0,
+  };
+
+  it("redraws the pipes through the hole discs their ends bore", () => {
+    const html = markup({ restingPipes: [holeToHole] });
+    expect(html).toContain('id="cell-stage-through-resting"');
+    expect(html).toContain('data-pipe-through="p1"');
+    // The discs are the pipes' ends, cut exactly as the plates cut them.
+    expect(html).toContain('<circle cx="30" cy="40" r="10">');
+    expect(html).toContain('<circle cx="110" cy="90" r="10">');
+  });
+
+  it("keeps a shared end in one disc", () => {
+    const shared: StagePipe = {
+      ...holeToHole,
+      id: "p2",
+      points: [
+        { x: 30, y: 40 },
+        { x: 110, y: 90 },
+      ],
+    };
+    const html = markup({ restingPipes: [holeToHole, shared] });
+    expect(html.match(/<circle cx="30" cy="40" r="10">/g)?.length ?? 0).toBe(1);
+  });
+
+  it("bores no through layer for gutter wells", () => {
+    const html = markup({
+      look: { ...DEFAULT_CELL_GLASS_LOOK, well: "recessed" },
+      restingPipes: [holeToHole],
+    });
+    expect(html).not.toContain("data-pipe-through");
+    expect(html).not.toContain("cell-stage-through");
+  });
+
+  it("draws the moving copy in its own plane while a card drags", () => {
+    const html = markup({ movingPipes: [holeToHole] });
+    expect(html).toContain('id="cell-stage-through-moving"');
+    expect(html).toContain('data-pipe-through="p1"');
+  });
+});
+
 describe("CellGlassStage pipe layers", () => {
   it("does not mount a blurred plane for an empty depth", () => {
     const html = markup();

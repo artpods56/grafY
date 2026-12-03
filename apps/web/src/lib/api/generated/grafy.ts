@@ -477,6 +477,40 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/info": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Pdf Info */
+        readonly get: operations["pdf_info_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_info_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/pages/{page}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Pdf Page */
+        readonly get: operations["pdf_page_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_pages__page__get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/cell": {
         readonly parameters: {
             readonly query?: never;
@@ -1518,6 +1552,29 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List Node Field Options
+         * @description Choices one field of the node could hold, read from the live head.
+         *
+         *     Listing costs an outbound call, so it asks for the same right as editing the
+         *     node rather than for merely viewing the Project.
+         */
+        readonly get: operations["list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream": {
         readonly parameters: {
             readonly query?: never;
@@ -2233,7 +2290,7 @@ export interface components {
          * @description Which canvas card preview renderer presents an artifact of this type.
          * @enum {string}
          */
-        readonly ArtifactPreviewKind: "image" | "tiff" | "tiff-text" | "table" | "map" | "html-page" | "markdown" | "text" | "file" | "eval-result" | "eval-summary" | "eval-comparison";
+        readonly ArtifactPreviewKind: "image" | "tiff" | "tiff-text" | "pdf" | "table" | "map" | "html-page" | "markdown" | "text" | "file" | "eval-result" | "eval-summary" | "eval-comparison";
         /** ArtifactRef */
         readonly ArtifactRef: {
             /**
@@ -2888,6 +2945,11 @@ export interface components {
             /** Slug */
             readonly slug: string;
         };
+        /**
+         * FieldOptionsStatus
+         * @enum {string}
+         */
+        readonly FieldOptionsStatus: "ok" | "unconfigured" | "invalid_credential" | "unreachable" | "egress_blocked" | "unsupported";
         /** FieldProjectionResponse */
         readonly FieldProjectionResponse: {
             /** Path */
@@ -3864,6 +3926,25 @@ export interface components {
             /** Positions */
             readonly positions: readonly components["schemas"]["MoveNodePosition"][];
         };
+        /** NodeFieldOptionResponse */
+        readonly NodeFieldOptionResponse: {
+            /** Label */
+            readonly label?: string | null;
+            /** Value */
+            readonly value: string;
+        };
+        /** NodeFieldOptionsResponse */
+        readonly NodeFieldOptionsResponse: {
+            /** Message */
+            readonly message?: string | null;
+            /** Options */
+            readonly options: readonly components["schemas"]["NodeFieldOptionResponse"][];
+            readonly status: components["schemas"]["FieldOptionsStatus"];
+            /** Total Count */
+            readonly total_count: number;
+            /** Truncated */
+            readonly truncated: boolean;
+        };
         /** NodeRegistryResponse */
         readonly NodeRegistryResponse: {
             /** Artifact Conversions */
@@ -4011,6 +4092,11 @@ export interface components {
             readonly secret_inputs?: readonly components["schemas"]["NodeSecretInputResponse"][];
             /** Title */
             readonly title: string;
+        };
+        /** PdfInfoResponse */
+        readonly PdfInfoResponse: {
+            /** Page Count */
+            readonly page_count: number;
         };
         /** PersonalAccessTokenCreatedResponse */
         readonly PersonalAccessTokenCreatedResponse: {
@@ -6752,6 +6838,155 @@ export interface operations {
             };
         };
     };
+    readonly pdf_info_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_info_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                readonly "If-None-Match"?: string | null;
+            };
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["PdfInfoResponse"];
+                };
+            };
+            /** @description Preview has not changed */
+            readonly 304: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source exceeds PDF preview limits */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact is not a PDF */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unreadable PDF or no stored source */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly pdf_page_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_pages__page__get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                readonly "If-None-Match"?: string | null;
+            };
+            readonly path: {
+                readonly artifact_id: string;
+                readonly page: number;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "image/png": unknown;
+                };
+            };
+            /** @description Preview has not changed */
+            readonly 304: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source exceeds PDF preview limits */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact is not a PDF */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unreadable PDF or no stored source */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly get_table_artifact_cell_v1_workspaces__workspace_id__artifacts__artifact_id__table_cell_get: {
         readonly parameters: {
             readonly query: {
@@ -9392,6 +9627,41 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["InstanceStateListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly field_name: string;
+                readonly graph_id: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["NodeFieldOptionsResponse"];
                 };
             };
             /** @description Validation Error */

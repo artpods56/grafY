@@ -929,6 +929,7 @@
           "image",
           "tiff",
           "tiff-text",
+          "pdf",
           "table",
           "map",
           "html-page",
@@ -2625,6 +2626,18 @@
         ],
         "title": "FeedbackWorkspaceResponse",
         "type": "object"
+      },
+      "FieldOptionsStatus": {
+        "enum": [
+          "ok",
+          "unconfigured",
+          "invalid_credential",
+          "unreachable",
+          "egress_blocked",
+          "unsupported"
+        ],
+        "title": "FieldOptionsStatus",
+        "type": "string"
       },
       "FieldProjectionResponse": {
         "properties": {
@@ -5540,6 +5553,73 @@
         "title": "MoveNodesCommand",
         "type": "object"
       },
+      "NodeFieldOptionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "NodeFieldOptionResponse",
+        "type": "object"
+      },
+      "NodeFieldOptionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/NodeFieldOptionResponse"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FieldOptionsStatus"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "options",
+          "total_count",
+          "truncated"
+        ],
+        "title": "NodeFieldOptionsResponse",
+        "type": "object"
+      },
       "NodeRegistryResponse": {
         "additionalProperties": false,
         "properties": {
@@ -5906,6 +5986,21 @@
           "outputs"
         ],
         "title": "NodeSpecResponse",
+        "type": "object"
+      },
+      "PdfInfoResponse": {
+        "properties": {
+          "page_count": {
+            "maximum": 1024.0,
+            "minimum": 1.0,
+            "title": "Page Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page_count"
+        ],
+        "title": "PdfInfoResponse",
         "type": "object"
       },
       "PersonalAccessTokenCreateRequest": {
@@ -11482,6 +11577,189 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/info": {
+      "get": {
+        "operationId": "pdf_info_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_info_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfInfoResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Preview has not changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "View artifacts capability required"
+          },
+          "404": {
+            "description": "Artifact or page not found"
+          },
+          "413": {
+            "description": "Source exceeds PDF preview limits"
+          },
+          "415": {
+            "description": "Artifact is not a PDF"
+          },
+          "422": {
+            "description": "Unreadable PDF or no stored source"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pdf Info",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/pdf/pages/{page}": {
+      "get": {
+        "operationId": "pdf_page_v1_workspaces__workspace_id__artifacts__artifact_id__pdf_pages__page__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "maximum": 1023,
+              "minimum": 0,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Preview has not changed"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "View artifacts capability required"
+          },
+          "404": {
+            "description": "Artifact or page not found"
+          },
+          "413": {
+            "description": "Source exceeds PDF preview limits"
+          },
+          "415": {
+            "description": "Artifact is not a PDF"
+          },
+          "422": {
+            "description": "Unreadable PDF or no stored source"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pdf Page",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/cell": {
       "get": {
         "operationId": "get_table_artifact_cell_v1_workspaces__workspace_id__artifacts__artifact_id__table_cell_get",
@@ -16560,6 +16838,95 @@
         "summary": "List Graph Instances",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options": {
+      "get": {
+        "description": "Choices one field of the node could hold, read from the live head.\n\nListing costs an outbound call, so it asks for the same right as editing the\nnode rather than for merely viewing the Project.",
+        "operationId": "list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeFieldOptionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Node Field Options",
+        "tags": [
+          "node fields"
         ]
       }
     },

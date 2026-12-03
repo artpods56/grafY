@@ -51,8 +51,12 @@ import {
   unionFieldState,
   type ShelfPlacement,
 } from "../cell-config-plan";
-import type { CellConfigFieldSpec } from "../cell-contracts";
+import type {
+  CellConfigFieldSpec,
+  CellFieldOptionsSource,
+} from "../cell-contracts";
 
+import { DynamicOptionsField } from "./DynamicOptionsField";
 import { TextareaFieldModal } from "./TextareaFieldModal";
 
 /**
@@ -456,6 +460,8 @@ type ToggleSection = (key: string, open: boolean) => void;
 interface FieldContext {
   sections?: Readonly<Record<string, boolean>>;
   connectedPorts?: ConnectedInputPortMap;
+  /** Set on the one card that can ask its own family for choices. */
+  fieldOptions?: CellFieldOptionsSource;
   /** Unset on a card that cannot be edited. */
   onToggleSection?: ToggleSection;
   readOnly: boolean;
@@ -612,16 +618,40 @@ function ScalarControl({
   onChange,
   readOnly,
   issue,
+  fieldOptions,
 }: {
   field: ScalarSchemaField;
   value: unknown;
   onChange: (value: unknown) => void;
   readOnly: boolean;
   issue?: string;
+  fieldOptions?: CellFieldOptionsSource;
 }) {
   // An unset value draws as the schema default the run would use.
   const effective = value === undefined ? field.defaultValue : value;
   const kind = configControlKind(field);
+
+  if (
+    field.type === "string" &&
+    field.dynamicOptions === true &&
+    fieldOptions !== undefined &&
+    !readOnly
+  ) {
+    const source = fieldOptions;
+    return (
+      <DynamicOptionsField
+        field={field}
+        label={<FieldLabel field={field} issue={issue} />}
+        value={effective}
+        issue={issue}
+        readOnly={readOnly}
+        cacheKey={`${source.scope}:${field.name}`}
+        listOptions={() => source.list(field.name)}
+        xstyle={s.labelled}
+        onChange={onChange}
+      />
+    );
+  }
 
   if (field.type === "boolean") {
     const props = {
@@ -1725,7 +1755,13 @@ function SchemaFieldControl({
         />
       );
     default:
-      return <ScalarControl field={field} {...shared} />;
+      return (
+        <ScalarControl
+          field={field}
+          fieldOptions={context.fieldOptions}
+          {...shared}
+        />
+      );
   }
 }
 
@@ -1885,6 +1921,8 @@ export interface CellConfigBandProps {
   fields: readonly CellConfigFieldSpec[];
   sections?: Readonly<Record<string, boolean>>;
   connectedPorts?: ConnectedInputPortMap;
+  /** Unset on a surface whose fields have no family to ask for choices. */
+  fieldOptions?: CellFieldOptionsSource;
   /** The band's top and height on the plate, from the card's layout plan. */
   style: React.CSSProperties;
   /** Unset on a card that cannot be edited: its controls draw disabled. */
@@ -1909,6 +1947,7 @@ export function CellConfigBand({
   fields,
   sections,
   connectedPorts,
+  fieldOptions,
   style,
   onChange,
   onToggleSection,
@@ -1919,6 +1958,7 @@ export function CellConfigBand({
   const context: FieldContext = {
     sections,
     connectedPorts,
+    fieldOptions,
     onToggleSection,
     readOnly: onChange === undefined,
   };

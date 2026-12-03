@@ -1987,6 +1987,129 @@ describe("artifact card pictures", () => {
     expect(surfaceById.png).not.toHaveProperty("imageUrl");
     expect(surfaceById.follow).not.toHaveProperty("imageUrl");
   });
+
+  it("populates page rasters, stack peeks, and read-only page items for a multi-page PDF", () => {
+    const pdfRegistry: NodeRegistry = {
+      ...registry,
+      artifact_types: [
+        ...registry.artifact_types,
+        pictureType("file.pdf", "pdf"),
+      ],
+    };
+    const pdfCard = {
+      id: "pdf-card",
+      type: "grafyArtifactViewerNode" as const,
+      position: { x: 0, y: 0 },
+      data: {
+        layout: null,
+        mode: null,
+        artifactRef: {
+          artifact_id: "doc-1",
+          artifact_type: "file.pdf",
+          schema_version: 1,
+        },
+      },
+    };
+    const retried: string[] = [];
+    const onRetryPdfInfo = (artifactId: string) => {
+      retried.push(artifactId);
+    };
+    const ready = buildWorkbenchCellScene({
+      workspaceId: "ws",
+      document: { ...graph, nodes: [], edges: [] },
+      registry: pdfRegistry,
+      presentation: {
+        bindings: [],
+        viewers: [
+          {
+            id: "pdf-card",
+            position: { x: 0, y: 0 },
+            artifact_ref: {
+              artifact_id: "doc-1",
+              artifact_type: "file.pdf",
+              schema_version: 1,
+            },
+          },
+        ],
+        links: [],
+        annotations: [],
+      },
+      nodes: [],
+      nodeInstanceStates: {},
+      collapsedAppendices: new Set(),
+      canRun: true,
+      artifactViewerNodes: [pdfCard],
+      artifactViewerEdges: [],
+      pdfPageInfos: new Map([["doc-1", { status: "ready", pageCount: 4 }]]),
+      onRetryPdfInfo,
+    });
+    expect(ready.surfaceById["pdf-card"]).toMatchObject({
+      previewKind: "pdf",
+      imageUrl: expect.stringContaining(
+        "/v1/workspaces/ws/artifacts/doc-1/pdf/pages/0",
+      ),
+      stackImageUrls: [
+        expect.stringContaining(
+          "/v1/workspaces/ws/artifacts/doc-1/pdf/pages/1",
+        ),
+        expect.stringContaining(
+          "/v1/workspaces/ws/artifacts/doc-1/pdf/pages/2",
+        ),
+      ],
+      stackItems: [
+        { artifactId: "doc-1:page-0", label: "Page 1" },
+        { artifactId: "doc-1:page-1", label: "Page 2" },
+        { artifactId: "doc-1:page-2", label: "Page 3" },
+        { artifactId: "doc-1:page-3", label: "Page 4" },
+      ],
+    });
+    expect(ready.surfaceById["pdf-card"]).not.toHaveProperty("itemCount");
+
+    const failed = buildWorkbenchCellScene({
+      workspaceId: "ws",
+      document: { ...graph, nodes: [], edges: [] },
+      registry: pdfRegistry,
+      presentation: {
+        bindings: [],
+        viewers: [
+          {
+            id: "pdf-card",
+            position: { x: 0, y: 0 },
+            artifact_ref: {
+              artifact_id: "doc-1",
+              artifact_type: "file.pdf",
+              schema_version: 1,
+            },
+          },
+        ],
+        links: [],
+        annotations: [],
+      },
+      nodes: [],
+      nodeInstanceStates: {},
+      collapsedAppendices: new Set(),
+      canRun: true,
+      artifactViewerNodes: [pdfCard],
+      artifactViewerEdges: [],
+      pdfPageInfos: new Map([
+        [
+          "doc-1",
+          { status: "error", message: "This file cannot be displayed." },
+        ],
+      ]),
+      onRetryPdfInfo,
+    });
+    const failedSurface = failed.surfaceById["pdf-card"];
+    expect(failedSurface).toMatchObject({
+      previewKind: "pdf",
+      imageUrl: null,
+      previewError: { message: "This file cannot be displayed." },
+    });
+    if (failedSurface?.kind === "artifact") {
+      failedSurface.previewError?.onRetry?.();
+    }
+    expect(retried).toEqual(["doc-1"]);
+  });
 });
 
 describe("planWorkbenchCanvasCleanup", () => {

@@ -13,6 +13,7 @@ import {
   Map as MapIcon,
   Pencil,
   Plus,
+  RotateCw,
   ScanSearch,
   Ungroup,
   X,
@@ -38,7 +39,10 @@ import { CardTextBody } from "../../artifacts/artifact-renderers/card-text-body"
 import { EvalArtifactRenderer } from "../../artifacts/artifact-renderers/eval/eval-artifact-renderer";
 import { HtmlPageFill } from "../../artifacts/artifact-renderers/html-page-fill";
 import { useHtmlPage } from "../../artifacts/artifact-renderers/html-page";
-import { ImageCardPreview } from "../../artifacts/artifact-renderers/image-card-preview";
+import {
+  ImageCardPreview,
+  type FocusedImagePage,
+} from "../../artifacts/artifact-renderers/image-card-preview";
 import { TableArtifactRenderer } from "../../artifacts/artifact-renderers/table-renderer";
 import { TiffTextArtifact } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
@@ -102,6 +106,7 @@ export function isFullBleedArtifactPreview(kind: ArtifactPreviewKind): boolean {
     kind === "image" ||
     kind === "tiff" ||
     kind === "tiff-text" ||
+    kind === "pdf" ||
     kind === "map"
   );
 }
@@ -502,6 +507,19 @@ const s = stylex.create({
     fontSize: "9.5px",
     color: tokens.colorSubtle,
   },
+  previewError: {
+    boxSizing: "border-box",
+    height: "100%",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "6px",
+    paddingInline: "12px",
+    textAlign: "center",
+    color: tokens.colorText,
+    fontSize: tokens.fontSizeXs,
+  },
   map: {
     position: "relative",
     backgroundColor: tokens.colorSurfaceSunken,
@@ -648,21 +666,27 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const state = useResolvedCardState(card.id, props);
   const selectionLinks = useSelectionLinksContext();
   const image = surface.previewKind === "image";
-  const stackable = image || surface.previewKind === "tiff";
+  const stackable =
+    image || surface.previewKind === "tiff" || surface.previewKind === "pdf";
   const itemCount = surface.itemCount ?? 1;
   const sequence = itemCount > 1;
-  const stacked = stackable && sequence;
+  const spreadCount = sequence ? itemCount : (surface.stackItems?.length ?? 1);
+  const spreadable = spreadCount > 1;
+  const pageStack = !sequence && spreadable;
+  const stacked = stackable && spreadable;
   const stackStyle = props.stackStyle ?? "fan";
   const rebounding = useStackRebound(itemCount);
   // The title names the type; the header's right side names the file, or
-  // failing that its one measure. A sequence says its count there instead,
-  // so the picture itself stays clean.
+  // failing that its one measure. A sequence (or multi-page document) says its
+  // count there instead, so the picture itself stays clean.
   const measure = surface.dimensionsLabel ?? surface.byteSizeLabel;
   const headerLabel = surface.filename ?? measure ?? null;
   const artifactItems = artifactMenuItems({
     cardId: card.id,
     surface,
     sequence,
+    spreadable,
+    pageStack,
     canExpandSequence,
     authoringAction: artifactCardAuthoringAction({
       authorable: surface.authorable === true,
@@ -693,12 +717,13 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   }));
 
   let headerMeta: React.ReactNode = null;
-  if (sequence) {
+  if (spreadable) {
     headerMeta = (
       <span data-card-meta="true" {...stylex.props(s.headerMeta)}>
         <StackCount
           cardId={card.id}
-          itemCount={itemCount}
+          itemCount={spreadCount}
+          unit={pageStack ? "page" : "item"}
           expanded={sequenceExpanded}
           canExpand={canExpandSequence}
           onExpand={onExpandSequence}
@@ -734,14 +759,16 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         "data-stack-rebound": rebounding ? "true" : "false",
       }}
       behindPlate={
-        // Drawn for every picture, so a back that leaves can fold away.
-        stackable ? (
+        // Drawn for every picture, so a back that leaves can fold away. The
+        // focus view steps through the items instead; its backs would fill
+        // the whole pane and show through the glass around a fitted picture.
+        stackable && !props.focused ? (
           <ArtifactStackBacks
             card={card}
             corners={props.corners ?? "rounded"}
             punched={props.well === "punched"}
             peeks={surface.stackImageUrls ?? []}
-            backs={stacked ? Math.min(STACK_BACKS.length, itemCount - 1) : 0}
+            backs={stacked ? Math.min(STACK_BACKS.length, spreadCount - 1) : 0}
             stackStyle={stackStyle}
           />
         ) : null
@@ -832,25 +859,28 @@ function useStackRebound(itemCount: number): boolean {
 function StackCount({
   cardId,
   itemCount,
+  unit = "item",
   expanded,
   canExpand,
   onExpand,
 }: {
   cardId: string;
   itemCount: number;
+  unit?: "item" | "page";
   expanded: boolean;
   canExpand: boolean;
   onExpand?: (cardId: string) => void;
 }) {
+  const plural = unit === "page" ? "pages" : "items";
   if (!onExpand) {
     return (
       <span
         data-artifact-stack-count={itemCount}
         data-sequence-expanded={expanded ? "true" : "false"}
-        aria-label={`${itemCount} items`}
+        aria-label={`${itemCount} ${plural}`}
         {...stylex.props(s.stackCount)}
       >
-        {itemCount} items
+        {itemCount} {plural}
       </span>
     );
   }
@@ -859,11 +889,15 @@ function StackCount({
       type="button"
       data-artifact-stack-count={itemCount}
       data-sequence-expanded={expanded ? "true" : "false"}
-      aria-label={`Expand sequence (${itemCount} items)`}
+      aria-label={`Expand ${unit === "page" ? "pages" : "sequence"} (${itemCount} ${plural})`}
       aria-expanded={expanded}
       disabled={!canExpand}
       title={
-        canExpand ? "Spread to reorder, pull out or remove" : BOXED_IN_HINT
+        canExpand
+          ? unit === "page"
+            ? "Spread pages side by side"
+            : "Spread to reorder, pull out or remove"
+          : BOXED_IN_HINT
       }
       {...stylex.props(
         s.stackCount,
@@ -876,7 +910,7 @@ function StackCount({
         onExpand(cardId);
       }}
     >
-      {itemCount} items
+      {itemCount} {plural}
     </button>
   );
 }
@@ -899,6 +933,8 @@ export function artifactMenuItems({
   cardId,
   surface,
   sequence,
+  spreadable = sequence,
+  pageStack = false,
   canExpandSequence,
   authoringAction,
   onInspect,
@@ -912,6 +948,8 @@ export function artifactMenuItems({
   cardId: string;
   surface: ArtifactCardSurfaceData;
   sequence: boolean;
+  spreadable?: boolean;
+  pageStack?: boolean;
   canExpandSequence: boolean;
   authoringAction: "edit" | "duplicate" | null;
   onInspect?: (cardId: string) => void;
@@ -977,10 +1015,10 @@ export function artifactMenuItems({
       onSelect: () => onSaveToLibrary(cardId),
     });
   }
-  if (sequence && onExpandSequence) {
+  if (spreadable && onExpandSequence) {
     items.push({
       id: "expand-sequence",
-      label: "Expand sequence",
+      label: pageStack ? "Expand pages" : "Expand sequence",
       icon: <Layers size={13} />,
       disabled: !canExpandSequence,
       onSelect: () => onExpandSequence(cardId),
@@ -1342,7 +1380,7 @@ export function ArtifactPlatePreview({
           onInlineArtifactSaved={onInlineArtifactSaved}
         />
       </div>
-      {image && surface.imageUrl ? (
+      {(image || surface.previewKind === "pdf") && surface.imageUrl ? (
         <span
           aria-hidden="true"
           data-artifact-image-frame="true"
@@ -1379,6 +1417,20 @@ function ArtifactPreview({
     size: { width: number; height: number },
   ) => void;
 } & InlineArtifactEditingProps) {
+  const focusedPages = React.useMemo<
+    readonly FocusedImagePage[] | undefined
+  >(() => {
+    if (!focused || !surface.stackItems || surface.stackItems.length <= 1) {
+      return undefined;
+    }
+    const pages: FocusedImagePage[] = [];
+    for (const item of surface.stackItems) {
+      if (item.imageUrl) {
+        pages.push({ imageUrl: item.imageUrl, label: item.label });
+      }
+    }
+    return pages.length > 1 ? pages : undefined;
+  }, [focused, surface.stackItems]);
   const alt = surface.filename ?? card.title;
   switch (surface.previewKind) {
     case "image":
@@ -1389,6 +1441,8 @@ function ArtifactPreview({
           dimensionsLabel={surface.dimensionsLabel}
           showDimensions={(surface.itemCount ?? 1) <= 1}
           focused={focused}
+          pages={focusedPages}
+          unit="item"
           onImageLoad={onImageLoad}
         />
       );
@@ -1428,6 +1482,40 @@ function ArtifactPreview({
           onImageLoad={onImageLoad}
         />
       );
+    }
+    case "pdf": {
+      if (surface.previewError) {
+        return (
+          <div role="status" {...stylex.props(s.previewError)}>
+            <span>{surface.previewError.message}</span>
+            {interactive && surface.previewError.onRetry ? (
+              <IconButton
+                size="2xs"
+                label="Retry document"
+                onPointerDown={stopCardDrag}
+                onClick={surface.previewError.onRetry}
+              >
+                <RotateCw size={14} />
+              </IconButton>
+            ) : null}
+          </div>
+        );
+      }
+      if (surface.imageUrl) {
+        return (
+          <ImageCardPreview
+            imageUrl={surface.imageUrl}
+            alt={alt}
+            dimensionsLabel={surface.dimensionsLabel}
+            showDimensions={(surface.itemCount ?? 1) <= 1}
+            focused={focused}
+            pages={focusedPages}
+            unit={(surface.itemCount ?? 1) > 1 ? "item" : "page"}
+            onImageLoad={onImageLoad}
+          />
+        );
+      }
+      return <FileTile card={card} surface={surface} />;
     }
     case "tiff-text": {
       const { workspaceId, tiffText } = surface;

@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from ipaddress import ip_address
+import json
 from typing import Annotated, Protocol, cast, final, override
 from uuid import UUID
 
@@ -11,6 +12,13 @@ from grafy_core.credential_verification import UNREACHABLE, verify_http_credenti
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
+from grafy_core.egress import EgressRejectedError
+from grafy_core.field_options import (
+    FieldOption,
+    FieldOptionsContext,
+    FieldOptionsResult,
+    FieldOptionsStatus,
+)
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -112,6 +120,7 @@ class OpenAICompatibleConfig(NodeConfig):
         default="gpt-4.1-mini",
         min_length=1,
         description="Provider model identifier.",
+        json_schema_extra=field_ui(dynamic_options=True),
     )
     temperature: float = Field(
         default=0.0,
@@ -253,6 +262,171 @@ def build_openai_compatible_node(
     )
 
 
+MAX_PROVIDER_MODELS = 2_000
+_MAX_MODELS_RESPONSE_BYTES = 4 * 1024 * 1024
+_UNREACHABLE_MODELS = "Could not reach provider endpoint to list models."
+_NON_CHAT_MODEL_FRAGMENTS = (
+    "embedding",
+    "whisper",
+    "tts-",
+    "dall-e",
+    "moderation",
+    "sora",
+    "babbage",
+    "davinci",
+    "audio-",
+)
+
+
+def _is_non_chat_model(model_id: str) -> bool:
+    lowered = model_id.lower()
+    for fragment in _NON_CHAT_MODEL_FRAGMENTS:
+        if fragment in lowered:
+            return True
+    return False
+
+
+def _supports_image_input(item: dict[str, object]) -> bool | None:
+    architecture = item.get("architecture")
+    if not isinstance(architecture, dict):
+        return None
+    modalities = cast(dict[str, object], architecture).get("input_modalities")
+    if not isinstance(modalities, list) or not modalities:
+        return None
+    for modality in cast(list[object], modalities):
+        if isinstance(modality, str) and modality.strip().lower() == "image":
+            return True
+    return False
+
+
+def _extract_model_entries(body: object) -> list[tuple[str, float, bool | None]]:
+    if not isinstance(body, dict):
+        return []
+    raw_models = cast(dict[str, object], body).get("data")
+    if not isinstance(raw_models, list):
+        return []
+    seen: set[str] = set()
+    entries: list[tuple[str, float, bool | None]] = []
+    for item in cast(list[object], raw_models):
+        if not isinstance(item, dict):
+            continue
+        item_map = cast(dict[str, object], item)
+        model_id = item_map.get("id")
+        if not isinstance(model_id, str):
+            continue
+        cleaned = model_id.strip()
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        raw_created = item_map.get("created")
+        created = (
+            float(raw_created)
+            if isinstance(raw_created, int | float)
+            and not isinstance(raw_created, bool)
+            else 0.0
+        )
+        entries.append((cleaned, created, _supports_image_input(item_map)))
+    return entries
+
+
+async def list_openai_compatible_models(
+    context: FieldOptionsContext,
+    *,
+    max_models: int = MAX_PROVIDER_MODELS,
+    require_image_input: bool = False,
+) -> FieldOptionsResult:
+    """Offer the configured origin's ``/models`` entries for a model field."""
+
+    resolved = context.secrets.get("api_key")
+    if resolved is None:
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.UNCONFIGURED,
+            message="Configure an API key to list provider models.",
+        )
+    try:
+        base_url = resolve_openai_base_url(resolved.config)
+    except Exception:
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.UNREACHABLE, message=_UNREACHABLE_MODELS
+        )
+    try:
+        async with context.http_client.stream(
+            "GET",
+            f"{base_url.rstrip('/')}/models",
+            headers={"Authorization": f"Bearer {resolved.value.get_secret_value()}"},
+            follow_redirects=False,
+        ) as response:
+            if response.status_code in {401, 403}:
+                return FieldOptionsResult(
+                    status=FieldOptionsStatus.INVALID_CREDENTIAL,
+                    message="Provider rejected the API key.",
+                )
+            if response.status_code == 404:
+                return FieldOptionsResult(
+                    status=FieldOptionsStatus.UNREACHABLE,
+                    message="Endpoint did not expose /models.",
+                )
+            if response.status_code != 200:
+                return FieldOptionsResult(
+                    status=FieldOptionsStatus.UNREACHABLE,
+                    message=_UNREACHABLE_MODELS,
+                )
+            body = bytearray()
+            async for chunk in response.aiter_bytes(chunk_size=16_384):
+                body.extend(chunk)
+                if len(body) > _MAX_MODELS_RESPONSE_BYTES:
+                    return FieldOptionsResult(
+                        status=FieldOptionsStatus.UNREACHABLE,
+                        message="Provider model list exceeded the response size limit.",
+                    )
+    except EgressRejectedError:
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.EGRESS_BLOCKED,
+            message="Endpoint is blocked by deployment egress policy.",
+        )
+    except httpx.HTTPError:
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.UNREACHABLE, message=_UNREACHABLE_MODELS
+        )
+
+    try:
+        parsed = json.loads(body)
+    except (ValueError, RecursionError):
+        return FieldOptionsResult(
+            status=FieldOptionsStatus.UNREACHABLE,
+            message="Provider returned an unreadable model list.",
+        )
+
+    entries = _extract_model_entries(parsed)
+    filtered = [entry for entry in entries if not _is_non_chat_model(entry[0])]
+    candidates = filtered if filtered else entries
+    if require_image_input:
+        vision_candidates = [entry for entry in candidates if entry[2] is True]
+        if vision_candidates:
+            candidates = vision_candidates
+    candidates.sort(key=lambda item: (-item[1], item[0].lower()))
+    total_count = len(candidates)
+    limited = candidates[:max_models]
+    return FieldOptionsResult(
+        status=FieldOptionsStatus.OK,
+        options=tuple(FieldOption(value=model_id) for model_id, _, _ in limited),
+        total_count=total_count,
+        truncated=total_count > len(limited),
+    )
+
+
+async def list_openai_compatible_vision_models(
+    context: FieldOptionsContext,
+    *,
+    max_models: int = MAX_PROVIDER_MODELS,
+) -> FieldOptionsResult:
+    """Offer vision-capable ``/models`` entries when the provider reports modalities."""
+
+    return await list_openai_compatible_models(
+        context, max_models=max_models, require_image_input=True
+    )
+
+
 def _model_count(body: object) -> str | None:
     if isinstance(body, dict):
         models = cast(dict[str, object], body).get("data")
@@ -304,6 +478,7 @@ async def verify_openai_compatible_api_key(
         ),
     ),
     http_egress=NodeHttpEgressContract(dynamic_destinations=True),
+    field_options={"model": list_openai_compatible_models},
 )
 @final
 class OpenAICompatibleNode(

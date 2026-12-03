@@ -28,6 +28,7 @@ dependencies = [
     "pydantic-ai-slim[openai]==2.65.0",
     "fastmcp==4.2.6",
     "mcp>=2.3,<3",
+    "pypdfium2>=5.15.2",
 ]
 
 [tool.uv.sources]

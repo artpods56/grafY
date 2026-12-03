@@ -340,6 +340,16 @@ export const PUNCHED_PORT_INSET = 22;
 export const PUNCHED_CARD_CORNER_RADIUS =
   PUNCHED_PORT_INSET - CARD_PLATE_INSET_X;
 
+/** Padding from a rounded punched card's outer corner edge to the hole's lip. */
+export const PUNCHED_CORNER_PADDING = 8;
+/**
+ * A punched hole's radius: the lip cut through the plate, and the bore
+ * through the frost under it. Concentric with the card's rounded corner
+ * (`inner = outer - padding = 18 - 8 = 10px`).
+ */
+export const PUNCH_OUTER_RADIUS =
+  PUNCHED_CARD_CORNER_RADIUS - PUNCHED_CORNER_PADDING;
+
 /**
  * A punched port's centre relative to the card's outer origin: the single
  * source of truth for the hole the card draws, the hit test, and the pipe's

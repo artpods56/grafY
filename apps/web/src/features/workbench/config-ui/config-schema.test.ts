@@ -412,6 +412,20 @@ describe("validateConfig", () => {
 });
 
 describe("config schema metadata", () => {
+  it("marks the fields whose family offers choices", () => {
+    const schema = {
+      properties: {
+        model: { type: "string", "x-grafy-dynamic-options": true },
+        system_prompt: { type: "string", "x-grafy-dynamic-options": false },
+      },
+    };
+
+    expect(schemaFields(schema)).toEqual([
+      expect.objectContaining({ name: "model", dynamicOptions: true }),
+      expect.not.objectContaining({ dynamicOptions: expect.anything() }),
+    ]);
+  });
+
   it("merges ref siblings with inherited constraints and honors explicit hiding", () => {
     const schema = {
       $defs: {

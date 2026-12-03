@@ -94,7 +94,7 @@ PDF_FILE = ArtifactTypeSpec(
     title="PDF document",
     extensions=("pdf",),
     confirmation_rule=_magic(((0, b"%PDF-"),)),
-    preview_kind=ArtifactPreviewKind.FILE,
+    preview_kind=ArtifactPreviewKind.PDF,
 )
 
 XLSX_FILE = ArtifactTypeSpec(

@@ -14,7 +14,7 @@ import {
   type PipeFamily,
 } from "./pipe-visuals";
 import { pipePath, twinPaths, type Point } from "./pipe-path";
-import { PUNCHED_CARD_CORNER_RADIUS } from "./cell-model";
+import { PUNCH_OUTER_RADIUS, PUNCHED_CARD_CORNER_RADIUS } from "./cell-model";
 
 /**
  * The cell canvas's glass stage: the floor, the pipes lying on it, a frosted
@@ -26,11 +26,16 @@ import { PUNCHED_CARD_CORNER_RADIUS } from "./cell-model";
  * Planes, bottom to top (cards sit at z-index 4):
  *   1. floor, then the pipe layers deepest first, then the moving pipes
  *   2. the frosted sheet with the resting wells cut out of it
- *   3. the moving wells drawn over the frost, then the pipe hit targets
+ *   3. the moving wells drawn over the frost, the pipes seen through the
+ *      cards' punched holes, then the pipe hit targets
  *
  * With punched wells the ports are holes in the cards, so the stage bores no
  * well at all: the frost runs unbroken to every card's edge and the pipes,
  * already carried on under the cards by the caller, slide out of sight there.
+ * Only the holes see through: the through planes draw the same routed pipes
+ * again, sharp, clipped to the hole discs the cards' plates cut, so the pipe
+ * in a hole is the pipe on the floor — the same paths, never a stub the card
+ * has to keep in sync with its route.
  *   3. the pipe being wired ({@link CellConnectionPreview}), placed by the
  *      caller after any under-card frames so it lies over them, under cards
  *
@@ -334,6 +339,9 @@ const s = stylex.create({
   },
   pipes: { zIndex: 1 },
   glass: { zIndex: 2 },
+  // The pipes seen through the cards' punched holes: over the frost, under
+  // the cards and any pipe being wired.
+  through: { zIndex: 3 },
   // Unbroken frost: the viewport, not the transformed 200000×200000 sheet.
   // Same paint as that sheet's rect (colorBg at `frost`).
   veil: {
@@ -1131,6 +1139,94 @@ function WipeStrokes({ path, intensity }: { path: string; intensity: number }) {
 }
 
 /**
+ * The discs the cards' punched holes cut, taken from the pipes' own ends: in
+ * punched mode every pipe is carried on into the centre of the hole it serves,
+ * so each end is a hole's centre. Deduplicated, so a hole shared by two pipes
+ * is cut once.
+ */
+function throughHoles(pipes: readonly StagePipe[]): readonly Point[] {
+  const holes: Point[] = [];
+  const seen = new Set<string>();
+  for (const pipe of pipes) {
+    for (const end of [pipe.points[0], pipe.points[pipe.points.length - 1]]) {
+      if (!end) continue;
+      const key = `${Math.round(end.x * 2)},${Math.round(end.y * 2)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      holes.push(end);
+    }
+  }
+  return holes;
+}
+
+/**
+ * The pipes seen through the cards' punched holes: the same drawn pipes as
+ * the floor's, sharp, clipped to the holes' discs. Drawn over the frost and
+ * under the cards, so a hole in a plate shows the pipe that runs beneath it —
+ * the pipe itself, not a stub painted in its place.
+ */
+const ThroughPlane = React.memo(function ThroughPlane({
+  x,
+  y,
+  zoom,
+  clipId,
+  pipes,
+  holes,
+  design,
+}: {
+  x: number;
+  y: number;
+  zoom: number;
+  /** Fixed per plane: one id for the resting copy, one for the moving one. */
+  clipId: string;
+  pipes: readonly DrawnPipe[];
+  holes: readonly Point[];
+  design: PipeDesign;
+}) {
+  if (pipes.length === 0 || holes.length === 0) return null;
+  return (
+    <div
+      aria-hidden="true"
+      {...stylex.props(s.plane, s.through)}
+      style={{ transform: planeTransform(x, y, zoom) }}
+    >
+      <svg {...stylex.props(s.planeSvg)}>
+        <defs>
+          <clipPath id={clipId}>
+            {holes.map((hole, index) => (
+              <circle
+                key={index}
+                cx={hole.x}
+                cy={hole.y}
+                r={PUNCH_OUTER_RADIUS}
+              />
+            ))}
+          </clipPath>
+        </defs>
+        <g clipPath={`url(#${clipId})`}>
+          {pipes.map((pipe) => (
+            <g
+              key={pipe.id}
+              data-pipe-through={pipe.id}
+              data-pipe-disabled={pipe.disabled ? "true" : undefined}
+              opacity={pipe.disabled ? 0.45 : undefined}
+              strokeDasharray={pipe.disabled ? "7 5" : undefined}
+            >
+              <PipeBody
+                design={design}
+                {...pipe.paths}
+                color={pipe.color}
+                sharp
+              />
+            </g>
+          ))}
+        </g>
+      </svg>
+    </div>
+  );
+});
+
+/**
  * The frosted sheet with the resting wells cut out of it. One set of shapes
  * in currentColor (flat holes and the wiped strip) cuts the frost in black and
  * lets the sharp pipes through in white.
@@ -1382,6 +1478,15 @@ export function CellGlassStage({
     [movingPipes, radius],
   );
 
+  // The pipes seen through the punched holes, with the holes taken from the
+  // pipes' own ends. Resting keeps its identity across drag frames; the
+  // moving copy is rebuilt each frame, from the few moving pipes.
+  const restingThroughHoles = React.useMemo(
+    () => (punched ? throughHoles(restingPipes) : []),
+    [punched, restingPipes],
+  );
+  const movingThroughHoles = punched ? throughHoles(movingPipes) : [];
+
   // Stable handlers, so a caller's inline callbacks do not re-render the hits.
   const hoverRef = React.useRef(onPipeHover);
   const selectRef = React.useRef(onPipeSelect);
@@ -1454,6 +1559,28 @@ export function CellGlassStage({
         wipedPipeId={wipedPipeId}
         wipedIntensity={wipedIntensity}
       />
+      {punched ? (
+        <ThroughPlane
+          x={x}
+          y={y}
+          zoom={zoom}
+          clipId={`${STAGE_PREFIX}through-resting`}
+          pipes={restingDrawn}
+          holes={restingThroughHoles}
+          design={design}
+        />
+      ) : null}
+      {punched ? (
+        <ThroughPlane
+          x={x}
+          y={y}
+          zoom={zoom}
+          clipId={`${STAGE_PREFIX}through-moving`}
+          pipes={movingDrawn}
+          holes={movingThroughHoles}
+          design={design}
+        />
+      ) : null}
       {/* Wells of a dragged card, drawn over the frost so a drag frame leaves
           the sheet's masks and the resting wells untouched. */}
       {stageMovingWells.length > 0 ? (

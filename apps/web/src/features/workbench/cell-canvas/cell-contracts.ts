@@ -5,6 +5,7 @@ import type {
   Credential,
   CredentialVerification,
   NodeCredentialStatus,
+  NodeFieldOptions,
 } from "@/lib/api";
 import type { CredentialProvider } from "@/features/credentials/CredentialForm";
 import type { NodeCredentialSelection } from "../authoring/node-secrets";
@@ -290,6 +291,24 @@ export interface CellSecretInputSpec {
   };
 }
 
+/**
+ * The choices one card's config fields can offer, listed against what that card
+ * currently holds.
+ *
+ * `scope` stands for the card's secret slots: bind a different key and it
+ * changes, and every listing cached under the old one is dropped.
+ */
+export interface CellFieldOptionsSource {
+  scope: string;
+  list: (fieldName: string) => Promise<NodeFieldOptions>;
+}
+
+/** Lists one card's field choices, for the card that holds them. */
+export type CellFieldOptionsLister = (
+  cardId: string,
+  fieldName: string,
+) => Promise<NodeFieldOptions>;
+
 export interface CellInstancePlugItem {
   plugId: string;
   label: string;
@@ -427,10 +446,16 @@ export interface ArtifactCardSurfaceData {
   /** How many artifacts the card holds, when it holds a sequence. */
   itemCount?: number;
   /**
-   * Every item of a sequence, in order, for its spread: its
-   * picture when the browser can paint it, and its name.
+   * Every item of a sequence, or every page of a single multi-page artifact
+   * (such as a PDF document), in order, for its spread: its picture when the
+   * browser can paint it, and its name.
    */
   stackItems?: readonly ArtifactStackItem[];
+  /** Readable error and optional retry when a preview fails to load (e.g. PDF info). */
+  previewError?: {
+    readonly message: string;
+    readonly onRetry?: () => void;
+  };
   previewText?: string | null;
   tableHeaders?: readonly string[];
   tableRows?: readonly (readonly string[])[];

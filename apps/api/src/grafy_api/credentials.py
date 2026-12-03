@@ -159,6 +159,14 @@ class CredentialService:
     def supports_verification(self, provider_kind: str) -> bool:
         return self._verifiers.get(provider_kind) is not None
 
+    def create_egress_http_client(self) -> httpx.AsyncClient:
+        """One outbound client pinned by the deployment's egress policy.
+
+        Providers that call an upstream themselves share the same bounds,
+        timeout, and redirect policy as credential verification.
+        """
+        return self._http_client_factory()
+
     def _check_provider(self, provider_kind: str) -> None:
         if provider_kind not in self._verifiers:
             raise CredentialValueError("Unknown credential provider kind")
