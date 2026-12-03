@@ -284,10 +284,12 @@ import {
   partitionCellSelection,
   planWorkbenchCanvasCleanup,
   resolveCellPortEndpoint,
+  singlePdfCardArtifactIds,
   type CellCleanupParams,
   type CellCleanupUndoSnapshot,
   type CellResolvedConnection,
 } from "./workbench-cell-canvas";
+import { usePdfPageInfos } from "../artifacts/use-pdf-page-infos";
 import { useNodeCommands } from "../authoring/workbench-node-commands";
 import {
   artifactCardDropPositions,
@@ -3100,6 +3102,23 @@ function WorkbenchBody({
     return items;
   }, [libraryTree]);
 
+  const pdfCardArtifactIds = React.useMemo(
+    () =>
+      registry
+        ? singlePdfCardArtifactIds(
+            activeArtifactViewers.nodes,
+            artifactViewerCanvasEdges,
+            nodes,
+            registry,
+          )
+        : [],
+    [activeArtifactViewers.nodes, artifactViewerCanvasEdges, nodes, registry],
+  );
+  const { pageInfos: pdfPageInfos, retry: retryPdfInfo } = usePdfPageInfos(
+    workspaceId,
+    pdfCardArtifactIds,
+  );
+
   const [cellImageNaturalSizes, setCellImageNaturalSizes] = React.useState<
     ReadonlyMap<string, { width: number; height: number }>
   >(() => new Map());
@@ -3190,6 +3209,8 @@ function WorkbenchBody({
             artifactOriginEdges: artifactOriginCanvasEdges,
             libraryItemsByArtifactId,
             imageNaturalSizes: cellImageNaturalSizes,
+            pdfPageInfos,
+            onRetryPdfInfo: retryPdfInfo,
             engineSettingsHref: managePacksHref,
             onOperatorConfigChange: localAuthoringEnabled
               ? updateConfigPatch
@@ -3240,11 +3261,13 @@ function WorkbenchBody({
       onCancelNodeRun,
       openGraphId,
       openGraphRuns,
+      pdfPageInfos,
       projectId,
       canRunSavedGraph,
       runBlockedReason,
       projectRoom.nodeProgress,
       registry,
+      retryPdfInfo,
       running,
       sharedPresentation,
       updateConfigPatch,

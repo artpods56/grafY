@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ImageIcon, Maximize, Minus, Plus } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ImageIcon,
+  Maximize,
+  Minus,
+  Plus,
+} from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -85,6 +92,20 @@ const s = stylex.create({
     fontVariantNumeric: "tabular-nums",
     color: tokens.colorMuted,
   },
+  pageDivider: {
+    width: "1px",
+    height: "12px",
+    marginInline: "2px",
+    backgroundColor: tokens.colorDivider,
+  },
+  pageLabel: {
+    paddingInline: "4px",
+    fontFamily: MONO_FONT,
+    fontSize: "9px",
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorMuted,
+    whiteSpace: "nowrap",
+  },
   placeholder: {
     display: "flex",
     flexDirection: "column",
@@ -151,18 +172,33 @@ function stopControlEvent(event: React.SyntheticEvent) {
   event.stopPropagation();
 }
 
+export interface FocusedImagePage {
+  readonly imageUrl: string;
+  readonly label: string;
+}
+
 function FocusedImageViewport({
   imageUrl,
   alt,
+  pages,
+  unit = "item",
   onImageLoad,
 }: {
   imageUrl: string;
   alt: string;
+  pages?: readonly FocusedImagePage[];
+  unit?: "page" | "item";
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
   ) => void;
 }) {
+  const [pageIndex, setPageIndex] = React.useState(0);
+  const pageCount = pages && pages.length > 1 ? pages.length : 0;
+  const shownPageIndex = pageCount > 0 ? Math.min(pageIndex, pageCount - 1) : 0;
+  const activePage = pageCount > 0 ? pages?.[shownPageIndex] : undefined;
+  const activeImageUrl = activePage?.imageUrl ?? imageUrl;
+  const activeAlt = activePage?.label ?? alt;
   const viewportRef = React.useRef<HTMLDivElement | null>(null);
   const naturalSizeRef = React.useRef<{ width: number; height: number }>({
     width: 0,
@@ -233,9 +269,9 @@ function FocusedImageViewport({
         width: img.naturalWidth,
         height: img.naturalHeight,
       };
-      reportImageSize(img, imageUrl, onImageLoad);
+      reportImageSize(img, activeImageUrl, onImageLoad);
     },
-    [imageUrl, onImageLoad],
+    [activeImageUrl, onImageLoad],
   );
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -378,11 +414,19 @@ function FocusedImageViewport({
   const atMinZoom = viewport.zoom <= MIN_IMAGE_ZOOM + 1e-6;
   const atMaxZoom = viewport.zoom >= MAX_IMAGE_ZOOM - 1e-6;
 
+  const stepPage = (delta: -1 | 1) => {
+    if (pageCount <= 1) return;
+    const next = Math.max(0, Math.min(pageCount - 1, shownPageIndex + delta));
+    if (next === shownPageIndex) return;
+    setPageIndex(next);
+    dispatch({ type: "reset" });
+  };
+
   return (
     <div
       ref={viewportRef}
       role="region"
-      aria-label={`Image viewport: ${alt}`}
+      aria-label={`Image viewport: ${activeAlt}`}
       tabIndex={0}
       data-image-viewport="true"
       data-cell-interactive-viewport="true"
@@ -400,8 +444,8 @@ function FocusedImageViewport({
         ref={(img) => {
           if (img?.complete) handleImageLoaded(img);
         }}
-        src={imageUrl}
-        alt={alt}
+        src={activeImageUrl}
+        alt={activeAlt}
         draggable={false}
         onLoad={(event) => handleImageLoaded(event.currentTarget)}
         {...stylex.props(s.focusedImage)}
@@ -415,6 +459,32 @@ function FocusedImageViewport({
         onDoubleClick={stopControlEvent}
         {...stylex.props(s.controls)}
       >
+        {pageCount > 1 ? (
+          <>
+            <IconButton
+              size="2xs"
+              variant="ghost"
+              label={`Previous ${unit}`}
+              disabled={shownPageIndex === 0}
+              onClick={() => stepPage(-1)}
+            >
+              <ChevronLeft size={14} />
+            </IconButton>
+            <span data-image-page-label="" {...stylex.props(s.pageLabel)}>
+              {shownPageIndex + 1} / {pageCount}
+            </span>
+            <IconButton
+              size="2xs"
+              variant="ghost"
+              label={`Next ${unit}`}
+              disabled={shownPageIndex + 1 === pageCount}
+              onClick={() => stepPage(1)}
+            >
+              <ChevronRight size={14} />
+            </IconButton>
+            <span aria-hidden="true" {...stylex.props(s.pageDivider)} />
+          </>
+        ) : null}
         <IconButton
           size="2xs"
           variant="ghost"
@@ -477,6 +547,8 @@ export function ImageCardPreview({
   dimensionsLabel,
   showDimensions = true,
   focused = false,
+  pages,
+  unit,
   onImageLoad,
 }: {
   imageUrl?: string | null;
@@ -484,6 +556,8 @@ export function ImageCardPreview({
   dimensionsLabel?: string | null;
   showDimensions?: boolean;
   focused?: boolean;
+  pages?: readonly FocusedImagePage[];
+  unit?: "page" | "item";
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
@@ -505,6 +579,8 @@ export function ImageCardPreview({
         key={imageUrl}
         imageUrl={imageUrl}
         alt={alt}
+        pages={pages}
+        unit={unit}
         onImageLoad={onImageLoad}
       />
     );

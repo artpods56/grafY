@@ -97,8 +97,10 @@ export interface CellViewerMetadata {
   inLibrary?: boolean;
   /** Exact download formats when the Library has an artifact summary. */
   exportFormats?: ArtifactTypeSpec["export_formats"];
-  /** Every item of a sequence, named and pictured, for its spread. */
+  /** Every item of a sequence or page of a multi-page artifact, for its spread. */
   stackItems?: readonly ArtifactStackItem[];
+  /** Readable error and optional retry when a preview fails to load. */
+  previewError?: ArtifactCardSurfaceData["previewError"];
 }
 
 function artifactDownloadFormats(
@@ -422,7 +424,8 @@ export function buildViewerCardsAndSurfaces(
     const picture =
       previewKind === "image" ||
       previewKind === "tiff" ||
-      previewKind === "tiff-text";
+      previewKind === "tiff-text" ||
+      previewKind === "pdf";
     const defaults = defaultCardPixels(previewKind);
     const rawCells = picture
       ? cellArtifactImageCells(images?.naturalSize, viewer.layout)
@@ -506,14 +509,20 @@ export function buildViewerCardsAndSurfaces(
       typeLabel,
       ...(itemCountLabel ? { dimensionsLabel: itemCountLabel } : {}),
       ...(itemCount !== undefined && itemCount > 1 ? { itemCount } : {}),
-      ...(itemCount !== undefined && itemCount > 1 && metadata?.stackItems
+      ...(metadata?.stackItems && metadata.stackItems.length > 1
         ? { stackItems: metadata.stackItems }
+        : {}),
+      ...(metadata?.previewError
+        ? { previewError: metadata.previewError }
         : {}),
       ...(filename ? { filename } : {}),
       ...(metadata?.byteSizeLabel
         ? { byteSizeLabel: metadata.byteSizeLabel }
         : {}),
-      ...((previewKind === "image" || previewKind === "tiff") && images
+      ...((previewKind === "image" ||
+        previewKind === "tiff" ||
+        previewKind === "pdf") &&
+      images
         ? {
             imageUrl: images.imageUrl,
             ...(images.stackImageUrls.length

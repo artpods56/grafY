@@ -87,6 +87,12 @@ describe("focusFitFor", () => {
       boundHeight: true,
       selfZoom: true,
     });
+    expect(focusFitFor({ kind: "artifact", previewKind: "pdf" })).toEqual({
+      capWidth: false,
+      fillHeight: true,
+      boundHeight: true,
+      selfZoom: true,
+    });
   });
 });
 

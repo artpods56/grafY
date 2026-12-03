@@ -1227,6 +1227,25 @@ describe("CellArtifactCard", () => {
     );
   });
 
+  it("draws no backs behind the focused copy of a stack", () => {
+    // The focused plate fills the pane and fits its picture inside the glass,
+    // so a back behind it would show through as an enlarged, blurred page.
+    const html = renderArtifact(
+      {
+        ...PREVIEWS.image,
+        dimensionsLabel: "3 items",
+        itemCount: 3,
+        stackImageUrls: [
+          "https://example.test/2.png",
+          "https://example.test/3.png",
+        ],
+      },
+      { focused: true },
+    );
+    expect(html).not.toContain("data-artifact-stack-back");
+    expect(html).not.toContain('src="https://example.test/2.png"');
+  });
+
   it("makes a sequence's count in the header the button that lays it open", () => {
     const surface = { ...PREVIEWS.image, itemCount: 3, stackImageUrls: [] };
     const html = renderArtifact(surface, { onExpandSequence: () => {} });
@@ -1292,6 +1311,87 @@ describe("CellArtifactCard", () => {
     });
     expect(html).toContain('data-artifact-stack-back="1"');
     expect(html).not.toContain('data-artifact-stack-back="2"');
+  });
+
+  it("reuses stacked backs and page count expansion for a multi-page PDF without ungrouping", () => {
+    const pdfSurface: ArtifactCardSurfaceData = {
+      ...PREVIEWS.pdf,
+      workspaceId: "ws-1",
+      artifact: {
+        artifact_id: "pdf-1",
+        artifact_type: "file.pdf",
+        schema_version: 1,
+      },
+      imageUrl: "https://example.test/pdf/pages/0",
+      stackImageUrls: [
+        "https://example.test/pdf/pages/1",
+        "https://example.test/pdf/pages/2",
+      ],
+      stackItems: [
+        {
+          artifactId: "pdf-1:page-0",
+          imageUrl: "https://example.test/pdf/pages/0",
+          label: "Page 1",
+        },
+        {
+          artifactId: "pdf-1:page-1",
+          imageUrl: "https://example.test/pdf/pages/1",
+          label: "Page 2",
+        },
+        {
+          artifactId: "pdf-1:page-2",
+          imageUrl: "https://example.test/pdf/pages/2",
+          label: "Page 3",
+        },
+      ],
+    };
+    const html = renderArtifact(pdfSurface, {
+      onExpandSequence: () => {},
+      onUngroup: () => {},
+    });
+    expect(html).toContain('data-artifact-stack-back="1"');
+    expect(html).toContain('data-artifact-stack-back="2"');
+    expect(html).toContain('src="https://example.test/pdf/pages/0"');
+    const count = tagWith(html, "data-artifact-stack-count", "3");
+    expect(count.startsWith("<button")).toBe(true);
+    expect(count).toContain('aria-label="Expand pages (3 pages)"');
+    expect(html).toContain("3 pages");
+
+    const menu = artifactMenuItems({
+      cardId: "pdf-card",
+      surface: pdfSurface,
+      sequence: false,
+      spreadable: true,
+      pageStack: true,
+      canExpandSequence: true,
+      authoringAction: null,
+      onDownload: () => {},
+      onSaveToLibrary: () => {},
+      onExpandSequence: () => {},
+      onUngroup: () => {},
+    });
+    expect(menu?.map((item) => item.id)).toEqual([
+      "download",
+      "save-to-library",
+      "expand-sequence",
+    ]);
+    expect(menu?.find((item) => item.id === "expand-sequence")?.label).toBe(
+      "Expand pages",
+    );
+  });
+
+  it("renders a readable error status and retry control when a PDF preview fails", () => {
+    const html = renderArtifact({
+      ...PREVIEWS.pdf,
+      imageUrl: null,
+      previewError: {
+        message: "This file cannot be displayed.",
+        onRetry: () => {},
+      },
+    });
+    expect(html).toContain('role="status"');
+    expect(html).toContain("This file cannot be displayed.");
+    expect(html).toContain('aria-label="Retry document"');
   });
 
   it("pins the fanned backs through the corner hole and turns them counter-clockwise", () => {

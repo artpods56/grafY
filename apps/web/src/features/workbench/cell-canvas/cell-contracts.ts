@@ -440,10 +440,16 @@ export interface ArtifactCardSurfaceData {
   /** How many artifacts the card holds, when it holds a sequence. */
   itemCount?: number;
   /**
-   * Every item of a sequence, in order, for its spread: its
-   * picture when the browser can paint it, and its name.
+   * Every item of a sequence, or every page of a single multi-page artifact
+   * (such as a PDF document), in order, for its spread: its picture when the
+   * browser can paint it, and its name.
    */
   stackItems?: readonly ArtifactStackItem[];
+  /** Readable error and optional retry when a preview fails to load (e.g. PDF info). */
+  previewError?: {
+    readonly message: string;
+    readonly onRetry?: () => void;
+  };
   previewText?: string | null;
   tableHeaders?: readonly string[];
   tableRows?: readonly (readonly string[])[];
