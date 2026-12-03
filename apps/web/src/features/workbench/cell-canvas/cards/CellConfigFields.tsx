@@ -187,6 +187,8 @@ const s = stylex.create({
   textarea: {
     height: "78px",
     minHeight: 0,
+    // iOS Safari zooms on focus when the editor text is smaller than 16px.
+    "@media (pointer: coarse)": { fontSize: "16px" },
     touchAction: {
       default: "none",
       ":focus": "auto",
