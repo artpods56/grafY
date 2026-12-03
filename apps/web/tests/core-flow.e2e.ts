@@ -18,6 +18,15 @@ test("sign in, create a Graph, and run after a live edit", async ({
   await expect(browser).toHaveURL(/\/workspaces\/[^/]+\/projects\/new$/, {
     timeout: 120_000,
   });
+  await expect(screen.getByRole("button", { name: "Zoom in" })).toBeVisible();
+  const workbenchTouchAction = await browser.evaluate(() => {
+    const zoomControls = document.querySelector(
+      '[aria-label="Canvas zoom controls"]',
+    );
+    const shell = zoomControls?.closest("main");
+    return shell ? getComputedStyle(shell).touchAction : null;
+  });
+  expect(workbenchTouchAction).toBe("pan-x pan-y");
   // The empty-canvas starter covers the middle of a new canvas, so add the
   // step from the toolbar.
   await screen.getByRole("button", { name: "Add node", exact: true }).click();
