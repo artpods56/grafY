@@ -118,6 +118,10 @@ export const SERVICE_PROVIDER_GAP = DEFAULT_NODE_WIDTH / 6;
  * the canvas, so the numbers are copied. A test checks they still match.
  */
 export const OPERATOR_PORT_CELL_SIZE = 25;
+export const DISCOVERY_FOOTPRINT = {
+  width: DEFAULT_NODE_WIDTH,
+  height: 6 * OPERATOR_PORT_CELL_SIZE,
+};
 export const OPERATOR_FIRST_PORT_ROW = 1;
 export const OPERATOR_PORT_ROW_PITCH = 2;
 
@@ -151,23 +155,11 @@ export function serviceProviderPortAlignY(
 export function serviceProviderPositionLeftOf(
   consumer: NodeTopLeft,
   alignY = 0,
+  width = DEFAULT_NODE_WIDTH,
 ): NodeTopLeft {
   return {
-    x: consumer.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
+    x: consumer.x - width - SERVICE_PROVIDER_GAP,
     y: consumer.y + alignY,
-  };
-}
-
-/**
- * Discovery treats `flowPosition.y` as the card's vertical center and subtracts
- * half {@link DEFAULT_NODE_PLACEMENT_HEIGHT} when it commits. This is the flow
- * point whose ghost and placed card land on `topLeft` and stay clear of the
- * consumer.
- */
-export function serviceProviderFlowPosition(topLeft: NodeTopLeft): NodeTopLeft {
-  return {
-    x: topLeft.x,
-    y: topLeft.y + DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
   };
 }
 

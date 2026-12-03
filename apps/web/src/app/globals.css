@@ -194,18 +194,6 @@ body.grafy-side-panel-resizing {
   }
 }
 
-@keyframes grafy-discovery-preview-in {
-  from {
-    opacity: 0.35;
-    transform: translateY(6px);
-  }
-
-  to {
-    opacity: 0.92;
-    transform: translateY(0);
-  }
-}
-
 /* Base UI enter/exit and toast swipe. Unlayered so they beat the
    kit's resting `transform` while data-starting-style, data-ending-style,
    or data-swiping is set. */
@@ -355,14 +343,8 @@ body.grafy-side-panel-resizing {
     background-size: 20px 20px;
   }
 
-  .grafy-discovery-preview {
-    opacity: 0.92;
-    animation: grafy-discovery-preview-in 160ms ease-out;
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .grafy-node-detail,
-    .grafy-discovery-preview {
+    .grafy-node-detail {
       transition: none;
       animation: none;
     }

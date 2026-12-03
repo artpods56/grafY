@@ -24,6 +24,7 @@ import {
   punchedPortWorldCenter,
   type CellGraph,
 } from "./cell-model";
+import { skeletonFitsOnCanvas } from "./discovery-slot";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -1140,6 +1141,42 @@ describe("CellCanvas", () => {
     expect(
       container.querySelector('[data-cell-connection-preview="true"]'),
     ).toBeNull();
+  });
+
+  it("lands the wire's drop card in the nearest free space when a card is in the way", () => {
+    const onConnectDropEmpty = vi.fn();
+    const { container } = mountCanvas({
+      graph: { ...TEST_GRAPH, pipes: [] },
+      autoFitOnMount: false,
+      onConnectDropEmpty,
+    });
+    const out = container.querySelector<HTMLElement>('[data-port-id="out"]')!;
+    const event = (type: string, x: number, y: number) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        pointerId: 22,
+        clientX: x,
+        clientY: y,
+      });
+    React.act(() => out.dispatchEvent(event("pointerdown", 350, 112)));
+    React.act(() => window.dispatchEvent(event("pointermove", 850, 400)));
+    expect(container.querySelector("[data-discovery-skeleton]")).toBeTruthy();
+    // Like a dragged card, the drop card has a landing outline in its cell.
+    expect(
+      container.querySelector('[data-cell-ghost="wire-drop"]'),
+    ).toBeTruthy();
+    // Over a card it follows the pointer and the outline keeps to free space.
+    React.act(() => window.dispatchEvent(event("pointermove", 400, 150)));
+    expect(container.textContent).not.toContain("No space");
+    expect(
+      container.querySelector('[data-cell-ghost="wire-drop"]'),
+    ).toBeTruthy();
+    React.act(() => window.dispatchEvent(event("pointerup", 400, 150)));
+    expect(onConnectDropEmpty).toHaveBeenCalledOnce();
+    const { slot } = onConnectDropEmpty.mock.calls[0]![0];
+    expect(skeletonFitsOnCanvas(slot, TEST_GRAPH.cards)).toBe(true);
+    expect(container.querySelector("[data-discovery-skeleton]")).toBeNull();
   });
 
   it("updates lastConnectDropEmpty synchronously when a wire drops on empty space", () => {

@@ -18,12 +18,17 @@ import type {
 import { DEFAULT_ARTIFACT_CARD_WIDTH } from "../artifacts/artifact-card";
 import {
   BODY_HEIGHT_MIN,
+  DEFAULT_NODE_PLACEMENT_HEIGHT,
   DEFAULT_NODE_WIDTH,
   LAYOUT_DIMENSION_MAX,
   NODE_WIDTH_MIN,
   type SavedNodeLayout,
   serializeNodeLayout,
 } from "../authoring/node-layout";
+import {
+  createWorkflowNodeData,
+  type WorkflowNodeData,
+} from "../authoring/types";
 import {
   resolveGraphSemantics,
   type ResolvedGraphSemantics,
@@ -33,6 +38,7 @@ import {
   COLLECTION_PORT,
   isCollectionSpec,
 } from "../authoring/collection-spec";
+import { addNodeCommand } from "../authoring/graph-document-adapter";
 import type {
   AuthoredGraphDocument,
   AuthoredGraphEdge,
@@ -89,6 +95,8 @@ import {
 } from "./cell-adapter-shared";
 import {
   CELL_SIZE,
+  portAnchorCenter,
+  type WorldPoint,
   FIRST_PORT_ROW,
   PORT_ROW_PITCH,
   STRIP_FIRST_PORT_ROW,
@@ -681,6 +689,90 @@ export function buildOperatorCardsAndSurfaces(
   return { cards, surfaces, specsByNode };
 }
 
+/** Build the same card a node would draw at the canvas origin. */
+function freshOperatorCard(data: WorkflowNodeData, registry: NodeRegistry) {
+  const { spec } = data;
+  const listed = registry.nodes.some(
+    (node) =>
+      node.operator_id === spec.operator_id &&
+      node.operator_version === spec.operator_version,
+  );
+  const nodes = listed ? registry.nodes : [...registry.nodes, spec];
+  const { cards, surfaces } = buildOperatorCardsAndSurfaces(
+    {
+      name: "",
+      nodes: [addNodeCommand("fresh-operator", data, { x: 0, y: 0 }).node],
+      edges: [],
+      origins: [],
+      agents: [],
+    },
+    { ...registry, nodes },
+  );
+  return { card: cards[0], surface: surfaces.get("fresh-operator") };
+}
+
+export function freshOperatorCardSize(
+  spec: NodeSpec,
+  registry: NodeRegistry,
+): { readonly width: number; readonly height: number } {
+  const { card } = freshOperatorCard(createWorkflowNodeData(spec), registry);
+  if (!card) {
+    return {
+      width: DEFAULT_NODE_WIDTH,
+      height: DEFAULT_NODE_PLACEMENT_HEIGHT,
+    };
+  }
+  return {
+    width: card.widthCells * CELL_SIZE,
+    height: card.heightCells * CELL_SIZE,
+  };
+}
+
+/** Put the chosen socket on the nearest point of the canvas lattice to the drop. */
+export function placeOperatorAtPort({
+  data,
+  registry,
+  portName,
+  plugId,
+  direction,
+  drop,
+  punched,
+}: {
+  data: WorkflowNodeData;
+  registry: NodeRegistry;
+  portName: string;
+  plugId?: string;
+  direction: Port["direction"];
+  drop: WorldPoint;
+  punched: boolean;
+}) {
+  const { card, surface } = freshOperatorCard(data, registry);
+  const id = targetPortId(portName, plugId);
+  const port = card?.ports.find(
+    (port) => port.id === id && port.direction === direction,
+  );
+  if (
+    !card ||
+    !port ||
+    (surface?.kind !== "operator" && surface?.kind !== "collection")
+  )
+    return null;
+  const anchor = portAnchorCenter(card, port, punched);
+  const { col, row } = cellOriginFromWorld({
+    x: drop.x - anchor.x,
+    y: drop.y - anchor.y,
+  });
+  const positioned = { ...card, col, row };
+  return {
+    card: positioned,
+    surface,
+    socket: portAnchorCenter(positioned, port, punched),
+    position: cellToWorldOrigin(col, row),
+    plugId,
+    data,
+  };
+}
+
 function serviceInputIsConnected(
   document: AuthoredGraphDocument,
   nodeId: string,
@@ -703,8 +795,8 @@ function serviceInputIsConnected(
 
 function pickEngineLabel(port: Port): string {
   const title = port.title?.trim();
-  if (!title || title.toLowerCase() === "engine") return "+ Pick engine";
-  return `+ Pick ${title}`;
+  if (!title || title.toLowerCase() === "engine") return "Pick engine";
+  return `Pick ${title}`;
 }
 
 function servicePortPromptsFor(

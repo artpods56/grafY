@@ -35,6 +35,9 @@ import {
   snapPixelsToCell,
 } from "./cell-document-adapter";
 
+import { createWorkflowNodeData } from "../authoring/types";
+import { placeOperatorAtPort } from "./cell-operator-adapter";
+
 const textType = { id: "scalar.text", schema_version: 2 };
 
 function port(name: string, overrides: Partial<Port> = {}): Port {
@@ -301,6 +304,57 @@ function savedDocument() {
     presentation,
   );
 }
+
+describe("discovery node placement", () => {
+  it("uses the chosen fixed port, including the upstream card width", () => {
+    const spec = {
+      ...baseSpec,
+      inputs: [port("first"), port("second")],
+      outputs: [
+        port("first", { direction: "output" }),
+        port("second", { direction: "output" }),
+      ],
+    } satisfies NodeSpec;
+    const data = createWorkflowNodeData(spec);
+    const placement = {
+      data,
+      registry: { ...registry, nodes: [spec] },
+      portName: "second",
+      punched: true,
+    };
+    expect(
+      placeOperatorAtPort({
+        ...placement,
+        direction: "input",
+        drop: { x: 472, y: 312.5 },
+      })?.position,
+    ).toEqual({ x: 450, y: 225 });
+    expect(
+      placeOperatorAtPort({
+        ...placement,
+        direction: "output",
+        drop: { x: 728, y: 312.5 },
+      })?.position,
+    ).toEqual({ x: 450, y: 225 });
+  });
+
+  it("uses the instance plug row after the fixed ports", () => {
+    const data = createWorkflowNodeData(baseSpec, [
+      { id: "p1", port: "incoming" },
+    ]);
+    expect(
+      placeOperatorAtPort({
+        data,
+        registry,
+        portName: "incoming",
+        plugId: "p1",
+        direction: "input",
+        punched: false,
+        drop: { x: 437.5, y: 312.5 },
+      })?.position,
+    ).toEqual({ x: 450, y: 225 });
+  });
+});
 
 describe("cell document adapter", () => {
   it("rounds world positions to whole cells and returns positive zero near the origin", () => {

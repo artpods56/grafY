@@ -879,6 +879,7 @@ describe("connect", () => {
     // A target in reach of the tap must not be wired by accident.
     const near = act(down.state, {
       kind: "connectMove",
+      now: 0,
       pointerId: 5,
       cursor: sinkCentre,
       cards,
@@ -887,6 +888,8 @@ describe("connect", () => {
     });
     const lifted = act(near.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 100 + TOUCH_SLOP_PX - 1, y: 100 },
       isCancel: false,
@@ -905,6 +908,7 @@ describe("connect", () => {
     const down = fingerOnPort(100, 100);
     const near = act(down.state, {
       kind: "connectMove",
+      now: 0,
       pointerId: 5,
       cursor: sinkCentre,
       cards,
@@ -913,6 +917,8 @@ describe("connect", () => {
     });
     const lifted = act(near.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 100 + TOUCH_SLOP_PX, y: 100 },
       isCancel: false,
@@ -924,6 +930,8 @@ describe("connect", () => {
   it("never opens the chooser for a mouse click on a port", () => {
     const lifted = act(begin().state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 0, y: 0 },
       isCancel: false,
@@ -946,6 +954,7 @@ describe("connect", () => {
 
     const near = act(far.state, {
       kind: "connectMove",
+      now: 0,
       pointerId: 5,
       cursor: { x: sinkCentre.x + 4, y: sinkCentre.y },
       cards,
@@ -959,6 +968,7 @@ describe("connect", () => {
 
     const held = act(near.state, {
       kind: "connectMove",
+      now: 0,
       pointerId: 9,
       cursor: { x: 0, y: 0 },
       cards,
@@ -969,6 +979,8 @@ describe("connect", () => {
 
     const committed = act(near.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 12, y: 14 },
       isCancel: false,
@@ -987,9 +999,11 @@ describe("connect", () => {
   });
 
   it("records an empty drop and ignores a cancelled release", () => {
-    const started = begin({ x: 40, y: 80 });
+    const started = begin({ x: 1040, y: 1080 });
     const dropped = act(started.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 3, y: 4 },
       isCancel: false,
@@ -998,8 +1012,10 @@ describe("connect", () => {
       sourceCardId: "source",
       sourcePortId: "out",
       direction: "downstream",
-      worldPoint: { x: 40, y: 80 },
-      targetCell: { col: 1, row: 3 },
+      worldPoint: { x: 1040, y: 1080 },
+      targetCell: { col: 41, row: 43 },
+      slot: { col: 42, row: 42, widthCells: 12, heightCells: 6 },
+      ghostOrigin: { x: 42 * CELL_SIZE, y: 42 * CELL_SIZE },
       clientPoint: { x: 3, y: 4 },
     });
     expect(kinds(dropped.effects)).toEqual([
@@ -1011,6 +1027,8 @@ describe("connect", () => {
     const again = begin();
     const cancelled = act(again.state, {
       kind: "connectEnd",
+      cards,
+      punched: false,
       pointerId: 5,
       clientPoint: { x: 1, y: 1 },
       isCancel: true,
@@ -1021,6 +1039,74 @@ describe("connect", () => {
       "detachWindowGesture",
       "setStoreActivePortKey",
     ]);
+  });
+
+  it("moves the drop card cell by cell like a dragged card and drops it where it was shown", () => {
+    // Empty canvas below both cards; the footprint's socket is 37.5 below its
+    // top-left, so this cursor puts the card exactly on col 20, row 24.
+    const y = 24 * CELL_SIZE + 37.5;
+    const at = (cells: number) => ({ x: (20 + cells) * CELL_SIZE, y });
+    const move = (
+      state: CellCanvasInteractionState,
+      cells: number,
+      now: number,
+    ) =>
+      act(state, {
+        kind: "connectMove",
+        now,
+        pointerId: 5,
+        cursor: at(cells),
+        cards,
+        surfaces: {},
+        punched: false,
+      });
+    const ghostOf = (state: CellCanvasInteractionState) =>
+      state.phase.kind === "connectingPipe" ? state.phase.ghost : undefined;
+
+    const start = begin(at(0));
+    expect(ghostOf(start.state)?.slot).toMatchObject({ col: 20, row: 24 });
+
+    // Past the half-way line but inside the hysteresis: the card stays put.
+    const nudged = move(start.state, 0.6, 100);
+    expect(ghostOf(nudged.state)?.slot.col).toBe(20);
+    expect(kinds(nudged.effects)).not.toContain("scheduleDragFrame");
+
+    // Past the hysteresis it takes the next cell and glides there.
+    const hopped = move(nudged.state, 0.8, 200);
+    const hop = ghostOf(hopped.state);
+    expect(hop?.slot.col).toBe(21);
+    expect(hop?.settle).toMatchObject({
+      active: true,
+      current: { x: 20 * CELL_SIZE },
+      to: { x: 21 * CELL_SIZE },
+    });
+    expect(kinds(hopped.effects)).toContain("scheduleDragFrame");
+    const index = indexGraph({ cards, pipes: [] }, {});
+    const midway = act(hopped.state, { kind: "dragTick", now: 260, index });
+    const glide = ghostOf(midway.state)?.settle.current.x ?? NaN;
+    expect(glide).toBeGreaterThan(20 * CELL_SIZE);
+    expect(glide).toBeLessThan(21 * CELL_SIZE);
+    const landed = act(midway.state, { kind: "dragTick", now: 5000, index });
+    expect(ghostOf(landed.state)?.settle).toMatchObject({
+      active: false,
+      current: { x: 21 * CELL_SIZE },
+    });
+
+    // Nearer col 20 than 21, but still inside 21's hysteresis: the release
+    // places the card in the cell it was shown in, not the cursor's nearest.
+    const back = move(landed.state, 0.3, 5100);
+    const dropped = act(back.state, {
+      kind: "connectEnd",
+      cards,
+      punched: false,
+      pointerId: 5,
+      clientPoint: { x: 0, y: 0 },
+      isCancel: false,
+    });
+    expect(dropped.state.lastConnectDropEmpty?.slot).toMatchObject({
+      col: 21,
+      row: 24,
+    });
   });
 
   it("skips a port the caller rejects", () => {

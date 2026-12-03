@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
 import { runEffectReducer } from "@/lib/state/effect-reducer";
 
+import { freshOperatorCardSize } from "../cell-canvas/cell-operator-adapter";
 import {
   CELL_SIZE,
   FIRST_PORT_ROW,
@@ -15,6 +16,7 @@ import {
   OPERATOR_PORT_CELL_SIZE,
   OPERATOR_PORT_ROW_PITCH,
   SERVICE_PROVIDER_GAP,
+  operatorPortCenterOffset,
 } from "./node-layout";
 import {
   boundWorkspaceKeyNotice,
@@ -24,6 +26,7 @@ import {
   bindingFailureMessage,
   type PendingSharedBinding,
 } from "./pending-shared-binding";
+import type { ContextualRouteChoice } from "./node-catalog";
 import {
   initialServiceEnginePromptState,
   serviceEnginePromptReducer,
@@ -159,12 +162,43 @@ function vault(
 function world(
   nodes: readonly NodeSpec[],
   vaultOverrides: Partial<ServiceEngineVault> = {},
+  occupiedRects?: ServiceEngineWorld["occupiedRects"],
+  providerFootprints?: ServiceEngineWorld["providerFootprints"],
 ): ServiceEngineWorld {
   return {
     registry: registryOf(nodes),
     catalogNodes: nodes,
     vault: vault(vaultOverrides),
+    ...(occupiedRects ? { occupiedRects } : {}),
+    ...(providerFootprints ? { providerFootprints } : {}),
   };
+}
+
+function leftSlot(y = POSITION.y, height = 150) {
+  return {
+    x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
+    y,
+    width: DEFAULT_NODE_WIDTH,
+    height,
+  };
+}
+
+function boxesOverlap(
+  a: { x: number; y: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  const card = {
+    x: a.x,
+    y: a.y,
+    width: DEFAULT_NODE_WIDTH,
+    height: DEFAULT_NODE_PLACEMENT_HEIGHT,
+  };
+  return (
+    card.x < b.x + b.width &&
+    b.x < card.x + card.width &&
+    card.y < b.y + b.height &&
+    b.y < card.y + card.height
+  );
 }
 
 function consumer(
@@ -175,36 +209,59 @@ function consumer(
   return { id: "node-ocr", position, spec, satisfiedInputs };
 }
 
-function place(
-  origin: "node_selector" | "continue_from_port" = "node_selector",
+function outputChoice(
+  spec: NodeSpec,
+  portName?: string,
+): ContextualRouteChoice {
+  const candidatePort = portName
+    ? spec.outputs.find((port) => port.name === portName)
+    : spec.outputs[0];
+  if (!candidatePort) throw new Error(`missing output ${portName ?? ""}`);
+  return {
+    candidatePort,
+    route: { kind: "exact", conversionPath: [] },
+    collectionMode: "direct",
+    usesInstancePlug: false,
+  };
+}
+
+function pick(
   next: ServiceEngineConsumer = consumer(),
+  scene: ServiceEngineWorld | null = world([mistral, reducto]),
+  portName = "engine",
   gates: { canEdit?: boolean; running?: boolean; graphId?: string } = {},
 ): ServiceEnginePromptAction {
   return {
-    type: "local_placement",
-    origin,
+    type: "pick_engine",
     graphId: gates.graphId ?? "graph-1",
     canEdit: gates.canEdit ?? true,
     running: gates.running ?? false,
     consumer: next,
+    portName,
+    world: scene,
   };
 }
 
-function commit(
-  state: ServiceEnginePromptState,
-  next: ServiceEngineConsumer | null,
-  scene: ServiceEngineWorld | null,
-  gates: { canEdit?: boolean; running?: boolean; graphId?: string } = {},
-): ServiceEnginePromptAction {
+function wireDrop(input: {
+  spec: NodeSpec;
+  scene: ServiceEngineWorld;
+  placedPosition: { readonly x: number; readonly y: number };
+  portName?: string;
+  choice?: ContextualRouteChoice;
+  gates?: { canEdit?: boolean; running?: boolean; graphId?: string };
+}): ServiceEnginePromptAction {
   return {
-    type: "placement_committed",
-    graphId:
-      gates.graphId ?? (state.phase === "idle" ? "graph-1" : state.graphId),
-    canEdit: gates.canEdit ?? true,
-    running: gates.running ?? false,
-    consumer: next,
-    world: scene,
+    type: "connect_from_wire_drop",
+    graphId: input.gates?.graphId ?? "graph-1",
+    canEdit: input.gates?.canEdit ?? true,
+    running: input.gates?.running ?? false,
+    consumerNodeId: "node-ocr",
+    servicePortName: input.portName ?? "engine",
+    spec: input.spec,
+    choice: input.choice ?? outputChoice(input.spec),
+    world: input.scene,
     draftIds: DRAFTS,
+    placedPosition: input.placedPosition,
   };
 }
 
@@ -233,12 +290,26 @@ function openOf(effects: readonly ServiceEnginePromptEffect[]) {
   return effect;
 }
 
+function addedNode(effects: readonly ServiceEnginePromptEffect[]) {
+  const node = connectOf(effects).commands[0];
+  if (node?.kind !== "add_node") throw new Error("expected add_node");
+  return node;
+}
+
 describe("service engine prompt", () => {
-  it("ignores a committed node that no local gesture placed", () => {
-    const scene = world([mistral]);
-    const result = step(IDLE, commit(IDLE, consumer(), scene));
-    expect(result.state).toBe(IDLE);
-    expect(result.effects).toEqual([]);
+  it("does not connect a provider until the person picks or drops a wire", () => {
+    expect(step(IDLE, { type: "abort" })).toEqual({
+      state: IDLE,
+      effects: [],
+    });
+    expect(step(IDLE, { type: "prompt_closed" }).state).toBe(IDLE);
+    const scene = world([localEngine]);
+    const picked = step(IDLE, pick(consumer(), scene));
+    expect(picked.state.phase).toBe("prompting");
+    expect(
+      picked.effects.some((effect) => effect.type === "connect_provider"),
+    ).toBe(false);
+    expect(openOf(picked.effects).candidates).toHaveLength(1);
   });
 
   it("stays idle when editing is closed, a run is active, or the graph id is empty", () => {
@@ -248,114 +319,121 @@ describe("service engine prompt", () => {
       { running: true },
       { graphId: "" },
     ]) {
-      const armed = step(IDLE, place("node_selector", consumer(), gates));
-      expect(armed.state).toBe(IDLE);
-      expect(armed.effects).toEqual([]);
-      const picked = step(IDLE, {
-        type: "pick_engine",
-        graphId: gates.graphId ?? "graph-1",
-        canEdit: gates.canEdit ?? true,
-        running: gates.running ?? false,
-        consumer: consumer(),
-        portName: "engine",
-        world: scene,
-        draftIds: DRAFTS,
-        openPicker: true,
-      });
+      const picked = step(IDLE, pick(consumer(), scene, "engine", gates));
       expect(picked.state).toBe(IDLE);
       expect(picked.effects).toEqual([]);
+      const dropped = step(
+        IDLE,
+        wireDrop({
+          spec: localEngine,
+          scene,
+          placedPosition: { x: 10, y: 20 },
+          gates,
+        }),
+      );
+      expect(dropped.state).toBe(IDLE);
+      expect(dropped.effects).toEqual([]);
     }
   });
 
-  it("does not arm a node whose service input is already satisfied", () => {
+  it("ignores Pick engine on a satisfied port or a node with no service input", () => {
+    const scene = world([mistral]);
     const satisfied = step(
       IDLE,
-      place("continue_from_port", consumer(documentOcr, ["engine"])),
+      pick(consumer(documentOcr, ["engine"]), scene),
     );
     expect(satisfied.state).toBe(IDLE);
+    expect(satisfied.effects).toEqual([]);
     const plain = step(
       IDLE,
-      place(
-        "node_selector",
+      pick(
         consumer(nodeSpecFixture({ operator_id: "note.pad", title: "Note" })),
+        scene,
       ),
     );
     expect(plain.state).toBe(IDLE);
   });
 
-  it("arms the first unsatisfied required service input and waits for the commit", () => {
-    const second = enginePort("backup", "input", "Backup engine");
-    const spec = nodeSpecFixture({
-      ...documentOcr,
-      inputs: [documentOcr.inputs[0]!, second],
-    });
-    const armed = step(IDLE, place("node_selector", consumer(spec)));
-    expect(armed.state).toEqual({
-      phase: "awaiting_placement",
-      graphId: "graph-1",
-      consumerNodeId: "node-ocr",
-      servicePortName: "engine",
-      consumerPosition: POSITION,
-    });
-    expect(armed.effects).toEqual([]);
+  it("opens the picker for one ready provider and does not connect it", () => {
+    const scene = world([localEngine]);
+    const picked = step(IDLE, pick(consumer(), scene));
+    expect(picked.state.phase).toBe("prompting");
+    expect(openOf(picked.effects).servicePortName).toBe("engine");
+    expect(
+      openOf(picked.effects).candidates.map((entry) => entry.spec.title),
+    ).toEqual(["Local OCR"]);
+    expect(
+      picked.effects.some((effect) => effect.type === "connect_provider"),
+    ).toBe(false);
   });
 
-  it("drops the wait when the graph, edit right, or run changes before commit", () => {
-    const armed = step(IDLE, place()).state;
+  it("stays idle when Pick engine has no visible provider or no catalog", () => {
+    const hiddenOnly = step(IDLE, pick(consumer(), world([hidden])));
+    expect(hiddenOnly.state).toBe(IDLE);
+    expect(hiddenOnly.effects).toEqual([]);
+    const noWorld = step(IDLE, pick(consumer(), null));
+    expect(noWorld.state).toBe(IDLE);
+    expect(noWorld.effects).toEqual([]);
+  });
+
+  it("closes an open prompt when the graph, edit right, or run changes", () => {
+    const prompting = step(IDLE, pick()).state;
     expect(
-      step(armed, {
+      step(prompting, {
         type: "gates",
         graphId: "graph-1",
         canEdit: true,
         running: false,
       }).state,
-    ).toBe(armed);
+    ).toBe(prompting);
     expect(
-      step(armed, {
+      step(prompting, {
         type: "gates",
         graphId: "other",
         canEdit: true,
         running: false,
-      }).state,
-    ).toEqual({ phase: "idle" });
+      }),
+    ).toMatchObject({
+      state: { phase: "idle" },
+      effects: [{ type: "close_prompt" }],
+    });
     expect(
-      step(armed, {
+      step(prompting, {
         type: "gates",
         graphId: "graph-1",
         canEdit: false,
         running: false,
-      }).state.phase,
-    ).toBe("idle");
+      }).effects,
+    ).toEqual([{ type: "close_prompt" }]);
     expect(
-      step(armed, {
+      step(prompting, {
         type: "gates",
         graphId: "graph-1",
         canEdit: true,
         running: true,
       }).state.phase,
     ).toBe("idle");
-    expect(step(armed, commit(armed, null, world([mistral]))).state.phase).toBe(
-      "idle",
+  });
+
+  it("opens the picker for two visible providers and ignores a hidden third", () => {
+    const result = step(
+      IDLE,
+      pick(consumer(), world([mistral, reducto, hidden])),
     );
+    const effect = openOf(result.effects);
+    expect(effect.candidates.map((candidate) => candidate.spec.title)).toEqual([
+      "Mistral OCR",
+      "Reducto",
+    ]);
   });
 
-  it("waits to decide until the catalog world exists", () => {
-    const armed = step(IDLE, place()).state;
-    const waiting = step(armed, commit(armed, consumer(), null));
-    expect(waiting.state).toBe(armed);
-    expect(waiting.effects).toEqual([]);
-  });
-
-  it("stays idle and opens nothing when no visible provider can feed the port", () => {
-    const armed = step(IDLE, place()).state;
-    const hiddenOnly = step(armed, commit(armed, consumer(), world([hidden])));
-    expect(hiddenOnly.state).toEqual({ phase: "idle" });
-    expect(hiddenOnly.effects).toEqual([]);
-  });
-
-  it("auto-connects one local provider to the left of the port and keeps the consumer selected", () => {
-    const armed = step(IDLE, place("continue_from_port")).state;
-    const result = step(armed, commit(armed, consumer(), world([localEngine])));
+  it("places a wire-dropped provider at the drop and keeps a ready consumer selected", () => {
+    const drop = { x: 640, y: 280 };
+    const scene = world([localEngine], {}, [leftSlot()]);
+    const result = step(
+      IDLE,
+      wireDrop({ spec: localEngine, scene, placedPosition: drop }),
+    );
     const effect = connectOf(result.effects);
     expect(result.state).toEqual({ phase: "idle" });
     expect(effect.selectNodeId).toBe("node-ocr");
@@ -366,16 +444,10 @@ describe("service engine prompt", () => {
       "add_node",
       "add_edge",
     ]);
-    const node = effect.commands[0];
+    expect(addedNode(result.effects).node.position).toEqual(drop);
+    expect(addedNode(result.effects).node.id).toBe("node-provider");
     const edge = effect.commands[1];
-    if (node?.kind !== "add_node" || edge?.kind !== "add_edge") {
-      throw new Error("expected add_node then add_edge");
-    }
-    expect(node.node.position).toEqual({
-      x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
-      y: POSITION.y,
-    });
-    expect(node.node.id).toBe("node-provider");
+    if (edge?.kind !== "add_edge") throw new Error("expected add_edge");
     expect(edge.edge).toMatchObject({
       id: "edge-provider",
       from_node: "node-provider",
@@ -384,35 +456,22 @@ describe("service engine prompt", () => {
     });
   });
 
-  it("auto-connects the single shared key and waits to name it until the write lands", () => {
-    const armed = step(IDLE, place()).state;
-    const result = step(
-      armed,
-      commit(
-        armed,
-        consumer(),
-        world([reducto], {
-          credentials: [
-            {
-              id: "cred-1",
-              label: "Team Reducto",
-              providerKind: "reducto",
-            },
-          ],
-        }),
-      ),
+  it("binds the one shared key when a wire drop chooses that provider", () => {
+    const drop = { x: 120, y: 40 };
+    const scene = world([reducto], {
+      credentials: [
+        { id: "cred-1", label: "Team Reducto", providerKind: "reducto" },
+      ],
+    });
+    const effect = connectOf(
+      step(IDLE, wireDrop({ spec: reducto, scene, placedPosition: drop }))
+        .effects,
     );
-    const effect = connectOf(result.effects);
+    expect(addedNode([effect]).node.position).toEqual(drop);
     expect(effect.selectNodeId).toBe("node-ocr");
     expect(effect.toast).toBe(pendingWorkspaceKeyNotice("Reducto"));
     expect(effect.providerTitle).toBe("Reducto");
     expect(effect.graphId).toBe("graph-1");
-    expect(
-      boundWorkspaceKeyNotice(
-        effect.providerTitle,
-        effect.bindings.map((binding) => binding.label),
-      ),
-    ).toBe("Connected Reducto using workspace key 'Team Reducto'");
     expect(effect.bindings).toEqual([
       {
         secretName: "api_key",
@@ -422,115 +481,67 @@ describe("service engine prompt", () => {
     ]);
   });
 
-  it("auto-connects a deployment default without writing a shared binding", () => {
-    const armed = step(IDLE, place()).state;
-    const result = step(
-      armed,
-      commit(
-        armed,
-        consumer(),
-        world([reducto], {
-          canEditProject: false,
-          deploymentDefaults: [
-            { operatorId: "reducto.ocr", secretName: "api_key" },
-          ],
+  it("selects the wire-dropped provider when a key or required configuration is still missing", () => {
+    const drop = { x: 80, y: 90 };
+    const missingKey = connectOf(
+      step(
+        IDLE,
+        wireDrop({
+          spec: reducto,
+          scene: world([reducto]),
+          placedPosition: drop,
         }),
-      ),
+      ).effects,
     );
-    const effect = connectOf(result.effects);
-    expect(effect.bindings).toEqual([]);
-    expect(effect.toast).toBe("Connected Reducto");
-    expect(effect.selectNodeId).toBe("node-ocr");
-  });
+    expect(missingKey.selectNodeId).toBe("node-provider");
+    expect(missingKey.toast).toBe("Connected Reducto");
+    expect(missingKey.bindings).toEqual([]);
 
-  it("opens the picker when the only provider is not unambiguously bindable", () => {
-    const cases: Array<{
-      vault: Partial<ServiceEngineVault>;
-      readiness: string;
-    }> = [
-      { vault: {}, readiness: "Needs API key" },
-      {
-        vault: {
-          credentials: [
-            {
-              id: "a",
-              label: "A",
-              providerKind: "reducto",
-            },
-            {
-              id: "b",
-              label: "B",
-              providerKind: "reducto",
-            },
-          ],
-        },
-        readiness: "Workspace key ready",
+    const unconfigured = {
+      ...localEngine,
+      config_schema: {
+        type: "object",
+        required: ["model"],
+        properties: { model: { type: "string" } },
       },
-      {
-        vault: {
-          canEditProject: false,
-          credentials: [
-            {
-              id: "a",
-              label: "A",
-              providerKind: "reducto",
-            },
-          ],
-        },
-        readiness: "Workspace key ready",
-      },
-    ];
-    for (const entry of cases) {
-      const armed = step(IDLE, place()).state;
-      const result = step(
-        armed,
-        commit(armed, consumer(), world([reducto], entry.vault)),
-      );
-      const effect = openOf(result.effects);
-      expect(result.state.phase).toBe("prompting");
-      expect(effect.portTitle).toBe("OCR engine");
-      expect(effect.flowPosition).toEqual({
-        x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
-        y: POSITION.y + DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
-      });
-      expect(effect.rows["reducto.ocr@1"]).toMatchObject({
-        readiness: entry.readiness,
-        pills: ["Text blocks"],
-      });
-    }
-  });
-
-  it("opens the picker for two visible providers and ignores a hidden third", () => {
-    const armed = step(IDLE, place()).state;
-    const result = step(
-      armed,
-      commit(armed, consumer(), world([mistral, reducto, hidden])),
+    };
+    const needsConfig = connectOf(
+      step(
+        IDLE,
+        wireDrop({
+          spec: unconfigured,
+          scene: world([unconfigured]),
+          placedPosition: drop,
+        }),
+      ).effects,
     );
-    const effect = openOf(result.effects);
-    expect(effect.candidates.map((candidate) => candidate.spec.title)).toEqual([
-      "Mistral OCR",
-      "Reducto",
-    ]);
-    expect(effect.rows["mistral.ocr@1"]).toEqual({
-      pills: ["Text blocks", "Boxes on the page"],
-      readiness: "Ready (local)",
-    });
-    expect(effect.rows["reducto.ocr@1"]?.readiness).toBe("Needs API key");
+    expect(needsConfig.selectNodeId).toBe("node-provider");
+    expect(needsConfig.toast).toBe("Connected Local OCR");
+    expect(addedNode([needsConfig]).node.position).toEqual(drop);
   });
 
-  it("formats a feature the consumer does not title", () => {
-    const extra = providerSpec("extra.ocr", "Extra OCR", ["line_items"]);
-    const armed = step(IDLE, place()).state;
-    const result = step(
-      armed,
-      commit(armed, consumer(), world([mistral, extra])),
+  it("closes an open picker when a wire drop confirms a provider", () => {
+    const prompting = step(
+      IDLE,
+      pick(consumer(), world([mistral, localEngine])),
     );
-    expect(openOf(result.effects).rows["extra.ocr@1"]?.pills).toEqual([
-      "Line items",
-    ]);
+    expect(prompting.state.phase).toBe("prompting");
+    const drop = { x: 300, y: 140 };
+    const chosen = step(
+      prompting.state,
+      wireDrop({
+        spec: localEngine,
+        scene: world([localEngine]),
+        placedPosition: drop,
+      }),
+    );
+    expect(chosen.effects[0]).toEqual({ type: "close_prompt" });
+    expect(chosen.state).toEqual({ phase: "idle" });
+    expect(addedNode(chosen.effects).node.position).toEqual(drop);
+    expect(connectOf(chosen.effects).selectNodeId).toBe("node-ocr");
   });
 
-  it("places the picked provider, binds its one shared key, and selects it while a key is still missing", () => {
+  it("places the picked provider, binds its one shared key, and selects it while another key is missing", () => {
     const both = providerSpec("split.ocr", "Split OCR", ["blocks"], {
       secret_inputs: [
         secretInput("reducto"),
@@ -545,27 +556,21 @@ describe("service engine prompt", () => {
     });
     const scene = world([mistral, both], {
       credentials: [
-        {
-          id: "cred-1",
-          label: "Team Reducto",
-          providerKind: "reducto",
-        },
+        { id: "cred-1", label: "Team Reducto", providerKind: "reducto" },
       ],
     });
-    const opened = step(
-      step(IDLE, place()).state,
-      commit(step(IDLE, place()).state, consumer(), scene),
-    );
-    const prompting = step(IDLE, place()).state;
-    const openedOnce = step(prompting, commit(prompting, consumer(), scene));
-    expect(openedOnce.state.phase).toBe("prompting");
-    const candidate = openOf(openedOnce.effects).candidates.find(
+    const opened = step(IDLE, pick(consumer(), scene));
+    expect(opened.state.phase).toBe("prompting");
+    const candidate = openOf(opened.effects).candidates.find(
       (entry) => entry.spec.operator_id === "split.ocr",
     );
     const choice = candidate?.choices[0];
-    if (!candidate || !choice) throw new Error("missing split provider");
-    const chosen = step(openedOnce.state, {
+    if (!candidate || !choice || opened.state.phase !== "prompting") {
+      throw new Error("missing split provider");
+    }
+    const chosen = step(opened.state, {
       type: "provider_chosen",
+      placedPosition: leftSlot(),
       graphId: "graph-1",
       canEdit: true,
       running: false,
@@ -585,7 +590,7 @@ describe("service engine prompt", () => {
       },
     ]);
     expect(effect.selectNodeId).toBe("node-provider");
-    expect(opened.state.phase).toBe("prompting");
+    expect(effect.toast).toBe(pendingWorkspaceKeyNotice("Split OCR"));
   });
 
   it("selects a picked provider that still needs required configuration", () => {
@@ -597,10 +602,7 @@ describe("service engine prompt", () => {
       },
     });
     const scene = world([mistral, configured]);
-    const prompting = step(
-      step(IDLE, place()).state,
-      commit(step(IDLE, place()).state, consumer(), scene),
-    );
+    const prompting = step(IDLE, pick(consumer(), scene));
     const candidate = openOf(prompting.effects).candidates.find(
       (entry) => entry.spec.operator_id === "local.ocr",
     );
@@ -610,6 +612,7 @@ describe("service engine prompt", () => {
     }
     const chosen = step(prompting.state, {
       type: "provider_chosen",
+      placedPosition: leftSlot(),
       graphId: "graph-1",
       canEdit: true,
       running: false,
@@ -624,10 +627,7 @@ describe("service engine prompt", () => {
 
   it("keeps the consumer selected when the picked provider is ready to run", () => {
     const scene = world([mistral, reducto]);
-    const prompting = step(
-      step(IDLE, place()).state,
-      commit(step(IDLE, place()).state, consumer(), scene),
-    );
+    const prompting = step(IDLE, pick(consumer(), scene));
     const candidate = openOf(prompting.effects).candidates.find(
       (entry) => entry.spec.operator_id === "mistral.ocr",
     );
@@ -637,6 +637,7 @@ describe("service engine prompt", () => {
     }
     const chosen = step(prompting.state, {
       type: "provider_chosen",
+      placedPosition: leftSlot(),
       graphId: "graph-1",
       canEdit: true,
       running: false,
@@ -646,34 +647,46 @@ describe("service engine prompt", () => {
       draftIds: DRAFTS,
     });
     expect(connectOf(chosen.effects).selectNodeId).toBe("node-ocr");
+    expect(connectOf(chosen.effects).bindings).toEqual([]);
+  });
+
+  it("connects a deployment default from Pick without writing a shared binding", () => {
+    const scene = world([reducto], {
+      canEditProject: false,
+      deploymentDefaults: [
+        { operatorId: "reducto.ocr", secretName: "api_key" },
+      ],
+    });
+    const prompting = step(IDLE, pick(consumer(), scene));
+    const candidate = openOf(prompting.effects).candidates[0];
+    const choice = candidate?.choices[0];
+    if (!candidate || !choice || prompting.state.phase !== "prompting") {
+      throw new Error("picker did not open");
+    }
+    const effect = connectOf(
+      step(prompting.state, {
+        type: "provider_chosen",
+        placedPosition: leftSlot(),
+        graphId: "graph-1",
+        canEdit: true,
+        running: false,
+        spec: candidate.spec,
+        choice,
+        world: scene,
+        draftIds: DRAFTS,
+      }).effects,
+    );
+    expect(effect.bindings).toEqual([]);
+    expect(effect.toast).toBe("Connected Reducto");
+    expect(effect.selectNodeId).toBe("node-ocr");
   });
 
   it("opens beside the clicked port and ignores a click on a satisfied one", () => {
     const scene = world([mistral, reducto]);
-    const picked = step(IDLE, {
-      type: "pick_engine",
-      graphId: "graph-1",
-      canEdit: true,
-      running: false,
-      consumer: consumer(),
-      portName: "engine",
-      world: scene,
-      draftIds: DRAFTS,
-      openPicker: true,
-    });
+    const picked = step(IDLE, pick(consumer(), scene));
     expect(picked.state.phase).toBe("prompting");
     expect(openOf(picked.effects).servicePortName).toBe("engine");
-    const ignored = step(IDLE, {
-      type: "pick_engine",
-      graphId: "graph-1",
-      canEdit: true,
-      running: false,
-      consumer: consumer(documentOcr, ["engine"]),
-      portName: "engine",
-      world: scene,
-      draftIds: DRAFTS,
-      openPicker: true,
-    });
+    const ignored = step(IDLE, pick(consumer(documentOcr, ["engine"]), scene));
     expect(ignored.state).toBe(IDLE);
   });
 
@@ -681,16 +694,12 @@ describe("service engine prompt", () => {
     const scene = world([mistral]);
     const result = step(IDLE, {
       type: "provider_chosen",
+      placedPosition: leftSlot(),
       graphId: "graph-1",
       canEdit: true,
       running: false,
       spec: mistral,
-      choice: {
-        candidatePort: mistral.outputs[0]!,
-        route: { kind: "exact", conversionPath: [] },
-        collectionMode: "direct",
-        usesInstancePlug: false,
-      },
+      choice: outputChoice(mistral),
       world: scene,
       draftIds: DRAFTS,
     });
@@ -699,179 +708,73 @@ describe("service engine prompt", () => {
   });
 
   it("closes an open prompt when the gesture is aborted", () => {
-    const scene = world([mistral, reducto]);
-    const prompting = step(IDLE, {
-      type: "pick_engine",
-      graphId: "graph-1",
-      canEdit: true,
-      running: false,
-      consumer: consumer(),
-      portName: "engine",
-      world: scene,
-      draftIds: DRAFTS,
-      openPicker: true,
-    }).state;
+    const prompting = step(IDLE, pick()).state;
     const closed = step(prompting, { type: "prompt_closed" });
     expect(closed.state).toEqual({ phase: "idle" });
     expect(closed.effects).toEqual([{ type: "close_prompt" }]);
     expect(step(IDLE, { type: "prompt_closed" }).state).toBe(IDLE);
+    expect(step(prompting, { type: "abort" }).effects).toEqual([
+      { type: "close_prompt" },
+    ]);
   });
 
-  it("opens the picker from Pick engine even when the only provider would auto-connect", () => {
-    const scene = world([localEngine]);
-    const picked = step(IDLE, {
-      type: "pick_engine",
-      graphId: "graph-1",
-      canEdit: true,
-      running: false,
-      consumer: consumer(),
-      portName: "engine",
-      world: scene,
-      draftIds: DRAFTS,
-      openPicker: true,
-    });
-    expect(picked.state.phase).toBe("prompting");
-    expect(
-      picked.effects.some((effect) => effect.type === "connect_provider"),
-    ).toBe(false);
-    expect(openOf(picked.effects).servicePortName).toBe("engine");
-
-    const direct = step(IDLE, {
-      type: "pick_engine",
-      graphId: "graph-1",
-      canEdit: true,
-      running: false,
-      consumer: consumer(),
-      portName: "engine",
-      world: scene,
-      draftIds: DRAFTS,
-      openPicker: false,
-    });
-    expect(direct.state).toEqual({ phase: "idle" });
-    expect(connectOf(direct.effects).toast).toBe("Connected Local OCR");
-
-    const candidate = openOf(picked.effects).candidates[0];
-    const choice = candidate?.choices[0];
-    if (!candidate || !choice || picked.state.phase !== "prompting") {
-      throw new Error("picker did not open");
-    }
-    const chosen = step(picked.state, {
-      type: "provider_chosen",
-      graphId: "graph-1",
-      canEdit: true,
-      running: false,
-      spec: candidate.spec,
-      choice,
-      world: scene,
-      draftIds: DRAFTS,
-    });
-    expect(connectOf(chosen.effects).toast).toBe("Connected Local OCR");
-    expect(connectOf(chosen.effects).undoNodeId).toBe("node-provider");
-  });
-
-  it("stays idle when Pick engine has no visible provider", () => {
-    const picked = step(IDLE, {
-      type: "pick_engine",
-      graphId: "graph-1",
-      canEdit: true,
-      running: false,
-      consumer: consumer(),
-      portName: "engine",
-      world: world([hidden]),
-      draftIds: DRAFTS,
-      openPicker: true,
-    });
-    expect(picked.state).toBe(IDLE);
-    expect(picked.effects).toEqual([]);
-  });
-
-  it("lines the provider up with a service port that is not the first input", () => {
-    const scan = artifactPortFixture({
-      name: "scan",
-      title: "Scan",
-      direction: "input",
-      required: false,
-    });
-    const spec: NodeSpec = {
-      ...documentOcr,
-      inputs: [scan, documentOcr.inputs[0]!],
-    };
-    const shift = OPERATOR_PORT_ROW_PITCH * OPERATOR_PORT_CELL_SIZE;
-    const armed = step(IDLE, place("node_selector", consumer(spec))).state;
-    const result = step(
-      armed,
-      commit(armed, consumer(spec), world([localEngine])),
+  it("aligns the open slot with the required service input", () => {
+    const scan = artifactPortFixture({ name: "scan", direction: "input" });
+    const spec = { ...documentOcr, inputs: [scan, ...documentOcr.inputs] };
+    const effect = openOf(
+      step(IDLE, pick(consumer(spec), world([localEngine]))).effects,
     );
-    const node = connectOf(result.effects).commands[0];
-    if (node?.kind !== "add_node") throw new Error("expected add_node");
-    expect(node.node.position).toEqual({
-      x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
-      y: POSITION.y + shift,
-    });
-
-    const opened = step(IDLE, {
-      type: "pick_engine",
-      graphId: "graph-1",
-      canEdit: true,
-      running: false,
-      consumer: consumer(spec),
-      portName: "engine",
-      world: world([localEngine]),
-      draftIds: DRAFTS,
-      openPicker: true,
-    });
-    expect(openOf(opened.effects).flowPosition).toEqual({
-      x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
-      y: POSITION.y + shift + DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
+    expect(effect.slotOrigin).toEqual({
+      x: leftSlot().x,
+      y: POSITION.y + OPERATOR_PORT_ROW_PITCH * CELL_SIZE,
     });
   });
 
-  it("lines a picked provider up when its service output is not the first port", () => {
-    const log = artifactPortFixture({
-      name: "log",
-      title: "Log",
-      direction: "output",
-      required: false,
-    });
+  it("reserves space above the first socket for a later provider output", () => {
+    const log = artifactPortFixture({ name: "log", direction: "output" });
     const shifted = providerSpec("shifted.ocr", "Shifted OCR", ["blocks"], {
-      outputs: [log, enginePort("ocr", "output", "Shifted OCR", ["blocks"])],
+      outputs: [log, enginePort("ocr", "output", "OCR", ["blocks"])],
     });
-    const scene = world([mistral, shifted]);
-    const prompting = step(
-      step(IDLE, place()).state,
-      commit(step(IDLE, place()).state, consumer(), scene),
+    const align = OPERATOR_PORT_ROW_PITCH * CELL_SIZE;
+    const obstacle = leftSlot(POSITION.y - align, align);
+    const scene = world([shifted], {}, [obstacle]);
+    const opened = openOf(step(IDLE, pick(consumer(), scene)).effects);
+    expect(opened.slotOrigin.y - align).toBe(
+      obstacle.y + obstacle.height + SERVICE_PROVIDER_GAP,
     );
-    const candidate = openOf(prompting.effects).candidates.find(
-      (entry) => entry.spec.operator_id === "shifted.ocr",
-    );
-    const choice = candidate?.choices.find(
-      (entry) => entry.candidatePort.name === "ocr",
-    );
-    if (!candidate || !choice || prompting.state.phase !== "prompting") {
-      throw new Error("picker did not open");
-    }
-    const chosen = step(prompting.state, {
+  });
+
+  it("reserves the measured provider footprint and commits the preview position", () => {
+    const size = freshOperatorCardSize(localEngine, registryOf([localEngine]));
+    const obstacle = leftSlot();
+    const scene = world([localEngine], {}, [obstacle], { "local.ocr@1": size });
+    const opened = step(IDLE, pick(consumer(), scene));
+    const { slotOrigin } = openOf(opened.effects);
+    expect(slotOrigin).toEqual({
+      x: obstacle.x,
+      y: obstacle.y + obstacle.height + SERVICE_PROVIDER_GAP,
+    });
+    const chosen = step(opened.state, {
       type: "provider_chosen",
       graphId: "graph-1",
       canEdit: true,
       running: false,
-      spec: candidate.spec,
-      choice,
+      spec: localEngine,
+      choice: outputChoice(localEngine),
       world: scene,
       draftIds: DRAFTS,
+      placedPosition: slotOrigin,
     });
-    const node = connectOf(chosen.effects).commands[0];
-    if (node?.kind !== "add_node") throw new Error("expected add_node");
-    expect(node.node.position).toEqual({
-      x: POSITION.x - DEFAULT_NODE_WIDTH - SERVICE_PROVIDER_GAP,
-      y: POSITION.y - OPERATOR_PORT_ROW_PITCH * OPERATOR_PORT_CELL_SIZE,
-    });
+    expect(addedNode(chosen.effects).node.position).toEqual(slotOrigin);
+    expect(boxesOverlap(slotOrigin, obstacle)).toBe(false);
   });
 
   it("keeps the copied port pitch equal to the cell canvas", () => {
     expect(OPERATOR_PORT_CELL_SIZE).toBe(CELL_SIZE);
     expect(OPERATOR_FIRST_PORT_ROW).toBe(FIRST_PORT_ROW);
     expect(OPERATOR_PORT_ROW_PITCH).toBe(PORT_ROW_PITCH);
+    expect(operatorPortCenterOffset(0)).toBe(37.5);
+    expect(operatorPortCenterOffset(1)).toBe(87.5);
   });
 });
 

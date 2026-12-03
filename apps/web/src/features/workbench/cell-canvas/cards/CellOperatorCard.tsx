@@ -148,6 +148,10 @@ export interface CellCardBaseProps {
    * and a "Focus" menu item.
    */
   onFocusCard?: (cardId: string) => void;
+  /** A click on the title tab of a card that was already selected. */
+  onTitleClick?: (cardId: string) => void;
+  /** The swap search stands in for the title tab, which hides under it. */
+  titleHidden?: boolean;
   /**
    * The copy drawn in the focus view: its header actions always show, and it
    * has no drag or resize grip, which belong to the canvas copy. Its ports
@@ -270,6 +274,9 @@ const s = stylex.create({
     backgroundColor: tokens.colorAccent,
     color: tokens.colorChrome,
   },
+  // A selected node's title opens the swap list on a click.
+  titleSwappable: { cursor: "pointer" },
+  titleHidden: { visibility: "hidden" },
   // At rest only the title floats above the plate. Selected and at rest, or
   // while the "⋯" menu is open, the header's actions (run, status, sizes,
   // counts, then the "⋯") fade in together beside the title.
@@ -646,10 +653,9 @@ const s = stylex.create({
     boxSizing: "border-box",
   },
   portRow: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+    display: "flex",
     alignItems: "center",
-    columnGap: "8px",
+    gap: "8px",
     pointerEvents: "none",
   },
   portSlot: { minWidth: 0, display: "flex" },
@@ -658,7 +664,14 @@ const s = stylex.create({
     gap: "4px",
   },
   portSlotInputDrop: { pointerEvents: "auto" },
-  portSlotOutput: { justifyContent: "flex-end" },
+  portSlotOutput: { justifyContent: "flex-end", marginInlineStart: "auto" },
+  portAffordanceRow: {
+    minWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: "4px",
+    pointerEvents: "auto",
+  },
   // A port's name sits in a tab flush with the plate's edge, square on the
   // side its stem leaves from, so tab, stem and ring read as one line. With
   // punched wells there is no stem: the tab is a pill beside the hole.
@@ -704,6 +717,9 @@ const s = stylex.create({
     fontWeight: 400,
   },
   pickEngine: {
+    paddingInline: "7px",
+    gap: "4px",
+    borderRadius: "9999px",
     maxWidth: "100%",
     minWidth: 0,
     flexShrink: 1,
@@ -1188,6 +1204,8 @@ export function CellCardShell({
   onRemove,
   onConnectPorts,
   onFocusCard,
+  onTitleClick,
+  titleHidden = false,
   focused = false,
   headerExtra,
   headerMeta,
@@ -1252,6 +1270,29 @@ export function CellCardShell({
   }
   const handleCardPointerDown = (event: React.PointerEvent<HTMLDivElement>) =>
     onCardPointerDown?.(card.id, event);
+  // A press on the title of a card that was already selected, released where
+  // it started: a click, not the select that came first or a drag.
+  const titlePress = React.useRef<{ x: number; y: number } | null>(null);
+  const titleClick =
+    onTitleClick && !focused
+      ? {
+          onPointerDown: (event: React.PointerEvent) => {
+            titlePress.current =
+              selected && !dragging
+                ? { x: event.clientX, y: event.clientY }
+                : null;
+          },
+          onClick: (event: React.MouseEvent) => {
+            const press = titlePress.current;
+            titlePress.current = null;
+            if (
+              press &&
+              Math.hypot(event.clientX - press.x, event.clientY - press.y) < 4
+            )
+              onTitleClick(card.id);
+          },
+        }
+      : undefined;
 
   return (
     <div
@@ -1296,11 +1337,14 @@ export function CellCardShell({
         <span
           data-card-title={active ? "selected" : "rest"}
           title={card.title}
+          {...titleClick}
           {...stylex.props(
             s.title,
             kind === "artifact" && s.titleFixed,
             active && s.titleSelected,
             shareTitle && s.titleShare,
+            onTitleClick && !focused && selected && s.titleSwappable,
+            titleHidden && s.titleHidden,
           )}
         >
           {card.title}
@@ -1732,6 +1776,7 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
     cardId: string,
     output: CellExecutionAppendixOutput,
   ) => void;
+  openServicePortId?: string;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
   /**
@@ -1794,57 +1839,68 @@ function CellPortTab({ port, punched }: { port: CellPort; punched: boolean }) {
   );
 }
 
-function ServicePortAffordance({
+function InputPortContents({
   cardId,
   port,
+  punched,
   connected,
   prompt,
   onPick,
+  pickerOpen,
 }: {
   cardId: string;
   port: CellPort;
+  punched: boolean;
   connected: boolean;
   prompt: ServicePortPrompt | undefined;
-  onPick?: (cardId: string, portName: string) => void;
+  onPick?: CellOperatorCardProps["onPickServiceEngine"];
+  pickerOpen: boolean;
 }) {
-  if (!prompt || connected || port.direction !== "input") return null;
+  if (!prompt || connected || port.direction !== "input") {
+    return <CellPortTab port={port} punched={punched} />;
+  }
+  const required = port.required ? (
+    <span data-port-required={port.id} {...stylex.props(s.portMeta)}>
+      *
+    </span>
+  ) : null;
+
   if (prompt.mode === "empty") {
-    if (prompt.settingsHref) {
-      return (
-        <a
-          href={prompt.settingsHref}
-          data-service-port-empty={port.id}
-          title={prompt.title}
-          onPointerDown={stopCardDrag}
-          {...stylex.props(s.emptyEngine)}
-        >
-          {prompt.label}
-        </a>
-      );
-    }
+    const props = {
+      "data-service-port-empty": port.id,
+      title: prompt.title,
+      ...stylex.props(s.emptyEngine),
+    };
     return (
-      <span
-        data-service-port-empty={port.id}
-        title={prompt.title}
-        onPointerDown={stopCardDrag}
-        {...stylex.props(s.emptyEngine)}
-      >
-        {prompt.label}
+      <span {...stylex.props(s.portAffordanceRow)} onPointerDown={stopCardDrag}>
+        {required}
+        {prompt.settingsHref ? (
+          <a {...props} href={prompt.settingsHref}>
+            {prompt.label}
+          </a>
+        ) : (
+          <span {...props}>{prompt.label}</span>
+        )}
       </span>
     );
   }
-  if (!onPick) return null;
+  if (!onPick) return <CellPortTab port={port} punched={punched} />;
   return (
     <Button
       size="xs"
-      variant="dashed"
+      variant={pickerOpen ? "soft" : "dashed"}
       data-pick-engine={port.id}
+      aria-label={prompt.label}
+      aria-haspopup="dialog"
+      aria-expanded={pickerOpen}
       title={prompt.label}
       xstyle={s.pickEngine}
       onPointerDown={stopCardDrag}
       onClick={() => onPick(cardId, port.id)}
     >
-      {prompt.label}
+      <span {...stylex.props(s.portName)}>{port.name}</span>
+      {required}
+      <span aria-hidden="true">· Pick {pickerOpen ? "▴" : "▾"}</span>
     </Button>
   );
 }
@@ -2396,6 +2452,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     onToggleConfigSection,
     onToggleAppendix,
     onOutputPortClick,
+    openServicePortId,
     onPickServiceEngine,
     onListFieldOptions,
   } = props;
@@ -2595,33 +2652,36 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
             s.portRow,
           )}
         >
-          <span
-            data-input-node-id={
-              input && input.kind !== "service" ? card.id : undefined
-            }
-            data-input-port-name={
-              input && input.kind !== "service" ? input.id : undefined
-            }
-            {...stylex.props(
-              s.portSlot,
-              s.portSlotInput,
-              input && input.kind !== "service" && s.portSlotInputDrop,
-            )}
-          >
-            {input ? <CellPortTab port={input} punched={punched} /> : null}
-            {input ? (
-              <ServicePortAffordance
+          {input ? (
+            <span
+              data-input-node-id={
+                input.kind !== "service" ? card.id : undefined
+              }
+              data-input-port-name={
+                input.kind !== "service" ? input.id : undefined
+              }
+              {...stylex.props(
+                s.portSlot,
+                s.portSlotInput,
+                input.kind !== "service" && s.portSlotInputDrop,
+              )}
+            >
+              <InputPortContents
                 cardId={card.id}
                 port={input}
+                punched={punched}
                 connected={isPortConnected(connected, input)}
                 prompt={surface.servicePortPrompts?.[input.id]}
                 onPick={onPickServiceEngine}
+                pickerOpen={openServicePortId === input.id}
               />
-            ) : null}
-          </span>
-          <span {...stylex.props(s.portSlot, s.portSlotOutput)}>
-            {output ? <CellPortTab port={output} punched={punched} /> : null}
-          </span>
+            </span>
+          ) : null}
+          {output ? (
+            <span {...stylex.props(s.portSlot, s.portSlotOutput)}>
+              <CellPortTab port={output} punched={punched} />
+            </span>
+          ) : null}
         </div>
       ))}
 

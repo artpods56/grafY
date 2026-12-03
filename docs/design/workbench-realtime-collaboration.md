@@ -598,17 +598,23 @@ instance derivation after the binding is saved.
 
 ### Engine picker and Undo
 
-A local placement arms the picker, which waits for the consumer to appear in
-the confirmed room head. Connecting an engine sends a second batch containing
-the provider and service edge. Undo removes that provider and edge, leaving
-the consumer. A Shared binding lives outside the Graph document. Removing
-the provider leaves its binding unreferenced, and the node-secret service
-resolves bindings only for nodes in the current Graph.
+Placing a consumer does not connect an engine. The person connects one by
+clicking **Pick** on the service port, or by dropping a wire from that port
+onto empty canvas and confirming a provider. **Pick** places the provider to
+the left of the consumer. The wire drop places it at the drop. Both send the
+provider node and the service edge in one authoring batch. A remote edit,
+undo, or load cannot arm the choice.
+
+Undo removes that provider and its edge and leaves the consumer. A Shared
+binding lives outside the Graph document. The client queues the binding until
+the provider is on the confirmed room head, then writes it. Removing the
+provider first drops the queued binding. The node-secret service resolves
+bindings only for nodes in the current Graph.
 
 The API reports deployment-default availability for existing nodes on a saved
-Graph. The picker uses that signal when it has a matching configuration.
-A new operator without an observed default needs a unique usable Shared key
-per secret input to auto-connect.
+Graph. The picker shows that as ready when the configuration matches. A secret
+with no deployment default binds automatically only when the Workspace has
+exactly one usable key for it. The toast names the key after the write lands.
 
 ## Authorization and sensitive state
 

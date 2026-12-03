@@ -3089,15 +3089,27 @@ describe("engine picker and pre-run output dimming", () => {
     const { card, surface } = operatorOf(built, "ocr.read_document");
     expect(surface.servicePortPrompts?.engine).toEqual({
       mode: "pick",
-      label: "+ Pick OCR engine",
+      label: "Pick OCR engine",
     });
     const withHandler = paintOperator(card, surface, {
       onPickServiceEngine: () => {},
     });
     expect(withHandler).toContain('data-pick-engine="engine"');
-    expect(withHandler).toContain("+ Pick OCR engine");
+    expect(withHandler).toContain('aria-label="Pick OCR engine"');
+    expect(withHandler).toMatch(
+      /<button[^>]*data-pick-engine="engine"[^>]*>[^]*?OCR engine[^]*?data-port-required="engine"[^]*?<\/button>/,
+    );
+    const open = paintOperator(card, surface, {
+      onPickServiceEngine: () => {},
+      openServicePortId: "engine",
+    });
+    expect(open).toContain('aria-expanded="true"');
+    expect(withHandler).not.toContain('data-port-tab="engine"');
+    expect(withHandler).toContain('data-port-required="engine"');
     const withoutHandler = paintOperator(card, surface);
     expect(withoutHandler).not.toContain("data-pick-engine");
+    expect(withoutHandler).toContain('data-port-tab="engine"');
+    expect(withoutHandler).toContain("OCR engine");
   });
 
   it("says no engine is enabled, and links owners to tool packs", () => {
@@ -3115,6 +3127,8 @@ describe("engine picker and pre-run output dimming", () => {
     });
     const ownerHtml = paintOperator(owner.card, owner.surface);
     expect(ownerHtml).toContain('data-service-port-empty="engine"');
+    expect(ownerHtml).not.toContain('data-port-tab="engine"');
+    expect(ownerHtml).toContain('data-port-required="engine"');
     expect(ownerHtml).toContain("No engine enabled");
     expect(ownerHtml).toContain('title="No engine enabled in this workspace"');
     expect(ownerHtml).toContain('href="/workspaces/demo/settings#tool-packs"');

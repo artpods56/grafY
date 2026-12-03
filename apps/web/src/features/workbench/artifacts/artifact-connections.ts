@@ -12,6 +12,10 @@ import {
 } from "./artifact-drop";
 import { cardArtifactRefs, type ArtifactCardValue } from "./artifact-card";
 import {
+  formatArtifactTypeContract,
+  type ArtifactTypeCatalog,
+} from "./artifact-type-label";
+import {
   ARTIFACT_ORIGIN_EDGE_TYPE,
   type ArtifactOriginEdge,
 } from "./artifact-origin-edge";
@@ -35,27 +39,6 @@ export interface ArtifactCardConnection {
   readonly targetPlug?: string | null;
 }
 
-/**
- * Releasing an output wire on empty canvas.
- *
- * A sequence always becomes a card that follows the output: that card is how
- * the sequence is passed on, including before the node has produced items.
- * A single output becomes a card once it has an artifact. Anything else
- * offers nodes that can take the output.
- */
-export function outputReleasePlacesArtifactCard({
-  onCanvas,
-  portShape,
-  hasMaterializedArtifacts,
-}: {
-  onCanvas: boolean;
-  portShape: "one" | "many";
-  hasMaterializedArtifacts: boolean;
-}): boolean {
-  if (!onCanvas) return false;
-  return portShape === "many" || hasMaterializedArtifacts;
-}
-
 /** Describe the card value as an output for catalog compatibility checks. */
 export function artifactCardOutputPort(
   value: ArtifactCardValue,
@@ -76,6 +59,22 @@ export function artifactCardOutputPort(
     variadic: false,
     instance_plugs: false,
   };
+}
+
+/**
+ * The heading for a discovery session that starts on an artifact card.
+ * A workflow port keeps its own title; this is the card's contract instead
+ * of the output port's generic "Artifact".
+ */
+export function artifactDiscoverySourceTitle(
+  value: ArtifactCardValue,
+  artifactTypes: ArtifactTypeCatalog,
+): string {
+  return formatArtifactTypeContract(
+    { id: value.artifact_type, schema_version: value.schema_version },
+    artifactTypes,
+    "item_refs" in value,
+  );
 }
 
 type ArtifactCardSource =

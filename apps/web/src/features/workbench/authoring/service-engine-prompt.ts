@@ -1,10 +1,13 @@
 /**
- * Post-placement engine prompt.
+ * Service-port engine choice.
  *
- * A local placement gesture arms `awaiting_placement`. The host confirms the
- * node landed in this graph, then this reducer either connects the only
- * unambiguous provider or opens the picker. Collaboration, undo, load, and
- * MCP edits never dispatch the gesture, so they never arm it.
+ * Placing a consumer does not open a picker and does not spawn a provider.
+ * `pick_engine` opens the picker over a free slot when at least one visible
+ * provider exists. Confirming a row places that provider to the left of the
+ * consumer. A wire dropped from the service input onto empty canvas confirms
+ * through `connect_from_wire_drop`, which places the provider at the drop and
+ * runs the same connect effect. Collaboration, undo, load, and MCP edits
+ * never dispatch either gesture.
  *
  * No React, no DOM, no fetch. The host performs every effect.
  */
@@ -22,27 +25,25 @@ import {
   type ContextualRouteChoice,
 } from "./node-catalog";
 import {
-  serviceProviderFlowPosition,
+  BODY_HEIGHT_MIN,
+  DEFAULT_NODE_WIDTH,
+  OPERATOR_FIRST_PORT_ROW,
+  OPERATOR_PORT_CELL_SIZE,
+  OPERATOR_PORT_ROW_PITCH,
+  SERVICE_PROVIDER_GAP,
+  DISCOVERY_FOOTPRINT,
   serviceProviderPortAlignY,
   serviceProviderPositionLeftOf,
   type NodeTopLeft,
 } from "./node-layout";
 import { nodeSecretInputs } from "./node-secrets";
 import { pendingWorkspaceKeyNotice } from "./pending-shared-binding";
-import { serviceContractKey } from "./service-contract-key";
 import {
   createWorkflowNodeData,
+  defaultNodeLayout,
   portMetaForPort,
   type PortMeta,
 } from "./types";
-
-export type ServiceEngineReadiness =
-  "Ready (local)" | "Workspace key ready" | "Needs API key";
-
-export interface ServiceEngineCandidateRow {
-  readonly pills: readonly string[];
-  readonly readiness: ServiceEngineReadiness;
-}
 
 export interface ServiceEngineConsumer {
   readonly id: string;
@@ -68,10 +69,37 @@ export interface ServiceEngineVault {
   readonly deploymentDefaults: readonly ServiceEngineDeploymentDefault[];
 }
 
+/** A card already on the canvas, in the same world units as a node position. */
+export interface OccupiedCanvasRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Width and height of a provider card that has not been placed yet. */
+export interface ServiceProviderFootprint {
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface ServiceEngineWorld {
   readonly registry: NodeRegistry;
   readonly catalogNodes: readonly NodeSpec[];
   readonly vault: ServiceEngineVault;
+  /**
+   * Workflow nodes and artifact cards the provider must not cover. The
+   * consumer is included, so a provider never lands on it either.
+   */
+  readonly occupiedRects?: readonly OccupiedCanvasRect[];
+  /**
+   * Card size of each catalog spec, keyed by {@link catalogNodeKey}. The
+   * host measures these from the operator card. Missing keys fall back to
+   * the port-row estimate.
+   */
+  readonly providerFootprints?: Readonly<
+    Record<string, ServiceProviderFootprint>
+  >;
 }
 
 export interface ServiceEngineDraftIds {
@@ -82,39 +110,13 @@ export interface ServiceEngineDraftIds {
 export type ServiceEnginePromptState =
   | { readonly phase: "idle" }
   | {
-      readonly phase: "awaiting_placement";
-      readonly graphId: string;
-      readonly consumerNodeId: string;
-      readonly servicePortName: string;
-      readonly consumerPosition: NodeTopLeft;
-    }
-  | {
       readonly phase: "prompting";
       readonly graphId: string;
       readonly consumerNodeId: string;
       readonly servicePortName: string;
-      readonly consumerPosition: NodeTopLeft;
-      readonly consumerPortIndex: number;
     };
 
 export type ServiceEnginePromptAction =
-  | {
-      readonly type: "local_placement";
-      readonly origin: "node_selector" | "continue_from_port";
-      readonly graphId: string;
-      readonly canEdit: boolean;
-      readonly running: boolean;
-      readonly consumer: ServiceEngineConsumer;
-    }
-  | {
-      readonly type: "placement_committed";
-      readonly graphId: string;
-      readonly canEdit: boolean;
-      readonly running: boolean;
-      readonly consumer: ServiceEngineConsumer | null;
-      readonly world: ServiceEngineWorld | null;
-      readonly draftIds: ServiceEngineDraftIds;
-    }
   | {
       readonly type: "pick_engine";
       readonly graphId: string;
@@ -123,9 +125,6 @@ export type ServiceEnginePromptAction =
       readonly consumer: ServiceEngineConsumer;
       readonly portName: string;
       readonly world: ServiceEngineWorld | null;
-      readonly draftIds: ServiceEngineDraftIds;
-      /** Skip the single-provider auto-wire and open the picker. */
-      readonly openPicker: boolean;
     }
   | { readonly type: "abort" }
   | { readonly type: "prompt_closed" }
@@ -137,6 +136,7 @@ export type ServiceEnginePromptAction =
     }
   | {
       readonly type: "provider_chosen";
+      readonly placedPosition: NodeTopLeft;
       readonly graphId: string;
       readonly canEdit: boolean;
       readonly running: boolean;
@@ -144,6 +144,24 @@ export type ServiceEnginePromptAction =
       readonly choice: ContextualRouteChoice;
       readonly world: ServiceEngineWorld;
       readonly draftIds: ServiceEngineDraftIds;
+    }
+  | {
+      /**
+       * The person dropped a wire from a service input onto empty canvas and
+       * confirmed a provider. `placedPosition` is the drop, already aligned
+       * to that provider's port.
+       */
+      readonly type: "connect_from_wire_drop";
+      readonly graphId: string;
+      readonly canEdit: boolean;
+      readonly running: boolean;
+      readonly consumerNodeId: string;
+      readonly servicePortName: string;
+      readonly spec: NodeSpec;
+      readonly choice: ContextualRouteChoice;
+      readonly world: ServiceEngineWorld;
+      readonly draftIds: ServiceEngineDraftIds;
+      readonly placedPosition: NodeTopLeft;
     };
 
 export interface ServiceEngineSharedBinding {
@@ -159,10 +177,8 @@ export type ServiceEnginePromptEffect =
       readonly consumerNodeId: string;
       readonly servicePortName: string;
       readonly portTitle: string;
-      readonly flowPosition: NodeTopLeft;
-      readonly providerPosition: NodeTopLeft;
+      readonly slotOrigin: NodeTopLeft;
       readonly candidates: readonly ContextualCandidate[];
-      readonly rows: Readonly<Record<string, ServiceEngineCandidateRow>>;
     }
   | { readonly type: "close_prompt" }
   | {
@@ -203,17 +219,6 @@ function isRequiredServiceInput(
   return (
     isInputPort(port) && port.kind === "service" && port.required !== false
   );
-}
-
-function firstUnsatisfiedServiceInput(
-  consumer: ServiceEngineConsumer,
-): (Port & { readonly direction: "input"; readonly kind: "service" }) | null {
-  const satisfied = new Set(consumer.satisfiedInputs);
-  for (const port of consumer.spec.inputs) {
-    if (!isRequiredServiceInput(port) || satisfied.has(port.name)) continue;
-    return port;
-  }
-  return null;
 }
 
 function unsatisfiedServiceInput(
@@ -294,65 +299,6 @@ function secretPlan(spec: NodeSpec, vault: ServiceEngineVault): SecretPlan {
   return { auto, bindings, needsKey };
 }
 
-/**
- * A deployment default is a server key, so the node can run without a vault
- * pick. That reads the same as a workspace key. Two shared keys still read as
- * ready: the user picks which one, but nothing is missing.
- */
-export function credentialReadiness(
-  spec: NodeSpec,
-  vault: ServiceEngineVault,
-): ServiceEngineReadiness {
-  const secrets = nodeSecretInputs(spec);
-  if (secrets.length === 0) return "Ready (local)";
-  for (const secret of secrets) {
-    if (hasDeploymentDefault(spec, secret.name, vault)) continue;
-    if (credentialsFor(secret.providerKind, vault).length === 0) {
-      return "Needs API key";
-    }
-  }
-  return "Workspace key ready";
-}
-
-function formatFeature(feature: string): string {
-  const words = feature.replaceAll("_", " ");
-  if (words.length === 0) return feature;
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-function capabilityPills(
-  provider: NodeSpec,
-  consumer: NodeSpec,
-  input: Port,
-): readonly string[] {
-  const accepted = new Set(
-    (input.service_contracts ?? []).map((contract) =>
-      serviceContractKey(contract),
-    ),
-  );
-  const titles = new Map<string, string>();
-  for (const output of consumer.outputs) {
-    const requirement = output.requires_service_feature;
-    if (!requirement || requirement.input_port !== input.name) continue;
-    const title = output.title?.trim();
-    if (title) titles.set(requirement.feature, title);
-  }
-  const pills: string[] = [];
-  const seen = new Set<string>();
-  for (const output of provider.outputs) {
-    if (output.kind !== "service") continue;
-    for (const entry of output.service_features ?? []) {
-      if (!accepted.has(serviceContractKey(entry.contract))) continue;
-      for (const feature of entry.features) {
-        if (seen.has(feature)) continue;
-        seen.add(feature);
-        pills.push(titles.get(feature) ?? formatFeature(feature));
-      }
-    }
-  }
-  return pills;
-}
-
 function providerNeedsConfiguration(spec: NodeSpec): boolean {
   const required = spec.config_schema.required;
   const properties = spec.config_schema.properties;
@@ -422,7 +368,6 @@ interface ConnectInput {
   readonly choice: ContextualRouteChoice;
   readonly draftIds: ServiceEngineDraftIds;
   readonly plan: SecretPlan;
-  readonly selectConsumer: boolean;
 }
 
 function connectEffect(
@@ -464,8 +409,7 @@ function connectEffect(
     input.draftIds.edgeId,
   );
   const needsProvider =
-    !input.selectConsumer &&
-    (input.plan.needsKey || providerNeedsConfiguration(input.spec));
+    input.plan.needsKey || providerNeedsConfiguration(input.spec);
   return {
     type: "connect_provider",
     commands: [nodeCommand, edgeCommand],
@@ -495,19 +439,105 @@ function outputPortIndex(spec: NodeSpec, portName: string): number {
   return index < 0 ? 0 : index;
 }
 
-function providerTopLeft(
-  consumer: ServiceEngineConsumer,
-  consumerPortName: string,
-  provider: NodeSpec,
-  providerPortName: string,
-): NodeTopLeft {
-  return serviceProviderPositionLeftOf(
-    consumer.position,
-    serviceProviderPortAlignY(
-      fixedInputIndex(consumer.spec, consumerPortName),
-      outputPortIndex(provider, providerPortName),
-    ),
+function rectsOverlap(a: OccupiedCanvasRect, b: OccupiedCanvasRect): boolean {
+  return (
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height
   );
+}
+
+/**
+ * The card a fresh provider occupies: its fixed port rows, one add-row per
+ * instance-plug input, and any default layout. This matches a card with no
+ * config shelves and no execution appendix. The host can pass a measured
+ * size when the spec's config band is taller.
+ */
+export function serviceProviderFootprint(
+  spec: NodeSpec,
+): ServiceProviderFootprint {
+  const fixedInputs = spec.inputs.filter(
+    (port) => port.instance_plugs !== true,
+  );
+  let nextRow =
+    OPERATOR_FIRST_PORT_ROW +
+    OPERATOR_PORT_ROW_PITCH * Math.max(fixedInputs.length, spec.outputs.length);
+  for (const port of spec.inputs) {
+    if (port.instance_plugs !== true) continue;
+    if (port.required === true) nextRow += OPERATOR_PORT_ROW_PITCH;
+    nextRow += OPERATOR_PORT_ROW_PITCH;
+  }
+  const minCells = Math.ceil(BODY_HEIGHT_MIN / OPERATOR_PORT_CELL_SIZE);
+  const heightCells = Math.max(minCells, nextRow);
+  const layout = defaultNodeLayout(spec);
+  const appendix = layout?.appendixHeight ?? 0;
+  const body = layout?.bodyHeight ?? 0;
+  return {
+    width: layout?.width ?? DEFAULT_NODE_WIDTH,
+    height: Math.max(heightCells * OPERATOR_PORT_CELL_SIZE, body) + appendix,
+  };
+}
+
+function footprintFor(
+  spec: NodeSpec,
+  footprints: ServiceEngineWorld["providerFootprints"],
+): ServiceProviderFootprint {
+  const measured = footprints?.[catalogNodeKey(spec)];
+  if (measured && measured.width > 0 && measured.height > 0) return measured;
+  return serviceProviderFootprint(spec);
+}
+
+function providerOccupies(
+  topLeft: NodeTopLeft,
+  footprint: ServiceProviderFootprint,
+): OccupiedCanvasRect {
+  return {
+    x: topLeft.x,
+    y: topLeft.y,
+    width: footprint.width,
+    height: footprint.height,
+  };
+}
+
+/**
+ * The left-of-consumer slot, moved down past anything already sitting there.
+ * The footprint encloses all compatible previews around the fixed socket.
+ */
+export function serviceProviderPositionClearOf(
+  consumer: NodeTopLeft,
+  alignY: number,
+  occupied: readonly OccupiedCanvasRect[] | undefined,
+  footprint: ServiceProviderFootprint,
+): NodeTopLeft {
+  const preferred = serviceProviderPositionLeftOf(
+    consumer,
+    alignY,
+    footprint.width,
+  );
+  const blockers = (occupied ?? []).filter(
+    (rect) => rect.width > 0 && rect.height > 0,
+  );
+  if (blockers.length === 0) return preferred;
+
+  let y = preferred.y;
+  const steps = blockers.length + 1;
+  for (let step = 0; step < steps; step += 1) {
+    const topLeft = { x: preferred.x, y };
+    const card = providerOccupies(topLeft, footprint);
+    let floor = y;
+    let blocked = false;
+    for (const rect of blockers) {
+      if (!rectsOverlap(card, rect)) continue;
+      blocked = true;
+      const below = rect.y + rect.height + SERVICE_PROVIDER_GAP;
+      if (below > floor) floor = below;
+    }
+    if (!blocked) return topLeft;
+    if (floor <= y) return topLeft;
+    y = floor;
+  }
+  return { x: preferred.x, y };
 }
 
 interface DecideInput {
@@ -518,30 +548,11 @@ interface DecideInput {
     readonly kind: "service";
   };
   readonly world: ServiceEngineWorld;
-  readonly draftIds: ServiceEngineDraftIds;
-  /** The Pick engine pill sets this so one auto-bindable provider still opens. */
-  readonly skipAuto: boolean;
 }
 
 interface DecideOutcome {
   readonly state: ServiceEnginePromptState;
   readonly effect: ServiceEnginePromptEffect | null;
-}
-
-function candidateRows(
-  candidates: readonly ContextualCandidate[],
-  port: Port,
-  consumer: NodeSpec,
-  vault: ServiceEngineVault,
-): Readonly<Record<string, ServiceEngineCandidateRow>> {
-  const rows: Record<string, ServiceEngineCandidateRow> = {};
-  for (const candidate of candidates) {
-    rows[catalogNodeKey(candidate.spec)] = {
-      pills: capabilityPills(candidate.spec, consumer, port),
-      readiness: credentialReadiness(candidate.spec, vault),
-    };
-  }
-  return rows;
 }
 
 function decide(input: DecideInput): DecideOutcome {
@@ -552,40 +563,30 @@ function decide(input: DecideInput): DecideOutcome {
   });
   if (candidates.length === 0) return { state: IDLE, effect: null };
 
-  const sole = candidates.length === 1 ? candidates[0] : undefined;
-  const onlyChoice = sole?.choices.length === 1 ? sole.choices[0] : undefined;
-  if (!input.skipAuto && sole && onlyChoice) {
-    const plan = secretPlan(sole.spec, input.world.vault);
-    if (plan.auto) {
-      return {
-        state: IDLE,
-        effect: connectEffect({
-          graphId: input.graphId,
-          consumerId: input.consumer.id,
-          portName: input.port.name,
-          providerPosition: providerTopLeft(
-            input.consumer,
-            input.port.name,
-            sole.spec,
-            onlyChoice.candidatePort.name,
-          ),
-          spec: sole.spec,
-          choice: onlyChoice,
-          draftIds: input.draftIds,
-          plan,
-          selectConsumer: true,
-        }),
-      };
+  const consumerPortIndex = fixedInputIndex(
+    input.consumer.spec,
+    input.port.name,
+  );
+  // Reserve the union of possible provider cards around the first output socket.
+  // Choosing a second output can extend the preview above the skeleton.
+  let above = 0;
+  let below = DISCOVERY_FOOTPRINT.height;
+  let width = DISCOVERY_FOOTPRINT.width;
+  for (const candidate of candidates) {
+    const size = footprintFor(candidate.spec, input.world.providerFootprints);
+    width = Math.max(width, size.width);
+    for (const choice of candidate.choices) {
+      const index = outputPortIndex(candidate.spec, choice.candidatePort.name);
+      const offset = serviceProviderPortAlignY(index, 0);
+      above = Math.max(above, offset);
+      below = Math.max(below, size.height - offset);
     }
   }
-
-  // The ghost has no chosen provider yet, so its output row is the first one.
-  const ghostPosition = serviceProviderPositionLeftOf(
+  const corner = serviceProviderPositionClearOf(
     input.consumer.position,
-    serviceProviderPortAlignY(
-      fixedInputIndex(input.consumer.spec, input.port.name),
-      0,
-    ),
+    serviceProviderPortAlignY(consumerPortIndex, 0) - above,
+    input.world.occupiedRects,
+    { width, height: above + below },
   );
   return {
     state: {
@@ -593,8 +594,6 @@ function decide(input: DecideInput): DecideOutcome {
       graphId: input.graphId,
       consumerNodeId: input.consumer.id,
       servicePortName: input.port.name,
-      consumerPosition: input.consumer.position,
-      consumerPortIndex: fixedInputIndex(input.consumer.spec, input.port.name),
     },
     effect: {
       type: "open_prompt",
@@ -602,15 +601,11 @@ function decide(input: DecideInput): DecideOutcome {
       consumerNodeId: input.consumer.id,
       servicePortName: input.port.name,
       portTitle: input.port.title?.trim() || input.port.name,
-      flowPosition: serviceProviderFlowPosition(ghostPosition),
-      providerPosition: ghostPosition,
+      slotOrigin: {
+        x: corner.x + width - DISCOVERY_FOOTPRINT.width,
+        y: corner.y + above,
+      },
       candidates,
-      rows: candidateRows(
-        candidates,
-        input.port,
-        input.consumer.spec,
-        input.world.vault,
-      ),
     },
   };
 }
@@ -633,50 +628,6 @@ export function serviceEnginePromptReducer(
   exec: ExecEffect<ServiceEnginePromptEffect>,
 ): ServiceEnginePromptState {
   switch (action.type) {
-    case "local_placement": {
-      if (!gatesOpen(action.graphId, action.canEdit, action.running)) {
-        return idleFrom(state, exec);
-      }
-      const port = firstUnsatisfiedServiceInput(action.consumer);
-      if (!port) return idleFrom(state, exec);
-      if (state.phase === "prompting") exec({ type: "close_prompt" });
-      return {
-        phase: "awaiting_placement",
-        graphId: action.graphId,
-        consumerNodeId: action.consumer.id,
-        servicePortName: port.name,
-        consumerPosition: action.consumer.position,
-      };
-    }
-    case "placement_committed": {
-      if (state.phase !== "awaiting_placement") return state;
-      if (
-        !gatesOpen(action.graphId, action.canEdit, action.running) ||
-        action.graphId !== state.graphId ||
-        !action.consumer ||
-        action.consumer.id !== state.consumerNodeId
-      ) {
-        return idleFrom(state, exec);
-      }
-      if (!action.world) return state;
-      const port = unsatisfiedServiceInput(
-        action.consumer,
-        state.servicePortName,
-      );
-      if (!port) return idleFrom(state, exec);
-      return finish(
-        state,
-        decide({
-          graphId: action.graphId,
-          consumer: action.consumer,
-          port,
-          world: action.world,
-          draftIds: action.draftIds,
-          skipAuto: false,
-        }),
-        exec,
-      );
-    }
     case "pick_engine": {
       if (
         !gatesOpen(action.graphId, action.canEdit, action.running) ||
@@ -693,8 +644,6 @@ export function serviceEnginePromptReducer(
           consumer: action.consumer,
           port,
           world: action.world,
-          draftIds: action.draftIds,
-          skipAuto: action.openPicker,
         }),
         exec,
       );
@@ -721,13 +670,6 @@ export function serviceEnginePromptReducer(
         return idleFrom(state, exec);
       }
       const plan = secretPlan(action.spec, action.world.vault);
-      const providerPosition = serviceProviderPositionLeftOf(
-        state.consumerPosition,
-        serviceProviderPortAlignY(
-          state.consumerPortIndex,
-          outputPortIndex(action.spec, action.choice.candidatePort.name),
-        ),
-      );
       return finish(
         state,
         {
@@ -736,12 +678,34 @@ export function serviceEnginePromptReducer(
             graphId: action.graphId,
             consumerId: state.consumerNodeId,
             portName: state.servicePortName,
-            providerPosition,
+            providerPosition: action.placedPosition,
             spec: action.spec,
             choice: action.choice,
             draftIds: action.draftIds,
             plan,
-            selectConsumer: false,
+          }),
+        },
+        exec,
+      );
+    }
+    case "connect_from_wire_drop": {
+      if (!gatesOpen(action.graphId, action.canEdit, action.running)) {
+        return idleFrom(state, exec);
+      }
+      const plan = secretPlan(action.spec, action.world.vault);
+      return finish(
+        state,
+        {
+          state: IDLE,
+          effect: connectEffect({
+            graphId: action.graphId,
+            consumerId: action.consumerNodeId,
+            portName: action.servicePortName,
+            providerPosition: action.placedPosition,
+            spec: action.spec,
+            choice: action.choice,
+            draftIds: action.draftIds,
+            plan,
           }),
         },
         exec,

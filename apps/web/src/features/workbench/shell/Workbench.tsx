@@ -84,6 +84,7 @@ import {
 import {
   CellContextualNodeDiscovery,
   type ContextualDiscoverySession,
+  type DiscoveryPlacement,
 } from "../cell-canvas/ContextualNodeDiscovery";
 import {
   CellPipeInspector,
@@ -93,13 +94,16 @@ import {
   NodeLivePreviewModal,
   type NodeLivePreviewTarget,
 } from "../artifacts/NodeLivePreviewModal";
-import type {
-  ContextualCandidate,
-  ContextualRouteChoice,
+import {
+  catalogNodeKey,
+  type ContextualCandidate,
+  type ContextualRouteChoice,
 } from "../authoring/node-catalog";
 import { Button, IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import type { ScreenBox } from "../cell-canvas/cell-fit-clearance";
+import { isUnderCardsFrame } from "../cell-canvas/cell-canvas-interaction-reducer";
+import { swapCandidates, type SwapLink } from "../authoring/node-swap";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import { artifactGroupingDisabledReason } from "../artifacts/artifact-grouping";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
@@ -112,7 +116,6 @@ import {
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
 import { validateConfig } from "../config-ui/config-schema";
-import { DEFAULT_NODE_PLACEMENT_HEIGHT } from "../authoring/node-layout";
 import { useNodeSecrets } from "../execution/useNodeSecrets";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
@@ -150,7 +153,7 @@ import {
   ARTIFACT_CARD_OUTPUT_HANDLE,
   artifactCardConnectionValue,
   artifactCardOutputPort,
-  outputReleasePlacesArtifactCard,
+  artifactDiscoverySourceTitle,
   artifactOriginConnections,
   resolveArtifactCardConnection,
 } from "../artifacts/artifact-connections";
@@ -178,6 +181,7 @@ import {
   connectionRouteMatchesSelection,
   connectionRouteSelection,
   connectionRoutesForPorts,
+  isServicePortMeta,
   portMetaArtifactType,
   type ConnectionRoute,
 } from "../authoring/connection-routes";
@@ -267,8 +271,11 @@ import {
 } from "../cell-canvas/cell-document-adapter";
 import {
   CELL_SIZE,
+  cardWorldRect,
+  type CellPort,
+  type CellRect,
   cellToWorldOrigin,
-  portWorldCenter,
+  portAnchorCenter,
   type WorldPoint,
 } from "../cell-canvas/cell-model";
 import {
@@ -739,7 +746,6 @@ function WorkbenchBody({
   const {
     nodeSecretStatuses,
     credentials,
-    credentialRowsLoaded,
     refreshCredentialRows,
     refreshCredentials,
     selectCredential,
@@ -2168,11 +2174,11 @@ function WorkbenchBody({
     notice: engineConnectNotice,
     dismissNotice: dismissEngineConnectNotice,
     undoNotice: undoEngineConnect,
-    noteLocalPlacement,
-    noteContinuedNode,
     pickEngine,
+    connectFromWireDrop,
     chooseProvider,
     closePrompt,
+    rememberCanvasCards,
   } = useServiceEnginePrompt({
     workspaceId,
     projectId,
@@ -2181,12 +2187,12 @@ function WorkbenchBody({
     running,
     documentRef: authoredDocumentRef,
     nodes,
+    artifactCards: activeArtifactViewers.nodes,
     savedNodes: activeGraph?.nodes ?? null,
     edges,
     origins: authoredDocument.origins,
     registry,
     credentials,
-    credentialRowsLoaded,
     refreshCredentialRows,
     nodeSecretStatuses,
     canEditProject,
@@ -2197,14 +2203,13 @@ function WorkbenchBody({
     refreshCredentials,
     openDiscovery: openContextualDiscovery,
     closeDiscovery: closeContextualDiscovery,
-    viewportHandle: cellCanvasHandle?.viewportHandle ?? null,
     onRejected: setRunError,
     clearError: clearRunError,
   });
 
   /** Adds a node with its corner at `at`, else centred on the canvas. */
   const addCatalogNode = React.useCallback(
-    (spec: NodeSpec, at?: XYPosition, promptForEngine = true) => {
+    (spec: NodeSpec, at?: XYPosition) => {
       const id = `node-${createUuid()}`;
       const place = at ?? libraryInsertAt;
       const center = canvasCenter({ x: 600, y: 280 });
@@ -2212,14 +2217,6 @@ function WorkbenchBody({
       const data = newCatalogNodeData(spec);
       applyAuthoringCommands([addNodeCommand(id, data, position)]);
       canvasSelection.selectOnly({ nodeIds: [id] });
-      if (promptForEngine) {
-        noteLocalPlacement({
-          id,
-          position,
-          spec: data.spec,
-          satisfiedInputs: [],
-        });
-      }
       setLibraryOpen(false);
       closeContextualDiscovery();
     },
@@ -2230,7 +2227,6 @@ function WorkbenchBody({
       closeContextualDiscovery,
       libraryInsertAt,
       newCatalogNodeData,
-      noteLocalPlacement,
       setLibraryOpen,
     ],
   );
@@ -2302,79 +2298,19 @@ function WorkbenchBody({
       portName,
       plugId,
       meta,
-      clientPoint,
-      flowPosition,
-      askForNode = false,
+      slot,
+      enterFrom,
     }: {
       fromNode: WorkflowNode;
       port: Port;
       portName: string;
       plugId?: string;
       meta: PortMeta;
-      clientPoint: XYPosition;
-      flowPosition: XYPosition;
-      /**
-       * The port chooser asked for a node by name: nothing was released, so
-       * the point is not hit-tested and a list output opens discovery rather
-       * than laying an artifact card.
-       */
-      askForNode?: boolean;
+      slot: CellRect;
+      enterFrom?: XYPosition;
     }) => {
       if (!registry) return;
       const upstream = meta.direction === "input";
-      const materializedOutput =
-        !upstream && fromNode.data.run?.status === "succeeded"
-          ? fromNode.data.run.outputs.find(
-              (output) =>
-                output.port === port.name && output.artifacts.length > 0,
-            )
-          : null;
-      if (
-        !upstream &&
-        !askForNode &&
-        outputReleasePlacesArtifactCard({
-          onCanvas: canvasAtPoint(clientPoint.x, clientPoint.y),
-          // The released handle is the ball on screen. A mapped output is a
-          // sequence ball even when the stored port shape is still one.
-          portShape: meta.shape,
-          hasMaterializedArtifacts: Boolean(materializedOutput),
-        })
-      ) {
-        const viewerId = `artifact-viewer-${createUuid()}`;
-        const link: ArtifactViewerEdge = {
-          id: `artifact-viewer-edge-${createUuid()}`,
-          type: ARTIFACT_VIEWER_EDGE_TYPE,
-          source: fromNode.id,
-          target: viewerId,
-          targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
-          data: { sourcePortName: port.name },
-        };
-        const placedCard: ArtifactViewerNode = {
-          id: viewerId,
-          type: ARTIFACT_VIEWER_NODE_TYPE,
-          position: flowPosition,
-          selected: true,
-          data: {
-            layout: null,
-            mode: "artifact",
-            artifactRef: null,
-          },
-        };
-        const committed = commitArtifactViewers((current) => {
-          const cleared = withoutPresentationSelection(current);
-          return {
-            ...cleared,
-            nodes: [...cleared.nodes, placedCard],
-            edges: [...cleared.edges, link],
-          };
-        });
-        // The card the person just pulled out is what they hold next, not the
-        // node it came from.
-        if (committed) canvasSelection.clearWorkflowSelection();
-        setLibraryOpen(false);
-        return;
-      }
-
       const catalogNodes = catalogNodeSpecs(registry, openGraphId);
       const candidates =
         port.direction === "input"
@@ -2395,12 +2331,6 @@ function WorkbenchBody({
               registry,
               nodes: catalogNodes,
             });
-      if (!askForNode && !canvasAtPoint(clientPoint.x, clientPoint.y)) return;
-      if (!candidates.length) {
-        if (!upstream) placeOutputCard(fromNode.id, port.name, flowPosition);
-        return;
-      }
-
       openContextualDiscovery({
         graphId: openGraphId,
         sourceNodeId: fromNode.id,
@@ -2413,31 +2343,23 @@ function WorkbenchBody({
         },
         sourcePortTitle: port.title ?? port.name,
         direction: upstream ? "upstream" : "downstream",
-        clientAnchor: clientPoint,
-        flowPosition,
+        slot,
+        enterFrom,
         candidates,
       });
     },
-    [
-      canvasSelection,
-      commitArtifactViewers,
-      openGraphId,
-      openContextualDiscovery,
-      setLibraryOpen,
-      placeOutputCard,
-      registry,
-    ],
+    [openGraphId, openContextualDiscovery, registry],
   );
 
   const handleArtifactCardConnectionDrop = React.useCallback(
     ({
       cardId,
-      clientPoint,
-      flowPosition,
+      slot,
+      enterFrom,
     }: {
       cardId: string;
-      clientPoint: XYPosition;
-      flowPosition: XYPosition;
+      slot: CellRect;
+      enterFrom?: XYPosition;
     }): boolean => {
       if (!registry || !canEditProject || running) return false;
       const card = activeArtifactViewers.nodes.find(
@@ -2488,15 +2410,17 @@ function WorkbenchBody({
           }),
         }))
         .filter((candidate) => candidate.choices.length > 0);
-      if (!candidates.length) return false;
       openContextualDiscovery({
         graphId: openGraphId,
         sourceNodeId: card.id,
         sourceEndpoint: { kind: "artifact-card" },
-        sourcePortTitle: port.title ?? port.name,
+        sourcePortTitle: artifactDiscoverySourceTitle(
+          value,
+          registry.artifact_types,
+        ),
         direction: "downstream",
-        clientAnchor: clientPoint,
-        flowPosition,
+        slot,
+        enterFrom,
         candidates,
       });
       return true;
@@ -2514,47 +2438,31 @@ function WorkbenchBody({
   );
 
   const confirmContextualDiscovery = React.useCallback(
-    (candidate: ContextualCandidate, choice: ContextualRouteChoice) => {
-      if (!contextualDiscovery || !registry || !canEditProject || running)
+    (
+      candidate: ContextualCandidate,
+      choice: ContextualRouteChoice,
+      placement: DiscoveryPlacement,
+    ) => {
+      if (
+        !contextualDiscovery ||
+        !registry ||
+        !canEditProject ||
+        running ||
+        contextualDiscovery.sourceEndpoint.kind === "node"
+      )
         return;
       // A port prompt places the provider through the engine reducer, which
       // also writes a shared binding and chooses who stays selected.
       if (contextualDiscovery.trigger === "port_prompt") {
-        chooseProvider(candidate.spec, choice);
+        chooseProvider(candidate.spec, choice, placement.position);
         return;
       }
 
       const upstream = contextualDiscovery.direction === "upstream";
       const id = `node-${createUuid()}`;
-      const data = newCatalogNodeData(candidate.spec);
-      const binding = choice.route.artifactTypeBinding;
-      // Bind the artifact type variable on whichever endpoint lives on the new node.
-      if (
-        (upstream && binding?.endpoint === "source") ||
-        (!upstream && binding?.endpoint === "target")
-      ) {
-        data.artifactTypeBindings = {
-          ...data.artifactTypeBindings,
-          [binding.variable]: binding.artifactType,
-        };
-      }
-
-      const plugId =
-        !upstream && choice.usesInstancePlug
-          ? data.inputPlugs.find(
-              (plug) => plug.portName === choice.candidatePort.name,
-            )?.id
-          : undefined;
-      if (!upstream && choice.usesInstancePlug && !plugId) return;
-
+      const { data, plugId, position: placedPosition } = placement;
       const edgeId = `edge-${createUuid()}`;
       const selection = connectionRouteSelection(choice.route);
-      const placedPosition = {
-        x: contextualDiscovery.flowPosition.x,
-        y:
-          contextualDiscovery.flowPosition.y -
-          DEFAULT_NODE_PLACEMENT_HEIGHT / 2,
-      };
       const nodeCommand = addNodeCommand(id, data, placedPosition);
 
       if (contextualDiscovery.sourceEndpoint.kind === "artifact-card") {
@@ -2588,18 +2496,28 @@ function WorkbenchBody({
         if (!commands) return;
         applyAuthoringCommands([nodeCommand, ...commands]);
         canvasSelection.selectOnly({ nodeIds: [id] });
-        noteContinuedNode({
-          id,
-          position: placedPosition,
-          spec: data.spec,
-          satisfiedInputs: [choice.candidatePort.name],
-        });
         closeContextualDiscovery();
         clearRunError();
         return;
       }
 
       const existingPort = contextualDiscovery.sourceEndpoint;
+      if (
+        upstream &&
+        existingPort.direction === "input" &&
+        isServicePortMeta(existingPort.meta)
+      ) {
+        connectFromWireDrop({
+          consumerNodeId: contextualDiscovery.sourceNodeId,
+          servicePortName: existingPort.portName,
+          spec: candidate.spec,
+          choice,
+          placedPosition,
+        });
+        closeContextualDiscovery();
+        return;
+      }
+
       const edgeConnection: GraphConnection = upstream
         ? {
             source: id,
@@ -2652,12 +2570,6 @@ function WorkbenchBody({
 
       applyAuthoringCommands([nodeCommand, edgeCommand]);
       canvasSelection.selectOnly({ nodeIds: [id] });
-      noteContinuedNode({
-        id,
-        position: placedPosition,
-        spec: data.spec,
-        satisfiedInputs: upstream ? [] : [choice.candidatePort.name],
-      });
       closeContextualDiscovery();
       clearRunError();
     },
@@ -2671,9 +2583,8 @@ function WorkbenchBody({
       chooseProvider,
       clearRunError,
       closeContextualDiscovery,
+      connectFromWireDrop,
       contextualDiscovery,
-      newCatalogNodeData,
-      noteContinuedNode,
       registry,
       running,
       setRunError,
@@ -2683,6 +2594,15 @@ function WorkbenchBody({
   const activeContextualDiscovery =
     canEditProject && !running && contextualDiscovery?.graphId === openGraphId
       ? contextualDiscovery
+      : null;
+
+  const activeServicePort =
+    activeContextualDiscovery?.trigger === "port_prompt" &&
+    activeContextualDiscovery.sourceEndpoint.kind === "port"
+      ? {
+          cardId: activeContextualDiscovery.sourceNodeId,
+          portId: activeContextualDiscovery.sourceEndpoint.portName,
+        }
       : null;
 
   /** Adds an annotation with its corner at `at`, else mid-canvas. */
@@ -3274,6 +3194,208 @@ function WorkbenchBody({
       workspaceId,
     ],
   );
+  // A wire's drop card lands clear of cards, but frames drawn under cards
+  // take cards inside them.
+  const discoveryObstacles = React.useMemo(
+    () =>
+      cellScene?.graph.cards.filter(
+        (card) => !isUnderCardsFrame(card.id, cellScene.surfaceById),
+      ),
+    [cellScene],
+  );
+
+  // A selected node's title offers the nodes that could take its place
+  // without dropping a connection.
+  const nodeSwapCandidates = React.useCallback(
+    (nodeId: string) => {
+      if (!registry) return null;
+      const node = nodesRef.current.find(({ id }) => id === nodeId);
+      if (!node || !workflowNodeIsSupported(node.data)) return null;
+      const links: SwapLink[] = [];
+      for (const edge of edgesRef.current) {
+        const end =
+          edge.target === nodeId
+            ? "input"
+            : edge.source === nodeId
+              ? "output"
+              : null;
+        if (!end) continue;
+        const peer = nodesRef.current.find(
+          ({ id }) => id === (end === "input" ? edge.source : edge.target),
+        );
+        const resolved =
+          peer &&
+          resolveCellPortEndpoint(
+            peer,
+            end === "input"
+              ? edge.sourcePort
+              : edge.targetPlug
+                ? `${edge.targetPort}::${edge.targetPlug}`
+                : edge.targetPort,
+            end === "input" ? "output" : "input",
+          );
+        // A connection the catalog cannot follow cannot be kept.
+        if (!resolved) return null;
+        links.push({
+          edge,
+          end,
+          peerPort: resolved.port,
+          peerMeta: resolved.meta,
+        });
+      }
+      return {
+        node,
+        candidates: swapCandidates({
+          spec: node.data.spec,
+          links,
+          origins: authoredDocumentRef.current.origins.filter(
+            (origin) => origin.to_node === nodeId,
+          ),
+          registry,
+          nodes: catalogNodeSpecs(registry, openGraphId),
+        }),
+      };
+    },
+    [authoredDocumentRef, openGraphId, registry],
+  );
+
+  const openNodeSwap = React.useCallback(
+    (nodeId: string) => {
+      const card = cellScene?.graph.cards.find(({ id }) => id === nodeId);
+      const found = nodeSwapCandidates(nodeId);
+      if (!card || !found || !canEditProject || running) return;
+      openContextualDiscovery({
+        graphId: openGraphId,
+        sourceNodeId: nodeId,
+        sourceEndpoint: { kind: "node" },
+        sourcePortTitle: card.title,
+        direction: "downstream",
+        slot: {
+          col: card.col,
+          row: card.row,
+          widthCells: card.widthCells,
+          heightCells: card.heightCells,
+        },
+        candidates: found.candidates.map(({ spec }) => ({
+          spec,
+          choices: [],
+        })),
+      });
+    },
+    [
+      canEditProject,
+      cellScene,
+      nodeSwapCandidates,
+      openContextualDiscovery,
+      openGraphId,
+      running,
+    ],
+  );
+
+  /**
+   * Replaces the node under the swap list with `picked`, in one undoable
+   * step: the new node takes the old one's place and every connection.
+   */
+  const swapNode = React.useCallback(
+    (picked: ContextualCandidate) => {
+      const nodeId = contextualDiscovery?.sourceNodeId;
+      const found = nodeId ? nodeSwapCandidates(nodeId) : null;
+      const swap = found?.candidates.find(
+        ({ spec }) => catalogNodeKey(spec) === catalogNodeKey(picked.spec),
+      );
+      if (!nodeId || !found || !swap || !canEditProject || running) return;
+      const id = `node-${createUuid()}`;
+      const data = newCatalogNodeData(swap.spec);
+      for (const { link, choice } of swap.links) {
+        const binding = choice.route.artifactTypeBinding;
+        if (binding?.endpoint === (link.end === "input" ? "target" : "source"))
+          data.artifactTypeBindings = {
+            ...data.artifactTypeBindings,
+            [binding.variable]: binding.artifactType,
+          };
+      }
+      const commands: GraphCommand[] = [
+        { kind: "remove_nodes", node_ids: [nodeId] },
+        addNodeCommand(id, data, found.node.position),
+      ];
+      for (const { link, choice } of swap.links) {
+        const selection = connectionRouteSelection(choice.route);
+        const plug = choice.usesInstancePlug
+          ? (data.inputPlugs.find(
+              (p) => p.portName === choice.candidatePort.name,
+            )?.id ?? null)
+          : null;
+        const connection: GraphConnection =
+          link.end === "input"
+            ? {
+                source: link.edge.source,
+                sourcePort: link.edge.sourcePort,
+                target: id,
+                targetPort: choice.candidatePort.name,
+                targetPlug: plug,
+              }
+            : {
+                source: id,
+                sourcePort: choice.candidatePort.name,
+                target: link.edge.target,
+                targetPort: link.edge.targetPort,
+                targetPlug: link.edge.targetPlug ?? null,
+              };
+        commands.push(
+          addEdgeCommand(
+            connection,
+            {
+              enabled: link.edge.data?.enabled ?? true,
+              collectionMode: choice.collectionMode,
+              projection: selection.projection
+                ? { path: [...selection.projection.path] }
+                : undefined,
+              conversionPath: selection.conversionPath.map((conversion) => ({
+                id: conversion.id,
+                version: conversion.version,
+              })),
+            },
+            `edge-${createUuid()}`,
+          ),
+        );
+      }
+      for (const { origin, port } of swap.origins)
+        commands.push({
+          kind: "add_origin",
+          origin: {
+            ...origin,
+            id: `origin-${createUuid()}`,
+            to_node: id,
+            to_port: port,
+            to_plug: null,
+          },
+        });
+      applyAuthoringCommands(commands);
+      canvasSelection.selectOnly({ nodeIds: [id] });
+      closeContextualDiscovery();
+      clearRunError();
+    },
+    [
+      applyAuthoringCommands,
+      canEditProject,
+      canvasSelection,
+      clearRunError,
+      closeContextualDiscovery,
+      contextualDiscovery,
+      newCatalogNodeData,
+      nodeSwapCandidates,
+      running,
+    ],
+  );
+
+  rememberCanvasCards(
+    cellScene
+      ? cellScene.graph.cards.map((card) => ({
+          id: card.id,
+          ...cardWorldRect(card),
+        }))
+      : null,
+  );
 
   const selectionLinkCards = React.useMemo<SelectionLinkCard[]>(() => {
     if (!cellScene) return [];
@@ -3708,8 +3830,7 @@ function WorkbenchBody({
   };
   const canvasMenuActions: CanvasMenuActions = {
     searchNodes: () => setLibraryOpen(true, canvasMenuPoint),
-    addNodeHere: (spec) =>
-      addCatalogNode(spec, canvasMenuPoint ?? undefined, false),
+    addNodeHere: (spec) => addCatalogNode(spec, canvasMenuPoint ?? undefined),
     addAnnotationHere: (kind) =>
       addAnnotation(kind, canvasMenuPoint ?? undefined),
     createArtifactHere: () => openCreateArtifact(canvasMenuPoint ?? undefined),
@@ -3960,6 +4081,8 @@ function WorkbenchBody({
     closeInspectedPipe();
     if (!canEditProject || !localAuthoringEnabledRef.current) return;
     // The chooser names a spot beside the card; only a release is hit-tested.
+    // A release over a card still opens: the drop card lands in the nearest
+    // free space, as a dropped card does.
     const askForNode = event.trigger === "chooser";
     const target = askForNode
       ? null
@@ -3967,9 +4090,7 @@ function WorkbenchBody({
     if (
       !askForNode &&
       (!target?.closest('[data-cell-canvas="true"]') ||
-        target.closest(
-          '[data-cell-card="true"], [data-cell-canvas-chrome="true"]',
-        ))
+        target.closest('[data-cell-canvas-chrome="true"]'))
     )
       return;
     if (
@@ -3978,8 +4099,8 @@ function WorkbenchBody({
     ) {
       handleArtifactCardConnectionDrop({
         cardId: event.sourceCardId,
-        clientPoint: event.clientPoint,
-        flowPosition: event.worldPoint,
+        slot: event.slot,
+        enterFrom: event.ghostOrigin,
       });
       return;
     }
@@ -3994,34 +4115,40 @@ function WorkbenchBody({
     handleConnectionDrop({
       fromNode,
       ...resolved,
-      clientPoint: event.clientPoint,
-      flowPosition: event.worldPoint,
-      askForNode,
+      slot: event.slot,
+      enterFrom: event.ghostOrigin,
     });
   };
 
   let discoverySourcePoint: XYPosition | null = null;
+  let discoverySourcePort: CellPort | undefined;
   if (cellScene && activeContextualDiscovery) {
     const card = cellScene.graph.cards.find(
       ({ id }) => id === activeContextualDiscovery.sourceNodeId,
     );
     if (card) {
-      if (activeContextualDiscovery.sourceEndpoint.kind === "artifact-card") {
-        const port = card.ports.find(
-          ({ id, direction }) =>
-            id === ARTIFACT_CARD_OUTPUT_HANDLE && direction === "output",
+      // A swap has no wire: the list sits on the node's own title.
+      const endpoint = activeContextualDiscovery.sourceEndpoint;
+      const portId =
+        endpoint.kind === "node"
+          ? null
+          : endpoint.kind === "artifact-card"
+            ? ARTIFACT_CARD_OUTPUT_HANDLE
+            : endpoint.plugId
+              ? `${endpoint.portName}::${endpoint.plugId}`
+              : endpoint.portName;
+      const portDirection =
+        endpoint.kind === "port" ? endpoint.direction : "output";
+      const port = card.ports.find(
+        ({ id, direction }) => id === portId && direction === portDirection,
+      );
+      if (port) {
+        discoverySourcePort = port;
+        discoverySourcePoint = portAnchorCenter(
+          card,
+          port,
+          cellLook.well === "punched",
         );
-        if (port) discoverySourcePoint = portWorldCenter(card, port);
-      } else {
-        const endpoint = activeContextualDiscovery.sourceEndpoint;
-        const portId = endpoint.plugId
-          ? `${endpoint.portName}::${endpoint.plugId}`
-          : endpoint.portName;
-        const port = card.ports.find(
-          ({ id, direction }) =>
-            id === portId && direction === endpoint.direction,
-        );
-        if (port) discoverySourcePoint = portWorldCenter(card, port);
       }
     }
   }
@@ -4102,13 +4229,17 @@ function WorkbenchBody({
   // Offered when a dragged output has no compatible node: show its artifacts.
   const placeDiscoveredOutputCard =
     activeContextualDiscovery?.direction === "downstream" &&
-    activeContextualDiscovery.sourceEndpoint.kind === "port"
+    activeContextualDiscovery.sourceEndpoint.kind === "port" &&
+    !isServicePortMeta(activeContextualDiscovery.sourceEndpoint.meta)
       ? () => {
           if (activeContextualDiscovery.sourceEndpoint.kind === "port") {
             placeOutputCard(
               activeContextualDiscovery.sourceNodeId,
               activeContextualDiscovery.sourceEndpoint.portName,
-              activeContextualDiscovery.flowPosition,
+              cellToWorldOrigin(
+                activeContextualDiscovery.slot.col,
+                activeContextualDiscovery.slot.row,
+              ),
             );
           }
         }
@@ -4335,6 +4466,12 @@ function WorkbenchBody({
                   if (connection) onConnect(connection);
                 }}
                 onConnectDropEmpty={onCellConnectDropEmpty}
+                onSwapCard={openNodeSwap}
+                swappingCardId={
+                  activeContextualDiscovery?.sourceEndpoint.kind === "node"
+                    ? activeContextualDiscovery.sourceNodeId
+                    : null
+                }
                 onRemoveCards={(ids) => removeCellElements(ids, [])}
                 onRemovePipes={(ids) => removeCellElements([], ids)}
                 onSelectionChange={(selection) =>
@@ -4375,8 +4512,20 @@ function WorkbenchBody({
                   )
                 }
                 onOperatorToggleAppendix={toggleAppendix}
+                activeServicePort={activeServicePort}
                 onPickServiceEngine={
-                  localAuthoringEnabled ? pickEngine : undefined
+                  localAuthoringEnabled
+                    ? (cardId, portId) => {
+                        if (
+                          activeServicePort?.cardId === cardId &&
+                          activeServicePort.portId === portId
+                        ) {
+                          closePrompt();
+                        } else {
+                          pickEngine(cardId, portId);
+                        }
+                      }
+                    : undefined
                 }
                 onAnnotationColorChange={(cardId, color) =>
                   updateAnnotationColor(cardId, annotationHexFromToken(color))
@@ -4429,10 +4578,14 @@ function WorkbenchBody({
                 ) : null}
                 {registry && activeContextualDiscovery ? (
                   <CellContextualNodeDiscovery
-                    key={`${activeContextualDiscovery.sourceNodeId}:${JSON.stringify(activeContextualDiscovery.sourceEndpoint)}:${activeContextualDiscovery.flowPosition.x}:${activeContextualDiscovery.flowPosition.y}`}
+                    key={`${activeContextualDiscovery.sourceNodeId}:${JSON.stringify(activeContextualDiscovery.sourceEndpoint)}:${activeContextualDiscovery.slot.col}:${activeContextualDiscovery.slot.row}`}
                     session={activeContextualDiscovery}
                     registry={registry}
                     sourcePoint={discoverySourcePoint}
+                    sourcePort={discoverySourcePort}
+                    cards={discoveryObstacles}
+                    makeNodeData={newCatalogNodeData}
+                    look={cellLook}
                     canInsert={localAuthoringEnabled}
                     insertDisabledReason={localAuthoringBlockedMessage}
                     onClose={() => {
@@ -4442,7 +4595,12 @@ function WorkbenchBody({
                       closeContextualDiscovery();
                     }}
                     onConfirm={confirmContextualDiscovery}
-                    onPlaceOutputCard={placeDiscoveredOutputCard}
+                    onSwap={swapNode}
+                    onPlaceOutputCard={
+                      activeContextualDiscovery.sourceEndpoint.kind === "node"
+                        ? undefined
+                        : placeDiscoveredOutputCard
+                    }
                   />
                 ) : null}
                 {activeInspectedPipe ? (

@@ -12,8 +12,7 @@
 Node discovery has two surfaces that share one frontend filtering model:
 
 1. **Add node** — global browse/insert for operators, the Graph boundary operators, and the sibling Graphs of the open Project as call nodes.
-2. **Continue from {port}** — compact popup when an output drag ends on empty
-   canvas, listing only compatible downstream nodes.
+2. **Connect a node** opens at a free canvas slot. It lists consumers for an output and producers for an input, including service providers.
 
 Artifact types and collection shapes are the browse source of truth. Existing
 port compatibility (`connectionRoutesFor` and collection-mode rules) remains
@@ -24,15 +23,15 @@ authoritative for connections. No backend discovery tags or plugin API changes.
 Replace goal categories (`Suggested`, `Add data`, `Transform`, `Analyze`,
 `Present`) with:
 
-| Filter | Match rule |
-| --- | --- |
-| All | Every catalog-visible node |
-| Text | Any input or output using `scalar.text` or a `text.*` artifact |
-| Images | Any input or output using an `image.*` artifact |
-| Tables | Any input or output using a `table.*` artifact |
-| Spatial | Any input or output using a `geo.*` artifact |
-| Prompts | Any input or output using a `prompt.*` artifact |
-| Sequences | Declared output shape `many`, or accepted input shapes include `many` |
+| Filter         | Match rule                                                                       |
+| -------------- | -------------------------------------------------------------------------------- |
+| All            | Every catalog-visible node                                                       |
+| Text           | Any input or output using `scalar.text` or a `text.*` artifact                   |
+| Images         | Any input or output using an `image.*` artifact                                  |
+| Tables         | Any input or output using a `table.*` artifact                                   |
+| Spatial        | Any input or output using a `geo.*` artifact                                     |
+| Prompts        | Any input or output using a `prompt.*` artifact                                  |
+| Sequences      | Declared output shape `many`, or accepted input shapes include `many`            |
 | Project Graphs | Call nodes for the sibling Graphs the open Graph may call without making a cycle |
 
 These families are a frontend projection over exact registered artifact
@@ -70,32 +69,47 @@ port/config schema live behind **Technical details**.
 A call node uses the same preview and port-scoped Works with list; its ports are
 the callee's interface.
 
-## Continue from {port}
+## Connect a node
 
-When a connection starts from a supported output handle and ends on the empty
-pane:
+Dragging a wire from an output port, an artifact card, or an input port over
+empty canvas shows a 12 × 6 cell ghost card: a real card's empty header and
+plate with a shine crossing it, because nobody has said yet which node it will
+be. Its socket faces the source; with punched wells it is the plate's own well,
+as on a real card. The ghost moves the way a dragged card does: its cell
+changes only past the drag's hysteresis, it glides there on the settle spring,
+and the dashed landing outline marks where it will land. Over another card it
+still follows the cursor while the outline keeps to the nearest free cell, the
+same search a dropped card uses; frames drawn under cards do not count. A
+release places it at the outline and the ghost glides there.
 
-1. Capture source node, encoded source handle/feed, client anchor, and
-   flow-space drop position.
-2. Materialize a canvas-faithful ghost of the first compatible node at the
-   insertion point, with a dashed wire from the source port to the receiving
-   input. Hovering or focusing another row replaces that ghost in place.
-3. Open a compact picker titled **Continue from {port title}**, placed beside
-   the ghost so it does not cover the preview. Search is focused. Rows use the
-   same purpose-only treatment as Add node: title and a two-line description.
-   The picker shell uses the same hairline border as canvas nodes. The
-   previewed row is a quiet wash with no ink box — the canvas ghost carries
-   “this one.”
-4. List each compatible downstream node once.
-5. One route → selecting the node creates and connects immediately.
-6. Several routes → a second step lists exact input/route choices; the ghost
-   stays and highlights the chosen input. No mutation until confirmed.
+After the drop the ghost's header becomes the search: an editable title tab
+that hugs what is typed, up to the plate's width. The compatible node list rises
+above the stripe, or flips below the card when space near the top edge is
+tight, so the ghost and its pipe stay in view. The list
+groups compatible nodes in the same Pack order as Add node. The top match is
+highlighted; the arrow keys move the highlight while the caret stays in the
+stripe.
 
-Placement: ghost top-left at drop x, vertically centered on drop y using shared
-default node dimensions. The picker sits to the right of the ghost, or to the
-left when the right edge of the viewport is too tight. Generic artifact
-bindings go into the initial node document. `add_node` and `add_edge` submit
-together through the semantic authoring path.
+Placing is one step. A click on a row, or Enter on the highlighted row, inserts
+and connects that node: the search closes in on the node's name and moves onto
+its card's title tab, which the placed card then draws in the same spot. A node
+whose card needs more room than the ghost's lands in the nearest free cell
+instead, and its pipe follows. When several ports or routes
+fit, the pick draws the node's card and the list offers each connection and a
+Back action; a click or Enter on a connection places it. Escape or a press
+outside the selector and the ghost cancels. Artifact outputs also offer
+**Place output card on canvas** in the footer.
 
-Cancel without mutation on Escape, outside click, Back, graph change, or
-permission loss. Input-origin producer discovery remains deferred.
+Placing inserts and connects the card in one authoring action.
+
+A click on the title tab of a node that is already selected opens the same
+search on that title, listing the nodes that could take its place without
+dropping a connection: every edge finds a compatible port, no input is fed
+twice, and each artifact fed to it finds an input of the same type. A pick
+replaces the node in one authoring action, at the same position with every
+connection carried over; its configuration and results do not carry over.
+A service input's **Pick** action opens the same selector at a free slot to
+the left of the consumer. A service wire drop uses its own drop point. Both
+bind an unambiguous Shared Workspace credential and offer Undo. A provider
+that needs a key or configuration takes selection. Otherwise the consumer
+stays selected. An input with no visible provider reads **No engine enabled**.

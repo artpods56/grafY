@@ -9,6 +9,12 @@ import { deferWhileFeedbackFrozen } from "@/features/feedback/use-feedback-freez
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
+import { DiscoverySkeleton } from "./DiscoverySkeleton";
+import {
+  nearestFreeRect,
+  skeletonRectForDrop,
+  skeletonSocket,
+} from "./discovery-slot";
 import { CellCanvasProvider, CellViewportLayer } from "./CellCanvasContext";
 import { CellFocusView } from "./CellFocusView";
 import { focusFitFor, focusTargets } from "./card-focus";
@@ -214,6 +220,10 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   onCanConnect?: (candidate: CellConnectionEnds) => boolean;
   onConnect?: (connection: CellConnectionEnds) => void;
   onConnectDropEmpty?: (event: CellConnectDropEmptyEvent) => void;
+  /** A click on a selected node's title tab: offer nodes to swap it for. */
+  onSwapCard?: (cardId: string) => void;
+  /** The card whose swap search covers its title tab. */
+  swappingCardId?: string | null;
   onRemoveCards?: (cardIds: readonly string[]) => void;
   onRemovePipes?: (pipeIds: readonly string[]) => void;
   onSelectionChange?: (selection: CellSelectionSnapshot) => void;
@@ -239,6 +249,7 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
     plugId: string,
   ) => void;
   onOperatorToggleAppendix?: (cardId: string) => void;
+  activeServicePort?: { cardId: string; portId: string } | null;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
   /**
@@ -312,6 +323,8 @@ const EMPTY_WELLS: readonly StageWell[] = [];
 const EMPTY_REMOTE_PEERS: readonly CellRemotePeerState[] = [];
 /** Cells between a card and the node the port chooser adds beside it. */
 const CHOOSER_NODE_GAP_CELLS = 3;
+/** The landing outline of the card a wire dropped on empty canvas places. */
+const WIRE_DROP_GHOST_ID = "wire-drop";
 const NO_SELECTION_LINK_LINES: readonly SelectionLinkLine[] = [];
 
 const s = stylex.create({
@@ -528,6 +541,8 @@ export function CellCanvas({
   onCanConnect,
   onConnect,
   onConnectDropEmpty,
+  onSwapCard,
+  swappingCardId = null,
   onRemoveCards,
   onRemovePipes,
   onSelectionChange,
@@ -539,6 +554,7 @@ export function CellCanvas({
   onOperatorAddPlug,
   onOperatorRemovePlug,
   onOperatorToggleAppendix,
+  activeServicePort,
   onPickServiceEngine,
   onOperatorListFieldOptions,
   onAnnotationColorChange,
@@ -772,6 +788,7 @@ export function CellCanvas({
               kind: "connectMove",
               pointerId,
               cursor: worldPoint,
+              now: performance.now(),
               cards: graphRef.current.cards,
               surfaces: surfaceByIdRef.current,
               punched: punchedRef.current,
@@ -809,8 +826,11 @@ export function CellCanvas({
               });
               return;
             }
+            if (event.type !== "pointercancel") move(event);
             dispatchAction({
               kind: "connectEnd",
+              cards: graphRef.current.cards,
+              punched: punchedRef.current,
               pointerId,
               clientPoint: { x: event.clientX, y: event.clientY },
               isCancel: event.type === "pointercancel",
@@ -960,6 +980,7 @@ export function CellCanvas({
             fromPort: phase.fromPort,
             cursor: phase.cursor,
             target: phase.target,
+            ghost: phase.ghost,
           }
         : null,
     [phase],
@@ -1364,10 +1385,17 @@ export function CellCanvas({
             : card.col * CELL_SIZE - gap - DEFAULT_NODE_WIDTH,
         y: anchor.y,
       };
+      const direction = port.direction === "output" ? "downstream" : "upstream";
       const event: CellConnectDropEmptyEvent = {
+        slot: nearestFreeRect(
+          skeletonRectForDrop(worldPoint, direction, punchedRef.current),
+          graphRef.current.cards.filter(
+            ({ id }) => !isUnderCardsFrame(id, surfaceByIdRef.current),
+          ),
+        ),
         sourceCardId: card.id,
         sourcePortId: port.id,
-        direction: port.direction === "output" ? "downstream" : "upstream",
+        direction,
         worldPoint,
         targetCell: {
           col: Math.floor(worldPoint.x / CELL_SIZE),
@@ -1821,12 +1849,32 @@ export function CellCanvas({
     [dispatch, screenToWorld, touchDownAction],
   );
 
+  const wireDirection =
+    wiring?.fromPort.direction === "input" ? "upstream" : "downstream";
+  // The wire's drop card lands in `dropSlot` and is drawn `dropOffset` from
+  // it while it glides there, like a dragged card over its landing outline.
+  const dropGhost = wiring?.target ? null : (wiring?.ghost ?? null);
+  const dropSlot = dropGhost?.slot ?? null;
+  const dropOffset = React.useMemo(
+    () =>
+      dropGhost && {
+        x: dropGhost.settle.current.x - dropGhost.slot.col * CELL_SIZE,
+        y: dropGhost.settle.current.y - dropGhost.slot.row * CELL_SIZE,
+      },
+    [dropGhost],
+  );
+  const dropSocket = React.useMemo(() => {
+    if (!dropSlot || !dropOffset) return null;
+    const socket = skeletonSocket(dropSlot, wireDirection, punched);
+    return { x: socket.x + dropOffset.x, y: socket.y + dropOffset.y };
+  }, [dropSlot, dropOffset, wireDirection, punched]);
+
   const connectionPreview = React.useMemo<LiveConnectionPreview | null>(() => {
     if (!wiring) return null;
     const from = index.cardsById.get(wiring.fromCardId);
     if (!from) return null;
     const start = portAnchorCenter(from, wiring.fromPort, punched);
-    const end = wiring.target?.centre ?? wiring.cursor;
+    const end = wiring.target?.centre ?? dropSocket ?? wiring.cursor;
     const sourcePort =
       wiring.fromPort.direction === "output"
         ? wiring.fromPort
@@ -1837,7 +1885,7 @@ export function CellCanvas({
       sequence: sourcePort.shape === "many",
       cursor: end,
     };
-  }, [wiring, index, punched]);
+  }, [wiring, index, punched, dropSocket]);
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2137,8 +2185,15 @@ export function CellCanvas({
             cellPortKey(wiring.fromPort.direction, wiring.fromPort.id),
           ])
         : laidPortIds;
-    const activePortKey =
-      hotPortKey && hotPortKey.startsWith(`${card.id}:`) ? hotPortKey : null;
+    const openServicePortId =
+      activeServicePort?.cardId === card.id
+        ? activeServicePort.portId
+        : undefined;
+    const activePortKey = openServicePortId
+      ? `${card.id}:${cellPortKey("input", openServicePortId)}`
+      : hotPortKey?.startsWith(`${card.id}:`)
+        ? hotPortKey
+        : null;
     const surface = surfaceById[card.id];
     let resolvedCard = editable ? card : { ...card, resizable: false };
     if (focusCells) {
@@ -2164,6 +2219,9 @@ export function CellCanvas({
           onRemove: editable ? onRemoveSingleCard : undefined,
           onConnectPorts: editable && onConnect ? openPortChooser : undefined,
           onFocusCard: focusCard,
+          onTitleClick:
+            editable && surface.kind === "operator" ? onSwapCard : undefined,
+          titleHidden: card.id === swappingCardId,
         };
     const baseProps = {
       card: resolvedCard,
@@ -2203,7 +2261,10 @@ export function CellCanvas({
             onConfigChange={editable ? onOperatorConfigChange : undefined}
             onToggleConfigSection={onOperatorToggleConfigSection}
             onToggleAppendix={onOperatorToggleAppendix}
-            onPickServiceEngine={editable ? onPickServiceEngine : undefined}
+            openServicePortId={focused ? undefined : openServicePortId}
+            onPickServiceEngine={
+              editable && !focused ? onPickServiceEngine : undefined
+            }
             onListFieldOptions={
               editable ? onOperatorListFieldOptions : undefined
             }
@@ -2316,18 +2377,21 @@ export function CellCanvas({
           }}
         >
           <CellLandingOutlines
-            outlines={
+            outlines={[
               // Over a merge or spread drop target the card joins that
               // sequence, so no grid landing is shown.
-              dragFrame?.showGhostCells &&
+              ...(dragFrame?.showGhostCells &&
               mergeTarget === null &&
               spreadInsertTarget === null
                 ? dragFrame.ghostBoxes.map((ghost) => ({
                     cardId: ghost.cardId,
                     bounds: ghost,
                   }))
-                : []
-            }
+                : []),
+              ...(dropGhost
+                ? [{ cardId: WIRE_DROP_GHOST_ID, bounds: dropGhost.landing }]
+                : []),
+            ]}
           />
           <CellSelectionLinkLayer
             cards={graph.cards}
@@ -2455,6 +2519,21 @@ export function CellCanvas({
           />
           <CellMarqueeOverlay marquee={marquee} />
         </CellViewportLayer>
+        {dropSlot && (
+          <CellViewportLayer layer="over-cards" viewport={viewport}>
+            <DiscoverySkeleton
+              rect={dropSlot}
+              offset={dropOffset ?? undefined}
+              direction={wireDirection}
+              look={look}
+              port={{
+                color: connectionPreview?.color ?? tokens.colorAccent,
+                sequence: connectionPreview?.sequence ?? false,
+                connected: connectionPreview !== null,
+              }}
+            />
+          </CellViewportLayer>
+        )}
         {children}
       </div>
       {/* Outside the root: a press on its portalled backdrop must not pan. */}

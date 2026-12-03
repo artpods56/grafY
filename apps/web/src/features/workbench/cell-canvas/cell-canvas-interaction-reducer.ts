@@ -1,3 +1,10 @@
+import {
+  nearestFreeRect,
+  skeletonFitsOnCanvas,
+  skeletonOriginForDrop,
+  skeletonRectForDrop,
+  type DiscoveryDirection,
+} from "./discovery-slot";
 import type { EffectReducer, ExecEffect } from "@/lib/state/effect-reducer";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -44,6 +51,7 @@ import {
   type CellGraph,
   type CellPipeModel,
   type CellPort,
+  type CellRect,
   type CellRoutingOptions,
   type CellRoutingResult,
   type RoutedCellPipe,
@@ -57,6 +65,7 @@ import {
   createCardSettle,
   morphPipePoints,
   retargetCardSettle,
+  snapCellWithHysteresis,
   stepCardSettle,
   type CardSettleState,
 } from "./cell-transitions";
@@ -156,6 +165,24 @@ export interface WiringState {
   fromPort: CellPort;
   cursor: WorldPoint;
   target: WireTarget | null;
+  ghost: WireGhost | null;
+}
+
+/**
+ * The card a wire released over empty canvas would place. It moves as a
+ * dragged card does: its cell is sticky past each half-way line, and the drawn
+ * card glides into that cell on the settle spring.
+ */
+export interface WireGhost {
+  /** The cursor's cell, which the drawn card follows even over a card. */
+  readonly slot: CellRect;
+  /**
+   * The free cell nearest `slot`, where a release places the card: the
+   * landing outline a dragged card shows when another card is in the way.
+   */
+  readonly landing: CellRect;
+  /** The drawn card's top-left on its way into `slot`. */
+  readonly settle: CardSettleState;
 }
 
 /** The open sequence a drag consults for insert hits and occupied space. */
@@ -302,6 +329,8 @@ export type CellCanvasGesturePhase =
       readonly fromPort: CellPort;
       readonly cursor: WorldPoint;
       readonly target: WireTarget | null;
+      /** Over empty canvas, the card a release would place. */
+      readonly ghost: WireGhost | null;
       /**
        * Where a finger pressed the port, or `null` for a mouse or pen. A
        * finger lifted within {@link TOUCH_SLOP_PX} of it tapped the port.
@@ -477,6 +506,7 @@ export type CellCanvasInteractionAction =
       readonly kind: "connectMove";
       readonly pointerId: number;
       readonly cursor: WorldPoint;
+      readonly now: number;
       readonly cards: readonly CellCardModel[];
       readonly surfaces: Readonly<Record<string, CellCardSurfaceData>>;
       readonly punched: boolean;
@@ -484,6 +514,8 @@ export type CellCanvasInteractionAction =
     }
   | {
       readonly kind: "connectEnd";
+      readonly cards: readonly CellCardModel[];
+      readonly punched: boolean;
       readonly pointerId: number;
       readonly clientPoint: WorldPoint;
       readonly isCancel: boolean;
@@ -1815,6 +1847,16 @@ function onDragTick(
   action: Extract<CellCanvasInteractionAction, { kind: "dragTick" }>,
   exec: Exec,
 ): State {
+  if (state.phase.kind === "connectingPipe") {
+    const ghost = state.phase.ghost;
+    if (!ghost?.settle.active) return state;
+    const settle = stepCardSettle(ghost.settle, action.now);
+    if (settle.active) exec({ kind: "scheduleDragFrame" });
+    return {
+      ...state,
+      phase: { ...state.phase, ghost: { ...ghost, settle } },
+    };
+  }
   if (state.phase.kind !== "draggingCards" || !state.phase.movedBeyondClick) {
     return state;
   }
@@ -1962,8 +2004,63 @@ function onStartConnect(
       fromPort: action.fromPort,
       cursor: action.cursor,
       target,
+      ghost:
+        target === null ? nextWireGhost(null, { ...action, now: 0 }) : null,
       touchStartClient: action.asSecondFinger?.clientPoint ?? null,
     },
+  };
+}
+
+function wireDirection(fromPort: CellPort): DiscoveryDirection {
+  return fromPort.direction === "output" ? "downstream" : "upstream";
+}
+
+/**
+ * The drop card for a wire whose end is at `cursor`, moving as a dragged card
+ * does. It takes the cursor's cell only once the cursor is past the half-way
+ * line by the drag hysteresis, and glides there on the settle spring; it
+ * appears in place when the wire leaves a port. Over another card it still
+ * follows the cursor, and lands in the nearest free cell.
+ */
+function nextWireGhost(
+  ghost: WireGhost | null,
+  wire: {
+    fromPort: CellPort;
+    cursor: WorldPoint;
+    punched: boolean;
+    now: number;
+    cards: readonly CellCardModel[];
+    surfaces: Readonly<Record<string, CellCardSurfaceData>>;
+  },
+): WireGhost {
+  const direction = wireDirection(wire.fromPort);
+  const landingFor = (slot: CellRect) =>
+    nearestFreeRect(
+      slot,
+      wire.cards.filter((card) => !isUnderCardsFrame(card.id, wire.surfaces)),
+    );
+  if (ghost === null) {
+    const slot = skeletonRectForDrop(wire.cursor, direction, wire.punched);
+    return {
+      slot,
+      landing: landingFor(slot),
+      settle: createCardSettle(cellToWorldOrigin(slot.col, slot.row)),
+    };
+  }
+  const cell = snapCellWithHysteresis(
+    skeletonOriginForDrop(wire.cursor, direction, wire.punched),
+    ghost.slot,
+  );
+  if (cell.col === ghost.slot.col && cell.row === ghost.slot.row) return ghost;
+  const slot = { ...ghost.slot, col: cell.col, row: cell.row };
+  return {
+    slot,
+    landing: landingFor(slot),
+    settle: retargetCardSettle(
+      ghost.settle,
+      cellToWorldOrigin(cell.col, cell.row),
+      wire.now,
+    ),
   };
 }
 
@@ -1999,9 +2096,18 @@ function onConnectMove(
   if (previousKey !== nextKey) {
     exec({ kind: "setStoreActivePortKey", key: nextKey });
   }
+  const ghost =
+    target === null
+      ? nextWireGhost(state.phase.ghost, {
+          ...action,
+          fromPort: state.phase.fromPort,
+        })
+      : null;
+  if (ghost !== state.phase.ghost && ghost?.settle.active)
+    exec({ kind: "scheduleDragFrame" });
   return {
     ...state,
-    phase: { ...state.phase, cursor: action.cursor, target },
+    phase: { ...state.phase, cursor: action.cursor, target, ghost },
   };
 }
 
@@ -2036,11 +2142,24 @@ function onConnectEnd(
     return { ...state, phase: IDLE_PHASE };
   }
   if (phase.target === null) {
+    const direction = wireDirection(phase.fromPort);
+    // The landing outline's cell, not the cursor's nearest: the two differ
+    // near a grid line or over a card, and the card lands where it was shown.
+    const slot =
+      phase.ghost?.landing ??
+      nearestFreeRect(
+        skeletonRectForDrop(phase.cursor, direction, action.punched),
+        action.cards,
+      );
+    // Nothing free anywhere near.
+    if (!skeletonFitsOnCanvas(slot, action.cards))
+      return { ...state, phase: IDLE_PHASE };
     const event: CellConnectDropEmptyEvent = {
+      slot,
+      ghostOrigin: phase.ghost?.settle.current,
       sourceCardId: phase.fromCardId,
       sourcePortId: phase.fromPort.id,
-      direction:
-        phase.fromPort.direction === "output" ? "downstream" : "upstream",
+      direction,
       worldPoint: phase.cursor,
       targetCell: {
         col: Math.floor(phase.cursor.x / CELL_SIZE),

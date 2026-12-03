@@ -17,7 +17,7 @@ import type { WorkflowNodeSecretState } from "../authoring/node-secrets";
 import type { TiffWindowSelection } from "../artifacts/TiffWindowSelector";
 
 import type { StageViewport } from "./cell-glass-stage";
-import type { CellCoord, PortShape, WorldPoint } from "./cell-model";
+import type { CellCoord, CellRect, PortShape, WorldPoint } from "./cell-model";
 import type { WorldBounds } from "./use-cell-viewport";
 
 export type { ArtifactPreviewKind };
@@ -178,6 +178,12 @@ export interface CellResizeCommit {
 export interface CellConnectDropEmptyEvent {
   sourceCardId: string;
   sourcePortId: string;
+  slot: CellRect;
+  /**
+   * Where the drop card was drawn at the release, if a wire was dragged: it
+   * glides from there into `slot`.
+   */
+  ghostOrigin?: WorldPoint;
   direction: "downstream" | "upstream";
   worldPoint: WorldPoint;
   targetCell: CellCoord;

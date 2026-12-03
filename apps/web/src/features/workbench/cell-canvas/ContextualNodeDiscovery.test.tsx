@@ -5,7 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
-import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
+import {
+  artifactPortFixture,
+  nodeSpecFixture,
+  packFixture,
+  servicePortFixture,
+} from "../test-fixtures";
 import { artifactCardOutputPort } from "../artifacts/artifact-connections";
 import {
   artifactDropCommands,
@@ -13,16 +18,17 @@ import {
 } from "../artifacts/artifact-drop";
 import { portMetaForPort } from "../authoring/types";
 import {
-  catalogNodeKey,
   downstreamCandidatesFromOutput,
   upstreamCandidatesFromInput,
 } from "../authoring/node-catalog";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
+import { skeletonFitsOnCanvas } from "./discovery-slot";
 import {
   CellContextualNodeDiscovery,
-  popupPositionBesidePreview,
+  discoveryPopupPosition,
   type ContextualDiscoverySession,
 } from "./ContextualNodeDiscovery";
 
@@ -115,8 +121,7 @@ function sessionFor(registryValue: NodeRegistry): ContextualDiscoverySession {
     },
     sourcePortTitle: "Text",
     direction: "downstream",
-    clientAnchor: { x: 120, y: 140 },
-    flowPosition: { x: 400, y: 300 },
+    slot: { col: 16, row: 12, widthCells: 12, heightCells: 6 },
     candidates,
     graphId: null,
   };
@@ -143,8 +148,7 @@ function upstreamSessionFor(
     },
     sourcePortTitle: "Text",
     direction: "upstream",
-    clientAnchor: { x: 120, y: 140 },
-    flowPosition: { x: 400, y: 300 },
+    slot: { col: 16, row: 12, widthCells: 12, heightCells: 6 },
     candidates,
     graphId: null,
   };
@@ -189,43 +193,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("popupPositionBesidePreview", () => {
-  it("places the menu to the right of the canvas preview when there is room", () => {
-    expect(
-      popupPositionBesidePreview(
-        { left: 80, top: 120, right: 380, width: 300 },
-        { x: 80, y: 120 },
-        340,
-        480,
-        { width: 1200, height: 800 },
-      ),
-    ).toEqual({ left: 396, top: 120 });
-  });
-
-  it("flips to the left when the preview sits near the right edge", () => {
-    expect(
-      popupPositionBesidePreview(
-        { left: 900, top: 80, right: 1200, width: 300 },
-        { x: 900, y: 80 },
-        340,
-        480,
-        { width: 1280, height: 800 },
-      ),
-    ).toEqual({ left: 544, top: 80 });
-  });
-
-  it("keeps a compact menu inside a phone viewport", () => {
-    expect(
-      popupPositionBesidePreview(null, { x: 300, y: 460 }, 296, 456, {
-        width: 320,
-        height: 480,
-      }),
-    ).toEqual({ left: 12, top: 12 });
-  });
-});
-
-describe("ContextualNodeDiscovery", () => {
-  it("offers compatible nodes from an artifact card without a second card action", async () => {
+describe("CellContextualNodeDiscovery", () => {
+  it("places a compatible node from an artifact card with one click", async () => {
     const catalog = registry();
     const source = artifactCardOutputPort({
       artifact_id: "page",
@@ -300,17 +269,26 @@ describe("ContextualNodeDiscovery", () => {
             }) satisfies MediaQueryList,
         ),
       );
-      const { container } = await renderDiscovery();
+      const catalog = registry();
+      const session = sessionFor(catalog);
+      const candidates = Array.from({ length: 6 }, (_, index) => {
+        const candidate = session.candidates[0]!;
+        return {
+          ...candidate,
+          spec: { ...candidate.spec, operator_id: `test.${index}` },
+        };
+      });
+      const { container } = await renderDiscovery({
+        session: { ...session, candidates },
+      });
       const search = container.querySelector<HTMLInputElement>(
         '[aria-label="Search compatible nodes"]',
       );
+      expect(search).not.toBeNull();
 
       await vi.waitFor(() => {
         expect(document.activeElement === search).toBe(shouldFocus);
       });
-      expect(container.textContent).toContain(
-        shouldFocus ? "Hover to preview · Enter adds" : "Tap to choose a node",
-      );
     },
   );
 
@@ -340,306 +318,417 @@ describe("ContextualNodeDiscovery", () => {
       ),
     );
     const { container } = await renderDiscovery();
-    const cancelButton = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Cancel",
+    const option = [...container.querySelectorAll("button")].find(
+      (button) => button.getAttribute("role") === "option",
     );
-    cancelButton?.focus();
+    option?.focus();
 
     matches = true;
     await React.act(async () => {
       for (const listener of listeners) listener(new Event("change"));
     });
 
-    expect(document.activeElement).toBe(cancelButton);
+    expect(document.activeElement).toBe(option);
   });
 
-  it("uses the root mobile overlay token for compact geometry", async () => {
-    document.documentElement.style.setProperty(
-      "--grafy-mobile-overlay-top",
-      "92px",
-    );
-    vi.stubGlobal("innerWidth", 320);
-    vi.stubGlobal("innerHeight", 480);
-
-    const { container } = await renderDiscovery();
-    const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
-
-    expect(dialog?.style.top).toContain("92px");
-    expect(dialog?.style.maxHeight).toContain("376px");
-  });
-
-  it("reclamps to visual viewport height changes without a safe-area probe", async () => {
-    vi.stubGlobal("innerWidth", 320);
-    vi.stubGlobal("innerHeight", 480);
-    const viewportEvents = new EventTarget();
-    let visualHeight = 480;
-    vi.stubGlobal("visualViewport", {
-      get height() {
-        return visualHeight;
-      },
-      offsetTop: 0,
-      addEventListener: viewportEvents.addEventListener.bind(viewportEvents),
-      removeEventListener:
-        viewportEvents.removeEventListener.bind(viewportEvents),
-    });
-    const { container } = await renderDiscovery();
-    const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
-    expect(dialog?.style.maxHeight).toContain("400px");
-    expect(
-      container.querySelector('[data-cell-viewport-layer="over-cards"]'),
-    ).not.toBeNull();
-
+  function row(title: string) {
+    const match = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].find((button) => button.textContent?.includes(title));
+    if (!match) throw new Error(`Missing option ${title}`);
+    return match;
+  }
+  async function press(element: Element, key: string) {
     await React.act(async () => {
-      visualHeight = 300;
-      viewportEvents.dispatchEvent(new Event("resize"));
-      await Promise.resolve();
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true }),
+      );
     });
+  }
+  async function click(element: HTMLElement) {
+    await React.act(async () => element.click());
+  }
 
-    expect(dialog?.style.maxHeight).toContain("220px");
-    expect(dialog?.style.top).toContain("safe-area-inset-top");
-  });
-
-  it("creates immediately when a candidate has one route", async () => {
+  it("shows a ghost card with the search in its header and places a node with one click", async () => {
     const onConfirm = vi.fn();
-    await renderDiscovery({ onConfirm });
-
-    const replace = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Transform text"),
-    );
-    expect(replace).toBeTruthy();
-    await React.act(async () => replace?.click());
-
-    expect(onConfirm).toHaveBeenCalledOnce();
-    expect(onConfirm.mock.calls[0]?.[0].spec.operator_id).toBe(
-      "text.transform",
-    );
-  });
-
-  it("requires a second step when multiple routes exist", async () => {
-    const onConfirm = vi.fn();
-    await renderDiscovery({ onConfirm });
-
-    const annotate = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Annotate text"),
-    );
-    await React.act(async () => annotate?.click());
-    expect(onConfirm).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Connect Annotate text");
-    // Step two stays a list of options, not a strip of loose buttons.
+    const { container } = await renderDiscovery({
+      sourcePoint: { x: 120, y: 260 },
+      onConfirm,
+    });
+    expect(container.querySelector("[data-discovery-skeleton]")).toBeTruthy();
     expect(
-      [...document.querySelectorAll('[role="listbox"] [role="option"]')].some(
-        (option) => option.textContent?.includes("Body"),
+      container.querySelector("[data-discovery-pipe] [stroke-dasharray]"),
+    ).toBeNull();
+    // Punched wells: the wire ends in the ghost's own well, not a hanging ring.
+    expect(
+      container.querySelector(
+        "[data-discovery-skeleton] [data-discovery-socket] [data-punched-socket=connected]",
       ),
-    ).toBe(true);
-
-    const bodyRoute = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Body"),
+    ).toBeTruthy();
+    expect(container.querySelector("[data-discovery-connector]")).toBeNull();
+    // The stripe is the ghost's title tab: in the tab's place, hugging its text.
+    const stripe = container.querySelector<HTMLElement>(
+      "[data-discovery-stripe=search]",
+    )!;
+    expect(stripe.querySelector('input[role="combobox"]')).toBeTruthy();
+    expect(stripe.style).toMatchObject({
+      left: `${16 * 25 + 4}px`,
+      top: `${12 * 25}px`,
+      height: "18px",
+    });
+    expect(parseFloat(stripe.style.width)).toBeLessThan(292);
+    expect(container.querySelector('[role="dialog"]')?.contains(stripe)).toBe(
+      false,
     );
-    await React.act(async () => bodyRoute?.click());
+    const transform = row("Transform text");
+    await React.act(async () => {
+      transform.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(container.querySelector("[data-discovery-preview]")).toBeNull();
+    expect(onConfirm).not.toHaveBeenCalled();
+    await click(transform);
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(onConfirm.mock.calls[0]?.[2].card.title).toBe("Transform text");
+  });
+
+  it("hangs the wire's connector in the gutter when wells are not punched", async () => {
+    const { container } = await renderDiscovery({
+      sourcePoint: { x: 120, y: 260 },
+      look: { ...DEFAULT_CELL_GLASS_LOOK, well: "recessed" },
+    });
+    expect(
+      container.querySelector("[data-discovery-connector] circle"),
+    ).toBeTruthy();
+    expect(container.querySelector("[data-discovery-socket]")).toBeNull();
+  });
+
+  it("highlights the top match, moves with the arrows and places with Enter", async () => {
+    const reg = registry();
+    const session = sessionFor(reg);
+    const onConfirm = vi.fn();
+    await renderDiscovery({
+      session: {
+        ...session,
+        candidates: session.candidates.filter(
+          (c) => c.spec.title === "Transform text",
+        ),
+      },
+      onConfirm,
+    });
+    const input = document.querySelector("input")!;
+    expect(row("Transform text").getAttribute("aria-selected")).toBe("true");
+    expect(input.getAttribute("aria-activedescendant")).toBe(
+      row("Transform text").id,
+    );
+    input.focus();
+    await press(input, "ArrowDown");
+    expect(document.activeElement).toBe(input);
+    expect(document.querySelector("[data-discovery-preview]")).toBeNull();
+    expect(onConfirm).not.toHaveBeenCalled();
+    await press(input, "Enter");
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(onConfirm.mock.calls[0]?.[2].card.title).toBe("Transform text");
+  });
+
+  it("moves the highlight between rows with the arrow keys", async () => {
+    const onConfirm = vi.fn();
+    await renderDiscovery({ onConfirm });
+    const input = document.querySelector("input")!;
+    expect(row("Annotate text").getAttribute("aria-selected")).toBe("true");
+    await press(input, "ArrowDown");
+    expect(row("Transform text").getAttribute("aria-selected")).toBe("true");
+    expect(row("Annotate text").getAttribute("aria-selected")).toBe("false");
+    await press(input, "ArrowUp");
+    await press(input, "ArrowDown");
+    await press(input, "Enter");
+    expect(onConfirm.mock.calls[0]?.[2].card.title).toBe("Transform text");
+  });
+
+  it("places a node with no room at the drop in the nearest free space", async () => {
+    const probe = vi.fn();
+    await renderDiscovery({ onConfirm: probe });
+    await click(row("Transform text"));
+    const card = probe.mock.calls[0]?.[2].card;
+    expect(card).toBeTruthy();
+    for (const [root, container] of roots) {
+      await React.act(async () => root.unmount());
+      container.remove();
+    }
+    roots.clear();
+
+    const onConfirm = vi.fn();
+    const { container } = await renderDiscovery({ onConfirm, cards: [card] });
+    expect(container.textContent).not.toContain("No space");
+    await click(row("Transform text"));
+    expect(onConfirm).toHaveBeenCalledOnce();
+    const placed = onConfirm.mock.calls[0]?.[2];
+    expect(skeletonFitsOnCanvas(placed.card, [card])).toBe(true);
+    // Moved, its socket and position move with it.
+    const dx = (placed.card.col - card.col) * 25;
+    const dy = (placed.card.row - card.row) * 25;
+    expect(Math.abs(dx) + Math.abs(dy)).toBeGreaterThan(0);
+    expect(placed.position).toEqual({
+      x: placed.card.col * 25,
+      y: placed.card.row * 25,
+    });
+  });
+
+  it("swaps a placed node from its own title with one click", async () => {
+    const reg = registry();
+    const onSwap = vi.fn();
+    const onConfirm = vi.fn();
+    const { container } = await renderDiscovery({
+      registry: reg,
+      sourcePoint: null,
+      onSwap,
+      onConfirm,
+      session: {
+        ...sessionFor(reg),
+        sourceEndpoint: { kind: "node" },
+        sourcePortTitle: "Annotate text",
+        candidates: reg.nodes
+          .filter((spec) => spec.title === "Transform text")
+          .map((spec) => ({ spec, choices: [] })),
+      },
+    });
+    // No ghost, no pipe: the search sits on the node's own title.
+    expect(container.querySelector("[data-discovery-skeleton]")).toBeNull();
+    expect(
+      container
+        .querySelector<HTMLInputElement>("[data-discovery-stripe] input")
+        ?.getAttribute("placeholder"),
+    ).toBe("Annotate text");
+    await click(row("Transform text"));
+    expect(onSwap).toHaveBeenCalledOnce();
+    expect(onSwap.mock.calls[0]?.[0].spec.title).toBe("Transform text");
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("asks which connection to make when a node fits several ways", async () => {
+    const onConfirm = vi.fn();
+    await renderDiscovery({ onConfirm });
+    await click(row("Annotate text"));
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-discovery-preview]")).toBeTruthy();
+    const back = [...document.querySelectorAll("footer button")].find(
+      (b) => b.textContent === "Back",
+    )!;
+    await click(back as HTMLButtonElement);
+    expect(row("Annotate text").getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector("[data-discovery-preview]")).toBeNull();
+    await click(row("Annotate text"));
+    await click(row("Body"));
     expect(onConfirm).toHaveBeenCalledOnce();
     expect(onConfirm.mock.calls[0]?.[1].candidatePort.name).toBe("body");
   });
 
-  it("lists purpose copy and previews the first node on the canvas", async () => {
-    await renderDiscovery();
-
-    expect(document.body.textContent).toContain("Transform text description");
-    expect(document.body.textContent).toContain("Annotate text description");
-    expect(document.body.textContent).not.toContain("Built-in ·");
-    // The shared Button carries the listbox semantics it was handed.
-    const options = [
-      ...document.querySelectorAll<HTMLElement>(
-        '[role="listbox"] [role="option"]',
-      ),
-    ];
-    expect(options.map((option) => option.tagName)).toEqual([
-      "BUTTON",
-      "BUTTON",
-    ]);
+  it("groups compatible nodes by pack and filters them from the search box", async () => {
+    const base = registry();
+    const reg = {
+      ...base,
+      packs: [packFixture()],
+      nodes: base.nodes.map((n) => ({
+        ...n,
+        pack_slugs: n.title === "Transform text" ? ["essentials"] : [],
+      })),
+    };
+    const { container } = await renderDiscovery({
+      registry: reg,
+      session: sessionFor(reg),
+    });
     expect(
-      options.filter(
-        (option) => option.getAttribute("aria-selected") === "true",
-      ),
-    ).toHaveLength(1);
-    const preview = document.querySelector(
-      '[data-cell-viewport-layer="over-cards"] article',
-    );
-    expect(preview).toBeTruthy();
-    expect(preview?.getAttribute("aria-label")).toMatch(/text/i);
-  });
-
-  it("moves the canvas preview when another candidate is hovered", async () => {
-    await renderDiscovery();
-
-    const annotate = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Annotate text"),
-    );
-    await React.act(async () => {
-      annotate?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-    });
-
-    const preview = document.querySelector(
-      '[data-cell-viewport-layer="over-cards"]',
-    );
-    expect(preview?.textContent).toContain("Annotate text");
-  });
-
-  it("closes on Escape without confirming", async () => {
-    const onClose = vi.fn();
-    await renderDiscovery({ onClose });
-    await React.act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-    });
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it("upstream drag offers nodes whose outputs feed the input", async () => {
-    const onConfirm = vi.fn();
-    const registryValue = registry();
-    await renderDiscovery({
-      session: upstreamSessionFor(registryValue),
-      onConfirm,
-    });
-
-    expect(document.body.textContent).toContain("Continue from Text");
-    expect(document.body.textContent).toContain("Transform text");
-    expect(document.body.textContent).toContain("Annotate text");
-
-    const replace = [...document.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Transform text"),
-    );
-    await React.act(async () => replace?.click());
-
-    expect(onConfirm).toHaveBeenCalledOnce();
-    expect(onConfirm.mock.calls[0]?.[0].spec.operator_id).toBe(
-      "text.transform",
-    );
-    expect(onConfirm.mock.calls[0]?.[1].candidatePort.direction).toBe("output");
-  });
-
-  it("renders the discovery preview in the world layer", async () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    roots.set(root, container);
-    const registryValue = registry();
-    const onConfirm = vi.fn();
-
-    await React.act(async () => {
-      root.render(
-        <CellContextualNodeDiscovery
-          session={sessionFor(registryValue)}
-          registry={registryValue}
-          sourcePoint={{ x: 200, y: 150 }}
-          canInsert
-          onClose={vi.fn()}
-          onConfirm={onConfirm}
-        />,
-      );
-      await Promise.resolve();
-    });
-
-    expect(
-      container.querySelector('[data-cell-viewport-layer="over-cards"]'),
-    ).not.toBeNull();
-    expect(document.body.textContent).toContain("Continue from Text");
-  });
-
-  it("asks which engine and shows what each one can produce", async () => {
-    const registryValue = registry();
-    const session = upstreamSessionFor(registryValue);
-    const transform = session.candidates.find(
-      (candidate) => candidate.spec.operator_id === "text.transform",
-    );
-    const annotate = session.candidates.find(
-      (candidate) => candidate.spec.operator_id === "text.annotate",
-    );
-    if (!transform || !annotate) throw new Error("missing engine candidates");
-    await renderDiscovery({
-      session: {
-        ...session,
-        sourcePortTitle: "OCR engine",
-        trigger: "port_prompt",
-        engineRows: {
-          [catalogNodeKey(transform.spec)]: {
-            pills: ["Boxes on the page"],
-            readiness: "Ready (local)",
-          },
-          [catalogNodeKey(annotate.spec)]: {
-            pills: ["Text blocks"],
-            readiness: "Needs API key",
-          },
-        },
-      },
-      onPlaceOutputCard: () => {},
-    });
-
-    const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.getAttribute("aria-label")).toBe("Choose OCR engine");
-    expect(document.body.textContent).toContain("Choose OCR engine");
-    expect(document.body.textContent).toContain("2 compatible engines");
-    expect(document.body.textContent).not.toContain("Continue from");
-    expect(document.body.textContent).not.toContain("Place output card");
-    expect(
-      document.querySelector('[data-engine-pill="Boxes on the page"]'),
-    ).not.toBeNull();
-    expect(
-      document.querySelector('[data-engine-readiness="Needs API key"]')
+      container.querySelector('[role="group"][aria-label="Essentials"]')
         ?.textContent,
-    ).toBe("Needs API key");
-    expect(
-      document.querySelector('[data-engine-readiness="Ready (local)"]')
-        ?.textContent,
-    ).toBe("Ready (local)");
-
-    const input = document.querySelector(
-      'input[aria-label="Search compatible nodes"]',
-    );
-    if (!(input instanceof HTMLInputElement)) {
-      throw new Error("missing search");
-    }
-    const setValue = Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set;
+    ).toBe("EssentialsTransform text");
+    const input = container.querySelector("input")!;
     await React.act(async () => {
-      setValue?.call(input, "needs api key");
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, "annotate");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-
-    expect(document.body.textContent).toContain("Annotate text");
-    expect(document.body.textContent).not.toContain("Transform text");
+    expect(container.querySelector('[role="listbox"]')?.textContent).toBe(
+      "Annotate text",
+    );
+    expect(row("Annotate text").getAttribute("aria-selected")).toBe("true");
   });
 
-  it("reserves bottom dock clearance on short landscape viewports", async () => {
-    const prevWidth = window.innerWidth;
-    const prevHeight = window.innerHeight;
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      value: 844,
+  it("updates the list mask at the top, middle and bottom of the scroll range", async () => {
+    const { container } = await renderDiscovery();
+    const list = container.querySelector<HTMLElement>('[role="listbox"]')!;
+    Object.defineProperties(list, {
+      scrollHeight: { value: 300 },
+      clientHeight: { value: 100 },
     });
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      value: 390,
-    });
-    try {
-      await renderDiscovery();
-      const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-      expect(dialog).not.toBeNull();
-      const top = Number.parseFloat(dialog!.style.top);
-      const maxHeight = Number.parseFloat(dialog!.style.maxHeight);
-      expect(top).toBe(12);
-      expect(maxHeight).toBe(306);
-      expect(top + maxHeight).toBeLessThanOrEqual(318);
-    } finally {
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        value: prevWidth,
+    for (const [top, above, below] of [
+      [0, false, true],
+      [50, true, true],
+      [200, true, false],
+    ] as const) {
+      await React.act(async () => {
+        list.scrollTop = top;
+        list.dispatchEvent(new Event("scroll"));
       });
-      Object.defineProperty(window, "innerHeight", {
-        configurable: true,
-        value: prevHeight,
-      });
+      expect(list.dataset.fadeTop).toBe(String(above));
+      expect(list.dataset.fadeBottom).toBe(String(below));
+      expect(list.style.maskImage).toContain("linear-gradient");
     }
+  });
+
+  it.each(["drag", "port_prompt"] as const)(
+    "uses the same upstream selector for a service %s",
+    async (trigger) => {
+      const contracts = [{ id: "ocr.document", version: 1 }] as const;
+      const input = servicePortFixture({
+        name: "engine",
+        title: "OCR engine",
+        direction: "input",
+        service_contracts: contracts,
+      });
+      const output = servicePortFixture({
+        service_contracts: contracts,
+        name: "ocr",
+        direction: "output",
+      });
+      const engine = nodeSpecFixture({
+        operator_id: "mistral.ocr",
+        role: "provider",
+        title: "Mistral OCR",
+        outputs: [output],
+      });
+      const reg = { ...registry(), nodes: [engine] };
+      const meta = portMetaForPort(input);
+      const candidates = upstreamCandidatesFromInput({
+        targetPort: input,
+        targetMeta: meta,
+        registry: reg,
+        nodes: reg.nodes,
+      });
+      const session = {
+        ...upstreamSessionFor(reg),
+        trigger,
+        sourceEndpoint: {
+          kind: "port" as const,
+          portName: "engine",
+          direction: "input" as const,
+          meta,
+        },
+        sourcePortTitle: "OCR engine",
+        candidates,
+      };
+      const onConfirm = vi.fn();
+      const { container } = await renderDiscovery({
+        session,
+        registry: reg,
+        sourcePoint: { x: 850, y: 337.5 },
+        onConfirm,
+      });
+      expect(
+        container.querySelector('[role="dialog"]')?.getAttribute("aria-label"),
+      ).toBe("Connect a node");
+      expect(
+        container.querySelector('[role="group"][aria-label="Engines"]')
+          ?.textContent,
+      ).toBe("EnginesMistral OCR");
+      expect(container.querySelector("[data-discovery-skeleton]")).toBeTruthy();
+      expect(container.querySelector("[data-discovery-pipe]")).toBeTruthy();
+      await click(row("Mistral OCR"));
+      expect(onConfirm).toHaveBeenCalledOnce();
+      expect(onConfirm.mock.calls[0]?.[1].candidatePort.direction).toBe(
+        "output",
+      );
+    },
+  );
+
+  it("cancels from outside or Escape, including during route choice", async () => {
+    const onClose = vi.fn(),
+      onConfirm = vi.fn();
+    await renderDiscovery({ onClose, onConfirm });
+    const inside = document.querySelector("[data-discovery-skeleton]")!;
+    await React.act(async () => {
+      inside.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    await React.act(async () => {
+      document
+        .querySelector("[data-discovery-stripe]")!
+        .dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    await click(row("Annotate text"));
+    await press(document.querySelector("input")!, "Escape");
+    await React.act(async () => {
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("offers the output-card action in the footer even with no matches", async () => {
+    const onPlaceOutputCard = vi.fn();
+    const { container } = await renderDiscovery({
+      onPlaceOutputCard,
+      session: { ...sessionFor(registry()), candidates: [] },
+    });
+    await click(container.querySelector<HTMLButtonElement>("footer button")!);
+    expect(onPlaceOutputCard).toHaveBeenCalledOnce();
+  });
+
+  it("raises the list from the header stripe and flips below the card near the top", () => {
+    const bounds = { left: 12, top: 12, right: 988, bottom: 750 },
+      slot = { left: 204, right: 496, top: 400, bottom: 550 };
+    expect(discoveryPopupPosition(slot, bounds, 180, 400)).toMatchObject({
+      left: 204,
+      top: 216,
+      width: 292,
+      placement: "above",
+    });
+    expect(
+      discoveryPopupPosition(
+        { ...slot, top: 30, bottom: 180 },
+        bounds,
+        180,
+        30,
+      ),
+    ).toMatchObject({
+      left: 204,
+      top: 190,
+      width: 292,
+      placement: "below",
+    });
+    expect(
+      discoveryPopupPosition(
+        { ...slot, top: 700, bottom: 850 },
+        bounds,
+        180,
+        700,
+      ),
+    ).toMatchObject({
+      left: 204,
+      top: 516,
+      width: 292,
+      placement: "above",
+    });
+  });
+
+  it("keeps the selector reachable on compact screens as the visual viewport shrinks", async () => {
+    vi.stubGlobal("innerWidth", 320);
+    vi.stubGlobal("innerHeight", 480);
+    const viewport = new EventTarget();
+    vi.stubGlobal(
+      "visualViewport",
+      Object.assign(viewport, { height: 480, offsetTop: 0 }),
+    );
+    const { container } = await renderDiscovery();
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.style.width).toBe("292px");
+    expect(dialog.style.top).toContain("safe-area-inset-top");
+    await React.act(async () => {
+      Object.assign(viewport, { height: 230 });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    expect(
+      parseFloat(dialog.style.maxHeight.replace("min(", "")),
+    ).toBeLessThanOrEqual(150);
   });
 });

@@ -15,6 +15,6 @@ export const DEFAULT_CELL_GLASS_LOOK: CellGlassLook = {
 
 export const DEFAULT_CELL_ROUTING: CellRoutingOptions = {
   exits: "free",
-  underCards: "gaps",
+  underCards: "free",
   depth: true,
 };
