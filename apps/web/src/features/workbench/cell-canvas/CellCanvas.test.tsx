@@ -763,8 +763,8 @@ describe("CellCanvas", () => {
     const input = container.querySelector<HTMLElement>('[data-port-id="in"]');
     expect(out?.getAttribute("data-port-well")).toBe("punched");
     // Source: 12 cells wide, so its output's hole is at 300 - 22 = 278.
-    expect(out?.style.left).toBe(`${278 - 15}px`);
-    expect(input?.style.left).toBe(`${22 - 15}px`);
+    expect(out?.style.left).toBe(`${278 - 12}px`);
+    expect(input?.style.left).toBe(`${22 - 12}px`);
     expect(
       out?.querySelector('[data-punched-socket="connected"]'),
     ).not.toBeNull();

@@ -178,8 +178,8 @@ export interface CellCardState {
 
 /** The plate's own border, inside its border box. */
 const PLATE_BORDER = 1;
-/** The hit target around a port's ring. */
-const PORT_HIT_SIZE = 30;
+/** The hit target around a port's ring; stays clear of adjacent 25px port rows. */
+const PORT_HIT_SIZE = 24;
 /** The open ring's drawing box, in flow units. */
 const RING_BOX = 20;
 /** Outer radius of the glass stage's recessed well: a stem stops at it. */

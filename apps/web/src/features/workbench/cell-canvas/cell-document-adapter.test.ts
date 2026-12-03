@@ -394,7 +394,7 @@ describe("cell document adapter", () => {
       resizeBounds: {
         minWidthCells: 11,
         maxWidthCells: 48,
-        minHeightCells: 13,
+        minHeightCells: 10,
         maxHeightCells: 60,
       },
       ports: [
@@ -429,7 +429,7 @@ describe("cell document adapter", () => {
           id: "incoming::plug-b",
           name: "Incoming #2",
           direction: "input",
-          rowOffset: 5,
+          rowOffset: 4,
           artifactTypeId: "scalar.text",
           shape: "many",
           required: false,
@@ -438,7 +438,7 @@ describe("cell document adapter", () => {
           id: "more::more-a",
           name: "more #1",
           direction: "input",
-          rowOffset: 9,
+          rowOffset: 7,
           artifactTypeId: "scalar.text",
           shape: "many",
           required: false,
@@ -496,7 +496,7 @@ describe("cell document adapter", () => {
           title: "more",
           artifactTypeId: "scalar.text",
           shape: "many",
-          startRowOffset: 9,
+          startRowOffset: 7,
           canAdd: true,
           plugs: [{ plugId: "more-a", label: "more #1", connected: true }],
         },
@@ -510,13 +510,13 @@ describe("cell document adapter", () => {
       col: 16,
       row: -3,
       widthCells: 11,
-      heightCells: 8,
+      heightCells: 6,
     });
     expect(collect?.ports.map((item) => [item.id, item.rowOffset])).toEqual([
       ["sequence", 2],
       ["items::library", 2],
-      ["items::wired", 4],
-      ["items::spare", 6],
+      ["items::wired", 3],
+      ["items::spare", 4],
     ]);
     expect(surfaceById.collection).toEqual({
       kind: "collection",
@@ -742,7 +742,7 @@ describe("cell document adapter", () => {
     );
     expect(result.graph.cards[0]).toMatchObject({
       widthCells: 11,
-      heightCells: 25,
+      heightCells: 22,
     });
     expect(
       result.graph.cards[0]?.ports.find(({ id }) => id === "incoming::plug-a"),

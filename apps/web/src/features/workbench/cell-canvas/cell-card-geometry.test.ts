@@ -143,12 +143,12 @@ describe("computeOperatorCardLayout", () => {
   it("leaves instance plug ports out of the regular port band", () => {
     const plan = computeOperatorCardLayout(card, surfaceWithPlugs(2));
     expect(plan.portBand).toEqual({ startRow: 1, heightCells: 4 });
-    // Plugs on rows 6 and 8, the "Add" row on 10.
-    expect(plan.plugBand).toEqual({ startRow: 6, heightCells: 5 });
+    // Plugs on rows 6 and 7, the "Add" row on 8.
+    expect(plan.plugBand).toEqual({ startRow: 6, heightCells: 3 });
     // One empty row between bands, and one under the config shelves.
-    expect(plan.configBand).toEqual({ startRow: 12, heightCells: 1 });
-    expect(plan.totalHeightCells).toBe(14);
-    expect(plan.portYOffsets["pages:1"]).toBe(8.5 * CELL_SIZE);
+    expect(plan.configBand).toEqual({ startRow: 10, heightCells: 1 });
+    expect(plan.totalHeightCells).toBe(12);
+    expect(plan.portYOffsets["pages:1"]).toBe(7.5 * CELL_SIZE);
   });
 
   it("adds a plug as one port pitch without moving anything above it", () => {
@@ -156,13 +156,13 @@ describe("computeOperatorCardLayout", () => {
     const after = computeOperatorCardLayout(card, surfaceWithPlugs(3));
 
     expect(after.configBand?.startRow).toBe(
-      (before.configBand?.startRow ?? 0) + 2,
+      (before.configBand?.startRow ?? 0) + 1,
     );
-    expect(after.totalHeightCells).toBe(before.totalHeightCells + 2);
+    expect(after.totalHeightCells).toBe(before.totalHeightCells + 1);
     expect(after.portBand).toEqual(before.portBand);
     expect(after.portYOffsets["in-a"]).toBe(before.portYOffsets["in-a"]);
     expect(after.portYOffsets["out-b"]).toBe(before.portYOffsets["out-b"]);
-    expect(after.portYOffsets["pages:2"]).toBe(10.5 * CELL_SIZE);
+    expect(after.portYOffsets["pages:2"]).toBe(8.5 * CELL_SIZE);
   });
 
   it("collapses the appendix to two rows and keeps four rows at least open", () => {
