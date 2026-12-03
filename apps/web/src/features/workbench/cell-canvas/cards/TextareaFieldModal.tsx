@@ -37,7 +37,10 @@ const s = stylex.create({
     resize: "none",
     paddingBlock: tokens.space3,
     paddingInline: tokens.space3,
-    fontSize: tokens.fontSizeSm,
+    fontSize: {
+      default: tokens.fontSizeSm,
+      "@media (pointer: coarse)": "16px",
+    },
     lineHeight: 1.6,
   },
   footer: {

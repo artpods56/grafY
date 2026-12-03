@@ -34,6 +34,8 @@ export const workbenchStyles = stylex.create({
     minWidth: 0,
     height: "100svh",
     overflow: "hidden",
+    // Keep native scrolling while preventing page pinch zoom over canvas controls.
+    touchAction: "pan-x pan-y",
     backgroundColor: tokens.colorBg,
     color: tokens.colorText,
   },
@@ -47,7 +49,12 @@ export const workbenchStyles = stylex.create({
     fontSize: tokens.fontSizeSm,
     zIndex: 1,
   },
-  canvas: { position: "absolute", inset: 0 },
+  canvas: {
+    position: "absolute",
+    inset: 0,
+    userSelect: "none",
+    WebkitUserSelect: "none",
+  },
   /*
    * Canvas tools dock over the canvas; the left edge belongs to app navigation.
    * On a phone the dock hugs the bottom-left corner at its content width, so the
