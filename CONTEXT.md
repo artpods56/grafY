@@ -701,6 +701,17 @@ independent; it never assembles items into one value, so mapping prompt messages
 into a completion runs one single-message conversation per message rather than
 building one conversation. Node results are whole-node entries in the result store, not per-item checkpoints.
 
+A mapped step runs every item to the end: one failed item does not stop the
+others. If any item failed, the step fails with `items_failed`, whose detail lists
+each failed item's index, reason and sentence (at most 200), with `count`, `total`,
+`attempted` and the `first` failed index; when no item succeeded and every item
+failed for the same reason, that reason is the step's instead. The step stops
+starting items after five in a row, in the order they finished, failed for the same
+reason (a provider refusing every request): items already started finish, and the
+rest are not attempted. While it runs, the step reports its own count of finished
+items as a `node.progress` frame with `unit: "items"` and an empty
+`invocation_path`, at most four a second, beside the frames its items report.
+
 A node instance participating in concurrent MAP execution must be task-reentrant.
 Its `run` calls may overlap on the same event loop, so implementations must keep
 invocation-local state in the call and must not mutate that state on the shared
