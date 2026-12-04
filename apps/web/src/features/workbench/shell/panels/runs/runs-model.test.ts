@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Run } from "@/lib/api";
 
-import { runDuration, runsModel, runWhat } from "./runs-model";
+import { changedSteps, runDuration, runsModel, runWhat } from "./runs-model";
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
 
@@ -202,5 +202,44 @@ describe("row parts", () => {
 
   it("has no duration while running", () => {
     expect(runDuration(run({ finished_at: null }))).toBeNull();
+  });
+});
+
+describe("changedSteps", () => {
+  it("lists the steps whose output this Run recorded, in step order", () => {
+    const steps = [
+      { nodeId: "read", reviewPort: "text" },
+      { nodeId: "tables", reviewPort: null },
+      { nodeId: "untouched", reviewPort: "text" },
+    ];
+    const history = {
+      read: [
+        { id: "h2", run_id: "later", current: true },
+        { id: "h1", run_id: "run-1", current: false },
+      ],
+      tables: [{ id: "t1", run_id: "run-1", current: true }],
+      untouched: [{ id: "u1", run_id: null, current: true }],
+    };
+    expect(
+      changedSteps("run-1", steps, history, {
+        read: "Read document",
+        tables: "Extract tables",
+      }),
+    ).toEqual([
+      {
+        nodeId: "read",
+        title: "Read document",
+        entryId: "h1",
+        current: false,
+        port: "text",
+      },
+      {
+        nodeId: "tables",
+        title: "Extract tables",
+        entryId: "t1",
+        current: true,
+        port: null,
+      },
+    ]);
   });
 });

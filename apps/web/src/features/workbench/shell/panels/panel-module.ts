@@ -139,6 +139,28 @@ export interface RunsPanelContext {
    * Show step. Absent where the panel cannot act (tests, sandbox).
    */
   readonly onFailureAction?: (request: RunFailureActionRequest) => void;
+  /**
+   * The open Graph's steps, in Steps order, with the output Review opens
+   * (null when none is reviewable): what an expanded Run asks the output
+   * history about (B7). Absent where the panel cannot open Review.
+   */
+  readonly historySteps?: readonly {
+    readonly nodeId: string;
+    readonly reviewPort: string | null;
+  }[];
+  readonly onShowStep?: (nodeId: string) => void;
+  /** Open output: that Run's output, read-only in Review. */
+  readonly onOpenOutput?: (
+    nodeId: string,
+    port: string,
+    entryId: string,
+  ) => void;
+  /** Compare with now: Review with that Run's output beside the current one. */
+  readonly onCompareWithNow?: (
+    nodeId: string,
+    port: string,
+    entryId: string,
+  ) => void;
 }
 
 /** One mapped step's items, as a Runs row shows them. */

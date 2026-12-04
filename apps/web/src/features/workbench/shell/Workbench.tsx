@@ -23,8 +23,11 @@ import { ModeSwitch } from "./project-bar/ModeSwitch";
 import { ReviewMode } from "./review/ReviewMode";
 import type { ReviewFilter } from "./review/review-reducer";
 import { defaultReviewTarget } from "./review/reviewable";
+import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
+import { useOutputHistory } from "./review/use-output-history";
 import {
   graphReviewableOutputs,
+  reviewableSteps,
   useReviewSession,
 } from "./review/useReviewSession";
 import { useReviewRoute } from "./review/use-review-route";
@@ -707,6 +710,18 @@ function WorkbenchBody({
     () => graphReviewableOutputs(nodes, edges, registry?.artifact_types ?? []),
     [edges, nodes, registry],
   );
+  // The open Graph's steps with the output Review opens, for the Runs
+  // panel's "What changed" (B7).
+  const historySteps = React.useMemo(
+    () =>
+      reviewableSteps(nodes, edges).map((step) => ({
+        nodeId: step.id,
+        reviewPort:
+          reviewOutputs.find((output) => output.nodeId === step.id)?.port ??
+          null,
+      })),
+    [edges, nodes, reviewOutputs],
+  );
   const isReviewable = React.useCallback(
     (nodeId: string, port: string) =>
       reviewOutputs.some(
@@ -763,13 +778,23 @@ function WorkbenchBody({
         filter?: ReviewFilter;
         edit?: boolean;
         index?: number;
+        /** `previous` or a history entry: open in Compare (§7.6). */
+        compare?: string;
+        /** A history entry, shown read-only (Runs' Open output). */
+        history?: string;
       } = {},
     ) => {
       setReviewFilter(options.filter ?? "all");
       setReviewEdit(options.edit ?? false);
       setEmptyReviewGraph(null);
       reviewRoute.open(
-        { nodeId, port, ...(options.index ? { index: options.index } : {}) },
+        {
+          nodeId,
+          port,
+          ...(options.index ? { index: options.index } : {}),
+          compare: options.compare ?? null,
+          history: options.history ?? null,
+        },
         { focusOwnsEntry: options.focusOwnsEntry },
       );
     },
@@ -1464,12 +1489,15 @@ function WorkbenchBody({
     },
     [nodes],
   );
+  const { session: authSession, logout } = useAuthSession();
   const reviewView = useReviewSession({
     workspaceId,
     projectId,
     graphId: openGraphId,
     target: reviewTarget,
     setIndex: reviewRoute.setIndex,
+    setCompare: reviewRoute.setCompare,
+    currentUserId: authSession.user_id ?? null,
     close: closeReview,
     openOutput: (output) =>
       openReviewAt(output.nodeId, output.port, {
@@ -1630,7 +1658,6 @@ function WorkbenchBody({
     reviewOpen,
   );
 
-  const { session: authSession, logout } = useAuthSession();
   const { data: invitations } = useMyWorkspaceInvitations(authSession.user_id);
   const helpExtraItems = [
     ...(commands.states["dev.canvasLab"].visible
@@ -1807,6 +1834,18 @@ function WorkbenchBody({
               pickEngineFor(nodeId);
             else if (nodeId) showStep(nodeId);
           },
+          historySteps,
+          onShowStep: showStep,
+          onOpenOutput: (nodeId, port, entryId) =>
+            openReviewAt(nodeId, port, {
+              focusOwnsEntry: canvas.focus.ownsEntry(),
+              history: entryId,
+            }),
+          onCompareWithNow: (nodeId, port, entryId) =>
+            openReviewAt(nodeId, port, {
+              focusOwnsEntry: canvas.focus.ownsEntry(),
+              compare: entryId,
+            }),
         },
       }}
     />
@@ -1963,6 +2002,27 @@ function WorkbenchBody({
   React.useEffect(() => {
     if (runOutcome && runsInView) clearRunOutcome();
   }, [clearRunOutcome, runOutcome, runsInView]);
+  // Run finished: Review the last target's output, or compare it with the
+  // one before (§7.1, §8.1), when B7 has an earlier one.
+  const runReviewTarget =
+    runOutcome?.status === "succeeded"
+      ? ([...reviewOutputs]
+          .reverse()
+          .find((output) => progressSnapshot.includes(output.nodeId)) ?? null)
+      : null;
+  const runTargetHistory = useOutputHistory({
+    workspaceId,
+    projectId,
+    graphId: openGraphId,
+    nodeId: runReviewTarget?.nodeId ?? null,
+    fingerprint: runReviewTarget
+      ? (nodeInstanceStates[runReviewTarget.nodeId]?.last_result_fingerprint ??
+        null)
+      : null,
+  });
+  const runCanCompare =
+    runReviewTarget !== null &&
+    canCompare(runTargetHistory.data?.entries ?? [], runReviewTarget.port);
   const runNotice: Notice | null = (() => {
     if (!runOutcome || running || runsInView || runOutcome.documentMoved) {
       return null;
@@ -1981,6 +2041,37 @@ function WorkbenchBody({
         channel: "run",
         kind: "success",
         title: t("notice.run.done", { count: done }),
+        actions: runReviewTarget
+          ? [
+              {
+                label: t("notice.run.review"),
+                onClick: () => {
+                  clearRunOutcome();
+                  openReviewAt(runReviewTarget.nodeId, runReviewTarget.port, {
+                    focusOwnsEntry: canvas.focus.ownsEntry(),
+                  });
+                },
+              },
+              ...(runCanCompare
+                ? [
+                    {
+                      label: t("notice.run.compare"),
+                      onClick: () => {
+                        clearRunOutcome();
+                        openReviewAt(
+                          runReviewTarget.nodeId,
+                          runReviewTarget.port,
+                          {
+                            focusOwnsEntry: canvas.focus.ownsEntry(),
+                            compare: COMPARE_PREVIOUS,
+                          },
+                        );
+                      },
+                    },
+                  ]
+                : []),
+            ]
+          : undefined,
         ...dismiss,
       };
     }
