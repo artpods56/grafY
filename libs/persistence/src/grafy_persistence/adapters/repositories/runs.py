@@ -9,7 +9,8 @@ The result row is append-once: ``put_result_if_absent`` inserts on conflict do
 nothing and then reads the row, so a fingerprint that already has a result keeps
 the original, byte for byte. The instance pointer is the only mutable record of
 an instance: a success moves the result pointer and clears the failure; a failure
-replaces the failure and preserves the previous result.
+replaces the failure and preserves the previous result. A remembered map item
+(``map_item_results``, ADR 0027) is append-once like a result.
 """
 
 import hashlib
@@ -19,11 +20,11 @@ from datetime import datetime
 from typing import cast, override
 from uuid import UUID
 
-from sqlalchemy import String, insert, select, update
+from sqlalchemy import RowMapping, String, insert, select, update
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
+from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, JsonObject
 from grafy_core.domain.artifact_outputs import (
     ArtifactOutputValue,
 )
@@ -41,6 +42,7 @@ from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import (
     FailureRecord,
     InstancePointer,
+    StoredItemResult,
     StoredResult,
 )
 from grafy_core.ports.runs import (
@@ -472,6 +474,54 @@ class SqlResultStoreRepository(ResultStoreRepositoryPort):
             )
         )
 
+    @override
+    async def get_item_result(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+    ) -> StoredItemResult | None:
+        table = schema.map_item_results
+        row = (
+            (
+                await self._session.execute(
+                    select(table).where(
+                        table.c.workspace_id == workspace_id,
+                        table.c.item_fingerprint == item_fingerprint,
+                    )
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        return None if row is None else _item_from_row(row)
+
+    @override
+    async def put_item_result_if_absent(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+        *,
+        created_at: datetime,
+    ) -> StoredItemResult:
+        table = schema.map_item_results
+        statement = _dialect_insert(self._session, table).values(
+            workspace_id=workspace_id,
+            item_fingerprint=item_fingerprint,
+            outputs=dict(outputs),
+            output_metadata=output_metadata,
+            created_at=created_at,
+        )
+        await self._session.execute(statement.on_conflict_do_nothing())
+        # As for results: on a conflict the original item is the answer.
+        stored = await self.get_item_result(workspace_id, item_fingerprint)
+        if stored is None:
+            raise RuntimeError(
+                f"Map item {item_fingerprint!r} was not stored in its Workspace"
+            )
+        return stored
+
 
 def _pointer_insert(
     session: AsyncSession,
@@ -494,6 +544,15 @@ def _result_from_row(row) -> StoredResult:
     return StoredResult(
         fingerprint=cast(str, row["fingerprint"]),
         outputs=cast(dict[str, ArtifactOutputValue], row["outputs"]),
+        created_at=row["created_at"],
+    )
+
+
+def _item_from_row(row: RowMapping) -> StoredItemResult:
+    return StoredItemResult(
+        item_fingerprint=cast(str, row["item_fingerprint"]),
+        outputs=cast(dict[str, ArtifactOutputValue], row["outputs"]),
+        output_metadata=cast(JsonObject, row["output_metadata"]),
         created_at=row["created_at"],
     )
 

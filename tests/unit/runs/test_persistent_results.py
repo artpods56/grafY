@@ -122,6 +122,24 @@ async def test_store_writes_through_its_own_transaction_and_reads_after_restart(
 
 
 @pytest.mark.asyncio
+async def test_a_map_item_survives_a_restart_and_stays_in_its_workspace(
+    database: Database,
+) -> None:
+    item = "c" * 64
+    ref = _ref(uuid4())
+    store = _store(database, WORKSPACE_ONE)
+    stored = await store.put_item_result(item, {"text": ref}, {"page": 3})
+
+    restarted = _store(database, WORKSPACE_ONE)
+    reloaded = await restarted.get_item_result(item)
+    assert reloaded is not None
+    assert reloaded.created_at == stored.created_at
+    assert reloaded.outputs["text"].artifact_id == ref.artifact_id  # type: ignore[union-attr]
+    assert reloaded.output_metadata == {"page": 3}
+    assert await _store(database, WORKSPACE_TWO).get_item_result(item) is None
+
+
+@pytest.mark.asyncio
 async def test_concurrent_appends_on_one_fingerprint_keep_a_single_original(
     database: Database,
 ) -> None:

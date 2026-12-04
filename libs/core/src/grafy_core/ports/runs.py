@@ -10,10 +10,16 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from grafy_core.artifacts import JsonObject
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.runs import Run
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.results import FailureRecord, InstancePointer, StoredResult
+from grafy_core.kernel.results import (
+    FailureRecord,
+    InstancePointer,
+    StoredItemResult,
+    StoredResult,
+)
 from grafy_core.ports.transactions import TransactionPort
 
 
@@ -102,6 +108,26 @@ class ResultStoreRepositoryPort(Protocol):
         failure: FailureRecord,
     ) -> None:
         """Keep the last result pointer; replace the last failure."""
+        ...
+
+    async def get_item_result(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+    ) -> StoredItemResult | None:
+        """A remembered item of a mapped step (ADR 0027)."""
+        ...
+
+    async def put_item_result_if_absent(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+        *,
+        created_at: datetime,
+    ) -> StoredItemResult:
+        """Append once. An item key that already has an item keeps it unchanged."""
         ...
 
 

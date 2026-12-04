@@ -30,7 +30,7 @@ from grafy_core.domain.projects import (
 )
 from grafy_core.domain.runs import Run
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.results import InstancePointer, StoredResult
+from grafy_core.kernel.results import InstancePointer, StoredItemResult, StoredResult
 
 
 def clone[T](value: T) -> T:
@@ -115,6 +115,11 @@ class InMemoryDataStore:
     pointers: dict[tuple[UUID, InstanceKey], InstancePointer] = field(
         default_factory=dict[tuple[UUID, InstanceKey], InstancePointer]
     )
+    # (workspace_id, item_fingerprint). Remembered map items, append-only like
+    # node_results (ADR 0027).
+    map_item_results: dict[tuple[UUID, str], StoredItemResult] = field(
+        default_factory=dict[tuple[UUID, str], StoredItemResult]
+    )
     # The browser read joins identity in: which Workspaces a user can see, what
     # each is called, and what its users are called. This store holds no User or
     # Workspace aggregate, so a test states those three things outright. A user
@@ -153,6 +158,7 @@ class InMemoryDataStore:
         self.agent_turns = clone(other.agent_turns)
         self.node_results = clone(other.node_results)
         self.pointers = clone(other.pointers)
+        self.map_item_results = clone(other.map_item_results)
         self.workspace_locations = clone(other.workspace_locations)
         self.workspace_packs = clone(other.workspace_packs)
         self.workspace_members = clone(other.workspace_members)
