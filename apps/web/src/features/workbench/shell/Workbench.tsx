@@ -1341,6 +1341,16 @@ function WorkbenchBody({
             if (nodeIds.length === 0) commands.run("run.outOfDate");
             else runWorkflow("selected", nodeIds);
           },
+          onFailureAction: ({ action, graphId, nodeId, engineNodeId }) => {
+            if (graphId !== openGraphId) return;
+            const engineId =
+              engineNodeId ??
+              (nodeId ? runFlow.enginesOf(nodeId)[0]?.id : null);
+            if (action === "step.addKey" && engineId) openAddKey(engineId);
+            else if (action === "step.pickEngine" && nodeId)
+              pickEngineFor(nodeId);
+            else if (nodeId) showStep(nodeId);
+          },
         },
       }}
     />

@@ -4,6 +4,8 @@ import type { LucideIcon } from "lucide-react";
 import type { NodeRegistry } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 
+import type { FailureAction } from "../run/failure-copy";
+
 /** What every panel body is handed by the panel host. */
 export interface PanelContext {
   readonly workspaceId: string;
@@ -46,6 +48,21 @@ export interface RunsPanelContext {
   readonly onRun: () => void;
   /** Run these steps again (`runs.runAgain`). */
   readonly onRunAgain: (graphId: string, nodeIds: readonly string[]) => void;
+  /**
+   * A failed Run's action on the open Graph (§7.4): Add key, Pick an engine,
+   * Show step. Absent where the panel cannot act (tests, sandbox).
+   */
+  readonly onFailureAction?: (request: RunFailureActionRequest) => void;
+}
+
+/** What a failed Run's action button asks the Workbench to do. */
+export interface RunFailureActionRequest {
+  readonly action: FailureAction;
+  readonly graphId: string;
+  /** The failed step, when the Run named it. */
+  readonly nodeId: string | null;
+  /** The engine a key failure names. */
+  readonly engineNodeId: string | null;
 }
 
 /** The facts a badge is read from (§4 F5). Later slices add their own. */

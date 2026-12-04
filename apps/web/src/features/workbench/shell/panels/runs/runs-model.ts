@@ -1,11 +1,15 @@
 import { formatDate, formatRelative, t, type MessageKey } from "@/lib/i18n";
 import type { Run, RunStatus } from "@/lib/api";
 
+import { failureCopy, type FailureCopy } from "../../run/failure-copy";
+import { readFailureCopy } from "../../run/read-failure";
+
 /**
  * The Runs panel's rows (§7.3), pure. Status words replace raw statuses, the
- * "what" names steps by their titles, and a person is "you" or "another
- * member": never a UUID, and never a read of `/members` (owner-only). The
- * starter's name arrives with B1 (`started_by`, slice 09).
+ * "what" names steps by their titles, and a person is "you", their name from
+ * `started_by` (resolved by the server, B1), or "a former member": never a
+ * UUID, and never a read of `/members` (owner-only). A failed Run carries its
+ * outcome sentence from `error_code` (§7.4).
  */
 
 /** `cancelled` is in the domain even where an older schema omits it. */
@@ -44,6 +48,10 @@ export interface RunRow {
   readonly graphId: string;
   /** The raw error, kept only for Technical details. */
   readonly error: string | null;
+  /** The outcome sentence and its action, for a failed or interrupted Run. */
+  readonly failure: FailureCopy | null;
+  /** The first failed step (`error_detail.step.node_id`), when named. */
+  readonly failedNodeId: string | null;
 }
 
 export interface RunsModelInput {
@@ -83,16 +91,49 @@ export function runWhat(
 }
 
 export function runBy(
-  run: Pick<Run, "started_by_user_id">,
+  run: Pick<Run, "started_by_user_id"> & {
+    readonly started_by?: Run["started_by"];
+  },
   currentUserId: string | null,
 ): string {
-  if (
-    run.started_by_user_id !== null &&
-    run.started_by_user_id === currentUserId
-  ) {
+  const starterId = run.started_by?.id ?? run.started_by_user_id;
+  if (starterId !== null && starterId === currentUserId) {
     return t("runs.by.you");
   }
+  if (run.started_by) {
+    return run.started_by.display_name
+      ? t("runs.by.name", { name: run.started_by.display_name })
+      : t("runs.by.former");
+  }
   return t("runs.by.member");
+}
+
+function failedStepId(run: Run): string | null {
+  const step = run.error_detail?.step;
+  if (step === null || typeof step !== "object") return null;
+  const nodeId = (step as Record<string, unknown>).node_id;
+  return typeof nodeId === "string" ? nodeId : null;
+}
+
+/** The outcome sentence of a Run that did not finish well. */
+export function runFailure(
+  run: Run,
+  nodeTitles: Readonly<Record<string, string>>,
+): FailureCopy | null {
+  if (run.status === "interrupted") {
+    return failureCopy({ code: "interrupted", step: "" });
+  }
+  if (run.status !== "failed") return null;
+  const failedId = failedStepId(run);
+  const firstTarget = run.targets[0]?.node_id;
+  const step =
+    (failedId && nodeTitles[failedId]) ??
+    (firstTarget && nodeTitles[firstTarget]) ??
+    t("runs.what.unknown");
+  return readFailureCopy(
+    { code: run.error_code, detail: run.error_detail, message: run.error },
+    { step, titleOf: (id) => nodeTitles[id] },
+  );
 }
 
 /** "12 s", "3 min", "2 h"; null while still running. */
@@ -130,12 +171,15 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
       .map((target) => target.node_id),
     graphId: run.graph_id,
     error: run.error,
+    failure: runFailure(run, input.nodeTitles),
+    failedNodeId: failedStepId(run),
   };
 }
 
 /**
- * Running now, then Earlier by day. "This graph" filters the 50 rows the list
- * returns until the route can page one Graph (B1).
+ * Running now, then Earlier by day. "This graph" asks the route for one
+ * Graph's Runs (`graph_id`); the filter here only keeps a stale page honest
+ * while the scope switches.
  */
 export function runsModel(input: RunsModelInput): RunsModel {
   const runs =
