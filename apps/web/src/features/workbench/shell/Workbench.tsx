@@ -21,19 +21,6 @@ import {
 } from "../artifacts/side-panel/library-drag";
 import * as stylex from "@stylexjs/stylex";
 import { Toast } from "@base-ui/react/toast";
-import {
-  Cable,
-  Circle,
-  Copy,
-  FilePlus2,
-  History,
-  Layers,
-  LayoutGrid,
-  Plus,
-  Square,
-  Trash2,
-  Type,
-} from "lucide-react";
 
 import { ExecutionHistoryDrawer } from "../execution/ExecutionHistoryDrawer";
 import { WorkbenchSidePanel } from "../artifacts/side-panel/WorkbenchSidePanel";
@@ -42,14 +29,8 @@ import {
   type SidePanelViewId,
 } from "../artifacts/side-panel/workbench-side-panel-state";
 import { GraphRoomRecoveryNotice } from "../collaboration/GraphRoomRecoveryNotice";
-import { CanvasCleanupNotice } from "./CanvasCleanupNotice";
-import { CanvasCleanupPopover } from "./CanvasCleanupPopover";
-import { EngineConnectNotice } from "./EngineConnectNotice";
-import { GlobalIssueToastList, type GlobalIssue } from "./GlobalIssueToastList";
-import { LinkedViewActivityToast } from "./LinkedViewActivityToast";
+import type { GlobalIssue } from "./GlobalIssueToastList";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
-import { ArtifactEditorDialog } from "../artifacts/editors/ArtifactEditorDialog";
-import { SelectionLinkDialog } from "../artifacts/selection-links/SelectionLinkDialog";
 import { SelectionLinksContext } from "../artifacts/selection-links/SelectionLinksContext";
 import {
   selectionLinkCapability,
@@ -57,8 +38,6 @@ import {
 } from "../artifacts/selection-links/selection-links-reducer";
 import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLinks";
 import type { ArtifactEditorSession } from "../artifacts/editors/types";
-import { ArtifactFolderDropDialog } from "../artifacts/ArtifactFolderDropDialog";
-import { ConnectionRouteDialog } from "../authoring/ConnectionRouteDialog";
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
 import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
 import {
@@ -68,7 +47,17 @@ import {
   type CanvasPlacementTarget,
 } from "./initiatingGraphPlacement";
 import { workbenchStyles as s } from "./Workbench.styles";
-import { NodeSelector } from "../config-ui/NodeSelector";
+import { isOnCanvasPane } from "./canvas-host/canvas-dom-contract";
+import { fitObstacles } from "./canvas-host/fit-obstacles";
+import {
+  PresenceAwareCellCanvas,
+  isInlineEditableTiffRegions,
+} from "./canvas-host/PresenceAwareCellCanvas";
+import { DialogHost } from "./dialogs/DialogHost";
+import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
+import { NoticeHost } from "./notices/NoticeHost";
+import { SelectionBar } from "./toolbar/SelectionBar";
+import { ToolDock } from "./toolbar/ToolDock";
 import {
   CanvasContextMenu,
   type CanvasMenuActions,
@@ -89,18 +78,12 @@ import {
   CellPipeInspector,
   type CellInspectedPipe,
 } from "../cell-canvas/CellPipeInspector";
-import {
-  NodeLivePreviewModal,
-  type NodeLivePreviewTarget,
-} from "../artifacts/NodeLivePreviewModal";
+import type { NodeLivePreviewTarget } from "../artifacts/NodeLivePreviewModal";
 import {
   catalogNodeKey,
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../authoring/node-catalog";
-import { Button, IconButton } from "@/components/ui/button";
-import { phoneTouch } from "@/components/ui/touch-target";
-import type { ScreenBox } from "../cell-canvas/cell-fit-clearance";
 import { isUnderCardsFrame } from "../cell-canvas/cell-canvas-interaction-reducer";
 import { swapCandidates, type SwapLink } from "../authoring/node-swap";
 import { createUuid } from "@/features/workbench/authoring/uuid";
@@ -118,11 +101,7 @@ import { validateConfig } from "../config-ui/config-schema";
 import { useNodeSecrets } from "../execution/useNodeSecrets";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
-import {
-  PresenceOverlay,
-  toRoomRenameProjectCommand,
-  type ProjectRoomPresenceStore,
-} from "../collaboration";
+import { PresenceOverlay, toRoomRenameProjectCommand } from "../collaboration";
 import {
   useWorkbenchSyncReducer,
   type PresentationRoomSync,
@@ -258,10 +237,9 @@ import {
   useCanvasSelection,
   withoutPresentationSelection,
 } from "../authoring/workbench-canvas-selection";
-import {
-  CellCanvas,
-  type CellCanvasHandle,
-  type CellCanvasProps,
+import type {
+  CellCanvasHandle,
+  CellCanvasProps,
 } from "../cell-canvas/CellCanvas";
 import { CanvasZoomControls } from "../cell-canvas/CanvasZoomControls";
 import {
@@ -283,7 +261,6 @@ import {
   buildCleanupUndoPlan,
   buildWorkbenchCellScene,
   cellConnectionToWorkbenchConnection,
-  cellRemotePeersFromParticipants,
   mergeCleanupUndoSnapshots,
   partitionCellMoves,
   partitionCellRemovals,
@@ -320,79 +297,11 @@ import {
   type NodeSpec,
   type RunEdgeCollectionMode,
 } from "@/lib/api";
-import { tokens } from "@/lib/stylex/tokens.stylex";
-
-/** What a Project with no Graph in it shows where the canvas would be. */
-const emptyProjectStyles = stylex.create({
-  panel: {
-    position: "absolute",
-    zIndex: 20,
-    inset: 0,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "8px",
-    padding: "24px",
-    textAlign: "center",
-    backgroundColor: tokens.colorBg,
-    color: tokens.colorText,
-  },
-  title: { fontSize: "15px", fontWeight: 600 },
-  body: {
-    fontSize: "13px",
-    lineHeight: 1.5,
-    maxWidth: "380px",
-    color: tokens.colorMuted,
-  },
-});
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
   maxZoom: 0.88,
 };
-
-/** The phone layouts, matching the chrome's own breakpoints. */
-const COMPACT_CANVAS_QUERY = "(max-width: 720px), (max-height: 500px)";
-
-/**
- * What floats over the canvas on a phone, as it is laid out now: everything
- * tagged `data-canvas-fit-clearance`, plus the app's fixed mobile header. There
- * the chrome covers a third of the canvas, so a fit must keep clear of it; on a
- * larger screen the fit's padding already does, and this returns null.
- */
-function compactCanvasChrome(): ScreenBox[] | null {
-  if (!window.matchMedia(COMPACT_CANVAS_QUERY).matches) return null;
-  const boxes: ScreenBox[] = [];
-  const chrome = document.querySelectorAll(
-    '[data-canvas-fit-clearance="true"], header',
-  );
-  for (const element of chrome) {
-    if (
-      element.tagName === "HEADER" &&
-      window.getComputedStyle(element).position !== "fixed"
-    ) {
-      continue;
-    }
-    const rect = element.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) continue;
-    boxes.push({
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      bottom: rect.bottom,
-    });
-  }
-  return boxes;
-}
-
-function deleteSelectionTitle(nodeCount: number, pipeCount: number): string {
-  const parts: string[] = [];
-  if (nodeCount) parts.push(`${nodeCount} node${nodeCount === 1 ? "" : "s"}`);
-  if (pipeCount) parts.push(`${pipeCount} pipe${pipeCount === 1 ? "" : "s"}`);
-  if (parts.length === 0) return "Select nodes or pipes to delete";
-  return `Delete the selected ${parts.join(" and ")}`;
-}
 
 interface WorkbenchProps {
   workspaceId: string;
@@ -408,49 +317,6 @@ interface WorkbenchProps {
 interface ActiveArtifactViewerActivity {
   activity: ArtifactViewerActivity;
   revision: number;
-}
-
-interface PresenceAwareCellCanvasProps extends Omit<
-  CellCanvasProps,
-  "remotePeers"
-> {
-  presenceStore: ProjectRoomPresenceStore;
-  localSessionId: string | null;
-  graphId: string | null;
-}
-
-/** Subscribes to room presence without re-rendering the workbench. */
-function PresenceAwareCellCanvas({
-  presenceStore,
-  localSessionId,
-  graphId,
-  ...canvasProps
-}: PresenceAwareCellCanvasProps) {
-  const participants = React.useSyncExternalStore(
-    presenceStore.subscribe,
-    () => presenceStore.getParticipants(),
-    () => presenceStore.getParticipants(),
-  );
-  const remotePeers = React.useMemo(
-    () =>
-      cellRemotePeersFromParticipants(participants, localSessionId, graphId),
-    [graphId, localSessionId, participants],
-  );
-  return (
-    <CellCanvas
-      {...canvasProps}
-      remotePeers={remotePeers}
-      remoteDragScope={graphId}
-    />
-  );
-}
-
-function isInlineEditableTiffRegions(ref: ArtifactRef): boolean {
-  return (
-    ref.schema_version === 1 &&
-    (ref.artifact_type === "ocr.tiff_text_regions" ||
-      ref.artifact_type === "ocr.tiff_recognized_text")
-  );
 }
 
 export function Workbench(props: WorkbenchProps) {
@@ -2995,11 +2861,6 @@ function WorkbenchBody({
     return () => window.clearTimeout(timeout);
   }, [dismissArtifactViewerActivity, latestArtifactViewerActivity]);
 
-  // Firefox uses autocomplete to control restored dynamic button state, but
-  // React's button typings omit that browser-specific attribute.
-  const firefoxDynamicButtonProps: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-    autoComplete: "off";
-  } = { autoComplete: "off" };
   const viewerActivity = latestArtifactViewerActivity?.value.activity ?? null;
   const dismissLinkedView = React.useCallback(() => {
     if (!latestArtifactViewerActivity) return;
@@ -4086,12 +3947,7 @@ function WorkbenchBody({
     const target = askForNode
       ? null
       : document.elementFromPoint(event.clientPoint.x, event.clientPoint.y);
-    if (
-      !askForNode &&
-      (!target?.closest('[data-cell-canvas="true"]') ||
-        target.closest('[data-cell-canvas-chrome="true"]'))
-    )
-      return;
+    if (!askForNode && !isOnCanvasPane(target)) return;
     if (
       event.direction === "downstream" &&
       event.sourcePortId === ARTIFACT_CARD_OUTPUT_HANDLE
@@ -4244,93 +4100,6 @@ function WorkbenchBody({
         }
       : undefined;
 
-  const showArtifactCollect =
-    collectSpec !== null
-      ? selectedCollectionSources.length > 1
-      : collectsIntoSequence;
-  const showTidySelection = selectedForegroundCount > 1;
-  const selectionToolbar =
-    showArtifactCollect || showTidySelection || connectCardId ? (
-      <>
-        <span {...stylex.props(s.selectionLabel)}>
-          {selectedNodeCount} selected
-        </span>
-        <span aria-hidden="true" {...stylex.props(s.selectionDivider)} />
-        {collectSpec ? (
-          selectedCollectionSources.length > 1 ? (
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              disabled={
-                !localAuthoringEnabled || Boolean(collectionDisabledReason)
-              }
-              title={
-                collectionDisabledReason ??
-                `Collect ${selectedCollectionSources.length} selected artifacts into one collection`
-              }
-              xstyle={s.dockTouch}
-              onClick={collectSelectedArtifacts}
-            >
-              <Layers size={13} />
-              Collect
-            </Button>
-          ) : null
-        ) : collectsIntoSequence ? (
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={
-              !collectedArtifactRefs ||
-              !localAuthoringEnabled ||
-              Boolean(groupingDisabledReason)
-            }
-            title={
-              groupingDisabledReason ??
-              (collectedArtifactRefs
-                ? selectedArtifactCards.length === 1
-                  ? "Put this artifact in a sequence"
-                  : `Collect ${selectedArtifactCards.length} selected artifacts into an ordered sequence`
-                : "Select artifacts of the same type to collect")
-            }
-            xstyle={s.dockTouch}
-            onClick={collectSelectedArtifacts}
-          >
-            <Layers size={13} />
-            Collect
-          </Button>
-        ) : null}
-        {connectCardId ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            title="Connect a port on this card by name"
-            xstyle={s.dockTouch}
-            onClick={() => cellCanvasHandle?.openPortChooser(connectCardId)}
-          >
-            <Cable size={13} />
-            Connect
-          </Button>
-        ) : null}
-        {showTidySelection ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!canTidySelection}
-            title="Resize and arrange the selected cards left to right"
-            xstyle={s.dockTouch}
-            onClick={() => runCanvasCleanup("selected")}
-          >
-            <LayoutGrid size={13} />
-            Tidy up
-          </Button>
-        ) : null}
-      </>
-    ) : null;
-
   return (
     <main {...stylex.props(s.shell)}>
       <span
@@ -4362,31 +4131,10 @@ function WorkbenchBody({
         onPointerLeave={onCanvasPointerLeave}
       >
         {projectHasNoGraph ? (
-          <div role="status" {...stylex.props(emptyProjectStyles.panel)}>
-            <p {...stylex.props(emptyProjectStyles.title)}>
-              This Project holds no Graphs.
-            </p>
-            <p {...stylex.props(emptyProjectStyles.body)}>
-              A Graph is the canvas of nodes you compute with. Add one to start
-              building here.
-            </p>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              disabled={!canSubmitRoomCommands}
-              title={
-                canSubmitRoomCommands
-                  ? "Add a Graph to this Project"
-                  : "Editing is paused until the Project room is ready."
-              }
-              xstyle={phoneTouch.rail}
-              onClick={addProjectGraph}
-            >
-              <Plus size={13} />
-              Add a Graph
-            </Button>
-          </div>
+          <EmptyProjectPanel
+            canAdd={canSubmitRoomCommands}
+            onAddGraph={addProjectGraph}
+          />
         ) : null}
         {projectRoom.head && projectRoom.head.document.graphs.length > 0 ? (
           <GraphSwitcher
@@ -4441,7 +4189,7 @@ function WorkbenchBody({
                 selectedPipeIds={selectedEdgeIdSet}
                 inspectedPipeId={activeInspectedPipe?.pipe.edge.id ?? null}
                 autoFitOnMount={false}
-                getFitObstacles={compactCanvasChrome}
+                getFitObstacles={fitObstacles}
                 exposeDebugApi={process.env.NODE_ENV !== "production"}
                 onHandleReady={setCellCanvasHandle}
                 onViewportZoomChange={setViewportZoom}
@@ -4562,19 +4310,25 @@ function WorkbenchBody({
                   )
                 }
               >
-                {selectionToolbar ? (
-                  <div
-                    data-cell-canvas-chrome="true"
-                    data-canvas-fit-clearance="true"
-                    {...stylex.props(
-                      s.selectionToolbar,
-                      s.cellSelectionToolbar,
-                    )}
-                    onPointerDown={(event) => event.stopPropagation()}
-                  >
-                    {selectionToolbar}
-                  </div>
-                ) : null}
+                <SelectionBar
+                  selectedNodeCount={selectedNodeCount}
+                  authoringEnabled={localAuthoringEnabled}
+                  collectionMode={collectSpec !== null}
+                  collectionSourceCount={selectedCollectionSources.length}
+                  collectionDisabledReason={collectionDisabledReason}
+                  collectsIntoSequence={collectsIntoSequence}
+                  sequenceValuesKnown={Boolean(collectedArtifactRefs)}
+                  sequenceArtifactCount={selectedArtifactCards.length}
+                  groupingDisabledReason={groupingDisabledReason}
+                  onCollect={collectSelectedArtifacts}
+                  connectCardId={connectCardId}
+                  onConnect={(cardId) =>
+                    cellCanvasHandle?.openPortChooser(cardId)
+                  }
+                  selectedForegroundCount={selectedForegroundCount}
+                  canTidySelection={canTidySelection}
+                  onTidySelection={() => runCanvasCleanup("selected")}
+                />
                 {registry && activeContextualDiscovery ? (
                   <CellContextualNodeDiscovery
                     key={`${activeContextualDiscovery.sourceNodeId}:${JSON.stringify(activeContextualDiscovery.sourceEndpoint)}:${activeContextualDiscovery.slot.col}:${activeContextualDiscovery.slot.row}`}
@@ -4645,18 +4399,6 @@ function WorkbenchBody({
         </NodeMenuRegistryContext.Provider>
       </section>
 
-      <LinkedViewActivityToast
-        activity={viewerActivity}
-        onRetry={viewerActivity?.retry}
-        onDismiss={
-          viewerActivity &&
-          (viewerActivity.state === "warning" ||
-            viewerActivity.state === "error")
-            ? dismissLinkedView
-            : undefined
-        }
-      />
-
       {canvasLabEnabled && labPanelOpen && (
         <CanvasLabPanel
           close={() => setLabPanelOpen(false)}
@@ -4664,211 +4406,65 @@ function WorkbenchBody({
         />
       )}
 
-      <aside
-        aria-label="Canvas actions"
-        data-canvas-fit-clearance="true"
-        {...stylex.props(s.toolDock)}
-      >
-        <IconButton
-          size="lg"
-          variant="ghost"
-          label="Add node"
-          title="Add node"
-          aria-pressed={libraryOpen}
-          disabled={!registry || !localAuthoringEnabled}
-          xstyle={[
-            s.dockTouch,
-            s.dockButton,
-            libraryOpen && s.dockButtonActive,
-          ]}
-          {...firefoxDynamicButtonProps}
-          onClick={() => {
-            closeGraphBrowser();
-            setLabPanelOpen(false);
-            toggleLibrary();
-          }}
-        >
-          <Plus size={14} />
-        </IconButton>
-        <IconButton
-          size="lg"
-          variant="ghost"
-          label="Create artifact"
-          title="Create artifact"
-          disabled={!localAuthoringEnabled}
-          xstyle={[s.dockTouch, s.dockButton]}
-          {...firefoxDynamicButtonProps}
-          onClick={() => {
-            closeGraphBrowser();
-            setLibraryOpen(false);
-            setLabPanelOpen(false);
-            openCreateArtifact();
-          }}
-        >
-          <FilePlus2 size={14} />
-        </IconButton>
-        <div {...stylex.props(s.shapesMenuWrap)}>
-          <IconButton
-            size="lg"
-            variant="ghost"
-            label="Add shape or text"
-            title="Add documentation shapes"
-            aria-pressed={shapesMenuOpen}
-            disabled={!localAuthoringEnabled}
-            aria-expanded={shapesMenuOpen}
-            aria-haspopup="menu"
-            xstyle={[
-              s.dockTouch,
-              s.dockButton,
-              shapesMenuOpen && s.dockButtonActive,
-            ]}
-            onClick={() => {
-              closeGraphBrowser();
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              toggleShapesMenu();
-            }}
-          >
-            <Type size={14} />
-          </IconButton>
-          {shapesMenuOpen ? (
-            <div role="menu" {...stylex.props(s.shapesMenu)}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                role="menuitem"
-                xstyle={s.railMenuButton}
-                onClick={() => addAnnotation("text")}
-              >
-                <Type size={14} />
-                Text
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                role="menuitem"
-                xstyle={s.railMenuButton}
-                onClick={() => addAnnotation("rectangle")}
-              >
-                <Square size={14} />
-                Square
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                role="menuitem"
-                xstyle={s.railMenuButton}
-                onClick={() => addAnnotation("ellipse")}
-              >
-                <Circle size={14} />
-                Circle
-              </Button>
-            </div>
-          ) : null}
-        </div>
-        <span aria-hidden="true" {...stylex.props(s.railDivider)} />
-        <IconButton
-          size="lg"
-          variant="ghost"
-          label="Runs"
-          title={
-            projectId
-              ? "Browse this Project's Runs"
-              : "Save the Project to browse its Runs"
-          }
-          disabled={!projectId}
-          xstyle={[s.dockTouch, s.dockButton]}
-          onClick={(event) => {
-            setLibraryOpen(false);
-            setLabPanelOpen(false);
-            executionHistoryReturnFocusRef.current = event.currentTarget;
-            openExecutionHistory({ nodeId: null, executionId: null });
-          }}
-        >
-          <History size={14} />
-        </IconButton>
-        <span aria-hidden="true" {...stylex.props(s.railDivider)} />
-        <div ref={cleanupWrapRef} {...stylex.props(s.shapesMenuWrap)}>
-          <IconButton
-            size="lg"
-            variant="ghost"
-            label="Clean up canvas"
-            title={
-              foregroundCardCount
-                ? "Configure and run canvas cleanup"
-                : "Add cards to clean up the canvas"
-            }
-            aria-pressed={cleanupPanelOpen}
-            aria-expanded={cleanupPanelOpen}
-            aria-haspopup="dialog"
-            disabled={!canCleanUpCanvas}
-            xstyle={[
-              s.dockTouch,
-              s.dockButton,
-              cleanupPanelOpen && s.dockButtonActive,
-            ]}
-            onClick={() => {
-              closeGraphBrowser();
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              closeCanvasPopovers(false);
-              setCleanupPanelOpen((open) => !open);
-            }}
-          >
-            <LayoutGrid size={14} />
-          </IconButton>
-          {cleanupPanelOpen && canCleanUpCanvas ? (
-            <CanvasCleanupPopover
-              params={cleanupParams}
-              onChange={setCleanupParams}
-              onReset={() => setCleanupParams(DEFAULT_CELL_CLEANUP_PARAMS)}
-              onApply={(scope) => runCanvasCleanup(scope)}
-              onUndo={undoCanvasCleanup}
-              onRevertInitial={revertCanvasCleanupToInitial}
-              onClose={() => setCleanupPanelOpen(false)}
-              selectedCount={selectedForegroundCount}
-              canApply={canCleanUpCanvas}
-              undoCount={cleanupUndoCount}
-            />
-          ) : null}
-        </div>
-        <IconButton
-          size="lg"
-          variant="ghost"
-          label="Duplicate"
-          title={
-            selectedWorkflowCount || selectedViewerCount
-              ? `Duplicate ${selectedWorkflowCount + selectedViewerCount} selected node${selectedWorkflowCount + selectedViewerCount === 1 ? "" : "s"}`
-              : "Select one or more nodes to duplicate"
-          }
-          disabled={
-            (!selectedWorkflowCount && !selectedViewerCount) ||
-            !localAuthoringEnabled
-          }
-          xstyle={[s.dockTouch, s.dockButton, s.dockSelectionAction]}
-          onClick={duplicateSelectedNodes}
-        >
-          <Copy size={14} />
-        </IconButton>
-        <IconButton
-          size="lg"
-          variant="danger"
-          label="Delete"
-          title={deleteSelectionTitle(selectedNodeCount, selectedPipeCount)}
-          disabled={
-            !canvasReady ||
-            (!selectedNodeCount && !selectedPipeCount) ||
-            !localAuthoringEnabled
-          }
-          xstyle={[s.dockTouch, s.dockDangerButton, s.dockSelectionAction]}
-          onClick={deleteSelection}
-        >
-          <Trash2 size={14} />
-        </IconButton>
-      </aside>
+      <ToolDock
+        registryReady={Boolean(registry)}
+        authoringEnabled={localAuthoringEnabled}
+        canvasReady={canvasReady}
+        projectId={projectId}
+        libraryOpen={libraryOpen}
+        onAddNode={() => {
+          closeGraphBrowser();
+          setLabPanelOpen(false);
+          toggleLibrary();
+        }}
+        onCreateArtifact={() => {
+          closeGraphBrowser();
+          setLibraryOpen(false);
+          setLabPanelOpen(false);
+          openCreateArtifact();
+        }}
+        shapesMenuOpen={shapesMenuOpen}
+        onToggleShapesMenu={() => {
+          closeGraphBrowser();
+          setLibraryOpen(false);
+          setLabPanelOpen(false);
+          toggleShapesMenu();
+        }}
+        onAddAnnotation={(kind) => addAnnotation(kind)}
+        onOpenRuns={(button) => {
+          setLibraryOpen(false);
+          setLabPanelOpen(false);
+          executionHistoryReturnFocusRef.current = button;
+          openExecutionHistory({ nodeId: null, executionId: null });
+        }}
+        cleanupWrapRef={cleanupWrapRef}
+        cleanupPanelOpen={cleanupPanelOpen}
+        canCleanUpCanvas={canCleanUpCanvas}
+        foregroundCardCount={foregroundCardCount}
+        onToggleCleanupPanel={() => {
+          closeGraphBrowser();
+          setLibraryOpen(false);
+          setLabPanelOpen(false);
+          closeCanvasPopovers(false);
+          setCleanupPanelOpen((open) => !open);
+        }}
+        cleanup={{
+          params: cleanupParams,
+          onChange: setCleanupParams,
+          onReset: () => setCleanupParams(DEFAULT_CELL_CLEANUP_PARAMS),
+          onApply: (scope) => runCanvasCleanup(scope),
+          onUndo: undoCanvasCleanup,
+          onRevertInitial: revertCanvasCleanupToInitial,
+          onClose: () => setCleanupPanelOpen(false),
+          selectedCount: selectedForegroundCount,
+          undoCount: cleanupUndoCount,
+        }}
+        duplicateCount={selectedWorkflowCount + selectedViewerCount}
+        onDuplicate={duplicateSelectedNodes}
+        selectedNodeCount={selectedNodeCount}
+        selectedPipeCount={selectedPipeCount}
+        onDelete={deleteSelection}
+      />
 
       <CanvasZoomControls
         zoom={viewportZoom}
@@ -4879,22 +4475,24 @@ function WorkbenchBody({
         onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
       />
 
-      <Toast.Provider timeout={8000} limit={3} toastManager={toastManager}>
-        <GlobalIssueToastList
-          issues={globalIssues}
-          onDismiss={dismissGlobalIssue}
-        />
-      </Toast.Provider>
-      <EngineConnectNotice
-        lead={engineConnectNotice?.lead ?? null}
-        onUndo={undoEngineConnect}
-        onDismiss={dismissEngineConnectNotice}
-      />
-      <CanvasCleanupNotice
-        noticeKey={activeCleanupToast?.key ?? null}
-        lead={activeCleanupToast?.lead ?? null}
-        onUndo={undoCanvasCleanup}
-        onDismiss={() =>
+      <NoticeHost
+        viewerActivity={viewerActivity}
+        onDismissViewerActivity={
+          viewerActivity &&
+          (viewerActivity.state === "warning" ||
+            viewerActivity.state === "error")
+            ? dismissLinkedView
+            : undefined
+        }
+        toastManager={toastManager}
+        globalIssues={globalIssues}
+        onDismissGlobalIssue={dismissGlobalIssue}
+        engineConnectLead={engineConnectNotice?.lead ?? null}
+        onUndoEngineConnect={undoEngineConnect}
+        onDismissEngineConnect={dismissEngineConnectNotice}
+        cleanupNotice={activeCleanupToast}
+        onUndoCleanup={undoCanvasCleanup}
+        onDismissCleanup={() =>
           setCleanupHistory((current) =>
             current ? { ...current, toast: null } : null,
           )
@@ -4951,81 +4549,30 @@ function WorkbenchBody({
         }}
       />
 
-      {registry ? (
-        <NodeSelector
-          open={libraryOpen}
-          registry={registry}
-          activeGraphId={openGraphId}
-          canInsert={localAuthoringEnabled}
-          insertDisabledReason={localAuthoringBlockedMessage}
-          onOpenChange={(open) => setLibraryOpen(open, libraryInsertAt)}
-          onAddNode={(spec) => addCatalogNode(spec)}
-          managePacksHref={managePacksHref}
-        />
-      ) : null}
-
-      <ArtifactEditorDialog
-        session={artifactEditor}
-        workspaceId={workspaceId}
-        artifactTypes={registry?.artifact_types ?? []}
-        onSaved={handleArtifactEditorSaved}
-        onClose={() => setArtifactEditor(null)}
-      />
-
-      <SelectionLinkDialog
-        editor={selectionLinks.editor}
-        cards={selectionLinks.cards}
-        fields={selectionLinks.fields}
-        dispatch={selectionLinks.dispatch}
-      />
-
-      <NodeLivePreviewModal
-        open={livePreviewTarget !== null}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setLivePreviewTarget(null);
-        }}
+      <DialogHost
         workspaceId={workspaceId}
         projectId={projectId}
         graphId={openGraphId}
-        target={livePreviewTarget}
-      />
-
-      <ArtifactFolderDropDialog
-        pending={pendingFolderDrop?.drop ?? null}
-        onPlaceAll={() =>
-          placeFolderDropGroups(pendingFolderDrop?.drop.groups ?? [])
-        }
-        onPlaceGroup={(group) => placeFolderDropGroups([group])}
-        onClose={() => setPendingFolderDrop(null)}
-      />
-
-      <ConnectionRouteDialog
-        pendingRoute={pendingConnectionRoute}
-        onSelect={(route) => {
-          if (!pendingConnectionRoute) return;
-          const refineEdgeId = pendingConnectionRoute.refineEdgeId;
-          if (refineEdgeId) {
-            const selection = connectionRouteSelection(route);
-            updateEdge(refineEdgeId, {
-              route: {
-                projection: selection.projection
-                  ? { path: [...selection.projection.path] }
-                  : undefined,
-                conversionPath: selection.conversionPath.map((conversion) => ({
-                  id: conversion.id,
-                  version: conversion.version,
-                })),
-              },
-            });
-            return;
-          }
-          addWorkflowEdge(
-            pendingConnectionRoute.connection,
-            pendingConnectionRoute.collectionMode,
-            route,
-          );
-        }}
-        onClose={() => setPendingConnectionRoute(null)}
+        registry={registry ?? null}
+        canInsert={localAuthoringEnabled}
+        insertDisabledReason={localAuthoringBlockedMessage}
+        managePacksHref={managePacksHref}
+        libraryOpen={libraryOpen}
+        onLibraryOpenChange={(open) => setLibraryOpen(open, libraryInsertAt)}
+        onAddCatalogNode={(spec) => addCatalogNode(spec)}
+        artifactEditor={artifactEditor}
+        onArtifactEditorSaved={handleArtifactEditorSaved}
+        onCloseArtifactEditor={() => setArtifactEditor(null)}
+        selectionLinks={selectionLinks}
+        livePreviewTarget={livePreviewTarget}
+        onCloseLivePreview={() => setLivePreviewTarget(null)}
+        folderDrop={pendingFolderDrop?.drop ?? null}
+        onPlaceFolderDropGroups={placeFolderDropGroups}
+        onCloseFolderDrop={() => setPendingFolderDrop(null)}
+        pendingConnectionRoute={pendingConnectionRoute}
+        onUpdateEdge={updateEdge}
+        onAddWorkflowEdge={addWorkflowEdge}
+        onCloseConnectionRoute={() => setPendingConnectionRoute(null)}
       />
     </main>
   );

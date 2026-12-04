@@ -1,0 +1,182 @@
+"use client";
+
+import type * as React from "react";
+
+import type { NodeSpec, RunEdgeCollectionMode } from "@/lib/api";
+
+import { ArtifactFolderDropDialog } from "../../artifacts/ArtifactFolderDropDialog";
+import type { ArtifactDropPayload } from "../../artifacts/artifact-drop";
+import { ArtifactEditorDialog } from "../../artifacts/editors/ArtifactEditorDialog";
+import type { ArtifactEditorSession } from "../../artifacts/editors/types";
+import {
+  NodeLivePreviewModal,
+  type NodeLivePreviewTarget,
+} from "../../artifacts/NodeLivePreviewModal";
+import { SelectionLinkDialog } from "../../artifacts/selection-links/SelectionLinkDialog";
+import {
+  ConnectionRouteDialog,
+  type PendingConnectionRoute,
+} from "../../authoring/ConnectionRouteDialog";
+import {
+  connectionRouteSelection,
+  type ConnectionRoute,
+} from "../../authoring/connection-routes";
+import type {
+  GraphConnection,
+  WorkflowEdgeUpdate,
+} from "../../authoring/types";
+import { NodeSelector } from "../../config-ui/NodeSelector";
+
+type NodeSelectorRegistry = React.ComponentProps<
+  typeof NodeSelector
+>["registry"];
+type ArtifactEditorDialogProps = React.ComponentProps<
+  typeof ArtifactEditorDialog
+>;
+
+export interface DialogHostProps {
+  workspaceId: string;
+  projectId: string | null;
+  graphId: string | null;
+  /** The node catalog, or null until it loads (the node selector waits). */
+  registry: NodeSelectorRegistry | null;
+  /** Whether this person may add to the open Graph now, and why not. */
+  canInsert: boolean;
+  insertDisabledReason: string | undefined;
+  managePacksHref: string | undefined;
+
+  libraryOpen: boolean;
+  onLibraryOpenChange: (open: boolean) => void;
+  onAddCatalogNode: (spec: NodeSpec) => void;
+
+  artifactEditor: ArtifactEditorSession | null;
+  onArtifactEditorSaved: ArtifactEditorDialogProps["onSaved"];
+  onCloseArtifactEditor: () => void;
+
+  selectionLinks: React.ComponentProps<typeof SelectionLinkDialog>;
+
+  livePreviewTarget: NodeLivePreviewTarget | null;
+  onCloseLivePreview: () => void;
+
+  folderDrop: React.ComponentProps<typeof ArtifactFolderDropDialog>["pending"];
+  onPlaceFolderDropGroups: (groups: readonly ArtifactDropPayload[]) => void;
+  onCloseFolderDrop: () => void;
+
+  pendingConnectionRoute: PendingConnectionRoute | null;
+  onUpdateEdge: (edgeId: string, update: WorkflowEdgeUpdate) => void;
+  onAddWorkflowEdge: (
+    connection: GraphConnection,
+    collectionMode: RunEdgeCollectionMode,
+    route: ConnectionRoute,
+  ) => void;
+  onCloseConnectionRoute: () => void;
+}
+
+/** The workbench's dialogs, rendered from props in one place. */
+export function DialogHost({
+  workspaceId,
+  projectId,
+  graphId,
+  registry,
+  canInsert,
+  insertDisabledReason,
+  managePacksHref,
+  libraryOpen,
+  onLibraryOpenChange,
+  onAddCatalogNode,
+  artifactEditor,
+  onArtifactEditorSaved,
+  onCloseArtifactEditor,
+  selectionLinks,
+  livePreviewTarget,
+  onCloseLivePreview,
+  folderDrop,
+  onPlaceFolderDropGroups,
+  onCloseFolderDrop,
+  pendingConnectionRoute,
+  onUpdateEdge,
+  onAddWorkflowEdge,
+  onCloseConnectionRoute,
+}: DialogHostProps) {
+  const chooseConnectionRoute = (route: ConnectionRoute) => {
+    if (!pendingConnectionRoute) return;
+    const refineEdgeId = pendingConnectionRoute.refineEdgeId;
+    if (refineEdgeId) {
+      // Connect-first: the edge exists, and the chosen feed refines it.
+      const selection = connectionRouteSelection(route);
+      onUpdateEdge(refineEdgeId, {
+        route: {
+          projection: selection.projection
+            ? { path: [...selection.projection.path] }
+            : undefined,
+          conversionPath: selection.conversionPath.map((conversion) => ({
+            id: conversion.id,
+            version: conversion.version,
+          })),
+        },
+      });
+      return;
+    }
+    onAddWorkflowEdge(
+      pendingConnectionRoute.connection,
+      pendingConnectionRoute.collectionMode,
+      route,
+    );
+  };
+
+  return (
+    <>
+      {registry ? (
+        <NodeSelector
+          open={libraryOpen}
+          registry={registry}
+          activeGraphId={graphId}
+          canInsert={canInsert}
+          insertDisabledReason={insertDisabledReason}
+          onOpenChange={onLibraryOpenChange}
+          onAddNode={(spec) => onAddCatalogNode(spec)}
+          managePacksHref={managePacksHref}
+        />
+      ) : null}
+
+      <ArtifactEditorDialog
+        session={artifactEditor}
+        workspaceId={workspaceId}
+        artifactTypes={registry?.artifact_types ?? []}
+        onSaved={onArtifactEditorSaved}
+        onClose={onCloseArtifactEditor}
+      />
+
+      <SelectionLinkDialog
+        editor={selectionLinks.editor}
+        cards={selectionLinks.cards}
+        fields={selectionLinks.fields}
+        dispatch={selectionLinks.dispatch}
+      />
+
+      <NodeLivePreviewModal
+        open={livePreviewTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) onCloseLivePreview();
+        }}
+        workspaceId={workspaceId}
+        projectId={projectId}
+        graphId={graphId}
+        target={livePreviewTarget}
+      />
+
+      <ArtifactFolderDropDialog
+        pending={folderDrop}
+        onPlaceAll={() => onPlaceFolderDropGroups(folderDrop?.groups ?? [])}
+        onPlaceGroup={(group) => onPlaceFolderDropGroups([group])}
+        onClose={onCloseFolderDrop}
+      />
+
+      <ConnectionRouteDialog
+        pendingRoute={pendingConnectionRoute}
+        onSelect={chooseConnectionRoute}
+        onClose={onCloseConnectionRoute}
+      />
+    </>
+  );
+}
