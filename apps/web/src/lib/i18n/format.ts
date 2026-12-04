@@ -171,6 +171,18 @@ export function formatRelative(
   }).format(then);
 }
 
+let dateFormat: Intl.DateTimeFormat | null = null;
+
+/** A calendar day for display, the locale's way: "Dec 4, 2026". */
+export function formatDate(date: Date | number | string): string {
+  dateFormat ??= new Intl.DateTimeFormat(LOCALE, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+  return dateFormat.format(new Date(date));
+}
+
 /** Items joined the locale's way: "a, b and c" (or "a, b or c"). */
 export function formatList(
   items: readonly string[],

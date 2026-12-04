@@ -5,10 +5,7 @@ import type { Toast } from "@base-ui/react/toast";
 import type { useSWRConfig } from "swr";
 
 import {
-  artifactDownloadUrl,
-  artifactInlineContentUrl,
   listNodeFieldOptions,
-  saveArtifactToLibrary,
   saveUploadedArtifactToLibrary,
   uploadFile,
   type ArtifactRef,
@@ -20,7 +17,6 @@ import {
 } from "@/lib/api";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 
-import { triggerArtifactDownload } from "../../artifacts/artifact-download";
 import { formatArtifactTypeLabel } from "../../artifacts/artifact-type-label";
 import { duplicateArtifactViewers } from "../../artifacts/artifact-viewer-edits";
 import {
@@ -195,10 +191,8 @@ import {
 } from "./canvas-controller-model";
 import { isOnCanvasPane } from "./canvas-dom-contract";
 import { fitObstacles } from "./fit-obstacles";
-import {
-  isInlineEditableTiffRegions,
-  type PresenceAwareCellCanvasProps,
-} from "./PresenceAwareCellCanvas";
+import type { PresenceAwareCellCanvasProps } from "./PresenceAwareCellCanvas";
+import { useCardCommands } from "./card-commands";
 import { useOutputPortClick } from "./output-port-click";
 import { useFocusRoute } from "./use-focus-route";
 import type { CanvasScene } from "./useCanvasScene";
@@ -1051,52 +1045,6 @@ export function useCanvasController({
       });
     },
     [canvasCenter, localAuthoringEnabled, setArtifactEditor],
-  );
-
-  const openEditArtifact = React.useCallback(
-    (cardId: string) => {
-      const card = artifactViewers.nodes.find((node) => node.id === cardId);
-      const refs = cardArtifactRefs(card?.data.artifactRef);
-      const sourceRef = refs.length === 1 ? refs[0] : undefined;
-      if (!sourceRef) return;
-      if (isInlineEditableTiffRegions(sourceRef)) {
-        setInlineEditingCardId(cardId);
-      } else {
-        setArtifactEditor({ kind: "edit", cardId, sourceRef });
-      }
-    },
-    [artifactViewers.nodes, setArtifactEditor, setInlineEditingCardId],
-  );
-
-  const openDuplicateArtifact = React.useCallback(
-    (cardId: string) => {
-      const card = artifactViewers.nodes.find((node) => node.id === cardId);
-      if (!card) return;
-      const value =
-        artifactCardConnectionValue(card, artifactViewers.edges, nodes) ??
-        card.data.artifactRef;
-      const refs = cardArtifactRefs(value);
-      const sourceRef = refs.length === 1 ? refs[0] : undefined;
-      if (!sourceRef) return;
-      if (isInlineEditableTiffRegions(sourceRef)) {
-        const newCardId = duplicateArtifactCard(cardId, sourceRef);
-        if (newCardId) setInlineEditingCardId(newCardId);
-      } else {
-        setArtifactEditor({
-          kind: "duplicate",
-          sourceCardId: cardId,
-          sourceRef,
-        });
-      }
-    },
-    [
-      artifactViewers.edges,
-      artifactViewers.nodes,
-      duplicateArtifactCard,
-      nodes,
-      setArtifactEditor,
-      setInlineEditingCardId,
-    ],
   );
 
   const handleInlineArtifactSaved = React.useCallback(
@@ -1955,55 +1903,19 @@ export function useCanvasController({
     ],
   );
 
-  const onArtifactDownload = React.useCallback(
-    (cardId: string, format: string | null) => {
-      const surface = cellScene?.surfaceById[cardId];
-      if (surface?.kind !== "artifact" || (surface.itemCount ?? 1) !== 1)
-        return;
-      const artifactId = surface.artifact?.artifact_id;
-      if (!artifactId) return;
-      triggerArtifactDownload(
-        format
-          ? artifactDownloadUrl(workspaceId, artifactId, format)
-          : artifactInlineContentUrl(workspaceId, artifactId),
-      );
-    },
-    [cellScene, workspaceId],
-  );
-
-  const onArtifactSaveToLibrary = React.useCallback(
-    async (cardId: string) => {
-      if (!canEditProject) return;
-      const surface = cellScene?.surfaceById[cardId];
-      if (surface?.kind !== "artifact" || (surface.itemCount ?? 1) !== 1)
-        return;
-      const artifactId = surface.artifact?.artifact_id;
-      if (!artifactId || surface.inLibrary) return;
-      const displayName =
-        surface.filename?.trim() ||
-        `${surface.typeLabel} · ${artifactId.slice(0, 8)}`;
-      try {
-        const item = await saveArtifactToLibrary(workspaceId, {
-          artifact_id: artifactId,
-          name: Array.from(displayName).slice(0, 160).join(""),
-        });
-        void mutateCache(["library-tree", workspaceId]);
-        toastManager.add({
-          title: "Saved in Library",
-          description: item.name,
-          type: "success",
-        });
-      } catch (error) {
-        toastManager.add({
-          title: "Could not save to Library",
-          description: error instanceof Error ? error.message : undefined,
-          type: "error",
-          priority: "high",
-        });
-      }
-    },
-    [canEditProject, cellScene, mutateCache, toastManager, workspaceId],
-  );
+  const cardVerbs = useCardCommands({
+    workspaceId,
+    canEditProject,
+    localAuthoringEnabled,
+    cellScene,
+    artifactViewers,
+    nodes,
+    mutateCache,
+    toastManager,
+    setArtifactEditor,
+    setInlineEditingCardId,
+    duplicateArtifactCard,
+  });
 
   // --- Clean-up and its undo ---------------------------------------------------
 
@@ -2580,14 +2492,7 @@ export function useCanvasController({
         onExtractArtifactCardItem: extractArtifactCardItem,
         onRemoveArtifactCardItem: removeArtifactCardItem,
         onUngroupArtifactCard: ungroupArtifacts,
-        onArtifactDownload,
-        onArtifactSaveToLibrary: canEditProject
-          ? onArtifactSaveToLibrary
-          : undefined,
-        onArtifactEdit: localAuthoringEnabled ? openEditArtifact : undefined,
-        onArtifactDuplicateAndEdit: localAuthoringEnabled
-          ? openDuplicateArtifact
-          : undefined,
+        ...cardVerbs,
         inlineEditingCardId,
         onSetInlineEditingCardId: setInlineEditingCardId,
         onInlineArtifactSaved: handleInlineArtifactSaved,

@@ -66,6 +66,7 @@ export const workspace = {
   "library.empty": "Your library is empty. Add scans, PDFs or spreadsheets.",
   "library.newFolder": "New folder",
   "library.upload": "Upload",
+  "library.outputName": "{step} – {output} – {date}",
 
   "settings.title": "Settings · {workspace}",
   "settings.close": "Close settings",

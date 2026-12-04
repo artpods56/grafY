@@ -1,0 +1,258 @@
+// @vitest-environment jsdom
+
+import * as React from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type {
+  ArtifactViewerCanvasState,
+  ArtifactViewerEdge,
+} from "../../artifacts/artifact-viewer";
+import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
+import type { CellCardModel } from "../../cell-canvas/cell-model";
+import {
+  libraryNameForCard,
+  useCardCommands,
+  type CardCommandProps,
+  type CardCommandsDeps,
+} from "./card-commands";
+
+const api = vi.hoisted(() => ({
+  saveArtifactToLibrary: vi.fn(),
+  download: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({
+  artifactDownloadUrl: (ws: string, id: string, format: string) =>
+    `/download/${ws}/${id}.${format}`,
+  artifactInlineContentUrl: (ws: string, id: string) => `/inline/${ws}/${id}`,
+  saveArtifactToLibrary: api.saveArtifactToLibrary,
+}));
+
+vi.mock("../../artifacts/artifact-download", () => ({
+  triggerArtifactDownload: api.download,
+}));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const NOW = new Date(2026, 11, 4, 15, 30);
+
+const STEP: CellCardModel = {
+  id: "step",
+  title: "Text input",
+  subtitle: "text.input",
+  kind: "operator",
+  col: 0,
+  row: 0,
+  widthCells: 12,
+  heightCells: 8,
+  ports: [
+    {
+      id: "text",
+      name: "Text",
+      direction: "output",
+      rowOffset: 2,
+      artifactTypeId: "scalar.text",
+      shape: "one",
+    },
+  ],
+};
+
+const OUTPUT_LINK = {
+  id: "link",
+  source: STEP.id,
+  target: "card",
+  data: { sourcePortName: "text" },
+} as ArtifactViewerEdge;
+
+const SURFACE = { filename: "notes.txt", typeLabel: "Text value" };
+
+describe("libraryNameForCard", () => {
+  it("names an output card after its step, output and day", () => {
+    expect(
+      libraryNameForCard({
+        cardId: "card",
+        surface: SURFACE,
+        artifactId: "0123456789abcdef",
+        viewerEdges: [OUTPUT_LINK],
+        cards: [STEP],
+        now: NOW,
+      }),
+    ).toBe("Text input – Text – Dec 4, 2026");
+  });
+
+  it("falls back to the port's own name when the step no longer shows it", () => {
+    expect(
+      libraryNameForCard({
+        cardId: "card",
+        surface: SURFACE,
+        artifactId: "0123456789abcdef",
+        viewerEdges: [OUTPUT_LINK],
+        cards: [{ ...STEP, ports: [] }],
+        now: NOW,
+      }),
+    ).toBe("Text input – text – Dec 4, 2026");
+  });
+
+  it("keeps a hand-made card's file name, else its type and id", () => {
+    const base = {
+      cardId: "card",
+      artifactId: "0123456789abcdef",
+      viewerEdges: [],
+      cards: [STEP],
+      now: NOW,
+    };
+    expect(libraryNameForCard({ ...base, surface: SURFACE })).toBe("notes.txt");
+    expect(
+      libraryNameForCard({
+        ...base,
+        surface: { filename: "  ", typeLabel: "Text value" },
+      }),
+    ).toBe("Text value · 01234567");
+  });
+
+  it("cuts a long name to the Library's 160 characters", () => {
+    const name = libraryNameForCard({
+      cardId: "card",
+      surface: SURFACE,
+      artifactId: "0123456789abcdef",
+      viewerEdges: [OUTPUT_LINK],
+      cards: [{ ...STEP, title: "x".repeat(200) }],
+      now: NOW,
+    });
+    expect(Array.from(name)).toHaveLength(160);
+  });
+});
+
+describe("useCardCommands", () => {
+  const roots: Root[] = [];
+
+  afterEach(() => {
+    React.act(() => {
+      for (const root of roots.splice(0)) root.unmount();
+    });
+    vi.clearAllMocks();
+  });
+
+  const outputSurface: CellCardSurfaceData = {
+    kind: "artifact",
+    typeLabel: "Text value",
+    artifact: {
+      artifact_id: "0123456789abcdef",
+      artifact_type: "scalar.text",
+      schema_version: 1,
+    },
+  } as CellCardSurfaceData;
+
+  function mount(overrides: Partial<CardCommandsDeps> = {}) {
+    let props: CardCommandProps = {};
+    const toastManager = { add: vi.fn() };
+    const mutateCache = vi.fn();
+    const deps: CardCommandsDeps = {
+      workspaceId: "ws",
+      canEditProject: true,
+      localAuthoringEnabled: true,
+      cellScene: {
+        graph: { cards: [STEP] },
+        surfaceById: { card: outputSurface },
+      },
+      artifactViewers: {
+        nodes: [],
+        edges: [OUTPUT_LINK],
+        annotations: [],
+      } as unknown as ArtifactViewerCanvasState,
+      nodes: [],
+      mutateCache: mutateCache as unknown as CardCommandsDeps["mutateCache"],
+      toastManager: toastManager as unknown as CardCommandsDeps["toastManager"],
+      setArtifactEditor: vi.fn(),
+      setInlineEditingCardId: vi.fn(),
+      duplicateArtifactCard: vi.fn(),
+      ...overrides,
+    };
+    function Probe() {
+      props = useCardCommands(deps);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    roots.push(root);
+    React.act(() => root.render(React.createElement(Probe)));
+    return { props: () => props, toastManager, mutateCache };
+  }
+
+  it("saves an output card to the Library under its automatic name, without asking", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      api.saveArtifactToLibrary.mockResolvedValue({
+        name: "Text input – Text – Dec 4, 2026",
+      });
+      const { props, toastManager, mutateCache } = mount();
+      await React.act(async () => {
+        await props().onArtifactSaveToLibrary?.("card");
+      });
+      expect(api.saveArtifactToLibrary).toHaveBeenCalledExactlyOnceWith("ws", {
+        artifact_id: "0123456789abcdef",
+        name: "Text input – Text – Dec 4, 2026",
+      });
+      expect(mutateCache).toHaveBeenCalledWith(["library-tree", "ws"]);
+      expect(toastManager.add).toHaveBeenCalledWith({
+        title: "Saved to Library",
+        description: "Text input – Text – Dec 4, 2026",
+        type: "success",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so when the Library refuses", async () => {
+    api.saveArtifactToLibrary.mockRejectedValue(new Error("Quota reached"));
+    const { props, toastManager } = mount();
+    await React.act(async () => {
+      await props().onArtifactSaveToLibrary?.("card");
+    });
+    expect(toastManager.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Couldn't save to Library",
+        description: "Quota reached",
+        type: "error",
+      }),
+    );
+  });
+
+  it("does not save a card that is already in the Library", async () => {
+    const { props } = mount({
+      cellScene: {
+        graph: { cards: [STEP] },
+        surfaceById: {
+          card: { ...outputSurface, inLibrary: true } as CellCardSurfaceData,
+        },
+      },
+    });
+    await React.act(async () => {
+      await props().onArtifactSaveToLibrary?.("card");
+    });
+    expect(api.saveArtifactToLibrary).not.toHaveBeenCalled();
+  });
+
+  it("downloads the card's artifact in the asked format or inline", () => {
+    const { props } = mount();
+    props().onArtifactDownload?.("card", "txt");
+    props().onArtifactDownload?.("card", null);
+    expect(api.download.mock.calls).toEqual([
+      ["/download/ws/0123456789abcdef.txt"],
+      ["/inline/ws/0123456789abcdef"],
+    ]);
+  });
+
+  it("offers no verb a person may not use", () => {
+    const { props } = mount({
+      canEditProject: false,
+      localAuthoringEnabled: false,
+    });
+    expect(props().onArtifactDownload).toBeTypeOf("function");
+    expect(props().onArtifactSaveToLibrary).toBeUndefined();
+    expect(props().onArtifactEdit).toBeUndefined();
+    expect(props().onArtifactDuplicateAndEdit).toBeUndefined();
+  });
+});

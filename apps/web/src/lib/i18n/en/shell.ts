@@ -136,4 +136,6 @@ export const shell = {
   "notice.engineConnected": "Connected {engine} to {step}.",
   "notice.connectRefused": "Can't connect these: {reason}",
   "notice.tidied": "Tidied up.",
+  "notice.savedToLibrary": "Saved to Library",
+  "notice.saveToLibraryFailed": "Couldn't save to Library",
 } as const satisfies Catalog;
