@@ -17,6 +17,7 @@ export const workspace = {
   "account.dark": "Dark",
   "account.system": "System",
   "account.logout": "Log out",
+  "account.menu": "Account menu",
 
   "help.title": "Help",
   "help.shortcuts": "Keyboard shortcuts",
@@ -70,6 +71,11 @@ export const workspace = {
   "library.cardName": "{type} · {id}",
 
   "settings.title": "Settings · {workspace}",
+  "settings.open": "Settings",
+  "settings.invitations.count": {
+    one: "{count} invitation",
+    other: "{count} invitations",
+  },
   "settings.close": "Close settings",
   "settings.section.general": "General",
   "settings.section.members": "Members",
