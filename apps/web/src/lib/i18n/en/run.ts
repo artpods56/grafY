@@ -95,7 +95,6 @@ export const run = {
     one: "{count} page is done and won't be read again.",
     other: "{count} pages are done and won't be read again.",
   },
-  "failure.rerunAll": "Running again reads all {count} pages.",
   "failure.action.addKey": "Add key",
   "failure.action.checkKey": "Check key",
   "failure.action.pickEngine": "Pick an engine",

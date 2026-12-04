@@ -55,8 +55,10 @@ export interface FailureCopy {
   readonly actionLabel: string | null;
   readonly engineNodeId?: string;
   /**
-   * What running again does, under the sentence where there is room (Steps):
-   * "Running again reads all 200 pages." until the item memo ships (10b).
+   * What running again keeps, under the sentence where there is room (Steps):
+   * "198 pages are done and won't be read again." The item memo (10b) keeps
+   * every page that finished, so a retry reads only the failed and the
+   * not-attempted ones. Absent when no page finished.
    */
   readonly note?: string;
 }
@@ -318,11 +320,12 @@ export function failureCopy({
         detail.attempted !== undefined && detail.attempted < total
           ? ` ${t("failure.itemsTried", { attempted: detail.attempted, total })}`
           : "";
+      const done = Math.max(0, (detail.attempted ?? total) - count);
       return {
         code,
         sentence: `${said}${stopped}`,
         ...action("run.retryFailed", t("failure.action.retryFailed")),
-        note: t("failure.rerunAll", { count: total }),
+        ...(done > 0 ? { note: t("failure.memoKept", { count: done }) } : {}),
       };
     }
     case "provider_unavailable":

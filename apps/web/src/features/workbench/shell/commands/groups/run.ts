@@ -34,7 +34,8 @@ export const runCommands = [
   },
   {
     // Run ▾ and a failed step's action (§7.4): re-runs the steps whose pages
-    // failed (`items_failed`). Until the item memo it reads every page again.
+    // failed (`items_failed`). The item memo keeps the finished pages, so only
+    // the failed and the not-attempted ones are read.
     id: "run.retryFailed",
     labelKey: "run.menu.retry",
     icon: RotateCw,

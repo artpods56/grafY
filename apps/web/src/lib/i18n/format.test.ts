@@ -40,8 +40,8 @@ describe("t", () => {
   });
 
   it("formats numeric params for the locale", () => {
-    expect(t("failure.rerunAll", { count: 1200 })).toBe(
-      "Running again reads all 1,200 pages.",
+    expect(t("failure.memoKept", { count: 1200 })).toBe(
+      "1,200 pages are done and won't be read again.",
     );
   });
 

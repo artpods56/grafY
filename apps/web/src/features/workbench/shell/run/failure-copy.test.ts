@@ -77,14 +77,27 @@ describe("structuredFailureFacts", () => {
         "Read document couldn't read 2 of 200 pages, starting with page 57.",
       action: "run.retryFailed",
       actionLabel: "Retry failed pages",
-      note: "Running again reads all 200 pages.",
+      note: "198 pages are done and won't be read again.",
     });
-    expect(
-      copy("items_failed", { count: 5, total: 200, attempted: 9, first: 0 })
-        .sentence,
-    ).toBe(
+    const aborted = copy("items_failed", {
+      count: 5,
+      total: 200,
+      attempted: 9,
+      first: 0,
+    });
+    expect(aborted.sentence).toBe(
       "Read document couldn't read 5 of 200 pages, starting with page 1. 9 of 200 pages were tried.",
     );
+    expect(aborted.note).toBe("4 pages are done and won't be read again.");
+  });
+
+  it("promises nothing kept when no page finished", () => {
+    expect(
+      copy("items_failed", { count: 1, total: 1, attempted: 1, first: 0 }).note,
+    ).toBeUndefined();
+    expect(
+      copy("items_failed", { count: 2, total: 3, attempted: 3, first: 0 }).note,
+    ).toBe("1 page is done and won't be read again.");
   });
 
   it("gives one failed page its reason from the REST item list, or none from a room summary", () => {
