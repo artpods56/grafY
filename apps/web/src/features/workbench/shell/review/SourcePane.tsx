@@ -64,7 +64,14 @@ export const paneStyles = stylex.create({
  * any upstream level through "Source ▾". With no proven source it says so;
  * a level picked by hand pages alongside by position and is marked.
  */
-export function SourcePane({ view }: { view: ReviewView }) {
+export function SourcePane({
+  view,
+  onShowEarlier,
+}: {
+  view: ReviewView;
+  /** Compare is on: brings the earlier output back in the scan's place. */
+  onShowEarlier?: () => void;
+}) {
   const entry = view.entryAt(view.state.index);
   const level = view.levels.find(
     (candidate) => candidate.key === view.sourceLevel,
@@ -118,6 +125,11 @@ export function SourcePane({ view }: { view: ReviewView }) {
           <span {...stylex.props(paneStyles.note)}>
             {t("review.unaligned")}
           </span>
+        ) : null}
+        {onShowEarlier ? (
+          <Button variant="ghost" size="xs" onClick={onShowEarlier}>
+            {t("review.compare.earlier")}
+          </Button>
         ) : null}
       </div>
       <div {...stylex.props(paneStyles.body)}>

@@ -11,6 +11,7 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { isShortcutTarget } from "../commands/keymap";
+import { ComparePane } from "./ComparePane";
 import { ConfirmCorrectionsStep } from "./ConfirmCorrectionsStep";
 import { ConflictBanner } from "./ConflictBanner";
 import { NewReadingBanner } from "./NewReadingBanner";
@@ -136,6 +137,19 @@ export function ReviewMode({
   onBack: () => void;
 }) {
   const [paneView, setPaneView] = React.useState<CompactPaneView>("both");
+  // With Compare on, the source side shows the earlier output unless the
+  // scan is asked back (§3.6).
+  const [left, setLeft] = React.useState<"earlier" | "source">("earlier");
+  const comparing = Boolean(view.compare?.on);
+  const leftPane =
+    comparing && left === "earlier" ? (
+      <ComparePane view={view} onShowSource={() => setLeft("source")} />
+    ) : (
+      <SourcePane
+        view={view}
+        onShowEarlier={comparing ? () => setLeft("earlier") : undefined}
+      />
+    );
   const { dispatch } = view;
   const swipeRef = React.useRef<{ x: number; y: number } | null>(null);
 
@@ -252,6 +266,22 @@ export function ReviewMode({
       />,
     );
   }
+  if (comparing && view.compare?.note) {
+    lines.push(
+      <ReviewLine
+        key="compare"
+        kind="compare"
+        tone="info"
+        text={view.compare.note}
+        actions={[
+          {
+            label: t("review.compare.off"),
+            onClick: () => view.compare?.pick(null),
+          },
+        ]}
+      />,
+    );
+  }
   if (view.orphans && view.orphans.count > 0) {
     lines.push(
       <ReviewLine
@@ -269,13 +299,24 @@ export function ReviewMode({
       />,
     );
   }
+  const confirmEarlier = view.compare?.confirm;
   const confirm = view.editing ? (
-    <ConfirmCorrectionsStep
-      open={statePhase.kind === "confirmStep"}
-      step={view.editing.producerTitle}
-      onConfirm={() => dispatch({ type: "confirmStep" })}
-      onCancel={() => dispatch({ type: "cancelConfirm" })}
-    />
+    <>
+      <ConfirmCorrectionsStep
+        open={statePhase.kind === "confirmStep"}
+        step={view.editing.producerTitle}
+        onConfirm={() => dispatch({ type: "confirmStep" })}
+        onCancel={() => dispatch({ type: "cancelConfirm" })}
+      />
+      {confirmEarlier ? (
+        <ConfirmCorrectionsStep
+          open={confirmEarlier.open}
+          step={view.editing.producerTitle}
+          onConfirm={confirmEarlier.onConfirm}
+          onCancel={confirmEarlier.onCancel}
+        />
+      ) : null}
+    </>
   ) : null;
 
   const bannerLine = banner ? (
@@ -329,7 +370,7 @@ export function ReviewMode({
         {bannerNode ?? <span />}
         {reading ?? (
           <div {...stylex.props(s.panes)}>
-            <SourcePane view={view} />
+            {leftPane}
             <OutputPane view={view} />
           </div>
         )}
@@ -356,11 +397,19 @@ export function ReviewMode({
           value={paneView}
           onValueChange={setPaneView}
           xstyle={s.toggleGroup}
-          options={[
-            { value: "scan", label: t("review.toggle.scan") },
-            { value: "text", label: t("review.toggle.text") },
-            { value: "both", label: t("review.toggle.both") },
-          ]}
+          options={
+            comparing
+              ? [
+                  { value: "scan", label: t("review.toggle.earlier") },
+                  { value: "text", label: t("review.toggle.now") },
+                  { value: "both", label: t("review.toggle.both") },
+                ]
+              : [
+                  { value: "scan", label: t("review.toggle.scan") },
+                  { value: "text", label: t("review.toggle.text") },
+                  { value: "both", label: t("review.toggle.both") },
+                ]
+          }
         />
         <FilterControl view={view} />
       </div>
@@ -373,7 +422,7 @@ export function ReviewMode({
           )}
         >
           <div {...stylex.props(s.paneCell, paneView === "text" && s.hidden)}>
-            <SourcePane view={view} />
+            {leftPane}
           </div>
           <div {...stylex.props(s.paneCell, paneView === "scan" && s.hidden)}>
             <OutputPane view={view} />

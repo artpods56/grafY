@@ -25,6 +25,7 @@ import { t } from "@/lib/i18n";
 import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { CompareMenu } from "./CompareMenu";
 import { entryCount, type ReviewFilter } from "./review-reducer";
 import { reviewFilters, type ReviewView } from "./review-view";
 import { unitLabel } from "./unit-for";
@@ -318,7 +319,11 @@ function MoreMenu({ view }: { view: ReviewView }) {
     view.editing?.available &&
     !view.editing.disabled,
   );
-  if (!view.onShowOnCanvas && !canUncheck && !canRemove) return null;
+  const useEarlier =
+    reading && view.compare?.on ? view.compare.useEarlier : undefined;
+  if (!view.onShowOnCanvas && !canUncheck && !canRemove && !useEarlier) {
+    return null;
+  }
   return (
     <Menu>
       <MenuTrigger
@@ -342,6 +347,9 @@ function MoreMenu({ view }: { view: ReviewView }) {
           <MenuItem onClick={view.corrections?.remove}>
             {t("review.remove")}
           </MenuItem>
+        ) : null}
+        {useEarlier ? (
+          <MenuItem onClick={useEarlier}>{t("review.useEarlier")}</MenuItem>
         ) : null}
         {view.onShowOnCanvas ? (
           <MenuItem onClick={view.onShowOnCanvas}>
@@ -381,6 +389,11 @@ export function ReviewHeader({
         <span {...stylex.props(s.compactTitle)}>
           <OutputPicker view={view} compact />
         </span>
+        <CompareMenu
+          compare={view.compare}
+          compact
+          disabled={view.state.phase.kind !== "reading"}
+        />
         <MoreMenu view={view} />
       </div>
     );
@@ -393,6 +406,10 @@ export function ReviewHeader({
       <span aria-hidden="true" {...stylex.props(s.divider)} />
       <FilterControl view={view} />
       <span {...stylex.props(s.spacer)} />
+      <CompareMenu
+        compare={view.compare}
+        disabled={view.state.phase.kind !== "reading"}
+      />
       <CheckButton view={view} />
       <MoreMenu view={view} />
     </div>

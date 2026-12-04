@@ -22,6 +22,10 @@ export function workbenchProjectPath(
 export const REVIEW_PARAM = "review";
 export const REVIEW_OUTPUT_PARAM = "output";
 export const REVIEW_ITEM_PARAM = "item";
+/** `previous` or an output history entry id: Review compares with it. */
+export const REVIEW_COMPARE_PARAM = "compare";
+/** An output history entry id: Review shows that output, read-only. */
+export const REVIEW_HISTORY_PARAM = "history";
 
 /** One output of one step, and the 1-based item Review shows. */
 export interface ReviewAddress {

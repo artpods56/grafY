@@ -32,11 +32,25 @@ describe("parseReviewParams", () => {
   it("reads a 1-based item as a 0-based index", () => {
     expect(
       parseReviewParams(new URLSearchParams("review=n&output=text&item=57")),
-    ).toEqual({ nodeId: "n", port: "text", index: 56 });
+    ).toEqual({
+      nodeId: "n",
+      port: "text",
+      index: 56,
+      compare: null,
+      history: null,
+    });
     expect(
       parseReviewParams(new URLSearchParams("review=n&output=text&item=x")),
-    ).toEqual({ nodeId: "n", port: "text", index: 0 });
+    ).toMatchObject({ nodeId: "n", port: "text", index: 0 });
     expect(parseReviewParams(new URLSearchParams("review=n"))).toBeNull();
+  });
+
+  it("reads Compare and a run's output", () => {
+    expect(
+      parseReviewParams(
+        new URLSearchParams("review=n&output=t&compare=previous&history=h"),
+      ),
+    ).toMatchObject({ compare: "previous", history: "h" });
   });
 });
 
@@ -78,7 +92,13 @@ describe("useReviewRoute", () => {
       "?graph=g1&review=read&output=text&item=1",
     );
     render();
-    expect(route.target).toEqual({ nodeId: "read", port: "text", index: 0 });
+    expect(route.target).toEqual({
+      nodeId: "read",
+      port: "text",
+      index: 0,
+      compare: null,
+      history: null,
+    });
 
     route.setIndex(4);
     expect(replace).toHaveBeenCalledTimes(1);
@@ -92,6 +112,24 @@ describe("useReviewRoute", () => {
     expect(params().get("item")).toBeNull();
     expect(params().get("graph")).toBe("g1");
     expect(route.target).toBeNull();
+  });
+
+  it("turns Compare on and off by replace, and closing drops it", async () => {
+    route.open({ nodeId: "read", port: "text", compare: "previous" });
+    expect(params().get("compare")).toBe("previous");
+    const replace = vi.spyOn(window.history, "replaceState");
+    route.setCompare("entry-1");
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(params().get("compare")).toBe("entry-1");
+    route.setCompare(null);
+    expect(params().get("compare")).toBeNull();
+
+    route.open({ nodeId: "read", port: "text", history: "h1" });
+    expect(params().get("history")).toBe("h1");
+    const landed = popped();
+    route.close();
+    await landed;
+    expect(window.location.search).toBe("?graph=g1");
   });
 
   it("replaces focus's entry when opened over focus", async () => {

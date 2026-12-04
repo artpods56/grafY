@@ -11,6 +11,8 @@ import {
 
 import { FOCUS_PARAM } from "../../cell-canvas/card-focus";
 import {
+  REVIEW_COMPARE_PARAM,
+  REVIEW_HISTORY_PARAM,
   REVIEW_ITEM_PARAM,
   REVIEW_OUTPUT_PARAM,
   REVIEW_PARAM,
@@ -22,6 +24,19 @@ export interface ReviewTarget {
   readonly port: string;
   /** 0-based; the URL's `item` is 1-based. */
   readonly index: number;
+  /** `previous` or a history entry id: Compare is on (§7.6). */
+  readonly compare: string | null;
+  /** A history entry shown read-only (Runs' Open output). */
+  readonly history: string | null;
+}
+
+/** What opening Review asks for. */
+export interface ReviewOpenTarget {
+  readonly nodeId: string;
+  readonly port: string;
+  readonly index?: number;
+  readonly compare?: string | null;
+  readonly history?: string | null;
 }
 
 export interface ReviewOpenOptions {
@@ -37,11 +52,13 @@ export interface ReviewRoute {
   readonly target: ReviewTarget | null;
   /** Opens Review (push, or replace over focus); another output replaces. */
   readonly open: (
-    target: { nodeId: string; port: string; index?: number },
+    target: ReviewOpenTarget,
     options?: ReviewOpenOptions,
   ) => void;
   /** Changes the page (replace). */
   readonly setIndex: (index: number) => void;
+  /** Turns Compare on with an entry, or off (replace). */
+  readonly setCompare: (compare: string | null) => void;
   /** Closes Review: back over its entry, or replace on a loaded link. */
   readonly close: () => void;
   /** Closes Review by replace, whatever entry it is on (switching Graph). */
@@ -60,6 +77,8 @@ export function parseReviewParams(
     nodeId,
     port,
     index: Number.isFinite(item) && item > 0 ? item - 1 : 0,
+    compare: params?.get(REVIEW_COMPARE_PARAM) || null,
+    history: params?.get(REVIEW_HISTORY_PARAM) || null,
   };
 }
 
@@ -85,14 +104,18 @@ export function useReviewRoute({
   const nodeId = searchParams?.get(REVIEW_PARAM) ?? null;
   const port = searchParams?.get(REVIEW_OUTPUT_PARAM) ?? null;
   const item = searchParams?.get(REVIEW_ITEM_PARAM) ?? null;
+  const compare = searchParams?.get(REVIEW_COMPARE_PARAM) ?? null;
+  const history = searchParams?.get(REVIEW_HISTORY_PARAM) ?? null;
   const target = React.useMemo(() => {
     const values: Record<string, string | null> = {
       [REVIEW_PARAM]: nodeId,
       [REVIEW_OUTPUT_PARAM]: port,
       [REVIEW_ITEM_PARAM]: item,
+      [REVIEW_COMPARE_PARAM]: compare,
+      [REVIEW_HISTORY_PARAM]: history,
     };
     return parseReviewParams({ get: (name) => values[name] ?? null });
-  }, [item, nodeId, port]);
+  }, [compare, history, item, nodeId, port]);
 
   const writerRef = React.useRef<HistoryParamWriter | null>(null);
   const writer = React.useCallback(() => {
@@ -108,10 +131,21 @@ export function useReviewRoute({
   );
 
   const open = React.useCallback<ReviewRoute["open"]>(
-    ({ nodeId: node, port: output, index = 0 }, options = {}) => {
+    (
+      {
+        nodeId: node,
+        port: output,
+        index = 0,
+        compare: compareWith = null,
+        history: entry = null,
+      },
+      options = {},
+    ) => {
       const also = {
         [REVIEW_OUTPUT_PARAM]: output,
         [REVIEW_ITEM_PARAM]: String(Math.max(0, index) + 1),
+        [REVIEW_COMPARE_PARAM]: entry ? null : compareWith,
+        [REVIEW_HISTORY_PARAM]: entry,
       };
       const focusOpen = Boolean(
         new URL(window.location.href).searchParams.get(FOCUS_PARAM),
@@ -142,10 +176,26 @@ export function useReviewRoute({
     [writer],
   );
 
+  const setCompare = React.useCallback(
+    (value: string | null) => {
+      const current = parseReviewParams(
+        new URL(window.location.href).searchParams,
+      );
+      if (!current) return;
+      writer().write(current.nodeId, {
+        [REVIEW_COMPARE_PARAM]: value,
+        [REVIEW_HISTORY_PARAM]: null,
+      });
+    },
+    [writer],
+  );
+
   const close = React.useCallback(() => {
     writer().write(null, {
       [REVIEW_OUTPUT_PARAM]: null,
       [REVIEW_ITEM_PARAM]: null,
+      [REVIEW_COMPARE_PARAM]: null,
+      [REVIEW_HISTORY_PARAM]: null,
     });
   }, [writer]);
 
@@ -159,6 +209,8 @@ export function useReviewRoute({
         [REVIEW_PARAM]: null,
         [REVIEW_OUTPUT_PARAM]: null,
         [REVIEW_ITEM_PARAM]: null,
+        [REVIEW_COMPARE_PARAM]: null,
+        [REVIEW_HISTORY_PARAM]: null,
       }),
     );
     // The entry is no longer one Review can go back over.
@@ -177,5 +229,5 @@ export function useReviewRoute({
     missingRef.current?.();
   }, [dismiss, known]);
 
-  return { target, open, setIndex, close, dismiss };
+  return { target, open, setIndex, setCompare, close, dismiss };
 }

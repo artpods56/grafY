@@ -80,6 +80,12 @@ export function OutputPane({ view }: { view: ReviewView }) {
     body = <PaneMessage>{t("review.noOutput")}</PaneMessage>;
   }
 
+  const head = t("review.outputHead", {
+    output: view.outputTitle,
+    state: correction
+      ? t("review.correctedMark", { label: correction.label })
+      : t("review.original"),
+  });
   const showEdit =
     !entry.failure &&
     shown !== null &&
@@ -95,12 +101,12 @@ export function OutputPane({ view }: { view: ReviewView }) {
     >
       <div {...stylex.props(paneStyles.head)}>
         <span {...stylex.props(paneStyles.headTitle)}>
-          {t("review.outputHead", {
-            output: view.outputTitle,
-            state: correction
-              ? t("review.correctedMark", { label: correction.label })
-              : t("review.original"),
-          })}
+          {view.compare?.on
+            ? t("review.compare.nowHead", {
+                now: view.compare.nowLabel,
+                head,
+              })
+            : head}
         </span>
         {showEdit && editing.available ? (
           <Button

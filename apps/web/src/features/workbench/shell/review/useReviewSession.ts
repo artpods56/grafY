@@ -12,6 +12,7 @@ import {
   type ArtifactOutputValue,
   type ArtifactRef,
   type ArtifactTypeSpec,
+  type InstanceHistoryEntry,
   type NodeRegistry,
   type NodeSpec,
   type OutputCheck,
@@ -29,6 +30,7 @@ import {
   fetchCardText,
 } from "../../artifacts/artifact-renderers/card-text";
 import { useInstanceOutputs } from "../../artifacts/use-graph-outputs";
+import { fieldDisplayTitle, schemaFields } from "../../config-ui/config-schema";
 import type { GraphCommand } from "../../authoring/graph-document";
 import { createUuid } from "../../authoring/uuid";
 import {
@@ -69,6 +71,17 @@ import {
   type ItemCorrection,
 } from "./corrections-commands";
 import {
+  alignEarlier,
+  compareChoices,
+  earlierItemAt,
+  formatWhen,
+  lengthNote,
+  resolveCompareEntry,
+  settingsSnapshot,
+  COMPARE_PREVIOUS,
+  type SettingsNames,
+} from "./compare-model";
+import {
   failedSources,
   mappedInputList,
   reviewPairing,
@@ -90,6 +103,7 @@ import {
 } from "./review-reducer";
 import type {
   ReviewBanner,
+  ReviewCompare,
   ReviewEditing,
   ReviewEntry,
   ReviewView,
@@ -100,6 +114,7 @@ import {
   type ReviewableOutput,
   type ReviewableStep,
 } from "./reviewable";
+import { useOutputHistory } from "./use-output-history";
 import type { ReviewTarget } from "./use-review-route";
 
 /** Marks are read again this often while Review is open (§8.4, D15). */
@@ -255,6 +270,10 @@ export interface ReviewSessionInput {
   readonly graphId: string | null;
   readonly target: ReviewTarget | null;
   readonly setIndex: (index: number) => void;
+  /** Turns Compare on with a history entry, or off. */
+  readonly setCompare?: (compare: string | null) => void;
+  /** Who is reading, so Compare says "you". */
+  readonly currentUserId?: string | null;
   readonly close: () => void;
   readonly openOutput: (output: ReviewableOutput) => void;
   readonly nodes: readonly WorkflowNode[];
@@ -342,8 +361,37 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     resultFingerprint: node ? fingerprint : null,
     refreshToken,
   });
-  const output =
+  const currentOutput =
     stored.outputs.find((candidate) => candidate.port === port)?.value ?? null;
+
+  // The step's earlier outputs (B7), for Compare and a run's output.
+  const historyRead = useOutputHistory({
+    workspaceId,
+    projectId,
+    graphId,
+    nodeId: target && node ? nodeId : null,
+    fingerprint,
+  });
+  const entries = historyRead.data?.entries ?? NO_ENTRIES;
+  const historyLoaded =
+    historyRead.data !== undefined || historyRead.error !== undefined;
+  const historyId = target?.history ?? null;
+  const viewingHistory = historyId !== null;
+  const historyEntry = React.useMemo(
+    () =>
+      historyId === null
+        ? null
+        : (entries.find((entry) => entry.id === historyId) ?? null),
+    [entries, historyId],
+  );
+  // Open output shows that run's output in place of the current one.
+  const output = React.useMemo(
+    () =>
+      historyId === null
+        ? currentOutput
+        : (historyEntry?.outputs?.[port] ?? null),
+    [currentOutput, historyEntry, historyId, port],
+  );
 
   const ancestors = React.useMemo(
     () => (node ? ancestorsOf(node.id, edges) : []),
@@ -464,10 +512,10 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     : false;
   const step = React.useMemo(
     () =>
-      doc && node && !ownIsCorrections
+      doc && node && !ownIsCorrections && !viewingHistory
         ? findCorrectionsStep(doc, node.id, port)
         : null,
-    [doc, node, ownIsCorrections, port],
+    [doc, node, ownIsCorrections, port, viewingHistory],
   );
   const corrections = React.useMemo<(ItemCorrection | null)[]>(
     () => itemCorrections(step, identities),
@@ -479,7 +527,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
   );
 
   const checksKey: ChecksKey | null =
-    target && projectId && graphId
+    target && projectId && graphId && !viewingHistory
       ? ["output-checks", workspaceId, projectId, graphId, nodeId, port]
       : null;
   const checks = useSWR(checksKey, loadChecks, {
@@ -503,7 +551,9 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
   const draftRef = React.useRef<Record<string, unknown> | null>(null);
 
   // --- The reducer, its effects run here (A4) ---------------------------
-  const outputKey = target ? `${target.nodeId}:${target.port}` : "";
+  const outputKey = target
+    ? `${target.nodeId}:${target.port}:${target.history ?? ""}`
+    : "";
   const [state, setState] = React.useState<ReviewState>(() =>
     initialReviewState({
       index: target?.index ?? 0,
@@ -617,7 +667,9 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
 
   const ready =
     statesLoaded &&
-    (fingerprint === null || !stored.loading || output !== null);
+    (viewingHistory
+      ? historyLoaded
+      : fingerprint === null || !stored.loading || output !== null);
   const count = pairing?.items.length ?? 0;
   const errorMessage = stored.error ? stored.error.message : null;
   React.useEffect(() => {
@@ -809,6 +861,31 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
         ),
       });
       const ref = createdArtifactToRef(created);
+      if (!saveCorrection(item, ref, addStep)) {
+        fail();
+        return;
+      }
+      draftRef.current = null;
+      dispatch({ type: "saved" });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : undefined);
+    }
+  };
+
+  /**
+   * Keeps `ref` as item `item`'s correction in one batch (§8.3): into the
+   * Corrections step, or a new one when `addStep`. False when it could not.
+   */
+  const saveCorrection = (
+    item: number,
+    ref: ArtifactRef,
+    addStep: boolean,
+  ): boolean => {
+    const identity = identities[item];
+    const reading = pairing?.items[item];
+    if (!host || !host.canEdit || host.offline || !identity) return false;
+    if (!reading || !hasNode || !pairing) return false;
+    {
       const liveDoc = live.current.corrections?.document ?? host.document;
       const liveStep = findCorrectionsStep(liveDoc, nodeId, port);
       let commands: GraphCommand[];
@@ -837,10 +914,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
               },
             })
           : null;
-        if (!stepNode) {
-          fail();
-          return;
-        }
+        if (!stepNode) return false;
         added = stepNode.id;
         commands = planAddCorrectionsStep({
           doc: liveDoc,
@@ -854,8 +928,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
           newOriginId,
         });
       } else {
-        fail();
-        return;
+        return false;
       }
       host.apply(commands);
       // Saving a correction marks the page, on the reading it corrected (§8.4).
@@ -867,10 +940,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
         : stepsFrom(nodeId, liveDoc.edges).length;
       host.onSaved(outOfDate);
       if (added) host.onStepAdded(added);
-      draftRef.current = null;
-      dispatch({ type: "saved" });
-    } catch (error) {
-      fail(error instanceof Error ? error.message : undefined);
+      return true;
     }
   };
 
@@ -958,7 +1028,14 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
   const runStep = input.runStep;
 
   let banner: ReviewBanner | null = null;
-  if (itemsFailed) {
+  if (viewingHistory) {
+    banner = {
+      kind: "history",
+      text: historyEntry
+        ? t("review.history", { when: formatWhen(historyEntry.recorded_at) })
+        : t("review.readOnly"),
+    };
+  } else if (itemsFailed) {
     banner = {
       kind: "failed",
       text: output
@@ -999,9 +1076,12 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
         ? { label: t("review.run"), onClick: input.runAll }
         : undefined,
     };
+  } else if (viewingHistory && historyLoaded && output === null) {
+    empty = { text: t("review.compare.gone") };
   } else if (
     statesLoaded &&
     node &&
+    !viewingHistory &&
     output === null &&
     !stored.loading &&
     failed.length === 0 &&
@@ -1038,6 +1118,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
   const editable =
     host !== undefined &&
     node !== null &&
+    !viewingHistory &&
     !ownIsCorrections &&
     currentReading !== null;
   const canStartEdit = editable && host.canEdit && correctable && !host.offline;
@@ -1098,6 +1179,127 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
         }
       : undefined;
 
+  // --- Compare (§7.6) -------------------------------------------------------
+  const nodeSpecs = registry?.nodes;
+  const names = React.useMemo<SettingsNames>(() => {
+    const titles = new Map<string, Map<string, string>>();
+    const specOf = (id: string) =>
+      nodeSpecs?.find((spec) => spec.operator_id === id);
+    return {
+      operatorTitle: (id) => specOf(id)?.title ?? null,
+      fieldTitle: (id, field) => {
+        let fields = titles.get(id);
+        if (!fields) {
+          fields = new Map(
+            schemaFields(specOf(id)?.config_schema).map((entry) => [
+              entry.name,
+              fieldDisplayTitle(entry),
+            ]),
+          );
+          titles.set(id, fields);
+        }
+        return fields.get(field) ?? null;
+      },
+    };
+  }, [nodeSpecs]);
+  const nowEntry = entries.find((entry) => entry.current) ?? null;
+  const nowSettings = React.useMemo(
+    () => settingsSnapshot(nowEntry?.settings),
+    [nowEntry],
+  );
+  const currentUserId = input.currentUserId ?? null;
+  const choices = React.useMemo(
+    () => compareChoices({ entries, nowSettings, names, currentUserId, port }),
+    [currentUserId, entries, names, nowSettings, port],
+  );
+  const compareValue = viewingHistory ? null : (target?.compare ?? null);
+  const compareEntry = React.useMemo(
+    () => resolveCompareEntry(entries, compareValue, port),
+    [compareValue, entries, port],
+  );
+  const earlierValue = compareEntry?.outputs?.[port] ?? null;
+  const alignment = React.useMemo(
+    () => (earlierValue && output ? alignEarlier(earlierValue, output) : []),
+    [earlierValue, output],
+  );
+  const earlierItem = (item: number): ArtifactRef | null =>
+    earlierValue && item >= 0
+      ? earlierItemAt(earlierValue, alignment, item)
+      : null;
+  const [confirmEarlier, setConfirmEarlier] = React.useState<number | null>(
+    null,
+  );
+  const comparedChoice = compareEntry
+    ? (choices.find((choice) => choice.id === compareEntry.id) ?? null)
+    : null;
+  let compareNote: string | null = null;
+  if (compareValue && historyLoaded && !compareEntry) {
+    compareNote = t(
+      compareValue === COMPARE_PREVIOUS
+        ? "review.compare.none"
+        : "review.compare.gone",
+    );
+  } else if (earlierValue && output) {
+    compareNote = lengthNote(earlierValue, output);
+  }
+  const earlierHere = earlierItem(currentItem);
+  const canUseEarlier =
+    host !== undefined &&
+    host.canEdit &&
+    !host.offline &&
+    !ownIsCorrections &&
+    earlierHere !== null &&
+    earlierHere.artifact_id !==
+      (shownCorrection ?? currentReading)?.artifact_id;
+  const setCompare = input.setCompare;
+  const compare: ReviewCompare | undefined =
+    setCompare && !viewingHistory && output
+      ? {
+          choices,
+          available: choices.some((choice) => !choice.current),
+          selectedId: compareEntry?.id ?? null,
+          on: compareValue !== null,
+          pick: setCompare,
+          earlierLabel: comparedChoice
+            ? comparedChoice.earlierSummary
+              ? t("review.compare.earlierHead", {
+                  when: comparedChoice.when,
+                  changes: comparedChoice.earlierSummary,
+                })
+              : t("review.compare.earlierAt", { when: comparedChoice.when })
+            : t("review.compare.earlier"),
+          nowLabel: nowEntry
+            ? t("review.compare.nowAt", {
+                when: formatWhen(nowEntry.recorded_at),
+              })
+            : t("review.compare.now"),
+          note: compareNote,
+          earlierAt: (index) =>
+            state.filter === "failed"
+              ? null
+              : earlierItem(itemIndexAt(state, index)),
+          useEarlier: canUseEarlier
+            ? () => {
+                if (step) saveCorrection(currentItem, earlierHere, false);
+                else setConfirmEarlier(currentItem);
+              }
+            : undefined,
+          confirm: {
+            open: confirmEarlier !== null,
+            onConfirm: () => {
+              const item = confirmEarlier;
+              setConfirmEarlier(null);
+              if (item === null) return;
+              const ref = earlierItem(item);
+              if (!ref || !saveCorrection(item, ref, true)) {
+                host?.onError(t("review.saveFailed"));
+              }
+            },
+            onCancel: () => setConfirmEarlier(null),
+          },
+        }
+      : undefined;
+
   return {
     workspaceId,
     state,
@@ -1120,7 +1322,9 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     marksAt,
     editing,
     corrections: correctionActions,
-    canCheck: Boolean(input.canCheck && output),
+    canCheck: Boolean(input.canCheck && output && !viewingHistory),
+    compare,
+    readOnly: viewingHistory,
     orphans:
       step && orphans.length > 0 && host?.canEdit
         ? {
@@ -1135,3 +1339,4 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
 }
 
 const NO_CHECKS: readonly OutputCheck[] = [];
+const NO_ENTRIES: readonly InstanceHistoryEntry[] = [];
