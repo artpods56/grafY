@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 from uuid import UUID
@@ -15,6 +15,7 @@ from grafy_core.domain.runs import Run, RunStatus
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import (
     FailureRecord,
+    InstanceHistoryEntry,
     InstancePointer,
     StoredItemResult,
     StoredResult,
@@ -248,6 +249,40 @@ class InMemoryResultStoreRepository(ResultStoreRepositoryPort):
             )
             self._store.map_item_results[key] = row
         return _item_copy(row)
+
+    @override
+    async def add_history_entry_if_new(
+        self,
+        workspace_id: UUID,
+        entry: InstanceHistoryEntry,
+        *,
+        keep: int,
+    ) -> InstanceHistoryEntry | None:
+        if (workspace_id, entry.fingerprint) not in self._store.node_results:
+            raise KeyError(f"No stored result for fingerprint {entry.fingerprint!r}")
+        history = self._store.instance_history.setdefault(
+            (workspace_id, entry.instance), []
+        )
+        if any(held.fingerprint == entry.fingerprint for held in history):
+            return None
+        if history and entry.recorded_at <= history[0].recorded_at:
+            entry = replace(
+                entry, recorded_at=history[0].recorded_at + timedelta(microseconds=1)
+            )
+        history.insert(0, deepcopy(entry))
+        del history[keep:]
+        return deepcopy(entry)
+
+    @override
+    async def list_history(
+        self,
+        workspace_id: UUID,
+        instance: InstanceKey,
+        *,
+        limit: int,
+    ) -> list[InstanceHistoryEntry]:
+        history = self._store.instance_history.get((workspace_id, instance), [])
+        return [deepcopy(entry) for entry in history[:limit]]
 
 
 def _item_copy(row: StoredItemResult) -> StoredItemResult:

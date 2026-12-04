@@ -61,6 +61,7 @@ from grafy_core.kernel.project import (
 )
 from grafy_core.kernel.results import (
     FailureRecord,
+    InstanceHistoryEntry,
     InstancePointer,
     StoredItemResult,
     StoredResult,
@@ -566,6 +567,8 @@ class FakeResultStoreRepository:
         self.results: dict[tuple[UUID, str], StoredResult] = {}
         self.pointers: dict[tuple[UUID, InstanceKey], InstancePointer] = {}
         self.items: dict[tuple[UUID, str], StoredItemResult] = {}
+        # Newest first, as the port promises.
+        self.history: dict[tuple[UUID, InstanceKey], list[InstanceHistoryEntry]] = {}
 
     async def artifact_is_referenced(
         self, workspace_id: UUID, artifact_id: UUID
@@ -682,6 +685,29 @@ class FakeResultStoreRepository:
         )
         self.items[key] = stored
         return stored
+
+    async def add_history_entry_if_new(
+        self,
+        workspace_id: UUID,
+        entry: InstanceHistoryEntry,
+        *,
+        keep: int,
+    ) -> InstanceHistoryEntry | None:
+        history = self.history.setdefault((workspace_id, entry.instance), [])
+        if any(held.fingerprint == entry.fingerprint for held in history):
+            return None
+        history.insert(0, entry)
+        del history[keep:]
+        return entry
+
+    async def list_history(
+        self,
+        workspace_id: UUID,
+        instance: InstanceKey,
+        *,
+        limit: int,
+    ) -> list[InstanceHistoryEntry]:
+        return list(self.history.get((workspace_id, instance), [])[:limit])
 
 
 class FakeRunUnitOfWork:

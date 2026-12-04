@@ -20,6 +20,7 @@ from grafy_core.kernel.fingerprints import compute_fingerprints
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
 from grafy_core.kernel.lifecycle import ComputationState
 from grafy_core.kernel.memory_results import InMemoryResultStore
+from grafy_core.kernel.results import SuccessContext
 from grafy_core.kernel.scheduler import (
     ComputationPlan,
     ComputationRequest,
@@ -367,6 +368,53 @@ async def test_two_runs_share_one_computation_and_the_runner_runs_once() -> None
     }
     assert second.status == "succeeded"
     assert dict(second.computations) == {"X": ComputationState.SUCCEEDED}
+
+
+async def test_a_shared_computation_is_credited_to_the_run_that_created_it() -> None:
+    runner = FakeRunner()
+    store = InMemoryResultStore()
+    asked: list[tuple[str, str]] = []
+
+    def context(plan: ComputationPlan, run_id: str) -> SuccessContext:
+        asked.append((plan.fingerprint, run_id))
+        return SuccessContext(
+            run_id=UUID(int=int(run_id.removeprefix("run-"))),
+            settings={"node": plan.representative.key.node_id},
+        )
+
+    scheduler = build_scheduler(
+        store=store, runner=runner, concurrency=2, success_context=context
+    )
+    await scheduler.submit("run-1", plan_from({"X": []}))
+    await _started(runner, "X")
+    await scheduler.submit("run-2", plan_from({"X": []}))
+    runner.release("X").set()
+    await _wait_run(scheduler, "run-1")
+    await _wait_run(scheduler, "run-2")
+
+    assert asked == [("X", "run-1")]
+    [entry] = await store.get_history(_key("X"))
+    assert entry.run_id == UUID(int=1)
+    assert entry.settings == {"node": "X"}
+
+
+async def test_a_context_that_raises_still_records_the_result() -> None:
+    runner = FakeRunner()
+    store = InMemoryResultStore()
+
+    def broken(plan: ComputationPlan, run_id: str) -> SuccessContext:
+        raise RuntimeError("no context")
+
+    scheduler = build_scheduler(
+        store=store, runner=runner, concurrency=1, success_context=broken
+    )
+    await scheduler.submit("run-1", plan_from({"X": []}))
+    runner.release("X").set()
+    result = await _wait_run(scheduler, "run-1")
+
+    assert result.status == "succeeded"
+    [entry] = await store.get_history(_key("X"))
+    assert (entry.fingerprint, entry.run_id, entry.settings) == ("X", None, None)
 
 
 # 5. Cancellation is ref-counted by demand.

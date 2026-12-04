@@ -10,17 +10,19 @@ nothing and then reads the row, so a fingerprint that already has a result keeps
 the original, byte for byte. The instance pointer is the only mutable record of
 an instance: a success moves the result pointer and clears the failure; a failure
 replaces the failure and preserves the previous result. A remembered map item
-(``map_item_results``, ADR 0027) is append-once like a result.
+(``map_item_results``, ADR 0027) is append-once like a result. An instance's output
+history (``instance_result_history``) gains a row only for a result it does not
+hold yet and is trimmed to its newest rows in the same transaction.
 """
 
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import cast, override
 from uuid import UUID
 
-from sqlalchemy import RowMapping, String, insert, select, update
+from sqlalchemy import RowMapping, String, and_, delete, insert, select, update
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +43,7 @@ from grafy_core.domain.runs import (
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import (
     FailureRecord,
+    InstanceHistoryEntry,
     InstancePointer,
     StoredItemResult,
     StoredResult,
@@ -521,6 +524,115 @@ class SqlResultStoreRepository(ResultStoreRepositoryPort):
                 f"Map item {item_fingerprint!r} was not stored in its Workspace"
             )
         return stored
+
+    @override
+    async def add_history_entry_if_new(
+        self,
+        workspace_id: UUID,
+        entry: InstanceHistoryEntry,
+        *,
+        keep: int,
+    ) -> InstanceHistoryEntry | None:
+        table = schema.instance_result_history
+        digest = instance_digest(entry.instance)
+        of_instance = and_(
+            table.c.workspace_id == workspace_id,
+            table.c.instance_digest == digest,
+        )
+        held = (
+            await self._session.execute(
+                select(table.c.id)
+                .where(of_instance, table.c.fingerprint == entry.fingerprint)
+                .limit(1)
+            )
+        ).first()
+        if held is not None:
+            return None
+        if await self.get_result(workspace_id, entry.fingerprint) is None:
+            raise RuntimeError(
+                f"Result {entry.fingerprint!r} was not stored in its Workspace"
+            )
+        newest = (
+            await self._session.execute(
+                select(table.c.recorded_at)
+                .where(of_instance)
+                .order_by(table.c.recorded_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if newest is not None and entry.recorded_at <= newest:
+            # Newest first is the order of appending, even when two appends
+            # read the same clock.
+            entry = InstanceHistoryEntry(
+                id=entry.id,
+                instance=entry.instance,
+                fingerprint=entry.fingerprint,
+                recorded_at=newest + timedelta(microseconds=1),
+                run_id=entry.run_id,
+                started_by_user_id=entry.started_by_user_id,
+                settings=entry.settings,
+            )
+        await self._session.execute(
+            insert(table).values(
+                id=entry.id,
+                workspace_id=workspace_id,
+                project_id=UUID(entry.instance.project_id),
+                instance_digest=digest,
+                fingerprint=entry.fingerprint,
+                run_id=entry.run_id,
+                started_by_user_id=entry.started_by_user_id,
+                settings=entry.settings,
+                recorded_at=entry.recorded_at,
+            )
+        )
+        kept = (
+            select(table.c.id)
+            .where(of_instance)
+            .order_by(table.c.recorded_at.desc())
+            .limit(keep)
+        )
+        await self._session.execute(
+            delete(table).where(of_instance, table.c.id.not_in(kept.scalar_subquery()))
+        )
+        return entry
+
+    @override
+    async def list_history(
+        self,
+        workspace_id: UUID,
+        instance: InstanceKey,
+        *,
+        limit: int,
+    ) -> list[InstanceHistoryEntry]:
+        table = schema.instance_result_history
+        rows = (
+            (
+                await self._session.execute(
+                    select(table)
+                    .where(
+                        table.c.workspace_id == workspace_id,
+                        table.c.instance_digest == instance_digest(instance),
+                    )
+                    .order_by(table.c.recorded_at.desc())
+                    .limit(limit)
+                )
+            )
+            .mappings()
+            .all()
+        )
+        # The digest names exactly one key, so every row is of ``instance``.
+        return [
+            InstanceHistoryEntry(
+                id=row["id"],
+                instance=instance,
+                fingerprint=cast(str, row["fingerprint"]),
+                recorded_at=row["recorded_at"],
+                run_id=row["run_id"],
+                started_by_user_id=row["started_by_user_id"],
+                settings=cast(JsonObject | None, row["settings"]),
+            )
+            for row in rows
+        ]
 
 
 def _pointer_insert(
