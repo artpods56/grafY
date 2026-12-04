@@ -293,6 +293,9 @@ export function commandStates(
       ctx.canEditProject
         ? shown(!one.inLibrary, "canvas.reason.inLibrary")
         : HIDDEN,
+    // Row actions of the Steps panel: editing the canvas.
+    "output.place": shown(!edit, edit),
+    "output.removeFromList": shown(!edit, edit),
     "canvas.duplicate": held ? shown(!edit, edit) : HIDDEN,
     "canvas.editConnection":
       sel.kind === "pipe"
