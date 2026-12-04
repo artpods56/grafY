@@ -14,6 +14,7 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { AppHeader } from "./AppHeader";
+import { AppTabBar } from "./AppTabBar";
 import { FeedbackControl } from "./FeedbackControl";
 import { SettingsOverlay } from "./settings-overlay/SettingsOverlay";
 import { useSettingsRouteActions } from "./settings-overlay/use-settings-route";
@@ -207,6 +208,7 @@ export default function WorkspaceLayout({
           <div className={stylex.props(railStyles.frameMain).className}>
             {children}
           </div>
+          <AppTabBar workspaceSlug={workspace.slug} />
           <FeedbackControl workspaceId={workspace.id} />
         </div>
       )}

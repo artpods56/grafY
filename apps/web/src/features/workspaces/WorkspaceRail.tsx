@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import {
   CircleHelp,
   LayoutGrid,
+  Library,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -13,6 +14,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 import { BrandIcon, BrandWordmark } from "@/components/brand";
+import { workspaceLibraryPath } from "@/features/workbench/routes";
 import { useMyWorkspaceInvitations, useOperatorStatus } from "@/hooks/use-api";
 import type { Session, Workspace } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -168,7 +170,7 @@ function useRailResize(
 /**
  * The Workspace rail (W1), on Workspace pages above compact (≥ 721px wide and > 500px tall): ◆ grafy (Projects),
  * the Workspace switcher, Projects, a spacer, Help, Settings with the
- * invitations badge, and the account row. Library joins in slice 16.
+ * invitations badge, and the account row, with Library under Projects.
  *
  * Every prop beyond the core four is optional (L5): `/workspaces` and
  * `/admin/feedback` mount it outside `WorkspaceLayout`, where no Settings
@@ -220,6 +222,10 @@ export function WorkspaceRail({
   const invitationCount = invitations?.length ?? 0;
   const projectsActive =
     pathname === projectsHref || pathname === `${projectsHref}/`;
+  const libraryHref = selected ? workspaceLibraryPath(selected.slug) : null;
+  const libraryActive =
+    libraryHref !== null &&
+    (pathname === libraryHref || pathname === `${libraryHref}/`);
   const displayName = sessionDisplayName(session);
   const email = session.email?.trim() || null;
   const copy = (...extra: stylex.StyleXStyles[]) =>
@@ -328,6 +334,17 @@ export function WorkspaceRail({
           <LayoutGrid aria-hidden="true" {...stylex.props(s.icon)} />
           <span {...copy()}>{t("projects.title")}</span>
         </Link>
+        {libraryHref ? (
+          <Link
+            href={libraryHref}
+            aria-current={libraryActive ? "page" : undefined}
+            title={t("library.title")}
+            {...item(libraryActive)}
+          >
+            <Library aria-hidden="true" {...stylex.props(s.icon)} />
+            <span {...copy()}>{t("library.title")}</span>
+          </Link>
+        ) : null}
       </nav>
 
       <div {...stylex.props(s.spacer)} />
