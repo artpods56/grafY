@@ -44,7 +44,7 @@ export interface DialogHostProps {
   /** Whether this person may add to the open Graph now, and why not. */
   canInsert: boolean;
   insertDisabledReason: string | undefined;
-  managePacksHref: string | undefined;
+  onManagePacks: (() => void) | undefined;
 
   libraryOpen: boolean;
   onLibraryOpenChange: (open: boolean) => void;
@@ -81,7 +81,7 @@ export function DialogHost({
   registry,
   canInsert,
   insertDisabledReason,
-  managePacksHref,
+  onManagePacks,
   libraryOpen,
   onLibraryOpenChange,
   onAddCatalogNode,
@@ -141,7 +141,7 @@ export function DialogHost({
           insertDisabledReason={insertDisabledReason}
           onOpenChange={onLibraryOpenChange}
           onAddNode={(spec) => onAddCatalogNode(spec)}
-          managePacksHref={managePacksHref}
+          onManagePacks={onManagePacks}
         />
       ) : null}
 

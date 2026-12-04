@@ -32,7 +32,7 @@ describe("workbenchPermissions", () => {
           "delete_project",
           "manage_packs",
         ],
-        "team a",
+        "/workspaces/team%20a/projects/p",
       ),
     ).toEqual({
       canCreateProject: true,
@@ -41,18 +41,20 @@ describe("workbenchPermissions", () => {
       canStartRun: true,
       canCancelRun: true,
       canDeleteProject: true,
-      managePacksHref: "/workspaces/team%20a/settings#tool-packs",
-      credentialsSettingsHref: "/workspaces/team%20a/settings#credentials",
+      canManagePacks: true,
+      packsSettingsHref: "/workspaces/team%20a/projects/p?settings=packs",
+      credentialsSettingsHref: "/workspaces/team%20a/projects/p?settings=keys",
     });
   });
 
   it("withholds everything a viewer lacks, but keeps the credentials link", () => {
-    const viewer = workbenchPermissions([], "team");
+    const viewer = workbenchPermissions([], "/workspaces/team/projects/new");
     expect(viewer.canEditProject).toBe(false);
     expect(viewer.canStartRun).toBe(false);
-    expect(viewer.managePacksHref).toBeUndefined();
+    expect(viewer.canManagePacks).toBe(false);
+    expect(viewer.packsSettingsHref).toBeUndefined();
     expect(viewer.credentialsSettingsHref).toBe(
-      "/workspaces/team/settings#credentials",
+      "/workspaces/team/projects/new?settings=keys",
     );
   });
 });

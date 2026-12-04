@@ -4,7 +4,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import { useAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { FeedbackInbox } from "@/features/feedback/FeedbackInbox";
-import { WorkspaceRail } from "@/features/workspaces/WorkspaceLayout";
+import { WorkspaceRail } from "@/features/workspaces/WorkspaceRail";
 import { useWorkspaces } from "@/hooks/use-api";
 
 import { workspacesPageStyles as styles } from "../../workspaces/page.styles";

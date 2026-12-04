@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   commandForChord,
   formatShortcut,
+  isSettingsOverlayTarget,
   isShortcutTarget,
   type KeyChord,
 } from "./keymap";
@@ -67,6 +68,13 @@ describe("commandForChord", () => {
     expect(commandForChord(chord("?", { shiftKey: true }), true)).toBe(
       "app.help.shortcuts",
     );
+    expect(commandForChord(chord(",", { metaKey: true }), true)).toBe(
+      "app.settings",
+    );
+    expect(commandForChord(chord(",", { ctrlKey: true }), false)).toBe(
+      "app.settings",
+    );
+    expect(commandForChord(chord(","), true)).toBeNull();
   });
 
   it("reads Shift digits and Alt chords by physical key", () => {
@@ -145,5 +153,21 @@ describe("formatShortcut", () => {
     );
     expect(formatShortcut({ key: "-" }, true)).toBe("−");
     expect(formatShortcut({ key: "Delete" }, false)).toBe("Delete");
+  });
+});
+
+describe("isSettingsOverlayTarget", () => {
+  it("claims a key inside the Settings overlay, but not in its fields", () => {
+    document.body.innerHTML = `
+      <div role="dialog" data-settings-overlay>
+        <button id="nav">Keys</button>
+        <input id="field" />
+      </div>
+      <div role="dialog"><button id="other">OK</button></div>`;
+    const el = (id: string) => document.getElementById(id);
+    expect(isSettingsOverlayTarget(el("nav"))).toBe(true);
+    expect(isSettingsOverlayTarget(el("field"))).toBe(false);
+    expect(isSettingsOverlayTarget(el("other"))).toBe(false);
+    expect(isSettingsOverlayTarget(document.body)).toBe(false);
   });
 });

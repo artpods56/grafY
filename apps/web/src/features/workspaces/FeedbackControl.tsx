@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
 import { MessageSquarePlus } from "lucide-react";
 
+import { IconButton } from "@/components/ui/button";
+import { phoneTouch } from "@/components/ui/touch-target";
 import {
   FEEDBACK_SHORTCUT,
   useFeedback,
@@ -56,9 +58,39 @@ function subscribeToModal(onChange: () => void): () => void {
   return () => observer.disconnect();
 }
 
-/** A kit dialog's backdrop is on screen. */
+/**
+ * A kit dialog's backdrop is on screen, and the dialog draws no feedback
+ * button of its own (a full-screen sheet carries one in its header).
+ */
 export function hasOpenModal(): boolean {
-  return document.querySelector(".grafy-dialog-backdrop[data-open]") !== null;
+  if (document.querySelector(".grafy-dialog-backdrop[data-open]") === null) {
+    return false;
+  }
+  return document.querySelector("[data-feedback-header]") === null;
+}
+
+/**
+ * "Send feedback" in a full-screen sheet's header (§3.7), where the fixed
+ * above-modal button would sit over the sheet's own rows. Renders nothing when
+ * feedback cannot start.
+ */
+export function FeedbackHeaderButton() {
+  const feedback = useFeedback();
+  if (!feedback?.canStart) return null;
+  return (
+    <IconButton
+      label={t("help.feedback")}
+      title={t("help.feedback")}
+      aria-keyshortcuts={FEEDBACK_SHORTCUT}
+      variant="ghost"
+      size="md"
+      xstyle={phoneTouch.square}
+      data-feedback-header=""
+      onClick={() => feedback.start()}
+    >
+      <MessageSquarePlus size={16} aria-hidden="true" />
+    </IconButton>
+  );
 }
 
 /**

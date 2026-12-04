@@ -27,7 +27,7 @@ function mount(overrides: Partial<ProjectBarProps> = {}) {
       workspaces: [WORKSPACE],
       recent: [],
       projectsHref: (slug) => `/workspaces/${slug}/projects`,
-      teamsHref: "/workspaces/personal/settings",
+      onOpenTeams: () => {},
     },
     projectName: "Untitled project",
     canRename: true,

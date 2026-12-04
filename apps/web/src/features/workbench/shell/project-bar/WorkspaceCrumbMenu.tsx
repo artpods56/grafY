@@ -36,7 +36,8 @@ export interface WorkspaceCrumbMenuProps {
   /** The five most recent Projects of this Workspace, newest first. */
   readonly recent: readonly RecentProject[];
   readonly projectsHref: (slug: string) => string;
-  readonly teamsHref: string;
+  /** Opens Settings › Teams over the Project. */
+  readonly onOpenTeams: () => void;
   /** Leaves the Project through the leave guard. */
   readonly onNavigate: (href: string) => void;
 }
@@ -59,7 +60,7 @@ export function WorkspaceCrumbMenu({
   workspaces,
   recent,
   projectsHref,
-  teamsHref,
+  onOpenTeams,
   onNavigate,
 }: WorkspaceCrumbMenuProps) {
   const label = workspaceCrumbLabel(workspace);
@@ -126,10 +127,7 @@ export function WorkspaceCrumbMenu({
             </>
           ) : null}
           <MenuSeparator />
-          <MenuItem
-            icon={<Users size={13} />}
-            onClick={() => onNavigate(teamsHref)}
-          >
+          <MenuItem icon={<Users size={13} />} onClick={onOpenTeams}>
             {t("workspace.switcher.teams")}
           </MenuItem>
         </MenuContent>

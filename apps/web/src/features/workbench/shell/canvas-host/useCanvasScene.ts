@@ -245,7 +245,7 @@ export interface CanvasSceneInput {
   canStartRun: boolean;
   canCancelRun: boolean;
   credentialsSettingsHref: string;
-  managePacksHref: string | undefined;
+  packsSettingsHref: string | undefined;
   activeGraph: SyncState["activeGraph"];
   callTrail: SyncState["callTrail"];
   nodeProgress: SyncState["projectRoom"]["nodeProgress"];
@@ -289,7 +289,7 @@ export function useCanvasScene({
   canStartRun,
   canCancelRun,
   credentialsSettingsHref,
-  managePacksHref,
+  packsSettingsHref,
   activeGraph,
   callTrail,
   nodeProgress,
@@ -455,7 +455,7 @@ export function useCanvasScene({
             imageNaturalSizes: cellImageNaturalSizes,
             pdfPageInfos,
             onRetryPdfInfo: retryPdfInfo,
-            engineSettingsHref: managePacksHref,
+            engineSettingsHref: packsSettingsHref,
             onOperatorConfigChange: localAuthoringEnabled
               ? updateConfigPatch
               : undefined,
@@ -498,7 +498,7 @@ export function useCanvasScene({
       graphSemantics,
       libraryItemsByArtifactId,
       localAuthoringEnabled,
-      managePacksHref,
+      packsSettingsHref,
       nodeInstanceStates,
       nodeSecretStatuses,
       nodes,

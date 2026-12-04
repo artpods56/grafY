@@ -65,34 +65,14 @@ vi.mock("@/features/auth/AuthSessionBoundary", () => ({
   useAuthSession: () => ({ session: mocks.session }),
 }));
 
-vi.mock("./WorkspaceLayout", () => ({
+vi.mock("./workspace-context", () => ({
   useWorkspaceContext: () => ({
     workspace: mocks.workspace,
     refreshWorkspaces: mocks.refreshWorkspaces,
   }),
 }));
 
-vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
-    open ? <div role="dialog">{children}</div> : null,
-  DialogBody: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DialogContent: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DialogDescription: ({ children }: { children: React.ReactNode }) => (
-    <p>{children}</p>
-  ),
-  DialogHeader: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  DialogTitle: ({ children }: { children: React.ReactNode }) => (
-    <h2>{children}</h2>
-  ),
-}));
-
-import { WorkspaceMembersDialog } from "./WorkspaceMembersDialog";
+import { WorkspaceMembersSection } from "./WorkspaceMembersDialog";
 
 function renderDialog() {
   const container = document.createElement("div");
@@ -101,9 +81,9 @@ function renderDialog() {
   return { container, root };
 }
 
-async function openDialog(container: HTMLElement) {
+/** The section is always open; kept so each case reads as before. */
+async function openDialog(_container: HTMLElement) {
   await act(async () => {
-    container.querySelector("button")?.click();
     await Promise.resolve();
   });
 }
@@ -147,10 +127,10 @@ beforeEach(() => {
   mocks.refreshWorkspaces.mockResolvedValue([mocks.workspace]);
 });
 
-describe("WorkspaceMembersDialog invitation behavior", () => {
+describe("WorkspaceMembersSection invitation behavior", () => {
   it("announces and focuses an empty required email", async () => {
     const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersDialog />));
+    await act(async () => root.render(<WorkspaceMembersSection />));
     await openDialog(container);
     await submitForm();
 
@@ -172,7 +152,7 @@ describe("WorkspaceMembersDialog invitation behavior", () => {
 
   it("requires candidate confirmation before sending an invitation", async () => {
     const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersDialog />));
+    await act(async () => root.render(<WorkspaceMembersSection />));
     await openDialog(container);
     fillEmail("invitee@example.com");
     await submitForm();
@@ -207,7 +187,7 @@ describe("WorkspaceMembersDialog invitation behavior", () => {
 
   it("names the requested role select and keeps its explanation on the row", async () => {
     const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersDialog />));
+    await act(async () => root.render(<WorkspaceMembersSection />));
     await openDialog(container);
 
     const select =
@@ -230,7 +210,7 @@ describe("WorkspaceMembersDialog invitation behavior", () => {
 
   it("confirms a named role change before mutating membership", async () => {
     const { container, root } = renderDialog();
-    await act(async () => root.render(<WorkspaceMembersDialog />));
+    await act(async () => root.render(<WorkspaceMembersSection />));
     await openDialog(container);
 
     const select = document.body.querySelector(

@@ -2,21 +2,12 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { UserPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { Notice, type NoticeTone } from "@/components/ui/notice";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { useAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { useWorkspaceInvitations, useWorkspaceMembers } from "@/hooks/use-api";
 import {
@@ -35,8 +26,7 @@ import {
   executeMemberMutation,
   MemberListRefreshError,
 } from "./workspace-member-mutation";
-import { useWorkspaceContext } from "./WorkspaceLayout";
-import { workspaceSettingsStyles as settings } from "./workspace-settings.styles";
+import { useWorkspaceContext } from "./workspace-context";
 
 const MONO =
   "var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -222,20 +212,24 @@ function operationError(error: unknown): MemberMessage {
   return { text: `Member change failed (${error.status}).`, tone: "danger" };
 }
 
-export function WorkspaceMembersDialog() {
+/**
+ * The Members section of Settings (W6): invite by verified email, pending
+ * invitations, and the member list with role changes and removal. It was the
+ * body of the old "Manage members" dialog.
+ */
+export function WorkspaceMembersSection() {
   const { session } = useAuthSession();
   const { workspace, refreshWorkspaces } = useWorkspaceContext();
-  const [open, setOpen] = React.useState(false);
   const {
     data: members,
     error: membersError,
     mutate: mutateMembers,
-  } = useWorkspaceMembers(session.user_id, open ? workspace.id : undefined);
+  } = useWorkspaceMembers(session.user_id, workspace.id);
   const {
     data: invitations,
     error: invitationsError,
     mutate: mutateInvitations,
-  } = useWorkspaceInvitations(session.user_id, open ? workspace.id : undefined);
+  } = useWorkspaceInvitations(session.user_id, workspace.id);
   const [email, setEmail] = React.useState("");
   const [role, setRole] = React.useState<WorkspaceRole>("viewer");
   const [candidate, setCandidate] =
@@ -266,7 +260,6 @@ export function WorkspaceMembersDialog() {
         caught instanceof MemberListRefreshError
       ) {
         setAuthorityUncertain(true);
-        setOpen(false);
       }
       return false;
     } finally {
@@ -362,271 +355,237 @@ export function WorkspaceMembersDialog() {
     if (succeeded) setMemberAction(null);
   };
 
+  if (authorityUncertain) {
+    return message ? <Notice tone={message.tone}>{message.text}</Notice> : null;
+  }
+
   return (
-    <>
-      <Button
-        variant="secondary"
-        size="md"
-        xstyle={[phoneTouch.on, settings.action]}
-        disabled={authorityUncertain}
-        onClick={() => setOpen(true)}
+    <div className="grafy-dialog-stack">
+      <form
+        {...stylex.props(s.form)}
+        onSubmit={(event) => void resolveCandidate(event)}
       >
-        <UserPlus size={14} /> Manage members
-      </Button>
-      {authorityUncertain && message ? (
-        <Notice tone={message.tone}>{message.text}</Notice>
-      ) : null}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Members · {workspace.name}</DialogTitle>
-            <DialogDescription>
-              Invite an existing GrafY user by verified email. They choose
-              whether to join.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="grafy-dialog-stack">
-            <form
-              {...stylex.props(s.form)}
-              onSubmit={(event) => void resolveCandidate(event)}
+        <label htmlFor="workspace-invite-email" {...stylex.props(s.formLabel)}>
+          Verified email
+          <input
+            ref={emailInput}
+            id="workspace-invite-email"
+            type="email"
+            required
+            value={email}
+            aria-invalid={fieldError ? true : undefined}
+            aria-describedby={
+              fieldError ? "workspace-invite-email-error" : undefined
+            }
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setCandidate(null);
+              setFieldError(null);
+            }}
+            placeholder="person@example.com"
+            {...stylex.props(s.formInput)}
+          />
+          {fieldError ? (
+            <Notice id="workspace-invite-email-error" tone="danger">
+              {fieldError}
+            </Notice>
+          ) : null}
+        </label>
+        <Field
+          label="Requested role"
+          description={
+            <span {...stylex.props(s.memberEmpty)}>
+              {roleDescriptions[role]}
+            </span>
+          }
+          xstyle={s.formField}
+        >
+          <Select
+            value={role}
+            onChange={(event) => {
+              setRole(event.target.value as WorkspaceRole);
+              setCandidate(null);
+            }}
+            xstyle={phoneTouch.on}
+          >
+            {roles.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Button
+          variant="primary"
+          size="lg"
+          type="submit"
+          disabled={busyKey !== null}
+        >
+          Find person
+        </Button>
+      </form>
+
+      {candidate ? (
+        <section
+          {...stylex.props(s.invitationConfirm)}
+          aria-label="Confirm invitation"
+        >
+          <strong>
+            {candidate.recipient.display_name ?? candidate.recipient.email}
+          </strong>
+          <span {...stylex.props(s.invitationConfirmEmail)}>
+            {candidate.recipient.email}
+          </span>
+          <p>
+            Invite as <strong>{role}</strong>. The invitation expires in seven
+            days and grants no access until accepted.
+          </p>
+          {role === "owner" ? (
+            <Notice tone="warning">
+              Owners can manage members and all workspace settings.
+            </Notice>
+          ) : null}
+          <div {...stylex.props(s.invitationActions)}>
+            <Button
+              variant="secondary"
+              size="lg"
+              onClick={() => setCandidate(null)}
             >
-              <label
-                htmlFor="workspace-invite-email"
-                {...stylex.props(s.formLabel)}
-              >
-                Verified email
-                <input
-                  ref={emailInput}
-                  id="workspace-invite-email"
-                  type="email"
-                  required
-                  value={email}
-                  aria-invalid={fieldError ? true : undefined}
-                  aria-describedby={
-                    fieldError ? "workspace-invite-email-error" : undefined
-                  }
-                  onChange={(event) => {
-                    setEmail(event.target.value);
-                    setCandidate(null);
-                    setFieldError(null);
-                  }}
-                  placeholder="person@example.com"
-                  {...stylex.props(s.formInput)}
-                />
-                {fieldError ? (
-                  <Notice id="workspace-invite-email-error" tone="danger">
-                    {fieldError}
-                  </Notice>
-                ) : null}
-              </label>
-              <Field
-                label="Requested role"
-                description={
-                  <span {...stylex.props(s.memberEmpty)}>
-                    {roleDescriptions[role]}
+              Back
+            </Button>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={busyKey !== null}
+              onClick={() => void sendInvitation()}
+            >
+              Send invitation
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+      {invitationsError ? (
+        <Notice tone="danger">Pending invitations could not be loaded.</Notice>
+      ) : null}
+      {invitations?.length ? (
+        <section>
+          <h3>Pending invitations</h3>
+          <div {...stylex.props(s.memberList)}>
+            {invitations.map((invitation) => (
+              <div {...stylex.props(s.memberRow)} key={invitation.id}>
+                <div {...stylex.props(s.memberRowMain)}>
+                  <strong {...stylex.props(s.memberRowName)}>
+                    {invitation.recipient.display_name ??
+                      invitation.recipient.email}
+                  </strong>
+                  <span {...stylex.props(s.memberRowDetail)}>
+                    {invitation.recipient.email} · {invitation.role} · expires{" "}
+                    {new Date(invitation.expires_at).toLocaleDateString()}
                   </span>
-                }
-                xstyle={s.formField}
-              >
-                <Select
-                  value={role}
-                  onChange={(event) => {
-                    setRole(event.target.value as WorkspaceRole);
-                    setCandidate(null);
-                  }}
-                  xstyle={phoneTouch.on}
+                </div>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="xs"
+                  xstyle={s.memberRowRemove}
+                  disabled={busyKey === invitation.id}
+                  onClick={() => void cancelInvitation(invitation.id)}
                 >
-                  {roles.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Button
-                variant="primary"
-                size="lg"
-                type="submit"
-                disabled={busyKey !== null}
-              >
-                Find person
-              </Button>
-            </form>
-
-            {candidate ? (
-              <section
-                {...stylex.props(s.invitationConfirm)}
-                aria-label="Confirm invitation"
-              >
-                <strong>
-                  {candidate.recipient.display_name ??
-                    candidate.recipient.email}
-                </strong>
-                <span {...stylex.props(s.invitationConfirmEmail)}>
-                  {candidate.recipient.email}
-                </span>
-                <p>
-                  Invite as <strong>{role}</strong>. The invitation expires in
-                  seven days and grants no access until accepted.
-                </p>
-                {role === "owner" ? (
-                  <Notice tone="warning">
-                    Owners can manage members and all workspace settings.
-                  </Notice>
-                ) : null}
-                <div {...stylex.props(s.invitationActions)}>
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    onClick={() => setCandidate(null)}
-                  >
-                    Back
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    disabled={busyKey !== null}
-                    onClick={() => void sendInvitation()}
-                  >
-                    Send invitation
-                  </Button>
-                </div>
-              </section>
-            ) : null}
-
-            {message ? (
-              <Notice tone={message.tone}>{message.text}</Notice>
-            ) : null}
-            {invitationsError ? (
-              <Notice tone="danger">
-                Pending invitations could not be loaded.
-              </Notice>
-            ) : null}
-            {invitations?.length ? (
-              <section>
-                <h3>Pending invitations</h3>
-                <div {...stylex.props(s.memberList)}>
-                  {invitations.map((invitation) => (
-                    <div {...stylex.props(s.memberRow)} key={invitation.id}>
-                      <div {...stylex.props(s.memberRowMain)}>
-                        <strong {...stylex.props(s.memberRowName)}>
-                          {invitation.recipient.display_name ??
-                            invitation.recipient.email}
-                        </strong>
-                        <span {...stylex.props(s.memberRowDetail)}>
-                          {invitation.recipient.email} · {invitation.role} ·
-                          expires{" "}
-                          {new Date(invitation.expires_at).toLocaleDateString()}
-                        </span>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="xs"
-                        xstyle={s.memberRowRemove}
-                        disabled={busyKey === invitation.id}
-                        onClick={() => void cancelInvitation(invitation.id)}
-                      >
-                        Cancel invitation
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            ) : null}
-
-            {membersError ? (
-              <Notice tone="danger">Members could not be loaded.</Notice>
-            ) : null}
-            {!members ? (
-              <p {...stylex.props(s.memberEmpty)}>Loading members…</p>
-            ) : members.length === 0 ? (
-              <p {...stylex.props(s.memberEmpty)}>No members returned.</p>
-            ) : (
-              <div {...stylex.props(s.memberList)}>
-                {members.map((member) => (
-                  <div {...stylex.props(s.memberRow)} key={member.user.id}>
-                    <div {...stylex.props(s.memberRowMain)}>
-                      <strong {...stylex.props(s.memberRowName)}>
-                        {memberName(member)}
-                      </strong>
-                      <span {...stylex.props(s.memberRowDetail)}>
-                        {member.user.email ?? "No email available"}
-                      </span>
-                    </div>
-                    <Select
-                      aria-label={`Role for ${memberName(member)}`}
-                      value={member.role}
-                      disabled={busyKey === member.user.id}
-                      onChange={(event) =>
-                        setMemberAction({
-                          kind: "role",
-                          member,
-                          role: event.target.value as WorkspaceRole,
-                        })
-                      }
-                      xstyle={[phoneTouch.on, s.memberRowSelect]}
-                    >
-                      {roles.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </Select>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      size="xs"
-                      xstyle={s.memberRowRemove}
-                      disabled={busyKey === member.user.id}
-                      onClick={() =>
-                        setMemberAction({ kind: "remove", member })
-                      }
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                ))}
+                  Cancel invitation
+                </Button>
               </div>
-            )}
+            ))}
+          </div>
+        </section>
+      ) : null}
 
-            {memberAction ? (
-              <section
-                {...stylex.props(s.invitationConfirm)}
-                role="alertdialog"
-                aria-label="Confirm member change"
-              >
-                <strong>
-                  Confirm change for {memberName(memberAction.member)}
+      {membersError ? (
+        <Notice tone="danger">Members could not be loaded.</Notice>
+      ) : null}
+      {!members ? (
+        <p {...stylex.props(s.memberEmpty)}>Loading members…</p>
+      ) : members.length === 0 ? (
+        <p {...stylex.props(s.memberEmpty)}>No members returned.</p>
+      ) : (
+        <div {...stylex.props(s.memberList)}>
+          {members.map((member) => (
+            <div {...stylex.props(s.memberRow)} key={member.user.id}>
+              <div {...stylex.props(s.memberRowMain)}>
+                <strong {...stylex.props(s.memberRowName)}>
+                  {memberName(member)}
                 </strong>
-                <p>
-                  {memberAction.kind === "remove"
-                    ? "They will immediately lose workspace access and active collaboration sessions will close."
-                    : `Change their role from ${memberAction.member.role} to ${memberAction.role}. ${roleDescriptions[memberAction.role]}`}
-                </p>
-                <div {...stylex.props(s.invitationActions)}>
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    onClick={() => setMemberAction(null)}
-                  >
-                    Keep current access
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="lg"
-                    disabled={busyKey !== null}
-                    onClick={() => void confirmMemberAction()}
-                  >
-                    Confirm change
-                  </Button>
-                </div>
-              </section>
-            ) : null}
-          </DialogBody>
-        </DialogContent>
-      </Dialog>
-    </>
+                <span {...stylex.props(s.memberRowDetail)}>
+                  {member.user.email ?? "No email available"}
+                </span>
+              </div>
+              <Select
+                aria-label={`Role for ${memberName(member)}`}
+                value={member.role}
+                disabled={busyKey === member.user.id}
+                onChange={(event) =>
+                  setMemberAction({
+                    kind: "role",
+                    member,
+                    role: event.target.value as WorkspaceRole,
+                  })
+                }
+                xstyle={[phoneTouch.on, s.memberRowSelect]}
+              >
+                {roles.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </Select>
+              <Button
+                type="button"
+                variant="danger"
+                size="xs"
+                xstyle={s.memberRowRemove}
+                disabled={busyKey === member.user.id}
+                onClick={() => setMemberAction({ kind: "remove", member })}
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {memberAction ? (
+        <section
+          {...stylex.props(s.invitationConfirm)}
+          role="alertdialog"
+          aria-label="Confirm member change"
+        >
+          <strong>Confirm change for {memberName(memberAction.member)}</strong>
+          <p>
+            {memberAction.kind === "remove"
+              ? "They will immediately lose workspace access and active collaboration sessions will close."
+              : `Change their role from ${memberAction.member.role} to ${memberAction.role}. ${roleDescriptions[memberAction.role]}`}
+          </p>
+          <div {...stylex.props(s.invitationActions)}>
+            <Button
+              variant="secondary"
+              size="lg"
+              onClick={() => setMemberAction(null)}
+            >
+              Keep current access
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="lg"
+              disabled={busyKey !== null}
+              onClick={() => void confirmMemberAction()}
+            >
+              Confirm change
+            </Button>
+          </div>
+        </section>
+      ) : null}
+    </div>
   );
 }

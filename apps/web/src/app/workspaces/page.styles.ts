@@ -1,21 +1,23 @@
 import * as stylex from "@stylexjs/stylex";
 
+import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 /**
- * Tier 3 layout for `/workspaces`, matching the top-bar + crisp surface card
- * language of Projects and Settings.
+ * The page frame `/admin/feedback` and the no-Workspace `/workspaces` fallback
+ * share (top bar, main column). The Teams list's own rules moved to
+ * `features/workspaces/settings-overlay/TeamsSection.tsx`.
  */
 export const workspacesPageStyles = stylex.create({
   directory: {
     height: {
       default: "100svh",
-      "@media (max-width: 620px)":
+      [breakpoints.compact]:
         "calc(100svh - var(--grafy-mobile-header-height) - env(safe-area-inset-top))",
     },
     marginTop: {
       default: "0",
-      "@media (max-width: 620px)":
+      [breakpoints.compact]:
         "calc(var(--grafy-mobile-header-height) + env(safe-area-inset-top))",
     },
     overflow: "auto",
@@ -26,7 +28,7 @@ export const workspacesPageStyles = stylex.create({
     paddingLeft: {
       default: "var(--grafy-rail-width, 220px)",
       "@media (max-width: 860px)": "var(--grafy-rail-width, 64px)",
-      "@media (max-width: 620px)": "0",
+      [breakpoints.compact]: "0",
     },
     transitionProperty: "padding-left",
     transitionDuration: "var(--grafy-rail-transition, 180ms)",
@@ -97,68 +99,6 @@ export const workspacesPageStyles = stylex.create({
     fontWeight: 500,
     whiteSpace: "nowrap",
   },
-  actions: {
-    display: "flex",
-    alignItems: "center",
-    flexWrap: {
-      default: "nowrap",
-      "@media (max-width: 720px)": "wrap",
-    },
-    gap: "10px",
-    minWidth: 0,
-    width: {
-      default: "auto",
-      "@media (max-width: 720px)": "100%",
-    },
-  },
-  actionItem: {
-    flexShrink: 0,
-    whiteSpace: "nowrap",
-    minWidth: { default: "auto", "@media (max-width: 620px)": 0 },
-    flexGrow: { default: 0, "@media (max-width: 620px)": 1 },
-    flexBasis: {
-      default: "auto",
-      "@media (max-width: 620px)": "calc(50% - 5px)",
-    },
-  },
-  search: {
-    height: { default: "32px", "@media (max-width: 620px)": "44px" },
-    width: {
-      default: "260px",
-      "@media (max-width: 720px)": "100%",
-    },
-    minWidth: { default: "180px", "@media (max-width: 720px)": "0" },
-    flexGrow: { default: 0, "@media (max-width: 720px)": 1 },
-    flexShrink: 1,
-    flexBasis: { default: "auto", "@media (max-width: 720px)": "100%" },
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    paddingInline: "10px",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: {
-      default: tokens.colorBorder,
-      ":focus-within": tokens.colorAccentBorder,
-    },
-    borderRadius: tokens.radiusMd,
-    backgroundColor: tokens.colorBg,
-    color: tokens.colorSubtle,
-  },
-  searchInput: {
-    width: "100%",
-    minWidth: 0,
-    borderWidth: 0,
-    outline: "0",
-    backgroundColor: "transparent",
-    color: tokens.colorText,
-    fontFamily: "inherit",
-    fontSize: tokens.fontSizeMd,
-    "::placeholder": {
-      color: tokens.colorSubtle,
-    },
-  },
-
   main: {
     marginInline: "auto",
     width: "100%",
@@ -173,219 +113,5 @@ export const workspacesPageStyles = stylex.create({
       "@media (max-width: 620px)":
         "16px calc(16px + env(safe-area-inset-right)) calc(36px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))",
     },
-  },
-  intro: {
-    margin: 0,
-    color: tokens.colorMuted,
-    fontSize: tokens.fontSizeMd,
-    lineHeight: 1.5,
-  },
-
-  panelCard: {
-    display: "grid",
-    gap: "12px",
-    padding: "16px",
-    backgroundColor: tokens.colorSurface,
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: tokens.colorBorder,
-    borderRadius: tokens.radiusLg,
-  },
-  createForm: {
-    display: "flex",
-    alignItems: {
-      default: "end",
-      "@media (max-width: 860px)": "stretch",
-    },
-    flexWrap: "wrap",
-    gap: "12px",
-    flexDirection: {
-      default: "row",
-      "@media (max-width: 860px)": "column",
-    },
-  },
-  createField: {
-    flex: "1 1 240px",
-  },
-  joinText: {
-    margin: 0,
-    color: tokens.colorMuted,
-    fontSize: tokens.fontSizeMd,
-    lineHeight: 1.5,
-  },
-
-  section: {
-    backgroundColor: tokens.colorSurface,
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: tokens.colorBorder,
-    borderRadius: tokens.radiusLg,
-    overflow: "hidden",
-  },
-  sectionHeading: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "16px",
-    padding: "12px 16px",
-    borderBottomWidth: "1px",
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurface,
-  },
-  sectionTitle: {
-    margin: 0,
-    color: tokens.colorTextEmphasis,
-    fontSize: "14px",
-    fontWeight: 600,
-    letterSpacing: "-0.01em",
-  },
-  sectionMeta: {
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 500,
-    fontVariantNumeric: "tabular-nums",
-  },
-  list: {
-    display: "grid",
-  },
-  row: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "30px minmax(0, 1fr) auto 16px",
-      "@media (max-width: 860px)": "30px minmax(0, 1fr) 16px",
-    },
-    alignItems: "center",
-    gap: "12px",
-    padding: "12px 16px",
-    borderTopWidth: "1px",
-    borderTopStyle: "solid",
-    borderTopColor: {
-      default: tokens.colorDivider,
-      ":first-child": "transparent",
-    },
-    color: "inherit",
-    transitionProperty: "background-color",
-    transitionDuration: {
-      default: "120ms",
-      "@media (prefers-reduced-motion: reduce)": "0ms",
-    },
-    minHeight: {
-      default: "56px",
-      "@media (max-width: 620px)": "64px",
-    },
-    backgroundColor: {
-      default: "transparent",
-      ":hover:not(:disabled)": tokens.colorHover,
-      ":focus-visible": tokens.colorHover,
-    },
-    outline: {
-      default: "none",
-      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
-    },
-    outlineOffset: "-2px",
-  },
-  rowIcon: {
-    width: "30px",
-    height: "30px",
-    display: "grid",
-    placeItems: "center",
-    borderRadius: tokens.radiusMd,
-    backgroundColor: tokens.colorSurfaceRaised,
-    color: tokens.colorMuted,
-  },
-  rowCopy: {
-    display: "grid",
-    gap: "2px",
-    minWidth: 0,
-  },
-  rowName: {
-    color: tokens.colorTextEmphasis,
-    fontSize: "13.5px",
-    fontWeight: 550,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  rowHint: {
-    color: tokens.colorMuted,
-    fontSize: tokens.fontSizeSm,
-  },
-  rowOpen: {
-    padding: "4px 10px",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: tokens.colorBorder,
-    borderRadius: tokens.radiusSm,
-    backgroundColor: tokens.colorBg,
-    color: tokens.colorText,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 500,
-    display: {
-      default: "inline-flex",
-      "@media (max-width: 860px)": "none",
-    },
-  },
-  loading: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "12px",
-    minHeight: "180px",
-    color: tokens.colorSubtle,
-    fontSize: tokens.fontSizeMd,
-  },
-  empty: {
-    display: "grid",
-    justifyItems: "start",
-    gap: "12px",
-    padding: "24px",
-    backgroundColor: tokens.colorSurface,
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: tokens.colorBorder,
-    borderRadius: tokens.radiusLg,
-    color: tokens.colorMuted,
-    fontSize: tokens.fontSizeMd,
-  },
-  edu: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "24px",
-    padding: "16px 20px",
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: tokens.colorBorder,
-    borderRadius: tokens.radiusLg,
-    backgroundColor: tokens.colorSurface,
-    flexDirection: {
-      default: "row",
-      "@media (max-width: 620px)": "column",
-    },
-  },
-  eduTitle: {
-    margin: 0,
-    marginBottom: "4px",
-    color: tokens.colorTextEmphasis,
-    fontSize: "14px",
-    fontWeight: 600,
-  },
-  eduText: {
-    margin: 0,
-    maxWidth: "560px",
-    color: tokens.colorMuted,
-    fontSize: tokens.fontSizeMd,
-    lineHeight: 1.5,
-  },
-  eduMark: {
-    flexShrink: 0,
-    width: "36px",
-    height: "36px",
-    borderRadius: tokens.radiusMd,
-    display: "grid",
-    placeItems: "center",
-    backgroundColor: tokens.colorSurfaceRaised,
-    color: tokens.colorMuted,
   },
 });

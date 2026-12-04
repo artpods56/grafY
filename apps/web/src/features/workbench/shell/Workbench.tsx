@@ -108,7 +108,8 @@ import {
   isServiceProviderNode,
   type CanvasFitViewOptions,
 } from "../authoring/types";
-import { workbenchProjectPath } from "../routes";
+import { workbenchProjectPath, workspaceProjectsPath } from "../routes";
+import { useSettingsRouteActions } from "@/features/workspaces/settings-overlay/use-settings-route";
 import {
   useMyWorkspaceInvitations,
   useOperatorStatus,
@@ -139,6 +140,7 @@ import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
 import { itemsProgressFor } from "./run/item-progress";
 import { readFailureCopy } from "./run/read-failure";
+import { failureSettingsSection } from "./run/failure-copy";
 import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
 import { useRunFlow } from "./run/use-run-flow";
 import { useStepsPanel } from "./panels/steps/use-steps-panel";
@@ -270,7 +272,8 @@ function WorkbenchBody({
     canManageSecrets,
     canStartRun,
     canCancelRun,
-    managePacksHref,
+    canManagePacks,
+    packsSettingsHref,
     credentialsSettingsHref,
   } = permissions;
   const {
@@ -385,6 +388,7 @@ function WorkbenchBody({
     [toastManager],
   );
   const router = useRouter();
+  const settingsRoute = useSettingsRouteActions();
   const { workspace, workspaces } = useWorkspaceContext();
   const [manualCopyHref, setManualCopyHref] = React.useState<string | null>(
     null,
@@ -681,7 +685,7 @@ function WorkbenchBody({
     canStartRun,
     canCancelRun,
     credentialsSettingsHref,
-    managePacksHref,
+    packsSettingsHref,
     activeGraph,
     callTrail,
     nodeProgress: projectRoom.nodeProgress,
@@ -1484,6 +1488,7 @@ function WorkbenchBody({
     "graph.back": backFromCall,
     "graph.switch": () => graphMenu.setOpen(true),
     "app.help.shortcuts": () => setShortcutsOpen(true),
+    "app.settings": () => settingsRoute.toggle(),
   };
   const isEngine = React.useCallback(
     (cardId: string) => {
@@ -1689,9 +1694,8 @@ function WorkbenchBody({
     workspace,
     workspaces,
     recent: recentProjects,
-    projectsHref: (slug: string) =>
-      `/workspaces/${encodeURIComponent(slug)}/projects`,
-    teamsHref: `/workspaces/${encodeURIComponent(workspaceSlug)}/settings`,
+    projectsHref: workspaceProjectsPath,
+    onOpenTeams: () => settingsRoute.open("teams"),
   };
   const exportProject =
     projectId === null
@@ -1706,15 +1710,16 @@ function WorkbenchBody({
               ),
           );
         };
-  const openSettings = () =>
-    navigateAway(`/workspaces/${encodeURIComponent(workspaceSlug)}/settings`);
+  // Settings opens over the mounted canvas (`?settings=`), never by leaving
+  // the Project, so the viewport, selection, panel and room survive it.
+  const openSettings = () => settingsRoute.open();
   const openReports = operator
     ? () => navigateAway("/admin/feedback")
     : undefined;
 
   const projectBar = (
     <ProjectBar
-      homeHref={`/workspaces/${encodeURIComponent(workspaceSlug)}/projects`}
+      homeHref={workspaceProjectsPath(workspaceSlug)}
       crumb={projectCrumb}
       projectName={projectName}
       canRename={canRenameProject}
@@ -2136,6 +2141,7 @@ function WorkbenchBody({
         )
       : null;
     const actions: NoticeAction[] = [];
+    const settingsSection = failureSettingsSection(copy?.action ?? null);
     if (copy && failedNode) {
       if (copy.action === "step.addKey") {
         const engineId =
@@ -2145,6 +2151,11 @@ function WorkbenchBody({
             label: t("failure.action.addKey"),
             onClick: () => openAddKey(engineId),
           });
+      } else if (settingsSection) {
+        actions.push({
+          label: copy.actionLabel ?? t("failure.action.checkKey"),
+          onClick: () => settingsRoute.open(settingsSection),
+        });
       } else if (copy.action === "step.pickEngine") {
         actions.push({
           label: t("failure.action.pickEngine"),
@@ -2457,7 +2468,14 @@ function WorkbenchBody({
         registry={registry ?? null}
         canInsert={localAuthoringEnabled}
         insertDisabledReason={localAuthoringBlockedMessage}
-        managePacksHref={managePacksHref}
+        onManagePacks={
+          canManagePacks
+            ? () => {
+                setLibraryOpen(false);
+                settingsRoute.open("packs");
+              }
+            : undefined
+        }
         libraryOpen={libraryOpen}
         onLibraryOpenChange={(open) => setLibraryOpen(open, libraryInsertAt)}
         onAddCatalogNode={(spec) => addCatalogNode(spec)}

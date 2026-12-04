@@ -65,7 +65,8 @@ export interface NodeSelectorProps {
   loading?: boolean;
   /** Keeps inspection available while disabling graph mutation for viewers. */
   canInsert?: boolean;
-  managePacksHref?: string;
+  /** Opens Settings › Tool packs; the shell owns the URL (`?settings=packs`). */
+  onManagePacks?: () => void;
   insertDisabledReason?: string;
   /** Controlled-dialog opener, forwarded to Base UI's finalFocus contract. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
@@ -118,7 +119,7 @@ function NodeBrowser({
   errorMessage = null,
   loading = false,
   canInsert = true,
-  managePacksHref,
+  onManagePacks,
   insertDisabledReason = "You do not have permission to edit this graph.",
   onAddNode,
   onRetry,
@@ -424,7 +425,7 @@ function NodeBrowser({
             sources={sourceFilters}
             counts={sourceCounts}
             activeSourceId={activeSource.id}
-            managePacksHref={managePacksHref}
+            onManagePacks={onManagePacks}
             artifactOptions={artifactOptions}
             artifactFilterId={artifactFilterId}
             inputNodesOnly={inputNodesOnly}

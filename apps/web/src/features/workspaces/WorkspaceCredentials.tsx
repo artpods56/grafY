@@ -351,9 +351,6 @@ function CredentialRow({
         <div {...stylex.props(styles.description)}>
           <div {...stylex.props(styles.identity)}>
             <ProviderIcon name={preset.icon} framed />
-            <strong title={row.label} {...stylex.props(styles.label)}>
-              {row.label}
-            </strong>
             <CredentialBadge
               tone="outline"
               title={providerDisplayName(row.provider_kind)}
@@ -362,6 +359,9 @@ function CredentialRow({
                 ? providerDisplayName(row.provider_kind)
                 : preset.name}
             </CredentialBadge>
+            <strong title={row.label} {...stylex.props(styles.label)}>
+              {row.label}
+            </strong>
             {host && <span {...stylex.props(styles.meta)}>{host}</span>}
             {row.key_hint && (
               <code {...stylex.props(styles.hint)}>{row.key_hint}</code>
@@ -471,10 +471,12 @@ function CredentialList({
   workspaceId,
   canManage,
   providers,
+  initialProvider,
 }: {
   workspaceId: string;
   canManage: boolean;
   providers: readonly CredentialProvider[];
+  initialProvider?: string;
 }) {
   const { data, error, isLoading, mutate } = useSWR(
     ["provider-credentials", workspaceId],
@@ -564,6 +566,7 @@ function CredentialList({
         <CredentialForm
           workspaceId={workspaceId}
           providers={providers}
+          initialPreset={initialProvider}
           onSaved={() => mutate()}
         />
       )}
@@ -576,10 +579,13 @@ export function WorkspaceCredentials({
   workspaceId,
   canManage,
   canView,
+  initialProvider,
 }: {
   workspaceId: string;
   canManage: boolean;
   canView: boolean;
+  /** A provider preset to open "Add key" with (the one-shot `?provider=`). */
+  initialProvider?: string;
 }) {
   const { data: registry } = useNodeRegistry(workspaceId);
   const byKind = new Map<string, CredentialProvider>();
@@ -605,7 +611,7 @@ export function WorkspaceCredentials({
   );
   return (
     <section
-      id="credentials"
+      id="keys"
       {...stylex.props(settings.section)}
       aria-labelledby="workspace-credentials-heading"
     >
@@ -615,12 +621,11 @@ export function WorkspaceCredentials({
             id="workspace-credentials-heading"
             {...stylex.props(settings.headingTitle)}
           >
-            Provider credentials
+            API keys
           </h2>
           <p {...stylex.props(settings.headingText)}>
-            Keys that this workspace&rsquo;s nodes use to call model and
-            document providers. Owners add and manage them; a saved key is never
-            shown again, only its last characters.
+            Keys let steps such as Read document use online services. Everyone
+            in this workspace can use them; only owners can change them.
           </p>
         </div>
         <Vault
@@ -634,6 +639,7 @@ export function WorkspaceCredentials({
           workspaceId={workspaceId}
           providers={providers}
           canManage={canManage}
+          initialProvider={initialProvider}
         />
       ) : (
         <p {...stylex.props(styles.muted)}>

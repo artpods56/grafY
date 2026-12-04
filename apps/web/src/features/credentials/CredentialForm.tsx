@@ -335,6 +335,7 @@ export function CredentialForm({
   layout = "grid",
   keyLabel = "API key",
   startOpen = false,
+  initialPreset,
   onCancel,
   onSaved,
 }: {
@@ -346,6 +347,11 @@ export function CredentialForm({
   keyLabel?: string;
   /** Open at the first step instead of behind an "Add credential" button. */
   startOpen?: boolean;
+  /**
+   * A provider preset id (or `kind:preset` choice id, or provider kind) to open
+   * the key step with, once the providers that offer it have loaded.
+   */
+  initialPreset?: string;
   /**
    * Leaving the form: the host that opened it takes the slot back, through a
    * "Back" at the top. Without it the form closes itself with "Cancel".
@@ -378,6 +384,22 @@ export function CredentialForm({
   const [choiceId, setChoiceId] = React.useState<string>();
   /** The host of a typed-in endpoint: what an unnamed key will be called. */
   const [typedHost, setTypedHost] = React.useState<string | null>(null);
+  const presetApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (!initialPreset || presetApplied.current) return;
+    const match = choices.find(
+      (item) =>
+        item.id === initialPreset ||
+        item.preset.id === initialPreset ||
+        item.provider.kind === initialPreset,
+    );
+    if (!match) return;
+    presetApplied.current = true;
+    // A one-shot deep link (`?provider=`) arriving after the providers load.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setChoiceId(match.id);
+    dispatch({ kind: "open", choose: false });
+  }, [choices, dispatch, initialPreset]);
   const choice =
     choices.find((item) => item.id === choiceId) ?? choices[0] ?? null;
   if (!choice) return null;
