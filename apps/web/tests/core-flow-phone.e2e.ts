@@ -33,7 +33,9 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
     exact: true,
   });
   await search.fill("Text input");
-  await screen.getByRole("option", { name: /^Text input/ }).dblclick();
+  // On a phone a tap opens the step's details; its button adds the step.
+  await screen.getByRole("option", { name: /^Text input/ }).click();
+  await screen.getByRole("button", { name: "Add to canvas" }).click();
 
   const node = browser
     .locator('[data-cell-card="true"]')
@@ -59,8 +61,17 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
   // The top bar's Run: "Run 1" on screen, the full label as its name.
   await screen.getByRole("button", { name: /^Run \d+ steps?$/ }).click();
   await expect(
+    screen.getByRole("button", { name: "Up to date", exact: true }),
+  ).toBeVisible();
+  // A card shows its run status in the header only while it is selected.
+  await node.getByText("Text input", { exact: true }).click();
+  await expect(
     node.getByRole("status", { name: "Text input done", exact: true }),
   ).toBeVisible();
+  await screen
+    .getByRole("toolbar", { name: "Selection actions" })
+    .getByRole("button", { name: "Clear selection" })
+    .click();
 
   // The Review tab opens Review; its ‹ returns to the canvas and the tab bar.
   await screen
