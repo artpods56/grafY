@@ -1,8 +1,9 @@
 """Run and result-store SQL schema (ADR 0020, issue #195).
 
-Three tables, three lifetimes. ``node_results`` is append-only and belongs to the
+Four tables, three lifetimes. ``node_results`` is append-only and belongs to the
 Workspace, not to any Project: a stored result stays reusable until the Workspace
-itself goes away. ``instance_pointers`` and ``project_runs`` are mutable bookkeeping
+itself goes away. ``map_item_results`` is the same kind of table for the finished
+items of mapped steps (ADR 0027), keyed by item key rather than fingerprint. ``instance_pointers`` and ``project_runs`` are mutable bookkeeping
 about Projects and cascade with them, so deleting a Project drops its Run history
 and its instance pointers while the results those Runs produced remain addressable
 by fingerprint.
@@ -51,6 +52,28 @@ node_results = Table(
     Column("fingerprint", String(64), primary_key=True),
     # Immutable artifact refs and sequences; the row is never updated in place.
     Column("outputs", ArtifactOutputsType(), nullable=False),
+    Column("created_at", UTCDateTime(), nullable=False),
+)
+
+map_item_results = Table(
+    "map_item_results",
+    metadata,
+    Column(
+        "workspace_id",
+        SaUuid(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("item_fingerprint", String(64), primary_key=True),
+    # The item's own refs, one per output port; never a sequence.
+    Column("outputs", ArtifactOutputsType(), nullable=False),
+    # What the item recorded on its context, merged into the step's sequences.
+    Column(
+        "output_metadata",
+        JSON,
+        nullable=False,
+        server_default="{}",
+    ),
     Column("created_at", UTCDateTime(), nullable=False),
 )
 

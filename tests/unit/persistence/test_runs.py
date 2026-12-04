@@ -183,6 +183,44 @@ async def test_the_same_fingerprint_in_two_workspaces_never_shares_a_result(
     assert one.created_at == T1 and two.created_at == T2
 
 
+# --- map_item_results -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_map_item_is_appended_once_per_workspace_with_its_metadata(
+    database: Database,
+) -> None:
+    key = _fingerprint("item-append")
+    async with database.sessions.begin() as session:
+        results = SqlResultStoreRepository(session)
+        assert await results.get_item_result(WORKSPACE_ONE, key) is None
+        first = await results.put_item_result_if_absent(
+            WORKSPACE_ONE,
+            key,
+            {"text": _ref(ARTIFACT_ONE)},
+            {"unsupported_outputs": {"rationale": "engine"}},
+            created_at=T1,
+        )
+        second = await results.put_item_result_if_absent(
+            WORKSPACE_ONE, key, {"text": _ref(ARTIFACT_TWO)}, {}, created_at=T3
+        )
+        other = await results.put_item_result_if_absent(
+            WORKSPACE_TWO, key, {"text": _ref(ARTIFACT_THREE)}, {}, created_at=T2
+        )
+    assert second == first
+    assert first.created_at == T1
+    assert first.output_metadata == {"unsupported_outputs": {"rationale": "engine"}}
+    assert other.outputs["text"].artifact_id == ARTIFACT_THREE  # type: ignore[union-attr]
+    async with database.sessions() as session:
+        stored = await SqlResultStoreRepository(session).get_item_result(
+            WORKSPACE_ONE, key
+        )
+    assert stored is not None
+    assert stored.item_fingerprint == key
+    assert stored.outputs["text"].artifact_id == ARTIFACT_ONE  # type: ignore[union-attr]
+    assert stored.output_metadata == {"unsupported_outputs": {"rationale": "engine"}}
+
+
 # --- instance_pointers ------------------------------------------------------------
 
 
