@@ -711,6 +711,10 @@ reason (a provider refusing every request): items already started finish, and th
 rest are not attempted. While it runs, the step reports its own count of finished
 items as a `node.progress` frame with `unit: "items"` and an empty
 `invocation_path`, at most four a second, beside the frames its items report.
+A single-input mapped output records the ids of the items it was mapped over, before
+any conversion, as `metadata.source_item_ids`, index for index; a conversion that
+writes a converted sequence keeps the sequence's metadata, since it writes one
+artifact per item.
 
 A node instance participating in concurrent MAP execution must be task-reentrant.
 Its `run` calls may overlap on the same event loop, so implementations must keep

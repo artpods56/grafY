@@ -485,12 +485,15 @@ async def write_transformed_output(
             )
             for index, ref in enumerate(output.item_refs)
         ]
+        # A conversion is one artifact per item, so the sequence's metadata
+        # (which source item each one came from) still lines up.
         return ArtifactRefSequence(
             artifact_type=transform.delivered.id,
             schema_version=transform.delivered.schema_version,
             item_refs=written,
             ordered=output.ordered,
             index_key=output.index_key,
+            metadata=dict(output.metadata),
         )
     return await _write_transformed_ref(
         values,
@@ -533,6 +536,7 @@ async def _stored_edge(
             item_refs=written,
             ordered=carrier.ordered,
             index_key=carrier.index_key,
+            metadata=dict(carrier.metadata),
         )
     return await _write_transformed_ref(
         values,
