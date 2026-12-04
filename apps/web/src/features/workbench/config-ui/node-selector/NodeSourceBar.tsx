@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/menu";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { CatalogFilter } from "../../authoring/node-catalog";
+import { t } from "@/lib/i18n";
 
 function nodeCount(count: number): string {
   return `${count} ${count === 1 ? "node" : "nodes"}`;
@@ -123,7 +124,7 @@ export function NodeSourceBar({
           variant="ghost"
           xstyle={s.managePacks}
         >
-          Manage packs
+          {t("picker.managePacks")}
         </ButtonLink>
       ) : null}
       <FiltersMenu

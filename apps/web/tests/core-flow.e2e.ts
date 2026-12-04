@@ -32,7 +32,7 @@ test("sign in, create a Graph, and run after a live edit", async ({
     name: "Canvas actions",
   });
   const addNode = canvasActions.getByRole("button", {
-    name: "Add node",
+    name: "Add step",
     exact: true,
   });
   await expect(addNode).toBeVisible();
@@ -43,7 +43,7 @@ test("sign in, create a Graph, and run after a live edit", async ({
   // step from the toolbar.
   await addNode.click();
   const search = screen.getByRole("textbox", {
-    name: "Search nodes",
+    name: "Search steps",
     exact: true,
   });
   await search.fill("Text input");
