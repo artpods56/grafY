@@ -118,6 +118,8 @@ export type CheckpointProjectRequest = Schemas["CheckpointProjectRequest"];
 export type CheckpointProjectResponse = Schemas["CheckpointProjectResponse"];
 export type ProjectCheckpointList = Schemas["ProjectCheckpointListResponse"];
 export type ProjectCheckpoint = Schemas["ProjectCheckpointResponse"];
+export type ProjectCheckpointSummary =
+  Schemas["ProjectCheckpointSummaryResponse"];
 
 export type CopyExactHeadRequest = Schemas["CopyExactHeadRequest"];
 export type ProjectExport = Schemas["ProjectExportResponse"];
@@ -126,6 +128,11 @@ export type ProjectImportWarning = Schemas["ProjectImportWarning"];
 export type ImportProjectResponse = Schemas["ImportProjectResponse"];
 
 export type ProjectBrowserList = Schemas["ProjectBrowserListResponse"];
+/** One row of the `/me/projects` feed, with star, archive, folder and last opened. */
+export type ProjectBrowserItem = Schemas["ProjectBrowserItemResponse"];
+export type ProjectFolder = Schemas["ProjectFolderResponse"];
+export type ProjectFolderList = Schemas["ProjectFolderListResponse"];
+export type ProjectOrganization = Schemas["ProjectOrganizationResponse"];
 export type SavedGraphSummary = ProjectSummary;
 /** The `/me/projects` feed: every Project this person can reach, by workspace. */
 export type ProjectList = Schemas["ProjectListResponse"];

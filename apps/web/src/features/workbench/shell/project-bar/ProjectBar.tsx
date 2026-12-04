@@ -11,7 +11,7 @@ import { RenameDialog } from "../dialogs/RenameDialog";
 
 import { GraphMenu } from "./GraphMenu";
 import { PresenceAvatars } from "./PresenceAvatars";
-import { ProjectMenu } from "./ProjectMenu";
+import { ProjectMenu, type OpenProjectActions } from "./ProjectMenu";
 import { ProjectNameField } from "./ProjectNameField";
 import { projectBarStyles as s } from "./project-bar.styles";
 import { SyncStatus } from "./SyncStatus";
@@ -31,6 +31,8 @@ export interface ProjectBarProps {
   readonly onRename: (name: string) => void;
   readonly onCopyLink: (() => void) | null;
   readonly onExport: (() => void) | null;
+  /** The saved Project's actions (F2); absent for a draft. */
+  readonly projectActions?: OpenProjectActions | null;
   /** Absent before the first save: a draft has no Graphs to choose from. */
   readonly graphMenu: GraphMenuModel | null;
   readonly sync: SyncStatusValue;
@@ -75,6 +77,7 @@ export function ProjectBar({
   onRename,
   onCopyLink,
   onExport,
+  projectActions = null,
   graphMenu,
   sync,
   presenceStore,
@@ -172,6 +175,7 @@ export function ProjectBar({
         onRename={() => setRenaming(true)}
         onCopyLink={onCopyLink}
         onExport={onExport}
+        actions={projectActions}
       />
       {graphMenu ? <GraphMenu menu={graphMenu} /> : null}
       {modeSwitch}

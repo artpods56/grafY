@@ -48,8 +48,6 @@ export const shell = {
   "graph.duplicate": "Duplicate graph",
   "graph.delete": "Delete graph…",
   "graph.main": "Main",
-  "graph.delete.confirmNoHistory":
-    "Delete “{name}”? This can't be undone from here.",
   "graph.delete.confirm":
     "Delete “{name}”? You can bring it back from Version history.",
   "graph.delete.refused":
@@ -78,6 +76,36 @@ export const shell = {
     "Restored the version from {when}. The version before it is in this list.",
   "history.blockedRun": "Wait until the run finishes.",
   "history.conflict": "The project changed while restoring. Try again.",
+  "history.list": "Versions",
+  "history.loading": "Loading versions…",
+  "history.loadFailed": "Versions couldn't be loaded.",
+  "history.tryAgain": "Try again",
+  "history.today": "Today",
+  "history.yesterday": "Yesterday",
+  "history.entry": "{time} · {label}",
+  "history.pick": "Pick a version to see what it holds.",
+  "history.same": "Compared with now: no graph or step changed.",
+  "history.change.stepsAdded": {
+    one: "{count} step added",
+    other: "{count} steps added",
+  },
+  "history.change.stepsRemoved": {
+    one: "{count} step removed",
+    other: "{count} steps removed",
+  },
+  "history.change.graphsAdded": {
+    one: "{count} graph added",
+    other: "{count} graphs added",
+  },
+  "history.change.graphsRemoved": {
+    one: "{count} graph removed",
+    other: "{count} graphs removed",
+  },
+  "history.confirm.title": "Restore this version?",
+  "history.confirm.cancel": "Cancel",
+  "history.restoring": "Restoring…",
+  "history.viewOnly": "Only editors can restore a version.",
+  "history.failed": "The version couldn't be restored. Try again.",
 
   "panel.files": "Files",
   "panel.steps": "Steps",

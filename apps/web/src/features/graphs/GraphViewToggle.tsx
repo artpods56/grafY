@@ -1,57 +1,43 @@
 "use client";
 
 import * as React from "react";
-import { Clock3, Workflow } from "lucide-react";
+
 import {
   SegmentedControl,
   type SegmentedOption,
 } from "@/components/ui/segmented-control";
+import { t, type MessageKey } from "@/lib/i18n";
+
 import { GRAPH_BROWSER_VIEWS, type GraphBrowserView } from "./browser-filters";
 
-/**
- * Names the group for assistive tech. The graph browsers are addressed through
- * this name, so it lives here rather than at each call site.
- */
-export const GRAPH_VIEW_ARIA_LABEL = "Project views";
-
-/** One entry per view the address contract allows: a missing label is a type error. */
-const VIEW_LABELS: Record<
-  GraphBrowserView,
-  { readonly text: string; readonly icon: React.ReactElement }
-> = {
-  recent: { text: "Recent", icon: <Clock3 size={14} aria-hidden="true" /> },
-  all: { text: "All", icon: <Workflow size={14} aria-hidden="true" /> },
+/** One label per view the address contract allows: a missing one is a type error. */
+const VIEW_LABELS: Record<GraphBrowserView, MessageKey> = {
+  recent: "projects.view.recent",
+  starred: "projects.view.starred",
+  all: "projects.view.all",
+  archived: "projects.view.archived",
 };
-
-const GRAPH_VIEW_OPTIONS: readonly SegmentedOption<GraphBrowserView>[] =
-  GRAPH_BROWSER_VIEWS.map((view) => ({
-    value: view,
-    label: (
-      <>
-        {VIEW_LABELS[view].icon}
-        {VIEW_LABELS[view].text}
-      </>
-    ),
-  }));
 
 export type GraphViewToggleProps = {
   value: GraphBrowserView;
   onValueChange: (value: GraphBrowserView) => void;
 };
 
-/**
- * The Recent/All choice, so both graph browsers draw one shared radio group
- * instead of keeping local copies of the same two tabs.
- */
+/** The Projects page tabs: Recent | Starred | All | Archived (W3). */
 export function GraphViewToggle({
   value,
   onValueChange,
 }: GraphViewToggleProps) {
+  const options: readonly SegmentedOption<GraphBrowserView>[] =
+    GRAPH_BROWSER_VIEWS.map((view) => ({
+      value: view,
+      label: t(VIEW_LABELS[view]),
+    }));
   return (
     <SegmentedControl
-      aria-label={GRAPH_VIEW_ARIA_LABEL}
+      aria-label={t("projects.views")}
       value={value}
-      options={GRAPH_VIEW_OPTIONS}
+      options={options}
       onValueChange={onValueChange}
     />
   );

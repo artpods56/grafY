@@ -166,7 +166,7 @@ describe("GraphMenu", () => {
     const fns = mount({ openGraphId: "clean" });
     click(item("Delete graph…"));
     expect(document.body.textContent).toContain(
-      "Delete “Clean pages”? This can't be undone from here.",
+      "Delete “Clean pages”? You can bring it back from Version history.",
     );
     click(button("Delete"));
     expect(fns.removeGraph).toHaveBeenCalledWith("clean");

@@ -43,7 +43,7 @@ const PHONE_LAYOUT_QUERY = "(max-width: 720px)";
 /** How far PageUp and PageDown move through the results. */
 const PAGE_STEP = 6;
 
-/** A port-scoped Add node invocation using the same routes as canvas wiring. */
+/** A port-scoped Add step invocation using the same routes as canvas wiring. */
 export type NodeSelectorCompatibilityContext =
   | {
       direction: "upstream";
@@ -76,7 +76,7 @@ export interface NodeSelectorProps {
 }
 
 /**
- * The Add node picker: a command palette over the node catalog. Typing filters
+ * The Add step picker: a command palette over the node catalog. Typing filters
  * and ranks, the arrows move through the results without leaving the search,
  * Enter adds the highlighted node. Beside the list, the highlighted node is
  * shown as it will sit on the canvas, with what it can be wired to.

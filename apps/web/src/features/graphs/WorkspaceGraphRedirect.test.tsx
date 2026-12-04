@@ -112,7 +112,9 @@ describe("legacy graph route redirect", () => {
   it("opens the personal workspace graph list", async () => {
     redirectState.workspaces = LOCATIONS;
 
-    await renderRedirect();
+    const container = await renderRedirect();
+
+    expect(container.textContent).toContain("Opening your projects…");
 
     expect(redirectState.replace).toHaveBeenCalledWith(
       "/workspaces/personal/projects",

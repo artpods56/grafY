@@ -23,7 +23,9 @@ import { formatArtifactTypeLabel } from "../../artifacts/artifact-type-label";
 import { duplicateArtifactViewers } from "../../artifacts/artifact-viewer-edits";
 import {
   DEFAULT_ARTIFACT_CARD_WIDTH,
+  DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
   DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
+  DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
   DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
   artifactCardContract,
   cardArtifactRefs,
@@ -148,6 +150,7 @@ import {
   annotationHexFromToken,
   graphCommandsFromCellResizeForDocument,
 } from "../../cell-canvas/cell-document-adapter";
+import { DEFAULT_ARTIFACT_HEIGHT_CELLS } from "../../cell-canvas/cell-adapter-shared";
 import {
   CELL_SIZE,
   cellToWorldOrigin,
@@ -208,6 +211,7 @@ import type { UseInStepChoice } from "../dialogs/UseInStepDialog";
 import {
   NEW_STEP_FOOTPRINT_CELLS,
   planStepPlacement,
+  shiftOntoFreeCells,
   visibleCentre,
 } from "./placement";
 import { planUseInStep } from "./use-in-step-commands";
@@ -521,20 +525,52 @@ export function useCanvasController({
     [applyAuthoringCommands, edges],
   );
 
-  /** One card per group, laid side by side from `point` in one commit. */
+  /**
+   * One card per group, laid side by side from `point` in one commit. A drop
+   * lands where it was let go; `onFreeCells` (a button's placement at the
+   * visible centre) moves the row off the cards already there.
+   */
   const placeArtifactGroups = React.useCallback(
-    (groups: readonly ArtifactDropPayload[], point: XYPosition) => {
-      const positions = artifactCardDropPositions(
+    (
+      groups: readonly ArtifactDropPayload[],
+      point: XYPosition,
+      onFreeCells = false,
+    ) => {
+      const sizes = groups.map((group) =>
+        isTableArtifact(group.value)
+          ? {
+              width: DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
+              height: DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
+            }
+          : isGeoMapArtifact(group.value)
+            ? {
+                width: DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
+                height: DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
+              }
+            : {
+                width: DEFAULT_ARTIFACT_CARD_WIDTH,
+                height: DEFAULT_ARTIFACT_HEIGHT_CELLS * CELL_SIZE,
+              },
+      );
+      const dropped = artifactCardDropPositions(
         point,
-        groups.map((group) => ({
+        groups.map((group, index) => ({
           artifactCount: cardArtifactRefs(group.value).length,
-          width: isTableArtifact(group.value)
-            ? DEFAULT_ARTIFACT_TABLE_CARD_WIDTH
-            : isGeoMapArtifact(group.value)
-              ? DEFAULT_ARTIFACT_MAP_CARD_WIDTH
-              : DEFAULT_ARTIFACT_CARD_WIDTH,
+          width: sizes[index]?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
         })),
       );
+      const positions = onFreeCells
+        ? shiftOntoFreeCells(
+            dropped.map((position, index) => ({
+              ...position,
+              width: sizes[index]?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
+              height:
+                sizes[index]?.height ??
+                DEFAULT_ARTIFACT_HEIGHT_CELLS * CELL_SIZE,
+            })),
+            cellScene?.graph.cards ?? [],
+          )
+        : dropped;
       addArtifactCards(
         groups.map((group, index) => ({
           value: group.value,
@@ -542,7 +578,7 @@ export function useCanvasController({
         })),
       );
     },
-    [addArtifactCards],
+    [addArtifactCards, cellScene],
   );
 
   /** The middle of the part of the canvas a person can see, in world space. */
@@ -651,6 +687,7 @@ export function useCanvasController({
               artifactDropPayload,
             ),
             point ?? visibleCanvasPoint(),
+            !point,
           );
         }
         setCanvasUpload(null);
@@ -1348,6 +1385,7 @@ export function useCanvasController({
       placeArtifactGroups(
         artifactDropGroups(items).map(artifactDropPayload),
         visibleCanvasPoint(),
+        true,
       );
     },
     [localAuthoringEnabledRef, placeArtifactGroups, visibleCanvasPoint],

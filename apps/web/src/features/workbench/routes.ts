@@ -61,6 +61,11 @@ export function workspaceProjectsPath(workspaceSlug: string): string {
   return `/workspaces/${encodeURIComponent(workspaceSlug)}/projects`;
 }
 
+/** The Workspace Library page (W5). */
+export function workspaceLibraryPath(workspaceSlug: string): string {
+  return `/workspaces/${encodeURIComponent(workspaceSlug)}/library`;
+}
+
 /** The query param the Settings overlay owns (§2.3). */
 export const SETTINGS_PARAM = "settings";
 

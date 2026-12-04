@@ -115,7 +115,7 @@ describe("CanvasHost", () => {
       {},
       <aside aria-label="Canvas actions">
         <button type="button" data-testid="dock-button">
-          Add node
+          Add step
         </button>
       </aside>,
     );
