@@ -13,6 +13,7 @@ from grafy_core.provider_http import aclose_provider_clients
 
 if TYPE_CHECKING:
     from grafy_core.application.collaboration import CollaborationService
+    from grafy_core.application.output_checks import OutputCheckService
     from grafy_core.application.projects import ProjectService
     from grafy_persistence.database import Database
     from grafy_api.agents.conversations import AgentConversationService
@@ -51,6 +52,8 @@ class AppResources:
     projects: ProjectService
     runs: RunService
     collaboration: CollaborationService
+    # Review's Checked marks on step outputs.
+    output_checks: OutputCheckService
     node_secrets: NodeSecretService
     node_field_options: NodeFieldOptionsService
     credentials: CredentialService

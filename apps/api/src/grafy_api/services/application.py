@@ -170,8 +170,10 @@ async def build_app_resources(
 
     from grafy_core.application.projects import ProjectService
     from grafy_core.application.collaboration import CollaborationService
+    from grafy_core.application.output_checks import OutputCheckService
 
     projects = ProjectService(new_unit_of_work)
+    output_checks = OutputCheckService(new_unit_of_work)
     project_room_hub = ProjectRoomHub.from_settings(settings.realtime)
     node_preview_hub = NodePreviewHub()
     collaboration = CollaborationService(
@@ -296,6 +298,7 @@ async def build_app_resources(
         projects=projects,
         runs=runs,
         collaboration=collaboration,
+        output_checks=output_checks,
         node_secrets=node_secrets,
         node_field_options=node_field_options,
         credentials=credentials,
