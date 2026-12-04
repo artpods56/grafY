@@ -652,12 +652,26 @@ class RunClient:
         project_id: UUID,
         *,
         active: bool = False,
+        graph_id: str | None = None,
+        before: UUID | None = None,
     ) -> list[Run]:
+        """The Project's Runs newest first, a page at a time.
+
+        ``graph_id`` keeps one Graph's Runs; ``before`` is the last Run of the
+        page already read, so the next page starts after it.
+        """
+        params: dict[str, str] = {}
+        if active:
+            params["active"] = "true"
+        if graph_id is not None:
+            params["graph_id"] = graph_id
+        if before is not None:
+            params["before"] = str(before)
         payload = await self._transport.request_json(
             operation="list runs",
             method="GET",
             path=self._path(workspace_id, project_id, "/runs"),
-            params={"active": "true"} if active else None,
+            params=params or None,
         )
         return [Run.model_validate(item) for item in _items(_mapping(payload)["runs"])]
 

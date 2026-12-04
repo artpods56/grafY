@@ -37,9 +37,16 @@ class RunRepositoryPort(Protocol):
         project_id: UUID,
         *,
         active_only: bool = False,
+        graph_id: str | None = None,
+        before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
-        """Newest first by ``created_at`` then id."""
+        """Newest first by ``created_at``, then id ascending within one instant.
+
+        ``graph_id`` keeps the Runs of one Graph. ``before`` is a page cursor: only
+        the Runs listed after that one in this order, so a client pages back
+        through history by passing the last Run of the page it holds.
+        """
         ...
 
     async def interrupt_unfinished(self, *, at: datetime, error: str) -> list[Run]:
