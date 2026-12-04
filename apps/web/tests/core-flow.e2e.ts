@@ -105,7 +105,10 @@ test("sign in, create a Graph, and run after a live edit", async ({
   ).toBeVisible();
 
   // A text output's row opens Review of it (§15.3 #25); Esc closes it.
-  await node.locator("[data-appendix-output-action]").first().click();
+  await browser
+    .locator('[data-cell-card="true"] [data-appendix-output-action]')
+    .first()
+    .click();
   await expect(browser).toHaveURL(/[?&]review=[^&]+/);
   await expect(browser).toHaveURL(/[?&]output=[^&]+/);
   const review = screen.getByRole("region", { name: "Review" });
