@@ -29,6 +29,13 @@ export const compactStyles = stylex.create({
       [breakpoints.coarse]: "44px",
     },
   },
+  /** The run strip: just above the tab bar while your Run is active. */
+  runStrip: {
+    position: "absolute",
+    zIndex: layers.frame,
+    insetInline: 0,
+    bottom: "var(--grafy-bottom-bar-height, 56px)",
+  },
   /** The bottom row the tab bar and the selection action bar share. */
   bottomBar: {
     position: "absolute",

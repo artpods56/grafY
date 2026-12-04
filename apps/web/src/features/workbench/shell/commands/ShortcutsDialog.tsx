@@ -23,6 +23,7 @@ import { commandLabel, useMacPlatform } from "./useWorkbenchCommands";
 const GROUPS: readonly { group: CommandGroup; titleKey: MessageKey }[] = [
   { group: "canvas", titleKey: "help.group.canvas" },
   { group: "selection", titleKey: "help.group.selection" },
+  { group: "run", titleKey: "help.group.run" },
   { group: "graph", titleKey: "help.group.graph" },
   { group: "panels", titleKey: "help.group.panels" },
   { group: "help", titleKey: "help.group.help" },

@@ -22,6 +22,22 @@ function chord(key: string, extra: Partial<KeyChord> = {}): KeyChord {
 }
 
 describe("commandForChord", () => {
+  it("maps the run shortcuts: ⌘↵, ⇧⌘↵ and ⌘.", () => {
+    expect(commandForChord(chord("Enter", { metaKey: true }), true)).toBe(
+      "run.outOfDate",
+    );
+    expect(
+      commandForChord(chord("Enter", { metaKey: true, shiftKey: true }), true),
+    ).toBe("run.selected");
+    expect(commandForChord(chord(".", { ctrlKey: true }), false)).toBe(
+      "run.stop",
+    );
+    expect(formatShortcut({ key: "Enter", mod: true }, true)).toBe("⌘↵");
+    expect(formatShortcut({ key: "Enter", mod: true }, false)).toBe(
+      "Ctrl+Enter",
+    );
+  });
+
   it("maps the §15.2 keys to their commands", () => {
     expect(commandForChord(chord("a"), true)).toBe("canvas.addStep");
     expect(commandForChord(chord("A", { shiftKey: true }), true)).toBe(

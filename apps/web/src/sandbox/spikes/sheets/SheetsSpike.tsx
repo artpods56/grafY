@@ -46,6 +46,13 @@ function spikeContext(held: number): CommandContext {
     canvasReady: true,
     running: false,
     runSelectedDisabled: false,
+    run: {
+      canStart: true,
+      outOfDate: true,
+      ownRunActive: false,
+      reasonKey: null,
+      selectedNeedsKey: false,
+    },
     group: null,
     canTidySelection: held > 1,
     canCleanUpCanvas: true,

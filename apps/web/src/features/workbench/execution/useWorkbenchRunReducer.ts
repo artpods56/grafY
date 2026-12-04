@@ -6,7 +6,8 @@ import { cancelRun, type ActiveRunSummary } from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 
 import { instanceKeyText, type RoomInstanceState } from "../collaboration";
-import type { RunScope } from "./execution-plan";
+import { isServiceProviderNode } from "../authoring/types";
+import { selectedNodeAndAncestorIds, type RunScope } from "./execution-plan";
 import { useRunExecution } from "./useRunExecution";
 import {
   initialWorkbenchRunState,
@@ -135,11 +136,16 @@ export function useWorkbenchRunReducer({
     runningScope,
     announcement,
     runWorkflow: startRunWorkflow,
+    cancelCurrentRun,
     ownRunStatus,
+    ownRun,
     activeRuns,
     instanceStates,
     resultByNodeId,
     refresh,
+    outcome,
+    clearOutcome,
+    stopping,
   } = useRunExecution({ ...executionOptions, setRunError });
 
   React.useLayoutEffect(() => {
@@ -165,10 +171,47 @@ export function useWorkbenchRunReducer({
     (message: string) => dispatch({ kind: "dismissError", message }),
     [dispatch],
   );
+  /**
+   * S (§7.1 Progress): the out-of-date steps in the targets' upstream
+   * closure, taken when a Run is asked for. Progress and the outcome notice
+   * count against it.
+   */
+  const [progressSnapshot, setProgressSnapshot] = React.useState<
+    readonly string[]
+  >([]);
+  const snapshotInputsRef = React.useRef({
+    nodes,
+    edges: executionOptions.edges,
+    states: {} as Record<string, RoomInstanceState>,
+  });
   const runWorkflow = React.useCallback(
-    (scope: RunScope, explicitNodeIds?: readonly string[]) =>
-      dispatch({ kind: "requestRun", scope, explicitNodeIds }),
-    [dispatch],
+    (scope: RunScope, explicitNodeIds?: readonly string[]) => {
+      if (!runningRef.current) {
+        const { nodes: current, edges, states } = snapshotInputsRef.current;
+        const closure =
+          scope === "all"
+            ? new Set(current.map((node) => node.id))
+            : selectedNodeAndAncestorIds(
+                current,
+                edges,
+                explicitNodeIds ? new Set(explicitNodeIds) : undefined,
+              );
+        setProgressSnapshot(
+          current
+            .filter(
+              (node) =>
+                closure.has(node.id) &&
+                !isServiceProviderNode(node.data.spec) &&
+                (states[node.id]?.state === "stale" ||
+                  states[node.id]?.state === "failed"),
+            )
+            .map((node) => node.id),
+        );
+        clearOutcome();
+      }
+      dispatch({ kind: "requestRun", scope, explicitNodeIds });
+    },
+    [clearOutcome, dispatch],
   );
   const cancelGraphRun = React.useCallback(
     (runId: string) => dispatch({ kind: "requestCancelRun", runId, projectId }),
@@ -201,6 +244,14 @@ export function useWorkbenchRunReducer({
     return states;
   }, [callTrail, nodes, openGraphId, projectId, roomInstances]);
 
+  React.useLayoutEffect(() => {
+    snapshotInputsRef.current = {
+      nodes,
+      edges: executionOptions.edges,
+      states: nodeInstanceStates,
+    };
+  });
+
   const cancellingRunIds = React.useMemo(
     () => new Set(state.cancellingRunIds),
     [state.cancellingRunIds],
@@ -227,5 +278,15 @@ export function useWorkbenchRunReducer({
     instanceStates,
     resultByNodeId,
     refresh,
+    /** This tab's own Run, while active. */
+    ownRun,
+    /** Stop this tab's own Run (⌘., the Run button, the run strip). */
+    cancelCurrentRun,
+    stopping,
+    /** S: the steps this tab's Run (or last Run) set out to bring up to date. */
+    progressSnapshot,
+    /** How this tab's last Run ended, until dismissed. */
+    outcome,
+    clearOutcome,
   };
 }

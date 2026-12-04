@@ -18,7 +18,7 @@ const TEAM = {
   id: "w2",
   slug: "archive",
   name: "Archive",
-  kind: "team" as const,
+  kind: "shared" as const,
 };
 
 function graphMenu(overrides: Partial<GraphMenuModel> = {}): GraphMenuModel {

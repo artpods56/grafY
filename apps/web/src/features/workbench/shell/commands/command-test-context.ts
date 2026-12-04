@@ -35,6 +35,13 @@ export function testContext(
     canvasReady: true,
     running: false,
     runSelectedDisabled: false,
+    run: {
+      canStart: true,
+      outOfDate: true,
+      ownRunActive: false,
+      reasonKey: null,
+      selectedNeedsKey: false,
+    },
     group: null,
     canTidySelection: cards.length > 1,
     canCleanUpCanvas: true,

@@ -44,6 +44,10 @@ export interface ProjectBarProps {
   readonly compact?: boolean;
   readonly onOpenProjectSheet?: () => void;
   readonly projectSheetOpen?: boolean;
+  /** The Run button (§7.1): right of the avatars wide, the slot compact. */
+  readonly run?: React.ReactNode;
+  /** The 2px progress line along the bar's bottom edge while your Run is active. */
+  readonly progress?: React.ReactNode;
 }
 
 /** A plain left click, which the app routes itself; anything else is the browser's. */
@@ -59,8 +63,8 @@ function plainClick(event: React.MouseEvent): boolean {
 
 /**
  * The Project frame's top bar (§4 F1, §3.4): ◆ All projects · Workspace ▾ ·
- * Project name ▾ · Graph ▾ · sync word · avatars. The mode switch arrives with
- * Review (14a) and Run with slice 08.
+ * Project name ▾ · Graph ▾ · sync word · avatars · Run. The mode switch
+ * arrives with Review (14a).
  */
 export function ProjectBar({
   homeHref,
@@ -77,6 +81,8 @@ export function ProjectBar({
   compact = false,
   onOpenProjectSheet,
   projectSheetOpen = false,
+  run = null,
+  progress = null,
 }: ProjectBarProps) {
   const [renaming, setRenaming] = React.useState(false);
   if (compact) {
@@ -131,7 +137,10 @@ export function ProjectBar({
             <SyncStatus status={sync} />
           </span>
         </div>
-        <span data-run-slot="" {...stylex.props(s.runSlot)} />
+        <span data-run-slot="" {...stylex.props(s.runSlot)}>
+          {run}
+        </span>
+        {progress}
       </header>
     );
   }
@@ -166,6 +175,12 @@ export function ProjectBar({
       <span {...stylex.props(s.spacer)} />
       <SyncStatus status={sync} />
       {presenceStore ? <PresenceAvatars store={presenceStore} /> : null}
+      {run ? (
+        <span data-run-slot="" {...stylex.props(s.runSlot)}>
+          {run}
+        </span>
+      ) : null}
+      {progress}
       <RenameDialog
         open={renaming}
         title={t("project.rename.title")}

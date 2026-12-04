@@ -7,6 +7,7 @@ import {
 } from "@/lib/api";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
+import { t } from "@/lib/i18n";
 import {
   artifactTypeFor,
   cardArtifactRefs,
@@ -96,6 +97,10 @@ import {
   type RoomInstanceState,
 } from "../collaboration/protocol";
 import { actorColor } from "../collaboration/remote-selection";
+import {
+  legacyFailureCopy,
+  type LegacyFailureContext,
+} from "./run/legacy-failure-text";
 import type { CanvasSelection } from "../authoring/workbench-canvas-selection";
 
 function cellNodeStatus(
@@ -103,29 +108,37 @@ function cellNodeStatus(
   instance: RoomInstanceState | undefined,
 ): Pick<CellNodeRunState, "status" | "statusLabel"> {
   const isProvider = isServiceProviderNode(node.data.spec);
+  // The words (§7.7): Up to date / Out of date / Not run yet / Waiting /
+  // Working / Failed. Only the words change; the core draws `statusLabel`.
   switch (instance?.state ?? node.data.execution.status) {
     case "running":
     case "cancelling":
-      return { status: "working", statusLabel: "Running" };
+      return { status: "working", statusLabel: t("status.working") };
     case "queued":
-      return { status: "working", statusLabel: "Queued" };
+      return { status: "working", statusLabel: t("status.waiting") };
     case "failed":
-      return { status: "error", statusLabel: "Error" };
+      return { status: "error", statusLabel: t("status.failed") };
     case "succeeded":
     case "fresh":
       return isProvider
         ? { status: "idle" }
-        : { status: "done", statusLabel: "Fresh" };
+        : { status: "done", statusLabel: t("status.upToDate") };
     case "stale":
       return isProvider
         ? { status: "idle" }
-        : { status: "idle", statusLabel: "Stale" };
+        : {
+            status: "idle",
+            statusLabel:
+              instance && instance.last_result_fingerprint === null
+                ? t("status.notRun")
+                : t("status.outOfDate"),
+          };
     default:
       if (!instance && node.data.execution.status === "idle" && !isProvider) {
         if (node.data.run?.status === "succeeded")
-          return { status: "done", statusLabel: "Fresh" };
+          return { status: "done", statusLabel: t("status.upToDate") };
         if (node.data.run?.status === "failed")
-          return { status: "error", statusLabel: "Error" };
+          return { status: "error", statusLabel: t("status.failed") };
       }
       return { status: "idle" };
   }
@@ -554,12 +567,15 @@ export function buildAppendixSpec({
   instance,
   registry,
   nowMs,
+  failureContext,
 }: {
   node: WorkflowNode;
   status?: CellNodeRunState["status"];
   instance?: RoomInstanceState;
   registry?: NodeRegistry | null;
   nowMs?: number;
+  /** Names the ids a failure message carries (engines, other steps). */
+  failureContext?: Omit<LegacyFailureContext, "step">;
 }): CellExecutionAppendixSpec | undefined {
   const resolvedStatus = status ?? cellNodeStatus(node, instance).status;
   const { run, execution, layout, spec, artifactTypeBindings } = node.data;
@@ -573,8 +589,13 @@ export function buildAppendixSpec({
       : 0;
 
   if (resolvedStatus === "error") {
-    const error =
-      instance?.error || execution.error || run?.error || "Execution failed.";
+    const raw = instance?.error || execution.error || run?.error || "";
+    // The status sentence from failure-copy (§7.4): never an id or a class
+    // name; the raw text stays out of the card.
+    const error = legacyFailureCopy(raw, {
+      step: spec.title,
+      ...failureContext,
+    }).sentence;
     const completedAtLabel =
       run?.status === "failed" &&
       (!instance?.error || instance.error === run.error)
@@ -739,10 +760,23 @@ export function buildWorkbenchCellScene({
   liveRun?: CellLiveRunInput;
 }) {
   const nodeRunState: Record<string, CellNodeRunState> = {};
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const titleOf = (nodeId: string) => nodeById.get(nodeId)?.data.spec.title;
   for (const node of nodes) {
     const instance = nodeInstanceStates[node.id];
     const isProvider = isServiceProviderNode(node.data.spec);
     const status = cellNodeStatus(node, instance);
+    const engines =
+      status.status === "error"
+        ? (canvasEdges ?? []).flatMap((edge) => {
+            const source = nodeById.get(edge.source);
+            return edge.target === node.id &&
+              source &&
+              isServiceProviderNode(source.data.spec)
+              ? [{ id: source.id, title: source.data.spec.title }]
+              : [];
+          })
+        : [];
     nodeRunState[node.id] = {
       ...status,
       runDisabled: !canRun || !workflowNodeIsSupported(node.data) || isProvider,
@@ -752,6 +786,7 @@ export function buildWorkbenchCellScene({
         status: status.status,
         instance,
         registry,
+        failureContext: { titleOf, engines },
       }),
     };
   }

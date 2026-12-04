@@ -84,6 +84,20 @@ export interface CommandContext {
   readonly running: boolean;
   /** The selection model's verdict on Run for the held steps. */
   readonly runSelectedDisabled: boolean;
+  /**
+   * The Run button (§7.1): whether this person may start a Run at all, and
+   * whether the button would run something now (n ≥ 1, saved, not running).
+   */
+  readonly run: {
+    readonly canStart: boolean;
+    readonly outOfDate: boolean;
+    /** Your own Run is active: Stop. */
+    readonly ownRunActive: boolean;
+    /** Why Run can't start now, from the catalog. */
+    readonly reasonKey: MessageKey | null;
+    /** The held step's or engine's key is missing (Add key). */
+    readonly selectedNeedsKey: boolean;
+  };
   /** Present when the selection can be grouped; `disabled` says why not. */
   readonly group: {
     readonly disabled: boolean;
@@ -144,6 +158,10 @@ const REASON_KEYS = new Set<string>([
   "canvas.reason.inLibrary",
   "canvas.reason.loading",
   "graph.switch.blocked",
+  "run.disabled.saving",
+  "run.disabled.draft",
+  "run.disabled.viewer",
+  "run.button.upToDate",
 ]);
 
 function isReasonKey(value: string): value is MessageKey {
@@ -214,9 +232,22 @@ export function commandStates(
     "dev.canvasLab": ctx.devTools && ctx.canvasLab ? SHOWN : HIDDEN,
 
     "run.selected":
-      sel.stepCount > 0
+      sel.stepCount > 0 && ctx.run.canStart
         ? shown(!ctx.runSelectedDisabled, runReason, runLabel)
         : HIDDEN,
+    "run.outOfDate": ctx.run.canStart
+      ? shown(
+          ctx.run.outOfDate && !ctx.run.ownRunActive,
+          ctx.run.reasonKey ??
+            (ctx.run.ownRunActive
+              ? "canvas.reason.running"
+              : "run.button.upToDate"),
+        )
+      : HIDDEN,
+    "run.stop": ctx.run.ownRunActive ? SHOWN : HIDDEN,
+    "runs.runAgain": ctx.run.canStart
+      ? shown(!ctx.run.ownRunActive, "canvas.reason.running")
+      : HIDDEN,
     "canvas.openLarge":
       held &&
       sel.pipeCount === 0 &&
@@ -230,8 +261,12 @@ export function commandStates(
     "canvas.connect": one?.hasPorts ? shown(!edit, edit) : HIDDEN,
     "step.pickEngine":
       one?.kind === "step" && one.needsEngine ? shown(!edit, edit) : HIDDEN,
-    // The Add key and Replace step flows arrive with their dialogs (08, later).
-    "step.addKey": HIDDEN,
+    "step.addKey":
+      (one?.kind === "step" || one?.kind === "engine") &&
+      ctx.run.selectedNeedsKey
+        ? SHOWN
+        : HIDDEN,
+    // The Replace step flow arrives with its dialog (later).
     "step.replace": HIDDEN,
     "step.copySettings": ctx.settings
       ? shown(ctx.settings.canCopy, edit)

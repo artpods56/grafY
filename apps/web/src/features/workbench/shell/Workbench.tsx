@@ -34,6 +34,8 @@ import { createNoticeManager, NoticeHost } from "./notices/NoticeHost";
 import {
   issueNotices,
   linkedViewNotice,
+  noticeKey,
+  type NoticeAction,
   undoNotice,
   type Notice,
 } from "./notices/notice-model";
@@ -102,6 +104,16 @@ import { CompactTabBar } from "./compact/CompactTabBar";
 import { MoreSheet } from "./compact/MoreSheet";
 import { ProjectSheet } from "./compact/ProjectSheet";
 import { SelectionActionBar } from "./compact/SelectionActionBar";
+import { compactStyles } from "./compact/compact.styles";
+import { AddKeyDialog, type AddKeyTarget } from "./dialogs/AddKeyDialog";
+import { BeforeYouRun } from "./run/BeforeYouRun";
+import { LargeRunDialog, type LargeRun } from "./run/LargeRunDialog";
+import { RunButton } from "./run/RunButton";
+import { RunProgressLine } from "./run/RunProgressLine";
+import { RunStrip } from "./run/RunStrip";
+import { legacyFailureCopy } from "./run/legacy-failure-text";
+import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
+import { useRunFlow } from "./run/use-run-flow";
 import type { CommandId } from "./commands/registry";
 import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
@@ -313,6 +325,13 @@ function WorkbenchBody({
     openGraphRuns,
     cancellingRunIds,
     cancelGraphRun,
+    cancelCurrentRun,
+    stopping,
+    progressSnapshot,
+    outcome: runOutcome,
+    clearOutcome: clearRunOutcome,
+    ownRun,
+    activeRuns,
   } = run;
   const cleanupWrapRef = React.useRef<HTMLDivElement | null>(null);
   const canvasSectionRef = React.useRef<HTMLElement>(null);
@@ -870,6 +889,110 @@ function WorkbenchBody({
     closeFloating();
     openFromCompact(() => panel.toggleView(view));
   };
+  // --- Run (§7.1–7.4) ---------------------------------------------------------
+
+  const runFlow = useRunFlow({
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    savedNodes: activeGraph?.nodes ?? null,
+    nodeSecretStatuses,
+    instanceStates: nodeInstanceStates,
+    surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
+    activeRuns,
+    ownRunId: ownRun?.runId ?? null,
+    running,
+    stopping,
+    progressSnapshot,
+    canStart: canStartRun,
+    draft: projectId === null,
+    canRunNow: canRunSavedGraph && Boolean(registry),
+  });
+  const [preflightOpen, setPreflightOpen] = React.useState(false);
+  const [largeRun, setLargeRun] = React.useState<LargeRun | null>(null);
+  const [addKeyTarget, setAddKeyTarget] = React.useState<AddKeyTarget | null>(
+    null,
+  );
+  const showStep = (nodeId: string) => {
+    canvasSelection.selectOnly({ nodeIds: [nodeId] });
+    fitCanvasView({ nodes: [{ id: nodeId }], padding: 0.3, maxZoom: 1.2 });
+  };
+  const openAddKey = (engineNodeId: string, secretName?: string) => {
+    const engineNode = nodes.find((node) => node.id === engineNodeId);
+    if (!engineNode) return;
+    const key = runFlow.keys[engineNodeId];
+    const name =
+      secretName ??
+      (key && key.kind !== "configured"
+        ? key.secretName
+        : engineNode.data.spec.secret_inputs?.[0]?.name);
+    if (!name) return;
+    openFromCompact(() =>
+      setAddKeyTarget({
+        engineNodeId,
+        engineTitle: engineNode.data.spec.title,
+        secretName: name,
+        spec: engineNode.data.spec,
+      }),
+    );
+  };
+  const pickEngineFor = (nodeId: string, portName?: string) => {
+    let port = portName;
+    if (!port) {
+      const surface = cellScene?.surfaceById[nodeId];
+      if (surface?.kind === "operator") {
+        port = Object.entries(surface.servicePortPrompts ?? {}).find(
+          ([, prompt]) => prompt.mode === "pick",
+        )?.[0];
+      }
+    }
+    if (!port) return;
+    canvasSelection.selectOnly({ nodeIds: [nodeId] });
+    cardProps?.onPickServiceEngine?.(nodeId, port);
+  };
+  const fixBlocker = (block: PreflightBlock, fix: PreflightFix) => {
+    setPreflightOpen(false);
+    if (fix === "step.addKey" && block.engineNodeId) {
+      openAddKey(block.engineNodeId, block.secretName);
+      return;
+    }
+    if (fix === "step.pickEngine") {
+      pickEngineFor(block.nodeId, block.portName);
+      return;
+    }
+    showStep(block.nodeId);
+  };
+  /** The Run button's main action: Before you run, the large-run confirm, then Run. */
+  const startRunFlow = () => {
+    if (!runFlow.model.enabled || runFlow.model.kind !== "run") return;
+    if (runFlow.preflight.blocked.length > 0) {
+      openFromCompact(() => setPreflightOpen(true));
+      return;
+    }
+    if (runFlow.largeRun) {
+      openFromCompact(() => setLargeRun(runFlow.largeRun));
+      return;
+    }
+    runWorkflow("all");
+  };
+  const runReady = () => {
+    if (runFlow.preflight.ready.length === 0) return;
+    runWorkflow("selected", runFlow.preflight.ready);
+  };
+  const heldOnly =
+    selectedNodeIds.length === 1 ? onlySelectedCardId : undefined;
+  const heldEngineMissingKey = (() => {
+    if (!heldOnly) return null;
+    const own = runFlow.keys[heldOnly];
+    if (own && own.kind === "missing") return heldOnly;
+    return (
+      runFlow
+        .enginesOf(heldOnly)
+        .find((engine) => runFlow.keys[engine.id]?.kind === "missing")?.id ??
+      null
+    );
+  })();
+
   const commandHandlers: CommandHandlers = {
     "canvas.addStep": ({ at }) => {
       setLabPanelOpen(false);
@@ -932,6 +1055,11 @@ function WorkbenchBody({
     },
     "dev.canvasLab": () => setLabPanelOpen(true),
     "run.selected": () => void runWorkflow("selected"),
+    "run.outOfDate": startRunFlow,
+    "run.stop": () => void cancelCurrentRun(),
+    "step.addKey": () => {
+      if (heldEngineMissingKey) openAddKey(heldEngineMissingKey);
+    },
     "canvas.openLarge": () =>
       canvas.focus.setFocusedCardIds(selectedNodeIds.slice(0, 2)),
     "canvas.connect": () => {
@@ -939,13 +1067,7 @@ function WorkbenchBody({
         cellCanvasHandle?.openPortChooser(onlySelectedCardId);
     },
     "step.pickEngine": () => {
-      if (!onlySelectedCardId || !cellScene) return;
-      const surface = cellScene.surfaceById[onlySelectedCardId];
-      if (surface?.kind !== "operator") return;
-      const port = Object.entries(surface.servicePortPrompts ?? {}).find(
-        ([, prompt]) => prompt.mode === "pick",
-      )?.[0];
-      if (port) cardProps?.onPickServiceEngine?.(onlySelectedCardId, port);
+      if (onlySelectedCardId) pickEngineFor(onlySelectedCardId);
     },
     "step.copySettings": selection.copySettings,
     "step.pasteSettings": selection.pasteSettings,
@@ -1001,6 +1123,13 @@ function WorkbenchBody({
       canvasReady,
       running,
       runSelectedDisabled: selection.runSelectedDisabled,
+      run: {
+        canStart: canStartRun,
+        outOfDate: runFlow.model.kind === "run" && runFlow.model.enabled,
+        ownRunActive: running,
+        reasonKey: runFlow.model.reasonKey,
+        selectedNeedsKey: heldEngineMissingKey !== null,
+      },
       group: collectMenuEntry({
         collectSpec,
         collectionSourceCount: selectedCollectionSources.length,
@@ -1126,6 +1255,20 @@ function WorkbenchBody({
       onOpenProjectSheet={() =>
         openFromCompact(() => setProjectSheetOpen(true))
       }
+      run={
+        <RunButton
+          model={runFlow.model}
+          compact={compact}
+          commands={commands}
+          onRun={() => commands.run("run.outOfDate")}
+          onStop={() => commands.run("run.stop")}
+          onShowStep={showStep}
+          onShowRuns={() => togglePanelView("runs")}
+        />
+      }
+      progress={
+        compact ? null : <RunProgressLine progress={runFlow.model.progress} />
+      }
     />
   );
 
@@ -1170,6 +1313,34 @@ function WorkbenchBody({
             return;
           }
           panel.openView("runs");
+        },
+        runs: {
+          revision: projectRoom.runsRevision,
+          live: projectRoom.status === "ready",
+          offline:
+            projectRoom.status === "reconnecting" ||
+            projectRoom.status === "stopped",
+          currentUserId: authSession.user_id ?? null,
+          graphNames: Object.fromEntries(
+            (projectRoom.head?.document.graphs ?? []).map((graph) => [
+              graph.id,
+              graph.name,
+            ]),
+          ),
+          canStart: canStartRun,
+          canCancel: canCancelRun,
+          ownRunId: ownRun?.runId ?? null,
+          cancellingRunIds,
+          onStop: (runId) => {
+            if (runId === ownRun?.runId) void cancelCurrentRun();
+            else cancelGraphRun(runId);
+          },
+          onRun: () => commands.run("run.outOfDate"),
+          onRunAgain: (graphId, nodeIds) => {
+            if (graphId !== openGraphId) return;
+            if (nodeIds.length === 0) commands.run("run.outOfDate");
+            else runWorkflow("selected", nodeIds);
+          },
         },
       }}
     />
@@ -1267,7 +1438,18 @@ function WorkbenchBody({
     </section>
   );
 
-  const bottomBar = !compact ? null : holding ? (
+  const runStrip =
+    compact && runFlow.model.progress ? (
+      <div {...stylex.props(compactStyles.runStrip)}>
+        <RunStrip
+          workingStep={runFlow.workingStep}
+          progress={runFlow.model.progress}
+          stopping={stopping}
+          onStop={() => commands.run("run.stop")}
+        />
+      </div>
+    ) : null;
+  const tabOrSelectionBar = !compact ? null : holding ? (
     <SelectionActionBar
       commands={commands}
       name={heldCardName}
@@ -1291,7 +1473,110 @@ function WorkbenchBody({
       badgeState={{ running }}
     />
   );
+  const bottomBar = compact ? (
+    <>
+      {holding ? null : runStrip}
+      {tabOrSelectionBar}
+    </>
+  ) : null;
 
+  // The run outcome notice (§7.1 Finished, §7.4): only for your own Run, and
+  // not while Steps or Runs, which show the same thing, is open.
+  const runsInView =
+    panel.open && (panel.view === "runs" || panel.view === "steps");
+  React.useEffect(() => {
+    if (runOutcome && runsInView) clearRunOutcome();
+  }, [clearRunOutcome, runOutcome, runsInView]);
+  const runNotice: Notice | null = (() => {
+    if (!runOutcome || running || runsInView || runOutcome.documentMoved) {
+      return null;
+    }
+    const key = noticeKey("run", runOutcome.runId);
+    const dismiss = {
+      dismissLabel: t("notice.dismiss"),
+      onDismiss: clearRunOutcome,
+    };
+    if (runOutcome.status === "succeeded") {
+      const done = progressSnapshot.filter(
+        (id) => runFlow.states[id]?.state === "fresh",
+      ).length;
+      return {
+        key,
+        channel: "run",
+        kind: "success",
+        title: t("notice.run.done", { count: done }),
+        ...dismiss,
+      };
+    }
+    if (runOutcome.status === "cancelled") {
+      return {
+        key,
+        channel: "run",
+        kind: "info",
+        title: t("run.stopped"),
+        ...dismiss,
+      };
+    }
+    if (runOutcome.status === "interrupted") {
+      return {
+        key,
+        channel: "run",
+        kind: "error",
+        title: t("failure.interruptedRun"),
+        actions: [
+          {
+            label: t("failure.action.runAgain"),
+            onClick: () => {
+              clearRunOutcome();
+              commands.run("run.outOfDate");
+            },
+          },
+        ],
+        ...dismiss,
+      };
+    }
+    const failedId =
+      progressSnapshot.find((id) => runFlow.states[id]?.state === "failed") ??
+      nodes.find((node) => nodeInstanceStates[node.id]?.state === "failed")?.id;
+    const failedNode = nodes.find((node) => node.id === failedId);
+    const copy = failedNode
+      ? legacyFailureCopy(nodeInstanceStates[failedNode.id]?.error, {
+          step: failedNode.data.spec.title,
+          titleOf: (id) =>
+            nodes.find((node) => node.id === id)?.data.spec.title,
+          engines: runFlow.enginesOf(failedNode.id),
+        })
+      : null;
+    const actions: NoticeAction[] = [];
+    if (copy && failedNode) {
+      if (copy.action === "step.addKey") {
+        const engineId =
+          copy.engineNodeId ?? runFlow.enginesOf(failedNode.id)[0]?.id;
+        if (engineId)
+          actions.push({
+            label: t("failure.action.addKey"),
+            onClick: () => openAddKey(engineId),
+          });
+      } else if (copy.action === "step.pickEngine") {
+        actions.push({
+          label: t("failure.action.pickEngine"),
+          onClick: () => pickEngineFor(failedNode.id),
+        });
+      }
+      actions.push({
+        label: t("failure.action.showStep"),
+        onClick: () => showStep(failedNode.id),
+      });
+    }
+    return {
+      key,
+      channel: "run",
+      kind: "error",
+      title: copy?.sentence ?? t("notice.run.failed", { count: 1 }),
+      actions,
+      ...dismiss,
+    };
+  })();
   const bannerShown = roomBannerShown(projectReadiness.state);
   const deleteNotice = canvas.deleteUndo.notice;
   const notices: Notice[] = [
@@ -1308,6 +1593,7 @@ function WorkbenchBody({
         ]
       : []),
     ...standingIssues,
+    ...(runNotice ? [runNotice] : []),
     ...(engineConnectNotice
       ? [
           undoNotice({
@@ -1438,6 +1724,42 @@ function WorkbenchBody({
       ) : null}
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+
+      <BeforeYouRun
+        open={preflightOpen}
+        onOpenChange={setPreflightOpen}
+        preflight={runFlow.preflight}
+        compact={compact}
+        onFix={fixBlocker}
+        onRunReady={runReady}
+      />
+      <LargeRunDialog
+        run={largeRun}
+        onConfirm={() => runWorkflow("all")}
+        onOpenChange={(open) => {
+          if (!open) setLargeRun(null);
+        }}
+      />
+      <AddKeyDialog
+        target={addKeyTarget}
+        workspaceId={workspaceId}
+        workspaceName={workspaceCrumbLabel(workspace)}
+        canManage={canManageSecrets}
+        onSaved={async (target, saved) => {
+          await refreshCredentialRows();
+          await selectCredential(target.engineNodeId, target.secretName, {
+            mode: "credential",
+            credential_id: saved.id,
+          });
+          showToast({
+            title: t("key.saved", { engine: target.engineTitle }),
+            type: "success",
+          });
+        }}
+        onOpenChange={(open) => {
+          if (!open) setAddKeyTarget(null);
+        }}
+      />
 
       <CopyLinkDialog
         href={manualCopyHref}
