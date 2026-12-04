@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  classifySelection,
+  commandReason,
+  commandStates,
+  selectionLayout,
+  type CommandContext,
+} from "./command-state";
+import { cardFacts, testContext } from "./command-test-context";
+
+function layoutOf(ctx: CommandContext) {
+  return selectionLayout(ctx, commandStates(ctx));
+}
+
+describe("classifySelection", () => {
+  it("sorts what is held into one §6.3 row", () => {
+    expect(classifySelection([], 0).kind).toBe("none");
+    expect(classifySelection([], 1).kind).toBe("pipe");
+    expect(classifySelection([cardFacts()], 0).kind).toBe("step");
+    expect(classifySelection([cardFacts({ kind: "engine" })], 0).kind).toBe(
+      "engine",
+    );
+    expect(classifySelection([cardFacts({ kind: "other" })], 0).kind).toBe(
+      "note",
+    );
+    expect(classifySelection([cardFacts(), cardFacts()], 0)).toMatchObject({
+      kind: "many",
+      cardCount: 2,
+      stepCount: 2,
+    });
+    expect(classifySelection([cardFacts()], 1).kind).toBe("many");
+  });
+});
+
+describe("selectionLayout (§6.3)", () => {
+  it("one step: Run · Open large · Connect, the rest under ⋯", () => {
+    const ctx = testContext([cardFacts()], {
+      settings: {
+        canCopy: true,
+        canPaste: false,
+        pasteTitle: "Nothing copied.",
+      },
+    });
+    const { primary, more } = layoutOf(ctx);
+    expect(primary).toEqual([
+      "run.selected",
+      "canvas.openLarge",
+      "canvas.connect",
+    ]);
+    expect(more).toEqual([
+      "canvas.addNextStep",
+      "step.copySettings",
+      "step.pasteSettings",
+      "canvas.duplicate",
+      "canvas.delete",
+    ]);
+    const states = commandStates(ctx);
+    expect(states["run.selected"].label).toBe("Run");
+    expect(commandReason(states["step.pasteSettings"])).toBe("Nothing copied.");
+  });
+
+  it("one step that needs an engine: Pick an engine takes Review's place", () => {
+    const { primary, more } = layoutOf(
+      testContext([cardFacts({ needsEngine: true })]),
+    );
+    expect(primary).toEqual([
+      "run.selected",
+      "canvas.openLarge",
+      "step.pickEngine",
+      "canvas.connect",
+    ]);
+    expect(more).not.toContain("step.pickEngine");
+  });
+
+  it("one call step offers Open called graph", () => {
+    const { more } = layoutOf(
+      testContext([cardFacts()], { selectedIsCall: true }),
+    );
+    expect(more[0]).toBe("graph.openCall");
+  });
+
+  it("one engine: Connect · Open large · Delete, Duplicate under ⋯", () => {
+    const { primary, more } = layoutOf(
+      testContext([cardFacts({ kind: "engine" })]),
+    );
+    expect(primary).toEqual([
+      "canvas.connect",
+      "canvas.openLarge",
+      "canvas.delete",
+    ]);
+    expect(more).toEqual(["canvas.duplicate"]);
+  });
+
+  it("one file card: Add next step · Open large; Download, Save to Library, Duplicate, Delete", () => {
+    const { primary, more } = layoutOf(
+      testContext([cardFacts({ kind: "file", downloadable: true })]),
+    );
+    expect(primary).toEqual(["canvas.addNextStep", "canvas.openLarge"]);
+    expect(more).toEqual([
+      "output.download",
+      "output.saveToLibrary",
+      "canvas.duplicate",
+      "canvas.delete",
+    ]);
+  });
+
+  it("one list card: Add next step · Open large · Ungroup", () => {
+    const { primary, more } = layoutOf(
+      testContext([cardFacts({ kind: "list" })]),
+    );
+    expect(primary).toEqual([
+      "canvas.addNextStep",
+      "canvas.openLarge",
+      "canvas.ungroup",
+    ]);
+    expect(more).toEqual(["canvas.duplicate", "canvas.delete"]);
+  });
+
+  it("one output card: Open large · Download; Save to Library and Delete under ⋯", () => {
+    const ctx = testContext([
+      cardFacts({ kind: "output", downloadable: true, inLibrary: true }),
+    ]);
+    const { primary, more } = layoutOf(ctx);
+    expect(primary).toEqual(["canvas.openLarge", "output.download"]);
+    expect(more).toEqual(["output.saveToLibrary", "canvas.delete"]);
+    expect(commandReason(commandStates(ctx)["output.saveToLibrary"])).toBe(
+      "Already in the Library.",
+    );
+  });
+
+  it("a note or shape: Duplicate · Delete", () => {
+    const { primary, more } = layoutOf(
+      testContext([
+        cardFacts({ kind: "note", hasPorts: false, hasOutput: false }),
+      ]),
+    );
+    expect(primary).toEqual(["canvas.duplicate", "canvas.delete"]);
+    expect(more).toEqual([]);
+  });
+
+  it("one pipe: Edit connection · Remove connection", () => {
+    const { primary } = layoutOf(testContext([], { pipeCount: 1 }));
+    expect(primary).toEqual([
+      "canvas.editConnection",
+      "canvas.removeConnection",
+    ]);
+  });
+
+  it("two or more: Run {n} steps · Group into a list · Tidy up · Delete", () => {
+    const ctx = testContext([cardFacts(), cardFacts()], {
+      group: { disabled: false },
+    });
+    const { primary, more } = layoutOf(ctx);
+    expect(primary).toEqual([
+      "run.selected",
+      "canvas.group",
+      "canvas.tidyUp",
+      "canvas.delete",
+    ]);
+    expect(more).toEqual(["canvas.duplicate", "canvas.show"]);
+    expect(commandStates(ctx)["run.selected"].label).toBe("Run 2 steps");
+  });
+
+  it("two cards with no steps drop Run and, without a group, Group", () => {
+    const { primary } = layoutOf(
+      testContext([cardFacts({ kind: "note" }), cardFacts({ kind: "file" })]),
+    );
+    expect(primary).toEqual(["canvas.tidyUp", "canvas.delete"]);
+  });
+});
+
+describe("commandStates", () => {
+  it("a read-only Graph disables every edit and says why", () => {
+    const states = commandStates(
+      testContext([cardFacts()], { authoring: false }),
+    );
+    expect(states["canvas.addStep"]).toMatchObject({
+      visible: true,
+      enabled: false,
+      reasonKey: "canvas.reason.readOnly",
+    });
+    expect(states["canvas.delete"].enabled).toBe(false);
+    expect(states["canvas.duplicate"].enabled).toBe(false);
+    expect(states["canvas.connect"].enabled).toBe(false);
+    // Looking around still works.
+    expect(states["canvas.openLarge"].enabled).toBe(true);
+    expect(states["canvas.fit"].enabled).toBe(true);
+  });
+
+  it("Add step waits for the catalog", () => {
+    const states = commandStates(testContext([], { registryReady: false }));
+    expect(commandReason(states["canvas.addStep"])).toBe(
+      "Wait until the steps have loaded.",
+    );
+  });
+
+  it("Run says why while a Run is going", () => {
+    const states = commandStates(
+      testContext([cardFacts()], { running: true, runSelectedDisabled: true }),
+    );
+    expect(commandReason(states["run.selected"])).toBe(
+      "Wait until the run finishes.",
+    );
+  });
+
+  it("Tidy up on an empty canvas says to add cards", () => {
+    const states = commandStates(
+      testContext([], { cardCount: 0, canCleanUpCanvas: false }),
+    );
+    expect(commandReason(states["canvas.tidyUp"])).toBe(
+      "Add cards to the canvas first.",
+    );
+  });
+
+  it("developer controls show only for Operators and dev builds", () => {
+    const plain = commandStates(testContext([], { canvasLab: true }));
+    expect(plain["dev.layoutSettings"].visible).toBe(false);
+    expect(plain["dev.canvasLab"].visible).toBe(false);
+    const dev = commandStates(
+      testContext([], { devTools: true, canvasLab: true }),
+    );
+    expect(dev["dev.layoutSettings"].visible).toBe(true);
+    expect(dev["dev.canvasLab"].visible).toBe(true);
+  });
+
+  it("Back names the caller inside a call", () => {
+    const states = commandStates(testContext([], { callerName: "Main" }));
+    expect(states["graph.back"]).toMatchObject({
+      visible: true,
+      label: "Back to Main",
+    });
+  });
+
+  it("Runs needs a saved Project", () => {
+    const states = commandStates(testContext([], { projectSaved: false }));
+    expect(commandReason(states["canvas.runs"])).toBe(
+      "Save the project to browse its runs.",
+    );
+  });
+});
