@@ -31,6 +31,12 @@ export const SPIKES = [
     question:
       "Does a non-modal sheet's drag stay apart from the canvas pan and the page pinch on a phone?",
   },
+  {
+    id: "review",
+    title: "Review reader",
+    question:
+      "Does Review read a long output page by page, beside its source, on a desk and on a phone?",
+  },
 ] as const;
 
 export type SpikeId = (typeof SPIKES)[number]["id"];
