@@ -33,4 +33,8 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workspaces/WorkspaceRail.tsx",
   "src/features/workspaces/WorkspaceSwitcher.tsx",
   "src/features/workspaces/AppHeader.tsx",
+  "src/features/workspaces/ProjectRowMenu.tsx",
+  "src/features/workspaces/project-action-dialogs.tsx",
+  "src/features/graphs/WorkspaceGraphBrowser.tsx",
+  "src/features/graphs/GraphViewToggle.tsx",
 ];

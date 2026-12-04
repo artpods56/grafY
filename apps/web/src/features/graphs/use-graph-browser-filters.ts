@@ -17,10 +17,13 @@ export interface GraphBrowserFiltersState {
   readonly query: string;
   /** The view the address holds. */
   readonly view: GraphBrowserView;
+  /** The folder the address holds, or `null` for every folder. */
+  readonly folder: string | null;
   /** Attach to the search field, and give it `defaultValue={query}`. */
   readonly searchFieldRef: React.RefObject<HTMLInputElement | null>;
   setQuery: (value: string) => void;
   setView: (value: GraphBrowserView) => void;
+  setFolder: (value: string | null) => void;
 }
 
 /**
@@ -122,11 +125,21 @@ export function useGraphBrowserFilters(): GraphBrowserFiltersState {
     [committed.view, write],
   );
 
+  const setFolder = React.useCallback(
+    (folder: string | null) => {
+      if (folder === committed.folder) return;
+      write({ folder });
+    },
+    [committed.folder, write],
+  );
+
   return {
     query: committed.query,
     view: committed.view,
+    folder: committed.folder,
     searchFieldRef,
     setQuery,
     setView,
+    setFolder,
   };
 }

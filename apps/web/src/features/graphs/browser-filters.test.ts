@@ -10,6 +10,7 @@ import {
   parseGraphBrowserView,
   readGraphBrowserFilters,
   readRequestedLocation,
+  selectProjects,
   searchForChosenLocation,
   serializeGraphBrowserSearch,
 } from "./browser-filters";
@@ -23,17 +24,19 @@ describe("graph browser address filters", () => {
     expect(readGraphBrowserFilters(search(""))).toEqual({
       query: "",
       view: DEFAULT_GRAPH_BROWSER_VIEW,
+      folder: null,
     });
     expect(readGraphBrowserFilters(search("?page=3"))).toEqual({
       query: "",
       view: "recent",
+      folder: null,
     });
   });
 
   it("reads a shared address", () => {
     expect(
       readGraphBrowserFilters(search("?q=Invoice%20intake&view=all")),
-    ).toEqual({ query: "Invoice intake", view: "all" });
+    ).toEqual({ query: "Invoice intake", view: "all", folder: null });
   });
 
   it("keeps the search text exactly as the person typed it", () => {
@@ -139,5 +142,81 @@ describe("graph browser address filters", () => {
     expect(
       serializeGraphBrowserSearch(search(`?${GRAPH_BROWSER_QUERY_PARAM}=a`)),
     ).toBe("?q=a");
+  });
+
+  it("writes the folder and drops it for All folders", () => {
+    const filed = patchGraphBrowserFilters(search(""), { folder: "f-1" });
+    expect(filed.toString()).toBe("folder=f-1");
+    expect(readGraphBrowserFilters(filed).folder).toBe("f-1");
+    expect(patchGraphBrowserFilters(filed, { folder: null }).toString()).toBe(
+      "",
+    );
+  });
+});
+
+describe("selectProjects", () => {
+  const row = (
+    name: string,
+    overrides: Partial<{
+      updated_at: string;
+      last_opened_at: string | null;
+      starred: boolean;
+      archived: boolean;
+      folder: { id: string } | null;
+    }> = {},
+  ) => ({
+    name,
+    updated_at: "2026-08-01T00:00:00Z",
+    last_opened_at: null,
+    starred: false,
+    archived: false,
+    folder: null,
+    ...overrides,
+  });
+  const filters = (
+    view: "recent" | "starred" | "all" | "archived",
+    extra: { query?: string; folder?: string | null } = {},
+  ) => ({ query: extra.query ?? "", view, folder: extra.folder ?? null });
+
+  const projects = [
+    row("Edited last", { updated_at: "2026-08-09T00:00:00Z" }),
+    row("Opened last", {
+      updated_at: "2026-08-02T00:00:00Z",
+      last_opened_at: "2026-08-10T00:00:00Z",
+      starred: true,
+    }),
+    row("Shelved", { archived: true, folder: { id: "f-1" } }),
+    row("Filed", { folder: { id: "f-1" } }),
+  ];
+
+  it("orders Recent by last opened and All by last edit", () => {
+    expect(
+      selectProjects(projects, filters("recent")).map((p) => p.name),
+    ).toEqual(["Opened last", "Edited last", "Filed"]);
+    expect(selectProjects(projects, filters("all")).map((p) => p.name)).toEqual(
+      ["Edited last", "Opened last", "Filed"],
+    );
+  });
+
+  it("keeps archived Projects to Archived and starred ones to Starred", () => {
+    expect(
+      selectProjects(projects, filters("archived")).map((p) => p.name),
+    ).toEqual(["Shelved"]);
+    expect(
+      selectProjects(projects, filters("starred")).map((p) => p.name),
+    ).toEqual(["Opened last"]);
+  });
+
+  it("filters by folder and search text", () => {
+    expect(
+      selectProjects(projects, filters("all", { folder: "f-1" })).map(
+        (p) => p.name,
+      ),
+    ).toEqual(["Filed"]);
+    expect(
+      selectProjects(projects, filters("all", { query: "OPENED" })).map(
+        (p) => p.name,
+      ),
+    ).toEqual(["Opened last"]);
   });
 });

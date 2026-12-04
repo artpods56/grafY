@@ -5,13 +5,19 @@ import type {
   CollaborativeHead,
   CreateProjectRequest,
   GraphDefinition,
+  CopyExactHeadRequest,
   ImportProjectRequest,
   ImportProjectResponse,
   InstanceKey,
   InstanceResult,
   InstanceStateList,
   Project,
+  ProjectCheckpoint,
+  ProjectCheckpointList,
   ProjectExport,
+  ProjectFolder,
+  ProjectFolderList,
+  ProjectOrganization,
   ProjectNodeSecrets,
   Run,
   RunList,
@@ -173,6 +179,114 @@ export function importProject(
     "POST",
     workspacePath(workspaceId, "/projects/import"),
     { body },
+  );
+}
+
+/**
+ * Copy a Project's exact head into `targetWorkspaceId` (Duplicate when it is the
+ * source Workspace, Copy to another workspace otherwise).
+ */
+export function copyProject(
+  targetWorkspaceId: string,
+  body: CopyExactHeadRequest,
+): Promise<Project> {
+  return request<Project>(
+    "POST",
+    workspacePath(targetWorkspaceId, "/projects/copies"),
+    { body },
+  );
+}
+
+export function starProject(
+  workspaceId: string,
+  projectId: string,
+  starred: boolean,
+): Promise<UserProjectState> {
+  return request<UserProjectState>(
+    starred ? "PUT" : "DELETE",
+    projectPath(workspaceId, projectId, "/star"),
+  );
+}
+
+export function archiveProject(
+  workspaceId: string,
+  projectId: string,
+  archived: boolean,
+): Promise<ProjectOrganization> {
+  return request<ProjectOrganization>(
+    archived ? "PUT" : "DELETE",
+    projectPath(workspaceId, projectId, "/archive"),
+  );
+}
+
+export function assignProjectFolder(
+  workspaceId: string,
+  projectId: string,
+  folderId: string | null,
+): Promise<ProjectOrganization> {
+  return request<ProjectOrganization>(
+    "PUT",
+    projectPath(workspaceId, projectId, "/folder"),
+    { body: { folder_id: folderId } },
+  );
+}
+
+export function projectFoldersPath(workspaceId: string): string {
+  return workspacePath(workspaceId, "/project-folders");
+}
+
+export function listProjectFolders(
+  workspaceId: string,
+): Promise<ProjectFolderList> {
+  return request<ProjectFolderList>("GET", projectFoldersPath(workspaceId));
+}
+
+export function createProjectFolder(
+  workspaceId: string,
+  name: string,
+): Promise<ProjectFolder> {
+  return request<ProjectFolder>("POST", projectFoldersPath(workspaceId), {
+    body: { name },
+  });
+}
+
+/** The retained versions of a Project, as the server lists them. */
+export function listProjectCheckpoints(
+  workspaceId: string,
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ProjectCheckpointList> {
+  return request<ProjectCheckpointList>(
+    "GET",
+    projectPath(workspaceId, projectId, "/checkpoints"),
+    { signal },
+  );
+}
+
+export function getProjectCheckpoint(
+  workspaceId: string,
+  projectId: string,
+  revision: number,
+  signal?: AbortSignal,
+): Promise<ProjectCheckpoint> {
+  return request<ProjectCheckpoint>(
+    "GET",
+    projectPath(workspaceId, projectId, `/checkpoints/${revision}`),
+    { signal },
+  );
+}
+
+/** Write a retained version forward as the current state; peers rehydrate. */
+export function restoreProjectCheckpoint(
+  workspaceId: string,
+  projectId: string,
+  revision: number,
+  requestBody: CheckpointProjectRequest,
+): Promise<CheckpointProjectResponse> {
+  return request<CheckpointProjectResponse>(
+    "POST",
+    projectPath(workspaceId, projectId, `/checkpoints/${revision}/restore`),
+    { body: requestBody },
   );
 }
 
