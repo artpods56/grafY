@@ -350,6 +350,19 @@ def _collect_import_warnings(
             )
         )
 
+    if sanitization.stripped_corrections:
+        count = sanitization.stripped_corrections
+        noun = "correction" if count == 1 else "corrections"
+        warnings.append(
+            ProjectImportWarning(
+                code="stripped_corrections",
+                message=(
+                    f"{count} {noun} removed. Corrections stay in the workspace "
+                    "they were made in."
+                ),
+            )
+        )
+
     for graph in document.graphs:
         for node in graph.document.nodes:
             if (

@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from grafy_core.application.identity import IdentityService
-from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
+from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
     AddCallNodeCommand,
     AddGraphCommand,
@@ -309,14 +309,89 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
     }
 
     # Defense in depth: persisted head has none of the workspace-local state.
-    head = GrafyApi(builtin_client).workspace(WORKSPACE_ID).projects.get_head_ok(
-        imported.project.id
+    head = (
+        GrafyApi(builtin_client)
+        .workspace(WORKSPACE_ID)
+        .projects.get_head_ok(imported.project.id)
     )
     main_doc = head.document.get_graph("main").document
     assert main_doc.origins == ()
     assert main_doc.presentation.viewers == ()
     assert main_doc.agents[0].context == ()
     assert "upload_key" not in main_doc.nodes[0].config_dict()
+
+
+def test_import_reports_the_corrections_it_removed(
+    builtin_client: TestClient,
+) -> None:
+    text = ArtifactTypeKey("scalar.text", 1)
+    corrected = [ArtifactRef.from_key(artifact_id=uuid4(), key=text) for _ in range(2)]
+    doc = ProjectDocument(
+        graphs=(
+            GraphDefinition(
+                id="main",
+                name="Main",
+                document=GraphDocument(
+                    nodes=(
+                        GraphNode(
+                            kind="builtin",
+                            id="corrections",
+                            operator_id="sequence.apply_corrections",
+                            operator_version=1,
+                            config={
+                                "entries": [
+                                    {"source_id": f"scan-{index}", "based_on": "r"}
+                                    for index in range(2)
+                                ]
+                            },
+                            position=GraphPoint(x=0, y=0),
+                        ),
+                    ),
+                    origins=(
+                        GraphOrigin(
+                            id="corrections-corrected",
+                            to_node="corrections",
+                            to_port="corrected",
+                            value=ArtifactRefSequence.from_key(
+                                key=text, item_refs=corrected
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    response = builtin_client.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/import",
+        json={
+            "format": "grafy.project",
+            "format_version": 1,
+            "name": "Corrected letters",
+            "document": doc.model_dump(mode="json"),
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    imported = ImportProjectResponse.model_validate(response.json())
+    [removed] = [
+        warning
+        for warning in imported.warnings
+        if warning.code == "stripped_corrections"
+    ]
+    assert removed.message.startswith("2 corrections removed.")
+    projects = GrafyApi(builtin_client).workspace(WORKSPACE_ID).projects
+    main_doc = projects.get_head_ok(imported.project.id).document.get_graph("main")
+    assert main_doc.document.nodes[0].config_dict() == {"entries": []}
+
+    exported = builtin_client.get(
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{imported.project.id}/export"
+    )
+    assert exported.status_code == 200, exported.text
+    export = ProjectExportResponse.model_validate(exported.json())
+    assert export.document.get_graph("main").document.nodes[0].config_dict() == {
+        "entries": []
+    }
 
 
 def test_import_rejects_invalid_envelope_and_empty_graphs(

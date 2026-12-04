@@ -443,6 +443,7 @@ ProjectImportWarningCode = Literal[
     "stripped_library_context_links",
     "stripped_card_context_links",
     "stripped_legacy_config_keys",
+    "stripped_corrections",
     "credentials_required",
     "custom_agent_model",
 ]
