@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { canvasMenuTarget, wantsNativeMenu } from "./canvas-menu-target";
 import type { CanvasMenuRequest } from "./canvas-menu-target";
+import { CanvasContextMenu, selectionMenuIds } from "./CanvasContextMenu";
+import type { CommandContext } from "../commands/command-state";
+import { cardFacts, testContext } from "../commands/command-test-context";
 import {
-  CanvasContextMenu,
-  type CanvasMenuActions,
-  type CanvasMenuSelection,
-} from "./CanvasContextMenu";
+  buildCommands,
+  type CommandHandlers,
+} from "../commands/useWorkbenchCommands";
 import { useCanvasMenuTrigger } from "./useCanvasMenuTrigger";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -328,209 +330,135 @@ describe("useCanvasMenuTrigger", () => {
   });
 });
 
-function stubActions(): CanvasMenuActions {
-  return {
-    searchNodes: vi.fn(),
-    addNodeHere: vi.fn(),
-    addAnnotationHere: vi.fn(),
-    createArtifactHere: vi.fn(),
-    selectAll: vi.fn(),
-    cleanUpCanvas: vi.fn(),
-    fitView: vi.fn(),
-    runSelection: vi.fn(),
-    collect: vi.fn(),
-    tidy: vi.fn(),
-    duplicate: vi.fn(),
-    copySettings: vi.fn(),
-    pasteSettings: vi.fn(),
-    remove: vi.fn(),
-    fitSelection: vi.fn(),
-    deleteEdge: vi.fn(),
-  };
+function renderMenu(
+  request: CanvasMenuRequest,
+  context: CommandContext,
+): { handlers: Record<string, ReturnType<typeof vi.fn>>; labels: string[] } {
+  const handlers: Record<string, ReturnType<typeof vi.fn>> = {};
+  const spy = new Proxy(handlers, {
+    get: (target, key: string) => (target[key] ??= vi.fn()),
+  }) as CommandHandlers;
+  const commands = buildCommands(context, spy);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  React.act(() => {
+    root.render(
+      <CanvasContextMenu
+        request={request}
+        commands={commands}
+        at={{ x: 40, y: 60 }}
+        onClose={() => undefined}
+      />,
+    );
+  });
+  return { handlers, labels: menuLabels() };
 }
 
-describe("CanvasContextMenu cleanup actions", () => {
-  it("offers Clean up canvas on the pane menu and invokes cleanUpCanvas", async () => {
-    const actions = stubActions();
-    const selection: CanvasMenuSelection = {
-      count: 0,
-      workflowCount: 0,
-      canRun: false,
-      canDuplicate: false,
-      canDelete: false,
-      collect: null,
-      canTidy: false,
-      canCleanUpCanvas: true,
-      settings: null,
-    };
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    roots.push(root);
-    await React.act(async () => {
-      root.render(
-        <CanvasContextMenu
-          request={{ point: { x: 120, y: 120 }, target: { kind: "pane" } }}
-          registry={null}
-          activeGraphId="g1"
-          canEdit={true}
-          selection={selection}
-          actions={actions}
-          onClose={() => undefined}
-        />,
-      );
-    });
+function menuLabels(): string[] {
+  return Array.from(document.querySelectorAll('[role="menuitem"]')).map(
+    (item) => item.textContent ?? "",
+  );
+}
 
-    const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
-    const cleanUp = items.find((item) =>
-      item.textContent?.includes("Clean up canvas"),
-    ) as HTMLElement | undefined;
-    expect(cleanUp).toBeDefined();
-    expect(cleanUp?.getAttribute("aria-disabled")).not.toBe("true");
-    await React.act(async () => {
-      cleanUp?.click();
-    });
-    expect(actions.cleanUpCanvas).toHaveBeenCalledTimes(1);
-  });
+function menuItem(label: string): HTMLElement {
+  const item = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ).find((candidate) => candidate.textContent === label);
+  if (!item) throw new Error(`No menu item ${label}`);
+  return item;
+}
 
-  it("offers Tidy up on a mixed selection of workflow and artifact cards", async () => {
-    const actions = stubActions();
-    const selection: CanvasMenuSelection = {
-      count: 3,
-      workflowCount: 2,
-      canRun: true,
-      canDuplicate: true,
-      canDelete: true,
-      collect: null,
-      canTidy: true,
-      canCleanUpCanvas: true,
-      settings: null,
-    };
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    roots.push(root);
-    await React.act(async () => {
-      root.render(
-        <CanvasContextMenu
-          request={{ point: { x: 160, y: 160 }, target: { kind: "selection" } }}
-          registry={null}
-          activeGraphId="g1"
-          canEdit={true}
-          selection={selection}
-          actions={actions}
-          onClose={() => undefined}
-        />,
-      );
-    });
+const pane: CanvasMenuRequest = {
+  point: { x: 120, y: 120 },
+  target: { kind: "pane" },
+};
 
-    const items = Array.from(document.querySelectorAll('[role=\"menuitem\"]'));
-    const tidy = items.find((item) => item.textContent?.includes("Tidy up")) as
-      HTMLElement | undefined;
-    expect(tidy).toBeDefined();
-    await React.act(async () => {
-      tidy?.click();
-    });
-    expect(actions.tidy).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("CanvasContextMenu settings actions", () => {
-  async function openSelectionMenu(
-    settings: CanvasMenuSelection["settings"],
-  ): Promise<{ actions: CanvasMenuActions; labels: string[] }> {
-    const actions = stubActions();
-    const selection: CanvasMenuSelection = {
-      count: 1,
-      workflowCount: 1,
-      canRun: true,
-      canDuplicate: true,
-      canDelete: true,
-      collect: null,
-      canTidy: false,
-      canCleanUpCanvas: false,
-      settings,
-    };
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    roots.push(root);
-    await React.act(async () => {
-      root.render(
-        <CanvasContextMenu
-          request={{
-            point: { x: 100, y: 100 },
-            target: { kind: "node", nodeId: "node-1" },
-          }}
-          registry={null}
-          activeGraphId="g1"
-          canEdit={true}
-          selection={selection}
-          actions={actions}
-          onClose={() => undefined}
-        />,
-      );
-    });
-    const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
-    return {
-      actions,
-      labels: items.map((item) => item.textContent ?? ""),
-    };
-  }
-
-  it("copies and pastes settings on a held node when the copy fits", async () => {
-    const { actions, labels } = await openSelectionMenu({
-      canCopy: true,
-      canPaste: true,
-      pasteTitle: "",
-    });
-
-    const copy = labels.find((label) => label.includes("Copy settings"));
-    const paste = labels.find((label) => label.includes("Paste settings"));
-    expect(copy).toBeDefined();
-    expect(paste).toBeDefined();
-
-    const items = Array.from(
-      document.querySelectorAll('[role="menuitem"]'),
-    ) as HTMLElement[];
-    await React.act(async () => {
-      items
-        .find((item) => item.textContent?.includes("Copy settings"))
-        ?.click();
-    });
-    expect(actions.copySettings).toHaveBeenCalledTimes(1);
-    await React.act(async () => {
-      items
-        .find((item) => item.textContent?.includes("Paste settings"))
-        ?.click();
-    });
-    expect(actions.pasteSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows paste disabled with its reason until a fitting copy is held", async () => {
-    await openSelectionMenu({
-      canCopy: true,
-      canPaste: false,
-      pasteTitle: "Copy settings from a node first.",
-    });
-
-    const items = Array.from(
-      document.querySelectorAll('[role="menuitem"]'),
-    ) as HTMLElement[];
-    const paste = items.find((item) =>
-      item.textContent?.includes("Paste settings"),
+describe("CanvasContextMenu", () => {
+  it("offers the pane commands and adds a step where it was opened", () => {
+    const { handlers, labels } = renderMenu(pane, testContext());
+    expect(labels).toEqual([
+      "Add step…",
+      "Note",
+      "Select all",
+      "Tidy up",
+      "Fit to screen",
+      "Copy link to this view",
+    ]);
+    expect(labels.some((label) => /Search nodes|Add node/.test(label))).toBe(
+      false,
     );
-    expect(paste?.getAttribute("aria-disabled")).toBe("true");
-    expect(paste?.getAttribute("title")).toBe(
+    React.act(() => menuItem("Add step…").click());
+    expect(handlers["canvas.addStep"]).toHaveBeenCalledWith({
+      at: { x: 40, y: 60 },
+    });
+  });
+
+  it("keeps Layout settings and the Canvas lab for Operators and dev builds", () => {
+    const plain = renderMenu(pane, testContext([], { canvasLab: true }));
+    expect(plain.labels).not.toContain("Canvas lab");
+    expect(plain.labels).not.toContain("Layout settings…");
+    React.act(() => {
+      for (const root of roots.splice(0)) root.unmount();
+    });
+    const { labels } = renderMenu(
+      pane,
+      testContext([], { devTools: true, canvasLab: true }),
+    );
+    expect(labels).toContain("Layout settings…");
+    expect(labels).toContain("Canvas lab");
+  });
+
+  it("lists the same commands as the dock's selection section, Delete last", () => {
+    const context = testContext([cardFacts(), cardFacts()], {
+      group: { disabled: false },
+    });
+    const { handlers, labels } = renderMenu(
+      { point: { x: 10, y: 10 }, target: { kind: "selection" } },
+      context,
+    );
+    const commands = buildCommands(context, {});
+    expect(labels).toEqual(
+      selectionMenuIds(commands).map((id) => commands.label(id)),
+    );
+    expect(labels).toEqual([
+      "Run 2 steps",
+      "Group into a list",
+      "Tidy up",
+      "Duplicate",
+      "Show on canvas",
+      "Delete",
+    ]);
+    React.act(() => menuItem("Tidy up").click());
+    expect(handlers["canvas.tidyUp"]).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows paste disabled with its reason until a fitting copy is held", () => {
+    renderMenu(
+      { point: { x: 10, y: 10 }, target: { kind: "node", nodeId: "node-1" } },
+      testContext([cardFacts()], {
+        settings: {
+          canCopy: true,
+          canPaste: false,
+          pasteTitle: "Copy settings from a node first.",
+        },
+      }),
+    );
+    const paste = menuItem("Paste settings");
+    expect(paste.getAttribute("aria-disabled")).toBe("true");
+    expect(paste.getAttribute("title")).toBe(
       "Copy settings from a node first.",
     );
   });
 
-  it("offers no settings actions on a multi-node selection", async () => {
-    const { labels } = await openSelectionMenu(null);
-    expect(labels.some((label) => label.includes("Copy settings"))).toBe(false);
-    expect(labels.some((label) => label.includes("Paste settings"))).toBe(
-      false,
+  it("offers Edit and Remove connection on a pipe", () => {
+    const { handlers, labels } = renderMenu(
+      { point: { x: 10, y: 10 }, target: { kind: "edge", edgeId: "edge-1" } },
+      testContext([], { pipeCount: 1 }),
     );
+    expect(labels).toEqual(["Edit connection", "Remove connection"]);
+    React.act(() => menuItem("Remove connection").click());
+    expect(handlers["canvas.removeConnection"]).toHaveBeenCalledTimes(1);
   });
 });

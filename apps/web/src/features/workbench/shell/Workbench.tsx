@@ -22,7 +22,6 @@ import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLink
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
 import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
 import { workbenchStyles as s } from "./Workbench.styles";
-import { COMPACT_CANVAS_QUERY } from "./canvas-host/fit-obstacles";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
@@ -35,13 +34,13 @@ import {
 } from "./session/useWorkbenchSession";
 import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
 import { NoticeHost } from "./notices/NoticeHost";
-import { SelectionBar } from "./toolbar/SelectionBar";
-import { ToolDock } from "./toolbar/ToolDock";
+import { CanvasDock } from "./toolbar/CanvasDock";
+import { CanvasContextMenu } from "./canvas-menu/CanvasContextMenu";
+import { ShortcutsDialog } from "./commands/ShortcutsDialog";
 import {
-  CanvasContextMenu,
-  type CanvasMenuActions,
-  type CanvasMenuSelection,
-} from "./canvas-menu/CanvasContextMenu";
+  useWorkbenchCommands,
+  type CommandHandlers,
+} from "./commands/useWorkbenchCommands";
 import type { CanvasMenuRequest } from "./canvas-menu/canvas-menu-target";
 import { useCanvasMenuTrigger } from "./canvas-menu/useCanvasMenuTrigger";
 import { createUuid } from "@/features/workbench/authoring/uuid";
@@ -59,19 +58,26 @@ import {
   COLLECTION_PORT,
   collectionsWithoutSpare,
 } from "../authoring/collection";
-import { type CanvasFitViewOptions } from "../authoring/types";
+import {
+  isServiceProviderNode,
+  type CanvasFitViewOptions,
+} from "../authoring/types";
 import { workbenchProjectPath } from "../routes";
 import { useOperatorStatus } from "@/hooks/use-api";
 import { useOptionalAuthSession } from "@/features/auth/AuthSessionBoundary";
-import { useMediaQuery } from "@/hooks/use-media-query";
 import { GraphSwitcher } from "../authoring/GraphSwitcher";
 import { CanvasZoomControls } from "../cell-canvas/CanvasZoomControls";
-import { cardWorldRect } from "../cell-canvas/cell-model";
+import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
+import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
 import {
   DEFAULT_CELL_CLEANUP_PARAMS,
   partitionCellSelection,
 } from "./workbench-cell-canvas";
+import { CanvasCleanupPopover } from "./CanvasCleanupPopover";
 import { useArtifactCardCommands } from "./workbench-artifact-cards";
+
+const NO_CARDS: readonly CellCardModel[] = [];
+const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -97,7 +103,14 @@ export function Workbench(props: WorkbenchProps) {
   return (
     <React.Suspense fallback={null}>
       <CanvasLabProvider operator={operatorStatus?.is_operator === true}>
-        <WorkbenchBody {...props} />
+        <WorkbenchBody
+          {...props}
+          // Layout settings and the Canvas lab: Operators, and every dev build.
+          devTools={
+            operatorStatus?.is_operator === true ||
+            process.env.NODE_ENV !== "production"
+          }
+        />
       </CanvasLabProvider>
     </React.Suspense>
   );
@@ -107,7 +120,8 @@ function WorkbenchBody({
   workspaceId,
   workspaceSlug,
   initialProjectId,
-}: WorkbenchProps) {
+  devTools,
+}: WorkbenchProps & { devTools: boolean }) {
   // The address names a Project; the Graphs live inside it.
   const projectId = initialProjectId;
   const { mutate: mutateCache } = useSWRConfig();
@@ -192,9 +206,6 @@ function WorkbenchBody({
     libraryOpen,
     libraryInsertAt,
     setLibraryOpen,
-    toggleLibrary,
-    shapesMenuOpen,
-    toggleShapesMenu,
     canvasMenu,
     openContextMenu,
     closeContextMenu,
@@ -326,11 +337,7 @@ function WorkbenchBody({
   });
   const {
     selectedCall,
-    selectedNodeCount,
-    selectedWorkflowCount,
-    selectedViewerCount,
     selectedForegroundCount,
-    foregroundCardCount,
     selectedArtifactCards,
     collectedArtifactRefs,
     collectsIntoSequence,
@@ -661,6 +668,16 @@ function WorkbenchBody({
     (request: CanvasMenuRequest) => {
       closeGridPanel();
       let { target } = request;
+      if (target.kind === "edge") {
+        // The menu lists the commands for what is held: hold this pipe.
+        canvasSelection.selectOnly(
+          partitionCellSelection(
+            { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
+            authoredDocumentRef.current,
+            artifactViewers,
+          ),
+        );
+      }
       if (target.kind === "node") {
         const nodeId = target.nodeId;
         const selection = selectedNodeIdsRef.current;
@@ -696,36 +713,44 @@ function WorkbenchBody({
   const canvasMenuPoint = canvasMenu
     ? (screenToCanvasPoint(canvasMenu.point) ?? null)
     : null;
-  const canvasMenuSelection: CanvasMenuSelection = {
-    count: selectedNodeCount,
-    workflowCount: selectedWorkflowCount,
-    canRun: !selection.runSelectedDisabled,
-    canDuplicate:
-      Boolean(selectedWorkflowCount || selectedViewerCount) &&
-      localAuthoringEnabled,
-    canDelete: canvasReady && selectedNodeCount > 0 && localAuthoringEnabled,
-    collect: collectMenuEntry({
-      collectSpec,
-      collectionSourceCount: selectedCollectionSources.length,
-      collectionDisabledReason,
-      collectsIntoSequence,
-      sequenceValuesKnown: Boolean(collectedArtifactRefs),
-      sequenceArtifactCount: selectedArtifactCards.length,
-      groupingDisabledReason,
-      localAuthoringEnabled,
-    }),
-    canTidy: canTidySelection,
-    canCleanUpCanvas,
-    settings: selection.settingsMenu,
+
+  // --- Commands: one registry for the dock, the menu and the keys (§6) ------
+
+  const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
+  const [onlySelectedCardId] = selectedNodeIds;
+  const [onlySelectedPipeId] = selectedEdgeIdSet;
+  const cardProps = canvas.canvasProps;
+  const closeFloating = () => {
+    setLibraryOpen(false);
+    setLabPanelOpen(false);
   };
-  const canvasMenuActions: CanvasMenuActions = {
-    searchNodes: () => setLibraryOpen(true, canvasMenuPoint),
-    addNodeHere: (spec) => addCatalogNode(spec, canvasMenuPoint ?? undefined),
-    addAnnotationHere: (kind) =>
-      addAnnotation(kind, canvasMenuPoint ?? undefined),
-    createArtifactHere: () =>
-      canvas.artifactEditor.openCreate(canvasMenuPoint ?? undefined),
-    selectAll: () => {
+  const commandHandlers: CommandHandlers = {
+    "canvas.addStep": ({ at }) => {
+      setLabPanelOpen(false);
+      setLibraryOpen(true, at ?? null);
+    },
+    "canvas.addNextStep": () => {
+      // With one card held the picker's step lands one cell to its right.
+      setLabPanelOpen(false);
+      setLibraryOpen(true, null);
+    },
+    "canvas.addFiles": ({ at }) => {
+      closeFloating();
+      fileDropAtRef.current = at ?? null;
+      fileInputRef.current?.click();
+    },
+    "canvas.addNote": ({ at }) => addAnnotation("text", at),
+    "canvas.addRectangle": ({ at }) => addAnnotation("rectangle", at),
+    "canvas.addEllipse": ({ at }) => addAnnotation("ellipse", at),
+    "canvas.writeValue": ({ at }) => {
+      closeFloating();
+      canvas.artifactEditor.openCreate(at);
+    },
+    "canvas.tidyUp": () =>
+      cleanup.run(selectedForegroundCount > 1 ? "selected" : "all"),
+    "canvas.selectAll": () => {
       if (!cellScene) return;
       canvasSelection.selectOnly(
         partitionCellSelection(
@@ -738,28 +763,126 @@ function WorkbenchBody({
         ),
       );
     },
-    cleanUpCanvas: () => cleanup.run("all"),
-    fitView: () => fitCanvasView(WORKBENCH_FIT_VIEW),
-    copyViewLink: copyViewLink ?? undefined,
-    openCanvasLab: canvasLabEnabled ? () => setLabPanelOpen(true) : undefined,
-    runSelection: () => void runWorkflow("selected"),
-    collect: collectSelectedArtifacts,
-    tidy: () => cleanup.run("selected"),
-    duplicate: canvas.duplicateSelectedNodes,
-    copySettings: selection.copySettings,
-    pasteSettings: selection.pasteSettings,
-    remove: canvas.deleteSelectedNodes,
-    fitSelection: () =>
+    "canvas.fit": () => fitCanvasView(WORKBENCH_FIT_VIEW),
+    "canvas.zoomIn": () => cellCanvasHandle?.zoomIn(),
+    "canvas.zoomOut": () => cellCanvasHandle?.zoomOut(),
+    "canvas.zoomReset": () => cellCanvasHandle?.resetZoom(),
+    "canvas.show": () =>
       fitCanvasView({
         nodes: selectedNodeIds.map((id) => ({ id })),
         padding: 0.3,
         maxZoom: 1.2,
       }),
-    deleteEdge: (edgeId) => {
-      if (!canvasReady || !localAuthoringEnabled || running) return;
-      canvas.removeWithUndo([], [edgeId]);
+    "project.copyLink": () => copyViewLink?.(),
+    "canvas.runs": ({ source }) => {
+      closeFloating();
+      executionHistoryReturnFocusRef.current = source ?? null;
+      openRuns({ nodeId: null, executionId: null });
     },
+    "dev.layoutSettings": () => {
+      closeFloating();
+      closeCanvasPopovers(false);
+      setCleanupPanelOpen(true);
+    },
+    "dev.canvasLab": () => setLabPanelOpen(true),
+    "run.selected": () => void runWorkflow("selected"),
+    "canvas.openLarge": () =>
+      canvas.focus.setFocusedCardIds(selectedNodeIds.slice(0, 2)),
+    "canvas.connect": () => {
+      if (onlySelectedCardId)
+        cellCanvasHandle?.openPortChooser(onlySelectedCardId);
+    },
+    "step.pickEngine": () => {
+      if (!onlySelectedCardId || !cellScene) return;
+      const surface = cellScene.surfaceById[onlySelectedCardId];
+      if (surface?.kind !== "operator") return;
+      const port = Object.entries(surface.servicePortPrompts ?? {}).find(
+        ([, prompt]) => prompt.mode === "pick",
+      )?.[0];
+      if (port) cardProps?.onPickServiceEngine?.(onlySelectedCardId, port);
+    },
+    "step.copySettings": selection.copySettings,
+    "step.pasteSettings": selection.pasteSettings,
+    "canvas.group": collectSelectedArtifacts,
+    "canvas.ungroup": () => {
+      if (onlySelectedCardId)
+        cardProps?.onUngroupArtifactCard?.(onlySelectedCardId);
+    },
+    "output.download": () => {
+      if (!onlySelectedCardId) return;
+      const surface = cellScene?.surfaceById[onlySelectedCardId];
+      const [format] =
+        surface?.kind === "artifact" ? (surface.downloadFormats ?? []) : [];
+      cardProps?.onArtifactDownload?.(
+        onlySelectedCardId,
+        format?.format ?? null,
+      );
+    },
+    "output.saveToLibrary": () => {
+      if (onlySelectedCardId)
+        cardProps?.onArtifactSaveToLibrary?.(onlySelectedCardId);
+    },
+    "canvas.duplicate": canvas.duplicateSelectedNodes,
+    "canvas.editConnection": () => {
+      if (onlySelectedPipeId)
+        cardProps?.onSelectEdgeAttachment?.(onlySelectedPipeId);
+    },
+    "canvas.removeConnection": () => {
+      if (onlySelectedPipeId) canvas.removeWithUndo([], [onlySelectedPipeId]);
+    },
+    "canvas.delete": canvas.deleteSelection,
+    "canvas.clearSelection": () => canvasSelection.selectOnly({}),
+    "graph.openCall": () => {
+      if (selectedCall)
+        openCall(selectedCall.nodeId, selectedCall.calleeGraphId);
+    },
+    "graph.back": backFromCall,
+    "app.help.shortcuts": () => setShortcutsOpen(true),
   };
+  const isEngine = React.useCallback(
+    (cardId: string) => {
+      const node = nodes.find((candidate) => candidate.id === cardId);
+      return node ? isServiceProviderNode(node.data.spec) : false;
+    },
+    [nodes],
+  );
+  const commands = useWorkbenchCommands({
+    context: {
+      cardCount: cellScene?.graph.cards.length ?? 0,
+      authoring: localAuthoringEnabled,
+      registryReady: Boolean(registry),
+      canvasReady,
+      running,
+      runSelectedDisabled: selection.runSelectedDisabled,
+      group: collectMenuEntry({
+        collectSpec,
+        collectionSourceCount: selectedCollectionSources.length,
+        collectionDisabledReason,
+        collectsIntoSequence,
+        sequenceValuesKnown: Boolean(collectedArtifactRefs),
+        sequenceArtifactCount: selectedArtifactCards.length,
+        groupingDisabledReason,
+        localAuthoringEnabled,
+      }),
+      canTidySelection,
+      canCleanUpCanvas,
+      settings: selection.settingsMenu,
+      canEditProject,
+      selectedIsCall: selectedCall !== null,
+      callerName: callTrail.at(-1)?.name ?? null,
+      canSwitchGraph: canSubmitRoomCommands && !running,
+      devTools,
+      canvasLab: canvasLabEnabled,
+      projectSaved: projectId !== null,
+      canCopyLink: Boolean(copyViewLink),
+    },
+    selectedCardIds: selectedNodeIds,
+    selectedPipeCount: selectedEdgeIdSet.size,
+    cards: cellScene?.graph.cards ?? NO_CARDS,
+    surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
+    isEngine,
+    handlers: commandHandlers,
+  });
 
   const sidePanelView = sidePanel.view;
   const setSidePanelOpen = sidePanel.setOpen;
@@ -860,22 +983,6 @@ function WorkbenchBody({
   ]);
   usePublishWorkbenchChrome(chromeValue);
 
-  // On a phone a port is a few pixels wide: one selected card with ports gets
-  // a "Connect" button here, at the dock's breakpoints (`dockTouch` in
-  // `toolbar/toolbar.styles.ts`: 720px wide, or a phone on its side), which
-  // opens the canvas's port chooser. A desktop keeps the card's "⋯ → Connect…".
-  const phoneCanvas = useMediaQuery(COMPACT_CANVAS_QUERY);
-  const [onlySelectedCardId] = selectedNodeIds;
-  const connectCardId =
-    phoneCanvas &&
-    localAuthoringEnabled &&
-    selectedNodeIds.length === 1 &&
-    onlySelectedCardId !== undefined &&
-    cellScene?.graph.cards.some(
-      (card) => card.id === onlySelectedCardId && card.ports.length > 0,
-    )
-      ? onlySelectedCardId
-      : null;
   return (
     <main {...stylex.props(s.shell)}>
       <span
@@ -933,25 +1040,6 @@ function WorkbenchBody({
           selectionLinks={selectionLinks.context}
           discovery={canvas.discovery}
           pipeInspector={canvas.pipeInspector}
-          overlays={
-            <SelectionBar
-              selectedNodeCount={selectedNodeCount}
-              authoringEnabled={localAuthoringEnabled}
-              collectionMode={collectSpec !== null}
-              collectionSourceCount={selectedCollectionSources.length}
-              collectionDisabledReason={collectionDisabledReason}
-              collectsIntoSequence={collectsIntoSequence}
-              sequenceValuesKnown={Boolean(collectedArtifactRefs)}
-              sequenceArtifactCount={selectedArtifactCards.length}
-              groupingDisabledReason={groupingDisabledReason}
-              onCollect={collectSelectedArtifacts}
-              connectCardId={connectCardId}
-              onConnect={(cardId) => cellCanvasHandle?.openPortChooser(cardId)}
-              selectedForegroundCount={selectedForegroundCount}
-              canTidySelection={canTidySelection}
-              onTidySelection={() => cleanup.run("selected")}
-            />
-          }
         >
           {canEditProject &&
           localAuthoringEnabled &&
@@ -975,60 +1063,26 @@ function WorkbenchBody({
               {canvasUpload}
             </div>
           ) : null}
-          <ToolDock
-            registryReady={Boolean(registry)}
-            authoringEnabled={localAuthoringEnabled}
-            canvasReady={canvasReady}
-            projectId={projectId}
-            libraryOpen={libraryOpen}
-            onAddNode={() => {
-              setLabPanelOpen(false);
-              toggleLibrary();
-            }}
-            onCreateArtifact={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              canvas.artifactEditor.openCreate();
-            }}
-            shapesMenuOpen={shapesMenuOpen}
-            onToggleShapesMenu={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              toggleShapesMenu();
-            }}
-            onAddAnnotation={(kind) => addAnnotation(kind)}
-            onOpenRuns={(button) => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              executionHistoryReturnFocusRef.current = button;
-              openRuns({ nodeId: null, executionId: null });
-            }}
+          <CanvasDock
+            commands={commands}
+            pickerOpen={libraryOpen}
             cleanupWrapRef={cleanupWrapRef}
-            cleanupPanelOpen={cleanupPanelOpen}
-            canCleanUpCanvas={canCleanUpCanvas}
-            foregroundCardCount={foregroundCardCount}
-            onToggleCleanupPanel={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              closeCanvasPopovers(false);
-              setCleanupPanelOpen((open) => !open);
-            }}
-            cleanup={{
-              params: cleanup.params,
-              onChange: cleanup.setParams,
-              onReset: () => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS),
-              onApply: (scope) => cleanup.run(scope),
-              onUndo: cleanup.undo,
-              onRevertInitial: cleanup.revertToInitial,
-              onClose: () => setCleanupPanelOpen(false),
-              selectedCount: selectedForegroundCount,
-              undoCount: cleanup.undoCount,
-            }}
-            duplicateCount={selectedWorkflowCount + selectedViewerCount}
-            onDuplicate={canvas.duplicateSelectedNodes}
-            selectedNodeCount={selectedNodeCount}
-            selectedPipeCount={selectedEdgeIdSet.size}
-            onDelete={canvas.deleteSelection}
+            cleanupPopover={
+              cleanupPanelOpen && devTools ? (
+                <CanvasCleanupPopover
+                  params={cleanup.params}
+                  onChange={cleanup.setParams}
+                  onReset={() => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS)}
+                  onApply={(scope) => cleanup.run(scope)}
+                  onUndo={cleanup.undo}
+                  onRevertInitial={cleanup.revertToInitial}
+                  onClose={() => setCleanupPanelOpen(false)}
+                  selectedCount={selectedForegroundCount}
+                  canApply={canCleanUpCanvas}
+                  undoCount={cleanup.undoCount}
+                />
+              ) : null
+            }
           />
           <CanvasZoomControls
             zoom={viewportZoom}
@@ -1092,13 +1146,28 @@ function WorkbenchBody({
 
       <CanvasContextMenu
         request={canvasMenu}
-        registry={registry ?? null}
-        activeGraphId={openGraphId}
-        canEdit={localAuthoringEnabled}
-        managePacksHref={managePacksHref}
-        selection={canvasMenuSelection}
-        actions={canvasMenuActions}
+        commands={commands}
+        at={canvasMenuPoint}
         onClose={closeContextMenu}
+      />
+
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length === 0) return;
+          void uploadFilesOntoCanvas(
+            files,
+            fileDropAtRef.current ?? canvasCenter({ x: 80, y: 80 }),
+          );
+        }}
       />
 
       <WorkbenchSidePanel

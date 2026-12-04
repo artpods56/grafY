@@ -54,7 +54,7 @@ describe("CanvasCleanupPopover", () => {
       />,
     );
 
-    expect(container.textContent).toContain("Clean up canvas");
+    expect(container.textContent).toContain("Layout settings");
     expect(container.textContent).toContain("Column gap");
     expect(container.textContent).toContain("Branch gap");
     expect(container.textContent).toContain("Stack gap");
@@ -70,7 +70,7 @@ describe("CanvasCleanupPopover", () => {
     expect(resetButton?.disabled).toBe(true);
 
     const applyButton = Array.from(container.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.includes("Clean up canvas"),
+      (btn) => btn.textContent?.trim() === "Tidy up",
     );
     expect(applyButton).toBeTruthy();
     act(() => {
@@ -126,7 +126,7 @@ describe("CanvasCleanupPopover", () => {
     expect(onUndo).toHaveBeenCalledTimes(1);
 
     const applyButton = Array.from(container.querySelectorAll("button")).find(
-      (btn) => btn.textContent?.includes("Tidy 4 selected"),
+      (btn) => btn.textContent?.includes("Tidy up 4 selected"),
     );
     expect(applyButton).toBeTruthy();
     act(() => {
