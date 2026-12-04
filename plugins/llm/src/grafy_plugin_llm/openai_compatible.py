@@ -11,6 +11,7 @@ from grafy_core.config_ui import field_ui, when_port_connected
 from grafy_core.credential_verification import UNREACHABLE, verify_http_credential
 from grafy_core.domain.credentials import CredentialVerificationResult
 from grafy_core.domain.node_secrets import JsonValue
+from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.egress import EgressRejectedError
 from grafy_core.field_options import (
@@ -22,6 +23,7 @@ from grafy_core.field_options import (
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
+    NodeSecretMissingError,
     UserFacingNodeError,
     bind_active_node,
 )
@@ -239,7 +241,22 @@ class OpenAICompatibleProvider(Protocol):
 
 
 class OpenAICompatibleProviderError(RuntimeError):
-    """A provider failure whose message is safe to show to graph users."""
+    """A provider failure whose message is safe to show to graph users.
+
+    ``code`` and ``detail`` classify it the way ``UserFacingNodeError`` does, so the
+    node that turns it into one keeps them.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: FailureCode = "step_reported",
+        detail: FailureDetail | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code: FailureCode = code
+        self.detail: FailureDetail | None = detail
 
 
 class OpenAICompatibleExecutionError(UserFacingNodeError):
@@ -522,6 +539,14 @@ class OpenAICompatibleNode(
                 )
             api_key = resolved.value
             base_url = resolve_openai_base_url(resolved.config)
+        except NodeSecretMissingError as exc:
+            # The key is missing, not broken: say so, so the author can add it.
+            raise OpenAICompatibleExecutionError(
+                "OpenAI-compatible completion could not resolve its API key for "
+                f"node {context.node_id!r} and model {config.model!r}",
+                code=exc.code,
+                detail=exc.detail,
+            ) from exc
         except Exception as exc:
             raise OpenAICompatibleExecutionError(
                 "OpenAI-compatible completion could not resolve its API key for "
@@ -569,7 +594,9 @@ class OpenAICompatibleNode(
                 )
             )
         except OpenAICompatibleProviderError as exc:
-            raise OpenAICompatibleExecutionError(str(exc)) from exc
+            raise OpenAICompatibleExecutionError(
+                str(exc), code=exc.code, detail=exc.detail
+            ) from exc
         except Exception as exc:
             structured_context = (
                 f"structured schema {config.schema_name!r}"

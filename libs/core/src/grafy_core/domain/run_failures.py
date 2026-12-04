@@ -67,6 +67,38 @@ def failure_detail_of(exc: BaseException) -> FailureDetail | None:
     return {str(key): value for key, value in entries.items()}
 
 
+def provider_status_failure(
+    status_code: int,
+    *,
+    provider: str,
+    secret_name: str | None = "api_key",
+) -> tuple[FailureCode, FailureDetail | None]:
+    """Classify the HTTP status a provider refused a request with.
+
+    401 and 403 mean the provider did not accept the key, and a 5xx after the
+    retries means it could not serve the request. Any other status is something
+    about this request, said in the node's own sentence.
+    """
+
+    if status_code in (401, 403):
+        return "key_rejected", {
+            "provider": provider,
+            "status": status_code,
+            "secret_name": secret_name,
+        }
+    if 500 <= status_code <= 599:
+        return "provider_unavailable", {"provider": provider, "status": status_code}
+    return "step_reported", None
+
+
+def provider_unreachable_failure(
+    provider: str,
+) -> tuple[FailureCode, FailureDetail]:
+    """A provider that did not answer in time, or could not be connected to."""
+
+    return "provider_unavailable", {"provider": provider, "status": None}
+
+
 __all__ = [
     "FAILURE_CODES",
     "INTERNAL_FAILURE",
@@ -75,4 +107,6 @@ __all__ = [
     "failure_code_of",
     "failure_detail_of",
     "known_failure_code",
+    "provider_status_failure",
+    "provider_unreachable_failure",
 ]

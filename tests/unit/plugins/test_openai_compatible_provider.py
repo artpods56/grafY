@@ -499,6 +499,32 @@ async def test_provider_reports_refusal_without_exposing_refusal_text(
     assert refusal_text not in str(captured.value)
 
 
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(401, "key_rejected"), (403, "key_rejected"), (503, "provider_unavailable")],
+)
+async def test_provider_classifies_a_refused_key_and_an_unavailable_provider(
+    monkeypatch: pytest.MonkeyPatch, status: int, code: str
+) -> None:
+    provider = sdk_provider(
+        monkeypatch, RequestRecorder(httpx.Response(status, json={"error": "x"}))
+    )
+
+    with pytest.raises(OpenAICompatibleProviderError) as captured:
+        await provider.complete(
+            [PromptMessage(role=PromptMessageRole.USER, text="Complete it.")],
+            None,
+            OpenAICompatibleConfig(),
+            SecretStr("secret-provider-key"),
+            workspace_id=WORKSPACE_ID,
+        )
+
+    assert captured.value.code == code
+    assert captured.value.detail is not None
+    assert captured.value.detail["provider"] == "openai_compatible"
+    assert captured.value.detail["status"] == status
+
+
 async def test_provider_does_not_follow_redirects_with_a_bearer_secret(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
