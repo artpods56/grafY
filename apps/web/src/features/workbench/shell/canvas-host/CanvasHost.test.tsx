@@ -244,8 +244,8 @@ describe("CanvasHost", () => {
               <a href={`${PROJECT}?settings=packs`} data-testid="packs">
                 Manage tool packs
               </a>
-              <a href="/workspaces/team/projects" data-testid="away">
-                Projects
+              <a href="https://docs.example/settings" data-testid="away">
+                Docs
               </a>
             </>
           ),
