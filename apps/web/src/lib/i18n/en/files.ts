@@ -70,6 +70,15 @@ export const files = {
   "upload.order.selected": "As selected",
   "upload.progress": "Uploading {done} of {count}…",
   "upload.failed": "Couldn't upload {file} ({reason}).",
+  "upload.layout": "Place them",
+  "upload.mixedHint":
+    "These files are of different kinds, and one list holds one kind.",
+  "upload.newFolder": "{name} (new)",
+  "upload.noFolder": "No folder",
+  "upload.order": "Order",
+  "upload.add": "Add",
+  "upload.cancel": "Cancel",
+  "upload.addFolder": "Add a folder",
 
   "useIn.title": {
     one: "Use {count} file in a step",
@@ -89,4 +98,15 @@ export const files = {
     other: "{step} will read {count} files. Run to start.",
   },
   "useIn.tooMany": "Split into lists of 500.",
+  "useIn.which": "Which step",
+  "useIn.onGraph": "On this graph",
+  "useIn.now": "now: {what}",
+  "useIn.nowStep": "from {step}",
+  "useIn.how": "What's there now",
+  "useIn.use": { one: "Use {count} file", other: "Use {count} files" },
+  "useIn.cancel": "Cancel",
+  "useIn.mixed":
+    "These files are of different kinds. Pick files of one kind to use them in a step.",
+  "useIn.noInput": "No step reads files of this kind.",
+  "useIn.failed": "That input can't take these files.",
 } as const satisfies Catalog;
