@@ -292,6 +292,7 @@ async def test_jev_bounds_requests_and_reports_progress() -> None:
             *,
             current: int | None = None,
             total: int | None = None,
+            unit: str | None = None,
         ) -> None:
             progress.append((current, total))
 
