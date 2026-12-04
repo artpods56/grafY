@@ -64,6 +64,8 @@ export interface StepsPanelInput {
   readonly showRuns: () => void;
   readonly openCall: (nodeId: string, graphId: string) => void;
   readonly placeOutput: (nodeId: string, port: string) => void;
+  readonly canReview?: StepsPanelContext["canReview"];
+  readonly reviewOutput?: StepsPanelContext["onReviewOutput"];
   readonly updateArtifactCardRefs: (
     cardId: string,
     value: ArtifactCardValue | null,
@@ -252,6 +254,8 @@ export function useStepsPanel(input: StepsPanelInput): StepsPanelContext {
       });
     },
     onPlaceOutput: input.placeOutput,
+    canReview: input.canReview,
+    onReviewOutput: input.reviewOutput,
     onSaveOutput: (nodeId, output) => {
       if (!input.canSave || !output.single) return;
       const name = Array.from(

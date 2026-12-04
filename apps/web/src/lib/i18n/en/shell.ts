@@ -143,6 +143,7 @@ export const shell = {
   "help.group.run": "Running",
   "help.group.graph": "Graphs",
   "help.group.panels": "Panels",
+  "help.group.review": "Review",
   "help.group.help": "Help",
 
   "selection.count": { one: "{count} selected", other: "{count} selected" },

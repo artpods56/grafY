@@ -15,19 +15,33 @@ function tabs(): HTMLElement {
 }
 
 describe("CompactTabBar", () => {
-  it("lists Files · Steps · Add · Runs and opens a panel from its tab", () => {
+  it("lists Files · Steps · Add · Review · Runs and opens a panel from its tab", () => {
     const onToggleView = vi.fn();
     const onAdd = vi.fn();
+    const onReview = vi.fn();
     render(
       <CompactTabBar
         open={false}
         view="files"
         onToggleView={onToggleView}
         onAdd={onAdd}
+        onReview={onReview}
         badgeState={{ running: false }}
       />,
     );
-    expect(buttonNames(tabs())).toEqual(["Files", "Steps", "Add", "Runs"]);
+    expect(buttonNames(tabs())).toEqual([
+      "Files",
+      "Steps",
+      "Add",
+      "Review",
+      "Runs",
+    ]);
+    click(
+      tabs().querySelector<HTMLButtonElement>(
+        'button[aria-label="Review"]',
+      ) as HTMLButtonElement,
+    );
+    expect(onReview).toHaveBeenCalledTimes(1);
 
     const steps = tabs().querySelector<HTMLButtonElement>(
       'button[aria-label="Steps"]',

@@ -4,6 +4,7 @@ import { graphCommands } from "./groups/graph";
 import { helpCommands } from "./groups/help";
 import { outputCommands } from "./groups/outputs";
 import { panelCommands } from "./groups/panels";
+import { reviewCommands } from "./groups/review";
 import { runCommands } from "./groups/run";
 import { selectionCommands } from "./groups/selection";
 import type { CommandSpec, CommandSurface } from "./types";
@@ -22,6 +23,7 @@ const ALL_COMMANDS = [
   ...fileCommands,
   ...graphCommands,
   ...panelCommands,
+  ...reviewCommands,
   ...helpCommands,
 ] as const;
 

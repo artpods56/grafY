@@ -128,7 +128,39 @@ export interface CommandContext {
   /** A saved Project: its Runs and a link to this view exist. */
   readonly projectSaved: boolean;
   readonly canCopyLink: boolean;
+  /**
+   * Review mode (§8): whether it is open, and whether the selection has an
+   * output Review reads. Absent reads as closed with nothing to review.
+   */
+  readonly review?: {
+    readonly open: boolean;
+    readonly selection: boolean;
+  };
 }
+
+/**
+ * What still runs while Review is open: Run, the panels, Graphs, Help and
+ * Review's own. Everything that edits or moves the canvas is hidden, so a key
+ * pressed in Review never changes the canvas underneath (§14 R14).
+ */
+const IN_REVIEW = new Set<string>([
+  "run.outOfDate",
+  "run.stop",
+  "run.retryFailed",
+  "runs.runAgain",
+  "project.copyLink",
+  "graph.switch",
+  "graph.back",
+  "panel.files",
+  "panel.steps",
+  "panel.runs",
+  "panel.toggle",
+  "mode.review",
+  "review.next",
+  "review.prev",
+  "review.close",
+  "app.help.shortcuts",
+]);
 
 const HIDDEN: CommandState = { visible: false, enabled: false };
 
@@ -184,6 +216,18 @@ function editBlocker(ctx: CommandContext): MessageKey | undefined {
 export function commandStates(
   ctx: CommandContext,
 ): Readonly<Record<CommandId, CommandState>> {
+  const states = canvasCommandStates(ctx);
+  if (!ctx.review?.open) return states;
+  const out = { ...states };
+  for (const id of Object.keys(out) as CommandId[]) {
+    if (!IN_REVIEW.has(id)) out[id] = HIDDEN;
+  }
+  return out;
+}
+
+function canvasCommandStates(
+  ctx: CommandContext,
+): Record<CommandId, CommandState> {
   const sel = ctx.selection;
   const card = sel.card;
   const one = sel.cardCount === 1 && sel.pipeCount === 0 ? card : null;
@@ -262,8 +306,7 @@ export function commandStates(
       sel.kind !== "many"
         ? SHOWN
         : HIDDEN,
-    // Review mode arrives in slice 14a.
-    "canvas.review": HIDDEN,
+    "canvas.review": ctx.review?.selection && one ? SHOWN : HIDDEN,
     "canvas.connect": one?.hasPorts ? shown(!edit, edit) : HIDDEN,
     "step.pickEngine":
       one?.kind === "step" && one.needsEngine ? shown(!edit, edit) : HIDDEN,
@@ -340,6 +383,11 @@ export function commandStates(
             t("graph.back", { caller: ctx.callerName }),
           )
         : HIDDEN,
+
+    "mode.review": SHOWN,
+    "review.next": ctx.review?.open ? SHOWN : HIDDEN,
+    "review.prev": ctx.review?.open ? SHOWN : HIDDEN,
+    "review.close": ctx.review?.open ? SHOWN : HIDDEN,
 
     "app.help.shortcuts": SHOWN,
   };

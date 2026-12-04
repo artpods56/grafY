@@ -63,6 +63,14 @@ export interface StepsPanelContext {
   readonly onRemoveFromList: (nodeId: string, itemIndex: number) => void;
   /** `output.place`: reveal the output card, or place one beside the step. */
   readonly onPlaceOutput: (nodeId: string, port: string) => void;
+  /** Whether Review reads this output (text, tables, scans: §8.1). */
+  readonly canReview?: (nodeId: string, port: string) => boolean;
+  /** Opens Review of an output at its first item; `failed` opens on Failed. */
+  readonly onReviewOutput?: (
+    nodeId: string,
+    port: string | null,
+    options?: { readonly failed?: boolean },
+  ) => void;
   /** `output.saveToLibrary` for a single stored output, auto-named. */
   readonly onSaveOutput: (nodeId: string, output: StoredOutput) => void;
   readonly onAddStep: () => void;

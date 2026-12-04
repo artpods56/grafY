@@ -20,7 +20,7 @@ export type CommandSurface =
 
 /** The heading a command sits under in the shortcuts dialog. */
 export type CommandGroup =
-  "canvas" | "selection" | "run" | "graph" | "panels" | "help";
+  "canvas" | "selection" | "run" | "graph" | "panels" | "review" | "help";
 
 /**
  * A key chord. `code` (a physical key, `KeyboardEvent.code`) is used for Alt

@@ -235,6 +235,21 @@ export function StepsPanel(panel: PanelContext) {
                         {item.actionLabel}
                       </Button>
                     ) : null}
+                    {item.action === "run.retryFailed" &&
+                    steps.onReviewOutput ? (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        xstyle={phoneTouch.on}
+                        onClick={() =>
+                          steps.onReviewOutput?.(item.nodeId, null, {
+                            failed: true,
+                          })
+                        }
+                      >
+                        {t("failure.action.reviewFailed")}
+                      </Button>
+                    ) : null}
                     {item.removeItemIndex !== null && steps.canEdit ? (
                       <Button
                         variant="ghost"

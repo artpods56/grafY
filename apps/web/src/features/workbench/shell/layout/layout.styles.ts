@@ -58,6 +58,43 @@ export const layoutStyles = stylex.create({
     userSelect: "none",
     WebkitUserSelect: "none",
   },
+  /**
+   * While Review is open the canvas keeps its box, so its viewport and the
+   * fit maths see an unchanged size (§8.2); it is only hidden and inert.
+   */
+  canvasHidden: {
+    visibility: "hidden",
+  },
+  /**
+   * Review takes the canvas's region beside the activity bar and the panel.
+   * On a phone it takes the whole screen, its own top bar over the project
+   * bar's, and the tab bar hides (§3.6).
+   */
+  review: {
+    position: "absolute",
+    zIndex: { default: "auto", [breakpoints.compact]: layers.frame },
+    top: {
+      default:
+        "calc(var(--grafy-project-bar-height, 48px) + env(safe-area-inset-top, 0px))",
+      [breakpoints.compact]: 0,
+    },
+    paddingTop: {
+      default: 0,
+      [breakpoints.compact]: "env(safe-area-inset-top, 0px)",
+    },
+    bottom: 0,
+    insetInlineStart: {
+      default:
+        "calc(var(--grafy-rail-width, 0px) + var(--grafy-side-panel-width, 0px))",
+      [breakpoints.compact]: 0,
+    },
+    insetInlineEnd: 0,
+    boxSizing: "border-box",
+    transitionProperty: "inset-inline-start",
+    transitionDuration: "var(--grafy-side-panel-duration, 0ms)",
+    transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
+    backgroundColor: tokens.colorBg,
+  },
   /* The skeleton frame shown while the Workbench loads. */
   skeletonBar: {
     position: "absolute",

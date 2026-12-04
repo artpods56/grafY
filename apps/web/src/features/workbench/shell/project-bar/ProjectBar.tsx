@@ -44,6 +44,8 @@ export interface ProjectBarProps {
   readonly compact?: boolean;
   readonly onOpenProjectSheet?: () => void;
   readonly projectSheetOpen?: boolean;
+  /** The `Canvas | Review` switch (wide only; the phone has the Review tab). */
+  readonly modeSwitch?: React.ReactNode;
   /** The Run button (§7.1): right of the avatars wide, the slot compact. */
   readonly run?: React.ReactNode;
   /** The 2px progress line along the bar's bottom edge while your Run is active. */
@@ -63,8 +65,7 @@ function plainClick(event: React.MouseEvent): boolean {
 
 /**
  * The Project frame's top bar (§4 F1, §3.4): ◆ All projects · Workspace ▾ ·
- * Project name ▾ · Graph ▾ · sync word · avatars · Run. The mode switch
- * arrives with Review (14a).
+ * Project name ▾ · Graph ▾ · Canvas | Review · sync word · avatars · Run.
  */
 export function ProjectBar({
   homeHref,
@@ -81,6 +82,7 @@ export function ProjectBar({
   compact = false,
   onOpenProjectSheet,
   projectSheetOpen = false,
+  modeSwitch = null,
   run = null,
   progress = null,
 }: ProjectBarProps) {
@@ -172,6 +174,7 @@ export function ProjectBar({
         onExport={onExport}
       />
       {graphMenu ? <GraphMenu menu={graphMenu} /> : null}
+      {modeSwitch}
       <span {...stylex.props(s.spacer)} />
       <SyncStatus status={sync} />
       {presenceStore ? <PresenceAvatars store={presenceStore} /> : null}

@@ -142,6 +142,7 @@ import type {
   CellInspectedPipe,
   CellPipeInspectorProps,
 } from "../../cell-canvas/CellPipeInspector";
+import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
 import { isUnderCardsFrame } from "../../cell-canvas/cell-canvas-interaction-reducer";
 import {
   annotationHexFromToken,
@@ -320,6 +321,16 @@ export interface CanvasControllerInput {
   look: NonNullable<CellCanvasProps["look"]>;
   routing: CellCanvasProps["routing"];
   updateConfig: (nodeId: string, name: string, value: unknown) => void;
+  /**
+   * Opens Review of a step's output when Review reads it (§8.1); returns
+   * whether it did. Gets whether focus pushed the entry it is open on, which
+   * Review takes over (§2.3 rule 2).
+   */
+  openReview?: (
+    stepId: string,
+    output: CellExecutionAppendixOutput,
+    focusOwnsEntry: boolean,
+  ) => boolean;
 }
 
 /**
@@ -381,6 +392,7 @@ export function useCanvasController({
   look: cellLook,
   routing: cellRouting,
   updateConfig,
+  openReview,
 }: CanvasControllerInput) {
   const {
     authoredDocumentRef,
@@ -2839,6 +2851,9 @@ export function useCanvasController({
     cellCanvasHandle,
     placeOutputCard,
     beforeReveal: closeFocusBeforeReveal,
+    openReview: openReview
+      ? (stepId, output) => openReview(stepId, output, focusRoute.ownsEntry())
+      : undefined,
   });
 
   const canvasProps: CanvasHostCanvasProps | null = cellScene

@@ -26,6 +26,7 @@ const GROUPS: readonly { group: CommandGroup; titleKey: MessageKey }[] = [
   { group: "run", titleKey: "help.group.run" },
   { group: "graph", titleKey: "help.group.graph" },
   { group: "panels", titleKey: "help.group.panels" },
+  { group: "review", titleKey: "help.group.review" },
   { group: "help", titleKey: "help.group.help" },
 ];
 

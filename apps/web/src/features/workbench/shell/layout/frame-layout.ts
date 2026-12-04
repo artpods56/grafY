@@ -78,3 +78,17 @@ export function fitLeftClearance({
 }): number {
   return open && presentation === "overlay" ? width : 0;
 }
+
+/**
+ * Whether a change of the canvas's width moves the view to keep its centre
+ * (§10.7). Not while Review is open (§8.2): the canvas is hidden underneath
+ * and keeps its viewport `{x, y, zoom}` as it was, so closing Review lands on
+ * the same view whatever the window did meanwhile.
+ */
+export function keepsCanvasCentre({
+  reviewOpen,
+}: {
+  reviewOpen: boolean;
+}): boolean {
+  return !reviewOpen;
+}
