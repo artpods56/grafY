@@ -1,0 +1,254 @@
+// @vitest-environment jsdom
+
+import * as React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { GraphDefinition, SavedGraphNode } from "@/lib/api";
+
+import {
+  button,
+  cleanup,
+  click,
+  render,
+  typeInto,
+} from "../dialogs/test-render";
+import { GraphMenu } from "./GraphMenu";
+import { useGraphMenu, type UseGraphMenuOptions } from "./use-graph-menu";
+
+afterEach(cleanup);
+
+function graph(
+  id: string,
+  name: string,
+  nodes: readonly SavedGraphNode[] = [],
+): GraphDefinition {
+  return {
+    id,
+    name,
+    document: {
+      schema_version: 7,
+      nodes,
+      edges: [],
+      origins: [],
+      agents: [],
+      presentation: { viewers: [], links: [], bindings: [], annotations: [] },
+    },
+  };
+}
+
+/** A step that places the sibling Graph `calleeId` on the canvas. */
+function callNode(id: string, calleeId: string): SavedGraphNode {
+  return {
+    id,
+    kind: "call",
+    operator_id: calleeId,
+    operator_version: 1,
+    position: { x: 0, y: 0 },
+    config: {},
+    input_plugs: [],
+    artifact_type_bindings: [],
+  };
+}
+
+function handlers() {
+  return {
+    addGraph: vi.fn(),
+    renameGraph: vi.fn(),
+    duplicateGraph: vi.fn(),
+    removeGraph: vi.fn(),
+    openGraph: vi.fn(),
+    openCall: vi.fn(),
+    backFromCall: vi.fn(),
+  };
+}
+
+function Harness(props: UseGraphMenuOptions & { startOpen?: boolean }) {
+  const menu = useGraphMenu(props);
+  const { setOpen } = menu;
+  React.useEffect(() => {
+    if (props.startOpen) setOpen(true);
+  }, [props.startOpen, setOpen]);
+  return <GraphMenu menu={menu} />;
+}
+
+function mount(overrides: Partial<UseGraphMenuOptions> = {}) {
+  const fns = handlers();
+  const options: UseGraphMenuOptions = {
+    graphs: [graph("main", "Main"), graph("clean", "Clean pages")],
+    openGraphId: "main",
+    canEdit: true,
+    canSwitch: true,
+    selectedCall: null,
+    callTrail: [],
+    ...fns,
+    ...overrides,
+  };
+  render(<Harness {...options} startOpen />);
+  return fns;
+}
+
+function item(text: string): HTMLElement {
+  const found = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[role="menuitem"], [role="menuitemradio"]',
+    ),
+  ).find((candidate) => candidate.textContent?.trim() === text);
+  if (!found) throw new Error(`No menu item "${text}"`);
+  return found;
+}
+
+function hasItem(text: string): boolean {
+  return Array.from(
+    document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'),
+  ).some((candidate) => candidate.textContent?.trim() === text);
+}
+
+describe("GraphMenu", () => {
+  it("names the open Graph on its trigger and lists every Graph as a radio", () => {
+    mount();
+    expect(document.querySelector('[aria-label="Graph: Main"]')).not.toBeNull();
+    const radios = Array.from(
+      document.querySelectorAll('[role="menuitemradio"]'),
+    );
+    expect(radios.map((radio) => radio.textContent)).toEqual([
+      "Main",
+      "Clean pages",
+    ]);
+    expect(radios[0]?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("switches to another Graph", () => {
+    const fns = mount();
+    click(item("Clean pages"));
+    expect(fns.openGraph).toHaveBeenCalledWith("clean");
+  });
+
+  it("refuses to switch during a Run or with unconfirmed edits, with the sentence", () => {
+    const fns = mount({ canSwitch: false });
+    expect(document.body.textContent).toContain(
+      "Wait until the run finishes or your changes are saved.",
+    );
+    click(item("Clean pages"));
+    expect(fns.openGraph).not.toHaveBeenCalled();
+  });
+
+  it("adds and duplicates, and disables every Graph action without edit rights", () => {
+    const fns = mount();
+    click(item("Add graph"));
+    expect(fns.addGraph).toHaveBeenCalledTimes(1);
+    cleanup();
+    const again = mount();
+    click(item("Duplicate graph"));
+    expect(again.duplicateGraph).toHaveBeenCalledWith("main");
+    cleanup();
+    mount({ canEdit: false });
+    for (const label of [
+      "Add graph",
+      "Rename graph…",
+      "Duplicate graph",
+      "Delete graph…",
+    ]) {
+      expect(item(label).getAttribute("aria-disabled")).toBe("true");
+    }
+  });
+
+  it("renames through the kit dialog", () => {
+    const fns = mount();
+    click(item("Rename graph…"));
+    const input = document.querySelector("input");
+    expect(input?.value).toBe("Main");
+    typeInto(input as HTMLInputElement, "Read the register");
+    click(button("Rename"));
+    expect(fns.renameGraph).toHaveBeenCalledWith("main", "Read the register");
+  });
+
+  it("asks in a kit dialog before deleting an uncalled Graph", () => {
+    const fns = mount({ openGraphId: "clean" });
+    click(item("Delete graph…"));
+    expect(document.body.textContent).toContain(
+      "Delete “Clean pages”? This can't be undone from here.",
+    );
+    click(button("Delete"));
+    expect(fns.removeGraph).toHaveBeenCalledWith("clean");
+  });
+
+  it("refuses to delete a Graph another Graph calls, naming the callers", () => {
+    const fns = mount({
+      graphs: [
+        graph("main", "Main", [callNode("call-1", "clean")]),
+        graph("clean", "Clean pages"),
+      ],
+      openGraphId: "clean",
+    });
+    click(item("Delete graph…"));
+    expect(document.body.textContent).toContain(
+      "“Clean pages” is used by “Main”. Remove those steps first.",
+    );
+    expect(
+      Array.from(document.querySelectorAll("button")).some(
+        (candidate) => candidate.textContent === "Delete",
+      ),
+    ).toBe(false);
+    click(button("Close"));
+    expect(fns.removeGraph).not.toHaveBeenCalled();
+  });
+
+  it("offers to open the selected call step's Graph", () => {
+    const fns = mount({
+      selectedCall: {
+        nodeId: "call-1",
+        calleeGraphId: "clean",
+        calleeName: "Clean pages",
+      },
+    });
+    click(item("Open called graph “Clean pages”"));
+    expect(fns.openCall).toHaveBeenCalledWith("call-1", "clean");
+  });
+
+  it("offers no Open called graph without a selected call", () => {
+    mount();
+    expect(
+      Array.from(document.querySelectorAll('[role="menuitem"]')).some(
+        (candidate) => candidate.textContent?.startsWith("Open called graph"),
+      ),
+    ).toBe(false);
+  });
+
+  it("goes back to the caller a Graph was opened from", () => {
+    const fns = mount({
+      openGraphId: "clean",
+      callTrail: [{ graphId: "main", nodeId: "call-1", name: "Main" }],
+    });
+    expect(document.body.textContent).not.toContain("Called from");
+    click(item("Back to Main"));
+    expect(fns.backFromCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the innermost caller and spells out a trail of two or more", () => {
+    mount({
+      graphs: [
+        graph("main", "Main"),
+        graph("report", "Report"),
+        graph("clean", "Clean pages"),
+      ],
+      openGraphId: "clean",
+      callTrail: [
+        { graphId: "main", nodeId: "call-1", name: "Main" },
+        { graphId: "report", nodeId: "call-2", name: "Report" },
+      ],
+    });
+    expect(hasItem("Back to Report")).toBe(true);
+    expect(document.body.textContent).toContain(
+      "Called from Main › Report › Clean pages",
+    );
+  });
+
+  it("shows no Back row when the Graph was opened directly", () => {
+    mount();
+    expect(
+      Array.from(document.querySelectorAll('[role="menuitem"]')).some(
+        (candidate) => candidate.textContent?.startsWith("Back to"),
+      ),
+    ).toBe(false);
+  });
+});

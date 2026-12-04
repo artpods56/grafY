@@ -55,6 +55,14 @@ export const workbenchStyles = stylex.create({
     userSelect: "none",
     WebkitUserSelect: "none",
   },
+  /** The canvas starts under the project bar (and, at 620px, the rail's phone header). */
+  canvasBelowBar: {
+    top: {
+      default: "var(--grafy-project-bar-height, 48px)",
+      "@media (max-width: 620px)":
+        "calc(var(--grafy-mobile-header-height, 56px) + env(safe-area-inset-top, 0px) + var(--grafy-project-bar-height, 48px))",
+    },
+  },
   visuallyHidden: {
     position: "absolute",
     width: "1px",

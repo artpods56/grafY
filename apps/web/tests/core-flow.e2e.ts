@@ -6,7 +6,6 @@ test("sign in, create a Graph, and run after a live edit", async ({
   browser,
   screen,
 }) => {
-  await browser.onDialog((dialog) => dialog.accept("E2E pilot"));
   await app.open("/");
   await screen.getByRole("button", { name: "Continue with SSO" }).click();
   await expect(
@@ -53,19 +52,18 @@ test("sign in, create a Graph, and run after a live edit", async ({
     .filter({ hasText: "Text input" });
   await expect(node).toHaveCount(1);
   await node.getByRole("textbox").fill("Hello from e2e");
-  await rail.getByRole("button", { name: /^Save/ }).click();
+  // The draft saves itself a second after the edit, with no name prompt.
   await expect(browser).toHaveURL(
     /\/workspaces\/[^/]+\/projects\/[0-9a-f-]{36}$/,
   );
-  await expect(
-    rail.getByRole("button", { name: "Saved", exact: true }),
-  ).toBeDisabled();
+  const syncStatus = screen.getByRole("status", { name: "Sync status" });
+  await expect(syncStatus).toHaveText(/Saved/);
 
   // Saving opens the Project's live room, which drops the selection as it loads.
   await expect(
     browser.locator('[role="status"]').filter({ hasText: "Graph current" }),
   ).toHaveCount(1);
-  await expect(screen.getByRole("tab", { selected: true })).toBeVisible();
+  await expect(screen.getByRole("button", { name: /^Graph: / })).toBeVisible();
   const sectionSelection = await browser.evaluate(() => {
     const section = document.querySelector(
       'section[aria-label="Workflow canvas"]',
@@ -94,9 +92,7 @@ test("sign in, create a Graph, and run after a live edit", async ({
   });
   expect(selectedText).toBe("Hello from the live room");
   await input.press("Tab");
-  await expect(
-    rail.getByRole("button", { name: "Saved", exact: true }),
-  ).toBeDisabled();
+  await expect(syncStatus).toHaveText(/Saved/);
   await run.click();
   await expect(
     node.getByRole("status", { name: "Text input done", exact: true }),

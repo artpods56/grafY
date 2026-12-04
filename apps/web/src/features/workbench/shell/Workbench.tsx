@@ -46,8 +46,18 @@ import { useCanvasMenuTrigger } from "./canvas-menu/useCanvasMenuTrigger";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import { usePublishWorkbenchChrome } from "./WorkbenchChromeContext";
 import { useSharedViewLink } from "./useSharedViewLink";
+import { useRouter } from "next/navigation";
+import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
+import { t } from "@/lib/i18n";
+import { ConfirmDialog } from "./dialogs/ConfirmDialog";
+import { CopyLinkDialog } from "./dialogs/CopyLinkDialog";
+import { ProjectBar } from "./project-bar/ProjectBar";
+import { downloadProjectFile } from "./project-bar/export-project-file";
+import { syncStatus } from "./project-bar/sync-status-model";
+import { useGraphMenu } from "./project-bar/use-graph-menu";
+import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
 import { renameProjectRemote } from "@/features/workspaces/graph-actions";
-import type { SavedGraphSummary } from "@/lib/api";
+import { markProjectOpened, type SavedGraphSummary } from "@/lib/api";
 import {
   CanvasLabProvider,
   useCanvasLab,
@@ -63,9 +73,8 @@ import {
   type CanvasFitViewOptions,
 } from "../authoring/types";
 import { workbenchProjectPath } from "../routes";
-import { useOperatorStatus } from "@/hooks/use-api";
+import { useOperatorStatus, useWorkspaceProjects } from "@/hooks/use-api";
 import { useOptionalAuthSession } from "@/features/auth/AuthSessionBoundary";
-import { GraphSwitcher } from "../authoring/GraphSwitcher";
 import { CanvasZoomControls } from "../cell-canvas/CanvasZoomControls";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
 import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
@@ -264,6 +273,9 @@ function WorkbenchBody({
     onCanvasPointerMove,
     onCanvasPointerLeave,
     onDragCardsProgress,
+    leaveRequest,
+    guardLeave,
+    resolveLeave,
   } = sync;
   const canSubmitRoomCommands = projectRoom.canSubmitCommands;
   const submitRoomBatch = projectRoom.submitCommands;
@@ -310,6 +322,11 @@ function WorkbenchBody({
       toastManager.add(toast),
     [toastManager],
   );
+  const router = useRouter();
+  const { workspace, workspaces } = useWorkspaceContext();
+  const [manualCopyHref, setManualCopyHref] = React.useState<string | null>(
+    null,
+  );
   // Declared after the refit above so a shared camera lands after it, not under it.
   const { copyViewLink } = useSharedViewLink({
     canvas: cellCanvasHandle,
@@ -318,6 +335,8 @@ function WorkbenchBody({
     openGraphId,
     loading: openingGraphId !== null,
     openGraph: openProjectGraph,
+    workspaceName: workspaceCrumbLabel(workspace),
+    onManualCopy: setManualCopyHref,
     notify: showToast,
   });
 
@@ -348,6 +367,96 @@ function WorkbenchBody({
     canCleanUpCanvas,
     canTidySelection,
   } = selection;
+
+  // The project bar (§4 F1–F3).
+  const canSwitchGraph = !running && !isDirty;
+  const graphMenu = useGraphMenu({
+    graphs: projectRoom.head?.document.graphs ?? [],
+    openGraphId,
+    canEdit: canSubmitRoomCommands && !running,
+    canSwitch: canSwitchGraph,
+    selectedCall,
+    callTrail,
+    addGraph: addProjectGraph,
+    renameGraph: renameProjectGraph,
+    duplicateGraph: duplicateProjectGraph,
+    removeGraph: removeProjectGraph,
+    openGraph: openProjectGraph,
+    openCall,
+    backFromCall,
+  });
+  // A saved Project's name lives on the room head; the draft's is the canvas
+  // document's, which the first save gives the new Project.
+  const projectName =
+    projectId === null ? graphName : savedProjectName || graphName;
+  const canRenameProject =
+    projectId === null
+      ? localAuthoringEnabled
+      : canEditProject && canSubmitRoomCommands;
+  const renameProject = (name: string) => {
+    if (projectId === null) {
+      setGraphName(name);
+      return;
+    }
+    if (!canSubmitRoomCommands) return;
+    // F1: the room's own command, so every open tab sees the new name.
+    void submitRoomBatch([
+      toRoomRenameProjectCommand(name, savedProjectName),
+    ]).then(
+      () => refreshSavedGraphs(),
+      (error: unknown) =>
+        setRunError(
+          error instanceof Error
+            ? error.message
+            : "The project could not be renamed.",
+        ),
+    );
+  };
+  const projectSyncStatus = syncStatus({
+    draft: projectId === null,
+    saving,
+    viewer: projectId !== null && !canEditProject,
+    roomStatus: projectRoom.status,
+    pendingCount: projectRoom.pendingCommandCount,
+    hasPending: projectRoom.hasPendingCommands,
+  });
+  const { data: workspaceProjects } = useWorkspaceProjects(workspace.id);
+  const recentProjects = React.useMemo(
+    () =>
+      [...(workspaceProjects?.projects ?? [])]
+        .filter((project) => project.id !== projectId)
+        .sort(
+          (left, right) =>
+            Date.parse(right.updated_at) - Date.parse(left.updated_at),
+        )
+        .slice(0, 5)
+        .map((project) => ({
+          id: project.id,
+          name: project.name,
+          href: workbenchProjectPath(workspaceSlug, project.id),
+        })),
+    [projectId, workspaceProjects, workspaceSlug],
+  );
+  const navigateAway = React.useCallback(
+    (href: string) => guardLeave(() => router.push(href)),
+    [guardLeave, router],
+  );
+  const graphTitleName = graphMenu.openGraph?.name ?? t("graph.main");
+  React.useEffect(() => {
+    const previous = document.title;
+    document.title = t("app.title.project", {
+      project: projectName,
+      graph: graphTitleName,
+    });
+    return () => {
+      document.title = previous;
+    };
+  }, [graphTitleName, projectName]);
+  // Projects sorts by when each was last opened.
+  React.useEffect(() => {
+    if (projectId === null) return;
+    markProjectOpened(workspaceId, projectId).catch(() => undefined);
+  }, [projectId, workspaceId]);
   const globalIssues = React.useMemo<GlobalIssue[]>(() => {
     const issues: GlobalIssue[] = [];
     if (registryError) {
@@ -837,6 +946,7 @@ function WorkbenchBody({
         openCall(selectedCall.nodeId, selectedCall.calleeGraphId);
     },
     "graph.back": backFromCall,
+    "graph.switch": () => graphMenu.setOpen(true),
     "app.help.shortcuts": () => setShortcutsOpen(true),
   };
   const isEngine = React.useCallback(
@@ -870,7 +980,7 @@ function WorkbenchBody({
       canEditProject,
       selectedIsCall: selectedCall !== null,
       callerName: callTrail.at(-1)?.name ?? null,
-      canSwitchGraph: canSubmitRoomCommands && !running,
+      canSwitchGraph,
       devTools,
       canvasLab: canvasLabEnabled,
       projectSaved: projectId !== null,
@@ -993,6 +1103,42 @@ function WorkbenchBody({
       >
         {executionAnnouncement}
       </span>
+      <ProjectBar
+        homeHref={`/workspaces/${encodeURIComponent(workspaceSlug)}/projects`}
+        crumb={{
+          workspace,
+          workspaces,
+          recent: recentProjects,
+          projectsHref: (slug) =>
+            `/workspaces/${encodeURIComponent(slug)}/projects`,
+          teamsHref: `/workspaces/${encodeURIComponent(workspaceSlug)}/settings`,
+        }}
+        projectName={projectName}
+        canRename={canRenameProject}
+        onRename={renameProject}
+        onCopyLink={copyViewLink}
+        onExport={
+          projectId === null
+            ? null
+            : () => {
+                void downloadProjectFile(
+                  workspaceId,
+                  projectId,
+                  projectName,
+                ).catch((error: unknown) =>
+                  setRunError(
+                    error instanceof Error
+                      ? error.message
+                      : "The project could not be exported.",
+                  ),
+                );
+              }
+        }
+        graphMenu={graphMenu}
+        sync={projectSyncStatus}
+        presenceStore={projectId === null ? null : projectRoom.presenceStore}
+        onNavigate={navigateAway}
+      />
       {projectId ? (
         <GraphRoomRecoveryNotice
           readiness={projectReadiness.state}
@@ -1005,7 +1151,7 @@ function WorkbenchBody({
       ) : null}
       <section
         ref={canvasSectionRef}
-        {...stylex.props(s.canvas)}
+        {...stylex.props(s.canvas, s.canvasBelowBar)}
         aria-label="Workflow canvas"
         onPointerDownCapture={canvasMenuTrigger.onPointerDownCapture}
         onContextMenu={canvasMenuTrigger.onContextMenu}
@@ -1017,22 +1163,6 @@ function WorkbenchBody({
           <EmptyProjectPanel
             canAdd={canSubmitRoomCommands}
             onAddGraph={addProjectGraph}
-          />
-        ) : null}
-        {projectRoom.head && projectRoom.head.document.graphs.length > 0 ? (
-          <GraphSwitcher
-            graphs={projectRoom.head.document.graphs}
-            openGraphId={openGraphId}
-            canEdit={canSubmitRoomCommands && !running}
-            onOpen={openProjectGraph}
-            onAdd={addProjectGraph}
-            onDuplicate={duplicateProjectGraph}
-            onRename={renameProjectGraph}
-            onDelete={removeProjectGraph}
-            selectedCall={selectedCall}
-            onOpenCall={openCall}
-            callTrail={callTrail}
-            onBackFromCall={backFromCall}
           />
         ) : null}
         <CanvasHost
@@ -1152,6 +1282,23 @@ function WorkbenchBody({
       />
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+
+      <CopyLinkDialog
+        href={manualCopyHref}
+        workspaceName={workspaceCrumbLabel(workspace)}
+        onClose={() => setManualCopyHref(null)}
+      />
+      <ConfirmDialog
+        open={leaveRequest !== null}
+        title={t("project.leave.leave")}
+        message={t("project.leave.confirm")}
+        confirmLabel={t("project.leave.leave")}
+        cancelLabel={t("project.leave.stay")}
+        onConfirm={() => resolveLeave(true)}
+        onOpenChange={(open) => {
+          if (!open) resolveLeave(false);
+        }}
+      />
 
       <input
         ref={fileInputRef}

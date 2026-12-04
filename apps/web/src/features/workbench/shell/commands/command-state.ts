@@ -103,7 +103,7 @@ export interface CommandContext {
   readonly selectedIsCall: boolean;
   /** The open Graph was reached through a call step: the caller's name. */
   readonly callerName: string | null;
-  /** Graphs can be switched now (room commands allowed, no Run of yours). */
+  /** Graphs can be switched now (no Run of yours, every edit confirmed). */
   readonly canSwitchGraph: boolean;
   /** An Operator, or a development build. */
   readonly devTools: boolean;
@@ -269,6 +269,7 @@ export function commandStates(
         : HIDDEN,
     "canvas.clearSelection": held || sel.pipeCount > 0 ? SHOWN : HIDDEN,
 
+    "graph.switch": ctx.projectSaved ? SHOWN : HIDDEN,
     "graph.openCall":
       one?.kind === "step" && ctx.selectedIsCall
         ? shown(ctx.canSwitchGraph, "graph.switch.blocked")
