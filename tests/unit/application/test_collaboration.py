@@ -17,6 +17,7 @@ from tests.unit.application.project_fakes import (
     new_member,
 )
 
+from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.application.collaboration import (
     CheckpointOutcome,
     CollaborationService,
@@ -25,6 +26,7 @@ from grafy_core.application.collaboration import (
 from grafy_core.domain.collaboration import (
     AddGraphCommand,
     AddNodeCommand,
+    AddOriginCommand,
     CollaborationActorKind,
     CommandReceiptOutcome,
     InGraphCommand,
@@ -47,6 +49,7 @@ from grafy_core.domain.errors import (
 from grafy_core.domain.graph_documents import (
     GraphDocument,
     GraphNode,
+    GraphOrigin,
     GraphPoint,
 )
 from grafy_core.domain.identity import (
@@ -1113,6 +1116,25 @@ async def test_restore_requires_the_checkpoint_capability(harness: Harness) -> N
     assert harness.revisions(project.id) == [1]
 
 
+def add_file_origin(node_id: str, *, graph_id: str = "main") -> ProjectCommand:
+    """Wire a stored file into ``node_id``: a reference only its Workspace holds."""
+
+    return InGraphCommand(
+        graph_id=graph_id,
+        command=AddOriginCommand(
+            origin=GraphOrigin(
+                id=f"origin-{node_id}",
+                to_node=node_id,
+                to_port="text",
+                value=ArtifactRef.from_key(
+                    artifact_id=UUID(int=0x0F11E),
+                    key=ArtifactTypeKey("scalar.text", 1),
+                ),
+            )
+        ),
+    )
+
+
 async def test_copy_project_sanitizes_every_graph(harness: Harness) -> None:
     source, source_owner = harness.workspace(name="Source", slug="source")
     target, _ = harness.workspace(name="Target", slug="target")
@@ -1124,11 +1146,16 @@ async def test_copy_project_sanitizes_every_graph(harness: Harness) -> None:
         project.id,
         [
             add_node("upload-1", upload_key="source-key", artifact_id="a", keep="yes"),
+            add_file_origin("upload-1"),
             AddGraphCommand(graph_id="branch", name="Branch"),
             add_node("upload-2", graph_id="branch", uploads=["one"], keep="also"),
         ],
         observed_room_epoch=head.room_epoch,
     )
+    source_main = harness.store.head_for(source.id, project.id).document.get_graph(
+        "main"
+    )
+    assert source_main.document.origins
 
     copied_project, copied_head, receipt = await harness.service.copy_project(
         actor=source_owner,
@@ -1154,6 +1181,8 @@ async def test_copy_project_sanitizes_every_graph(harness: Harness) -> None:
         if graph.document.nodes
     ]
     assert copied_configs == [{"keep": "yes"}, {"keep": "also"}]
+    # A file of the source Workspace cannot be wired into another Workspace.
+    assert all(graph.document.origins == () for graph in copied_head.document.graphs)
     assert harness.checkpoint_document(copied_project.id, 1) == copied_head.document
     assert harness.store.head_for(source.id, project.id).collaboration_sequence == 1
     audits = [
@@ -1165,6 +1194,50 @@ async def test_copy_project_sanitizes_every_graph(harness: Harness) -> None:
         (target.id, str(copied_project.id))
     ]
     assert target.id != source.id
+
+
+async def test_a_duplicate_in_the_same_workspace_keeps_its_files(
+    harness: Harness,
+) -> None:
+    workspace, owner = harness.workspace(name="Owner", slug="owner")
+    project, head, _ = await harness.create(owner, workspace, name="Field survey")
+    await harness.submit(
+        owner,
+        workspace,
+        project.id,
+        [
+            add_node("upload-1", upload_key="source-key", artifact_id="a", keep="yes"),
+            add_file_origin("upload-1"),
+            AddGraphCommand(graph_id="branch", name="Branch"),
+            add_node("upload-2", graph_id="branch", uploads=["one"], keep="also"),
+        ],
+        observed_room_epoch=head.room_epoch,
+    )
+    source_document = harness.store.head_for(workspace.id, project.id).document
+
+    copied_project, copied_head, _ = await harness.service.copy_project(
+        actor=owner,
+        source_workspace_id=workspace.id,
+        source_project_id=project.id,
+        target_workspace_id=workspace.id,
+        expected_room_epoch=head.room_epoch,
+        expected_sequence=1,
+        name="Field survey (copy)",
+    )
+
+    assert copied_project.workspace_id == workspace.id
+    assert copied_project.id != project.id
+    # Nothing crossed a tenancy line, so the duplicate is the same document: its
+    # wired files, its uploads and the Run results they lead to all still hold.
+    assert copied_head.document == source_document
+    main = copied_head.document.get_graph("main")
+    assert [origin.id for origin in main.document.origins] == ["origin-upload-1"]
+    assert main.document.nodes[0].config_dict() == {
+        "upload_key": "source-key",
+        "artifact_id": "a",
+        "keep": "yes",
+    }
+    assert harness.checkpoint_document(copied_project.id, 1) == copied_head.document
 
 
 async def test_copy_needs_view_in_source_and_create_in_target(harness: Harness) -> None:
