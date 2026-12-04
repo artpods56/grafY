@@ -204,6 +204,12 @@ export interface NodeProgressMessage {
   readonly current: number | null;
   readonly total: number | null;
   readonly invocation_path: readonly number[];
+  /**
+   * What `current`/`total` count. A mapped step's own count is `"items"` with
+   * an empty `invocation_path`; its items' inner frames carry their own unit
+   * (usually none). Absent on an older server.
+   */
+  readonly unit?: string | null;
 }
 
 /** Instance-state deltas. `removed` names the instances that no longer exist. */
@@ -650,8 +656,10 @@ function parseNodeProgressMessage(value: unknown): NodeProgressMessage | null {
   const current = parseCount(value.current);
   const total = parseCount(value.total);
   const invocationPath = parseInvocationPath(value.invocation_path);
+  const unit = parseProgressUnit(value.unit);
   if (
     !instance ||
+    unit === undefined ||
     !isString(value.fingerprint) ||
     !isString(value.computation_id) ||
     !isPositiveInt(value.sequence) ||
@@ -676,7 +684,17 @@ function parseNodeProgressMessage(value: unknown): NodeProgressMessage | null {
     current,
     total,
     invocation_path: invocationPath,
+    unit,
   };
+}
+
+/** Missing or null is no unit; anything but a 1–32 character string is a bad frame. */
+function parseProgressUnit(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (!isString(value) || value.length === 0 || value.length > 32) {
+    return undefined;
+  }
+  return value;
 }
 
 /** Missing or null is an older server. Any other non-array is a bad frame. */

@@ -113,6 +113,21 @@ describe("parseServerRoomMessage room.ready node_progress", () => {
       message: "step 3",
     });
   });
+
+  it("reads what a frame counts, and an older frame as counting nothing", () => {
+    expect(
+      parseServerRoomMessage(
+        progressFrame(4, { unit: "items", message: "items", total: 200 }),
+      ),
+    ).toMatchObject({ unit: "items", invocation_path: [] });
+    expect(parseServerRoomMessage(progressFrame(3))).toMatchObject({
+      unit: null,
+    });
+    expect(parseServerRoomMessage(progressFrame(3, { unit: "" }))).toBeNull();
+    expect(
+      parseServerRoomMessage(progressFrame(3, { unit: "x".repeat(33) })),
+    ).toBeNull();
+  });
 });
 
 describe("parseServerRoomMessage failure codes", () => {
