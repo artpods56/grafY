@@ -180,7 +180,6 @@ export function useShellUi<TDiscovery = unknown, TContextMenu = unknown>({
       : null;
 
   return {
-    state,
     collapsedAppendices: state.collapsedAppendices,
     toggleAppendix,
     configSections: state.configSections,
