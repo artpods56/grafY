@@ -200,6 +200,7 @@ import {
   type PresenceAwareCellCanvasProps,
 } from "./PresenceAwareCellCanvas";
 import { useOutputPortClick } from "./output-port-click";
+import { useFocusRoute } from "./use-focus-route";
 import type { CanvasScene } from "./useCanvasScene";
 import type { ShellUi } from "../session/useShellUi";
 
@@ -2460,12 +2461,24 @@ export function useCanvasController({
         }
       : undefined;
 
+  const focusRoute = useFocusRoute();
+  const { focusedCardIds, setFocusedCardIds } = focusRoute;
+  const sceneCards = cellScene?.graph.cards ?? null;
+  // A row clicked while focus is open is the focused copy's: focus closes
+  // (one Back over its entry) and the card it reveals is on the canvas.
+  const closeFocusBeforeReveal = React.useCallback(() => {
+    const open = focusedCardIds.some((id) =>
+      sceneCards?.some((card) => card.id === id),
+    );
+    if (open) setFocusedCardIds([]);
+  }, [focusedCardIds, sceneCards, setFocusedCardIds]);
   const onOutputPortClick = useOutputPortClick({
     artifactViewers,
-    cards: cellScene?.graph.cards ?? null,
+    cards: sceneCards,
     canvasSelection,
     cellCanvasHandle,
     placeOutputCard,
+    beforeReveal: closeFocusBeforeReveal,
   });
 
   const canvasProps: CanvasHostCanvasProps | null = cellScene
@@ -2484,6 +2497,8 @@ export function useCanvasController({
         getFitObstacles: fitObstacles,
         exposeDebugApi: process.env.NODE_ENV !== "production",
         onHandleReady: setCellCanvasHandle,
+        focusedCardIds,
+        onFocusChange: setFocusedCardIds,
         onViewportZoomChange: setViewportZoom,
         onMoveCards: moveCellCards,
         onDragCardsProgress,
@@ -2643,6 +2658,8 @@ export function useCanvasController({
 
   return {
     canvasProps,
+    /** `?focus=`: what the canvas's focus view shows, and its one writer. */
+    focus: focusRoute,
     discovery,
     pipeInspector,
     canvasCenter,
