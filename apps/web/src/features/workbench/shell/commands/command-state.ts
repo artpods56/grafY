@@ -296,6 +296,14 @@ export function commandStates(
     // Row actions of the Steps panel: editing the canvas.
     "output.place": shown(!edit, edit),
     "output.removeFromList": shown(!edit, edit),
+    // Files panel rows (§6.2): browsing is open to everyone, changes are edits.
+    "files.place": shown(!edit, edit),
+    "files.showUses": SHOWN,
+    "files.open": SHOWN,
+    "files.download": SHOWN,
+    "files.rename": ctx.canEditProject ? SHOWN : HIDDEN,
+    "files.move": ctx.canEditProject ? SHOWN : HIDDEN,
+    "files.delete": ctx.canEditProject ? SHOWN : HIDDEN,
     "canvas.duplicate": held ? shown(!edit, edit) : HIDDEN,
     "canvas.editConnection":
       sel.kind === "pipe"

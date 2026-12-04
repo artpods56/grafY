@@ -1,4 +1,5 @@
 import { canvasCommands } from "./groups/canvas";
+import { fileCommands } from "./groups/files";
 import { graphCommands } from "./groups/graph";
 import { helpCommands } from "./groups/help";
 import { outputCommands } from "./groups/outputs";
@@ -18,6 +19,7 @@ const ALL_COMMANDS = [
   ...selectionCommands,
   ...runCommands,
   ...outputCommands,
+  ...fileCommands,
   ...graphCommands,
   ...panelCommands,
   ...helpCommands,
