@@ -13,6 +13,7 @@ import {
   MARKDOWN_EDITOR,
   TABLE_EDITOR,
   TEXT_EDITOR,
+  typesFromDisabledPacks,
 } from "./registry";
 
 describe("getArtifactEditor", () => {
@@ -118,5 +119,28 @@ describe("authorableArtifactTypes", () => {
         },
       ]).map((spec) => spec.key.id),
     ).toEqual(["scalar.text"]);
+  });
+});
+
+describe("typesFromDisabledPacks", () => {
+  const port = (id: string) => ({
+    artifact_type: { id, schema_version: 1 },
+  });
+  it("hides a type only switched-off Packs use (tour #36)", () => {
+    const hidden = typesFromDisabledPacks({
+      packs: [
+        { slug: "core", subscribed: false, always_on: true },
+        { slug: "maps", subscribed: false, always_on: false },
+        { slug: "ocr", subscribed: true, always_on: false },
+      ],
+      nodes: [
+        { pack_slugs: ["core"], inputs: [port("scalar.text")], outputs: [] },
+        { pack_slugs: ["maps"], inputs: [], outputs: [port("geo.vector")] },
+        { pack_slugs: ["maps"], inputs: [port("table.rows")], outputs: [] },
+        { pack_slugs: ["ocr"], inputs: [], outputs: [port("table.rows")] },
+        { pack_slugs: [], inputs: [port("json.raw")], outputs: [] },
+      ],
+    });
+    expect([...hidden]).toEqual(["geo.vector@1"]);
   });
 });

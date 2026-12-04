@@ -51,6 +51,8 @@ function props(overrides: Partial<DialogHostProps> = {}): DialogHostProps {
     graphId: "graph",
     registry: {
       artifact_types: [{ id: "scalar.text" }],
+      packs: [],
+      nodes: [],
     } as unknown as DialogHostProps["registry"],
     canInsert: true,
     insertDisabledReason: undefined,
