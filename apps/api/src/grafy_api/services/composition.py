@@ -73,11 +73,13 @@ class ComputationLimits:
     """
 
     map_max_concurrency: int = 4
+    map_item_memo: bool = True
 
     @classmethod
     def from_config(cls, execution: ExecutionConfig) -> "ComputationLimits":
         return cls(
             map_max_concurrency=execution.map_max_concurrency,
+            map_item_memo=execution.map_item_memo,
         )
 
 
@@ -205,6 +207,7 @@ def build_workbench_components(
         plugin_context=plugin_context,
         values=values,
         max_map_concurrency=resolved_limits.map_max_concurrency,
+        map_item_memo=resolved_limits.map_item_memo,
         progress_reporter_factory=progress_reporter_factory,
         preview_reporter_factory=preview_reporter_factory,
     )

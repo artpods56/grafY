@@ -44,7 +44,10 @@ from grafy_core.domain.graph_documents import GraphOrigin
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.expansion import expand_graph
-from grafy_core.kernel.fingerprints import compute_fingerprints
+from grafy_core.kernel.fingerprints import (
+    compute_fingerprints,
+    map_item_base_fingerprints,
+)
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.lifecycle import ComputationState
 from grafy_core.kernel.planning import plan_run
@@ -210,6 +213,9 @@ class RunService:
             document=document,
         )
         fingerprints = compute_fingerprints(expanded, facts)
+        # Only here are the facts at hand: a mapped step's items are remembered
+        # under a base derived from the same facts as its fingerprint.
+        map_bases = map_item_base_fingerprints(expanded, fingerprints, facts)
         keys = _resolve_targets(
             expanded,
             targets,
@@ -223,6 +229,7 @@ class RunService:
             store=runtime.store,
             service_operators=self._service_operators,
             actor_user_id=started_by_user_id,
+            map_base_fingerprints=map_bases,
         )
         for key in keys:
             target_fingerprint = fingerprints[key]

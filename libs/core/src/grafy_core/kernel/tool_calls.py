@@ -21,7 +21,7 @@ from types import MappingProxyType
 
 from grafy_core.domain.graph_documents import GraphOrigin
 from grafy_core.kernel.instances import ExpandedGraph, ExpandedInstance, InstanceKey
-from grafy_core.kernel.scheduler import ComputationPlan, RunPlan
+from grafy_core.kernel.scheduler import RunPlan
 
 
 class UnknownToolInstanceError(ValueError):
@@ -75,14 +75,7 @@ def without_pointer(plan: RunPlan, fingerprint: str) -> RunPlan:
     computations = dict(plan.computations)
     computation = computations.get(fingerprint)
     if computation is not None:
-        computations[fingerprint] = ComputationPlan(
-            fingerprint=computation.fingerprint,
-            representative=computation.representative,
-            instances=(),
-            depends_on=computation.depends_on,
-            upstream_fingerprints=computation.upstream_fingerprints,
-            service_sources=computation.service_sources,
-        )
+        computations[fingerprint] = replace(computation, instances=())
     return RunPlan(targets=plan.targets, computations=computations)
 
 
