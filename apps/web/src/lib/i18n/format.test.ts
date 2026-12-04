@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatCount,
+  formatDate,
   formatList,
   formatRelative,
   parseTemplate,
@@ -164,3 +165,9 @@ export function typeChecks() {
   t("panel.files");
   t("failure.missingKey", { step: "Read document", engine: 1 });
 }
+
+describe("formatDate", () => {
+  it("names a calendar day with its year", () => {
+    expect(formatDate(new Date(2026, 11, 4, 15, 30))).toBe("Dec 4, 2026");
+  });
+});

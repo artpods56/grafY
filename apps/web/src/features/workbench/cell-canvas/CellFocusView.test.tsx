@@ -6,14 +6,31 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ImageCardPreview } from "../artifacts/artifact-renderers/image-card-preview";
+import { CellCanvas } from "./CellCanvas";
 import { CellFocusView } from "./CellFocusView";
 import { focusFitFor } from "./card-focus";
-import { CELL_SIZE, type CellCardModel } from "./cell-model";
+import type { CellCardSurfaceData } from "./cell-contracts";
+import { CELL_SIZE, type CellCardModel, type CellGraph } from "./cell-model";
+
+/** The mocked dialog's `onOpenChange`, so its Close double can call it. */
+const dialogClose = vi.hoisted(() => ({
+  current: null as ((open: boolean) => void) | null,
+}));
 
 vi.mock("@base-ui/react/dialog", () => ({
   Dialog: {
-    Root: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
-      open ? <>{children}</> : null,
+    Root: ({
+      open,
+      onOpenChange,
+      children,
+    }: {
+      open: boolean;
+      onOpenChange?: (open: boolean) => void;
+      children: React.ReactNode;
+    }) => {
+      dialogClose.current = onOpenChange ?? null;
+      return open ? <>{children}</> : null;
+    },
     Portal: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     Backdrop: (props: React.ComponentProps<"div">) => <div {...props} />,
     Popup: React.forwardRef<
@@ -34,14 +51,21 @@ vi.mock("@base-ui/react/dialog", () => ({
       render,
       children,
     }: {
-      render?: React.ReactElement<{ children?: React.ReactNode }>;
+      render?: React.ReactElement<{
+        children?: React.ReactNode;
+        onClick?: () => void;
+      }>;
       children?: React.ReactNode;
-    }) =>
-      render ? (
-        React.cloneElement(render, undefined, children)
+    }) => {
+      const onClick = () => dialogClose.current?.(false);
+      return render ? (
+        React.cloneElement(render, { onClick }, children)
       ) : (
-        <button type="button">{children}</button>
-      ),
+        <button type="button" onClick={onClick}>
+          {children}
+        </button>
+      );
+    },
   },
 }));
 
@@ -220,5 +244,71 @@ describe("CellFocusView with focused image cards", () => {
     );
 
     expect(host.querySelector("[data-cell-focus-scale]")).not.toBeNull();
+  });
+});
+
+describe("CellCanvas with focus held by its host", () => {
+  const graph: CellGraph = { cards: [OPERATOR_CARD], pipes: [] };
+  const surfaces: Record<string, CellCardSurfaceData> = {
+    [OPERATOR_CARD.id]: { kind: "operator", configFields: [] },
+  };
+  const selected = new Set([OPERATOR_CARD.id]);
+
+  function mountControlled(focusedCardIds: readonly string[]) {
+    const onFocusChange = vi.fn();
+    const host = mount(
+      <CellCanvas
+        graph={graph}
+        surfaceById={surfaces}
+        selectedCardIds={selected}
+        focusedCardIds={focusedCardIds}
+        onFocusChange={onFocusChange}
+      />,
+    );
+    return { host, onFocusChange };
+  }
+
+  it("asks the host to focus the held card on F, without a history entry", () => {
+    const before = window.history.length;
+    const href = window.location.href;
+    const { onFocusChange } = mountControlled([]);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "f" }));
+    });
+    expect(onFocusChange).toHaveBeenCalledExactlyOnceWith([OPERATOR_CARD.id]);
+    expect(window.history.length).toBe(before);
+    expect(window.location.href).toBe(href);
+    // Nothing opens until the host says so.
+    expect(document.querySelector("[data-cell-focus-view]")).toBeNull();
+  });
+
+  it("asks the host to focus a card whose header is double-clicked", () => {
+    const before = window.history.length;
+    const { host, onFocusChange } = mountControlled([]);
+    const header = host.querySelector<HTMLElement>("[data-card-header]");
+    if (!header) throw new Error("Missing card header");
+    act(() => {
+      header.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(onFocusChange).toHaveBeenCalledExactlyOnceWith([OPERATOR_CARD.id]);
+    expect(window.history.length).toBe(before);
+  });
+
+  it("draws the host's focus and asks the host to close it", () => {
+    const before = window.history.length;
+    const { onFocusChange } = mountControlled([OPERATOR_CARD.id]);
+    expect(document.querySelector("[data-cell-focus-view]")).not.toBeNull();
+    const close = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Close focus"]',
+    );
+    if (!close) throw new Error("Missing close control");
+    act(() => close.click());
+    expect(onFocusChange).toHaveBeenCalledExactlyOnceWith([]);
+    expect(window.history.length).toBe(before);
+  });
+
+  it("drops a focused id that names no card", () => {
+    mountControlled(["gone"]);
+    expect(document.querySelector("[data-cell-focus-view]")).toBeNull();
   });
 });
