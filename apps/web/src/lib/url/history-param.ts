@@ -11,6 +11,10 @@
  *   over the entry since, there is no entry of ours to pop, so closing replaces.
  * - Every write starts from the current `location.href`, so params, path and
  *   hash it does not own pass through untouched.
+ * - Back is asynchronous: until its `popstate` arrives, `location` still shows
+ *   the entry being left. A write made in that gap (close, then open another
+ *   value in the same handler) is held and made once Back lands, so it is not
+ *   written onto the entry that Back is about to leave.
  *
  * `planHistoryParamWrite` is the pure decision; `createHistoryParamWriter` runs
  * it against `window` and remembers whether the top entry is its own.
@@ -24,6 +28,13 @@ export type HistoryParamWrite =
   | { readonly kind: "replace"; readonly url: string }
   | { readonly kind: "back" }
   | { readonly kind: "none" };
+
+/**
+ * What a writer did: a planned write, or `deferred` when its own Back is still
+ * in flight and the write is held until it lands.
+ */
+export type HistoryParamWriteResult =
+  HistoryParamWrite | { readonly kind: "deferred" };
 
 /** Whether `param` is present with a non-empty value in `href`. */
 export function hasHistoryParam(href: string, param: string): boolean {
@@ -97,7 +108,10 @@ export type HistoryParamEnvironment = {
 
 export type HistoryParamWriter = {
   /** Opens, changes or closes the param (`null`), and returns the call it made. */
-  write(value: string | null, also?: HistoryParamUpdate): HistoryParamWrite;
+  write(
+    value: string | null,
+    also?: HistoryParamUpdate,
+  ): HistoryParamWriteResult;
   /** Whether the current history entry is one this writer pushed. */
   ownsEntry(): boolean;
   /** Stops listening for Back and Forward. */
@@ -113,41 +127,60 @@ export function createHistoryParamWriter(
   environment: HistoryParamEnvironment = window,
 ): HistoryParamWriter {
   let owned = false;
-  // Back or Forward moved over our entry: it is no longer ours to pop.
+  let backPending = false;
+  let held: { value: string | null; also?: HistoryParamUpdate } | null = null;
+
+  // Back or Forward moved over our entry: it is no longer ours to pop. When it
+  // is the Back this writer started, make the write held behind it.
   const onPopState = () => {
     owned = false;
+    if (!backPending) return;
+    backPending = false;
+    const next = held;
+    held = null;
+    if (next) write(next.value, next.also);
   };
   environment.addEventListener("popstate", onPopState);
 
+  function write(
+    value: string | null,
+    also?: HistoryParamUpdate,
+  ): HistoryParamWriteResult {
+    if (backPending) {
+      held = { value, also };
+      return { kind: "deferred" };
+    }
+    const plan = planHistoryParamWrite({
+      href: environment.location.href,
+      param,
+      value,
+      also,
+      ownsEntry: owned,
+    });
+    switch (plan.kind) {
+      case "push":
+        environment.history.pushState(null, "", plan.url);
+        owned = true;
+        break;
+      case "back":
+        owned = false;
+        backPending = true;
+        environment.history.back();
+        break;
+      case "replace":
+        environment.history.replaceState(null, "", plan.url);
+        // Changing the value keeps the entry ours; closing by replace leaves
+        // no entry of ours on top.
+        if (value === null || value === "") owned = false;
+        break;
+      case "none":
+        break;
+    }
+    return plan;
+  }
+
   return {
-    write(value, also) {
-      const plan = planHistoryParamWrite({
-        href: environment.location.href,
-        param,
-        value,
-        also,
-        ownsEntry: owned,
-      });
-      switch (plan.kind) {
-        case "push":
-          environment.history.pushState(null, "", plan.url);
-          owned = true;
-          break;
-        case "back":
-          owned = false;
-          environment.history.back();
-          break;
-        case "replace":
-          environment.history.replaceState(null, "", plan.url);
-          // Changing the value keeps the entry ours; closing by replace leaves
-          // no entry of ours on top.
-          if (value === null || value === "") owned = false;
-          break;
-        case "none":
-          break;
-      }
-      return plan;
-    },
+    write,
     ownsEntry: () => owned,
     dispose() {
       environment.removeEventListener("popstate", onPopState);

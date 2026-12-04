@@ -223,6 +223,32 @@ describe("createHistoryParamWriter", () => {
     expect(browser.calls.at(-1)).toBe("back");
   });
 
+  it("holds a write made before its own Back lands, then makes it", () => {
+    const browser = fakeHistory("/p/1?graph=g");
+    // A real Back is asynchronous: location keeps the old entry until popstate.
+    let landBack = () => {};
+    browser.environment.history.back = () => {
+      browser.calls.push("back");
+      landBack = () => browser.go(-1);
+    };
+    const writer = createHistoryParamWriter("review", browser.environment);
+
+    writer.write("n1");
+    expect(writer.write(null)).toEqual({ kind: "back" });
+    // Close, then open another output in the same handler.
+    expect(writer.write("n2")).toEqual({ kind: "deferred" });
+    expect(browser.current()).toBe("/p/1?graph=g&review=n1");
+
+    landBack();
+    expect(browser.current()).toBe("/p/1?graph=g&review=n2");
+    expect(writer.ownsEntry()).toBe(true);
+    expect(browser.calls).toEqual([
+      "push /p/1?graph=g&review=n1",
+      "back",
+      "push /p/1?graph=g&review=n2",
+    ]);
+  });
+
   it("stops listening once disposed", () => {
     const browser = fakeHistory("/p/1");
     const writer = createHistoryParamWriter("focus", browser.environment);
