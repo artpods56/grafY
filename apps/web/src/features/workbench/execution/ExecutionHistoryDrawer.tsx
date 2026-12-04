@@ -3,13 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import useSWR from "swr";
-import {
-  CircleAlert,
-  ListChecks,
-  LoaderCircle,
-  RefreshCw,
-  X,
-} from "lucide-react";
+import { CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
 
 import type { Run, RunList, WorkspaceMember } from "@/lib/api";
 
@@ -43,26 +37,23 @@ export interface ExecutionHistoryDrawerProps {
   workspaceId: string;
   /**
    * The Project whose Runs are listed: a Run is a demand over one Project's
-   * document, so with no Project there is nothing to demand. Optional only
-   * because `Workbench` is still ported to Projects; the drawer says so when it
-   * is absent.
+   * document, so with no Project there is nothing to demand, and the list says
+   * so.
    */
   projectId?: string | null;
   /** Which Graph the author has open, so its Runs read apart from the rest. */
   graphId?: string | null;
-  returnFocusRef: React.RefObject<HTMLElement | null>;
-  onClose: () => void;
 }
 
+/**
+ * The Runs list, as content only: the Runs panel (`shell/panels/runs`) gives it
+ * its frame, title and close control.
+ */
 export function ExecutionHistoryDrawer({
   workspaceId,
   projectId,
   graphId,
-  returnFocusRef,
-  onClose,
 }: ExecutionHistoryDrawerProps) {
-  const drawerRef = React.useRef<HTMLElement>(null);
-  const closeButtonRef = React.useRef<HTMLButtonElement>(null);
   const runsKey = projectRunsKey(workspaceId, projectId);
   const {
     data: runList,
@@ -99,53 +90,14 @@ export function ExecutionHistoryDrawer({
     return () => window.clearInterval(timer);
   }, [refreshRuns, someRunHoldsDemand]);
 
-  const closeDrawer = React.useCallback(() => {
-    returnFocusRef.current?.focus();
-    onClose();
-  }, [onClose, returnFocusRef]);
-  React.useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      closeDrawer();
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [closeDrawer]);
-  /*
-   * Layout effect on purpose: the cleanup has to read where focus is while the
-   * drawer's nodes are still attached. A passive cleanup runs after React has
-   * detached them, by which point the browser has already dropped focus to
-   * `<body>` and there is nothing left to hand back to.
-   */
-  React.useLayoutEffect(() => {
-    const drawer = drawerRef.current;
-    const returnFocusElement = returnFocusRef.current;
-    closeButtonRef.current?.focus();
-    return () => {
-      if (drawer?.contains(document.activeElement)) {
-        returnFocusElement?.focus();
-      }
-    };
-  }, [returnFocusRef]);
-
   const listError = runsFailure
     ? errorMessage(runsFailure, "Could not load the runs of this project.")
     : null;
 
   return (
-    <aside
-      ref={drawerRef}
-      role="dialog"
-      aria-label="Runs"
-      {...stylex.props(s.drawer)}
-    >
-      <header {...stylex.props(s.header)}>
-        <span aria-hidden="true" {...stylex.props(s.headerIcon)}>
-          <ListChecks size={14} />
-        </span>
+    <div {...stylex.props(s.drawer)}>
+      <div {...stylex.props(s.header)}>
         <span {...stylex.props(s.headerCopy)}>
-          <span {...stylex.props(s.title)}>Runs</span>
           <span {...stylex.props(s.subtitle)}>
             {activeCount > 0
               ? `${activeCount} running now`
@@ -166,16 +118,7 @@ export function ExecutionHistoryDrawer({
             {...stylex.props(isValidating ? s.spinner : null)}
           />
         </IconButton>
-        <IconButton
-          ref={closeButtonRef}
-          label="Close runs"
-          size="md"
-          xstyle={s.headerButton}
-          onClick={closeDrawer}
-        >
-          <X size={14} />
-        </IconButton>
-      </header>
+      </div>
 
       <div {...stylex.props(s.content)}>
         <section aria-label="Project runs" {...stylex.props(s.listPane)}>
@@ -229,7 +172,7 @@ export function ExecutionHistoryDrawer({
           ) : null}
         </section>
       </div>
-    </aside>
+    </div>
   );
 }
 

@@ -231,11 +231,4 @@ describe("commandStates", () => {
       label: "Back to Main",
     });
   });
-
-  it("Runs needs a saved Project", () => {
-    const states = commandStates(testContext([], { projectSaved: false }));
-    expect(commandReason(states["canvas.runs"])).toBe(
-      "Save the project to browse its runs.",
-    );
-  });
 });

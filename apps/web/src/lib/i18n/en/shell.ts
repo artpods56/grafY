@@ -75,6 +75,11 @@ export const shell = {
   "panel.steps": "Steps",
   "panel.runs": "Runs",
   "panel.hide": "Hide panel",
+  "panel.toggle": "Show or hide panel",
+  "panel.bar": "Project panels",
+  "panel.resize": "Resize panel",
+  "panel.working": "Working",
+  "panel.loading": "Loading the project…",
 
   "canvas.region": "Canvas",
   "canvas.actions": "Canvas actions",
@@ -85,6 +90,7 @@ export const shell = {
   "canvas.empty.fromLibrary": "Choose from Library",
   "canvas.empty.addStep": "Add a step",
   "canvas.emptyProject": "This project has no graphs yet.",
+  "canvas.emptyProject.paused": "Editing is paused until the project is ready.",
   "canvas.readOnlyEmpty": "Nothing here yet.",
   "canvas.addStep": "Add step",
   "canvas.addNextStep": "Add next step",
@@ -102,8 +108,6 @@ export const shell = {
   "canvas.addStepHere": "Add step…",
   "canvas.noteMenu": "Note and shapes",
   "canvas.selectAll": "Select all",
-  "canvas.runs": "Runs",
-  "canvas.runs.unsaved": "Save the project to browse its runs.",
   "canvas.menu": "Canvas menu",
   "canvas.menu.notes": "Note",
 
@@ -123,6 +127,7 @@ export const shell = {
   "help.group.canvas": "Canvas",
   "help.group.selection": "Selection",
   "help.group.graph": "Graphs",
+  "help.group.panels": "Panels",
   "help.group.help": "Help",
 
   "selection.count": { one: "{count} selected", other: "{count} selected" },

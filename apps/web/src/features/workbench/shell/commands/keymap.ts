@@ -106,7 +106,10 @@ export function formatShortcut(shortcut: Shortcut, mac: boolean): string {
   if (shortcut.shift) parts.push(mac ? "⇧" : t("help.key.shift"));
   let key: string;
   if (shortcut.code) {
-    key = shortcut.code.replace(/^Key|^Digit/, "");
+    key =
+      shortcut.code === "Backslash"
+        ? "\\"
+        : shortcut.code.replace(/^Key|^Digit/, "");
   } else {
     const raw = shortcut.key ?? "";
     key = NAMED_KEYS[raw]?.() ?? (raw.length === 1 ? raw.toUpperCase() : raw);

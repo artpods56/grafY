@@ -19,4 +19,10 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workbench/shell/canvas-menu/**",
   "src/features/workbench/shell/project-bar/**",
   "src/features/workbench/shell/dialogs/**",
+  "src/features/workbench/shell/layout/**",
+  "src/features/workbench/shell/activity-bar/**",
+  "src/features/workbench/shell/panels/**",
+  "src/features/workspaces/AccountMenu.tsx",
+  "src/features/workspaces/HelpMenu.tsx",
+  "src/features/workspaces/FeedbackControl.tsx",
 ];

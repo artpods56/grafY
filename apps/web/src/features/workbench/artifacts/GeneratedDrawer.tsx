@@ -839,6 +839,8 @@ export interface GeneratedDrawerProps {
   refreshToken?: number;
   /** The panel's own close control, placed at the end of the header row. */
   onClose?: () => void;
+  /** The heading over the list; the Steps panel calls it "Outputs". */
+  heading?: string;
 }
 
 /**
@@ -859,6 +861,7 @@ export function GeneratedDrawer({
   canSave,
   refreshToken = 0,
   onClose,
+  heading = "Results",
 }: GeneratedDrawerProps) {
   const instancesKey: InstanceListKey | null = graphId
     ? ["graph-instances", workspaceId, projectId, graphId]
@@ -946,10 +949,10 @@ export function GeneratedDrawer({
   );
 
   return (
-    <section aria-label="Results" {...stylex.props(s.drawer)}>
+    <section aria-label={heading} {...stylex.props(s.drawer)}>
       <header {...stylex.props(s.header)}>
         <span {...stylex.props(s.headerCopy)}>
-          <span {...stylex.props(s.title)}>Results</span>
+          <span {...stylex.props(s.title)}>{heading}</span>
           <span {...stylex.props(s.subtitle)}>
             Results this Graph stores, by node
           </span>

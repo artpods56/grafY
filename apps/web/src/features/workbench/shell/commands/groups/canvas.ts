@@ -3,7 +3,6 @@ import {
   Crosshair,
   FilePen,
   FlaskConical,
-  History,
   LayoutGrid,
   Link,
   Maximize,
@@ -136,14 +135,6 @@ export const canvasCommands = [
     labelKey: "project.menu.copyLink",
     icon: Link,
     surfaces: ["ctx"],
-    group: "canvas",
-  },
-  {
-    // The dock keeps Runs until the activity bar takes it (slice 06).
-    id: "canvas.runs",
-    labelKey: "canvas.runs",
-    icon: History,
-    surfaces: ["dock"],
     group: "canvas",
   },
   {

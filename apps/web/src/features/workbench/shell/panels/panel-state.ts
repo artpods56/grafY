@@ -3,51 +3,49 @@
 import * as React from "react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { COMPACT_QUERY, WIDE_QUERY } from "@/lib/breakpoints";
+
+import {
+  clampPanelWidth,
+  dockedPanelWidth,
+  PANEL_OVERLAY_WIDTH,
+  panelPresentation,
+  type FrameTier,
+  type PanelPresentation,
+} from "../layout/frame-layout";
+import {
+  DEFAULT_PANEL_VIEW,
+  parsePanelView,
+  type PanelView,
+} from "./panel-views";
 
 /**
- * Where the workbench side panel is and what it shows.
+ * Where the Project frame's panel is and what it shows (§4 F5, F6).
  *
- * The panel is a fixed column beside the Workspace rail, so its width has to
- * reach the workbench shell, which reserves the space with the same
- * custom-property mechanism the rail already uses. Preferences live in local
- * storage and are mirrored onto `<html>`, so CSS can lay out the shell before
- * React paints the next frame.
+ * Docked (wide), the panel sits beside the activity bar and the canvas gives
+ * up its width through `--grafy-side-panel-width`, which this mirrors onto
+ * `<html>` before paint. Over the canvas edge (medium, and compact until slice
+ * 07's sheets), it covers the canvas and is never remembered as open.
  *
- * A wide viewport docks the panel and keeps the user's open choice. A narrow one
- * slides it over the canvas and forgets it, because a drawer remembered as open
- * would cover the canvas on every visit.
+ * The panel starts closed, also on a first visit to a wide screen (§3.1): there
+ * is no auto-open rule any more.
  */
 
-export const SIDE_PANEL_DEFAULT_WIDTH = 360;
-export const SIDE_PANEL_MIN_WIDTH = 240;
-export const SIDE_PANEL_MAX_WIDTH = 420;
-
-/** The panel's element, which the rail's toggle names in `aria-controls`. */
+/** The panel's element, which an activity-bar item names in `aria-controls`. */
 export const SIDE_PANEL_ELEMENT_ID = "grafy-side-panel";
 
 /**
- * How long the panel takes to slide open or shut. The shell's margin follows
- * on the same clock through `--grafy-side-panel-duration` (see globals.css),
- * so the canvas edge and the panel edge move together.
+ * How long the panel takes to slide open or shut. The canvas edge follows on
+ * the same clock through `--grafy-side-panel-duration` (see globals.css).
  */
 export const SIDE_PANEL_MOTION_MS = 200;
 
-/** Below this width the panel slides over the canvas instead of docking. */
-export const SIDE_PANEL_DOCK_QUERY = "(min-width: 1100px)";
-/** Above this width the panel opens on its own the first time. */
-export const SIDE_PANEL_AUTO_OPEN_QUERY = "(min-width: 1280px)";
-
-/**
- * What the panel shows. The rail picks the view, so there is no tab strip:
- * Artifacts is the Library, Generated is this canvas's Run artifacts.
- */
-export const SIDE_PANEL_VIEWS = ["artifacts", "generated"] as const;
-export type SidePanelViewId = (typeof SIDE_PANEL_VIEWS)[number];
+export const SIDE_PANEL_MIN_WIDTH = 240;
+export const SIDE_PANEL_MAX_WIDTH = 420;
 
 const OPEN_KEY = "grafy-side-panel-open";
 const VIEW_KEY = "grafy-side-panel-view";
 const WIDTH_KEY = "grafy-side-panel-width";
-const COLLAPSED_FOLDERS_KEY = "grafy-library-folders-collapsed";
 
 const listeners = new Set<() => void>();
 let overlayOpen = false;
@@ -59,6 +57,15 @@ function notify(): void {
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+function subscribeViewport(listener: () => void): () => void {
+  window.addEventListener("resize", listener);
+  return () => window.removeEventListener("resize", listener);
+}
+
+function readViewportWidth(): number {
+  return window.innerWidth;
 }
 
 function readStored(key: string): string | null {
@@ -78,33 +85,27 @@ function writeStored(key: string, value: string): void {
 }
 
 export function clampSidePanelWidth(width: number): number {
-  if (!Number.isFinite(width)) return SIDE_PANEL_DEFAULT_WIDTH;
-  return Math.min(SIDE_PANEL_MAX_WIDTH, Math.max(SIDE_PANEL_MIN_WIDTH, width));
+  if (!Number.isFinite(width)) return 360;
+  return clampPanelWidth(width);
 }
 
 function readDockedOpen(): boolean {
-  const stored = readStored(OPEN_KEY);
-  if (stored === "1") return true;
-  if (stored === "0") return false;
-  return (
-    typeof window.matchMedia === "function" &&
-    window.matchMedia(SIDE_PANEL_AUTO_OPEN_QUERY).matches
-  );
+  return readStored(OPEN_KEY) === "1";
 }
 
-function readView(): SidePanelViewId {
-  const stored = readStored(VIEW_KEY);
-  return SIDE_PANEL_VIEWS.find((view) => view === stored) ?? "artifacts";
+function readView(): PanelView {
+  return parsePanelView(readStored(VIEW_KEY));
 }
 
-function readWidth(): number {
-  const stored = Number(readStored(WIDTH_KEY));
-  return Number.isFinite(stored) && stored > 0
-    ? clampSidePanelWidth(stored)
-    : SIDE_PANEL_DEFAULT_WIDTH;
+/** The stored width, or null when nothing usable is stored. */
+function readStoredWidth(): number | null {
+  const raw = readStored(WIDTH_KEY);
+  if (raw === null) return null;
+  const stored = Number(raw);
+  return Number.isFinite(stored) && stored > 0 ? stored : null;
 }
 
-/** Mirrors the docked state onto `<html>` so the shell can reserve its width. */
+/** Mirrors the docked state onto `<html>` so the canvas can give up its width. */
 function publishToDocument(dockedAndOpen: boolean, width: number): void {
   const root = document.documentElement;
   root.dataset.sidePanel = dockedAndOpen ? "open" : "closed";
@@ -116,21 +117,31 @@ function publishToDocument(dockedAndOpen: boolean, width: number): void {
   }
 }
 
-export interface WorkbenchSidePanelState {
-  /** The viewport is wide enough to dock the panel beside the canvas. */
-  docked: boolean;
-  /** Docked preference on a wide viewport, slide-over state on a narrow one. */
-  open: boolean;
-  width: number;
-  view: SidePanelViewId;
-  setOpen: (next: boolean) => void;
-  toggle: () => void;
-  setWidth: (next: number) => void;
-  setView: (next: SidePanelViewId) => void;
+export interface WorkbenchPanelState {
+  readonly tier: FrameTier;
+  readonly presentation: PanelPresentation;
+  /** The viewport docks the panel beside the canvas. */
+  readonly docked: boolean;
+  readonly open: boolean;
+  /** The width it shows at: docked, clamped so the canvas keeps 480. */
+  readonly width: number;
+  readonly view: PanelView;
+  readonly setOpen: (next: boolean) => void;
+  readonly toggle: () => void;
+  readonly setWidth: (next: number) => void;
+  readonly setView: (next: PanelView) => void;
+  /** Opens `view`, or closes the panel when `view` is already showing. */
+  readonly toggleView: (view: PanelView) => void;
+  /** Opens `view` (and keeps it open if it already is). */
+  readonly openView: (view: PanelView) => void;
 }
 
-export function useWorkbenchSidePanel(): WorkbenchSidePanelState {
-  const docked = useMediaQuery(SIDE_PANEL_DOCK_QUERY);
+export function useWorkbenchPanel(): WorkbenchPanelState {
+  const compact = useMediaQuery(COMPACT_QUERY);
+  const wide = useMediaQuery(WIDE_QUERY);
+  const tier: FrameTier = compact ? "compact" : wide ? "wide" : "medium";
+  const presentation = panelPresentation(tier);
+  const docked = presentation === "docked";
   const dockedOpen = React.useSyncExternalStore(
     subscribe,
     readDockedOpen,
@@ -144,21 +155,37 @@ export function useWorkbenchSidePanel(): WorkbenchSidePanelState {
   const view = React.useSyncExternalStore(
     subscribe,
     readView,
-    (): SidePanelViewId => "artifacts",
+    (): PanelView => DEFAULT_PANEL_VIEW,
   );
-  const width = React.useSyncExternalStore(
+  const storedWidth = React.useSyncExternalStore(
     subscribe,
-    readWidth,
-    () => SIDE_PANEL_DEFAULT_WIDTH,
+    readStoredWidth,
+    () => null,
+  );
+  const viewportWidth = React.useSyncExternalStore(
+    subscribeViewport,
+    readViewportWidth,
+    () => 1440,
   );
 
   const open = docked ? dockedOpen : slidOpen;
+  const width = docked
+    ? dockedPanelWidth(storedWidth, viewportWidth)
+    : PANEL_OVERLAY_WIDTH;
 
   // Before paint, so the canvas edge starts moving in the same frame as the
   // panel it makes room for.
   React.useLayoutEffect(() => {
     publishToDocument(docked && open, width);
   }, [docked, open, width]);
+
+  // Leaving the Project frame gives the width back.
+  React.useEffect(
+    () => () => {
+      delete document.documentElement.dataset.sidePanel;
+    },
+    [],
+  );
 
   // Motion starts after the first paint, so a page load lays the panel out
   // where it belongs instead of sliding it in.
@@ -173,8 +200,8 @@ export function useWorkbenchSidePanel(): WorkbenchSidePanelState {
     };
   }, []);
 
-  // A panel that slides over the canvas must not survive the trip to a wide
-  // viewport, where it would otherwise open as a docked column nobody asked for.
+  // An overlay must not survive the trip to a wide viewport, where it would
+  // otherwise open as a docked column nobody asked for.
   React.useEffect(() => {
     if (docked && overlayOpen) {
       overlayOpen = false;
@@ -198,12 +225,44 @@ export function useWorkbenchSidePanel(): WorkbenchSidePanelState {
     notify();
   }, []);
 
-  const setView = React.useCallback((next: SidePanelViewId) => {
+  const setView = React.useCallback((next: PanelView) => {
     writeStored(VIEW_KEY, next);
     notify();
   }, []);
 
-  return { docked, open, width, view, setOpen, toggle, setWidth, setView };
+  const openView = React.useCallback(
+    (next: PanelView) => {
+      setView(next);
+      setOpen(true);
+    },
+    [setOpen, setView],
+  );
+
+  const toggleView = React.useCallback(
+    (next: PanelView) => {
+      if (open && view === next) {
+        setOpen(false);
+        return;
+      }
+      openView(next);
+    },
+    [open, openView, setOpen, view],
+  );
+
+  return {
+    tier,
+    presentation,
+    docked,
+    open,
+    width,
+    view,
+    setOpen,
+    toggle,
+    setWidth,
+    setView,
+    toggleView,
+    openView,
+  };
 }
 
 /** Writes a width straight to the document while a resize drag is running. */
@@ -224,52 +283,5 @@ export function endSidePanelResize(): void {
   document.body.classList.remove("grafy-side-panel-resizing");
   if (document.documentElement.dataset.sidePanelMotion === "off") {
     document.documentElement.dataset.sidePanelMotion = "on";
-  }
-}
-
-/**
- * Which Library folders are collapsed. Expansion defaults to open, so only the
- * exceptions are stored and a folder that appears later starts expanded.
- */
-export function useCollapsedFolderKeys(): [
-  Set<string>,
-  (key: string, collapsed: boolean) => void,
-] {
-  const collapsed = React.useSyncExternalStore(
-    subscribe,
-    readCollapsedKeys,
-    () => EMPTY_KEYS,
-  );
-
-  const setCollapsed = React.useCallback((key: string, next: boolean) => {
-    const keys = new Set(readCollapsedKeys());
-    if (next) keys.add(key);
-    else keys.delete(key);
-    writeStored(COLLAPSED_FOLDERS_KEY, JSON.stringify([...keys]));
-    notify();
-  }, []);
-
-  return [collapsed, setCollapsed];
-}
-
-const EMPTY_KEYS = new Set<string>();
-let collapsedCache: { raw: string | null; keys: Set<string> } | null = null;
-
-function readCollapsedKeys(): Set<string> {
-  const raw = readStored(COLLAPSED_FOLDERS_KEY);
-  if (collapsedCache?.raw === raw) return collapsedCache.keys;
-  const keys = new Set<string>(raw === null ? [] : parseKeys(raw));
-  collapsedCache = { raw, keys };
-  return keys;
-}
-
-function parseKeys(raw: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((key): key is string => typeof key === "string")
-      : [];
-  } catch {
-    return [];
   }
 }

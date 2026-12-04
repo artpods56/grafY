@@ -136,13 +136,6 @@ export function CanvasDock({
               mac={mac}
               labelled
             />
-            <span aria-hidden="true" {...stylex.props(s.railDivider)} />
-            <DockCommand
-              id="canvas.runs"
-              commands={commands}
-              mac={mac}
-              labelled={false}
-            />
           </>
         )}
         <div ref={cleanupWrapRef} {...stylex.props(s.shapesMenuWrap)}>

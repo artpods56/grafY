@@ -68,7 +68,7 @@ import {
 import { LibraryArtifactTile } from "./LibraryArtifactTile";
 import { LibraryTree, type LibraryTreeActions } from "./LibraryTree";
 import { panelStyles } from "./panel-styles";
-import { useCollapsedFolderKeys } from "./workbench-side-panel-state";
+import { useCollapsedFolderKeys } from "./library-folder-state";
 
 const NO_KEYS: ReadonlySet<string> = new Set();
 

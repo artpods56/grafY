@@ -8,13 +8,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 export const projectBarStyles = stylex.create({
   bar: {
     position: "absolute",
-    // The Workspace rail's phone header floats over the top edge at 620px
-    // until the compact frame replaces both (slice 07).
-    top: {
-      default: 0,
-      "@media (max-width: 620px)":
-        "calc(var(--grafy-mobile-header-height, 56px) + env(safe-area-inset-top, 0px))",
-    },
+    top: 0,
     insetInline: 0,
     zIndex: layers.frame,
     boxSizing: "border-box",

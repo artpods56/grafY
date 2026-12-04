@@ -65,9 +65,7 @@ test("sign in, create a Graph, and run after a live edit", async ({
   ).toHaveCount(1);
   await expect(screen.getByRole("button", { name: /^Graph: / })).toBeVisible();
   const sectionSelection = await browser.evaluate(() => {
-    const section = document.querySelector(
-      'section[aria-label="Workflow canvas"]',
-    );
+    const section = document.querySelector('section[aria-label="Canvas"]');
     return section ? getComputedStyle(section).userSelect : null;
   });
   expect(sectionSelection).toBe("none");

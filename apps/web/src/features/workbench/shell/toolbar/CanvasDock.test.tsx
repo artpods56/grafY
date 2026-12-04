@@ -74,7 +74,6 @@ describe("CanvasDock", () => {
       "Add files",
       "Note and shapes",
       "Tidy up",
-      "Runs",
     ]);
     React.act(() => button(dock, "Add step").click());
     expect(handlers["canvas.addStep"]).toHaveBeenCalledTimes(1);

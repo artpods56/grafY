@@ -5,43 +5,13 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 export const executionHistoryDrawerStyles = stylex.create({
+  /** Content only: the Runs panel draws the frame around it. */
   drawer: {
-    position: "absolute",
-    zIndex: 35,
-    top: {
-      default: "66px",
-      "@media (max-width: 720px)": "12px",
-      "@media (max-width: 620px)":
-        "calc(var(--grafy-mobile-overlay-top, 68px) + env(safe-area-inset-top, 0px))",
-    },
-    right: {
-      default: "13px",
-      "@media (max-width: 720px)":
-        "calc(12px + env(safe-area-inset-right, 0px))",
-    },
-    bottom: {
-      default: "12px",
-      "@media (max-width: 720px)":
-        "calc(12px + env(safe-area-inset-bottom, 0px))",
-    },
-    left: {
-      default: "auto",
-      "@media (max-width: 720px)":
-        "calc(12px + env(safe-area-inset-left, 0px))",
-    },
-    width: {
-      default: "min(880px, calc(100% - 26px))",
-      "@media (max-width: 720px)": "auto",
-    },
+    flex: 1,
+    minHeight: 0,
     display: "flex",
     flexDirection: "column",
     overflow: "hidden",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens.colorBorderStrong,
-    borderRadius: "12px",
-    backgroundColor: tokens.colorSurface,
-    boxShadow: tokens.shadowNodeSelected,
     color: tokens.colorText,
   },
   header: {

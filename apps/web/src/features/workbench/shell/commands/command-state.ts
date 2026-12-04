@@ -143,7 +143,6 @@ const REASON_KEYS = new Set<string>([
   "canvas.reason.notRunnable",
   "canvas.reason.inLibrary",
   "canvas.reason.loading",
-  "canvas.runs.unsaved",
   "graph.switch.blocked",
 ]);
 
@@ -209,7 +208,6 @@ export function commandStates(
     "canvas.zoomReset": shown(ctx.canvasReady),
     "canvas.show": held ? shown(ctx.canvasReady) : HIDDEN,
     "project.copyLink": ctx.canCopyLink ? SHOWN : HIDDEN,
-    "canvas.runs": shown(ctx.projectSaved, "canvas.runs.unsaved"),
     "dev.layoutSettings": ctx.devTools
       ? shown(ctx.canCleanUpCanvas, tidyReason)
       : HIDDEN,
@@ -270,6 +268,10 @@ export function commandStates(
     "canvas.clearSelection": held || sel.pipeCount > 0 ? SHOWN : HIDDEN,
 
     "graph.switch": ctx.projectSaved ? SHOWN : HIDDEN,
+    "panel.files": SHOWN,
+    "panel.steps": SHOWN,
+    "panel.runs": SHOWN,
+    "panel.toggle": SHOWN,
     "graph.openCall":
       one?.kind === "step" && ctx.selectedIsCall
         ? shown(ctx.canSwitchGraph, "graph.switch.blocked")

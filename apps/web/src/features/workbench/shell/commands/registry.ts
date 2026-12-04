@@ -1,6 +1,7 @@
 import { canvasCommands } from "./groups/canvas";
 import { graphCommands } from "./groups/graph";
 import { helpCommands } from "./groups/help";
+import { panelCommands } from "./groups/panels";
 import { selectionCommands } from "./groups/selection";
 import type { CommandSpec, CommandSurface } from "./types";
 
@@ -14,6 +15,7 @@ const ALL_COMMANDS = [
   ...canvasCommands,
   ...selectionCommands,
   ...graphCommands,
+  ...panelCommands,
   ...helpCommands,
 ] as const;
 

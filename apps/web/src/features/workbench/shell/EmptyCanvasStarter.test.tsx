@@ -22,7 +22,8 @@ async function renderStarter(
   props: Partial<React.ComponentProps<typeof EmptyCanvasStarter>> = {},
 ) {
   const onFiles = vi.fn();
-  const onBrowseSteps = vi.fn();
+  const onChooseFromLibrary = vi.fn();
+  const onAddStep = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -32,17 +33,18 @@ async function renderStarter(
       <EmptyCanvasStarter
         status={null}
         onFiles={onFiles}
-        onBrowseSteps={onBrowseSteps}
+        onChooseFromLibrary={onChooseFromLibrary}
+        onAddStep={onAddStep}
         {...props}
       />,
     );
   });
-  return { container, onFiles, onBrowseSteps };
+  return { container, onFiles, onChooseFromLibrary, onAddStep };
 }
 
 function buttonNamed(container: ParentNode, name: string): HTMLButtonElement {
-  const match = [...container.querySelectorAll("button")].find((candidate) =>
-    candidate.textContent?.includes(name),
+  const match = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent?.trim() === name,
   );
   if (!(match instanceof HTMLButtonElement)) {
     throw new Error(`Button not found: ${name}`);
@@ -51,27 +53,47 @@ function buttonNamed(container: ParentNode, name: string): HTMLButtonElement {
 }
 
 describe("EmptyCanvasStarter", () => {
-  it("offers a drop and the step list", async () => {
+  it("starts with the sources: Add files, Choose from Library, Add a step", async () => {
     const { container } = await renderStarter();
+    expect(container.textContent).toContain("Start with your sources");
     expect(container.textContent).toContain(
-      "Drop a scanned page, PDF, or spreadsheet here",
+      "You can also drop files anywhere on the canvas.",
     );
-    expect(container.textContent).toContain("Browse steps");
-    expect(container.textContent).not.toContain("Create artifact");
+    expect(
+      [...container.querySelectorAll("button")].map((button) =>
+        button.textContent?.trim(),
+      ),
+    ).toEqual(["Add files", "Choose from Library", "Add a step"]);
   });
 
-  it("offers creating an artifact when that action is provided", async () => {
-    const onCreateArtifact = vi.fn();
-    const { container } = await renderStarter({ onCreateArtifact });
-    expect(container.textContent).toContain("Create artifact");
+  it("carries the canvas-chrome mark and stops a press from reaching the canvas", async () => {
+    const seen = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
     await act(async () => {
-      buttonNamed(container, "Create artifact").click();
+      root.render(
+        // The canvas root's own React pointer handler, as in CellCanvas.
+        <div onPointerDown={seen}>
+          <EmptyCanvasStarter
+            status={null}
+            onFiles={vi.fn()}
+            onChooseFromLibrary={vi.fn()}
+            onAddStep={vi.fn()}
+          />
+        </div>,
+      );
     });
-    expect(onCreateArtifact).toHaveBeenCalledTimes(1);
+    const card = container.querySelector('[data-cell-canvas-chrome="true"]');
+    expect(card).not.toBeNull();
+    card!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(seen).not.toHaveBeenCalled();
   });
 
-  it("sends a chosen file and a request to browse steps", async () => {
-    const { container, onFiles, onBrowseSteps } = await renderStarter();
+  it("sends a chosen file, opens the Library and the step picker", async () => {
+    const { container, onFiles, onChooseFromLibrary, onAddStep } =
+      await renderStarter();
     const file = new File(["scan"], "page.png", { type: "image/png" });
     const input =
       container.querySelector<HTMLInputElement>('input[type="file"]');
@@ -90,29 +112,24 @@ describe("EmptyCanvasStarter", () => {
     });
     expect(onFiles).toHaveBeenCalledWith([file]);
 
-    await act(async () => {
-      buttonNamed(container, "Browse steps").click();
-    });
-    expect(onBrowseSteps).toHaveBeenCalledOnce();
+    await act(async () =>
+      buttonNamed(container, "Choose from Library").click(),
+    );
+    expect(onChooseFromLibrary).toHaveBeenCalledOnce();
+    await act(async () => buttonNamed(container, "Add a step").click());
+    expect(onAddStep).toHaveBeenCalledOnce();
   });
 
-  it("keeps Browse steps available while an upload is in progress", async () => {
-    const { container, onFiles, onBrowseSteps } = await renderStarter({
+  it("keeps Add a step available while an upload is in progress", async () => {
+    const { container, onFiles } = await renderStarter({
       status: "Uploading page.png",
     });
-    const drop = buttonNamed(
-      container,
-      "Drop a scanned page, PDF, or spreadsheet here",
+
+    expect(buttonNamed(container, "Add files").disabled).toBe(true);
+    expect(buttonNamed(container, "Add a step").disabled).toBe(false);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      "Uploading page.png",
     );
-    const browse = buttonNamed(container, "Browse steps");
-
-    expect(drop.disabled).toBe(true);
-    expect(browse.disabled).toBe(false);
-
-    await act(async () => {
-      browse.click();
-    });
-    expect(onBrowseSteps).toHaveBeenCalledOnce();
     expect(onFiles).not.toHaveBeenCalled();
   });
 });

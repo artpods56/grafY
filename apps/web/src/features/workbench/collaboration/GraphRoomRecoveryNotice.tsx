@@ -99,13 +99,8 @@ const s = stylex.create({
   notice: {
     position: "absolute",
     zIndex: 35,
-    // Under the project bar, and at 620px under the fixed phone header too.
-    // Keep the 16px inset, measured from the bars plus the safe area.
-    top: {
-      default: "calc(var(--grafy-project-bar-height, 48px) + 16px)",
-      "@media (max-width: 620px)":
-        "calc(var(--grafy-mobile-header-height) + var(--grafy-project-bar-height, 48px) + 16px + env(safe-area-inset-top))",
-    },
+    // Under the project bar, with a 16px inset.
+    top: "calc(var(--grafy-project-bar-height, 48px) + 16px)",
     left: "50%",
     width: "min(680px, calc(100% - 32px))",
     display: "flex",
