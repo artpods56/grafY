@@ -356,6 +356,56 @@ async def test_runs_list_newest_first_and_active_only_within_one_workspace(
 
 
 @pytest.mark.asyncio
+async def test_runs_list_one_graph_and_page_back_from_a_cursor(
+    database: Database,
+) -> None:
+    await _seed_project(database, WORKSPACE_ONE, PROJECT_ID)
+
+    def run(ident: int, created_at: datetime, graph_id: str = "root") -> Run:
+        made = _run(created_at=created_at)
+        made.id = UUID(int=ident)
+        made.graph_id = graph_id
+        return made
+
+    newest = run(9, T3)
+    # One instant, told apart by id ascending, as the unfiltered list orders them.
+    tied_low = run(2, T2)
+    elsewhere = run(3, T2, graph_id="side")
+    tied_high = run(5, T2)
+    oldest = run(1, T1)
+    async with database.sessions.begin() as session:
+        runs = SqlRunRepository(session)
+        for made in (newest, tied_low, elsewhere, tied_high, oldest):
+            await runs.add(made)
+    async with database.sessions() as session:
+        runs = SqlRunRepository(session)
+
+        async def listed(**query: object) -> list[UUID]:
+            found = await runs.list_for_project(WORKSPACE_ONE, PROJECT_ID, **query)  # type: ignore[arg-type]
+            return [made.id for made in found]
+
+        assert await listed() == [
+            newest.id,
+            tied_low.id,
+            elsewhere.id,
+            tied_high.id,
+            oldest.id,
+        ]
+        assert await listed(graph_id="root") == [
+            newest.id,
+            tied_low.id,
+            tied_high.id,
+            oldest.id,
+        ]
+        assert await listed(graph_id="root", before=tied_low, limit=2) == [
+            tied_high.id,
+            oldest.id,
+        ]
+        assert await listed(before=elsewhere) == [tied_high.id, oldest.id]
+        assert await listed(before=oldest) == []
+
+
+@pytest.mark.asyncio
 async def test_save_transitions_only_the_run_of_the_scoped_identity(
     database: Database,
 ) -> None:

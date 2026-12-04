@@ -396,13 +396,32 @@ class RunService:
         workspace_id: UUID,
         project_id: UUID,
         active_only: bool = False,
+        graph_id: str | None = None,
+        before: UUID | None = None,
         limit: int = 50,
     ) -> list[Run]:
+        """The Project's Runs newest first, optionally of one Graph.
+
+        ``before`` names the last Run of the page a client holds; the page after
+        it starts at the next older Run. A Run this Project does not hold is
+        ``RunNotFoundError``, like reading it.
+        """
+
         async with self._uow_factory() as uow:
+            cursor = None
+            if before is not None:
+                cursor = await uow.runs.get(workspace_id, project_id, before)
+                if cursor is None:
+                    raise RunNotFoundError(
+                        f"Project {project_id} of workspace {workspace_id} has no "
+                        f"run {before}"
+                    )
             return await uow.runs.list_for_project(
                 workspace_id,
                 project_id,
                 active_only=active_only,
+                graph_id=graph_id,
+                before=cursor,
                 limit=limit,
             )
 

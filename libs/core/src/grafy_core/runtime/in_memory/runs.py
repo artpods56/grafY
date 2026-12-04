@@ -69,6 +69,8 @@ class InMemoryRunRepository(RunRepositoryPort):
         project_id: UUID,
         *,
         active_only: bool = False,
+        graph_id: str | None = None,
+        before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
         runs = [
@@ -77,6 +79,8 @@ class InMemoryRunRepository(RunRepositoryPort):
             if run.workspace_id == workspace_id
             and run.project_id == project_id
             and (not active_only or run.status is RunStatus.RUNNING)
+            and (graph_id is None or run.graph_id == graph_id)
+            and (before is None or listed_after(run, before))
         ]
         return newest_first(
             runs, stamp=lambda run: run.created_at, ident=lambda run: run.id
@@ -94,6 +98,14 @@ class InMemoryRunRepository(RunRepositoryPort):
             run.error_code = "interrupted"
             run.error_detail = None
         return [replace(run) for run in unfinished]
+
+
+def listed_after(run: Run, cursor: Run) -> bool:
+    """Whether ``run`` comes after ``cursor`` newest first, ids ascending on ties."""
+
+    if run.created_at != cursor.created_at:
+        return run.created_at < cursor.created_at
+    return str(run.id) > str(cursor.id)
 
 
 @final
