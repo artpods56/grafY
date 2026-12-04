@@ -1,0 +1,65 @@
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+
+test("on a phone: sign in, add a step from the tab bar, and run it", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  await screen.getByRole("button", { name: "Continue with SSO" }).click();
+  // The rail and its account email are hidden at this width.
+  const newProject = screen
+    .getByRole("button", { name: "New project" })
+    .first();
+  await expect(newProject).toBeVisible({ timeout: 120_000 });
+
+  await newProject.click();
+  await expect(browser).toHaveURL(/\/workspaces\/[^/]+\/projects\/new$/, {
+    timeout: 120_000,
+  });
+  const touchAction = await browser.evaluate(() => {
+    const shell = document.querySelector('section[aria-label="Canvas"]');
+    const main = shell?.closest("main");
+    return main ? getComputedStyle(main).touchAction : null;
+  });
+  expect(touchAction).toBe("pan-x pan-y");
+
+  const tabs = screen.getByRole("navigation", { name: "Project tabs" });
+  await tabs.getByRole("button", { name: "Add", exact: true }).click();
+  await screen.getByRole("button", { name: "Add step", exact: true }).click();
+  const search = screen.getByRole("textbox", {
+    name: "Search steps",
+    exact: true,
+  });
+  await search.fill("Text input");
+  await screen.getByRole("option", { name: /^Text input/ }).dblclick();
+
+  const node = browser
+    .locator('[data-cell-card="true"]')
+    .filter({ hasText: "Text input" });
+  await expect(node).toHaveCount(1);
+  await node.getByRole("textbox").fill("Hello from a phone");
+  await expect(screen.getByRole("status", { name: "Sync status" })).toHaveText(
+    /Saved/,
+  );
+  await expect(browser).toHaveURL(
+    /\/workspaces\/[^/]+\/projects\/[0-9a-f-]{36}$/,
+  );
+
+  // Holding the card swaps the tab bar for the selection action bar.
+  await node.getByText("Text input", { exact: true }).click();
+  const selection = screen.getByRole("toolbar", { name: "Selection actions" });
+  await expect(selection).toBeVisible();
+  await selection.getByRole("button", { name: "Clear selection" }).click();
+  await expect(
+    screen.getByRole("navigation", { name: "Project tabs" }),
+  ).toBeVisible();
+
+  await node
+    .getByRole("button", { name: "Run Text input", exact: true })
+    .click();
+  await expect(
+    node.getByRole("status", { name: "Text input done", exact: true }),
+  ).toBeVisible();
+});

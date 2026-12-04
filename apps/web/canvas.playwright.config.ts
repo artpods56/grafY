@@ -5,7 +5,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./tests",
-  testMatch: "canvas.playwright.ts",
+  testMatch: ["canvas.playwright.ts", "sheets.playwright.ts"],
   outputDir: "./output/playwright/canvas",
   workers: 1,
   timeout: 60_000,
