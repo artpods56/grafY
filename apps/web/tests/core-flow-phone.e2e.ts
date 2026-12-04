@@ -56,9 +56,8 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
     screen.getByRole("navigation", { name: "Project tabs" }),
   ).toBeVisible();
 
-  await node
-    .getByRole("button", { name: "Run Text input", exact: true })
-    .click();
+  // The top bar's Run: "Run 1" on screen, the full label as its name.
+  await screen.getByRole("button", { name: /^Run \d+ steps?$/ }).click();
   await expect(
     node.getByRole("status", { name: "Text input done", exact: true }),
   ).toBeVisible();
