@@ -1544,6 +1544,10 @@ function WorkbenchBody({
           step: failedNode.data.spec.title,
           titleOf: (id) =>
             nodes.find((node) => node.id === id)?.data.spec.title,
+          inputTitleOf: (id, portName) =>
+            nodes
+              .find((node) => node.id === id)
+              ?.data.spec.inputs.find((port) => port.name === portName)?.title,
           engines: runFlow.enginesOf(failedNode.id),
         })
       : null;

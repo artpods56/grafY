@@ -762,6 +762,10 @@ export function buildWorkbenchCellScene({
   const nodeRunState: Record<string, CellNodeRunState> = {};
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const titleOf = (nodeId: string) => nodeById.get(nodeId)?.data.spec.title;
+  const inputTitleOf = (nodeId: string, portName: string) =>
+    nodeById
+      .get(nodeId)
+      ?.data.spec.inputs.find((port) => port.name === portName)?.title;
   for (const node of nodes) {
     const instance = nodeInstanceStates[node.id];
     const isProvider = isServiceProviderNode(node.data.spec);
@@ -786,7 +790,7 @@ export function buildWorkbenchCellScene({
         status: status.status,
         instance,
         registry,
-        failureContext: { titleOf, engines },
+        failureContext: { titleOf, inputTitleOf, engines },
       }),
     };
   }

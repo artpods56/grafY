@@ -19,6 +19,36 @@ describe("legacyFailureText", () => {
     });
   });
 
+  it("unwraps a node's own sentence from the runner's wrapper", () => {
+    expect(
+      legacyFailureCopy(
+        "Node 'node-1' operator text.transliterate_cyrillic@1 failed (operator_failure): Connect Text or Recognized text to transliterate",
+        { step: "Transliterate Cyrillic" },
+      ).sentence,
+    ).toBe(
+      "Transliterate Cyrillic: Connect Text or Recognized text to transliterate",
+    );
+  });
+
+  it("reads the planner's unconnected required input", () => {
+    expect(
+      legacyFailureCopy(
+        "Node 'ocr-1' (ocr.read_document@1) required input 'document' has no incoming connection",
+        {
+          step: "Document OCR",
+          inputTitleOf: (nodeId, port) =>
+            nodeId === "ocr-1" && port === "document"
+              ? "Scan or PDF"
+              : undefined,
+        },
+      ),
+    ).toMatchObject({
+      code: "missing_input",
+      sentence: "Document OCR needs “Scan or PDF” before it can run.",
+      actionLabel: "Show step",
+    });
+  });
+
   it("reads a missing input sentence", () => {
     expect(
       legacyFailureFacts("Summary needs “Text” connected before it can run.", {

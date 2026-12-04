@@ -184,7 +184,8 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     others,
     canStart,
     draft,
-    saving: !canRunNow && !running,
+    // A draft has no instances yet: it is about to save, not up to date.
+    saving: (draft || !canRunNow) && !running,
   });
   const working = running
     ? steps.find(
