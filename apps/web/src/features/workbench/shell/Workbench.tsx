@@ -32,6 +32,7 @@ import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
 import { DialogHost } from "./dialogs/DialogHost";
+import { useShellUi } from "./session/useShellUi";
 import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
 import { NoticeHost } from "./notices/NoticeHost";
 import { SelectionBar } from "./toolbar/SelectionBar";
@@ -276,17 +277,17 @@ function WorkbenchBody({
       bindings: [],
       annotations: [],
     });
-  const authoring = useWorkbenchAuthoringReducer<
-    ContextualDiscoverySession,
-    CanvasMenuRequest
-  >({
+  const shellUi = useShellUi<ContextualDiscoverySession, CanvasMenuRequest>({
+    onCloseGridPanel: closeGridPanel,
+  });
+  const authoring = useWorkbenchAuthoringReducer({
     localAuthoringEnabledRef,
     localAuthoringBlockedMessageRef,
     nodeRegistry: registry ?? null,
     roomCommandSyncRef,
     setArtifactViewers,
     setRunError,
-    onCloseGridPanel: closeGridPanel,
+    onBatchApplied: shellUi.onAuthoringBatchApplied,
   });
   const {
     authoredDocument,
@@ -302,10 +303,13 @@ function WorkbenchBody({
     applyNodesSnapshot,
     replaceDocument: replaceAuthoredDocument,
     applyAuthoringCommands,
+    fitRevision,
+    requestCanvasRefit,
+  } = authoring;
+  const {
     canvasUpload,
     collapsedAppendices,
     configSections,
-    fitRevision,
     libraryOpen,
     libraryInsertAt,
     setLibraryOpen,
@@ -322,8 +326,14 @@ function WorkbenchBody({
     setPendingConnectionRoute,
     pendingFolderDrop,
     setPendingFolderDrop,
-    requestCanvasRefit,
-  } = authoring;
+    runsTarget,
+    openRuns,
+    closeRuns,
+    resetForProject: resetShellUiForProject,
+  } = shellUi;
+  React.useLayoutEffect(() => {
+    resetShellUiForProject();
+  }, [projectId, resetShellUiForProject, workspaceId]);
   const graphSemantics = React.useMemo(
     () => (registry ? resolveGraphSemantics(authoredDocument, registry) : null),
     [authoredDocument, registry],
@@ -716,9 +726,6 @@ function WorkbenchBody({
     openGraphRuns,
     cancellingRunIds,
     cancelGraphRun,
-    executionHistoryTarget,
-    openExecutionHistory,
-    closeExecutionHistory,
   } = run;
 
   if (sync.projectCatalog.key !== projectCatalog.key) {
@@ -1214,6 +1221,7 @@ function WorkbenchBody({
     mutateCache,
     toastManager,
     authoring,
+    shellUi,
     authoredDocument,
     localAuthoringEnabled,
     localAuthoringEnabledRef,
@@ -1707,7 +1715,7 @@ function WorkbenchBody({
               setLibraryOpen(false);
               setLabPanelOpen(false);
               executionHistoryReturnFocusRef.current = button;
-              openExecutionHistory({ nodeId: null, executionId: null });
+              openRuns({ nodeId: null, executionId: null });
             }}
             cleanupWrapRef={cleanupWrapRef}
             cleanupPanelOpen={cleanupPanelOpen}
@@ -1778,9 +1786,9 @@ function WorkbenchBody({
         onDismissCleanup={cleanup.dismissToast}
       />
 
-      {executionHistoryTarget ? (
+      {runsTarget ? (
         <ExecutionHistoryDrawer
-          key={`${projectId ?? "unsaved"}:${executionHistoryTarget.nodeId ?? "all"}:${executionHistoryTarget.executionId ?? "latest"}`}
+          key={`${projectId ?? "unsaved"}:${runsTarget.nodeId ?? "all"}:${runsTarget.executionId ?? "latest"}`}
           workspaceId={workspaceId}
           // A Run is a demand inside a Project: without this the drawer's read key
           // never resolves and it can only ever say "open a saved project", which
@@ -1789,7 +1797,7 @@ function WorkbenchBody({
           projectId={projectId}
           graphId={openGraphId}
           returnFocusRef={executionHistoryReturnFocusRef}
-          onClose={closeExecutionHistory}
+          onClose={closeRuns}
         />
       ) : null}
 
@@ -1823,7 +1831,7 @@ function WorkbenchBody({
             return;
           }
           executionHistoryReturnFocusRef.current = null;
-          openExecutionHistory({ nodeId: null, executionId: null });
+          openRuns({ nodeId: null, executionId: null });
         }}
       />
 

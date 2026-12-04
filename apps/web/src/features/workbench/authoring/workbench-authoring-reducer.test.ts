@@ -17,7 +17,6 @@ import {
   type ArtifactViewerEdge,
   type ArtifactViewerNode,
 } from "../artifacts/artifact-viewer";
-import type { PendingConnectionRoute } from "./ConnectionRouteDialog";
 import {
   authoredGraphDocument,
   createSavedGraphRequest,
@@ -27,26 +26,19 @@ import {
 import type { NodeOverlays } from "./graph-document-adapter";
 import { useWorkbenchAuthoringReducer } from "./useWorkbenchAuthoringReducer";
 import {
-  initialWorkbenchAuthoringUiState,
-  workbenchAuthoringUiReducer,
-  type PendingFolderDropState,
-  type WorkbenchAuthoringUiAction,
-  type WorkbenchAuthoringUiEffect,
-  type WorkbenchAuthoringUiState,
+  initialWorkbenchAuthoringState,
+  workbenchAuthoringReducer,
+  type WorkbenchAuthoringAction,
+  type WorkbenchAuthoringState,
 } from "./workbench-authoring-reducer";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-type Discovery = { readonly id: string };
-type Menu = { readonly kind: "node"; readonly nodeId: string };
-type State = WorkbenchAuthoringUiState<Discovery, Menu>;
-type Action = WorkbenchAuthoringUiAction<Discovery, Menu>;
+type State = WorkbenchAuthoringState;
+type Action = WorkbenchAuthoringAction;
 
-const reducer = workbenchAuthoringUiReducer<Discovery, Menu>;
+const reducer = workbenchAuthoringReducer;
 const BLOCKED = "Editing is paused.";
-const externalCloses: WorkbenchAuthoringUiEffect[] = [
-  { kind: "closeGridPanel" },
-];
 
 const idleOverlay: NodeOverlays[string] = {
   run: null,
@@ -200,7 +192,7 @@ function mappedStepDocument(): AuthoredGraphDocument {
 }
 
 function freshState(patch: Partial<State> = {}): State {
-  return { ...initialWorkbenchAuthoringUiState<Discovery, Menu>(), ...patch };
+  return { ...initialWorkbenchAuthoringState(), ...patch };
 }
 
 function applyAction(
@@ -221,32 +213,10 @@ function transition(state: State, action: Action) {
   return runEffectReducer(reducer, state, action);
 }
 
-function routeFixture(): PendingConnectionRoute {
-  return {
-    connection: {
-      source: "alpha",
-      sourcePort: "out",
-      target: "beta",
-      targetPort: "in",
-    },
-    collectionMode: "direct",
-    candidates: [],
-    source: { nodeTitle: "Alpha", portName: "out", artifactType: "page" },
-    target: { nodeTitle: "Beta", portName: "in", artifactType: "page" },
-  };
-}
-
-function folderDrop(): PendingFolderDropState {
-  return {
-    drop: { folderName: "Photos", groups: [], canPlaceAll: true },
-    destination: { kind: "canvas", point: { x: 12, y: 40 } },
-  };
-}
-
-describe("workbenchAuthoringUiReducer", () => {
+describe("workbenchAuthoringReducer", () => {
   it("starts from an empty untitled document", () => {
-    const state = initialWorkbenchAuthoringUiState();
-    expect(state.document).toBe(initialWorkbenchAuthoringUiState().document);
+    const state = initialWorkbenchAuthoringState();
+    expect(state.document).toBe(initialWorkbenchAuthoringState().document);
     expect(state.document).toMatchObject({
       name: "Untitled workflow",
       nodes: [],
@@ -254,7 +224,6 @@ describe("workbenchAuthoringUiReducer", () => {
       origins: [],
       agents: [],
     });
-    expect(state.popover).toEqual({ kind: "none" });
     expect(state.fitRevision).toBe(0);
     expect(state.error).toBeNull();
   });
@@ -298,7 +267,10 @@ describe("workbenchAuthoringUiReducer", () => {
       );
       expect(result.state.document.name).toBe("Remote");
       expect(result.state.error).toBeNull();
-      expect(result.effects).toEqual([{ kind: "clearRunError" }]);
+      expect(result.effects).toEqual([
+        { kind: "clearRunError" },
+        { kind: "batchApplied" },
+      ]);
     });
 
     it("syncs the batch against the document from before the command", () => {
@@ -307,12 +279,9 @@ describe("workbenchAuthoringUiReducer", () => {
         document: before,
         error: "stale authoring error",
         positionOverrides: { alpha: { x: 9, y: 8 } },
-        pendingConnectionRoute: routeFixture(),
         selectedNodeIds: new Set(["alpha", "gone"]),
         selectedEdgeIds: new Set(["missing-edge"]),
         selectedAgentIds: new Set(["missing-agent"]),
-        canvasUpload: "Uploading 1 of 2…",
-        collapsedAppendices: new Set(["alpha"]),
         fitRevision: 4,
       });
       const commands: GraphCommand[] = [
@@ -322,16 +291,14 @@ describe("workbenchAuthoringUiReducer", () => {
       expect(result.state.document.name).toBe("After");
       expect(result.state.error).toBeNull();
       expect(result.state.positionOverrides).toEqual({});
-      expect(result.state.pendingConnectionRoute).toBeNull();
       expect([...result.state.selectedNodeIds]).toEqual(["alpha"]);
       expect(result.state.selectedEdgeIds.size).toBe(0);
       expect(result.state.selectedAgentIds.size).toBe(0);
-      expect(result.state.canvasUpload).toBe("Uploading 1 of 2…");
-      expect([...result.state.collapsedAppendices]).toEqual(["alpha"]);
       expect(result.state.fitRevision).toBe(4);
       expect(result.effects).toEqual([
         { kind: "clearRunError" },
         { kind: "syncRoomCommands", commands: [...commands], before },
+        { kind: "batchApplied" },
       ]);
     });
 
@@ -384,12 +351,6 @@ describe("workbenchAuthoringUiReducer", () => {
         selectedNodeIds: new Set(["alpha", "beta", "gamma"]),
         selectedEdgeIds: new Set(["link", "other"]),
         selectedAgentIds: new Set(["keeper", "leaving"]),
-        popover: {
-          kind: "inspectedPipe",
-          graphId: "graph-1",
-          pipeId: "link",
-          anchor: { x: 1, y: 2 },
-        },
       });
       const commands: GraphCommand[] = [
         { kind: "remove_nodes", node_ids: ["beta"] },
@@ -409,7 +370,6 @@ describe("workbenchAuthoringUiReducer", () => {
       expect(result.state.selectedEdgeIds.size).toBe(0);
       expect([...result.state.selectedAgentIds]).toEqual(["keeper"]);
       expect(result.state.nodeOverlays).toEqual({ alpha: idleOverlay });
-      expect(result.state.popover).toEqual(state.popover);
       expect(result.effects).toEqual([
         { kind: "pruneArtifactViewerEdges", nodeIds: ["beta"] },
         { kind: "clearRunError" },
@@ -418,6 +378,7 @@ describe("workbenchAuthoringUiReducer", () => {
           commands: [...commands],
           before: document,
         },
+        { kind: "batchApplied" },
       ]);
     });
 
@@ -440,6 +401,7 @@ describe("workbenchAuthoringUiReducer", () => {
           nodeIds: ["alpha", "beta", "beta"],
         },
         { kind: "clearRunError" },
+        { kind: "batchApplied" },
       ]);
     });
 
@@ -475,6 +437,7 @@ describe("workbenchAuthoringUiReducer", () => {
           ],
           before,
         },
+        { kind: "batchApplied" },
       ]);
     });
 
@@ -624,6 +587,7 @@ describe("workbenchAuthoringUiReducer", () => {
           ],
           before,
         },
+        { kind: "batchApplied" },
       ]);
     });
 
@@ -654,14 +618,16 @@ describe("workbenchAuthoringUiReducer", () => {
         {
           kind: "syncRoomCommands",
           commands: [{ kind: "rename_graph", name: "First" }],
-          before: initialWorkbenchAuthoringUiState().document,
+          before: initialWorkbenchAuthoringState().document,
         },
+        { kind: "batchApplied" },
         { kind: "clearRunError" },
         {
           kind: "syncRoomCommands",
           commands: [{ kind: "rename_graph", name: "Second" }],
           before: expect.objectContaining({ name: "First" }),
         },
+        { kind: "batchApplied" },
       ]);
     });
   });
@@ -676,8 +642,6 @@ describe("workbenchAuthoringUiReducer", () => {
         selectedEdgeIds: new Set(["edge"]),
         selectedAgentIds: new Set(["agent"]),
         positionOverrides: { alpha: { x: 3, y: 4 } },
-        popover: { kind: "library", insertAt: { x: 1, y: 1 } },
-        pendingConnectionRoute: routeFixture(),
       });
       const result = transition(state, {
         kind: "replaceDocument",
@@ -696,13 +660,6 @@ describe("workbenchAuthoringUiReducer", () => {
       expect(result.state.selectedEdgeIds.size).toBe(0);
       expect(result.state.selectedAgentIds.size).toBe(0);
       expect(result.state.positionOverrides).toEqual({});
-      expect(result.state.popover).toEqual({
-        kind: "library",
-        insertAt: { x: 1, y: 1 },
-      });
-      expect(result.state.pendingConnectionRoute).toBe(
-        state.pendingConnectionRoute,
-      );
       expect(result.effects).toEqual([]);
     });
 
@@ -773,60 +730,7 @@ describe("workbenchAuthoringUiReducer", () => {
       expect(result.effects).toEqual([]);
     });
 
-    it("opens and closes one card's config section without touching another's", () => {
-      const opened = transition(freshState(), {
-        kind: "setConfigSection",
-        cardId: "card-1",
-        sectionKey: "advanced",
-        open: true,
-      });
-      expect(opened.state.configSections).toEqual({
-        "card-1": { advanced: true },
-      });
-      const nested = transition(opened.state, {
-        kind: "setConfigSection",
-        cardId: "card-1",
-        sectionKey: "object:style",
-        open: true,
-      });
-      const closed = transition(nested.state, {
-        kind: "setConfigSection",
-        cardId: "card-1",
-        sectionKey: "advanced",
-        open: false,
-      });
-      expect(closed.state.configSections).toEqual({
-        "card-1": { advanced: false, "object:style": true },
-      });
-      const same = transition(closed.state, {
-        kind: "setConfigSection",
-        cardId: "card-1",
-        sectionKey: "advanced",
-        open: false,
-      });
-      expect(same.state).toBe(closed.state);
-      expect(same.effects).toEqual([]);
-    });
-
-    it("toggles appendix membership and bumps the fit revision", () => {
-      const once = transition(freshState(), {
-        kind: "toggleAppendix",
-        cardId: "card-1",
-      });
-      expect([...once.state.collapsedAppendices]).toEqual(["card-1"]);
-      const twice = transition(once.state, {
-        kind: "toggleAppendix",
-        cardId: "card-1",
-      });
-      expect(twice.state.collapsedAppendices.size).toBe(0);
-      const other = transition(once.state, {
-        kind: "toggleAppendix",
-        cardId: "card-2",
-      });
-      expect([...other.state.collapsedAppendices].sort()).toEqual([
-        "card-1",
-        "card-2",
-      ]);
+    it("bumps the fit revision", () => {
       const fitted = runEffectSequence(
         reducer,
         freshState({ fitRevision: 3 }),
@@ -836,206 +740,7 @@ describe("workbenchAuthoringUiReducer", () => {
     });
   });
 
-  describe("popovers", () => {
-    const anchor = { x: 8, y: 9 };
-    const session: Discovery = { id: "discovery" };
-    const request: Menu = { kind: "node", nodeId: "alpha" };
-
-    it("opens the library and the shapes menu exclusively", () => {
-      const opened = transition(freshState(), {
-        kind: "toggleLibrary",
-        insertAt: anchor,
-      });
-      expect(opened.state.popover).toEqual({
-        kind: "library",
-        insertAt: anchor,
-      });
-      expect(opened.effects).toEqual(externalCloses);
-
-      const shapes = transition(opened.state, { kind: "toggleShapesMenu" });
-      expect(shapes.state.popover).toEqual({ kind: "shapesMenu" });
-      expect(shapes.effects).toEqual(externalCloses);
-
-      const closed = transition(shapes.state, { kind: "toggleShapesMenu" });
-      expect(closed.state.popover).toEqual({ kind: "none" });
-      expect(closed.effects).toEqual([]);
-
-      const reopened = transition(closed.state, {
-        kind: "setShapesMenuOpen",
-        open: true,
-      });
-      expect(reopened.state.popover).toEqual({ kind: "shapesMenu" });
-      expect(reopened.effects).toEqual(externalCloses);
-      const again = transition(reopened.state, {
-        kind: "setShapesMenuOpen",
-        open: true,
-      });
-      expect(again.state).toBe(reopened.state);
-      expect(again.effects).toEqual(externalCloses);
-    });
-
-    it("closes a popover only when that popover is the one open", () => {
-      const library = transition(freshState(), {
-        kind: "setLibraryOpen",
-        open: true,
-        insertAt: anchor,
-      });
-      const falseShapes = transition(library.state, {
-        kind: "setShapesMenuOpen",
-        open: false,
-      });
-      expect(falseShapes.state).toBe(library.state);
-      expect(falseShapes.effects).toEqual([]);
-
-      const samePoint = transition(library.state, {
-        kind: "setLibraryOpen",
-        open: true,
-        insertAt: { x: anchor.x, y: anchor.y },
-      });
-      expect(samePoint.state).toBe(library.state);
-      expect(samePoint.effects).toEqual(externalCloses);
-
-      const moved = transition(library.state, {
-        kind: "setLibraryOpen",
-        open: true,
-        insertAt: { x: 0, y: 1 },
-      });
-      expect(moved.state.popover).toEqual({
-        kind: "library",
-        insertAt: { x: 0, y: 1 },
-      });
-
-      const shut = transition(moved.state, {
-        kind: "setLibraryOpen",
-        open: false,
-      });
-      expect(shut.state.popover).toEqual({ kind: "none" });
-      expect(shut.effects).toEqual([]);
-
-      const fromShapes = transition(shut.state, { kind: "toggleLibrary" });
-      expect(fromShapes.state.popover).toEqual({
-        kind: "library",
-        insertAt: null,
-      });
-      const toggledShut = transition(fromShapes.state, {
-        kind: "toggleLibrary",
-        insertAt: anchor,
-      });
-      expect(toggledShut.state.popover).toEqual({ kind: "none" });
-      expect(toggledShut.effects).toEqual([]);
-    });
-
-    it("walks discovery, pipe inspection, and the context menu", () => {
-      const result = runEffectSequence(reducer, freshState(), [
-        { kind: "openContextualDiscovery", session },
-        { kind: "openContextualDiscovery", session },
-        {
-          kind: "toggleInspectedPipe",
-          graphId: "graph-1",
-          pipeId: "pipe-1",
-          anchor,
-        },
-        { kind: "closeContextualDiscovery" },
-        { kind: "pruneInspectedPipes", pipeIds: ["pipe-2"] },
-        {
-          kind: "toggleInspectedPipe",
-          graphId: null,
-          pipeId: "pipe-2",
-          anchor,
-        },
-        { kind: "pruneInspectedPipes", pipeIds: ["pipe-2"] },
-        { kind: "openContextMenu", request },
-        { kind: "closeInspectedPipe" },
-        { kind: "closeContextMenu" },
-        { kind: "closeContextMenu" },
-      ]);
-      expect(result.state.popover).toEqual({ kind: "none" });
-      expect(result.effects).toEqual(externalCloses);
-    });
-
-    it("toggles the same inspected pipe shut and ignores a foreign close", () => {
-      const opened = transition(freshState(), {
-        kind: "toggleInspectedPipe",
-        graphId: "graph-1",
-        pipeId: "pipe-1",
-        anchor,
-      });
-      expect(opened.effects).toEqual([]);
-      expect(opened.state.popover).toEqual({
-        kind: "inspectedPipe",
-        graphId: "graph-1",
-        pipeId: "pipe-1",
-        anchor,
-      });
-      const shut = transition(opened.state, {
-        kind: "toggleInspectedPipe",
-        graphId: "graph-1",
-        pipeId: "pipe-1",
-        anchor: { x: 0, y: 0 },
-      });
-      expect(shut.state.popover).toEqual({ kind: "none" });
-      const menu = transition(freshState(), {
-        kind: "openContextMenu",
-        request,
-      });
-      const ignored = transition(menu.state, { kind: "closeInspectedPipe" });
-      expect(ignored.state).toBe(menu.state);
-      const closed = transition(menu.state, { kind: "closeContextMenu" });
-      expect(closed.state.popover).toEqual({ kind: "none" });
-    });
-
-    it("closes every popover and, unless asked not to, the external panels", () => {
-      const menu = transition(freshState(), {
-        kind: "openContextMenu",
-        request,
-      });
-      const kept = transition(menu.state, {
-        kind: "closeAllPopovers",
-        closeExternal: false,
-      });
-      expect(kept.state.popover).toEqual({ kind: "none" });
-      expect(kept.effects).toEqual([]);
-      const none = transition(kept.state, { kind: "closeAllPopovers" });
-      expect(none.state).toBe(kept.state);
-      expect(none.effects).toEqual(externalCloses);
-      const discovery = transition(freshState(), {
-        kind: "openContextualDiscovery",
-        session,
-      });
-      const all = transition(discovery.state, { kind: "closeAllPopovers" });
-      expect(all.state.popover).toEqual({ kind: "none" });
-      expect(all.effects).toEqual(externalCloses);
-    });
-  });
-
-  describe("dialogs, upload, and errors", () => {
-    it("stores and clears the connection and folder dialogs", () => {
-      const route = routeFixture();
-      const drop = folderDrop();
-      const inputDrop: PendingFolderDropState = {
-        drop: drop.drop,
-        destination: {
-          kind: "input",
-          target: { nodeId: "alpha", portName: "in", plugId: null },
-        },
-      };
-      const result = runEffectSequence(reducer, freshState(), [
-        { kind: "setPendingConnectionRoute", route },
-        { kind: "setPendingConnectionRoute", route },
-        { kind: "setPendingFolderDrop", drop },
-        { kind: "setPendingFolderDrop", drop: inputDrop },
-        { kind: "setCanvasUpload", status: "Uploading 1 of 1…" },
-        { kind: "setCanvasUpload", status: "Uploading 1 of 1…" },
-        { kind: "setCanvasUpload", status: null },
-        { kind: "setPendingConnectionRoute", route: null },
-        { kind: "setPendingFolderDrop", drop: null },
-      ]);
-      expect(result.state.pendingConnectionRoute).toBeNull();
-      expect(result.state.pendingFolderDrop).toBeNull();
-      expect(result.state.canvasUpload).toBeNull();
-      expect(result.effects).toEqual([]);
-    });
-
+  describe("errors", () => {
     it("clears an authoring error only when the dismissal names it", () => {
       const failed = transition(freshState({ document: documentWith() }), {
         kind: "applyCommands",
@@ -1103,7 +808,7 @@ describe("useWorkbenchAuthoringReducer", () => {
       commands: readonly GraphCommand[];
       beforeName: string;
     }> = [];
-    const closes = { grid: 0, cleared: 0 };
+    const closes = { applied: 0, cleared: 0 };
     const enabledRef: { current: boolean } = { current: true };
     const blockedRef: { current: string } = { current: BLOCKED };
     const registryRef: { current: NodeRegistry | null } = { current: null };
@@ -1143,8 +848,8 @@ describe("useWorkbenchAuthoringReducer", () => {
         onClearRunError: () => {
           closes.cleared += 1;
         },
-        onCloseGridPanel: () => {
-          closes.grid += 1;
+        onBatchApplied: () => {
+          closes.applied += 1;
         },
       });
       latest = api;
@@ -1195,7 +900,7 @@ describe("useWorkbenchAuthoringReducer", () => {
       "First",
     ]);
     expect(view.runError()).toBeNull();
-    expect(view.closes().cleared).toBe(2);
+    expect(view.closes()).toEqual({ applied: 2, cleared: 2 });
   });
 
   it("reads the registry and the block message at call time", () => {
@@ -1280,27 +985,10 @@ describe("useWorkbenchAuthoringReducer", () => {
     expect(view.api().authoringError).toBeNull();
   });
 
-  it("drives the popover, dialog, and error surface", () => {
+  it("drives the refit and the error surface", () => {
     const view = mount();
     const api = view.api();
-    const session = { id: "discovery" };
-    const request = { kind: "node" as const, nodeId: "alpha" };
     act(() => {
-      api.toggleLibrary({ x: 2, y: 3 });
-      api.toggleShapesMenu();
-      api.openContextualDiscovery(session);
-      api.toggleInspectedPipe("graph-1", "pipe-1", { x: 1, y: 1 });
-      api.pruneInspectedPipes(["pipe-9"]);
-      api.pruneInspectedPipes(["pipe-1"]);
-      api.openContextMenu(request);
-      api.setLibraryOpen(false);
-      api.closeContextMenu();
-      api.setShapesMenuOpen(true);
-      api.closeCanvasPopovers(false);
-      api.setCanvasUpload("Uploading…");
-      api.setPendingConnectionRoute(routeFixture());
-      api.setPendingFolderDrop(folderDrop());
-      api.toggleAppendix("card-1");
       api.requestCanvasRefit();
       api.applyAuthoringCommands([
         {
@@ -1312,20 +1000,12 @@ describe("useWorkbenchAuthoringReducer", () => {
       ]);
     });
     const shown = view.api();
-    expect(shown.libraryOpen).toBe(false);
-    expect(shown.shapesMenuOpen).toBe(false);
-    expect(shown.contextualDiscovery).toBeNull();
-    expect(shown.inspectedPipe).toBeNull();
-    expect(shown.canvasMenu).toBeNull();
-    expect(shown.canvasUpload).toBe("Uploading…");
-    expect(shown.pendingConnectionRoute?.connection.source).toBe("alpha");
-    expect(shown.pendingFolderDrop?.drop.folderName).toBe("Photos");
-    expect([...shown.collapsedAppendices]).toEqual(["card-1"]);
     expect(shown.fitRevision).toBe(1);
     expect(shown.authoringError).toBe(
       "Graph command targets missing node missing",
     );
-    expect(view.closes()).toMatchObject({ grid: 4 });
+    // A refused batch never reports that it landed.
+    expect(view.closes().applied).toBe(0);
     act(() => {
       shown.dismissAuthoringError("transient");
     });
@@ -1340,11 +1020,8 @@ describe("useWorkbenchAuthoringReducer", () => {
     });
     expect(view.api().authoringError).toBeNull();
     act(() => {
-      view.api().setCanvasUpload("busy");
       view.api().clearAuthoringError();
-      view.api().closeCanvasPopovers();
     });
-    expect(view.api().canvasUpload).toBe("busy");
-    expect(view.closes().grid).toBe(5);
+    expect(view.api().authoringError).toBeNull();
   });
 });

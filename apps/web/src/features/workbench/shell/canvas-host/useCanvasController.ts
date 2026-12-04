@@ -200,13 +200,10 @@ import {
   type PresenceAwareCellCanvasProps,
 } from "./PresenceAwareCellCanvas";
 import type { CanvasScene } from "./useCanvasScene";
+import type { ShellUi } from "../session/useShellUi";
 
-type Authoring = ReturnType<
-  typeof useWorkbenchAuthoringReducer<
-    ContextualDiscoverySession,
-    CanvasMenuRequest
-  >
->;
+type Authoring = ReturnType<typeof useWorkbenchAuthoringReducer>;
+type CanvasShellUi = ShellUi<ContextualDiscoverySession, CanvasMenuRequest>;
 type SyncState = ReturnType<typeof useWorkbenchSyncReducer>;
 type RunState = ReturnType<typeof useWorkbenchRunReducer>;
 type ViewerCommands = ReturnType<typeof useArtifactViewerCommands>;
@@ -244,6 +241,8 @@ export interface CanvasControllerInput {
   mutateCache: MutateCache;
   toastManager: ToastManager;
   authoring: Authoring;
+  /** Popovers, dialogs and card folds the canvas opens and closes. */
+  shellUi: CanvasShellUi;
   authoredDocument: AuthoredGraphDocument;
   localAuthoringEnabled: boolean;
   localAuthoringEnabledRef: React.RefObject<boolean>;
@@ -305,6 +304,7 @@ export function useCanvasController({
   mutateCache,
   toastManager,
   authoring,
+  shellUi,
   authoredDocument,
   localAuthoringEnabled,
   localAuthoringEnabledRef,
@@ -353,6 +353,8 @@ export function useCanvasController({
     selectedEdgeIdSet,
     selectedAgentIds,
     applyAuthoringCommands,
+  } = authoring;
+  const {
     setCanvasUpload,
     collapsedAppendices,
     toggleAppendix,
@@ -372,7 +374,7 @@ export function useCanvasController({
     setPendingConnectionRoute,
     pendingFolderDrop,
     setPendingFolderDrop,
-  } = authoring;
+  } = shellUi;
   const {
     commitArtifactViewers,
     removeAnnotation,

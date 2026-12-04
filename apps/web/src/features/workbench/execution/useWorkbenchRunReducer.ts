@@ -11,7 +11,6 @@ import { useRunExecution } from "./useRunExecution";
 import {
   initialWorkbenchRunState,
   workbenchRunReducer,
-  type ExecutionHistoryTarget,
 } from "./workbench-run-reducer";
 
 type RunExecutionOptions = Parameters<typeof useRunExecution>[0];
@@ -163,15 +162,6 @@ export function useWorkbenchRunReducer({
     (runId: string) => dispatch({ kind: "requestCancelRun", runId, projectId }),
     [dispatch, projectId],
   );
-  const openExecutionHistory = React.useCallback(
-    (target: ExecutionHistoryTarget) =>
-      dispatch({ kind: "openHistory", target }),
-    [dispatch],
-  );
-  const closeExecutionHistory = React.useCallback(
-    () => dispatch({ kind: "closeHistory" }),
-    [dispatch],
-  );
 
   const openGraphRuns = React.useMemo(
     () =>
@@ -218,9 +208,6 @@ export function useWorkbenchRunReducer({
     runWorkflow,
     cancellingRunIds,
     cancelGraphRun,
-    executionHistoryTarget: state.historyTarget,
-    openExecutionHistory,
-    closeExecutionHistory,
     openGraphRuns,
     nodeInstanceStates,
     ownRunStatus,
