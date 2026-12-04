@@ -1164,6 +1164,7 @@ function WorkbenchBody({
   };
   const stepsPanel = useStepsPanel({
     workspaceId,
+    document: authoredDocument,
     nodes,
     edges,
     origins: authoredDocument.origins,

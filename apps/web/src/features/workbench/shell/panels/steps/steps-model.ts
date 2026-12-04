@@ -63,6 +63,8 @@ export interface StepsModelInput {
   ) => { readonly done: number; readonly total: number } | null;
   /** Whether a failed page of this step can be taken off its list. */
   readonly canRemoveItem?: (nodeId: string, itemIndex: number) => boolean;
+  /** Steps that read a corrected output without its corrections. */
+  readonly rawPortReads?: readonly StepsRawPortRead[];
 }
 
 export type StepChip =
@@ -104,7 +106,18 @@ export interface StepRowModel {
 }
 
 /** The command an attention row's button runs. */
-export type AttentionAction = FailureAction | PreflightFix;
+export type AttentionAction =
+  | FailureAction
+  | PreflightFix
+  /** Re-point a raw-port edge to the Corrections output (§8.3). */
+  | "steps.useCorrected";
+
+/** A step reading a corrected output's raw port (`rawPortReads`). */
+export interface StepsRawPortRead {
+  readonly edgeId: string;
+  readonly consumerId: string;
+  readonly producerId: string;
+}
 
 export interface AttentionItem {
   readonly key: string;
@@ -117,6 +130,8 @@ export interface AttentionItem {
   readonly engineNodeId: string | null;
   /** The failed page (0-based) **Remove from the list** takes off, if it can. */
   readonly removeItemIndex: number | null;
+  /** The raw-port edge **Use corrected text** re-points. */
+  readonly edgeId?: string;
 }
 
 export interface StepsModel {
@@ -348,6 +363,25 @@ export function stepsModel(input: StepsModelInput): StepsModel {
           removeItemIndex: null,
         });
       }
+    }
+
+    for (const read of input.rawPortReads ?? []) {
+      if (read.consumerId !== node.id) continue;
+      needsAttention = true;
+      attention.push({
+        key: `${node.id}:rawPort:${read.edgeId}`,
+        nodeId: node.id,
+        sentence: t("steps.rawPort", {
+          step: node.title,
+          producer: byId.get(read.producerId)?.title ?? "",
+        }),
+        note: null,
+        action: "steps.useCorrected",
+        actionLabel: t("steps.useCorrected"),
+        engineNodeId: null,
+        removeItemIndex: null,
+        edgeId: read.edgeId,
+      });
     }
 
     rows.push({

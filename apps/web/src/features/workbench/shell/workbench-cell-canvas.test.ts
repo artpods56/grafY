@@ -557,6 +557,19 @@ describe("buildWorkbenchCellScene", () => {
     });
     expect(noCatalog?.outputs?.[0]?.typeLabel).toBe("text.markdown@1");
 
+    // A port with corrections says where the corrected text is (§8.3).
+    const corrected = buildAppendixSpec({
+      node: ocrNode,
+      status: "done",
+      registry: ocrRegistry,
+      corrected: new Map([
+        ["markdown", { count: 12, stepTitle: "Corrections" }],
+      ]),
+    });
+    expect(corrected?.outputs?.[0]?.label).toBe(
+      "Transcription · ✎ 12 corrected · in Corrections",
+    );
+
     // 1 output port sizes expanded height to 3 cells (header + 1 row, no extra padding).
     const singleOutputNode: WorkflowNode = {
       ...ocrNode,
