@@ -41,7 +41,7 @@ import {
   type AuthoredGraphDocument,
 } from "../authoring/graph-document";
 import type { WorkflowNode } from "../execution/execution-plan";
-import { NEW_PROJECT_ROUTE_ID, workbenchGraphPath } from "../routes";
+import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../routes";
 import { NEW_GRAPH_NAME, savedGraphDirtiness } from "./saved-graph-dirtiness";
 
 /**
@@ -185,9 +185,6 @@ export interface UseSavedGraphLifecycleResult {
   clearPersistenceError: () => void;
   dismissPersistenceError: (message: string) => void;
   persistenceOperationBusy: boolean;
-  graphBrowserOpen: boolean;
-  toggleGraphBrowser: () => void;
-  closeGraphBrowser: () => void;
   savedGraphs: readonly SavedGraphSummary[];
   savedGraphsLoading: boolean;
   savedGraphsRefreshing: boolean;
@@ -250,7 +247,6 @@ export function useSavedGraphLifecycle({
   const [persistenceError, setPersistenceError] = React.useState<string | null>(
     null,
   );
-  const [graphBrowserOpen, setGraphBrowserOpen] = React.useState(false);
   const approvedRouteGraphIdRef = React.useRef<string | null>(null);
   // Which Graph of the Project the canvas is showing. The route names the
   // Project, so an open has to carry the choice across a head refresh.
@@ -359,8 +355,7 @@ export function useSavedGraphLifecycle({
 
   const requestNewGraph = React.useCallback(() => {
     if (!confirmDiscard("start a new graph")) return;
-    setGraphBrowserOpen(false);
-    const path = workbenchGraphPath(workspaceSlug, NEW_PROJECT_ROUTE_ID);
+    const path = workbenchProjectPath(workspaceSlug, NEW_PROJECT_ROUTE_ID);
     if (window.location.pathname === path) {
       showBlankGraph();
       return;
@@ -555,7 +550,7 @@ export function useSavedGraphLifecycle({
           replaceDocument(documentOfGraph(graph));
           replacePresentation(presentationOf(graph));
         }
-        router.replace(workbenchGraphPath(workspaceSlug, head.project_id), {
+        router.replace(workbenchProjectPath(workspaceSlug, head.project_id), {
           scroll: false,
         });
       } catch (error) {
@@ -597,7 +592,6 @@ export function useSavedGraphLifecycle({
     setOpenGraphId(null);
     setOpenedHead(null);
     setPersistenceError(null);
-    setGraphBrowserOpen(false);
     secretRefreshRef.current?.request.abort();
     secretRefreshRef.current = null;
     clearGraphSecretStatuses();
@@ -634,7 +628,6 @@ export function useSavedGraphLifecycle({
       }
       if (confirmBeforeOpen && !confirmDiscard("open another graph")) return;
       if (updateAddress) {
-        setGraphBrowserOpen(false);
         if (activeGraph?.id !== graphId) {
           documentGenerationRef.current += 1;
           openRequestRef.current?.abort();
@@ -643,7 +636,7 @@ export function useSavedGraphLifecycle({
           // old canvas until the new graph route reaches this hook's load path.
           setOpeningGraphId(graphId);
           try {
-            router.push(workbenchGraphPath(workspaceSlug, graphId), {
+            router.push(workbenchProjectPath(workspaceSlug, graphId), {
               scroll: false,
             });
           } catch (error) {
@@ -735,7 +728,6 @@ export function useSavedGraphLifecycle({
         clearRunError();
         setPersistenceError(storedResultWarning);
         closeNodeLibrary();
-        setGraphBrowserOpen(false);
         requestCanvasRefit();
       } catch (error) {
         if (
@@ -799,7 +791,7 @@ export function useSavedGraphLifecycle({
       !confirmDiscard("navigate with browser history")
     ) {
       approvedRouteGraphIdRef.current = displayedGraphId;
-      router.push(workbenchGraphPath(workspaceSlug, displayedGraphId), {
+      router.push(workbenchProjectPath(workspaceSlug, displayedGraphId), {
         scroll: false,
       });
       return;
@@ -860,7 +852,7 @@ export function useSavedGraphLifecycle({
             showBlankGraph();
             approvedRouteGraphIdRef.current = NEW_PROJECT_ROUTE_ID;
             router.replace(
-              workbenchGraphPath(workspaceSlug, NEW_PROJECT_ROUTE_ID),
+              workbenchProjectPath(workspaceSlug, NEW_PROJECT_ROUTE_ID),
               { scroll: false },
             );
           } else {
@@ -878,7 +870,7 @@ export function useSavedGraphLifecycle({
             );
             approvedRouteGraphIdRef.current = NEW_PROJECT_ROUTE_ID;
             router.replace(
-              workbenchGraphPath(workspaceSlug, NEW_PROJECT_ROUTE_ID),
+              workbenchProjectPath(workspaceSlug, NEW_PROJECT_ROUTE_ID),
               { scroll: false },
             );
           }
@@ -934,13 +926,6 @@ export function useSavedGraphLifecycle({
   const dismissPersistenceError = React.useCallback((message: string) => {
     setPersistenceError((current) => (current === message ? null : current));
   }, []);
-  const toggleGraphBrowser = React.useCallback(() => {
-    closeNodeLibrary();
-    setGraphBrowserOpen((open) => !open);
-  }, [closeNodeLibrary]);
-  const closeGraphBrowser = React.useCallback(() => {
-    setGraphBrowserOpen(false);
-  }, []);
   const refreshSavedGraphs = React.useCallback(() => {
     void refreshGraphSummaries(workspaceId);
   }, [refreshGraphSummaries, workspaceId]);
@@ -964,9 +949,6 @@ export function useSavedGraphLifecycle({
     clearPersistenceError,
     dismissPersistenceError,
     persistenceOperationBusy,
-    graphBrowserOpen,
-    toggleGraphBrowser,
-    closeGraphBrowser,
     savedGraphs: savedGraphList?.projects ?? [],
     savedGraphsLoading,
     savedGraphsRefreshing,

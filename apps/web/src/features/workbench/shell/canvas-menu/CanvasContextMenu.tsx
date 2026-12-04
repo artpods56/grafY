@@ -31,7 +31,6 @@ import {
   Menu,
   MenuContent,
   MenuGroup,
-  MenuGroupLabel,
   MenuItem,
   MenuLabel,
   MenuSeparator,
@@ -39,9 +38,7 @@ import {
   MenuSubmenuTrigger,
   MenuTrigger,
 } from "@/components/ui/menu";
-import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { AnnotationKind } from "../../authoring/annotations";
-import { useNodeMenuEntry, type NodeMenuRegistry } from "../node-menu-registry";
 import {
   buildSourceFilters,
   catalogNodeKey,
@@ -126,7 +123,6 @@ export function CanvasContextMenu({
   managePacksHref,
   canEdit,
   selection,
-  nodeMenus,
   actions,
   onClose,
 }: {
@@ -136,7 +132,6 @@ export function CanvasContextMenu({
   managePacksHref?: string;
   canEdit: boolean;
   selection: CanvasMenuSelection;
-  nodeMenus: NodeMenuRegistry;
   actions: CanvasMenuActions;
   onClose: () => void;
 }) {
@@ -144,10 +139,6 @@ export function CanvasContextMenu({
   const [shown, setShown] = React.useState(request);
   if (request !== null && request !== shown) setShown(request);
   const target = shown?.target ?? null;
-  const nodeEntry = useNodeMenuEntry(
-    nodeMenus,
-    target?.kind === "node" ? target.nodeId : null,
-  );
   const point = shown?.point ?? null;
   const anchor = React.useMemo(
     () =>
@@ -209,38 +200,7 @@ export function CanvasContextMenu({
           />
         ) : target ? (
           <>
-            {target.kind === "node" && nodeEntry ? (
-              <>
-                <MenuGroup>
-                  <MenuGroupLabel xstyle={s.info}>
-                    <span {...stylex.props(s.infoTitle)}>
-                      {nodeEntry.info.title}
-                    </span>
-                    {(nodeEntry.info.lines ?? []).map((line, index) => (
-                      <span key={index}>{line}</span>
-                    ))}
-                    {nodeEntry.info.mono ? (
-                      <span {...stylex.props(s.infoMono)}>
-                        {nodeEntry.info.mono}
-                      </span>
-                    ) : null}
-                  </MenuGroupLabel>
-                  {nodeEntry.items
-                    .filter((item) => item.id !== "remove")
-                    .map((item) => (
-                      <MenuItem
-                        key={item.id}
-                        disabled={item.disabled}
-                        onClick={item.onClick}
-                        icon={item.icon ?? <span />}
-                      >
-                        {item.label}
-                      </MenuItem>
-                    ))}
-                </MenuGroup>
-                <MenuSeparator />
-              </>
-            ) : target.kind === "selection" ? (
+            {target.kind === "selection" ? (
               <MenuGroup>
                 <MenuLabel>
                   {plural(selection.count, "node")} selected
@@ -525,25 +485,5 @@ const s = stylex.create({
     borderWidth: 0,
     opacity: 0,
     pointerEvents: "none",
-  },
-  info: {
-    display: "grid",
-    gap: "2px",
-    padding: "6px 8px 8px",
-    color: tokens.colorMuted,
-    fontSize: tokens.fontSizeXs,
-    lineHeight: 1.45,
-    overflowWrap: "anywhere",
-  },
-  infoTitle: {
-    color: tokens.colorText,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 560,
-  },
-  infoMono: {
-    marginTop: "2px",
-    color: tokens.colorSubtle,
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-    fontSize: "10px",
   },
 });

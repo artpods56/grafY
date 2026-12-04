@@ -40,7 +40,6 @@ import {
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
 
 const IMAGE = { id: "file.png", schema_version: 1 };
-const closePanel = () => {};
 
 function spec(
   operator_id: string,
@@ -274,8 +273,6 @@ async function mount() {
       roomCommandSyncRef,
       setArtifactViewers,
       setRunError: setRunErrorState,
-      onCloseGraphBrowser: closePanel,
-      onCloseGridPanel: closePanel,
     });
     React.useLayoutEffect(() => {
       replaceDocument(baseDocument);

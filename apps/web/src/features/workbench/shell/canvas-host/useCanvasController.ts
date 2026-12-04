@@ -200,13 +200,10 @@ import {
   type PresenceAwareCellCanvasProps,
 } from "./PresenceAwareCellCanvas";
 import type { CanvasScene } from "./useCanvasScene";
+import type { ShellUi } from "../session/useShellUi";
 
-type Authoring = ReturnType<
-  typeof useWorkbenchAuthoringReducer<
-    ContextualDiscoverySession,
-    CanvasMenuRequest
-  >
->;
+type Authoring = ReturnType<typeof useWorkbenchAuthoringReducer>;
+type CanvasShellUi = ShellUi<ContextualDiscoverySession, CanvasMenuRequest>;
 type SyncState = ReturnType<typeof useWorkbenchSyncReducer>;
 type RunState = ReturnType<typeof useWorkbenchRunReducer>;
 type ViewerCommands = ReturnType<typeof useArtifactViewerCommands>;
@@ -244,6 +241,8 @@ export interface CanvasControllerInput {
   mutateCache: MutateCache;
   toastManager: ToastManager;
   authoring: Authoring;
+  /** Popovers, dialogs and card folds the canvas opens and closes. */
+  shellUi: CanvasShellUi;
   authoredDocument: AuthoredGraphDocument;
   localAuthoringEnabled: boolean;
   localAuthoringEnabledRef: React.RefObject<boolean>;
@@ -280,8 +279,6 @@ export interface CanvasControllerInput {
   engine: EnginePrompt;
   projectRoom: SyncState["projectRoom"];
   onDragCardsProgress: SyncState["onDragCardsProgress"];
-  closeGraphBrowser: () => void;
-  onCloseGraphBrowser: () => void;
   closeGridPanel: () => void;
   cleanupPanelOpen: boolean;
   setCleanupPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -307,6 +304,7 @@ export function useCanvasController({
   mutateCache,
   toastManager,
   authoring,
+  shellUi,
   authoredDocument,
   localAuthoringEnabled,
   localAuthoringEnabledRef,
@@ -340,8 +338,6 @@ export function useCanvasController({
   engine,
   projectRoom,
   onDragCardsProgress,
-  closeGraphBrowser,
-  onCloseGraphBrowser,
   closeGridPanel,
   cleanupPanelOpen,
   setCleanupPanelOpen,
@@ -357,6 +353,8 @@ export function useCanvasController({
     selectedEdgeIdSet,
     selectedAgentIds,
     applyAuthoringCommands,
+  } = authoring;
+  const {
     setCanvasUpload,
     collapsedAppendices,
     toggleAppendix,
@@ -376,7 +374,7 @@ export function useCanvasController({
     setPendingConnectionRoute,
     pendingFolderDrop,
     setPendingFolderDrop,
-  } = authoring;
+  } = shellUi;
   const {
     commitArtifactViewers,
     removeAnnotation,
@@ -1576,12 +1574,10 @@ export function useCanvasController({
       if (committed) canvasSelection.clearWorkflowSelection();
       setShapesMenuOpen(false);
       setLibraryOpen(false);
-      closeGraphBrowser();
     },
     [
       canvasCenter,
       canvasSelection,
-      closeGraphBrowser,
       commitArtifactViewers,
       setLibraryOpen,
       setShapesMenuOpen,
@@ -2514,7 +2510,6 @@ export function useCanvasController({
             ),
           ),
         onPaneClick: () => {
-          onCloseGraphBrowser();
           closeGridPanel();
           closeCanvasPopovers(false);
         },

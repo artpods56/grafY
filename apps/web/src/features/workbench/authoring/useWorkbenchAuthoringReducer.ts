@@ -7,19 +7,16 @@ import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { withoutViewerEdgesFromNodes } from "../artifacts/artifact-viewer-edits";
 import type { ArtifactViewerCanvasState } from "../artifacts/artifact-viewer";
 import type { AuthoringCommandOptions } from "./authoring-command-guard";
-import type { PendingConnectionRoute } from "./ConnectionRouteDialog";
 import type { AuthoredGraphDocument, GraphCommand } from "./graph-document";
 import type { NodeOverlays } from "./graph-document-adapter";
 import type { XYPosition } from "./types";
 import type { WorkbenchRoomCommandSync } from "./workbench-authoring-commands";
 import {
-  initialWorkbenchAuthoringUiState,
-  workbenchAuthoringUiReducer,
-  type InspectedPipeState,
-  type PendingFolderDropState,
-  type WorkbenchAuthoringUiAction,
-  type WorkbenchAuthoringUiEffect,
-  type WorkbenchAuthoringUiState,
+  initialWorkbenchAuthoringState,
+  workbenchAuthoringReducer,
+  type WorkbenchAuthoringAction,
+  type WorkbenchAuthoringEffect,
+  type WorkbenchAuthoringState,
 } from "./workbench-authoring-reducer";
 
 export interface WorkbenchAuthoringReducerDeps {
@@ -33,8 +30,8 @@ export interface WorkbenchAuthoringReducerDeps {
   >;
   readonly setRunError: React.Dispatch<React.SetStateAction<string | null>>;
   readonly onClearRunError?: () => void;
-  readonly onCloseGraphBrowser: () => void;
-  readonly onCloseGridPanel: () => void;
+  /** A batch landed in the document; anything chosen against the old one is stale. */
+  readonly onBatchApplied?: () => void;
 }
 
 interface LiveAuthoringDeps {
@@ -48,18 +45,12 @@ interface LiveAuthoringDeps {
   >;
   readonly setRunError: React.Dispatch<React.SetStateAction<string | null>>;
   readonly onClearRunError: (() => void) | undefined;
-  readonly onCloseGraphBrowser: () => void;
-  readonly onCloseGridPanel: () => void;
+  readonly onBatchApplied: (() => void) | undefined;
 }
 
-export interface WorkbenchAuthoringReducerApi<
-  TDiscovery = unknown,
-  TContextMenu = unknown,
-> {
-  readonly state: WorkbenchAuthoringUiState<TDiscovery, TContextMenu>;
-  readonly dispatch: React.Dispatch<
-    WorkbenchAuthoringUiAction<TDiscovery, TContextMenu>
-  >;
+export interface WorkbenchAuthoringReducerApi {
+  readonly state: WorkbenchAuthoringState;
+  readonly dispatch: React.Dispatch<WorkbenchAuthoringAction>;
   readonly authoredDocument: AuthoredGraphDocument;
   readonly nodeOverlays: NodeOverlays;
   readonly authoringError: string | null;
@@ -94,49 +85,8 @@ export interface WorkbenchAuthoringReducerApi<
   readonly setPositionOverrides: React.Dispatch<
     React.SetStateAction<Readonly<Record<string, XYPosition>>>
   >;
-  readonly collapsedAppendices: ReadonlySet<string>;
-  readonly toggleAppendix: (cardId: string) => void;
-  readonly configSections: WorkbenchAuthoringUiState["configSections"];
-  readonly setConfigSection: (
-    cardId: string,
-    sectionKey: string,
-    open: boolean,
-  ) => void;
   readonly fitRevision: number;
   readonly requestCanvasRefit: () => void;
-  readonly canvasUpload: string | null;
-  readonly setCanvasUpload: (status: string | null) => void;
-  readonly libraryOpen: boolean;
-  readonly libraryInsertAt: XYPosition | null;
-  readonly toggleLibrary: (insertAt?: XYPosition | null) => void;
-  readonly setLibraryOpen: (
-    open: boolean,
-    insertAt?: XYPosition | null,
-  ) => void;
-  readonly shapesMenuOpen: boolean;
-  readonly toggleShapesMenu: () => void;
-  readonly setShapesMenuOpen: (open: boolean) => void;
-  readonly contextualDiscovery: TDiscovery | null;
-  readonly openContextualDiscovery: (session: TDiscovery) => void;
-  readonly closeContextualDiscovery: () => void;
-  readonly inspectedPipe: InspectedPipeState | null;
-  readonly toggleInspectedPipe: (
-    graphId: string | null,
-    pipeId: string,
-    anchor: XYPosition,
-  ) => void;
-  readonly closeInspectedPipe: () => void;
-  readonly pruneInspectedPipes: (pipeIds: readonly string[]) => void;
-  readonly canvasMenu: TContextMenu | null;
-  readonly openContextMenu: (request: TContextMenu) => void;
-  readonly closeContextMenu: () => void;
-  readonly closeCanvasPopovers: (closeExternal?: boolean) => void;
-  readonly pendingConnectionRoute: PendingConnectionRoute | null;
-  readonly setPendingConnectionRoute: React.Dispatch<
-    React.SetStateAction<PendingConnectionRoute | null>
-  >;
-  readonly pendingFolderDrop: PendingFolderDropState | null;
-  readonly setPendingFolderDrop: (drop: PendingFolderDropState | null) => void;
   readonly clearAuthoringError: () => void;
   readonly dismissAuthoringError: (message: string) => void;
 }
@@ -153,7 +103,7 @@ function resolveSetState<T>(update: React.SetStateAction<T>, current: T): T {
 }
 
 function runAuthoringEffect(
-  effect: WorkbenchAuthoringUiEffect,
+  effect: WorkbenchAuthoringEffect,
   deps: LiveAuthoringDeps,
 ): void {
   switch (effect.kind) {
@@ -175,11 +125,8 @@ function runAuthoringEffect(
         effect.before,
       );
       return;
-    case "closeGraphBrowser":
-      deps.onCloseGraphBrowser();
-      return;
-    case "closeGridPanel":
-      deps.onCloseGridPanel();
+    case "batchApplied":
+      deps.onBatchApplied?.();
       return;
     default: {
       const unreachable: never = effect;
@@ -188,12 +135,9 @@ function runAuthoringEffect(
   }
 }
 
-export function useWorkbenchAuthoringReducer<
-  TDiscovery = unknown,
-  TContextMenu = unknown,
->(
+export function useWorkbenchAuthoringReducer(
   deps: WorkbenchAuthoringReducerDeps,
-): WorkbenchAuthoringReducerApi<TDiscovery, TContextMenu> {
+): WorkbenchAuthoringReducerApi {
   const {
     localAuthoringEnabledRef,
     localAuthoringBlockedMessageRef,
@@ -203,17 +147,14 @@ export function useWorkbenchAuthoringReducer<
     setArtifactViewers,
     setRunError,
     onClearRunError,
-    onCloseGraphBrowser,
-    onCloseGridPanel,
+    onBatchApplied,
   } = deps;
 
-  const [initialState] = React.useState(() =>
-    initialWorkbenchAuthoringUiState<TDiscovery, TContextMenu>(),
-  );
+  const [initialState] = React.useState(initialWorkbenchAuthoringState);
   const stateRef = React.useRef(initialState);
   const authoredDocumentRef = React.useRef(initialState.document);
   const nodeOverlaysRef = React.useRef(initialState.nodeOverlays);
-  const commandEffectsRef = React.useRef<WorkbenchAuthoringUiEffect[]>([]);
+  const commandEffectsRef = React.useRef<WorkbenchAuthoringEffect[]>([]);
   const liveDepsRef = React.useRef<LiveAuthoringDeps>({
     localAuthoringEnabledRef,
     localAuthoringBlockedMessageRef,
@@ -223,19 +164,18 @@ export function useWorkbenchAuthoringReducer<
     setArtifactViewers,
     setRunError,
     onClearRunError,
-    onCloseGraphBrowser,
-    onCloseGridPanel,
+    onBatchApplied,
   });
 
   // Writes the refs inside the reducer call, which runs on dispatch, so a
   // later command in the same turn reads the document the previous one produced.
   const reducer = React.useCallback(
     (
-      state: WorkbenchAuthoringUiState<TDiscovery, TContextMenu>,
-      action: WorkbenchAuthoringUiAction<TDiscovery, TContextMenu>,
-      exec: (effect: WorkbenchAuthoringUiEffect) => void,
+      state: WorkbenchAuthoringState,
+      action: WorkbenchAuthoringAction,
+      exec: (effect: WorkbenchAuthoringEffect) => void,
     ) => {
-      const next = workbenchAuthoringUiReducer<TDiscovery, TContextMenu>(
+      const next = workbenchAuthoringReducer(
         state,
         action,
         action.kind === "applyCommands"
@@ -250,14 +190,14 @@ export function useWorkbenchAuthoringReducer<
     [],
   );
 
-  const runEffect = React.useCallback((effect: WorkbenchAuthoringUiEffect) => {
+  const runEffect = React.useCallback((effect: WorkbenchAuthoringEffect) => {
     runAuthoringEffect(effect, liveDepsRef.current);
   }, []);
 
   const [state, dispatch] = useEffectReducer(reducer, initialState, runEffect);
 
   const dispatchAction = React.useCallback(
-    (action: WorkbenchAuthoringUiAction<TDiscovery, TContextMenu>) => {
+    (action: WorkbenchAuthoringAction) => {
       liveDepsRef.current = {
         localAuthoringEnabledRef,
         localAuthoringBlockedMessageRef,
@@ -267,10 +207,9 @@ export function useWorkbenchAuthoringReducer<
         setArtifactViewers,
         setRunError,
         onClearRunError,
-        onCloseGraphBrowser,
-        onCloseGridPanel,
+        onBatchApplied,
       };
-      let commandEffects: WorkbenchAuthoringUiEffect[] = [];
+      let commandEffects: WorkbenchAuthoringEffect[] = [];
       let dispatched = false;
       try {
         dispatch(action);
@@ -294,9 +233,8 @@ export function useWorkbenchAuthoringReducer<
       localAuthoringEnabledRef,
       nodeRegistry,
       nodeRegistryRef,
+      onBatchApplied,
       onClearRunError,
-      onCloseGraphBrowser,
-      onCloseGridPanel,
       roomCommandSyncRef,
       setArtifactViewers,
       setRunError,
@@ -394,126 +332,9 @@ export function useWorkbenchAuthoringReducer<
     [dispatchAction],
   );
 
-  const toggleAppendix = React.useCallback(
-    (cardId: string) => {
-      dispatchAction({ kind: "toggleAppendix", cardId });
-    },
-    [dispatchAction],
-  );
-
-  const setConfigSection = React.useCallback(
-    (cardId: string, sectionKey: string, open: boolean) => {
-      dispatchAction({ kind: "setConfigSection", cardId, sectionKey, open });
-    },
-    [dispatchAction],
-  );
-
   const requestCanvasRefit = React.useCallback(() => {
     dispatchAction({ kind: "requestCanvasRefit" });
   }, [dispatchAction]);
-
-  const setCanvasUpload = React.useCallback(
-    (status: string | null) => {
-      dispatchAction({ kind: "setCanvasUpload", status });
-    },
-    [dispatchAction],
-  );
-
-  const toggleLibrary = React.useCallback(
-    (insertAt?: XYPosition | null) => {
-      dispatchAction({ kind: "toggleLibrary", insertAt });
-    },
-    [dispatchAction],
-  );
-
-  const setLibraryOpen = React.useCallback(
-    (open: boolean, insertAt?: XYPosition | null) => {
-      dispatchAction({ kind: "setLibraryOpen", open, insertAt });
-    },
-    [dispatchAction],
-  );
-
-  const toggleShapesMenu = React.useCallback(() => {
-    dispatchAction({ kind: "toggleShapesMenu" });
-  }, [dispatchAction]);
-
-  const setShapesMenuOpen = React.useCallback(
-    (open: boolean) => {
-      dispatchAction({ kind: "setShapesMenuOpen", open });
-    },
-    [dispatchAction],
-  );
-
-  const openContextualDiscovery = React.useCallback(
-    (session: TDiscovery) => {
-      dispatchAction({ kind: "openContextualDiscovery", session });
-    },
-    [dispatchAction],
-  );
-
-  const closeContextualDiscovery = React.useCallback(() => {
-    dispatchAction({ kind: "closeContextualDiscovery" });
-  }, [dispatchAction]);
-
-  const toggleInspectedPipe = React.useCallback(
-    (graphId: string | null, pipeId: string, anchor: XYPosition) => {
-      dispatchAction({
-        kind: "toggleInspectedPipe",
-        graphId,
-        pipeId,
-        anchor,
-      });
-    },
-    [dispatchAction],
-  );
-
-  const closeInspectedPipe = React.useCallback(() => {
-    dispatchAction({ kind: "closeInspectedPipe" });
-  }, [dispatchAction]);
-
-  const pruneInspectedPipes = React.useCallback(
-    (pipeIds: readonly string[]) => {
-      dispatchAction({ kind: "pruneInspectedPipes", pipeIds });
-    },
-    [dispatchAction],
-  );
-
-  const openContextMenu = React.useCallback(
-    (request: TContextMenu) => {
-      dispatchAction({ kind: "openContextMenu", request });
-    },
-    [dispatchAction],
-  );
-
-  const closeContextMenu = React.useCallback(() => {
-    dispatchAction({ kind: "closeContextMenu" });
-  }, [dispatchAction]);
-
-  const closeCanvasPopovers = React.useCallback(
-    (closeExternal?: boolean) => {
-      dispatchAction({ kind: "closeAllPopovers", closeExternal });
-    },
-    [dispatchAction],
-  );
-
-  const setPendingConnectionRoute = React.useCallback<
-    React.Dispatch<React.SetStateAction<PendingConnectionRoute | null>>
-  >(
-    (update) => {
-      dispatchAction({
-        kind: "setPendingConnectionRoute",
-        route: resolveSetState(update, stateRef.current.pendingConnectionRoute),
-      });
-    },
-    [dispatchAction],
-  );
-
-  const setPendingFolderDrop = React.useCallback(
-    (drop: PendingFolderDropState | null) => {
-      dispatchAction({ kind: "setPendingFolderDrop", drop });
-    },
-    [dispatchAction],
-  );
 
   const clearAuthoringError = React.useCallback(() => {
     dispatchAction({ kind: "clearError" });
@@ -526,10 +347,6 @@ export function useWorkbenchAuthoringReducer<
     },
     [dispatchAction, setRunError],
   );
-
-  const popover = state.popover;
-  const libraryOpen = popover.kind === "library";
-  const shapesMenuOpen = popover.kind === "shapesMenu";
 
   return {
     state,
@@ -550,44 +367,8 @@ export function useWorkbenchAuthoringReducer<
     setSelectedAgentIds,
     positionOverrides: state.positionOverrides,
     setPositionOverrides,
-    collapsedAppendices: state.collapsedAppendices,
-    toggleAppendix,
-    configSections: state.configSections,
-    setConfigSection,
     fitRevision: state.fitRevision,
     requestCanvasRefit,
-    canvasUpload: state.canvasUpload,
-    setCanvasUpload,
-    libraryOpen,
-    libraryInsertAt: libraryOpen ? popover.insertAt : null,
-    toggleLibrary,
-    setLibraryOpen,
-    shapesMenuOpen,
-    toggleShapesMenu,
-    setShapesMenuOpen,
-    contextualDiscovery:
-      popover.kind === "contextualDiscovery" ? popover.session : null,
-    openContextualDiscovery,
-    closeContextualDiscovery,
-    inspectedPipe:
-      popover.kind === "inspectedPipe"
-        ? {
-            graphId: popover.graphId,
-            pipeId: popover.pipeId,
-            anchor: popover.anchor,
-          }
-        : null,
-    toggleInspectedPipe,
-    closeInspectedPipe,
-    pruneInspectedPipes,
-    canvasMenu: popover.kind === "contextMenu" ? popover.request : null,
-    openContextMenu,
-    closeContextMenu,
-    closeCanvasPopovers,
-    pendingConnectionRoute: state.pendingConnectionRoute,
-    setPendingConnectionRoute,
-    pendingFolderDrop: state.pendingFolderDrop,
-    setPendingFolderDrop,
     clearAuthoringError,
     dismissAuthoringError,
   };

@@ -17,6 +17,3 @@ export function workbenchProjectPath(
 ): string {
   return `/workspaces/${encodeURIComponent(workspaceSlug)}/projects/${encodeURIComponent(projectId)}`;
 }
-
-/** @deprecated a Workbench address names a Project, not a Graph. */
-export const workbenchGraphPath = workbenchProjectPath;

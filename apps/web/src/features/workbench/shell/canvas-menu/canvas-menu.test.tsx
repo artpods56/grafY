@@ -11,7 +11,6 @@ import {
   type CanvasMenuActions,
   type CanvasMenuSelection,
 } from "./CanvasContextMenu";
-import { NodeMenuRegistry } from "../node-menu-registry";
 import { useCanvasMenuTrigger } from "./useCanvasMenuTrigger";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -376,7 +375,6 @@ describe("CanvasContextMenu cleanup actions", () => {
           activeGraphId="g1"
           canEdit={true}
           selection={selection}
-          nodeMenus={new NodeMenuRegistry()}
           actions={actions}
           onClose={() => undefined}
         />,
@@ -420,7 +418,6 @@ describe("CanvasContextMenu cleanup actions", () => {
           activeGraphId="g1"
           canEdit={true}
           selection={selection}
-          nodeMenus={new NodeMenuRegistry()}
           actions={actions}
           onClose={() => undefined}
         />,
@@ -469,7 +466,6 @@ describe("CanvasContextMenu settings actions", () => {
           activeGraphId="g1"
           canEdit={true}
           selection={selection}
-          nodeMenus={new NodeMenuRegistry()}
           actions={actions}
           onClose={() => undefined}
         />,

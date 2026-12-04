@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+
+import type { GraphDefinition, NodeRegistry } from "@/lib/api";
+import { registryWithProjectGraphs } from "../../authoring/project-graphs";
+import {
+  canRunSavedGraph,
+  EMPTY_PROJECT_CATALOG,
+  nextProjectCatalog,
+  projectRegistry,
+  workbenchPermissions,
+  type ProjectCatalog,
+} from "./session-model";
+
+const API_REGISTRY: NodeRegistry = {
+  packs: [],
+  plugins: [],
+  artifact_types: [],
+  artifact_conversions: [],
+  nodes: [],
+};
+
+describe("workbenchPermissions", () => {
+  it("reads each capability and builds the settings links", () => {
+    expect(
+      workbenchPermissions(
+        [
+          "create_project",
+          "edit_project",
+          "manage_secrets",
+          "start_run",
+          "cancel_run",
+          "delete_project",
+          "manage_packs",
+        ],
+        "team a",
+      ),
+    ).toEqual({
+      canCreateProject: true,
+      canEditProject: true,
+      canManageSecrets: true,
+      canStartRun: true,
+      canCancelRun: true,
+      canDeleteProject: true,
+      managePacksHref: "/workspaces/team%20a/settings#tool-packs",
+      credentialsSettingsHref: "/workspaces/team%20a/settings#credentials",
+    });
+  });
+
+  it("withholds everything a viewer lacks, but keeps the credentials link", () => {
+    const viewer = workbenchPermissions([], "team");
+    expect(viewer.canEditProject).toBe(false);
+    expect(viewer.canStartRun).toBe(false);
+    expect(viewer.managePacksHref).toBeUndefined();
+    expect(viewer.credentialsSettingsHref).toBe(
+      "/workspaces/team/settings#credentials",
+    );
+  });
+});
+
+describe("the Project catalog", () => {
+  const offered: ProjectCatalog = {
+    key: "graph-1",
+    graphs: [] as GraphDefinition[],
+    openGraphId: "graph-1",
+  };
+
+  it("keeps the held catalog while its key is the same", () => {
+    const sameKey: ProjectCatalog = { ...offered, graphs: [] };
+    expect(nextProjectCatalog(offered, sameKey)).toBe(offered);
+    expect(nextProjectCatalog(EMPTY_PROJECT_CATALOG, offered)).toBe(offered);
+  });
+
+  it("adds the Project's entries to the API registry once it has loaded", () => {
+    expect(projectRegistry(undefined, offered)).toBeUndefined();
+    expect(projectRegistry(API_REGISTRY, offered)).toEqual(
+      registryWithProjectGraphs(API_REGISTRY, [], "graph-1"),
+    );
+  });
+});
+
+describe("canRunSavedGraph", () => {
+  const ready = {
+    hasActiveGraph: true,
+    canStartRun: true,
+    projectEditsTrusted: true,
+    isDirty: false,
+  };
+
+  it("needs a saved, trusted, clean Graph and the right to run", () => {
+    expect(canRunSavedGraph(ready)).toBe(true);
+    expect(canRunSavedGraph({ ...ready, hasActiveGraph: false })).toBe(false);
+    expect(canRunSavedGraph({ ...ready, canStartRun: false })).toBe(false);
+    expect(canRunSavedGraph({ ...ready, projectEditsTrusted: false })).toBe(
+      false,
+    );
+    expect(canRunSavedGraph({ ...ready, isDirty: true })).toBe(false);
+  });
+});
