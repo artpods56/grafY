@@ -4,7 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { SlidersHorizontal } from "lucide-react";
 
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Menu,
   MenuCheckboxItem,
@@ -33,7 +33,7 @@ export function NodeSourceBar({
   sources,
   counts,
   activeSourceId,
-  managePacksHref,
+  onManagePacks,
   artifactOptions,
   artifactFilterId,
   inputNodesOnly,
@@ -44,7 +44,8 @@ export function NodeSourceBar({
   sources: readonly CatalogFilter[];
   counts: ReadonlyMap<string, number>;
   activeSourceId: string;
-  managePacksHref?: string;
+  /** Opens Settings › Tool packs over the canvas (same tab). */
+  onManagePacks?: () => void;
   artifactOptions: readonly CatalogFilter[];
   artifactFilterId: string | null;
   inputNodesOnly: boolean;
@@ -117,15 +118,15 @@ export function NodeSourceBar({
           );
         })}
       </div>
-      {managePacksHref ? (
-        <ButtonLink
-          href={managePacksHref}
+      {onManagePacks ? (
+        <Button
           size="sm"
           variant="ghost"
           xstyle={s.managePacks}
+          onClick={onManagePacks}
         >
           {t("picker.managePacks")}
-        </ButtonLink>
+        </Button>
       ) : null}
       <FiltersMenu
         artifactOptions={artifactOptions}

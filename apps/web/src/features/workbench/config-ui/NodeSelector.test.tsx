@@ -346,16 +346,19 @@ describe("NodeSelector", () => {
     const ocr = node("ocr.read_document", "Read document", "builtin", [], [], {
       pack_slugs: ["document_ocr"],
     });
+    const onManagePacks = vi.fn();
     await renderSelector({
       registry: { ...base, nodes: [...base.nodes, ocr] },
-      managePacksHref: "/workspaces/team/settings#tool-packs",
+      onManagePacks,
     });
-    const manage = [...dialog().querySelectorAll("a")].find(
-      (link) => link.textContent === "Manage tool packs",
-    );
-    expect(manage?.getAttribute("href")).toBe(
-      "/workspaces/team/settings#tool-packs",
-    );
+    // A same-tab button, not a link: the shell opens Settings over the canvas.
+    expect(
+      [...dialog().querySelectorAll("a")].some(
+        (link) => link.textContent === "Manage tool packs",
+      ),
+    ).toBe(false);
+    await React.act(async () => buttonNamed("Manage tool packs").click());
+    expect(onManagePacks).toHaveBeenCalledTimes(1);
     await React.act(async () => buttonNamed("Document OCR, 2 nodes").click());
     expect(options().map((option) => option.textContent)).toEqual([
       expect.stringContaining("Read document"),

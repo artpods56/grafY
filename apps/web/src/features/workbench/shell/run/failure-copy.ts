@@ -1,6 +1,8 @@
 import type { FailureCode } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
+import type { SettingsSectionId } from "../../routes";
+
 /**
  * A failure in words a person can act on (§7.4). Pure. Maps a structured
  * failure (`error_code` + `error_detail`, B1) to its sentence and its one
@@ -22,6 +24,16 @@ export type FailureAction =
   | "run.again"
   | "run.tryAgain"
   | "app.feedback";
+
+/**
+ * The Settings section a failure's action opens over the Project, for the
+ * actions that are a Settings deep link: Check key → `?settings=keys`.
+ */
+export function failureSettingsSection(
+  action: FailureAction | null,
+): SettingsSectionId | null {
+  return action === "step.checkKey" ? "keys" : null;
+}
 
 export interface FailureDetail {
   readonly engine?: string;

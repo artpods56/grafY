@@ -16,7 +16,12 @@ import {
   type SelectedCardFacts,
   type SelectionLayout,
 } from "./command-state";
-import { commandForChord, isMacPlatform, isShortcutTarget } from "./keymap";
+import {
+  commandForChord,
+  isMacPlatform,
+  isSettingsOverlayTarget,
+  isShortcutTarget,
+} from "./keymap";
 import { commandSpec, type CommandId } from "./registry";
 import type { CommandState } from "./types";
 
@@ -148,9 +153,10 @@ export function useWorkbenchCommands({
     const mac = isMacPlatform();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing) return;
-      if (!isShortcutTarget(event.target)) return;
+      const inSettings = isSettingsOverlayTarget(event.target);
+      if (!inSettings && !isShortcutTarget(event.target)) return;
       const id = commandForChord(event, mac);
-      if (id === null) return;
+      if (id === null || (inSettings && id !== "app.settings")) return;
       const state = live.current.states[id];
       if (!state.visible || !state.enabled || !live.current.handlers[id]) {
         return;

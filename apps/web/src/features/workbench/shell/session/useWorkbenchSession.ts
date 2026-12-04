@@ -11,6 +11,7 @@ import {
 } from "../../artifacts/artifact-viewer";
 import type { ArtifactViewerActivity } from "../../artifacts/artifact-interactions";
 import { nodeOverlaysFromNodes } from "../../authoring/graph-document-adapter";
+import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../../routes";
 import { resolveGraphSemantics } from "../../authoring/graph-semantics";
 import {
   createGraphDraft,
@@ -116,8 +117,12 @@ export function useWorkbenchSession({
   const { setPanelOpen: setLabPanelOpen } = useCanvasLab();
   const { workspace } = useWorkspaceContext();
   const permissions = React.useMemo(
-    () => workbenchPermissions(workspace.capabilities, workspaceSlug),
-    [workspace.capabilities, workspaceSlug],
+    () =>
+      workbenchPermissions(
+        workspace.capabilities,
+        workbenchProjectPath(workspaceSlug, projectId ?? NEW_PROJECT_ROUTE_ID),
+      ),
+    [workspace.capabilities, workspaceSlug, projectId],
   );
   const { canCreateProject, canEditProject, canStartRun } = permissions;
 

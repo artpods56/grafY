@@ -73,7 +73,7 @@ function mount(overrides: Partial<ProjectSheetProps> = {}): ProjectSheetProps {
         },
       ],
       projectsHref: (slug) => `/workspaces/${slug}/projects`,
-      teamsHref: "/workspaces/personal/settings",
+      onOpenTeams: () => {},
     },
     onNavigate: vi.fn(),
     presenceStore: null,

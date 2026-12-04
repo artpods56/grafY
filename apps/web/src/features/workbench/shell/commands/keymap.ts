@@ -36,6 +36,20 @@ export function isShortcutTarget(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Inside the Settings overlay the shell claims ⌘, alone (it closes Settings,
+ * §4 W6); every other key belongs to the overlay. Fields still keep it.
+ */
+export function isSettingsOverlayTarget(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === "undefined") return false;
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return false;
+  if (target.closest('input, textarea, select, [contenteditable="true"]')) {
+    return false;
+  }
+  return target.closest("[data-settings-overlay]") !== null;
+}
+
 function keyMatches(shortcut: Shortcut, chord: KeyChord): boolean {
   if (shortcut.code) return chord.code === shortcut.code;
   if (!shortcut.key) return false;

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   failureCode,
   failureCopy,
+  failureSettingsSection,
   structuredFailureFacts,
   type FailureContext,
 } from "./failure-copy";
@@ -169,5 +170,13 @@ describe("structuredFailureFacts", () => {
 
   it("reads an unknown code as internal", () => {
     expect(copy("brand_new", null).code).toBe("internal");
+  });
+});
+
+describe("failureSettingsSection", () => {
+  it("sends Check key to Settings › API keys and nothing else", () => {
+    expect(failureSettingsSection("step.checkKey")).toBe("keys");
+    expect(failureSettingsSection("step.addKey")).toBeNull();
+    expect(failureSettingsSection(null)).toBeNull();
   });
 });

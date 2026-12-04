@@ -1,4 +1,4 @@
-import { Keyboard } from "lucide-react";
+import { Keyboard, Settings } from "lucide-react";
 
 import type { CommandSpec } from "../types";
 
@@ -10,6 +10,16 @@ export const helpCommands = [
     icon: Keyboard,
     shortcut: { key: "?" },
     surfaces: ["help", "kbd"],
+    group: "help",
+  },
+  {
+    // ⌘, toggles the Settings overlay over the Project (15b); the activity
+    // bar's ⚙ and the project sheet open it directly.
+    id: "app.settings",
+    labelKey: "settings.open",
+    icon: Settings,
+    shortcut: { key: ",", mod: true },
+    surfaces: ["kbd"],
     group: "help",
   },
 ] as const satisfies readonly CommandSpec[];

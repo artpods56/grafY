@@ -402,6 +402,7 @@ function canvasCommandStates(
     "review.saveNext": ctx.review?.open ? SHOWN : HIDDEN,
 
     "app.help.shortcuts": SHOWN,
+    "app.settings": SHOWN,
   };
 }
 
