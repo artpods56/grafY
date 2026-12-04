@@ -37,7 +37,9 @@ const panelStyles = stylex.create({
     backgroundColor: tokens.colorSurface,
     color: tokens.colorText,
     boxShadow: tokens.shadowNodeDragged,
-    "@media (max-width: 620px)": {
+    // `breakpoints.compact`, spelled out: an imported constant cannot key a
+    // whole-style at-rule.
+    "@media (max-width: 720px), (max-height: 500px)": {
       top: "calc(var(--grafy-mobile-header-height) + 8px + env(safe-area-inset-top))",
       right: "calc(12px + env(safe-area-inset-right))",
       left: "calc(12px + env(safe-area-inset-left))",

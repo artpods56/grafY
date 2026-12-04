@@ -327,7 +327,9 @@ body.grafy-side-panel-resizing {
   }
 }
 
-@media (max-width: 620px) {
+/* Compact Workspace pages (≤ 720 wide or ≤ 500 tall): the app header takes
+ * the rail's place, the same query as the Project frame's compact tier. */
+@media (max-width: 720px), (max-height: 500px) {
   :root,
   :root[data-rail-collapsed="true"] {
     --grafy-rail-width: 0px;
@@ -335,7 +337,7 @@ body.grafy-side-panel-resizing {
 }
 
 /* The Project frame (ADR 0026): a 64px activity bar instead of the Workspace
- * rail, 0 on compact, where the tab bar runs along the bottom instead. Kept after the 860/620
+ * rail, 0 on compact, where the tab bar runs along the bottom instead. Kept after the 860/compact
  * blocks above: :root[data-frame="project"] has the specificity of
  * :root[data-rail-collapsed="true"], so source order decides. */
 :root[data-frame="project"] {

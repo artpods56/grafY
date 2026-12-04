@@ -11,6 +11,7 @@ import { phoneTouch } from "@/components/ui/touch-target";
 import { useMyWorkspaceInvitations } from "@/hooks/use-api";
 import type { Session, Workspace } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { AccountMenu } from "./AccountMenu";
@@ -26,11 +27,9 @@ import {
 } from "./workspace-context";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
-const PHONE = "@media (max-width: 620px)";
-
 const s = stylex.create({
   header: {
-    display: { default: "none", [PHONE]: "flex" },
+    display: { default: "none", [breakpoints.compact]: "flex" },
     position: "fixed",
     // Above page content and app toasts, under kit dialogs (layers.modal, 60).
     zIndex: 57,
@@ -129,8 +128,8 @@ function pageSearchField(): HTMLInputElement | null {
 }
 
 /**
- * The compact Workspace frame's header (W1, ≤ 620px until 15b moves it to the
- * compact query): ◆ (Projects), the Workspace switcher, ⌕ on list pages, ⚙
+ * The compact Workspace frame's header (W1, on compact: ≤ 720px wide or ≤ 500px
+ * tall, the Project frame's own compact query): ◆ (Projects), the Workspace switcher, ⌕ on list pages, ⚙
  * with the invitations badge, and the avatar's account menu. A "No connection"
  * pill shows while offline.
  */

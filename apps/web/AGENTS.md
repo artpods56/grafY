@@ -66,6 +66,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
   overlay over the mounted page, opened by `?settings={section}`
   (`features/workspaces/settings-overlay/`); `/workspaces`,
   `/workspaces/{slug}` and `/workspaces/{slug}/settings[#id]` redirect into it.
+  The section ids and `withSettingsParam` live in `features/workbench/routes.ts`.
+  Inside a Project, Settings links stay in the tab: `config-ui` gets callbacks
+  (`onManagePacks`), and the cards' `<a>` links are built as
+  `{project path}?settings=…` so `CanvasHost` opens the overlay instead of
+  navigating (no card change).
   Do not expose slugs, roles, capabilities, or user UUIDs on authoring surfaces.
 - Route changes must update the pages and `features/workbench/routes.ts` together.
 
@@ -121,6 +126,8 @@ cannot resolve, which `tsc` and Vitest both pass.
 - `WorkspaceRail` is used by the workspace layout (`[workspaceSlug]/layout.tsx`),
   which every `/workspaces/[slug]` screen mounts, and by `/workspaces` and
   `/admin/feedback` outside it (no Settings overlay there, so ⚙ is a link).
+  It shows above compact; on compact (`breakpoints.compact`, ≤ 720 wide or ≤ 500
+  tall) the app header replaces it and `--grafy-rail-width` is 0.
   Any prop added outside the core interface must be optional.
 - `graphAgeLabel`, `sortGraphsByRecency`, and `filterGraphsByQuery` live in
   `WorkspaceGraphPanel.tsx` — they are reused outside the panel and should

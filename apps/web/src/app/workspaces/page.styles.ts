@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 
+import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 /**
@@ -11,12 +12,12 @@ export const workspacesPageStyles = stylex.create({
   directory: {
     height: {
       default: "100svh",
-      "@media (max-width: 620px)":
+      [breakpoints.compact]:
         "calc(100svh - var(--grafy-mobile-header-height) - env(safe-area-inset-top))",
     },
     marginTop: {
       default: "0",
-      "@media (max-width: 620px)":
+      [breakpoints.compact]:
         "calc(var(--grafy-mobile-header-height) + env(safe-area-inset-top))",
     },
     overflow: "auto",
@@ -27,7 +28,7 @@ export const workspacesPageStyles = stylex.create({
     paddingLeft: {
       default: "var(--grafy-rail-width, 220px)",
       "@media (max-width: 860px)": "var(--grafy-rail-width, 64px)",
-      "@media (max-width: 620px)": "0",
+      [breakpoints.compact]: "0",
     },
     transitionProperty: "padding-left",
     transitionDuration: "var(--grafy-rail-transition, 180ms)",

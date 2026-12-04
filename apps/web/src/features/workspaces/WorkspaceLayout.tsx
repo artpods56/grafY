@@ -116,7 +116,7 @@ function WorkspaceRouteStatus({
 /**
  * Every `/workspaces/{slug}/…` screen: the Workspace context, the Settings
  * overlay over whatever is mounted (the Workbench is never unmounted by it,
- * R4), and, on Workspace pages, the rail (≥ 621) or the app header (≤ 620).
+ * R4), and, on Workspace pages, the rail, or the app header on compact (≤ 720 wide or ≤ 500 tall).
  * Inside a Project the Project frame draws its own chrome (ADR 0026).
  */
 export default function WorkspaceLayout({

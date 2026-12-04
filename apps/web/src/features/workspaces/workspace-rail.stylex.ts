@@ -6,7 +6,8 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
  * The Workspace frame's styles (W1): the slim rail on `colorSurface` with a
  * hairline `colorDivider` edge, and the frame it sits in. Widths come from
  * `--grafy-rail-width` in `globals.css` (220 or 64 collapsed; 64 forced at
- * 621–860; 0 at ≤ 620, where the app header takes over), the single width
+ * 721–860; 0 on compact, ≤ 720 wide or ≤ 500 tall, where the app header takes
+ * over), the single width
  * contract shared with the page layouts.
  */
 
@@ -16,8 +17,11 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
  */
 export const graphRowMarker = stylex.defaultMarker();
 
-const MEDIUM = "@media (min-width: 621px) and (max-width: 860px)";
-const PHONE = "@media (max-width: 620px)";
+// `breakpoints.medium` and `.compact`, spelled out: StyleX takes an imported
+// constant as a property's condition, not as a whole-style at-rule key, which
+// the rows below use. `breakpoints.test.ts` pins the queries themselves.
+const MEDIUM = "@media (min-width: 721px) and (max-width: 860px)";
+const COMPACT = "@media (max-width: 720px), (max-height: 500px)";
 
 export const railStyles = stylex.create({
   frame: {
@@ -34,7 +38,7 @@ export const railStyles = stylex.create({
     zIndex: 50,
     inset: "0 auto 0 0",
     width: "var(--grafy-rail-width)",
-    display: { default: "flex", [PHONE]: "none" },
+    display: { default: "flex", [COMPACT]: "none" },
     flexDirection: "column",
     gap: "4px",
     padding: "12px 12px 12px calc(12px + env(safe-area-inset-left, 0px))",
@@ -50,7 +54,7 @@ export const railStyles = stylex.create({
       transition: "none",
     },
   },
-  /** Collapsed (64): rows centre their icon. Applied by state, and forced at 621–860. */
+  /** Collapsed (64): rows centre their icon. Applied by state, and forced at 721–860. */
   railCompact: {
     paddingInline: "8px",
   },

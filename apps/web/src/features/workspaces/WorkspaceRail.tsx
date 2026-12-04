@@ -166,7 +166,7 @@ function useRailResize(
 }
 
 /**
- * The Workspace rail (W1), on Workspace pages at ≥ 621px: ◆ grafy (Projects),
+ * The Workspace rail (W1), on Workspace pages above compact (≥ 721px wide and > 500px tall): ◆ grafy (Projects),
  * the Workspace switcher, Projects, a spacer, Help, Settings with the
  * invitations badge, and the account row. Library joins in slice 16.
  *

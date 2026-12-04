@@ -107,6 +107,23 @@ function resolve(
 
 const PROJECT = { frame: "project" };
 
+describe("the Workspace frame's CSS", () => {
+  it.each([
+    [768, 1024, "calc(64px + env(safe-area-inset-left, 0px))"],
+    // Compact (≤ 720 wide or ≤ 500 tall): the app header, no rail gutter.
+    [700, 900, "0px"],
+    [390, 844, "0px"],
+    [1200, 480, "0px"],
+  ] as const)("reads --grafy-rail-width at %i×%i", (width, height, value) => {
+    expect(resolve("--grafy-rail-width", width, height, {})).toBe(value);
+    expect(
+      resolve("--grafy-rail-width", width, height, {
+        "rail-collapsed": "true",
+      }),
+    ).toBe(value);
+  });
+});
+
 describe("the Project frame's CSS", () => {
   it.each([
     [1440, 900, "calc(64px + env(safe-area-inset-left, 0px))"],
