@@ -61,7 +61,13 @@ VAULT_TABLES = {
 HEAD_TABLES = (
     (BASELINE_TABLES - {"node_secrets"})
     | (VAULT_TABLES - {"node_user_credential_overrides"})
-    | {"workspace_packs", "feedback_reports", "map_item_results"}
+    | {
+        "workspace_packs",
+        "feedback_reports",
+        "map_item_results",
+        "output_checks",
+        "instance_result_history",
+    }
 )
 
 
@@ -108,12 +114,14 @@ def test_revisions_form_one_chain() -> None:
         "0006_drop_legacy_inline_node_secrets.py",
         "0007_failure_details_and_library_names.py",
         "0008_map_item_results.py",
+        "0009_output_checks_and_history.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0008_map_item_results"]
+    assert script.get_heads() == ["0009_output_checks_and_history"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0009_output_checks_and_history",
         "0008_map_item_results",
         "0007_failure_details_lib_names",
         "0006_drop_inline_node_secrets",
@@ -500,6 +508,34 @@ def test_map_item_results_are_created_with_an_empty_metadata_default_and_dropped
         command.downgrade(config, "0007_failure_details_lib_names")
         with engine.connect() as connection:
             assert "map_item_results" not in _table_names(connection)
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+def test_output_checks_and_history_are_created_and_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_path = tmp_path / "checks-history.sqlite3"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    try:
+        command.upgrade(config, "0009_output_checks_and_history")
+        with engine.connect() as connection:
+            tables = _table_names(connection)
+            assert {"output_checks", "instance_result_history"} <= tables
+            indexes = {
+                index["name"]
+                for index in inspect(connection).get_indexes("instance_result_history")
+            }
+            assert indexes == {"ix_instance_result_history_instance_recorded"}
+        command.downgrade(config, "0008_map_item_results")
+        with engine.connect() as connection:
+            tables = _table_names(connection)
+            assert "output_checks" not in tables
+            assert "instance_result_history" not in tables
     finally:
         engine.dispose()
         get_settings.cache_clear()
