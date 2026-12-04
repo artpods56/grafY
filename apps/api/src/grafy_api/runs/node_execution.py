@@ -16,14 +16,22 @@ finished) failed for the same reason, which is a provider refusing every request
 rather than a bad page; the items already started finish, and the rest are not
 attempted. While it runs, the step reports how many items have finished in a
 progress frame of its own (``unit: "items"``).
+
+Each finished item is remembered under its item key (ADR 0027) the moment it
+succeeds, when the caller hands over a store and the step's item base. Before
+any item is scheduled every item is looked up, and a remembered one is not run
+again: a step that stopped or failed part way reads only what it has not
+finished. Its count starts at the remembered items.
 """
 
 import asyncio
+import copy
 import json
+import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Final
+from typing import Final, Protocol
 from uuid import NAMESPACE_URL, uuid5
 
 from grafy_core.artifacts import (
@@ -38,6 +46,8 @@ from grafy_core.domain.run_failures import (
     failure_code_of,
     failure_detail_of,
 )
+from grafy_core.kernel.fingerprints import map_item_fingerprint
+from grafy_core.kernel.results import StoredItemResult
 from grafy_core.node_context import MAP_ITEMS_PROGRESS_UNIT
 from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
 from grafy_core.runtime.edge_transform import EdgeTransform, EdgeTransformError
@@ -50,6 +60,8 @@ from grafy_api.runs.contract import BoundNode
 from grafy_api.runs.errors import NodeComputationError
 
 
+logger = logging.getLogger(__name__)
+
 #: Items in a row, in the order they finished, that fail for the same reason
 #: before a mapped step stops starting new ones.
 ABORT_AFTER_SAME_FAILURES: Final = 5
@@ -60,6 +72,62 @@ MAX_ITEM_FAILURE_MESSAGE_LENGTH: Final = 300
 #: The shortest gap between two items counts of one mapped step: at most four
 #: frames a second.
 ITEMS_PROGRESS_INTERVAL_SECONDS: Final = 0.25
+
+
+class MapItemStore(Protocol):
+    """Where a mapped step's finished items are remembered (the result store)."""
+
+    async def get_item_result(
+        self, item_fingerprint: str
+    ) -> StoredItemResult | None: ...
+
+    async def put_item_result(
+        self,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+    ) -> StoredItemResult: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _ItemMemo:
+    """The item keys of one mapped step, and the store they are remembered in."""
+
+    store: MapItemStore
+    base: str
+    index_sensitive: bool
+
+    def key(self, mapped_refs: Mapping[str, ArtifactRef], index: int) -> str:
+        return map_item_fingerprint(
+            self.base,
+            [str(ref.artifact_id) for ref in mapped_refs.values()],
+            index=index if self.index_sensitive else None,
+        )
+
+    async def remember(
+        self,
+        key: str,
+        result: PersistedNodeOutput,
+        output_metadata: JsonObject,
+    ) -> None:
+        """Keep a finished item; a store that cannot keep it costs a re-read only."""
+
+        outputs: dict[str, ArtifactOutputValue] = {}
+        for name, value in result.values.items():
+            if not isinstance(value, ArtifactRef):
+                # The step fails on this output anyway; nothing worth keeping.
+                return
+            outputs[name] = value
+        try:
+            _ = await self.store.put_item_result(
+                key, outputs, copy.deepcopy(output_metadata)
+            )
+        except Exception:
+            logger.warning(
+                "A finished map item could not be remembered; it will be read "
+                "again next time",
+                exc_info=True,
+            )
 
 
 class _MappedItemError(NodeComputationError):
@@ -154,12 +222,13 @@ class _ItemsProgress:
         total: int,
         interval: float,
         clock: Callable[[], float],
+        already_finished: int = 0,
     ) -> None:
         self._context = context
         self._total = total
         self._interval = interval
         self._clock = clock
-        self._finished = 0
+        self._finished = already_finished
         self._sent: int | None = None
         self._sent_at: float | None = None
         self._pending: asyncio.Task[None] | None = None
@@ -251,8 +320,25 @@ class NodeExecutionService:
         transforms: Mapping[str, Sequence[EdgeTransform]] | None = None,
         metadata: JsonObject | None = None,
         bound_services: Mapping[str, BoundServiceProvider] | None = None,
+        item_store: MapItemStore | None = None,
+        map_base_fingerprint: str | None = None,
     ) -> dict[str, ArtifactOutputValue]:
+        """Run the node once, or once per item of its map-mode inputs.
+
+        A mapped step remembers its finished items in ``item_store`` under keys
+        derived from ``map_base_fingerprint``; without both it remembers nothing
+        and reads every item.
+        """
         if bound.invocation.mode is InvocationMode.MAP:
+            memo = (
+                None
+                if item_store is None or map_base_fingerprint is None
+                else _ItemMemo(
+                    store=item_store,
+                    base=map_base_fingerprint,
+                    index_sensitive=bound.registration.index_sensitive,
+                )
+            )
             return await self._run_mapped(
                 bound=bound,
                 inputs=inputs,
@@ -260,6 +346,7 @@ class NodeExecutionService:
                 context=context,
                 metadata=metadata,
                 bound_services=bound_services,
+                memo=memo,
             )
         result = await self._runtime.run_node(
             bound.node,
@@ -282,6 +369,7 @@ class NodeExecutionService:
         context: NodeExecutionContext,
         metadata: JsonObject | None = None,
         bound_services: Mapping[str, BoundServiceProvider] | None = None,
+        memo: _ItemMemo | None = None,
     ) -> dict[str, ArtifactOutputValue]:
         node = bound.node
         map_inputs = bound.invocation.map_inputs
@@ -356,19 +444,37 @@ class NodeExecutionService:
         results: list[PersistedNodeOutput | None] = [None] * item_count
         failures: list[_ItemFailure] = []
         streak = _SameFailureStreak(ABORT_AFTER_SAME_FAILURES)
-        attempted = 0
+
+        def refs_at(index: int) -> dict[str, ArtifactRef]:
+            return {
+                name: sequence.item_refs[index] for name, sequence in sequences.items()
+            }
+
+        # Every item is looked up before any is scheduled: a remembered item is
+        # finished already and is never run again.
+        remembered: set[int] = set()
+        if memo is not None:
+            for index in range(item_count):
+                stored = await memo.store.get_item_result(
+                    memo.key(refs_at(index), index)
+                )
+                if stored is None:
+                    continue
+                results[index] = PersistedNodeOutput(values=dict(stored.outputs))
+                item_metadata[index] = copy.deepcopy(stored.output_metadata)
+                remembered.add(index)
+        attempted = len(remembered)
         progress = _ItemsProgress(
             context,
             total=item_count,
             interval=self._items_progress_interval,
             clock=self._clock,
+            already_finished=len(remembered),
         )
 
         async def run_item(index: int) -> None:
             nonlocal attempted
-            mapped_refs = {
-                name: sequence.item_refs[index] for name, sequence in sequences.items()
-            }
+            mapped_refs = refs_at(index)
             async with limiter:
                 if streak.tripped:
                     return
@@ -436,6 +542,13 @@ class NodeExecutionService:
                         )
                 if failure is None:
                     streak.succeeded()
+                    item_result = results[index]
+                    if memo is not None and item_result is not None:
+                        await memo.remember(
+                            memo.key(mapped_refs, index),
+                            item_result,
+                            item_metadata[index],
+                        )
                 else:
                     failures.append(failure)
                     streak.failed(failure.code)
@@ -445,6 +558,8 @@ class NodeExecutionService:
         try:
             async with asyncio.TaskGroup() as task_group:
                 for index in range(item_count):
+                    if index in remembered:
+                        continue
                     _ = task_group.create_task(
                         run_item(index),
                         name=f"grafy-map-{context.node_id}-{index}",
@@ -636,4 +751,4 @@ def _single_item_sequence(ref: ArtifactRef) -> ArtifactRefSequence:
     )
 
 
-__all__ = ["NodeExecutionService"]
+__all__ = ["MapItemStore", "NodeExecutionService"]

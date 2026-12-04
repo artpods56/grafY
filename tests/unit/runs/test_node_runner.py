@@ -361,6 +361,8 @@ class Harness:
     runner: ComputationRunner
     object_root: Path
     secrets: RecordingNodeSecrets
+    #: The same runner built with ``map_item_memo`` off.
+    runner_without_memo: ComputationRunner | None = None
 
     def stored_object_count(self) -> int:
         root = self.object_root
@@ -417,6 +419,9 @@ class Harness:
         graph: ExpandedGraph,
         node_id: str,
         upstream: Mapping[str, str] | None = None,
+        *,
+        map_base_fingerprint: str | None = None,
+        runner: ComputationRunner | None = None,
     ) -> Mapping[str, ArtifactOutputValue]:
         """Compute one instance, reading each named feeder's result from the store."""
 
@@ -428,11 +433,12 @@ class Harness:
             keys[feeder]: fingerprint
             for feeder, fingerprint in (upstream or {}).items()
         }
-        return await self.runner(
+        return await (runner or self.runner)(
             ComputationRequest(
                 fingerprint=f"fingerprint-{node_id}",
                 instance=instance,
                 upstream_fingerprints=fingerprints,
+                map_base_fingerprint=map_base_fingerprint,
             )
         )
 
@@ -551,6 +557,7 @@ def build_factory(
     plugin_context: PluginRuntimeContext | None,
     values: ArtifactValues,
     node_secrets: NodeSecretResolverPort | None = None,
+    map_item_memo: bool = True,
 ) -> NodeComputationRunnerFactory:
     return NodeComputationRunnerFactory(
         registry=registry,
@@ -559,6 +566,7 @@ def build_factory(
         values=values,
         max_map_concurrency=2,
         plugin_context=plugin_context,
+        map_item_memo=map_item_memo,
     )
 
 
@@ -598,6 +606,14 @@ def harness(tmp_path: Path) -> Harness:
         node_secrets=secrets,
     )
     store = InMemoryResultStore()
+    without_memo = build_factory(
+        registry=registry,
+        runtime=runtime,
+        plugin_context=runtime_context,
+        values=values,
+        node_secrets=secrets,
+        map_item_memo=False,
+    )
     return Harness(
         unit_of_work=uow,
         store=store,
@@ -605,6 +621,11 @@ def harness(tmp_path: Path) -> Harness:
         object_root=object_root,
         secrets=secrets,
         runner=factory.for_project(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            store=store,
+        ),
+        runner_without_memo=without_memo.for_project(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
             store=store,
@@ -864,6 +885,56 @@ async def test_map_runs_the_node_once_per_item(harness: Harness) -> None:
         assert context.node_id == "echo"
         assert context.call_path == ()
         assert context.fingerprint == "fingerprint-echo"
+
+
+async def test_a_mapped_step_remembers_its_items_under_the_base_it_was_given(
+    harness: Harness,
+) -> None:
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand(
+        _node("echo", "test.echo_text", config={"prefix": "* "}),
+        origins=(_origin("echo", "text", sequence, collection_mode="map"),),
+    )
+    first = await harness.compute_node(graph, "echo", map_base_fingerprint="b" * 64)
+    ECHO_RUNS.clear()
+
+    again = await harness.compute_node(graph, "echo", map_base_fingerprint="b" * 64)
+
+    assert ECHO_RUNS == []
+    assert again == first
+
+
+async def test_with_the_item_memo_off_a_mapped_step_reads_every_item_again(
+    harness: Harness,
+) -> None:
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand(
+        _node("echo", "test.echo_text", config={"prefix": "* "}),
+        origins=(_origin("echo", "text", sequence, collection_mode="map"),),
+    )
+    without_memo = harness.runner_without_memo
+    assert without_memo is not None
+    await harness.compute_node(graph, "echo", map_base_fingerprint="b" * 64)
+    ECHO_RUNS.clear()
+
+    await harness.compute_node(
+        graph,
+        "echo",
+        map_base_fingerprint="b" * 64,
+        runner=without_memo,
+    )
+    assert len(ECHO_RUNS) == 2
+    ECHO_RUNS.clear()
+
+    # Nothing the memo-less runner did was remembered either.
+    await harness.compute_node(
+        graph,
+        "echo",
+        map_base_fingerprint="c" * 64,
+        runner=without_memo,
+    )
+    await harness.compute_node(graph, "echo", map_base_fingerprint="c" * 64)
+    assert len(ECHO_RUNS) == 4
 
 
 async def test_a_map_connection_must_carry_a_sequence(harness: Harness) -> None:

@@ -65,6 +65,10 @@ class ComputationPlan:
         default_factory=dict[InstanceKey, ExpandedInstance]
     )
     actor_user_id: UUID | None = None
+    # The item base of a mapped step (ADR 0027): what its finished items are
+    # remembered under. ``None`` when the step is not mapped or nothing asked
+    # for its items to be remembered.
+    map_base_fingerprint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +88,7 @@ class ComputationRequest:
         default_factory=dict[InstanceKey, ExpandedInstance]
     )
     actor_user_id: UUID | None = None
+    map_base_fingerprint: str | None = None
 
 
 type ComputationRunner = Callable[
@@ -386,6 +391,7 @@ class _Scheduler:
             upstream_fingerprints=record.plan.upstream_fingerprints,
             service_sources=record.plan.service_sources,
             actor_user_id=record.plan.actor_user_id,
+            map_base_fingerprint=record.plan.map_base_fingerprint,
         )
         try:
             outputs = await self._runner(request)
