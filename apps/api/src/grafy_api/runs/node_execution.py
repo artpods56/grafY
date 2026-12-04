@@ -512,6 +512,11 @@ class NodeExecutionService:
                 sequence_metadata["source_sequence_id"] = str(
                     first_sequence.sequence_id
                 )
+                # The refs the step was mapped over, before any conversion: item
+                # k of the output came from source item k.
+                sequence_metadata["source_item_ids"] = [
+                    str(ref.artifact_id) for ref in first_sequence.item_refs
+                ]
             else:
                 source_ids = [
                     str(sequence.sequence_id) for sequence in sequences.values()
