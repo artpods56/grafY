@@ -166,7 +166,8 @@ references between nodes and materializes Python values only at a node input.
 ### Origin
 
 A node input satisfied by a direct reference to a Library artifact instead of by
-an edge from an upstream node. An origin holds the exact `ArtifactRef` or
+an edge from an upstream node. A Corrections step's corrected artifacts also reach it
+as an origin that no card owns (see Correction). An origin holds the exact `ArtifactRef` or
 `ArtifactRefSequence` the user placed there, plus a declared artifact conversion
 path when the artifact's type is not already one the input accepts, and it adds
 no node to the Graph; on a `many` port, several artifacts group into one
@@ -178,6 +179,19 @@ to the Workspace that owns its artifact: copying a graph into another Workspace
 drops the origin and leaves that input unsatisfied, rather than moving bytes
 across the tenancy boundary.
 _Avoid_: source node, source operator, input node
+
+### Correction
+
+A person's fix to one item of a step's output, saved in Review as a new artifact
+derived from the reading it corrects. A **Corrections** step
+(`sequence.apply_corrections` for a list, `value.apply_correction` for a single
+output) placed after the producer reads the output and the corrected artifacts,
+and hands on the output with each fix in place. It keys a fix by the source item
+the producer read, so the fix stays when that item is read again and never lands
+on another item; an item it cannot match keeps the producer's reading. The
+corrected artifacts reach it through a cardless origin. Copying to another
+Workspace and portable export drop corrections (ADR 0028).
+_Avoid_: edit, override, patch
 
 ### Project
 
