@@ -104,6 +104,22 @@ const s = stylex.create({
     maxHeight: "none",
     borderRadius: { default: tokens.radiusLg, [breakpoints.compact]: 0 },
   },
+  /* Settings: the wide dialog with a steady height (switching section does
+   * not jump), and the whole screen on a phone, where it reads as a
+   * full-screen sheet. */
+  sizeWideSheet: {
+    width: {
+      default: "min(960px, 94vw)",
+      [breakpoints.compact]: "100vw",
+    },
+    maxWidth: "none",
+    height: {
+      default: "min(810px, 90vh)",
+      [breakpoints.compact]: "100dvh",
+    },
+    maxHeight: "none",
+    borderRadius: { default: tokens.radiusLg, [breakpoints.compact]: 0 },
+  },
   header: {
     paddingTop: {
       default: tokens.space4,
@@ -167,13 +183,20 @@ const s = stylex.create({
 export const Dialog = DialogPrimitive.Root;
 
 export type DialogContentSize =
-  "compact" | "default" | "form" | "wide" | "catalog" | "viewport";
+  | "compact"
+  | "default"
+  | "form"
+  | "wide"
+  | "wideSheet"
+  | "catalog"
+  | "viewport";
 
 const dialogSizeStyles = {
   compact: s.sizeCompact,
   default: s.sizeDefault,
   form: s.sizeForm,
   wide: s.sizeWide,
+  wideSheet: s.sizeWideSheet,
   catalog: s.sizeCatalog,
   viewport: s.sizeViewport,
 } satisfies Record<DialogContentSize, stylex.StyleXStyles>;
@@ -186,37 +209,47 @@ export const DialogContent = React.forwardRef<
   > & {
     className?: string;
     size?: DialogContentSize;
+    /** The close button's accessible name; "Close" by default. */
+    closeLabel?: string;
   }
->(({ className, children, size = "default", ...props }, ref) => (
-  <DialogPrimitive.Portal>
-    <DialogPrimitive.Backdrop
-      className={cx(stylex.props(s.overlay).className, "grafy-dialog-backdrop")}
-    />
-    <DialogPrimitive.Popup
-      ref={ref}
-      className={cx(
-        stylex.props(s.content, dialogSizeStyles[size]).className,
-        "grafy-dialog-popup",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-      <DialogPrimitive.Close
-        render={
-          <IconButton
-            label="Close"
-            variant="ghost"
-            size="md"
-            xstyle={[s.close, phoneTouch.square]}
-          />
-        }
+>(
+  (
+    { className, children, size = "default", closeLabel = "Close", ...props },
+    ref,
+  ) => (
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Backdrop
+        className={cx(
+          stylex.props(s.overlay).className,
+          "grafy-dialog-backdrop",
+        )}
+      />
+      <DialogPrimitive.Popup
+        ref={ref}
+        className={cx(
+          stylex.props(s.content, dialogSizeStyles[size]).className,
+          "grafy-dialog-popup",
+          className,
+        )}
+        {...props}
       >
-        <X size={16} />
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Popup>
-  </DialogPrimitive.Portal>
-));
+        {children}
+        <DialogPrimitive.Close
+          render={
+            <IconButton
+              label={closeLabel}
+              variant="ghost"
+              size="md"
+              xstyle={[s.close, phoneTouch.square]}
+            />
+          }
+        >
+          <X size={16} />
+        </DialogPrimitive.Close>
+      </DialogPrimitive.Popup>
+    </DialogPrimitive.Portal>
+  ),
+);
 DialogContent.displayName = "DialogContent";
 
 export function DialogHeader({
