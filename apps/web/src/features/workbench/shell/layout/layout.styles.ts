@@ -40,6 +40,16 @@ export const layoutStyles = stylex.create({
       [breakpoints.compact]: "var(--grafy-bottom-bar-height, 56px)",
     },
   },
+  /** The room banner's region: under the bar, across the canvas. */
+  banner: {
+    position: "absolute",
+    zIndex: layers.frame,
+    top: "var(--grafy-project-bar-height, 48px)",
+    insetInlineStart:
+      "calc(var(--grafy-rail-width, 0px) + var(--grafy-side-panel-width, 0px))",
+    insetInlineEnd: 0,
+    pointerEvents: "none",
+  },
   /** The canvas gives up the activity bar's and the docked panel's width. */
   canvas: {
     position: "absolute",

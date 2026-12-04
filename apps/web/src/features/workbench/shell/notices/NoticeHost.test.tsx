@@ -1,119 +1,124 @@
+// @vitest-environment jsdom
+
 import * as React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { Toast } from "@base-ui/react/toast";
-import { describe, expect, it, vi } from "vitest";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const seen = vi.hoisted(() => ({
-  props: {} as Record<string, Record<string, unknown>>,
-}));
+import { createNoticeManager, NoticeHost } from "./NoticeHost";
+import { issueNotices, undoNotice, type Notice } from "./notice-model";
 
-function double(name: string) {
-  function Double(props: Record<string, unknown>) {
-    seen.props[name] = props;
-    return <div data-notice={name} />;
-  }
-  return Double;
-}
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-vi.mock("../LinkedViewActivityToast", () => ({
-  LinkedViewActivityToast: double("linked-view"),
-}));
-vi.mock("../GlobalIssueToastList", () => ({
-  GlobalIssueToastList: double("global-issues"),
-}));
-vi.mock("../EngineConnectNotice", () => ({
-  EngineConnectNotice: double("engine-connect"),
-}));
-vi.mock("../CanvasCleanupNotice", () => {
-  const cleanup = double("cleanup");
-  const remove = double("delete");
-  // The Delete notice reuses the cleanup toast until 06c, named by its region.
-  return {
-    CanvasCleanupNotice: (props: Record<string, unknown>) =>
-      props.regionLabel === "Delete" ? remove(props) : cleanup(props),
-  };
+const roots: ReturnType<typeof createRoot>[] = [];
+
+afterEach(() => {
+  React.act(() => {
+    for (const root of roots.splice(0)) root.unmount();
+  });
+  document.body.replaceChildren();
 });
 
-import { NoticeHost, type NoticeHostProps } from "./NoticeHost";
+function mount() {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const manager = createNoticeManager();
+  const render = (notices: readonly Notice[]) =>
+    React.act(() => {
+      root.render(<NoticeHost toastManager={manager} notices={notices} />);
+    });
+  return { manager, render };
+}
 
-function props(overrides: Partial<NoticeHostProps> = {}): NoticeHostProps {
-  return {
-    viewerActivity: null,
-    toastManager: Toast.createToastManager(),
-    globalIssues: [],
-    onDismissGlobalIssue: vi.fn(),
-    engineConnectLead: null,
-    onUndoEngineConnect: vi.fn(),
-    onDismissEngineConnect: vi.fn(),
-    cleanupNotice: null,
-    onUndoCleanup: vi.fn(),
-    onDismissCleanup: vi.fn(),
-    ...overrides,
-  };
+function noticeRoots() {
+  return [...document.querySelectorAll("[data-notice-kind]")];
 }
 
 describe("NoticeHost", () => {
-  it("mounts the five notices in their stacking order", () => {
-    const html = renderToStaticMarkup(<NoticeHost {...props()} />);
-    const order = [...html.matchAll(/data-notice="([^"]+)"/g)].map(
-      ([, name]) => name,
+  it("draws every notice in one labelled region", () => {
+    const { render } = mount();
+    render([]);
+    const regions = document.querySelectorAll("[data-notice-host]");
+    expect(regions).toHaveLength(1);
+    expect(regions[0]?.getAttribute("aria-label")).toBe("Notifications");
+  });
+
+  it("shows a Delete notice with Undo, and Undo calls back", () => {
+    const { render } = mount();
+    const onUndo = vi.fn();
+    const notice = undoNotice({
+      undo: "delete",
+      key: "k1",
+      title: "Deleted 1 card.",
+      onUndo,
+      onDismiss: () => undefined,
+    });
+    render([notice]);
+    const [root] = noticeRoots();
+    expect(root?.getAttribute("data-notice-undo")).toBe("delete");
+    expect(root?.textContent).toContain("Deleted 1 card.");
+    const undo = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Undo",
     );
-    expect(order).toEqual([
-      "linked-view",
-      "global-issues",
-      "engine-connect",
-      "cleanup",
-      "delete",
+    React.act(() => undo?.click());
+    expect(onUndo).toHaveBeenCalledOnce();
+  });
+
+  it("shows two identical run failures as one notice", () => {
+    const { render } = mount();
+    const handlers = { onDismissSave: vi.fn(), onDismissRun: vi.fn() };
+    const failure = issueNotices(
+      {
+        registryError: null,
+        persistenceError: null,
+        runError: "Read document failed.",
+      },
+      handlers,
+    );
+    render([...failure, ...failure]);
+    render([...failure]);
+    expect(noticeRoots()).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("Workflow issue");
+  });
+
+  it("dedups one-off notices with the same words", () => {
+    const { manager, render } = mount();
+    render([]);
+    React.act(() => {
+      manager.add({ title: "Saved to Library", type: "success" });
+      manager.add({ title: "Saved to Library", type: "success" });
+    });
+    expect(noticeRoots()).toHaveLength(1);
+  });
+
+  it("dismisses a standing error through its close button", () => {
+    const { render } = mount();
+    const handlers = { onDismissSave: vi.fn(), onDismissRun: vi.fn() };
+    render(
+      issueNotices(
+        { registryError: null, persistenceError: null, runError: "Boom." },
+        handlers,
+      ),
+    );
+    const close = document.querySelector('[aria-label="Dismiss"]');
+    React.act(() => (close as HTMLButtonElement | null)?.click());
+    expect(handlers.onDismissRun).toHaveBeenCalledWith("Boom.");
+  });
+
+  it("does not report a dismissal when the notice's own state goes away", () => {
+    const { render } = mount();
+    const onDismiss = vi.fn();
+    render([
+      undoNotice({
+        undo: "tidyUp",
+        key: "k2",
+        title: "Tidied up.",
+        onUndo: () => undefined,
+        onDismiss,
+      }),
     ]);
-  });
-
-  it("hands each notice its own state and handlers", () => {
-    const retry = vi.fn();
-    const hostProps = props({
-      viewerActivity: { state: "error", message: "Lost", retry } as never,
-      onDismissViewerActivity: vi.fn(),
-      globalIssues: [{ id: "run", title: "Run", message: "Failed" }],
-      engineConnectLead: "Connected Mistral",
-      cleanupNotice: { key: "k", lead: "Tidied 3 cards" },
-      deleteNotice: { key: "d", lead: "Deleted 2 cards." },
-      onUndoDelete: vi.fn(),
-      onDismissDelete: vi.fn(),
-    });
-    renderToStaticMarkup(<NoticeHost {...hostProps} />);
-    expect(seen.props["linked-view"]).toMatchObject({
-      activity: hostProps.viewerActivity,
-      onRetry: retry,
-      onDismiss: hostProps.onDismissViewerActivity,
-    });
-    expect(seen.props["global-issues"]).toMatchObject({
-      issues: hostProps.globalIssues,
-      onDismiss: hostProps.onDismissGlobalIssue,
-    });
-    expect(seen.props["engine-connect"]).toMatchObject({
-      lead: "Connected Mistral",
-      onUndo: hostProps.onUndoEngineConnect,
-      onDismiss: hostProps.onDismissEngineConnect,
-    });
-    expect(seen.props.cleanup).toMatchObject({
-      noticeKey: "k",
-      lead: "Tidied 3 cards",
-      onUndo: hostProps.onUndoCleanup,
-      onDismiss: hostProps.onDismissCleanup,
-    });
-    expect(seen.props.delete).toMatchObject({
-      noticeKey: "d",
-      lead: "Deleted 2 cards.",
-      onUndo: hostProps.onUndoDelete,
-      onDismiss: hostProps.onDismissDelete,
-    });
-  });
-
-  it("passes empty notices as null", () => {
-    renderToStaticMarkup(<NoticeHost {...props()} />);
-    expect(seen.props.cleanup).toMatchObject({ noticeKey: null, lead: null });
-    expect(seen.props["linked-view"]).toMatchObject({
-      activity: null,
-      onRetry: undefined,
-    });
+    render([]);
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 });

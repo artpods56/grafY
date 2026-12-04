@@ -251,9 +251,10 @@ body.grafy-side-panel-resizing {
     transform 160ms ease;
 }
 
+/* Notices: a 160ms fade with an 8px rise (§10.7). */
 .grafy-workbench-toast[data-starting-style] {
   opacity: 0;
-  transform: translateX(14px);
+  transform: translateY(8px);
 }
 
 .grafy-workbench-toast[data-ending-style] {

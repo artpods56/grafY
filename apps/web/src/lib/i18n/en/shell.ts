@@ -18,6 +18,13 @@ export const shell = {
   "project.banner.stale": "Showing the last saved version. Editing is paused.",
   "project.banner.retry": "Try again",
   "project.banner.reload": "Reload",
+  "project.banner.connecting": "Loading the latest version. Editing is paused.",
+  "project.banner.unavailable":
+    "Couldn't load this project. Editing is paused.",
+  "project.banner.outdated":
+    "This page is out of date. Reload to keep editing.",
+  "project.banner.current":
+    "Graph current. Graph operations are available according to your workspace permissions.",
   "project.leave.confirm":
     "Some changes haven't reached the server yet. Leave anyway?",
   "project.leave.leave": "Leave",
@@ -198,7 +205,14 @@ export const shell = {
     one: "Removed {count} connection.",
     other: "Removed {count} connections.",
   },
-  "notice.deleteRegion": "Delete",
+  "notice.region": "Notifications",
+  "notice.dismiss": "Dismiss",
+  "notice.dismissNamed": "Dismiss {title}",
+  "notice.retry": "Retry",
+  "notice.retryNamed": "Retry {title}",
+  "notice.linkedView": "Linked view",
+  "notice.registryFailed": "Couldn't load the steps",
+  "notice.saveFailed": "Couldn't save",
   "notice.undo": "Undo",
   "notice.undoFailed":
     "Couldn't undo: someone changed this part of the canvas.",

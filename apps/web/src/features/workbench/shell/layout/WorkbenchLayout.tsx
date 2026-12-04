@@ -26,7 +26,7 @@ export function WorkbenchLayout({
   children,
 }: {
   bar: React.ReactNode;
-  /** The room banner, under the bar. */
+  /** The room banner (`RoomBanner`), positioned under the bar over the canvas edge. */
   banner?: React.ReactNode;
   activityBar: React.ReactNode;
   panel: React.ReactNode;
@@ -38,7 +38,7 @@ export function WorkbenchLayout({
   return (
     <main {...stylex.props(s.shell)}>
       {bar}
-      {banner}
+      {banner ? <div {...stylex.props(s.banner)}>{banner}</div> : null}
       <div {...stylex.props(s.activityBar)}>{activityBar}</div>
       {panel}
       {canvas}

@@ -22,6 +22,7 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workbench/shell/layout/**",
   "src/features/workbench/shell/activity-bar/**",
   "src/features/workbench/shell/panels/**",
+  "src/features/workbench/shell/notices/**",
   "src/features/workspaces/AccountMenu.tsx",
   "src/features/workspaces/HelpMenu.tsx",
   "src/features/workspaces/FeedbackControl.tsx",

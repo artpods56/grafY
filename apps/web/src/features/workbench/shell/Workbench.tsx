@@ -3,10 +3,7 @@
 import * as React from "react";
 import { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
-import { Toast } from "@base-ui/react/toast";
 
-import { GraphRoomRecoveryNotice } from "../collaboration/GraphRoomRecoveryNotice";
-import type { GlobalIssue } from "./GlobalIssueToastList";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
 import {
   selectionLinkCapability,
@@ -33,7 +30,14 @@ import {
   type ActiveArtifactViewerActivity,
 } from "./session/useWorkbenchSession";
 import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
-import { NoticeHost } from "./notices/NoticeHost";
+import { createNoticeManager, NoticeHost } from "./notices/NoticeHost";
+import {
+  issueNotices,
+  linkedViewNotice,
+  undoNotice,
+  type Notice,
+} from "./notices/notice-model";
+import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
 import { CanvasDock } from "./toolbar/CanvasDock";
 import { CanvasContextMenu } from "./canvas-menu/CanvasContextMenu";
 import { ShortcutsDialog } from "./commands/ShortcutsDialog";
@@ -148,7 +152,7 @@ function WorkbenchBody({
   // The address names a Project; the Graphs live inside it.
   const projectId = initialProjectId;
   const { mutate: mutateCache } = useSWRConfig();
-  const [toastManager] = React.useState(() => Toast.createToastManager());
+  const [toastManager] = React.useState(createNoticeManager);
   const {
     enabled: canvasLabEnabled,
     settings: cellLook,
@@ -463,45 +467,22 @@ function WorkbenchBody({
     if (projectId === null) return;
     markProjectOpened(workspaceId, projectId).catch(() => undefined);
   }, [projectId, workspaceId]);
-  const globalIssues = React.useMemo<GlobalIssue[]>(() => {
-    const issues: GlobalIssue[] = [];
-    if (registryError) {
-      issues.push({
-        id: "registry",
-        title: "Registry",
-        message:
-          registryError instanceof Error
-            ? registryError.message
-            : "The live node registry is unavailable.",
-      });
-    }
-    if (persistenceError) {
-      issues.push({
-        // The id is the toast's, whose owner still names this channel "graph".
-        id: "graph",
-        title: "Save",
-        message: persistenceError,
-      });
-    }
-    if (runError) {
-      issues.push({
-        id: "run",
-        title: "Run",
-        message: runError,
-      });
-    }
-    return issues;
-  }, [persistenceError, registryError, runError]);
-  const dismissGlobalIssue = React.useCallback(
-    (issue: GlobalIssue) => {
-      if (issue.id === "graph") {
-        dismissPersistenceError(issue.message);
-      }
-      if (issue.id === "run") {
-        dismissRunError(issue.message);
-      }
-    },
-    [dismissPersistenceError, dismissRunError],
+  const standingIssues = React.useMemo(
+    () =>
+      issueNotices(
+        { registryError, persistenceError, runError },
+        {
+          onDismissSave: dismissPersistenceError,
+          onDismissRun: dismissRunError,
+        },
+      ),
+    [
+      dismissPersistenceError,
+      dismissRunError,
+      persistenceError,
+      registryError,
+      runError,
+    ],
   );
   const cardCommands = useArtifactCardCommands({
     applyAuthoringCommands,
@@ -1221,15 +1202,65 @@ function WorkbenchBody({
     </section>
   );
 
+  const bannerShown = roomBannerShown(projectReadiness.state);
+  const deleteNotice = canvas.deleteUndo.notice;
+  const notices: Notice[] = [
+    ...(viewerActivity
+      ? [
+          linkedViewNotice(viewerActivity, {
+            onRetry: viewerActivity.retry,
+            onDismiss:
+              viewerActivity.state === "warning" ||
+              viewerActivity.state === "error"
+                ? dismissLinkedView
+                : undefined,
+          }),
+        ]
+      : []),
+    ...standingIssues,
+    ...(engineConnectNotice
+      ? [
+          undoNotice({
+            undo: "engineConnect",
+            key: engineConnectNotice.undoNodeId,
+            title: engineConnectNotice.lead,
+            onUndo: undoEngineConnect,
+            onDismiss: dismissEngineConnectNotice,
+          }),
+        ]
+      : []),
+    ...(cleanup.toast
+      ? [
+          undoNotice({
+            undo: "tidyUp",
+            key: cleanup.toast.key,
+            title: cleanup.toast.lead,
+            onUndo: cleanup.undo,
+            onDismiss: cleanup.dismissToast,
+          }),
+        ]
+      : []),
+    ...(deleteNotice
+      ? [
+          undoNotice({
+            undo: "delete",
+            key: deleteNotice.key,
+            title: deleteNotice.lead,
+            onUndo: canvas.deleteUndo.undo,
+            onDismiss: canvas.deleteUndo.dismiss,
+          }),
+        ]
+      : []),
+  ];
+
   return (
     <WorkbenchLayout
       bar={projectBar}
       banner={
         projectId ? (
-          <GraphRoomRecoveryNotice
+          <RoomBanner
             readiness={projectReadiness.state}
             status={projectRoom.status}
-            failure={projectRoom.failure}
             terminalReason={projectRoom.terminalReason}
             onRetry={projectRoom.retry}
             onReload={() => window.location.reload()}
@@ -1257,26 +1288,9 @@ function WorkbenchBody({
       )}
 
       <NoticeHost
-        viewerActivity={viewerActivity}
-        onDismissViewerActivity={
-          viewerActivity &&
-          (viewerActivity.state === "warning" ||
-            viewerActivity.state === "error")
-            ? dismissLinkedView
-            : undefined
-        }
         toastManager={toastManager}
-        globalIssues={globalIssues}
-        onDismissGlobalIssue={dismissGlobalIssue}
-        engineConnectLead={engineConnectNotice?.lead ?? null}
-        onUndoEngineConnect={undoEngineConnect}
-        onDismissEngineConnect={dismissEngineConnectNotice}
-        cleanupNotice={cleanup.toast}
-        onUndoCleanup={cleanup.undo}
-        onDismissCleanup={cleanup.dismissToast}
-        deleteNotice={canvas.deleteUndo.notice}
-        onUndoDelete={canvas.deleteUndo.undo}
-        onDismissDelete={canvas.deleteUndo.dismiss}
+        notices={notices}
+        bannerShown={projectId !== null && bannerShown}
       />
 
       <CanvasContextMenu
