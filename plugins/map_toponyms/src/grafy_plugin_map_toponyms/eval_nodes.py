@@ -490,7 +490,10 @@ def _columns(schema: dict[str, TableValueType]) -> list[TableColumn]:
 
 
 @MAP_TOPONYMS.node(
-    operator_id="eval.tiff_regions", version=1, title="Evaluate TIFF text regions"
+    operator_id="eval.tiff_regions",
+    version=1,
+    title="Evaluate TIFF text regions",
+    index_sensitive=True,
 )
 @final
 class EvalTiffRegionsNode(
@@ -625,7 +628,10 @@ def _pool(previous: EvalAggregable, value: EvalAggregable) -> EvalAggregable:
 
 
 @MAP_TOPONYMS.node(
-    operator_id="eval.tiff_ocr", version=1, title="Evaluate TIFF OCR transcription"
+    operator_id="eval.tiff_ocr",
+    version=1,
+    title="Evaluate TIFF OCR transcription",
+    index_sensitive=True,
 )
 @final
 class EvalTiffOcrNode(Node[EvalTiffOcrConfig, EvalTiffOcrInput, EvalTiffOcrOutput]):

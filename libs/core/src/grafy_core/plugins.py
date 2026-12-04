@@ -203,6 +203,10 @@ class NodeRegistration:
     required_capabilities: tuple[PluginRuntimeCapability, ...] = ()
     cache_policy: NodeCachePolicy = NodeCachePolicy.NEVER
     listed: bool = True
+    # The operator's output depends on where an item sits in a mapped list (it
+    # reads ``invocation_index``), so a remembered item counts only at its own
+    # index (ADR 0027).
+    index_sensitive: bool = False
     field_options: Mapping[str, NodeFieldOptionsProvider] = field(
         default_factory=dict[str, NodeFieldOptionsProvider], repr=False, compare=False
     )
@@ -291,6 +295,7 @@ class Plugin:
         required_capabilities: tuple[PluginRuntimeCapability, ...] = (),
         cache_policy: NodeCachePolicy = NodeCachePolicy.NEVER,
         listed: bool = True,
+        index_sensitive: bool = False,
         field_options: Mapping[str, NodeFieldOptionsProvider] | None = None,
     ) -> Callable[[type[NodeT]], type[NodeT]]:
         if operator_id.strip() == "":
@@ -417,6 +422,7 @@ class Plugin:
                 required_capabilities=normalized_capabilities,
                 cache_policy=cache_policy,
                 listed=listed,
+                index_sensitive=index_sensitive,
                 field_options=MappingProxyType(declared_field_options),
             )
             self._nodes[key] = registration
