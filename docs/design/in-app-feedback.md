@@ -70,13 +70,15 @@ sees the pointer. `elementsFromPoint` looks through it to find the element, and
 `meaningfulTarget` climbs from what was hit to what the person meant: a button
 rather than its icon, or a canvas card (`data-card-id`) rather than a text run.
 
-The rail action is an ordinary control: it stays painted while the picker is
-open and appears in screenshots, so a report can be about the feedback action
-itself. While a modal is open it draws a copy of itself at the same rect above
-the backdrop, because Base UI makes the rail inert under a dialog; only that copy
-leaves the tab order, and it goes away again once the picker is up. On a phone the rail lives in the navigation
-drawer, so a report about an open dialog waits until the dialog is closed.
-The shortcut is not printed in the rail row: the action's tooltip carries
+Send feedback lives in Help (the Workspace rail and the Project's activity bar),
+in the project sheet on a phone, and in the header of a full-screen sheet such as
+Settings on a phone. Those are ordinary controls: they stay painted while the
+picker is open and appear in screenshots, so a report can be about the feedback
+action itself. While a kit dialog's backdrop is open the frame's Help sits under
+it and is inert, so `FeedbackControl` draws a 36px round "Send feedback" button,
+fixed at the bottom-left above the backdrop (unless the dialog carries its own
+header button). It takes no focus order, and goes away again once the picker is
+up. The shortcut is not printed in a menu row's label: the row's hint carries
 `Alt+Shift+F` (`Option+Shift+F` on macOS), and `aria-keyshortcuts` announces it.
 
 The shortcut holds pointer-driven gestures and pauses running page animations

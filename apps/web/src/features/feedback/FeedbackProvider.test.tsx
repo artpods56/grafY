@@ -12,7 +12,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-import { RailFeedbackButton } from "@/features/workspaces/RailFeedbackButton";
+import {
+  FeedbackControl,
+  FeedbackHeaderButton,
+} from "@/features/workspaces/FeedbackControl";
 
 import { FeedbackProvider, useFeedbackWorkspace } from "./FeedbackProvider";
 
@@ -65,9 +68,7 @@ function ModalHost({ workspaceId = "ws-1" }: { workspaceId?: string | null }) {
   useFeedbackWorkspace(workspaceId);
   return (
     <>
-      <nav>
-        <RailFeedbackButton collapsed={false} beforeStart={() => {}} />
-      </nav>
+      <FeedbackControl workspaceId={workspaceId} />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="form">
           <DialogTitle>Settings modal</DialogTitle>
@@ -121,12 +122,7 @@ function key(target: EventTarget, init: KeyboardEventInit): void {
 }
 
 describe("FeedbackProvider with an open modal", () => {
-  it("opens the picker from the rail above the modal and cancels without closing the modal", async () => {
-    const bounds = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockReturnValue(
-        DOMRect.fromRect({ x: 12, y: 440, width: 180, height: 40 }),
-      );
+  it("opens the picker from the above-modal button and cancels without closing the modal", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -144,10 +140,6 @@ describe("FeedbackProvider with an open modal", () => {
       'body > button[aria-label="Send feedback"]',
     );
     expect(trigger?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+F");
-    expect(trigger?.style.left).toBe("12px");
-    expect(trigger?.textContent?.trim()).toBe("Send feedback");
-    expect(trigger?.getAttribute("title")).toContain("Alt+Shift+F");
-    bounds.mockRestore();
 
     await act(async () => {
       trigger?.click();
@@ -369,7 +361,7 @@ describe("FeedbackProvider with an open modal", () => {
       root.render(
         <FeedbackProvider>
           <nav>
-            <RailFeedbackButton collapsed={false} beforeStart={() => {}} />
+            <FeedbackHeaderButton />
           </nav>
         </FeedbackProvider>,
       );
@@ -378,7 +370,7 @@ describe("FeedbackProvider with an open modal", () => {
     const action = container.querySelector<HTMLButtonElement>(
       'nav button[aria-label="Send feedback"]',
     );
-    if (!action) throw new Error("Missing rail action");
+    if (!action) throw new Error("Missing feedback action");
     expect(getComputedStyle(action).visibility).toBe("visible");
 
     await act(async () => {

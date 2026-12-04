@@ -12,8 +12,9 @@ test("sign in, create a Graph, and run after a live edit", async ({
     browser.locator(".grafy-workspace-rail__account-email"),
   ).toContainText("dev@grafy.local", { timeout: 120_000 });
 
-  const rail = screen.getByRole("navigation", { name: "Projects" });
-  await rail.getByRole("button", { name: "New project" }).click();
+  // The Projects page header button (first in DOM order; the empty-list
+  // button is second). The rail has no New project row (§15.3 pin 5).
+  await screen.getByRole("button", { name: "New project" }).first().click();
   await expect(browser).toHaveURL(/\/workspaces\/[^/]+\/projects\/new$/, {
     timeout: 120_000,
   });

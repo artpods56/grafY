@@ -62,9 +62,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `/workspaces/{slug}/projects/{projectId}`, and `/projects/new` inside a
   Workspace opens an unsaved Project. `/graphs/{id}` stays as a redirect entry so
   an old bookmark lands on the Project that holds it.
-- `src/app/page.tsx` (`/`) renders the cross-location browser; `/workspaces` is
-  the secondary **Teams & access** administration surface. Do not expose slugs,
-  roles, capabilities, or user UUIDs on authoring surfaces.
+- `src/app/page.tsx` (`/`) renders the cross-location browser. Settings is an
+  overlay over the mounted page, opened by `?settings={section}`
+  (`features/workspaces/settings-overlay/`); `/workspaces`,
+  `/workspaces/{slug}` and `/workspaces/{slug}/settings[#id]` redirect into it.
+  Do not expose slugs, roles, capabilities, or user UUIDs on authoring surfaces.
 - Route changes must update the pages and `features/workbench/routes.ts` together.
 
 ## A green typecheck does not prove the app builds
@@ -116,8 +118,9 @@ cannot resolve, which `tsc` and Vitest both pass.
   `min-height`, and never apply it to a control inside a canvas card, which keeps its
   pixel size at every viewport. Whether the app should have three families is open
   (issue #211); collapsing one into another silently removes a target, so don't.
-- `WorkspaceRail` is used by the Teams & access page and the workspace layout
-  (`[workspaceSlug]/layout.tsx`), which every `/workspaces/[slug]` screen mounts.
+- `WorkspaceRail` is used by the workspace layout (`[workspaceSlug]/layout.tsx`),
+  which every `/workspaces/[slug]` screen mounts, and by `/workspaces` and
+  `/admin/feedback` outside it (no Settings overlay there, so ⚙ is a link).
   Any prop added outside the core interface must be optional.
 - `graphAgeLabel`, `sortGraphsByRecency`, and `filterGraphsByQuery` live in
   `WorkspaceGraphPanel.tsx` — they are reused outside the panel and should

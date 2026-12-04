@@ -29,4 +29,8 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workspaces/AccountMenu.tsx",
   "src/features/workspaces/HelpMenu.tsx",
   "src/features/workspaces/FeedbackControl.tsx",
+  "src/features/workspaces/settings-overlay/**",
+  "src/features/workspaces/WorkspaceRail.tsx",
+  "src/features/workspaces/WorkspaceSwitcher.tsx",
+  "src/features/workspaces/AppHeader.tsx",
 ];
