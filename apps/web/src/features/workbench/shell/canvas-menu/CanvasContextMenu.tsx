@@ -22,7 +22,7 @@ import { commandSpec, type CommandId } from "../commands/registry";
 import type { WorkbenchCommands } from "../commands/useWorkbenchCommands";
 import type { CanvasMenuRequest } from "./canvas-menu-target";
 
-const NOTE_ITEMS: readonly CommandId[] = [
+export const NOTE_ITEMS: readonly CommandId[] = [
   "canvas.addNote",
   "canvas.addRectangle",
   "canvas.addEllipse",
@@ -30,7 +30,7 @@ const NOTE_ITEMS: readonly CommandId[] = [
 ];
 
 /** The pane menu below the add items, in order; a `null` is a separator. */
-const PANE_ITEMS: readonly (CommandId | null)[] = [
+export const PANE_ITEMS: readonly (CommandId | null)[] = [
   null,
   "canvas.selectAll",
   "canvas.tidyUp",

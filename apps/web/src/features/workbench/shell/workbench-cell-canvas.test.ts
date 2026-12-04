@@ -263,11 +263,11 @@ describe("buildWorkbenchCellScene", () => {
       runDisabledReason,
     });
   it.each([
-    ["queued", "working", "Queued"],
-    ["running", "working", "Running"],
-    ["fresh", "done", "Fresh"],
-    ["stale", "idle", "Stale"],
-    ["failed", "error", "Error"],
+    ["queued", "working", "Waiting"],
+    ["running", "working", "Working"],
+    ["fresh", "done", "Up to date"],
+    ["stale", "idle", "Out of date"],
+    ["failed", "error", "Failed"],
   ] as const)(
     "maps %s room state to the card",
     (state, status, statusLabel) => {
@@ -281,6 +281,22 @@ describe("buildWorkbenchCellScene", () => {
       });
     },
   );
+  it("reads a never-run stale step as Not run yet", () => {
+    const fresh = buildWorkbenchCellScene({
+      document: graph,
+      registry,
+      presentation,
+      nodes: [sourceNode, targetNode],
+      nodeInstanceStates: {
+        source: { ...instance, state: "stale", last_result_fingerprint: null },
+      },
+      collapsedAppendices: new Set(),
+      canRun: true,
+    });
+    expect(fresh.surfaceById.source).toMatchObject({
+      statusLabel: "Not run yet",
+    });
+  });
   it("explains a blocked run on the operator surface only while running is unavailable", () => {
     const reason = "Save the graph before running it.";
     expect(scene("fresh", false, reason).surfaceById.source).toMatchObject({
@@ -321,8 +337,8 @@ describe("buildWorkbenchCellScene", () => {
         kind: "error",
         title: "Run failed",
         collapsed: true,
-        summaryText: "Broken",
-        errorText: "Broken",
+        summaryText: expect.stringMatching(/: Broken$/),
+        errorText: expect.stringMatching(/: Broken$/),
         kindBadge: "Error",
         heightCells: 4,
       },

@@ -6,11 +6,12 @@ import { Drawer } from "@base-ui/react/drawer";
 import { ChevronsLeft } from "lucide-react";
 
 import { IconButton } from "@/components/ui/button";
-import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
+import { Sheet, type SheetSnapPoint } from "@/components/ui/sheet";
 import { t } from "@/lib/i18n";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { fitClearanceProps } from "../canvas-host/canvas-dom-contract";
 import { dockedPanelWidth } from "../layout/frame-layout";
 import { KeyBoundary } from "../layout/KeyBoundary";
 import type { PanelContext } from "./panel-module";
@@ -96,8 +97,8 @@ const s = stylex.create({
     ":hover": { backgroundColor: tokens.colorAccentSoft },
     ":focus-visible": { backgroundColor: tokens.colorAccentSoft },
   },
-  /* Overlay (medium, and compact until slice 07): the same panel over the
-   * canvas edge, no scrim, the canvas stays usable around it. */
+  /* Overlay (medium): the same panel over the canvas edge, no scrim, the
+   * canvas stays usable around it. */
   overlayViewport: {
     position: "fixed",
     inset: 0,
@@ -109,10 +110,7 @@ const s = stylex.create({
     top: "var(--grafy-project-bar-height, 48px)",
     bottom: "var(--grafy-bottom-bar-height, 0px)",
     insetInlineStart: "var(--grafy-rail-width, 0px)",
-    width: {
-      default: "320px",
-      [breakpoints.compact]: "calc(100% - var(--grafy-rail-width, 0px))",
-    },
+    width: "320px",
     display: "flex",
     flexDirection: "column",
     overflow: "hidden",
@@ -139,9 +137,10 @@ const s = stylex.create({
 /**
  * The one panel host of the Project frame (§4 F6). Docked beside the activity
  * bar on the wide tier (resizable 240–420), an overlay over the canvas edge on
- * the medium tier, and (until slice 07's sheets) a full-width overlay on a
- * phone. Its body is the open view's module, inside a `KeyBoundary`, so a key
- * pressed in a panel never deletes a card.
+ * the medium tier, and a non-modal bottom sheet on compact (snaps half and
+ * full, swiped by its handle band and header only, a fit obstacle so Fit and
+ * Show on canvas keep clear of it). Its body is the open view's module, inside
+ * a `KeyBoundary`, so a key pressed in a panel never deletes a card.
  */
 export function PanelHost({
   panel,
@@ -154,6 +153,19 @@ export function PanelHost({
   const title = t(view.titleKey);
   const Body = view.Body;
   const close = () => panel.setOpen(false);
+
+  if (panel.tier === "compact") {
+    return (
+      <CompactPanelSheet panel={panel} title={title}>
+        <KeyBoundary onEscape={close}>
+          <div {...stylex.props(s.body)}>
+            <Body {...context} />
+          </div>
+        </KeyBoundary>
+      </CompactPanelSheet>
+    );
+  }
+
   const contents = (
     <>
       <header {...stylex.props(s.header)} data-cell-canvas-chrome="true">
@@ -210,6 +222,47 @@ export function PanelHost({
         onCommit={panel.setWidth}
       />
     </DockedPanel>
+  );
+}
+
+/** The compact sheet's rests: half and all of the area between the bars. */
+export const PANEL_SHEET_SNAPS: readonly SheetSnapPoint[] = [0.5, 1];
+
+/**
+ * The compact panel: a non-modal sheet that opens at half each time, so the
+ * canvas above stays live; the same tab closes it and another swaps its view.
+ */
+function CompactPanelSheet({
+  panel,
+  title,
+  children,
+}: {
+  panel: WorkbenchPanelState;
+  title: string;
+  children: React.ReactNode;
+}) {
+  const [snap, setSnap] = React.useState<SheetSnapPoint | null>(0.5);
+  const [wasOpen, setWasOpen] = React.useState(panel.open);
+  if (panel.open !== wasOpen) {
+    setWasOpen(panel.open);
+    if (panel.open) setSnap(0.5);
+  }
+  return (
+    <Sheet
+      open={panel.open}
+      onOpenChange={(next) => panel.setOpen(next)}
+      modal={false}
+      title={title}
+      closeLabel={t("panel.hide")}
+      id={SIDE_PANEL_ELEMENT_ID}
+      snapPoints={PANEL_SHEET_SNAPS}
+      snapPoint={snap}
+      onSnapPointChange={setSnap}
+      swipeArea="header"
+      popupAttributes={{ ...fitClearanceProps, "data-panel-view": panel.view }}
+    >
+      {children}
+    </Sheet>
   );
 }
 

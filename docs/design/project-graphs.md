@@ -102,5 +102,8 @@ and does not depend on the canvas.
 ## Traps
 
 - Boundary names must be unique per direction, or the whole command is rejected.
-- Floating chrome on a phone sits under the app's mobile header; the switcher
-  offsets itself by `--grafy-mobile-overlay-top`.
+- Floating chrome on a phone sits under the Project frame's compact bar, whose
+  height `--grafy-mobile-overlay-top` holds (52px, 44px on a phone on its
+  side). Core contextual discovery reads it with `Number.parseFloat`, so it
+  stays a bare pixel length, never `calc()` or `env()` (R14); the bar is in
+  flow above the canvas.

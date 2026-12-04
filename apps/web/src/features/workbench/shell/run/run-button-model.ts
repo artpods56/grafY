@@ -1,0 +1,222 @@
+import { t, type MessageKey } from "@/lib/i18n";
+
+import type { InstanceStateName } from "@/lib/api";
+
+import type { PreflightBlock, RunPreflight } from "./run-preflight";
+
+/**
+ * The Run button (§7.1), as a pure function of the open Graph, its instance
+ * states, the preflight and the Runs going on. Every surface (the wide bar,
+ * the compact bar, the run strip, the menu) reads this one object.
+ */
+
+/** What an instance's state reads as for the Run count. */
+export interface RunInstanceFacts {
+  readonly state: InstanceStateName | "cancelling";
+  readonly lastResultFingerprint: string | null;
+}
+
+export interface RunStepFacts {
+  readonly id: string;
+  readonly title: string;
+  readonly isEngine: boolean;
+}
+
+/** Your Run's progress over the snapshot S taken when it started. */
+export interface RunProgress {
+  readonly done: number;
+  readonly failed: number;
+  readonly total: number;
+  /** One mapped step working with item frames: its name and items. */
+  readonly items: {
+    readonly step: string;
+    readonly done: number;
+    readonly total: number;
+  } | null;
+}
+
+export interface RunButtonInput {
+  readonly steps: readonly RunStepFacts[];
+  readonly states: Readonly<Record<string, RunInstanceFacts>>;
+  readonly preflight: RunPreflight | null;
+  /** Your Run, while it is active. */
+  readonly ownRun: {
+    readonly progress: RunProgress;
+    readonly stopping: boolean;
+  } | null;
+  /** Someone else's Run on this Project. */
+  readonly others: {
+    readonly name: string | null;
+    readonly count: number;
+  } | null;
+  /** `start_run`: without it the button is hidden. */
+  readonly canStart: boolean;
+  readonly draft: boolean;
+  readonly saving: boolean;
+}
+
+export type RunButtonKind = "hidden" | "run" | "upToDate" | "stop" | "disabled";
+
+export interface RunButtonModel {
+  readonly kind: RunButtonKind;
+  /** The visible label on a wide bar. */
+  readonly label: string;
+  /** The visible text on a compact bar. */
+  readonly shortLabel: string;
+  /** The accessible name: always the full `run.button.label` when it runs. */
+  readonly ariaLabel: string;
+  /** Out-of-date (stale or failed) non-engine steps. */
+  readonly count: number;
+  /** Their ids, in canvas order. */
+  readonly outOfDate: readonly string[];
+  readonly tone: "primary" | "secondary" | "stop";
+  readonly enabled: boolean;
+  readonly reasonKey: MessageKey | null;
+  /** The blockers Run would hit: an amber dot when any. */
+  readonly blocked: readonly PreflightBlock[];
+  readonly progress: RunProgress | null;
+  /** "Anna is running 3 steps", for the chip. */
+  readonly othersLabel: string | null;
+}
+
+/** Whether a step needs to run: stale (with or without a result) or failed. */
+export function isOutOfDate(facts: RunInstanceFacts | undefined): boolean {
+  return facts?.state === "stale" || facts?.state === "failed";
+}
+
+/** The steps Run would compute, in canvas order. */
+export function outOfDateSteps(
+  steps: readonly RunStepFacts[],
+  states: Readonly<Record<string, RunInstanceFacts>>,
+): string[] {
+  return steps
+    .filter((step) => !step.isEngine && isOutOfDate(states[step.id]))
+    .map((step) => step.id);
+}
+
+export function runButtonModel(input: RunButtonInput): RunButtonModel {
+  const outOfDate = outOfDateSteps(input.steps, input.states);
+  const count = outOfDate.length;
+  const othersLabel =
+    input.others && input.others.count > 0
+      ? t("run.others", {
+          count: input.others.count,
+          name: input.others.name ?? t("run.othersSomeone"),
+        })
+      : null;
+  const base = {
+    count,
+    outOfDate,
+    blocked: input.preflight?.blocked ?? [],
+    progress: null,
+    othersLabel,
+    reasonKey: null,
+  };
+
+  if (!input.canStart) {
+    return {
+      ...base,
+      kind: "hidden",
+      label: "",
+      shortLabel: "",
+      ariaLabel: "",
+      tone: "secondary",
+      enabled: false,
+      reasonKey: "run.disabled.viewer",
+    };
+  }
+
+  if (input.ownRun) {
+    const { progress, stopping } = input.ownRun;
+    const label = stopping
+      ? t("run.stopping")
+      : progress.items
+        ? t("run.button.progressItems", {
+            step: progress.items.step,
+            done: progress.items.done,
+            count: progress.items.total,
+          })
+        : t("run.button.progressSteps", {
+            done: progress.done,
+            count: progress.total,
+          });
+    const short = progress.items
+      ? `${progress.items.done}/${progress.items.total}`
+      : `${progress.done}/${progress.total}`;
+    return {
+      ...base,
+      kind: "stop",
+      label,
+      shortLabel: short,
+      ariaLabel: label,
+      tone: "stop",
+      enabled: !stopping,
+      progress,
+    };
+  }
+
+  const runLabel = t("run.button.label", { count: Math.max(count, 1) });
+  if (input.draft && input.steps.length === 0) {
+    return {
+      ...base,
+      kind: "disabled",
+      label: t("run.button.plain"),
+      shortLabel: t("run.button.plain"),
+      ariaLabel: t("run.button.plain"),
+      tone: "secondary",
+      enabled: false,
+      reasonKey: "run.disabled.draft",
+    };
+  }
+  if (input.saving) {
+    return {
+      ...base,
+      kind: "disabled",
+      label: count > 0 ? runLabel : t("run.button.plain"),
+      shortLabel: t("run.button.plain"),
+      ariaLabel: count > 0 ? runLabel : t("run.button.plain"),
+      tone: "secondary",
+      enabled: false,
+      reasonKey: "run.disabled.saving",
+    };
+  }
+  if (count === 0) {
+    return {
+      ...base,
+      kind: "upToDate",
+      label: t("run.button.upToDate"),
+      shortLabel: "",
+      ariaLabel: t("run.button.upToDate"),
+      tone: "secondary",
+      enabled: true,
+    };
+  }
+  return {
+    ...base,
+    kind: "run",
+    label: runLabel,
+    shortLabel: t("run.button.short", { count }),
+    ariaLabel: runLabel,
+    tone: "primary",
+    enabled: true,
+  };
+}
+
+/**
+ * Progress over S, the out-of-date steps the Run set out to compute: done =
+ * those now up to date, failed = those now failed.
+ */
+export function runProgress(
+  snapshot: readonly string[],
+  states: Readonly<Record<string, RunInstanceFacts>>,
+  items: RunProgress["items"] = null,
+): RunProgress {
+  let done = 0;
+  let failed = 0;
+  for (const id of snapshot) {
+    const state = states[id]?.state;
+    if (state === "fresh") done += 1;
+    else if (state === "failed") failed += 1;
+  }
+  return { done, failed, total: snapshot.length, items };
+}

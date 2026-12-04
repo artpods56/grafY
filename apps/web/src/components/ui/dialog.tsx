@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { layers } from "@/lib/stylex/layers.stylex";
+import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { cx } from "@/lib/utils";
 import { IconButton } from "./button";
@@ -88,11 +89,20 @@ const s = stylex.create({
     },
     maxHeight: "none",
   },
+  /* The step picker: a large panel, and the whole screen on a phone (upright
+   * or on its side), where it reads as a full-height sheet. */
   sizeCatalog: {
-    width: "min(1040px, calc(100vw - 24px))",
+    width: {
+      default: "min(1040px, calc(100vw - 24px))",
+      [breakpoints.compact]: "100vw",
+    },
     maxWidth: "none",
-    height: "min(680px, calc(100dvh - 40px))",
+    height: {
+      default: "min(680px, calc(100dvh - 40px))",
+      [breakpoints.compact]: "100dvh",
+    },
     maxHeight: "none",
+    borderRadius: { default: tokens.radiusLg, [breakpoints.compact]: 0 },
   },
   header: {
     paddingTop: {

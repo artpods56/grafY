@@ -46,6 +46,14 @@ export type SheetProps = {
   onSnapPointChange?: (snapPoint: SheetSnapPoint | null) => void;
   /** Sets the popup's id, so a trigger can point at it with `aria-controls`. */
   id?: string;
+  /**
+   * Where a swipe may start. "sheet" (the default): anywhere but a scrolled
+   * list. "header": only the handle band and the header, so a body full of
+   * rows, fields or a canvas preview never drags the sheet.
+   */
+  swipeArea?: "sheet" | "header";
+  /** Data attributes for the popup, e.g. a caller's layout marker. */
+  popupAttributes?: Readonly<Record<`data-${string}`, string>>;
   children: React.ReactNode;
 };
 
@@ -53,6 +61,15 @@ const s = stylex.create({
   viewport: {
     position: "fixed",
     inset: 0,
+  },
+  /**
+   * A frame sheet lives between the project bar and the bottom bar, so its
+   * snap points (fractions of the viewport) measure that area: 0.5 is half of
+   * what is between the bars, not half the screen.
+   */
+  viewportFrame: {
+    top: "calc(var(--grafy-project-bar-height, 0px) + env(safe-area-inset-top, 0px))",
+    bottom: "var(--grafy-bottom-bar-height, 0px)",
   },
   viewportModal: { zIndex: layers.modal },
   viewportPassive: {
@@ -108,9 +125,8 @@ const s = stylex.create({
     },
   },
   bottomFrame: {
-    bottom: "var(--grafy-bottom-bar-height, 0px)",
-    height:
-      "calc(100dvh - var(--grafy-project-bar-height, 0px) - env(safe-area-inset-top, 0px) - var(--grafy-bottom-bar-height, 0px))",
+    bottom: 0,
+    height: "100%",
   },
   bottomScreen: {
     bottom: 0,
@@ -226,6 +242,8 @@ export function Sheet({
   defaultSnapPoint,
   onSnapPointChange,
   id,
+  swipeArea = "sheet",
+  popupAttributes,
   children,
 }: SheetProps) {
   const bottom = side === "bottom";
@@ -252,6 +270,8 @@ export function Sheet({
       open={open}
       onOpenChange={(next) => onOpenChange(next)}
       modal={modal}
+      // A non-modal sheet stays open while the page around it is used.
+      disablePointerDismissal={!modal}
       swipeDirection={bottom ? "down" : "right"}
       {...snapProps}
     >
@@ -259,6 +279,7 @@ export function Sheet({
         <Drawer.Viewport
           {...stylex.props(
             s.viewport,
+            bottom && extent === "frame" && s.viewportFrame,
             modal ? s.viewportModal : s.viewportPassive,
           )}
         >
@@ -266,6 +287,7 @@ export function Sheet({
           <Drawer.Popup
             id={id}
             data-side={side}
+            {...popupAttributes}
             {...stylex.props(s.popup, ...geometry)}
           >
             {bottom ? (
@@ -288,7 +310,12 @@ export function Sheet({
                 <X size={16} />
               </Drawer.Close>
             </div>
-            <Drawer.Content {...stylex.props(s.body)}>
+            <Drawer.Content
+              {...(swipeArea === "header"
+                ? { "data-base-ui-swipe-ignore": "" }
+                : {})}
+              {...stylex.props(s.body)}
+            >
               {children}
             </Drawer.Content>
           </Drawer.Popup>

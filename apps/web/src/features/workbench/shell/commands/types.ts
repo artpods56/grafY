@@ -19,7 +19,8 @@ export type CommandSurface =
   | "kbd";
 
 /** The heading a command sits under in the shortcuts dialog. */
-export type CommandGroup = "canvas" | "selection" | "graph" | "panels" | "help";
+export type CommandGroup =
+  "canvas" | "selection" | "run" | "graph" | "panels" | "help";
 
 /**
  * A key chord. `code` (a physical key, `KeyboardEvent.code`) is used for Alt

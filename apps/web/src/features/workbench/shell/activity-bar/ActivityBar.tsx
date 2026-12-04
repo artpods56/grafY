@@ -9,7 +9,6 @@ import {
   HelpMenu,
   type HelpMenuExtraItem,
 } from "@/features/workspaces/HelpMenu";
-import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -33,36 +32,28 @@ const s = stylex.create({
     width: "100%",
     height: "100%",
     display: "flex",
-    flexDirection: { default: "column", [breakpoints.compact]: "row" },
+    flexDirection: "column",
     alignItems: "stretch",
-    gap: { default: "2px", [breakpoints.compact]: 0 },
-    paddingTop: { default: "4px", [breakpoints.compact]: 0 },
-    paddingBottom: {
-      default: "8px",
-      [breakpoints.compact]: "env(safe-area-inset-bottom, 0px)",
-    },
-    paddingInlineStart: {
-      default: "env(safe-area-inset-left, 0px)",
-      [breakpoints.compact]: 0,
-    },
+    gap: "2px",
+    paddingTop: "4px",
+    paddingBottom: "8px",
+    paddingInlineStart: "env(safe-area-inset-left, 0px)",
     backgroundColor: tokens.colorSurface,
-    borderInlineEndWidth: { default: 1, [breakpoints.compact]: 0 },
-    borderTopWidth: { default: 0, [breakpoints.compact]: 1 },
-    borderStyle: "solid",
-    borderColor: tokens.colorDivider,
+    borderInlineEndWidth: 1,
+    borderInlineEndStyle: "solid",
+    borderInlineEndColor: tokens.colorDivider,
     color: tokens.colorMuted,
   },
   spacer: {
     flex: 1,
-    display: { default: "block", [breakpoints.compact]: "none" },
   },
   item: {
     position: "relative",
     flexShrink: 0,
-    flex: { default: "0 0 auto", [breakpoints.compact]: "1 1 0" },
+    flex: "0 0 auto",
     height: "56px",
     minWidth: 0,
-    marginInline: { default: "6px", [breakpoints.compact]: 0 },
+    marginInline: "6px",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -102,18 +93,16 @@ const s = stylex.create({
     "::before": {
       content: '""',
       position: "absolute",
-      insetInlineStart: { default: "-6px", [breakpoints.compact]: "30%" },
-      insetInlineEnd: { default: "auto", [breakpoints.compact]: "30%" },
-      top: { default: "10px", [breakpoints.compact]: 0 },
-      bottom: { default: "10px", [breakpoints.compact]: "auto" },
-      width: { default: "2px", [breakpoints.compact]: "auto" },
-      height: { default: "auto", [breakpoints.compact]: "2px" },
+      insetInlineStart: "-6px",
+      top: "10px",
+      bottom: "10px",
+      width: "2px",
       borderRadius: "1px",
       backgroundColor: tokens.colorAccent,
     },
   },
   label: {
-    display: { default: "block", [breakpoints.compact]: "none" },
+    display: "block",
     maxWidth: "100%",
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -186,8 +175,6 @@ export interface ActivityBarProps {
     readonly initials: string;
     readonly onLogout: () => void;
   };
-  /** The compact bottom row opens its menus upward. */
-  readonly compact?: boolean;
 }
 
 function Badge({ badge }: { badge: PanelBadge | null }) {
@@ -207,9 +194,7 @@ function Badge({ badge }: { badge: PanelBadge | null }) {
  * Account. Each item shows a 20px icon and an 11px label. Pressing the active
  * item closes the panel. Badges come from the panel modules, so a slice that
  * adds one never edits this file.
- *
- * Until slice 07's tab bar, the compact frame draws this as a bottom row with
- * icons only (the interim phone frame).
+ * On compact the tab bar (`compact/CompactTabBar`) takes its place.
  */
 export function ActivityBar({
   open,
@@ -222,9 +207,8 @@ export function ActivityBar({
   onOpenSettings,
   invitationCount,
   account,
-  compact = false,
 }: ActivityBarProps) {
-  const menuSide = compact ? "top" : "right";
+  const menuSide = "right";
   return (
     <nav aria-label={t("panel.bar")} {...stylex.props(s.bar)}>
       {PANEL_VIEWS.map((id) => {

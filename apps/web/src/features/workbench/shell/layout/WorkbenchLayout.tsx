@@ -21,6 +21,7 @@ export function WorkbenchLayout({
   bar,
   banner,
   activityBar,
+  bottomBar,
   panel,
   canvas,
   children,
@@ -29,6 +30,8 @@ export function WorkbenchLayout({
   /** The room banner (`RoomBanner`), positioned under the bar over the canvas edge. */
   banner?: React.ReactNode;
   activityBar: React.ReactNode;
+  /** Compact: the tab bar, or the selection action bar that replaces it. */
+  bottomBar?: React.ReactNode;
   panel: React.ReactNode;
   /** The canvas region (`section aria-label="Canvas"`), drawn by the Workbench. */
   canvas: React.ReactNode;
@@ -39,9 +42,12 @@ export function WorkbenchLayout({
     <main {...stylex.props(s.shell)}>
       {bar}
       {banner ? <div {...stylex.props(s.banner)}>{banner}</div> : null}
-      <div {...stylex.props(s.activityBar)}>{activityBar}</div>
+      {activityBar ? (
+        <div {...stylex.props(s.activityBar)}>{activityBar}</div>
+      ) : null}
       {panel}
       {canvas}
+      {bottomBar}
       {children}
     </main>
   );

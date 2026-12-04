@@ -96,6 +96,7 @@ export function commandForChord(
 const NAMED_KEYS: Record<string, () => string> = {
   Delete: () => t("help.key.delete"),
   Escape: () => t("help.key.escape"),
+  Enter: () => t("help.key.enter"),
 };
 
 /** A shortcut as people read it: "⌘D" on macOS, "Ctrl+D" elsewhere. */
@@ -112,7 +113,10 @@ export function formatShortcut(shortcut: Shortcut, mac: boolean): string {
         : shortcut.code.replace(/^Key|^Digit/, "");
   } else {
     const raw = shortcut.key ?? "";
-    key = NAMED_KEYS[raw]?.() ?? (raw.length === 1 ? raw.toUpperCase() : raw);
+    key =
+      raw === "Enter" && mac
+        ? "↵"
+        : (NAMED_KEYS[raw]?.() ?? (raw.length === 1 ? raw.toUpperCase() : raw));
     if (raw === "-") key = "−";
   }
   parts.push(key);

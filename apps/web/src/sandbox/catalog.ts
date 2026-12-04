@@ -25,6 +25,12 @@ export const SPIKES = [
     title: "Node credentials dialog",
     question: "How does a node's credentials dialog read in each state?",
   },
+  {
+    id: "sheets",
+    title: "Phone sheets",
+    question:
+      "Does a non-modal sheet's drag stay apart from the canvas pan and the page pinch on a phone?",
+  },
 ] as const;
 
 export type SpikeId = (typeof SPIKES)[number]["id"];

@@ -6,11 +6,8 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 export const toolbarStyles = stylex.create({
   /*
    * Canvas tools dock over the canvas; the left edge belongs to app navigation.
-   * On a phone the dock hugs the bottom-left corner at its content width, so the
-   * rest of the bottom edge stays canvas: upright, the zoom column stands above
-   * it on the right; sideways, the zoom pill shares its row, which is why the
-   * short layout caps the dock's width at what that pill leaves
-   * (CanvasZoomControls.tsx keeps the matching geometry).
+   * The compact frame does not draw the dock (the ＋ tab's Add sheet replaces
+   * it); the phone rules below cover a medium or wide window that is short.
    */
   toolDock: {
     position: "absolute",

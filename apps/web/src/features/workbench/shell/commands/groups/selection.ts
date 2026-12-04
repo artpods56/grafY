@@ -5,12 +5,9 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   Copy,
-  Cpu,
   Download,
   Group,
-  KeyRound,
   Maximize2,
-  Play,
   RefreshCw,
   Replace,
   SlidersHorizontal,
@@ -24,14 +21,6 @@ import type { CommandSpec } from "../types";
 
 /** What acts on the held cards or pipe (§6.2, §6.3). */
 export const selectionCommands = [
-  {
-    // The Run family moves to its own group module in slice 08.
-    id: "run.selected",
-    labelKey: "selection.run",
-    icon: Play,
-    surfaces: ["sel", "ctx"],
-    group: "selection",
-  },
   {
     // F stays the canvas's own key (core); the dialog lists it.
     id: "canvas.openLarge",
@@ -54,20 +43,6 @@ export const selectionCommands = [
     icon: Cable,
     shortcut: { key: "c" },
     surfaces: ["sel", "ctx", "kbd"],
-    group: "selection",
-  },
-  {
-    id: "step.pickEngine",
-    labelKey: "selection.pickEngine",
-    icon: Cpu,
-    surfaces: ["sel", "ctx"],
-    group: "selection",
-  },
-  {
-    id: "step.addKey",
-    labelKey: "selection.addKey",
-    icon: KeyRound,
-    surfaces: ["sel", "ctx"],
     group: "selection",
   },
   {

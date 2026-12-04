@@ -31,10 +31,10 @@
   --grafy-mobile-header-height: 56px;
   --grafy-mobile-overlay-top: 68px;
   --grafy-mobile-page-top: 80px;
-  /* The rebuilt shell's bars, read by the project bar and app header (slice 06)
-   * and the compact tab bar (slice 07). Bare lengths: a bar that sits under the
-   * notch adds env(safe-area-inset-top) itself. The bottom bar is 0 until the
-   * compact frame draws one, which sets calc(56px + env(safe-area-inset-bottom)). */
+  /* The rebuilt shell's bars, read by the project bar and app header and the
+   * compact tab bar. Bare lengths: a bar that sits under the notch adds
+   * env(safe-area-inset-top) itself. The bottom bar is 0 until the compact
+   * frame draws its tab bar, which sets calc(56px + env(safe-area-inset-bottom)). */
   --grafy-project-bar-height: 48px;
   --grafy-bottom-bar-height: 0px;
 }
@@ -335,7 +335,7 @@ body.grafy-side-panel-resizing {
 }
 
 /* The Project frame (ADR 0026): a 64px activity bar instead of the Workspace
- * rail, 0 on compact, where it becomes the bottom row. Kept after the 860/620
+ * rail, 0 on compact, where the tab bar runs along the bottom instead. Kept after the 860/620
  * blocks above: :root[data-frame="project"] has the specificity of
  * :root[data-rail-collapsed="true"], so source order decides. */
 :root[data-frame="project"] {
@@ -345,9 +345,11 @@ body.grafy-side-panel-resizing {
 @media (max-width: 720px), (max-height: 500px) {
   :root[data-frame="project"] {
     --grafy-rail-width: 0px;
-    /* The interim phone frame's bottom row (slice 07's tab bar replaces it). */
+    /* The compact tab bar: 56px over the home indicator (48 on its side). The
+     * selection action bar that replaces it is 72 and overlaps the canvas. */
     --grafy-bottom-bar-height: calc(56px + env(safe-area-inset-bottom, 0px));
-    /* A bare pixel length: core discovery parses it with Number.parseFloat. */
+    /* A bare pixel length, never calc() or env(): core discovery parses it
+     * with Number.parseFloat (R14). The bar is in flow above the canvas. */
     --grafy-mobile-overlay-top: 52px;
   }
 }
