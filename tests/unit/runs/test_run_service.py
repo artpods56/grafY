@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from grafy_api.runs.errors import NodeComputationError
 from grafy_api.runs.ports import (
     RunNotFoundError,
     RunRejectedError,
@@ -526,6 +527,109 @@ async def test_a_failing_computation_fails_the_run_and_the_instance(
     await service.close()
 
 
+async def test_a_failure_says_why_on_the_run_and_on_the_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    service.runner.fail_with(
+        "value",
+        NodeComputationError(
+            "Node 'value' needs the secret 'api_key'",
+            code="missing_key",
+            detail={"secret_name": "api_key", "node_id": "value"},
+        ),
+    )
+
+    await service.start(targets=[target("value")])
+    await service.started()
+    finished = await service.complete("value")
+
+    assert finished.error == "Node 'value' needs the secret 'api_key'"
+    assert finished.error_code == "missing_key"
+    assert finished.error_detail == {
+        "secret_name": "api_key",
+        "node_id": "value",
+        "failed_steps": 1,
+        "step": {"graph_id": GRAPH, "node_id": "value", "call_path": []},
+    }
+    stored = await service.service.get_run(
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, run_id=finished.id
+    )
+    assert stored.error_code == "missing_key"
+    failed = next(
+        snapshot
+        for snapshot in await service.states(GRAPH)
+        if snapshot.key.node_id == "value"
+    )
+    assert failed.error_code == "missing_key"
+    assert failed.error_detail == {"secret_name": "api_key", "node_id": "value"}
+    await service.close()
+
+
+async def test_a_failure_nobody_classified_is_internal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    service.runner.fail_with("value", "the sandbox refused to start")
+
+    await service.start(targets=[target("value")])
+    await service.started()
+    finished = await service.complete("value")
+
+    assert finished.error_code == "internal"
+    assert finished.error_detail is not None
+    assert finished.error_detail["failed_steps"] == 1
+    failed = next(
+        snapshot
+        for snapshot in await service.states(GRAPH)
+        if snapshot.key.node_id == "value"
+    )
+    assert failed.error_code == "internal"
+    assert failed.error_detail is None
+    await service.close()
+
+
+async def test_a_run_with_two_failures_reports_the_first_in_plan_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two = graph(GRAPH, [value_node("zeta", value=1), value_node("alpha", value=2)])
+    service = harness(tmp_path, monkeypatch, project=document(two))
+    service.runner.fail_with(
+        "zeta",
+        NodeComputationError(
+            "Input 'text' is not connected",
+            code="missing_input",
+            detail={"port": "text"},
+        ),
+    )
+    service.runner.fail_with(
+        "alpha",
+        NodeComputationError(
+            "Setting 'dpi' is invalid",
+            code="invalid_setting",
+            detail={"field": "dpi"},
+        ),
+    )
+
+    await service.start()
+    await service.started()
+    await service.running("zeta", "alpha")
+    # ``zeta`` fails first, but the Run names the failure that comes first in the
+    # plan, so two clients reading one Run always tell the same story.
+    mark = service.mark()
+    service.release("zeta")
+    await service.published(after=mark)
+    finished = await service.complete("alpha")
+
+    assert finished.error_code == "invalid_setting"
+    assert finished.error_detail == {
+        "field": "dpi",
+        "failed_steps": 2,
+        "step": {"graph_id": GRAPH, "node_id": "alpha", "call_path": []},
+    }
+    await service.close()
+
+
 async def test_a_run_whose_upstream_failed_reports_the_message_and_ran_nothing_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -936,6 +1040,7 @@ async def test_a_restart_interrupts_the_unfinished_and_keeps_the_results(
     assert [run.id for run in interrupted] == [abandoned.id]
     assert interrupted[0].status is RunStatus.INTERRUPTED
     assert interrupted[0].error
+    assert interrupted[0].error_code == "interrupted"
     stored = await restart.service.get_run(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,

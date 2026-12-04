@@ -41,6 +41,7 @@ from grafy_api.runs.ports import (
 )
 from grafy_api.runs.state import InstanceStateTracker
 from grafy_core.domain.graph_documents import GraphOrigin
+from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.expansion import expand_graph
 from grafy_core.kernel.fingerprints import compute_fingerprints
@@ -52,8 +53,14 @@ from grafy_core.kernel.project import (
     ProjectDocumentError,
     UnknownGraphError,
 )
-from grafy_core.kernel.results import InstancePointer, ResultStore, StoredResult
+from grafy_core.kernel.results import (
+    FailureRecord,
+    InstancePointer,
+    ResultStore,
+    StoredResult,
+)
 from grafy_core.kernel.scheduler import (
+    RunPlan,
     RunResult,
     Scheduler,
     build_scheduler,
@@ -236,14 +243,14 @@ class RunService:
             # Nothing was stale: the Run asked for what already held. It is still
             # a Run, still recorded, and still announced.
             await self._events.run_started(run)
-            await self._finish(run, runtime, RunStatus.SUCCEEDED, None)
+            await self._finish(run, runtime, RunStatus.SUCCEEDED)
             return run
 
         await self._scheduler_for(runtime).submit(str(run.id), plan)
         await self._events.run_started(run)
         self._watchers[run.id] = _WatchedRun(
             runtime=runtime,
-            task=asyncio.create_task(self._watch(run.id, runtime, run)),
+            task=asyncio.create_task(self._watch(run.id, runtime, run, plan)),
         )
         return run
 
@@ -618,7 +625,9 @@ class RunService:
             )
         return runtime.scheduler
 
-    async def _watch(self, run_id: UUID, runtime: _ProjectRuntime, run: Run) -> None:
+    async def _watch(
+        self, run_id: UUID, runtime: _ProjectRuntime, run: Run, plan: RunPlan
+    ) -> None:
         """Wait this Run out, then be the one that writes its finish.
 
         `close()` asks this task to stop by setting `runtime.stopping`, rather than
@@ -637,8 +646,14 @@ class RunService:
             )
             if waiting in done:
                 result = waiting.result()
+                code, detail = _run_failure(result, plan)
                 await self._finish(
-                    run, runtime, RunStatus(result.status), _run_error(result)
+                    run,
+                    runtime,
+                    RunStatus(result.status),
+                    _run_error(result),
+                    error_code=code,
+                    error_detail=detail,
                 )
         finally:
             for task in (waiting, stopping):
@@ -652,9 +667,14 @@ class RunService:
         run: Run,
         runtime: _ProjectRuntime,
         status: RunStatus,
-        error: str | None,
+        error: str | None = None,
+        *,
+        error_code: FailureCode | None = None,
+        error_detail: FailureDetail | None = None,
     ) -> None:
-        run.finish(status, error=error)
+        run.finish(
+            status, error=error, error_code=error_code, error_detail=error_detail
+        )
         await self._save(run)
         await self._events.run_finished(run)
         await self._publish_now(runtime)
@@ -783,30 +803,62 @@ class RunService:
                     if state is InstanceState.FRESH
                     else (None if pointer is None else pointer.last_result_fingerprint)
                 )
+                failure = _pointer_failure(state, pointer)
                 snapshots.append(
                     InstanceStateSnapshot(
                         key=key,
                         state=state,
                         fingerprint=fingerprint,
                         last_result_fingerprint=last_result_fingerprint,
-                        error=_pointer_error(state, pointer),
+                        error=None if failure is None else failure.message,
+                        error_code=None if failure is None else failure.code,
+                        error_detail=None if failure is None else failure.detail,
                     )
                 )
         return snapshots
 
 
-def _pointer_error(
+def _pointer_failure(
     state: InstanceState,
     pointer: InstancePointer | None,
-) -> str | None:
-    """The message an instance carries while failed; nothing else has one."""
+) -> FailureRecord | None:
+    """The failure an instance carries while failed; nothing else has one."""
     if (
         state is not InstanceState.FAILED
         or pointer is None
         or pointer.last_failure is None
     ):
         return None
-    return pointer.last_failure.message
+    return pointer.last_failure
+
+
+def _run_failure(
+    result: RunResult, plan: RunPlan
+) -> tuple[FailureCode | None, FailureDetail | None]:
+    """Why a Run did not succeed: its first failed computation, in plan order.
+
+    The detail is that computation's own, plus how many computations failed and
+    which step the first one was, so a client can name it. A Run that failed with
+    no failure of its own (only skipped or cancelled computations) is
+    ``internal``. Succeeded and cancelled Runs carry no code.
+    """
+    if result.status != "failed":
+        return None, None
+    failures = list(result.failures.values())
+    if not failures:
+        return "internal", {"failed_steps": 0}
+    first = failures[0]
+    detail: FailureDetail = dict(first.detail or {})
+    detail["failed_steps"] = len(failures)
+    computation = plan.computations.get(first.fingerprint)
+    if computation is not None:
+        key = computation.representative.key
+        detail["step"] = {
+            "graph_id": key.graph_id,
+            "node_id": key.node_id,
+            "call_path": list(key.call_path),
+        }
+    return first.code or "internal", detail
 
 
 def _run_error(result: RunResult) -> str | None:

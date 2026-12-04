@@ -106,12 +106,14 @@ def test_revisions_form_one_chain() -> None:
         "0004_feedback_reports.py",
         "0005_workspace_only_credentials.py",
         "0006_drop_legacy_inline_node_secrets.py",
+        "0007_failure_details_and_library_names.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0006_drop_inline_node_secrets"]
+    assert script.get_heads() == ["0007_failure_details_lib_names"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0007_failure_details_lib_names",
         "0006_drop_inline_node_secrets",
         "0005_workspace_only_credentials",
         "0004_feedback_reports",
@@ -364,6 +366,89 @@ def test_workspace_credential_migration_preserves_shared_rows_and_reverses_schem
                 text("SELECT scope, owner_user_id FROM credentials")
             ).all() == [("shared", None)]
             assert "node_user_credential_overrides" in _table_names(connection)
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+def test_failure_details_backfill_interrupted_runs_and_reverse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+    from uuid import UUID
+
+    database_path = tmp_path / "failure-details.sqlite3"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    workspace_id = UUID(int=9)
+    project_id = UUID(int=10)
+    now = datetime.now(UTC)
+    try:
+        command.upgrade(config, "0006_drop_inline_node_secrets")
+        with engine.begin() as connection:
+            connection.execute(
+                schema.workspaces.insert().values(
+                    id=workspace_id,
+                    slug="failures",
+                    name="Failures",
+                    kind="shared",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            connection.execute(
+                schema.projects.insert().values(
+                    id=project_id,
+                    workspace_id=workspace_id,
+                    name="Failures",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            for run_number, status in ((1, "interrupted"), (2, "failed")):
+                connection.execute(
+                    text("""
+                    INSERT INTO project_runs
+                    (id, workspace_id, project_id, graph_id, targets, status,
+                     created_at, finished_at, error)
+                    VALUES (:id, :workspace, :project, 'main', '[]', :status,
+                            :stamp, :stamp, 'old message')
+                """),
+                    {
+                        "id": UUID(int=run_number).hex,
+                        "workspace": workspace_id.hex,
+                        "project": project_id.hex,
+                        "status": status,
+                        "stamp": "2026-01-01 00:00:00",
+                    },
+                )
+        command.upgrade(config, "0007_failure_details_lib_names")
+        with engine.connect() as connection:
+            assert connection.execute(
+                text("SELECT status, error_code, error_detail FROM project_runs")
+            ).all() == [("interrupted", "interrupted", None), ("failed", None, None)]
+            columns = {
+                column["name"]
+                for column in inspect(connection).get_columns("instance_pointers")
+            }
+            assert {"failure_code", "failure_detail"} <= columns
+            assert "library_name" in {
+                column["name"]
+                for column in inspect(connection).get_columns("artifact_objects")
+            }
+        command.downgrade(config, "0006_drop_inline_node_secrets")
+        with engine.connect() as connection:
+            assert "error_code" not in {
+                column["name"]
+                for column in inspect(connection).get_columns("project_runs")
+            }
+            assert "library_name" not in {
+                column["name"]
+                for column in inspect(connection).get_columns("artifact_objects")
+            }
+            assert connection.scalar(text("SELECT COUNT(*) FROM project_runs")) == 2
     finally:
         engine.dispose()
         get_settings.cache_clear()
