@@ -163,6 +163,9 @@ export function VersionHistoryDialog({
         ]
       : null,
     () => listProjectCheckpoints(workspaceId, projectId),
+    // A restore moves the head's revision; keep showing the old list while
+    // the new one loads rather than flashing back to "Loading…".
+    { keepPreviousData: true },
   );
   const version = useSWR(
     open && selected !== null
@@ -189,7 +192,8 @@ export function VersionHistoryDialog({
       : String(selected);
     try {
       await restoreVersion(workspaceId, projectId, selected);
-      await list.mutate();
+      // The list's key carries the head's revision, so the next open reads
+      // the new list; waiting for it here would hold the dialog open.
       changeOpen(false);
       onRestored(t("history.restored", { when }));
     } catch (caught: unknown) {
