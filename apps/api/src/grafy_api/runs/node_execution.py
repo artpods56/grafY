@@ -22,6 +22,7 @@ from grafy_core.artifacts import (
     JsonObject,
 )
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.domain.run_failures import failure_code_of, failure_detail_of
 from grafy_core.nodes import NodeExecutionContext, PortShape, UserFacingNodeError
 from grafy_core.runtime.edge_transform import EdgeTransform, EdgeTransformError
 from grafy_core.runtime.execution import NodeRunError, NodeRuntime
@@ -34,7 +35,10 @@ from grafy_api.runs.errors import NodeComputationError
 
 
 class _MappedItemError(NodeComputationError):
-    """One MAP item failed; the smallest index explains the computation."""
+    """One MAP item failed; the smallest index explains the computation.
+
+    It keeps the code and detail of what failed the item, and names the item.
+    """
 
     def __init__(
         self,
@@ -58,7 +62,11 @@ class _MappedItemError(NodeComputationError):
             message = f"Node {operator_id!r} MAP inputs failed at item {index} ({refs})"
         if isinstance(cause, NodeRunError | UserFacingNodeError):
             message = f"{message}: {cause}"
-        super().__init__(message)
+        super().__init__(
+            message,
+            code=failure_code_of(cause),
+            detail={**(failure_detail_of(cause) or {}), "item_index": index},
+        )
 
 
 class NodeExecutionService:
@@ -130,9 +138,13 @@ class NodeExecutionService:
                     f"ArtifactRefSequence, got {type(raw_sequence).__name__}"
                 )
             if not raw_sequence.item_refs:
+                # The list this step runs once per item is empty: nothing to read
+                # yet, which the author fixes by giving it something.
                 raise NodeComputationError(
                     f"Node {node.operator_id!r} MAP input {map_input!r} must not be "
-                    "empty"
+                    "empty",
+                    code="missing_input",
+                    detail={"port": map_input},
                 )
             input_port = contracts.input_contract.ports[map_input]
             accepted_types = input_port.accepted_types
@@ -216,7 +228,7 @@ class NodeExecutionService:
                 except EdgeTransformError as exc:
                     # NodeComputationError carries the conversion sentence out of
                     # the task group.
-                    raise NodeComputationError(str(exc)) from exc
+                    raise NodeComputationError.caused_by(str(exc), exc) from exc
                 except Exception as exc:
                     raise _MappedItemError(
                         operator_id=node.operator_id,
@@ -250,10 +262,12 @@ class NodeExecutionService:
                 ),
                 key=lambda error: error.index,
             )
-            raise NodeComputationError(str(failure)) from failure.__cause__
+            raise NodeComputationError.caused_by(
+                str(failure), failure
+            ) from failure.__cause__
         except* NodeComputationError as failures:
             first = next(iter(failures.exceptions))
-            raise NodeComputationError(str(first)) from first.__cause__
+            raise NodeComputationError.caused_by(str(first), first) from first.__cause__
 
         for index, item_task in enumerate(item_tasks):
             item_result = item_task.result()

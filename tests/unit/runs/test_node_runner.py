@@ -194,6 +194,34 @@ class ReadSecretNode(Node[SecretConfig, SecretInput, SecretOutput]):
         return SecretOutput(text=api_key.get_secret_value())
 
 
+class EachSecretInput(NodeInput):
+    text: str
+
+
+@ECHO.node(
+    operator_id="test.read_secret_each",
+    version=1,
+    title="Read secret per item",
+    secret_inputs=(API_KEY,),
+    required_capabilities=(PluginRuntimeCapability.NODE_SECRETS,),
+)
+@final
+class ReadSecretEachNode(Node[SecretConfig, EachSecretInput, SecretOutput]):
+    """Reads its API key once per item, so a mapped run can lack it."""
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: SecretConfig,
+        inputs: EachSecretInput,
+        /,
+    ) -> SecretOutput:
+        del config
+        api_key = await context.secrets.require(API_KEY.name)
+        return SecretOutput(text=f"{inputs.text}:{api_key.get_secret_value()}")
+
+
 class RecordingNodeSecrets:
     """A secret store holding one key per node, looked up by where the node sits."""
 
@@ -671,8 +699,13 @@ async def test_collect_with_only_a_spare_plug_has_no_input(harness: Harness) -> 
         ),
     )
 
-    with pytest.raises(NodeComputationError, match=r"required input 'items' has no"):
+    with pytest.raises(
+        NodeComputationError, match=r"required input 'items' has no"
+    ) as failure:
         await harness.compute_node(graph, "collect")
+
+    assert failure.value.code == "missing_input"
+    assert failure.value.detail == {"port": "items"}
 
 
 async def test_a_plug_that_keeps_no_spares_must_be_fed(harness: Harness) -> None:
@@ -690,8 +723,12 @@ async def test_a_plug_that_keeps_no_spares_must_be_fed(harness: Harness) -> None
     with pytest.raises(
         NodeComputationError,
         match="Each slot needs exactly one connection",
-    ):
+    ) as failure:
         await harness.compute_node(graph, "parent")
+
+    # The node's own sentence, which a client shows as it is.
+    assert failure.value.code == "step_reported"
+    assert failure.value.detail == {"message": str(failure.value)}
 
 
 async def test_applies_the_projection_an_edge_declares(harness: Harness) -> None:
@@ -1263,7 +1300,62 @@ async def test_a_node_whose_key_was_never_set_fails_as_a_user_error(
 
     graph = _expand(_node("first", "test.read_secret"))
 
-    with pytest.raises(NodeRunError, match="could not resolve its API key"):
+    with pytest.raises(NodeRunError, match="could not resolve its API key") as failure:
         await harness.compute_node(graph, "first")
 
     assert harness.secrets.lookups[0]["node_id"] == "first"
+    assert failure.value.code == "missing_key"
+    assert failure.value.detail == {"secret_name": "api_key", "node_id": "first"}
+
+
+async def test_a_missing_key_in_a_mapped_step_keeps_its_code_and_names_the_item(
+    harness: Harness,
+) -> None:
+    """The key fails inside one item, under three wrappers, and stays missing_key."""
+
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand(
+        _node("each", "test.read_secret_each"),
+        origins=(_origin("each", "text", sequence, collection_mode="map"),),
+    )
+
+    with pytest.raises(NodeComputationError) as failure:
+        await harness.compute_node(graph, "each")
+
+    assert failure.value.code == "missing_key"
+    assert failure.value.detail == {
+        "secret_name": "api_key",
+        "node_id": "each",
+        "item_index": 0,
+    }
+
+
+async def test_an_empty_list_to_run_over_is_a_missing_input(harness: Harness) -> None:
+    empty = ArtifactRefSequence.from_key(key=TEXT_VALUE.key, item_refs=[])
+    graph = _expand(
+        _node("echo", "test.echo_text", config={"prefix": ""}),
+        origins=(_origin("echo", "text", empty, collection_mode="map"),),
+    )
+
+    with pytest.raises(NodeComputationError, match="must not be empty") as failure:
+        await harness.compute_node(graph, "echo")
+
+    assert failure.value.code == "missing_input"
+    assert failure.value.detail == {"port": "text"}
+
+
+async def test_a_setting_the_node_rejects_names_the_field_and_never_the_value(
+    harness: Harness,
+) -> None:
+    text = await harness.write(TEXT_VALUE.key, "one")
+    graph = _expand(
+        _node("echo", "test.echo_text", config={"prefix": 4096}),
+        origins=(_origin("echo", "text", text),),
+    )
+
+    with pytest.raises(NodeRunError) as failure:
+        await harness.compute_node(graph, "echo")
+
+    assert failure.value.code == "invalid_setting"
+    assert failure.value.detail == {"field": "prefix"}
+    assert "4096" not in str(failure.value.detail)

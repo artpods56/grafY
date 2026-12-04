@@ -96,7 +96,9 @@ class EdgeValueResolver:
                 if missing:
                     raise NodeComputationError(
                         f"Input {plan.name!r} declares plugs that carry no value: "
-                        + ", ".join(repr(plug) for plug in missing)
+                        + ", ".join(repr(plug) for plug in missing),
+                        code="missing_input",
+                        detail={"port": plan.name},
                     )
                 ordered_slots = [by_plug[plug] for plug in plan.plugs]
             described = [self.describe(slot) for slot in ordered_slots]
