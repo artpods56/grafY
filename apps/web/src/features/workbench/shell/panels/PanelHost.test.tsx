@@ -53,7 +53,6 @@ const context: PanelContext = {
   registry: null,
   canSave: false,
   refreshToken: 0,
-  onOpenInstance: vi.fn(),
 };
 
 async function renderPanel(

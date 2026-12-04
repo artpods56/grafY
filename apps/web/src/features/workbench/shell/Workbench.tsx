@@ -68,7 +68,7 @@ import { downloadProjectFile } from "./project-bar/export-project-file";
 import { syncStatus } from "./project-bar/sync-status-model";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
-import { markProjectOpened } from "@/lib/api";
+import { markProjectOpened, type GraphDefinition } from "@/lib/api";
 import {
   CanvasLabProvider,
   useCanvasLab,
@@ -117,6 +117,7 @@ import { readFailureCopy } from "./run/read-failure";
 import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
 import { useRunFlow } from "./run/use-run-flow";
 import { useStepsPanel } from "./panels/steps/use-steps-panel";
+import { useFilesPanel } from "./panels/files/use-files-panel";
 import type { CommandId } from "./commands/registry";
 import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
@@ -131,6 +132,7 @@ import { useArtifactCardCommands } from "./workbench-artifact-cards";
 
 const NO_CARDS: readonly CellCardModel[] = [];
 const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
+const NO_GRAPHS: readonly GraphDefinition[] = [];
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -341,17 +343,6 @@ function WorkbenchBody({
   const canvasSectionRef = React.useRef<HTMLElement>(null);
   const [viewportZoom, setViewportZoom] = React.useState(1);
   const panel = useWorkbenchPanel();
-
-  const openProjectInNewTab = React.useCallback(() => {
-    if (!projectId) return;
-    // Internal route: workbenchProjectPath() returns a same-origin path from encoded params.
-    // pi-lens-ignore: no-open-redirect
-    window.open(
-      workbenchProjectPath(workspaceSlug, projectId),
-      "_blank",
-      "noopener,noreferrer",
-    );
-  }, [projectId, workspaceSlug]);
 
   React.useEffect(() => {
     // Refit when the graph or canvas changes, leaving the camera alone during edits.
@@ -959,6 +950,10 @@ function WorkbenchBody({
     canvasSelection.selectOnly({ nodeIds: [nodeId] });
     fitCanvasView({ nodes: [{ id: nodeId }], padding: 0.3, maxZoom: 1.2 });
   };
+  const showCard = (cardId: string) => {
+    canvasSelection.selectOnly({ viewerIds: [cardId] });
+    fitCanvasView({ nodes: [{ id: cardId }], padding: 0.3, maxZoom: 1.2 });
+  };
   const openAddKey = (engineNodeId: string, secretName?: string) => {
     const engineNode = nodes.find((node) => node.id === engineNodeId);
     if (!engineNode) return;
@@ -1064,6 +1059,31 @@ function WorkbenchBody({
     updateArtifactCardRefs: cardCommands.updateArtifactCardRefs,
     applyAuthoringCommands,
     runCommand: (id) => commands.run(id),
+  });
+  const filesPanel = useFilesPanel({
+    workspaceId,
+    projectId,
+    openGraphId,
+    graphs: projectRoom.head?.document.graphs ?? NO_GRAPHS,
+    openNodes: nodes,
+    openOrigins: authoredDocument.origins,
+    openCards: artifactViewers.nodes,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    itemsOf,
+    registry: registry ?? null,
+    refreshToken: projectRoom.instancesRevision,
+    canEdit: canEditProject && localAuthoringEnabled,
+    uploading: canvasUpload,
+    offline:
+      projectRoom.status === "reconnecting" || projectRoom.status === "stopped",
+    placeItems: canvas.placeLibraryItems,
+    showCard,
+    showStep,
+    openGraph: openProjectGraph,
+    addFiles: () => commands.run("canvas.addFiles"),
   });
   const heldOnly =
     selectedNodeIds.length === 1 ? onlySelectedCardId : undefined;
@@ -1369,7 +1389,11 @@ function WorkbenchBody({
       open={panel.open}
       view={panel.view}
       onToggleView={togglePanelView}
-      badgeState={{ running, attention: stepsPanel.model.attention.length }}
+      badgeState={{
+        running,
+        attention: stepsPanel.model.attention.length,
+        uploading: canvasUpload !== null,
+      }}
       onShortcuts={() => setShortcutsOpen(true)}
       onOpenReports={openReports}
       helpExtraItems={helpExtraItems}
@@ -1397,15 +1421,7 @@ function WorkbenchBody({
         // A stored output belongs to an instance, and the room is what says
         // one landed; that push is the panel's cue to read the list again.
         refreshToken: projectRoom.instancesRevision,
-        onOpenInstance: (graphId) => {
-          if (graphId !== openGraphId) {
-            // A saved output can come from another Graph, and every Graph of
-            // this Project lives behind this address.
-            openProjectInNewTab();
-            return;
-          }
-          panel.openView("runs");
-        },
+        files: filesPanel,
         steps: stepsPanel,
         runs: {
           revision: projectRoom.runsRevision,
@@ -1576,7 +1592,11 @@ function WorkbenchBody({
           : undefined
       }
       addOpen={addSheetOpen}
-      badgeState={{ running, attention: stepsPanel.model.attention.length }}
+      badgeState={{
+        running,
+        attention: stepsPanel.model.attention.length,
+        uploading: canvasUpload !== null,
+      }}
     />
   );
   const bottomBar = compact ? (

@@ -46,7 +46,6 @@ function context(steps: StepsPanelContext | undefined): PanelContext {
     } as unknown as NodeRegistry,
     canSave: true,
     refreshToken: 0,
-    onOpenInstance: noop,
     steps,
   };
 }

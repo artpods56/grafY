@@ -1,12 +1,17 @@
 import type * as React from "react";
 import type { LucideIcon } from "lucide-react";
 
-import type { NodeRegistry } from "@/lib/api";
+import type { NodeRegistry, PlacedLibraryItem } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 
 import type { FailureAction } from "../run/failure-copy";
 import type { StoredOutput } from "../../artifacts/use-graph-outputs";
 import type { AttentionItem, StepsModel } from "./steps/steps-model";
+import type {
+  FileUse,
+  ProjectFilesInput,
+  ProjectFilesModel,
+} from "./files/project-files-model";
 
 /** What every panel body is handed by the panel host. */
 export interface PanelContext {
@@ -20,11 +25,8 @@ export interface PanelContext {
   readonly canSave: boolean;
   /** Bumped when a stored output may have changed, so a list reads again. */
   readonly refreshToken: number;
-  /** Jump to the Graph a Library item came from. */
-  readonly onOpenInstance: (
-    graphId: string,
-    resultFingerprint: string | null,
-  ) => void;
+  /** The Files panel's own inputs; absent in tests and the sandbox. */
+  readonly files?: FilesPanelContext;
   /** The Runs panel's own inputs; absent in tests and the sandbox. */
   readonly runs?: RunsPanelContext;
   /** The Steps panel's own inputs; absent in tests and the sandbox. */
@@ -64,6 +66,31 @@ export interface StepsPanelContext {
   /** `output.saveToLibrary` for a single stored output, auto-named. */
   readonly onSaveOutput: (nodeId: string, output: StoredOutput) => void;
   readonly onAddStep: () => void;
+  readonly onAddFiles: () => void;
+}
+
+/** What the Files panel reads beyond the shared context (§9.1). */
+export interface FilesPanelContext {
+  /** *In this project*, unfiltered: the count, the tags and every use. */
+  readonly model: ProjectFilesModel;
+  /** The same inputs, for the panel's own filter and search. */
+  readonly modelInput: ProjectFilesInput;
+  /** The Library's items by artifact id (thumbnails, Place, Open original). */
+  readonly itemsById: ReadonlyMap<string, PlacedLibraryItem>;
+  readonly loading: boolean;
+  /** `edit_project` and the room lets this person edit now. */
+  readonly canEdit: boolean;
+  /** The upload's words ("Uploading 3 of 14…"), or null. */
+  readonly uploading: string | null;
+  readonly offline: boolean;
+  /** Show where it's used: one use (a row's click). */
+  readonly onShowUse: (use: FileUse) => void;
+  /** Show where it's used: the first use of an artifact. */
+  readonly onShowUses: (artifactId: string) => void;
+  /** `files.place`: at the visible centre, selected. */
+  readonly onPlace: (items: readonly PlacedLibraryItem[]) => void;
+  /** `files.rename` through the Library (B2); rejects when refused. */
+  readonly onRename: (artifactId: string, name: string) => Promise<void>;
   readonly onAddFiles: () => void;
 }
 
@@ -124,6 +151,8 @@ export interface PanelBadgeState {
   readonly running: boolean;
   /** Steps › Needs attention rows (§7.5 badge "⚠ n"). */
   readonly attention?: number;
+  /** Files are uploading (§9.1: the Files item's ring). */
+  readonly uploading?: boolean;
 }
 
 /** A badge on an activity-bar item: a working ring, or a count. */

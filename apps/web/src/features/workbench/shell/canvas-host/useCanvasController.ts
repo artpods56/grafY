@@ -1148,6 +1148,40 @@ export function useCanvasController({
     });
   }, [canvasSectionRef, cellScene, screenToCanvasPoint, selectedNodeIds]);
 
+  /**
+   * Place on canvas (§9.1 `files.place`): Library files land at the visible
+   * centre, one card per type, and take the selection.
+   */
+  const placeLibraryItems = React.useCallback(
+    (items: readonly PlacedLibraryItem[]) => {
+      if (items.length === 0 || !localAuthoringEnabledRef.current) return;
+      const box = canvasSectionRef.current?.getBoundingClientRect();
+      const screen =
+        box && box.width > 0
+          ? visibleCentre(
+              {
+                left: box.left,
+                top: box.top,
+                right: box.right,
+                bottom: box.bottom,
+              },
+              fitObstacles(),
+            )
+          : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+      const centre = screenToCanvasPoint(screen) ?? { x: 600, y: 280 };
+      placeArtifactGroups(
+        artifactDropGroups(items).map(artifactDropPayload),
+        centre,
+      );
+    },
+    [
+      canvasSectionRef,
+      localAuthoringEnabledRef,
+      placeArtifactGroups,
+      screenToCanvasPoint,
+    ],
+  );
+
   /** Adds a node with its corner at `at`, else by `newStepPosition`. */
   const addCatalogNode = React.useCallback(
     (spec: NodeSpec, at?: XYPosition) => {
@@ -2725,6 +2759,7 @@ export function useCanvasController({
     updateEdge,
     addWorkflowEdge,
     placeFolderDropGroups,
+    placeLibraryItems,
     artifactEditor: {
       session: artifactEditor,
       openCreate: openCreateArtifact,

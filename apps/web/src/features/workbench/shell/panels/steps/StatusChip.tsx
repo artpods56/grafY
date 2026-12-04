@@ -86,12 +86,19 @@ const CHIP = {
  * A step's state as a 20px pill (§10.5): a 6px dot and a word, so colour is
  * never the only signal.
  */
-export function StatusChip({ chip }: { readonly chip: StepChip }) {
+export function StatusChip({
+  chip,
+  label,
+}: {
+  readonly chip: StepChip;
+  /** Other words for the same state ("Processed" in the Files panel). */
+  readonly label?: string;
+}) {
   const [fill, dot] = CHIP[chip];
   return (
     <span data-status-chip={chip} {...stylex.props(s.chip, fill)}>
       {dot ? <span aria-hidden="true" {...stylex.props(s.dot, dot)} /> : null}
-      {LABEL[chip]()}
+      {label ?? LABEL[chip]()}
     </span>
   );
 }
