@@ -575,6 +575,9 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     submit: (item: number, addStep: boolean) => Promise<void>;
   } | null>(null);
 
+  // SWR's mutate is stable; the response object is not, and `dispatch`
+  // must not change every render (its effects would loop).
+  const mutateUpstream = upstream.mutate;
   const runEffect = React.useCallback(
     (effect: ReviewEffect) => {
       switch (effect.kind) {
@@ -599,7 +602,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
           return;
         }
         case "reload":
-          void upstream.mutate();
+          void mutateUpstream();
           if (projectId && graphId && nodeId) {
             void mutateCache([
               "instance-result",
@@ -626,9 +629,9 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       graphId,
       mutateCache,
       nodeId,
+      mutateUpstream,
       previewKindOf,
       projectId,
-      upstream,
       workspaceId,
     ],
   );
@@ -1233,7 +1236,12 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     ? (choices.find((choice) => choice.id === compareEntry.id) ?? null)
     : null;
   let compareNote: string | null = null;
-  if (compareValue && historyLoaded && !compareEntry) {
+  if (
+    compareValue &&
+    historyLoaded &&
+    !historyRead.isValidating &&
+    !compareEntry
+  ) {
     compareNote = t(
       compareValue === COMPARE_PREVIOUS
         ? "review.compare.none"

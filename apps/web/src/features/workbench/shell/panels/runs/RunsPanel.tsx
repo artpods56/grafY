@@ -201,7 +201,7 @@ const s = stylex.create({
     color: tokens.colorText,
   },
   changedTitle: {
-    flexGrow: 1,
+    flexBasis: "100%",
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",

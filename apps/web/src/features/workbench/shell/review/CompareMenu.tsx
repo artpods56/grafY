@@ -85,6 +85,7 @@ export function CompareMenu({
             <MenuRadioItem
               key={choice.id}
               value={choice.id}
+              closeOnClick
               onClick={() => compare.pick(choice.id)}
             >
               <span {...stylex.props(s.item)}>{choice.label}</span>

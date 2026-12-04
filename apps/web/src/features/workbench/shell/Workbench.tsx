@@ -766,8 +766,11 @@ function WorkbenchBody({
   const reviewGraphRef = React.useRef(openGraphId);
   React.useEffect(() => {
     if (reviewGraphRef.current === openGraphId) return;
+    const previous = reviewGraphRef.current;
     reviewGraphRef.current = openGraphId;
-    dismissReview();
+    // The open Graph arriving on load is not a switch: a reloaded Review
+    // stays open (§8.1).
+    if (previous !== null) dismissReview();
   }, [dismissReview, openGraphId]);
   const openReviewAt = React.useCallback(
     (
@@ -2004,12 +2007,17 @@ function WorkbenchBody({
   }, [clearRunOutcome, runOutcome, runsInView]);
   // Run finished: Review the last target's output, or compare it with the
   // one before (§7.1, §8.1), when B7 has an earlier one.
-  const runReviewTarget =
-    runOutcome?.status === "succeeded"
-      ? ([...reviewOutputs]
-          .reverse()
-          .find((output) => progressSnapshot.includes(output.nodeId)) ?? null)
+  const runReviewTarget = (() => {
+    if (runOutcome?.status !== "succeeded") return null;
+    // The last step of the Run that has something to review, and its first
+    // reviewable output (as the selection's Review picks).
+    const last = [...reviewOutputs]
+      .reverse()
+      .find((output) => progressSnapshot.includes(output.nodeId));
+    return last
+      ? (reviewOutputs.find((output) => output.nodeId === last.nodeId) ?? null)
       : null;
+  })();
   const runTargetHistory = useOutputHistory({
     workspaceId,
     projectId,
