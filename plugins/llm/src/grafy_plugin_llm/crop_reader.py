@@ -9,7 +9,12 @@ from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui
 from grafy_core.contracts.ocr import CropTextReader, ServiceCacheIdentity, TextReading
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes import (
+    Node,
+    NodeExecutionContext,
+    NodeSecretMissingError,
+    UserFacingNodeError,
+)
 from grafy_core.plugins import (
     NodeHttpEgressContract,
     PluginRuntimeContext,
@@ -311,6 +316,14 @@ class VisionLlmCropReaderNode(
                 )
             api_key = resolved.value
             base_url = resolve_openai_base_url(resolved.config)
+        except NodeSecretMissingError as exc:
+            # The key is missing, not broken: say so, so the author can add it.
+            raise VisionLlmCropReaderError(
+                "Vision LLM text recognizer could not resolve its API key for "
+                f"node {context.node_id!r} and model {config.model!r}",
+                code=exc.code,
+                detail=exc.detail,
+            ) from exc
         except Exception as exc:
             raise VisionLlmCropReaderError(
                 "Vision LLM text recognizer could not resolve its API key for "
