@@ -55,6 +55,7 @@ import type {
   CellCardSurfaceData,
   CellConnectDropEmptyEvent,
   CellDockedJoin,
+  CellExecutionAppendixOutput,
   CellFieldOptionsLister,
   CellRemotePeerState,
   CellResizeCommit,
@@ -249,6 +250,15 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
     plugId: string,
   ) => void;
   onOperatorToggleAppendix?: (cardId: string) => void;
+  /**
+   * A click on one output row of a card's execution tray. Given, the rows
+   * draw as buttons, on the canvas copy and on the focused copy alike; left
+   * out, they stay plain rows.
+   */
+  onOutputPortClick?: (
+    cardId: string,
+    output: CellExecutionAppendixOutput,
+  ) => void;
   activeServicePort?: { cardId: string; portId: string } | null;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
@@ -554,6 +564,7 @@ export function CellCanvas({
   onOperatorAddPlug,
   onOperatorRemovePlug,
   onOperatorToggleAppendix,
+  onOutputPortClick,
   activeServicePort,
   onPickServiceEngine,
   onOperatorListFieldOptions,
@@ -2260,6 +2271,7 @@ export function CellCanvas({
             onConfigChange={editable ? onOperatorConfigChange : undefined}
             onToggleConfigSection={onOperatorToggleConfigSection}
             onToggleAppendix={onOperatorToggleAppendix}
+            onOutputPortClick={onOutputPortClick}
             openServicePortId={focused ? undefined : openServicePortId}
             onPickServiceEngine={
               editable && !focused ? onPickServiceEngine : undefined

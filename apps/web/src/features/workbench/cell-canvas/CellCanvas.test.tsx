@@ -12,6 +12,7 @@ import {
 } from "./CellCanvas";
 import type {
   CellCardSurfaceData,
+  CellExecutionAppendixOutput,
   CellRemotePeerState,
 } from "./cell-contracts";
 import {
@@ -28,6 +29,19 @@ import { skeletonFitsOnCanvas } from "./discovery-slot";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+/**
+ * The `focus` query the canvas reads when it owns focus itself. Null, as
+ * outside the App Router, unless a test opens focus through it.
+ */
+const focusQuery = vi.hoisted(() => ({
+  current: null as URLSearchParams | null,
+}));
+
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useSearchParams: () => focusQuery.current,
+}));
+
 const roots = new Map<Root, HTMLElement>();
 
 afterEach(() => {
@@ -37,6 +51,7 @@ afterEach(() => {
   }
   roots.clear();
   document.body.innerHTML = "";
+  focusQuery.current = null;
 });
 
 const TEST_GRAPH: CellGraph = {
@@ -2499,5 +2514,102 @@ describe("CellCanvas stack transitions", () => {
     expect(onReorder).not.toHaveBeenCalled();
     expect(onExtract).not.toHaveBeenCalled();
     expect(onRemoveItem).not.toHaveBeenCalled();
+  });
+});
+
+describe("CellCanvas output rows", () => {
+  const TEXT_OUTPUT: CellExecutionAppendixOutput = {
+    port: "out",
+    label: "Text",
+    count: 1,
+    kind: "single",
+    typeLabel: "Text value",
+    typeKey: "scalar.text@1",
+    artifactIds: ["text-1"],
+  };
+  const surfaces: Record<string, CellCardSurfaceData> = {
+    ...TEST_SURFACES,
+    source: {
+      kind: "operator",
+      configFields: [],
+      appendix: {
+        kind: "output",
+        title: "Outputs",
+        kindBadge: "Output",
+        heightCells: 3,
+        summaryText: "1 output",
+        itemCount: 1,
+        outputs: [TEXT_OUTPUT],
+      },
+    },
+  };
+  const canvasRows = (container: HTMLElement) =>
+    container.querySelectorAll('[data-appendix-output="out"]');
+  const canvasButtons = (container: HTMLElement) =>
+    container.querySelectorAll<HTMLButtonElement>(
+      'button[data-appendix-output-action="out"]',
+    );
+  const focusedButtons = () =>
+    document.querySelectorAll<HTMLButtonElement>(
+      '[data-cell-focus-view] button[data-appendix-output-action="out"]',
+    );
+
+  it("draws plain rows when no handler is given", () => {
+    const { container } = mountCanvas({ surfaceById: surfaces });
+    expect(canvasRows(container)).toHaveLength(1);
+    expect(canvasButtons(container)).toHaveLength(0);
+  });
+
+  it("draws the row as a button that reports the card and output", () => {
+    const onOutputPortClick = vi.fn();
+    const { container } = mountCanvas({
+      surfaceById: surfaces,
+      onOutputPortClick,
+    });
+    const [row] = canvasButtons(container);
+    expect(row).toBeDefined();
+    expect(row!.dataset.cellTouchPan).toBe("true");
+    React.act(() => row!.click());
+    expect(onOutputPortClick).toHaveBeenCalledExactlyOnceWith(
+      "source",
+      TEXT_OUTPUT,
+    );
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("draws the focused copy's row as a button only when the handler is given", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    focusQuery.current = new URLSearchParams("focus=source");
+    const plain = mountCanvas({ surfaceById: surfaces });
+    expect(
+      document.querySelectorAll(
+        '[data-cell-focus-view] [data-appendix-output="out"]',
+      ),
+    ).toHaveLength(1);
+    expect(focusedButtons()).toHaveLength(0);
+    plain.unmount();
+
+    const onOutputPortClick = vi.fn();
+    const { container } = mountCanvas({
+      surfaceById: surfaces,
+      onOutputPortClick,
+    });
+    // The canvas copy of a focused card is not drawn; the focus view holds it.
+    expect(canvasRows(container)).toHaveLength(0);
+    const [row] = focusedButtons();
+    expect(row).toBeDefined();
+    React.act(() => row!.click());
+    expect(onOutputPortClick).toHaveBeenCalledExactlyOnceWith(
+      "source",
+      TEXT_OUTPUT,
+    );
   });
 });

@@ -199,6 +199,7 @@ import {
   isInlineEditableTiffRegions,
   type PresenceAwareCellCanvasProps,
 } from "./PresenceAwareCellCanvas";
+import { useOutputPortClick } from "./output-port-click";
 import type { CanvasScene } from "./useCanvasScene";
 import type { ShellUi } from "../session/useShellUi";
 
@@ -1179,6 +1180,7 @@ export function useCanvasController({
     ],
   );
 
+  /** Places an output card fed by one port; its id once committed, else null. */
   const placeOutputCard = React.useCallback(
     (
       sourceNodeId: string,
@@ -1186,7 +1188,7 @@ export function useCanvasController({
       flowPosition: XYPosition,
       avoidDuplicate = false,
       avoidWorkflowEdges = false,
-    ) => {
+    ): string | null => {
       const viewerId = `artifact-viewer-${createUuid()}`;
       const link: ArtifactViewerEdge = {
         id: `artifact-viewer-edge-${createUuid()}`,
@@ -1230,6 +1232,7 @@ export function useCanvasController({
       if (committed) canvasSelection.clearWorkflowSelection();
       setLibraryOpen(false);
       closeContextualDiscovery();
+      return committed ? viewerId : null;
     },
     [
       canvasSelection,
@@ -2457,6 +2460,14 @@ export function useCanvasController({
         }
       : undefined;
 
+  const onOutputPortClick = useOutputPortClick({
+    artifactViewers,
+    cards: cellScene?.graph.cards ?? null,
+    canvasSelection,
+    cellCanvasHandle,
+    placeOutputCard,
+  });
+
   const canvasProps: CanvasHostCanvasProps | null = cellScene
     ? {
         presenceStore: projectRoom.presenceStore,
@@ -2530,6 +2541,7 @@ export function useCanvasController({
         onOperatorRemovePlug: (cardId, portName, plugId) =>
           removeNodeInputPlug(cardId, plugIdOnPort(portName, plugId)),
         onOperatorToggleAppendix: toggleAppendix,
+        onOutputPortClick,
         activeServicePort,
         onPickServiceEngine: localAuthoringEnabled
           ? (cardId, portId) => {
