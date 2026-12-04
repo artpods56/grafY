@@ -117,6 +117,8 @@ export const shell = {
   "canvas.selectAll": "Select all",
   "canvas.menu": "Canvas menu",
   "canvas.menu.notes": "Note",
+  "canvas.zoom.controls": "Canvas zoom controls",
+  "canvas.zoom.level": "Zoom {percent}%",
 
   "canvas.reason.readOnly": "You can't edit this graph right now.",
   "canvas.reason.running": "Wait until the run finishes.",

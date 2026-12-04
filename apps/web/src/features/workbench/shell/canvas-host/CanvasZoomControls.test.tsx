@@ -5,9 +5,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CellCanvas, type CellCanvasHandle } from "./CellCanvas";
+import {
+  CellCanvas,
+  type CellCanvasHandle,
+} from "../../cell-canvas/CellCanvas";
 import { CanvasZoomControls } from "./CanvasZoomControls";
-import type { CellGraph } from "./cell-model";
+import type { CellGraph } from "../../cell-canvas/cell-model";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -53,9 +56,9 @@ describe("CanvasZoomControls", () => {
     );
 
     const zoomOut = buttonByLabel(container, "Zoom out");
-    const reset = buttonByLabel(container, "Reset zoom to 100%");
+    const reset = buttonByLabel(container, "Zoom to 100%");
     const zoomIn = buttonByLabel(container, "Zoom in");
-    const fit = buttonByLabel(container, "Fit view");
+    const fit = buttonByLabel(container, "Fit to screen");
 
     expect(reset?.textContent).toBe("125%");
     expect(zoomOut?.disabled).toBe(false);
@@ -86,9 +89,9 @@ describe("CanvasZoomControls", () => {
 
     expect(buttonByLabel(atMin.container, "Zoom out")?.disabled).toBe(true);
     expect(buttonByLabel(atMin.container, "Zoom in")?.disabled).toBe(false);
-    expect(
-      buttonByLabel(atMin.container, "Reset zoom to 100%")?.textContent,
-    ).toBe("15%");
+    expect(buttonByLabel(atMin.container, "Zoom to 100%")?.textContent).toBe(
+      "15%",
+    );
 
     const atMax = await mount(
       <CanvasZoomControls
@@ -102,9 +105,9 @@ describe("CanvasZoomControls", () => {
 
     expect(buttonByLabel(atMax.container, "Zoom in")?.disabled).toBe(true);
     expect(buttonByLabel(atMax.container, "Zoom out")?.disabled).toBe(false);
-    expect(
-      buttonByLabel(atMax.container, "Reset zoom to 100%")?.textContent,
-    ).toBe("200%");
+    expect(buttonByLabel(atMax.container, "Zoom to 100%")?.textContent).toBe(
+      "200%",
+    );
   });
 
   it("disables all controls when the canvas is not ready", async () => {
@@ -121,9 +124,9 @@ describe("CanvasZoomControls", () => {
 
     for (const label of [
       "Zoom out",
-      "Reset zoom to 100%",
+      "Zoom to 100%",
       "Zoom in",
-      "Fit view",
+      "Fit to screen",
     ]) {
       expect(buttonByLabel(container, label)?.disabled, label).toBe(true);
     }
@@ -172,7 +175,7 @@ describe("CanvasZoomControls", () => {
     }
 
     const { container } = await mount(<Harness />);
-    const reset = buttonByLabel(container, "Reset zoom to 100%");
+    const reset = buttonByLabel(container, "Zoom to 100%");
     expect(reset?.textContent).toBe("100%");
 
     await act(async () => buttonByLabel(container, "Zoom in")?.click());
@@ -187,7 +190,43 @@ describe("CanvasZoomControls", () => {
     await act(async () => reset?.click());
     expect(reset?.textContent).toBe("100%");
 
-    await act(async () => buttonByLabel(container, "Fit view")?.click());
+    await act(async () => buttonByLabel(container, "Fit to screen")?.click());
     expect(reset?.textContent).toBe("92%");
+  });
+
+  it("keeps the group's name and Zoom in for the e2e pilot", async () => {
+    const { container } = await mount(
+      <CanvasZoomControls
+        zoom={1}
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onResetZoom={() => undefined}
+        onFitView={() => undefined}
+      />,
+    );
+    const group = container.querySelector('[role="group"]');
+    expect(group?.getAttribute("aria-label")).toBe("Canvas zoom controls");
+    expect(group?.querySelector('[aria-label="Zoom in"]')).not.toBeNull();
+  });
+
+  it("draws Fit and a % chip on compact, with no zoom buttons of its own", async () => {
+    const onFitView = vi.fn();
+    const { container } = await mount(
+      <CanvasZoomControls
+        zoom={0.88}
+        compact
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onResetZoom={() => undefined}
+        onFitView={onFitView}
+      />,
+    );
+    const group = container.querySelector('[role="group"]');
+    expect(group?.getAttribute("aria-label")).toBe("Canvas zoom controls");
+    const chip = buttonByLabel(container, "Zoom 88%");
+    expect(chip?.textContent).toBe("88%");
+    expect(buttonByLabel(container, "Zoom in")).toBeNull();
+    await act(async () => buttonByLabel(container, "Fit to screen")?.click());
+    expect(onFitView).toHaveBeenCalledOnce();
   });
 });

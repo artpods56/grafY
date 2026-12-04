@@ -90,7 +90,7 @@ import {
   useAuthSession,
   useOptionalAuthSession,
 } from "@/features/auth/AuthSessionBoundary";
-import { CanvasZoomControls } from "../cell-canvas/CanvasZoomControls";
+import { CanvasZoomControls } from "./canvas-host/CanvasZoomControls";
 import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
 import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
