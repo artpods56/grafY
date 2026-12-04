@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
+from grafy_core.domain.run_failures import FailureCode, FailureDetail
+
 
 class RunStatus(StrEnum):
     RUNNING = "running"
@@ -59,6 +61,10 @@ class Run:
     created_at: datetime = field(default_factory=_utc_now)
     finished_at: datetime | None = None
     error: str | None = None
+    """The failing computations' own messages, for logs and old clients."""
+    error_code: FailureCode | None = None
+    """Why the Run did not succeed: the code of its first failure in plan order."""
+    error_detail: FailureDetail | None = None
 
     def __post_init__(self) -> None:
         if self.created_at.tzinfo is None:
@@ -75,6 +81,8 @@ class Run:
         status: RunStatus,
         *,
         error: str | None = None,
+        error_code: FailureCode | None = None,
+        error_detail: FailureDetail | None = None,
         at: datetime | None = None,
     ) -> None:
         if status in ACTIVE_RUN_STATUSES:
@@ -89,6 +97,8 @@ class Run:
         self.status = status
         self.finished_at = stamp
         self.error = error
+        self.error_code = error_code
+        self.error_detail = None if error_detail is None else dict(error_detail)
 
 
 __all__ = [

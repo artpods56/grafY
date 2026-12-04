@@ -57,6 +57,10 @@ class InMemoryRunRepository(RunRepositoryPort):
         stored.status = run.status
         stored.finished_at = run.finished_at
         stored.error = run.error
+        stored.error_code = run.error_code
+        stored.error_detail = (
+            None if run.error_detail is None else dict(run.error_detail)
+        )
 
     @override
     async def list_for_project(
@@ -87,6 +91,8 @@ class InMemoryRunRepository(RunRepositoryPort):
             run.status = RunStatus.INTERRUPTED
             run.finished_at = at
             run.error = error
+            run.error_code = "interrupted"
+            run.error_detail = None
         return [replace(run) for run in unfinished]
 
 
