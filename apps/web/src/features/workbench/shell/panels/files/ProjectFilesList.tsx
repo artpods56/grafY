@@ -82,6 +82,10 @@ export interface ProjectFilesListProps {
   readonly canEdit: boolean;
   readonly onShowUse: (use: FileUse) => void;
   readonly onPlace: (item: PlacedLibraryItem) => void;
+  readonly onUseInStep: (
+    items: readonly PlacedLibraryItem[],
+    cardId: string | null,
+  ) => void;
   readonly onRename: (item: PlacedLibraryItem) => void;
 }
 
@@ -156,6 +160,7 @@ function SectionRows({
   canEdit,
   onShowUse,
   onPlace,
+  onUseInStep,
   onRename,
 }: ProjectFilesListProps & { readonly section: FilesSection }) {
   const row = (entry: FileEntry) => (
@@ -173,6 +178,7 @@ function SectionRows({
         })
       }
       onPlace={onPlace}
+      onUseInStep={(items) => onUseInStep(items, entry.cardId)}
       onRename={onRename}
     />
   );

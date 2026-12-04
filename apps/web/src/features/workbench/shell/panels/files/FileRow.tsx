@@ -124,6 +124,7 @@ export function FileRow({
   canEdit,
   onShow,
   onPlace,
+  onUseInStep,
   onRename,
 }: {
   readonly entry: FileEntry;
@@ -132,6 +133,7 @@ export function FileRow({
   readonly canEdit: boolean;
   readonly onShow: () => void;
   readonly onPlace: (item: PlacedLibraryItem) => void;
+  readonly onUseInStep: (items: readonly PlacedLibraryItem[]) => void;
   readonly onRename: (item: PlacedLibraryItem) => void;
 }) {
   const item = singleItem(entry, itemsById);
@@ -146,8 +148,18 @@ export function FileRow({
     isBrowserRenderableImage(item);
   const format = item?.artifact.download_formats?.[0]?.format ?? null;
 
+  const entryItems = entry.artifactIds
+    .map((id) => itemsById.get(id))
+    .filter((found): found is PlacedLibraryItem => found !== undefined);
   const menu = [
     { key: "show", label: t("files.action.showUses"), run: onShow },
+    canEdit && entryItems.length > 0
+      ? {
+          key: "useInStep",
+          label: t("files.action.useInStep"),
+          run: () => onUseInStep(entryItems),
+        }
+      : null,
     item && canEdit
       ? {
           key: "place",

@@ -67,6 +67,13 @@ export interface FilesPanelInput {
   /** Switch the canvas to another Graph of this Project (`?graph=`). */
   readonly openGraph: (graphId: string) => void;
   readonly addFiles: () => void;
+  /** Pick a folder to add, where the browser can (`webkitdirectory`). */
+  readonly addFolder: (() => void) | null;
+  /** Use in a step… for these files; the card they came from, if any. */
+  readonly useInStep: (
+    items: readonly PlacedLibraryItem[],
+    sourceCardId?: string | null,
+  ) => void;
 }
 
 type GraphStates = Readonly<
@@ -375,5 +382,15 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelContext {
       await library.mutate();
     },
     onAddFiles: input.addFiles,
+    onAddFolder: input.addFolder,
+    onUseInStep: (items, sourceCardId) => {
+      if (!input.canEdit || items.length === 0) return;
+      input.useInStep(
+        items,
+        sourceCardId && openCards.some((card) => card.id === sourceCardId)
+          ? sourceCardId
+          : null,
+      );
+    },
   };
 }

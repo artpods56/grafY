@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
 
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
@@ -22,7 +22,11 @@ import type { PanelView } from "./panels/panel-views";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
+import { AddFilesDialog } from "./dialogs/AddFilesDialog";
 import { DialogHost } from "./dialogs/DialogHost";
+import { canPickFolders, entriesFromFileList } from "./dialogs/dropped-files";
+import { UseInStepDialog } from "./dialogs/UseInStepDialog";
+import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
 import { collectMenuEntry } from "./session/selection-model";
 import { useSelectionModel } from "./session/useSelectionModel";
 import {
@@ -35,6 +39,7 @@ import {
   issueNotices,
   linkedViewNotice,
   noticeKey,
+  noticeToast,
   type NoticeAction,
   runOutcomeInView,
   undoNotice,
@@ -68,12 +73,18 @@ import { downloadProjectFile } from "./project-bar/export-project-file";
 import { syncStatus } from "./project-bar/sync-status-model";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
-import { markProjectOpened, type GraphDefinition } from "@/lib/api";
+import {
+  libraryFoldersApi,
+  markProjectOpened,
+  type GraphDefinition,
+  type LibraryFolder,
+} from "@/lib/api";
 import {
   CanvasLabProvider,
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
 import { PresenceOverlay, toRoomRenameProjectCommand } from "../collaboration";
+import { cardArtifactRefs } from "../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
 import {
   COLLECTION_PORT,
@@ -133,6 +144,7 @@ import { useArtifactCardCommands } from "./workbench-artifact-cards";
 const NO_CARDS: readonly CellCardModel[] = [];
 const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
 const NO_GRAPHS: readonly GraphDefinition[] = [];
+const NO_FOLDERS: readonly LibraryFolder[] = [];
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -694,9 +706,20 @@ function WorkbenchBody({
     updateConfigPatch,
   });
   const { cellScene } = scene;
+  const fileDialogs = useFilesDialogs({
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    registry: registry ?? null,
+  });
+  const libraryTree = useSWR(["library-tree", workspaceId], () =>
+    libraryFoldersApi.listTree(workspaceId),
+  );
   const canvas = useCanvasController({
     workspaceId,
     projectId,
+    projectName,
+    requestAddFiles: fileDialogs.openAddFiles,
     openGraphId,
     registry,
     mutateCache,
@@ -748,9 +771,9 @@ function WorkbenchBody({
   const {
     addAnnotation,
     addCatalogNode,
-    canvasCenter,
     cleanup,
     uploadFilesOntoCanvas,
+    addFilesFrom,
   } = canvas;
 
   rememberCanvasCards(
@@ -858,6 +881,7 @@ function WorkbenchBody({
   const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
+  const folderInputRef = React.useRef<HTMLInputElement | null>(null);
   const [onlySelectedCardId] = selectedNodeIds;
   const [onlySelectedPipeId] = selectedEdgeIdSet;
   const cardProps = canvas.canvasProps;
@@ -1084,6 +1108,17 @@ function WorkbenchBody({
     showStep,
     openGraph: openProjectGraph,
     addFiles: () => commands.run("canvas.addFiles"),
+    addFolder: canPickFolders()
+      ? () => {
+          closeFloating();
+          folderInputRef.current?.click();
+        }
+      : null,
+    useInStep: (items, sourceCardId) =>
+      fileDialogs.openUseInStep({
+        refs: items.map(libraryItemRef),
+        sourceCardId: sourceCardId ?? null,
+      }),
   });
   const heldOnly =
     selectedNodeIds.length === 1 ? onlySelectedCardId : undefined;
@@ -1113,6 +1148,16 @@ function WorkbenchBody({
       closeFloating();
       fileDropAtRef.current = at ?? null;
       fileInputRef.current?.click();
+    },
+    "files.useInStep": () => {
+      const card = artifactViewers.nodes.find(
+        (candidate) => candidate.id === onlySelectedCardId,
+      );
+      if (!card) return;
+      fileDialogs.openUseInStep({
+        refs: cardArtifactRefs(card.data.artifactRef),
+        sourceCardId: card.id,
+      });
     },
     "canvas.addNote": ({ at }) => addAnnotation("text", at),
     "canvas.addRectangle": ({ at }) => addAnnotation("rectangle", at),
@@ -1501,12 +1546,7 @@ function WorkbenchBody({
           <div {...stylex.props(s.emptyCanvas)}>
             <EmptyCanvasStarter
               status={canvasUpload}
-              onFiles={(files) => {
-                void uploadFilesOntoCanvas(
-                  files,
-                  canvasCenter({ x: 80, y: 80 }),
-                );
-              }}
+              onFiles={(files) => addFilesFrom(entriesFromFileList(files))}
               onChooseFromLibrary={() => {
                 closeFloating();
                 panel.openView("files");
@@ -1933,9 +1973,60 @@ function WorkbenchBody({
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
           if (files.length === 0) return;
+          addFilesFrom(entriesFromFileList(files), fileDropAtRef.current);
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        {...{ webkitdirectory: "" }}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length === 0) return;
+          addFilesFrom(entriesFromFileList(files));
+        }}
+      />
+
+      <AddFilesDialog
+        request={fileDialogs.addFiles}
+        projectName={projectName}
+        folders={libraryTree.data?.folders ?? NO_FOLDERS}
+        onClose={fileDialogs.closeAddFiles}
+        onAdd={(choice) => {
           void uploadFilesOntoCanvas(
-            files,
-            fileDropAtRef.current ?? canvasCenter({ x: 80, y: 80 }),
+            choice.files,
+            fileDialogs.addFiles?.point ?? null,
+            { layout: choice.layout, folder: choice.folder },
+          );
+        }}
+      />
+      <UseInStepDialog
+        request={fileDialogs.useInStep}
+        context={fileDialogs.useInStepContext}
+        onClose={fileDialogs.closeUseInStep}
+        onUse={(choice) => {
+          const stepId = canvas.putFilesInStep(choice);
+          if (!stepId) return;
+          toastManager.add(
+            noticeToast({
+              key: noticeKey("authoring", "useInStep", stepId),
+              channel: "authoring",
+              kind: "info",
+              title: t("useIn.done", {
+                step: choice.target.stepTitle,
+                count: choice.added,
+              }),
+              actions: [
+                {
+                  label: t("run.button.plain"),
+                  onClick: () => runWorkflow("selected", [stepId]),
+                },
+              ],
+            }),
           );
         }}
       />

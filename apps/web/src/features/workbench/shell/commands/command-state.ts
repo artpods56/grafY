@@ -298,6 +298,10 @@ export function commandStates(
     "output.removeFromList": shown(!edit, edit),
     // Files panel rows (§6.2): browsing is open to everyone, changes are edits.
     "files.place": shown(!edit, edit),
+    "files.useInStep":
+      one && (one.kind === "file" || one.kind === "list")
+        ? shown(!edit, edit)
+        : HIDDEN,
     "files.showUses": SHOWN,
     "files.open": SHOWN,
     "files.download": SHOWN,

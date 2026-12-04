@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Search, Upload } from "lucide-react";
+import { FolderUp, Search, Upload } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { phoneTouch } from "@/components/ui/touch-target";
 import type { PlacedLibraryItem } from "@/lib/api";
@@ -174,7 +174,13 @@ export function FilesPanel(panel: PanelContext) {
         // Saving an output and changing the Library are the same capability.
         canEdit={panel.canSave}
         embedded
-        {...(files?.canEdit ? { onPlace: place } : {})}
+        {...(files?.canEdit
+          ? {
+              onPlace: place,
+              onUseInStep: (items: readonly PlacedLibraryItem[]) =>
+                files.onUseInStep(items),
+            }
+          : {})}
         {...(files
           ? {
               onShowUses: (artifactId: string) => {
@@ -222,6 +228,16 @@ export function FilesPanel(panel: PanelContext) {
                 <Upload size={13} aria-hidden="true" />
                 {t("files.action.add")}
               </Button>
+            ) : null}
+            {files.canEdit && files.onAddFolder ? (
+              <IconButton
+                label={t("upload.addFolder")}
+                size="sm"
+                xstyle={phoneTouch.square}
+                onClick={files.onAddFolder}
+              >
+                <FolderUp size={13} aria-hidden="true" />
+              </IconButton>
             ) : null}
           </div>
           {scope === "project" && !empty ? (
@@ -302,6 +318,10 @@ export function FilesPanel(panel: PanelContext) {
           canEdit={files.canEdit}
           onShowUse={showUse}
           onPlace={(item) => place([item])}
+          onUseInStep={(items, cardId) => {
+            sheet.lowerToHalf();
+            files.onUseInStep(items, cardId);
+          }}
           onRename={(item) => {
             setRenameError(null);
             setRenaming(item);

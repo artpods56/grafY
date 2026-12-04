@@ -11,6 +11,7 @@ import { FilesFooter } from "./FilesFooter";
 import { FilesPanel } from "./FilesPanel";
 import {
   projectFilesModel,
+  type FilesLibraryFacts,
   type ProjectFilesInput,
 } from "./project-files-model";
 
@@ -23,7 +24,7 @@ function modelInput(
 ): ProjectFilesInput {
   return {
     openGraphId: "main",
-    library: new Map([
+    library: new Map<string, FilesLibraryFacts>([
       ...PAGES.map(
         (id) =>
           [
@@ -82,6 +83,8 @@ function filesContext(input: ProjectFilesInput): FilesPanelContext {
     onPlace: noop,
     onRename: async () => undefined,
     onAddFiles: noop,
+    onAddFolder: null,
+    onUseInStep: noop,
   };
 }
 

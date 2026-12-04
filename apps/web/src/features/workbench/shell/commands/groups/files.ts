@@ -3,6 +3,7 @@ import {
   Download,
   ExternalLink,
   FolderInput,
+  ListPlus,
   Pencil,
   SquarePlus,
   Trash2,
@@ -15,9 +16,18 @@ import type { CommandSpec } from "../types";
  * the Library rows. They act on a row, not on the canvas selection, so the
  * panel runs them through its own context; the ids keep one name and one
  * label for each across the panel, the Library page and the shortcuts dialog.
- * `files.useInStep` arrives with its dialog (12b).
+ * `files.useInStep` also acts on a held file or list card (§6.3).
  */
 export const fileCommands = [
+  {
+    // Use {n} files in a step (§9.4): a held file or list card, a Library
+    // selection or a Files row.
+    id: "files.useInStep",
+    labelKey: "files.action.useInStep",
+    icon: ListPlus,
+    surfaces: ["sel"],
+    group: "selection",
+  },
   {
     // Same handler as the Steps panel's `output.place`, under its own id.
     id: "files.place",

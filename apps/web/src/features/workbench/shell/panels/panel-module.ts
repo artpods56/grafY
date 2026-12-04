@@ -92,6 +92,12 @@ export interface FilesPanelContext {
   /** `files.rename` through the Library (B2); rejects when refused. */
   readonly onRename: (artifactId: string, name: string) => Promise<void>;
   readonly onAddFiles: () => void;
+  readonly onAddFolder: (() => void) | null;
+  /** `files.useInStep`: the Use in a step dialog for these files. */
+  readonly onUseInStep: (
+    items: readonly PlacedLibraryItem[],
+    sourceCardId?: string | null,
+  ) => void;
 }
 
 /** What the Runs panel reads beyond the shared context (§7.3). */
