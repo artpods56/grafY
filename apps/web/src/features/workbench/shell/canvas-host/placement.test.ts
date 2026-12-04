@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   NEW_STEP_FOOTPRINT_CELLS,
   planStepPlacement,
+  shiftOntoFreeCells,
   visibleCentre,
 } from "./placement";
 
@@ -66,5 +67,34 @@ describe("visibleCentre", () => {
     expect(
       visibleCentre(canvas, [{ left: 0, top: 600, right: 400, bottom: 800 }]),
     ).toEqual({ x: 200, y: 300 });
+  });
+});
+
+describe("shiftOntoFreeCells", () => {
+  it("keeps a row that lands on empty cells where it is", () => {
+    expect(
+      shiftOntoFreeCells([{ x: 100, y: 100, width: 250, height: 150 }], []),
+    ).toEqual([{ x: 100, y: 100 }]);
+  });
+
+  it("moves the whole row off a card, keeping its shape", () => {
+    const card = { col: 0, row: 0, widthCells: 12, heightCells: 8 };
+    const placed = shiftOntoFreeCells(
+      [
+        { x: 50, y: 50, width: 250, height: 150 },
+        { x: 324, y: 50, width: 250, height: 150 },
+      ],
+      [card],
+    );
+    expect(placed).toHaveLength(2);
+    expect(placed[1]!.x - placed[0]!.x).toBe(274);
+    expect(placed[1]!.y).toBe(placed[0]!.y);
+    const [first] = placed;
+    const overlaps =
+      first!.x < (card.col + card.widthCells) * 25 &&
+      first!.x + 250 > card.col * 25 &&
+      first!.y < (card.row + card.heightCells) * 25 &&
+      first!.y + 150 > card.row * 25;
+    expect(overlaps).toBe(false);
   });
 });

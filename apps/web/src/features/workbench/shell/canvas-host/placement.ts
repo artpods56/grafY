@@ -1,6 +1,7 @@
 import type { XYPosition } from "../../authoring/types";
 import type { ScreenBox } from "../../cell-canvas/cell-fit-clearance";
 import {
+  CELL_SIZE,
   cellToWorldOrigin,
   worldToCell,
   type CellRect,
@@ -90,4 +91,36 @@ export function planStepPlacement({
       })();
   const slot = nearestFreeRect(start, cards);
   return cellToWorldOrigin(slot.col, slot.row);
+}
+
+/** A card about to land, in world coordinates. */
+export type PlannedBox = XYPosition & {
+  readonly width: number;
+  readonly height: number;
+};
+
+/**
+ * Cards placed by a button rather than a drop (Add files, Place on canvas)
+ * land at the visible centre; when that spot is taken, the whole row moves to
+ * the nearest free cells, keeping its shape. Pure.
+ */
+export function shiftOntoFreeCells(
+  boxes: readonly PlannedBox[],
+  cards: readonly CellRect[],
+): XYPosition[] {
+  if (boxes.length === 0) return [];
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  const start: CellRect = {
+    col: Math.floor(left / CELL_SIZE),
+    row: Math.floor(top / CELL_SIZE),
+    widthCells: Math.max(1, Math.ceil((right - left) / CELL_SIZE)),
+    heightCells: Math.max(1, Math.ceil((bottom - top) / CELL_SIZE)),
+  };
+  const slot = nearestFreeRect(start, cards);
+  const dx = (slot.col - start.col) * CELL_SIZE;
+  const dy = (slot.row - start.row) * CELL_SIZE;
+  return boxes.map((box) => ({ x: box.x + dx, y: box.y + dy }));
 }
