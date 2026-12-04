@@ -81,6 +81,10 @@ instance_pointers = Table(
     Column("failure_fingerprint", String(64), nullable=True),
     Column("failure_message", Text, nullable=True),
     Column("failed_at", UTCDateTime(), nullable=True),
+    # Why it failed, as a code a client phrases, and the code's JSON detail.
+    # Both NULL for a failure recorded before failures had codes.
+    Column("failure_code", String(64), nullable=True),
+    Column("failure_detail", JSON(none_as_null=True), nullable=True),
     ForeignKeyConstraint(
         ("workspace_id", "project_id"),
         ("projects.workspace_id", "projects.id"),
@@ -130,6 +134,8 @@ project_runs = Table(
     Column("created_at", UTCDateTime(), nullable=False),
     Column("finished_at", UTCDateTime(), nullable=True),
     Column("error", Text, nullable=True),
+    Column("error_code", String(64), nullable=True),
+    Column("error_detail", JSON(none_as_null=True), nullable=True),
     ForeignKeyConstraint(
         ("workspace_id", "project_id"),
         ("projects.workspace_id", "projects.id"),

@@ -251,7 +251,13 @@ async def test_failure_preserves_the_last_result_and_success_clears_the_failure(
         await results.set_failure_pointer(
             WORKSPACE_ONE,
             key,
-            FailureRecord(fingerprint=bad, message="boom", failed_at=T2),
+            FailureRecord(
+                fingerprint=bad,
+                message="boom",
+                failed_at=T2,
+                code="missing_key",
+                detail={"secret_name": "api_key", "node_id": "ocr"},
+            ),
         )
     async with database.sessions() as session:
         pointer = await SqlResultStoreRepository(session).get_pointer(
@@ -260,7 +266,11 @@ async def test_failure_preserves_the_last_result_and_success_clears_the_failure(
     assert pointer is not None
     assert pointer.last_result_fingerprint == good
     assert pointer.last_failure == FailureRecord(
-        fingerprint=bad, message="boom", failed_at=T2
+        fingerprint=bad,
+        message="boom",
+        failed_at=T2,
+        code="missing_key",
+        detail={"secret_name": "api_key", "node_id": "ocr"},
     )
     async with database.sessions.begin() as session:
         results = SqlResultStoreRepository(session)
@@ -294,7 +304,13 @@ async def test_runs_list_newest_first_and_active_only_within_one_workspace(
     await _seed_project(database, WORKSPACE_TWO, other_project)
     running_first = _run(created_at=T1, targets=())
     finished = _run(created_at=T2)
-    finished.finish(RunStatus.FAILED, error="node exploded", at=T3)
+    finished.finish(
+        RunStatus.FAILED,
+        error="node exploded",
+        error_code="invalid_setting",
+        error_detail={"field": "dpi", "failed_steps": 1},
+        at=T3,
+    )
     running_last = _run(created_at=T3)
     async with database.sessions.begin() as session:
         runs = SqlRunRepository(session)
@@ -334,6 +350,9 @@ async def test_runs_list_newest_first_and_active_only_within_one_workspace(
     assert loaded_finished.status is RunStatus.FAILED
     assert loaded_finished.finished_at == T3
     assert loaded_finished.error == "node exploded"
+    assert loaded_finished.error_code == "invalid_setting"
+    assert loaded_finished.error_detail == {"field": "dpi", "failed_steps": 1}
+    assert loaded.error_code is None and loaded.error_detail is None
 
 
 @pytest.mark.asyncio
@@ -401,6 +420,7 @@ async def test_interrupt_unfinished_marks_running_runs_and_leaves_results_untouc
         assert run.status is RunStatus.INTERRUPTED
         assert run.finished_at == T3
         assert run.error == "api restarted"
+        assert run.error_code == "interrupted"
     async with database.sessions() as session:
         runs = SqlRunRepository(session)
         stored_running = await runs.get(WORKSPACE_ONE, PROJECT_ID, running.id)
@@ -408,6 +428,7 @@ async def test_interrupt_unfinished_marks_running_runs_and_leaves_results_untouc
         assert stored_running is not None and stored_running.status is (
             RunStatus.INTERRUPTED
         )
+        assert stored_running.error_code == "interrupted"
         assert stored_finished is not None and stored_finished.status is (
             RunStatus.SUCCEEDED
         )

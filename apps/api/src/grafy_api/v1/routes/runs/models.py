@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import GraphIdentifier
+from grafy_core.domain.run_failures import FailureCode
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import StoredResult
@@ -40,7 +41,22 @@ class RunResponse(RunApiModel):
     status: RunStatus
     created_at: datetime
     finished_at: datetime | None
-    error: str | None
+    error: str | None = Field(
+        description="The failing steps' own messages, for logs and old clients."
+    )
+    error_code: FailureCode | None = Field(
+        description=(
+            "Why the Run did not succeed: the code of its first failed step in "
+            "plan order. Null while running, after success or cancellation, and "
+            "for Runs that failed before codes were recorded."
+        )
+    )
+    error_detail: dict[str, object] | None = Field(
+        description=(
+            "The first failed step's detail, plus `failed_steps` (how many failed) "
+            "and `step` (`graph_id`, `node_id`, `call_path` of the first one)."
+        )
+    )
 
     @classmethod
     def from_run(cls, run: Run) -> "RunResponse":
@@ -58,6 +74,8 @@ class RunResponse(RunApiModel):
             created_at=run.created_at,
             finished_at=run.finished_at,
             error=run.error,
+            error_code=run.error_code,
+            error_detail=run.error_detail,
         )
 
 
@@ -91,6 +109,13 @@ class InstanceStateResponse(RunApiModel):
     fingerprint: str
     last_result_fingerprint: str | None
     error: str | None
+    error_code: FailureCode | None = Field(
+        description=(
+            "Why a failed instance failed. Null unless the state is failed, and for "
+            "a failure recorded before codes were."
+        )
+    )
+    error_detail: dict[str, object] | None
 
     @classmethod
     def from_snapshot(cls, snapshot: InstanceStateSnapshot) -> "InstanceStateResponse":
@@ -100,6 +125,8 @@ class InstanceStateResponse(RunApiModel):
             fingerprint=snapshot.fingerprint,
             last_result_fingerprint=snapshot.last_result_fingerprint,
             error=snapshot.error,
+            error_code=snapshot.error_code,
+            error_detail=snapshot.error_detail,
         )
 
 

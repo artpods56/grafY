@@ -27,6 +27,11 @@ from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
 from grafy_core.domain.artifact_outputs import (
     ArtifactOutputValue,
 )
+from grafy_core.domain.run_failures import (
+    FailureCode,
+    FailureDetail,
+    known_failure_code,
+)
 from grafy_core.domain.runs import (
     Run,
     RunStatus,
@@ -102,6 +107,21 @@ def _pointer_key_from_row(row) -> InstanceKey:
     )
 
 
+def _stored_code(value: object) -> FailureCode | None:
+    """A stored code, or ``internal`` for one this build no longer knows."""
+
+    if value is None:
+        return None
+    return known_failure_code(value) or "internal"
+
+
+def _stored_detail(value: object) -> FailureDetail | None:
+    if not isinstance(value, dict):
+        return None
+    entries = cast(dict[object, object], value)
+    return {str(key): item for key, item in entries.items()}
+
+
 def _pointer_from_row(row) -> InstancePointer:
     failure_fingerprint = row["failure_fingerprint"]
     return InstancePointer(
@@ -113,6 +133,8 @@ def _pointer_from_row(row) -> InstancePointer:
                 fingerprint=cast(str, failure_fingerprint),
                 message=cast(str, row["failure_message"]),
                 failed_at=row["failed_at"],
+                code=_stored_code(row["failure_code"]),
+                detail=_stored_detail(row["failure_detail"]),
             )
         ),
     )
@@ -130,6 +152,8 @@ def _run_from_row(row) -> Run:
         created_at=row["created_at"],
         finished_at=row["finished_at"],
         error=row["error"],
+        error_code=_stored_code(row["error_code"]),
+        error_detail=_stored_detail(row["error_detail"]),
     )
 
 
@@ -151,6 +175,8 @@ class SqlRunRepository(RunRepositoryPort):
                 created_at=run.created_at,
                 finished_at=run.finished_at,
                 error=run.error,
+                error_code=run.error_code,
+                error_detail=run.error_detail,
             )
         )
 
@@ -179,7 +205,8 @@ class SqlRunRepository(RunRepositoryPort):
 
     @override
     async def save(self, run: Run) -> None:
-        # A transition writes status, finish stamp and error, and nothing else.
+        # A transition writes status, finish stamp and the error fields, and
+        # nothing else.
         # The WHERE is scoped to the Run's full identity, so a Run that is not
         # this Workspace's and this Project's row is silently not this row's.
         await self._session.execute(
@@ -190,7 +217,11 @@ class SqlRunRepository(RunRepositoryPort):
                 schema.project_runs.c.id == run.id,
             )
             .values(
-                status=run.status.value, finished_at=run.finished_at, error=run.error
+                status=run.status.value,
+                finished_at=run.finished_at,
+                error=run.error,
+                error_code=run.error_code,
+                error_detail=run.error_detail,
             )
         )
 
@@ -235,12 +266,20 @@ class SqlRunRepository(RunRepositoryPort):
             update(table)
             .where(table.c.id.in_([run.id for run in runs]))
             .where(table.c.status == RunStatus.RUNNING.value)
-            .values(status=RunStatus.INTERRUPTED.value, finished_at=at, error=error)
+            .values(
+                status=RunStatus.INTERRUPTED.value,
+                finished_at=at,
+                error=error,
+                error_code="interrupted",
+                error_detail=None,
+            )
         )
         for run in runs:
             run.status = RunStatus.INTERRUPTED
             run.finished_at = at
             run.error = error
+            run.error_code = "interrupted"
+            run.error_detail = None
         return runs
 
 
@@ -380,6 +419,8 @@ class SqlResultStoreRepository(ResultStoreRepositoryPort):
             failure_fingerprint=None,
             failure_message=None,
             failed_at=None,
+            failure_code=None,
+            failure_detail=None,
         )
         await self._session.execute(
             statement.on_conflict_do_update(
@@ -392,6 +433,8 @@ class SqlResultStoreRepository(ResultStoreRepositoryPort):
                     "failure_fingerprint": None,
                     "failure_message": None,
                     "failed_at": None,
+                    "failure_code": None,
+                    "failure_detail": None,
                 },
             )
         )
@@ -408,6 +451,8 @@ class SqlResultStoreRepository(ResultStoreRepositoryPort):
             failure_fingerprint=failure.fingerprint,
             failure_message=failure.message,
             failed_at=failure.failed_at,
+            failure_code=failure.code,
+            failure_detail=failure.detail,
         )
         # The previous result pointer is deliberately not in ``set_``: a failure
         # replaces the failure and keeps the instance's last result.
@@ -421,6 +466,8 @@ class SqlResultStoreRepository(ResultStoreRepositoryPort):
                     "failure_fingerprint": statement.excluded.failure_fingerprint,
                     "failure_message": statement.excluded.failure_message,
                     "failed_at": statement.excluded.failed_at,
+                    "failure_code": statement.excluded.failure_code,
+                    "failure_detail": statement.excluded.failure_detail,
                 },
             )
         )

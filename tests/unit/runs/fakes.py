@@ -546,7 +546,9 @@ class FakeRunRepository:
     async def interrupt_unfinished(self, *, at: datetime, error: str) -> list[Run]:
         unfinished = [row for row in self.rows if row.is_active]
         for row in unfinished:
-            row.finish(RunStatus.INTERRUPTED, error=error, at=at)
+            row.finish(
+                RunStatus.INTERRUPTED, error=error, error_code="interrupted", at=at
+            )
         return [copy(row) for row in unfinished]
 
 
@@ -720,7 +722,7 @@ class FakeRunner:
         self.requests: list[ComputationRequest] = []
         self.cancelled: list[str] = []
         self.released: list[str] = []
-        self.failures: dict[str, str] = {}
+        self.failures: dict[str, str | Exception] = {}
         self._started: dict[str, asyncio.Event] = {}
         self._release: dict[str, asyncio.Event] = {}
 
@@ -743,8 +745,9 @@ class FakeRunner:
     def release(self, node_id: str) -> asyncio.Event:
         return self._release.setdefault(node_id, asyncio.Event())
 
-    def fail_with(self, node_id: str, message: str) -> None:
-        self.failures[node_id] = message
+    def fail_with(self, node_id: str, failure: str | Exception) -> None:
+        """Fail ``node_id`` with a plain message, or with exactly this exception."""
+        self.failures[node_id] = failure
 
     async def run(
         self,
@@ -761,6 +764,8 @@ class FakeRunner:
             raise
         self.released.append(node_id)
         failure = self.failures.get(node_id)
+        if isinstance(failure, Exception):
+            raise failure
         if failure is not None:
             raise RuntimeError(failure)
         # The output is addressed by the fingerprint it was computed for, so a

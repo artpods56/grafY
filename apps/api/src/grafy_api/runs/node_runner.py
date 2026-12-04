@@ -35,7 +35,7 @@ from grafy_core.nodes import (
 from grafy_core.plugins import PluginRegistry, PluginRuntimeContext
 from grafy_core.ports.node_secrets import NodeSecretResolverPort
 from grafy_core.runtime.artifact_values import ArtifactValues
-from grafy_core.runtime.execution import NodeRuntime
+from grafy_core.runtime.execution import NodeRuntime, invalid_setting_detail
 from grafy_core.service_contracts import BoundServiceProvider
 from pydantic import SecretStr, ValidationError
 
@@ -285,10 +285,20 @@ class NodeComputationRunner:
         source = feed.source
         provider_id = source.key.node_id
         node, registration = self._binder.build_node(source.node)
+        # Every failure below is the engine's, so each one names it.
+        engine: dict[str, object] = {"provider_node_id": provider_id}
         try:
             validated_config = node.config_contract.model.model_validate(
                 source.node.config_dict()
             )
+        except ValidationError as exc:
+            raise NodeComputationError(
+                f"Node {consumer_id!r} could not build the service from node "
+                f"{provider_id!r} ({type(exc).__name__})",
+                code="invalid_setting",
+                detail={**invalid_setting_detail(exc), **engine},
+            ) from exc
+        try:
             empty_inputs = node.input_contract.model.model_validate({})
         except ValidationError as exc:
             raise _service_build_error(consumer_id, provider_id, exc) from exc
@@ -311,9 +321,13 @@ class NodeComputationRunner:
         try:
             produced = await node.run(context, validated_config, empty_inputs)
         except UserFacingNodeError as exc:
-            raise NodeComputationError(
+            # A missing or refused key surfaces here for an engine that reads it
+            # while it is built; its code survives, and names the engine.
+            raise NodeComputationError.caused_by(
                 f"Node {consumer_id!r} could not build the service from node "
-                f"{provider_id!r}: {exc}"
+                f"{provider_id!r}: {exc}",
+                exc,
+                extra=engine,
             ) from exc
         except Exception as exc:
             raise _service_build_error(consumer_id, provider_id, exc) from exc
@@ -350,7 +364,9 @@ def _service_build_error(
 
     return NodeComputationError(
         f"Node {consumer_id!r} could not build the service from node "
-        f"{provider_id!r} ({type(exc).__name__})"
+        f"{provider_id!r} ({type(exc).__name__})",
+        code="internal",
+        detail={"provider_node_id": provider_id},
     )
 
 

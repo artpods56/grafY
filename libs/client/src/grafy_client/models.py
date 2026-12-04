@@ -349,6 +349,9 @@ class Run(ClientModel):
     created_at: datetime
     finished_at: datetime | None
     error: str | None
+    # A plain string, so a code a newer API adds still reads.
+    error_code: str | None
+    error_detail: dict[str, object] | None
 
     @property
     def terminal(self) -> bool:
@@ -369,6 +372,8 @@ class InstanceState(ClientModel):
     fingerprint: str
     last_result_fingerprint: str | None
     error: str | None
+    error_code: str | None
+    error_detail: dict[str, object] | None
 
 
 class InstanceResult(ClientModel):
