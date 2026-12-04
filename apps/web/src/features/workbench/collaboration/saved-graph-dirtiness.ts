@@ -1,7 +1,12 @@
+import { t } from "@/lib/i18n";
 import type { GraphPresentation } from "../artifacts/artifact-viewer";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
 
-export const NEW_GRAPH_NAME = "Untitled workflow";
+/** A new Project's name until someone names it (`project.untitled`). */
+export const NEW_GRAPH_NAME = t("project.untitled");
+
+/** The first Graph of a new Project (`graph.main`). */
+export const FIRST_GRAPH_NAME = t("graph.main");
 
 interface SavedGraphDirtinessInput {
   readonly document: AuthoredGraphDocument;

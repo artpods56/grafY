@@ -42,7 +42,11 @@ import {
 } from "../authoring/graph-document";
 import type { WorkflowNode } from "../execution/execution-plan";
 import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../routes";
-import { NEW_GRAPH_NAME, savedGraphDirtiness } from "./saved-graph-dirtiness";
+import {
+  FIRST_GRAPH_NAME,
+  NEW_GRAPH_NAME,
+  savedGraphDirtiness,
+} from "./saved-graph-dirtiness";
 
 /**
  * The Graph a canvas shows inside a Project: the one it already had open, and
@@ -314,12 +318,34 @@ export function useSavedGraphLifecycle({
     };
   }, []);
 
-  // Leaving a graph used to ask before discarding edits that exist only in
-  // this tab. That confirm fired on ordinary page changes and blocked the
-  // in-app browser, so navigation proceeds without it.
-  const confirmDiscard = React.useCallback(
-    (_action: string): boolean => true,
-    [],
+  // The leave guard (§4 F1): leaving while the room still holds commands it has
+  // not confirmed asks once, in a kit dialog the frame renders from
+  // `leaveRequest`. A draft's own edits are not at risk (the autosave keeps
+  // them), edits the room already refused are lost either way, and a revoked
+  // room never asks: it does not route through here. Closing the tab stays
+  // silent, as before (a native confirm blocked the in-app browser).
+  const [leaveRequest, setLeaveRequest] = React.useState<{
+    readonly proceed: () => void;
+  } | null>(null);
+  const leaveAtRisk = hasPendingRoomCommands;
+  const leaveAtRiskRef = React.useRef(leaveAtRisk);
+  React.useLayoutEffect(() => {
+    leaveAtRiskRef.current = leaveAtRisk;
+  }, [leaveAtRisk]);
+  const guardLeave = React.useCallback((proceed: () => void): void => {
+    if (!leaveAtRiskRef.current) {
+      proceed();
+      return;
+    }
+    setLeaveRequest({ proceed });
+  }, []);
+  const resolveLeave = React.useCallback(
+    (leave: boolean) => {
+      const request = leaveRequest;
+      setLeaveRequest(null);
+      if (leave) request?.proceed();
+    },
+    [leaveRequest],
   );
 
   const showBlankGraph = React.useCallback(() => {
@@ -353,8 +379,7 @@ export function useSavedGraphLifecycle({
     requestCanvasRefit,
   ]);
 
-  const requestNewGraph = React.useCallback(() => {
-    if (!confirmDiscard("start a new graph")) return;
+  const startNewGraph = React.useCallback(() => {
     const path = workbenchProjectPath(workspaceSlug, NEW_PROJECT_ROUTE_ID);
     if (window.location.pathname === path) {
       showBlankGraph();
@@ -364,7 +389,10 @@ export function useSavedGraphLifecycle({
     openRequestRef.current?.abort();
     approvedRouteGraphIdRef.current = NEW_PROJECT_ROUTE_ID;
     router.push(path, { scroll: false });
-  }, [confirmDiscard, router, showBlankGraph, workspaceSlug]);
+  }, [router, showBlankGraph, workspaceSlug]);
+  const requestNewGraph = React.useCallback(() => {
+    guardLeave(startNewGraph);
+  }, [guardLeave, startNewGraph]);
 
   const syncFromCollaborativeHead = React.useCallback(
     (head: CollaborativeHead): void => {
@@ -522,7 +550,8 @@ export function useSavedGraphLifecycle({
         creationAttemptRef.current = attempt;
         const project = await createProject(workspaceId, {
           name: draft.name,
-          graph_name: draft.name,
+          // The Project takes the draft's name; its first Graph is "Main".
+          graph_name: FIRST_GRAPH_NAME,
           graph_id: attempt.graph_id,
           project_id: attempt.project_id,
           command_id: attempt.command_id,
@@ -541,11 +570,12 @@ export function useSavedGraphLifecycle({
         setOpenGraphId(graph.id);
         setOpenedHead(head);
         // A first save normally confirms the existing canvas. Rebuild only if
-        // the server normalized the draft.
+        // the server normalized the draft. The Graph's name ("Main") differs
+        // from the draft's (the Project's) by design and rebuilds nothing.
         if (
           savedGraphFingerprint(
             createGraphDraft(documentOfGraph(graph), presentationOf(graph)),
-          ) !== savedGraphFingerprint(draft)
+          ) !== savedGraphFingerprint({ ...draft, name: graph.name })
         ) {
           replaceDocument(documentOfGraph(graph));
           replacePresentation(presentationOf(graph));
@@ -618,6 +648,14 @@ export function useSavedGraphLifecycle({
     replacePresentation,
   ]);
 
+  // Read by the leave guard's Leave, which opens the Graph it held back.
+  const openSavedGraphRef = React.useRef<
+    (
+      graphId: string,
+      confirmBeforeOpen?: boolean,
+      updateAddress?: boolean,
+    ) => Promise<void>
+  >(async () => undefined);
   const openSavedGraph = React.useCallback(
     async (graphId: string, confirmBeforeOpen = true, updateAddress = true) => {
       if (!registry) {
@@ -626,7 +664,12 @@ export function useSavedGraphLifecycle({
         );
         return;
       }
-      if (confirmBeforeOpen && !confirmDiscard("open another graph")) return;
+      if (confirmBeforeOpen && leaveAtRiskRef.current) {
+        guardLeave(() => {
+          void openSavedGraphRef.current(graphId, false, updateAddress);
+        });
+        return;
+      }
       if (updateAddress) {
         if (activeGraph?.id !== graphId) {
           documentGenerationRef.current += 1;
@@ -753,8 +796,8 @@ export function useSavedGraphLifecycle({
       clearPendingConnectionRoute,
       clearRunError,
       closeNodeLibrary,
-      confirmDiscard,
       currentFingerprint,
+      guardLeave,
       registry,
       replaceDocument,
       replacePresentation,
@@ -764,6 +807,9 @@ export function useSavedGraphLifecycle({
       workspaceSlug,
     ],
   );
+  React.useLayoutEffect(() => {
+    openSavedGraphRef.current = openSavedGraph;
+  }, [openSavedGraph]);
 
   React.useEffect(() => {
     if (!registry) return;
@@ -786,13 +832,17 @@ export function useSavedGraphLifecycle({
 
     const explicitlyApproved = approvedRouteGraphIdRef.current === routeGraphId;
     approvedRouteGraphIdRef.current = null;
-    if (
-      !explicitlyApproved &&
-      !confirmDiscard("navigate with browser history")
-    ) {
+    if (!explicitlyApproved && leaveAtRiskRef.current) {
+      // Back to what is on screen, then ask; Leave goes where history went.
       approvedRouteGraphIdRef.current = displayedGraphId;
       router.push(workbenchProjectPath(workspaceSlug, displayedGraphId), {
         scroll: false,
+      });
+      guardLeave(() => {
+        approvedRouteGraphIdRef.current = routeGraphId;
+        router.push(workbenchProjectPath(workspaceSlug, routeGraphId), {
+          scroll: false,
+        });
       });
       return;
     }
@@ -808,7 +858,7 @@ export function useSavedGraphLifecycle({
     void openSavedGraph(initialGraphId, false, false);
   }, [
     liveHead?.project_id,
-    confirmDiscard,
+    guardLeave,
     initialGraphId,
     openSavedGraph,
     registry,
@@ -962,5 +1012,8 @@ export function useSavedGraphLifecycle({
     openGraphId,
     openGraphInProject,
     purgeLocalGraphState,
+    leaveRequest,
+    guardLeave,
+    resolveLeave,
   };
 }

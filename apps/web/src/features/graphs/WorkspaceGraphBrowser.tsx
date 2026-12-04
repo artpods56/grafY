@@ -11,12 +11,13 @@ import {
   Workflow,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { BrandLoader } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { t } from "@/lib/i18n";
 import {
   useWorkspaceContext,
   workspaceDisplayName,
@@ -128,6 +129,18 @@ export function WorkspaceGraphBrowser() {
 
 function WorkspaceGraphBrowserContent() {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // A revoked Project room lands here with `?notice=revoked` (slice 06a).
+  const revokedNotice = searchParams.get("notice") === "revoked";
+  const dismissRevokedNotice = () => {
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("notice");
+    const query = next.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, {
+      scroll: false,
+    });
+  };
   const { workspace } = useWorkspaceContext();
   const { data, error, isLoading, mutate } = useWorkspaceProjects(workspace.id);
   const refreshProjects = useProjectSummaryRefresh();
@@ -283,6 +296,16 @@ function WorkspaceGraphBrowserContent() {
       </header>
 
       <main {...stylex.props(browserStyles.main)}>
+        {revokedNotice ? (
+          <Notice
+            tone="warning"
+            variant="inline"
+            xstyle={browserStyles.importNotice}
+            onDismiss={dismissRevokedNotice}
+          >
+            {t("project.revoked")}
+          </Notice>
+        ) : null}
         {importError ? (
           <Notice
             tone="danger"

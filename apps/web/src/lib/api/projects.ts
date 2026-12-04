@@ -19,6 +19,7 @@ import type {
   SubmitProjectCommandRequest,
   SubmitProjectCommandResponse,
   SavedGraph,
+  UserProjectState,
 } from "./contract";
 
 function workspacePath(workspaceId: string, suffix = ""): string {
@@ -44,6 +45,20 @@ export function createProject(workspaceId: string, body: CreateProjectRequest) {
   return request<Project>("POST", workspacePath(workspaceId, "/projects"), {
     body,
   });
+}
+
+/**
+ * Tell the server this person opened a saved Project, so Projects can sort by
+ * when each one was last opened. The frame calls it once per opened Project.
+ */
+export function markProjectOpened(
+  workspaceId: string,
+  projectId: string,
+): Promise<UserProjectState> {
+  return request<UserProjectState>(
+    "POST",
+    projectPath(workspaceId, projectId, "/opened"),
+  );
 }
 
 export function deleteProject(

@@ -896,6 +896,25 @@ describe("useSavedGraphLifecycle document ownership", () => {
       expect(window.confirm).not.toHaveBeenCalled();
     });
 
+    it("asks once before leaving while the room holds unconfirmed commands", async () => {
+      const { options, hook } = await openJournaledGraph("Pending edits");
+      await React.act(async () => {
+        await hook.rerender({ ...options, hasPendingRoomCommands: true });
+      });
+
+      await React.act(async () => {
+        hook.result.current.requestNewGraph();
+      });
+      expect(hook.result.current.leaveRequest).not.toBeNull();
+      expect(window.confirm).not.toHaveBeenCalled();
+      expect(fireBeforeUnload()).toBe(false);
+
+      await React.act(async () => {
+        hook.result.current.resolveLeave(false);
+      });
+      expect(hook.result.current.leaveRequest).toBeNull();
+    });
+
     it("leaves without asking while the graph exists only in this tab", async () => {
       const { options } = lifecycleOptions(null, undefined, {
         name: "Drawn but never saved",
