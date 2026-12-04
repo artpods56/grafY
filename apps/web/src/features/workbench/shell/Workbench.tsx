@@ -21,11 +21,6 @@ import {
 import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLinks";
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
 import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
-import {
-  advanceDraftSession,
-  canvasPlacementTarget,
-  type CanvasPlacementTarget,
-} from "./initiatingGraphPlacement";
 import { workbenchStyles as s } from "./Workbench.styles";
 import { COMPACT_CANVAS_QUERY } from "./canvas-host/fit-obstacles";
 import { CanvasHost } from "./canvas-host/CanvasHost";
@@ -34,7 +29,10 @@ import { useCanvasScene } from "./canvas-host/useCanvasScene";
 import { DialogHost } from "./dialogs/DialogHost";
 import { collectMenuEntry } from "./session/selection-model";
 import { useSelectionModel } from "./session/useSelectionModel";
-import { useShellUi } from "./session/useShellUi";
+import {
+  useWorkbenchSession,
+  type ActiveArtifactViewerActivity,
+} from "./session/useWorkbenchSession";
 import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
 import { NoticeHost } from "./notices/NoticeHost";
 import { SelectionBar } from "./toolbar/SelectionBar";
@@ -46,9 +44,7 @@ import {
 } from "./canvas-menu/CanvasContextMenu";
 import type { CanvasMenuRequest } from "./canvas-menu/canvas-menu-target";
 import { useCanvasMenuTrigger } from "./canvas-menu/useCanvasMenuTrigger";
-import { type ContextualDiscoverySession } from "../cell-canvas/ContextualNodeDiscovery";
 import { createUuid } from "@/features/workbench/authoring/uuid";
-import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { usePublishWorkbenchChrome } from "./WorkbenchChromeContext";
 import { useSharedViewLink } from "./useSharedViewLink";
 import { renameProjectRemote } from "@/features/workspaces/graph-actions";
@@ -57,65 +53,25 @@ import {
   CanvasLabProvider,
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
-import { useNodeSecrets } from "../execution/useNodeSecrets";
-import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
-import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
 import { PresenceOverlay, toRoomRenameProjectCommand } from "../collaboration";
-import {
-  useWorkbenchSyncReducer,
-  type PresentationRoomSync,
-} from "../collaboration/useWorkbenchSyncReducer";
-import { savedGraphRunBlockedReason } from "../execution/useRunExecution";
-import { useWorkbenchRunReducer } from "../execution/useWorkbenchRunReducer";
-import { nodeOverlaysFromNodes } from "../authoring/graph-document-adapter";
-import {
-  artifactViewersFromPresentation,
-  presentationFromArtifactViewers,
-  type GraphPresentation,
-} from "../artifacts/artifact-viewer";
 import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
-import {
-  hydrateAuthoredGraphDocument,
-  savedGraphExecutionFingerprint,
-} from "../authoring/saved-graph";
-import { resolveGraphSemantics } from "../authoring/graph-semantics";
-import { type ArtifactViewerActivity } from "../artifacts/artifact-interactions";
 import {
   COLLECTION_PORT,
   collectionsWithoutSpare,
 } from "../authoring/collection";
-import {
-  type CanvasFitViewOptions,
-  type WorkflowEdge,
-  type WorkflowNodeConfig,
-  type XYPosition,
-} from "../authoring/types";
-import {
-  createGraphDraft,
-  type AuthoredGraphDocument,
-} from "../authoring/graph-document";
-import { type WorkflowNode } from "../execution/execution-plan";
+import { type CanvasFitViewOptions } from "../authoring/types";
 import { workbenchProjectPath } from "../routes";
-import { useNodeRegistry, useOperatorStatus } from "@/hooks/use-api";
+import { useOperatorStatus } from "@/hooks/use-api";
 import { useOptionalAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { GraphSwitcher } from "../authoring/GraphSwitcher";
-import {
-  useArtifactViewerCommands,
-  useArtifactViewerState,
-} from "./workbench-artifact-viewers";
-import { useCanvasSelection } from "../authoring/workbench-canvas-selection";
-import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { CanvasZoomControls } from "../cell-canvas/CanvasZoomControls";
-import { cardWorldRect, cellToWorldOrigin } from "../cell-canvas/cell-model";
+import { cardWorldRect } from "../cell-canvas/cell-model";
 import {
   DEFAULT_CELL_CLEANUP_PARAMS,
   partitionCellSelection,
 } from "./workbench-cell-canvas";
-import { useNodeCommands } from "../authoring/workbench-node-commands";
 import { useArtifactCardCommands } from "./workbench-artifact-cards";
-import { registryWithProjectGraphs } from "../authoring/project-graphs";
-import { type GraphDefinition } from "@/lib/api";
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -131,11 +87,6 @@ interface WorkbenchProps {
    * the person can open are inside the Project, so the address never names one.
    */
   initialProjectId: string | null;
-}
-
-interface ActiveArtifactViewerActivity {
-  activity: ArtifactViewerActivity;
-  revision: number;
 }
 
 export function Workbench(props: WorkbenchProps) {
@@ -162,129 +113,77 @@ function WorkbenchBody({
   const { mutate: mutateCache } = useSWRConfig();
   const [toastManager] = React.useState(() => Toast.createToastManager());
   const {
-    data: apiRegistry,
-    error: registryError,
-    mutate: refreshNodeRegistry,
-  } = useNodeRegistry(workspaceId);
-  /**
-   * What the open Project adds to the node catalog: its boundary operators and
-   * one call node per sibling Graph. Nothing here is a registered operator, so
-   * the registry the canvas hydrates against is the API's plus this. It is held
-   * as state because the Project head is read further down, and it only moves
-   * when the catalog entries move, not on every accepted command.
-   */
-  const [projectCatalog, setProjectCatalog] = React.useState<{
-    key: string;
-    graphs: readonly GraphDefinition[];
-    openGraphId: string | null;
-  }>({ key: "", graphs: [], openGraphId: null });
-  const registry = React.useMemo(
-    () =>
-      apiRegistry
-        ? registryWithProjectGraphs(
-            apiRegistry,
-            projectCatalog.graphs,
-            projectCatalog.openGraphId,
-          )
-        : apiRegistry,
-    [apiRegistry, projectCatalog],
-  );
-  const {
     enabled: canvasLabEnabled,
     settings: cellLook,
     routing: cellRouting,
     panelOpen: labPanelOpen,
     setPanelOpen: setLabPanelOpen,
   } = useCanvasLab();
-  const { workspace } = useWorkspaceContext();
-  const canCreateProject = workspace.capabilities.includes("create_project");
-  const managePacksHref = workspace.capabilities.includes("manage_packs")
-    ? `/workspaces/${encodeURIComponent(workspaceSlug)}/settings#tool-packs`
-    : undefined;
-  const credentialsSettingsHref = `/workspaces/${encodeURIComponent(workspaceSlug)}/settings#credentials`;
-  const canManageSecrets = workspace.capabilities.includes("manage_secrets");
-  const canEditProject = workspace.capabilities.includes("edit_project");
-  const canStartRun = workspace.capabilities.includes("start_run");
-  const canCancelRun = workspace.capabilities.includes("cancel_run");
-  const canDeleteProject = workspace.capabilities.includes("delete_project");
-  const [executionRunning, setExecutionRunning] = React.useState(false);
-  const executionRunningRef = React.useRef<() => boolean>(() => false);
-  const isExecutionRunning = React.useCallback(
-    () => executionRunningRef.current(),
-    [],
-  );
-  const localAuthoringEnabledRef = React.useRef(
-    projectId === null && canCreateProject,
-  );
-  const draftSessionRef = React.useRef(1);
-  const placementProjectIdRef = React.useRef<string | null>(projectId);
-  const canvasTargetRef = React.useRef<CanvasPlacementTarget | null>(
-    projectId === null ? { kind: "draft", sessionId: "1" } : null,
-  );
-  const localAuthoringBlockedMessageRef = React.useRef(
-    "Editing is unavailable until this Project is synchronized.",
-  );
-  const roomCommandSyncRef = React.useRef<WorkbenchRoomCommandSync>({
-    submitLocal: () => undefined,
+  const session = useWorkbenchSession({
+    workspaceId,
+    workspaceSlug,
+    projectId,
   });
-  const presentationRoomSyncRef = React.useRef<PresentationRoomSync>({
-    submitReplace: () => undefined,
-    submitMove: () => undefined,
-    submitMoveAnnotations: () => undefined,
-  });
-  const [cleanupPanelOpen, setCleanupPanelOpen] = React.useState(false);
-  const cleanupWrapRef = React.useRef<HTMLDivElement | null>(null);
-  const closeGridPanel = React.useCallback(() => {
-    setLabPanelOpen(false);
-    setCleanupPanelOpen(false);
-  }, [setCleanupPanelOpen, setLabPanelOpen]);
-  const runErrorBridgeRef = React.useRef<{
-    set: React.Dispatch<React.SetStateAction<string | null>>;
-    clear: () => void;
-  }>({ set: () => {}, clear: () => {} });
-  const setRunError = React.useCallback<
-    React.Dispatch<React.SetStateAction<string | null>>
-  >((error) => runErrorBridgeRef.current.set(error), []);
-  const clearRunError = React.useCallback(
-    () => runErrorBridgeRef.current.clear(),
-    [],
-  );
-
-  const [artifactViewers, setArtifactViewers, artifactViewersRef] =
-    useArtifactViewerState({
-      nodes: [],
-      edges: [],
-      bindings: [],
-      annotations: [],
-    });
-  const shellUi = useShellUi<ContextualDiscoverySession, CanvasMenuRequest>({
-    onCloseGridPanel: closeGridPanel,
-  });
-  const authoring = useWorkbenchAuthoringReducer({
+  const {
+    registry,
+    registryError,
+    permissions,
     localAuthoringEnabledRef,
-    localAuthoringBlockedMessageRef,
-    nodeRegistry: registry ?? null,
-    roomCommandSyncRef,
-    setArtifactViewers,
+    canvasTargetRef,
+    presentationRoomSyncRef,
     setRunError,
-    onBatchApplied: shellUi.onAuthoringBatchApplied,
-  });
+    clearRunError,
+    cleanupPanelOpen,
+    setCleanupPanelOpen,
+    closeGridPanel,
+    authoring,
+    shellUi,
+    graphSemantics,
+    nodes,
+    edges,
+    nodesRef,
+    edgesRef,
+    artifactViewers,
+    setArtifactViewers,
+    artifactViewersRef,
+    sharedPresentation,
+    canvasSelection,
+    selectedNodeIds,
+    selectedNodeIdsRef,
+    nodeTitles,
+    artifactViewerActivities,
+    setArtifactViewerActivities,
+    viewerCommands,
+    nodeCommands,
+    updateConfig,
+    updateConfigPatch,
+    secrets,
+    cellCanvasHandle,
+    setCellCanvasHandle,
+    canvasReady,
+    screenToCanvasPoint,
+    fitCanvasView,
+    sync,
+    run,
+    canRunSavedGraph,
+    runBlockedReason,
+  } = session;
+  const {
+    canEditProject,
+    canManageSecrets,
+    canStartRun,
+    canCancelRun,
+    canDeleteProject,
+    managePacksHref,
+    credentialsSettingsHref,
+  } = permissions;
   const {
     authoredDocument,
     authoredDocumentRef,
-    nodeOverlays,
-    selectedNodeIdSet,
     selectedEdgeIdSet,
     selectedAgentIds,
-    positionOverrides,
-    setSelectedNodeIdSet,
-    setSelectedEdgeIdSet,
-    setSelectedAgentIds,
-    applyNodesSnapshot,
-    replaceDocument: replaceAuthoredDocument,
     applyAuthoringCommands,
     fitRevision,
-    requestCanvasRefit,
   } = authoring;
   const {
     canvasUpload,
@@ -309,109 +208,7 @@ function WorkbenchBody({
     runsTarget,
     openRuns,
     closeRuns,
-    resetForProject: resetShellUiForProject,
   } = shellUi;
-  React.useLayoutEffect(() => {
-    resetShellUiForProject();
-  }, [projectId, resetShellUiForProject, workspaceId]);
-  const graphSemantics = React.useMemo(
-    () => (registry ? resolveGraphSemantics(authoredDocument, registry) : null),
-    [authoredDocument, registry],
-  );
-  const hydratedDocument = React.useMemo(
-    () =>
-      registry
-        ? hydrateAuthoredGraphDocument(
-            authoredDocument,
-            registry,
-            [],
-            graphSemantics ?? undefined,
-          )
-        : { nodes: [], edges: [] },
-    [authoredDocument, graphSemantics, registry],
-  );
-  const nodesRef = React.useRef<WorkflowNode[]>([]);
-  const edgesRef = React.useRef<WorkflowEdge[]>([]);
-  const nodes = React.useMemo<WorkflowNode[]>(
-    () =>
-      hydratedDocument.nodes.map((node) => {
-        return {
-          ...node,
-          position: positionOverrides[node.id] ?? node.position,
-          selected: selectedNodeIdSet.has(node.id),
-          data: {
-            ...node.data,
-            ...(nodeOverlays[node.id] ?? {}),
-            mappedInputPorts:
-              graphSemantics?.nodes.get(node.id)?.mappedInputPorts ?? [],
-          },
-        };
-      }),
-    [
-      graphSemantics,
-      hydratedDocument.nodes,
-      nodeOverlays,
-      positionOverrides,
-      selectedNodeIdSet,
-    ],
-  );
-  const edges = React.useMemo<WorkflowEdge[]>(
-    () =>
-      hydratedDocument.edges.map((edge) => ({
-        ...edge,
-        selected: selectedEdgeIdSet.has(edge.id),
-      })),
-    [hydratedDocument.edges, selectedEdgeIdSet],
-  );
-  React.useLayoutEffect(() => {
-    nodesRef.current = nodes;
-    edgesRef.current = edges;
-  }, [edges, nodes]);
-  const setNodes = React.useCallback<
-    React.Dispatch<React.SetStateAction<WorkflowNode[]>>
-  >(
-    (action) => {
-      const currentNodes = nodesRef.current;
-      const nextNodes =
-        typeof action === "function" ? action(currentNodes) : action;
-      nodesRef.current = nextNodes;
-      const positionOverrides: Record<string, XYPosition> = {};
-      const authoredNodesById = new Map(
-        authoredDocumentRef.current.nodes.map((node) => [node.id, node]),
-      );
-      for (const node of nextNodes) {
-        const authoredNode = authoredNodesById.get(node.id);
-        if (
-          authoredNode &&
-          (authoredNode.position.x !== node.position.x ||
-            authoredNode.position.y !== node.position.y)
-        ) {
-          positionOverrides[node.id] = { ...node.position };
-        }
-      }
-      applyNodesSnapshot({
-        selectedNodeIds: new Set(
-          nextNodes.filter((node) => node.selected).map((node) => node.id),
-        ),
-        positionOverrides,
-        nodeOverlays: nodeOverlaysFromNodes(nextNodes),
-      });
-    },
-    [applyNodesSnapshot, authoredDocumentRef],
-  );
-  // The canvas draws nodes, cards, and annotations out of three stores, and one
-  // gesture can hold any mix of them. Anything that moves what is held goes
-  // through here so no layer is left holding what the person already let go.
-  const canvasSelection = useCanvasSelection({
-    setSelectedAgentIds,
-    setArtifactViewers,
-    setSelectedEdgeIdSet,
-    setSelectedNodeIdSet,
-  });
-  const canvasSectionRef = React.useRef<HTMLElement>(null);
-  const [artifactViewerActivities, setArtifactViewerActivities] =
-    React.useState<Record<string, ActiveArtifactViewerActivity>>({});
-  const artifactViewerActivityRevisionRef = React.useRef(0);
   const {
     nodeSecretStatuses,
     credentials,
@@ -419,213 +216,13 @@ function WorkbenchBody({
     refreshCredentials,
     selectCredential,
     verifyCredential,
-    refreshNodeSecretStatuses,
-    clearGraphSecretStatuses,
-    forgetNodeSecretStatuses,
-  } = useNodeSecrets(workspaceId, nodes);
-  const [cellCanvasHandle, setCellCanvasHandle] =
-    React.useState<CellCanvasHandle | null>(null);
-  const [viewportZoom, setViewportZoom] = React.useState(1);
-  const canvasReady = cellCanvasHandle !== null;
-  const screenToCanvasPoint = React.useCallback(
-    (point: XYPosition) =>
-      cellCanvasHandle?.viewportHandle.screenToWorld(point.x, point.y),
-    [cellCanvasHandle],
-  );
-  const fitCanvasView = React.useCallback(
-    ({ nodes, padding, maxZoom }: CanvasFitViewOptions) => {
-      if (nodes) {
-        cellCanvasHandle?.fitCards(
-          nodes.map(({ id }) => id),
-          padding,
-          maxZoom,
-        );
-      } else {
-        cellCanvasHandle?.fitGraph(padding, maxZoom);
-      }
-    },
-    [cellCanvasHandle],
-  );
-  const sidePanel = useWorkbenchSidePanel();
-  const executionHistoryReturnFocusRef = React.useRef<HTMLElement | null>(null);
-  const updateConfigPatch = React.useCallback(
-    (nodeId: string, patch: WorkflowNodeConfig) => {
-      applyAuthoringCommands(
-        Object.entries(patch).map(([field, value]) => ({
-          kind: "update_node_configuration",
-          node_id: nodeId,
-          field,
-          value,
-        })),
-      );
-    },
-    [applyAuthoringCommands],
-  );
-  const updateConfig = React.useCallback(
-    (nodeId: string, name: string, value: unknown) =>
-      updateConfigPatch(nodeId, { [name]: value }),
-    [updateConfigPatch],
-  );
-
-  const viewerCommands = useArtifactViewerCommands({
-    artifactViewers,
-    artifactViewersRef,
-    artifactViewerActivityRevisionRef,
-    applyAuthoringCommands,
-    authoredDocumentRef,
-    localAuthoringBlockedMessageRef,
-    localAuthoringEnabledRef,
-    presentationRoomSyncRef,
-    setArtifactViewerActivities,
-    setArtifactViewers,
-    setRunError,
-  });
+  } = secrets;
   const {
-    commitArtifactViewers,
     removeArtifactViewerBinding,
     saveArtifactViewerBinding,
     updateArtifactViewerActivity,
+    commitArtifactViewers,
   } = viewerCommands;
-
-  const nodeCommands = useNodeCommands({
-    applyAuthoringCommands,
-    edges,
-    forgetNodeSecretStatuses,
-    nodes,
-    setPendingConnectionRoute,
-    setRunError,
-  });
-
-  const openProjectInNewTab = React.useCallback(() => {
-    if (!projectId) return;
-    // Internal route: workbenchProjectPath() returns a same-origin path from encoded params.
-    // pi-lens-ignore: no-open-redirect
-    window.open(
-      workbenchProjectPath(workspaceSlug, projectId),
-      "_blank",
-      "noopener,noreferrer",
-    );
-  }, [projectId, workspaceSlug]);
-
-  const replaceDocument = React.useCallback(
-    (
-      nextDocument: AuthoredGraphDocument,
-      overlayNodes?: readonly WorkflowNode[],
-    ) => {
-      const nextNodeIds = new Set(nextDocument.nodes.map((node) => node.id));
-      // Run updates can read the replacement before React commits the canvas.
-      nodesRef.current =
-        overlayNodes === undefined
-          ? nodesRef.current.filter((node) => nextNodeIds.has(node.id))
-          : [...overlayNodes];
-      edgesRef.current = [];
-      replaceAuthoredDocument(
-        nextDocument,
-        overlayNodes === undefined
-          ? undefined
-          : nodeOverlaysFromNodes(overlayNodes),
-      );
-    },
-    [replaceAuthoredDocument],
-  );
-  const replacePresentation = React.useCallback(
-    (presentation: GraphPresentation) => {
-      setArtifactViewers(artifactViewersFromPresentation(presentation));
-    },
-    [setArtifactViewers],
-  );
-  /**
-   * The artifact-card layer is replaced whole whenever the active graph changes, and both
-   * the canvas and the save body read this one value, so they cannot disagree about whose
-   * cards are current and a graph opened earlier in the session cannot ride into this
-   * save. A presentation that still reached the request holding references the document
-   * dropped is filtered in `createGraphDraft`.
-   */
-  const activeArtifactViewers = artifactViewers;
-  const sharedPresentation = React.useMemo(
-    () => presentationFromArtifactViewers(activeArtifactViewers),
-    [activeArtifactViewers],
-  );
-  const currentExecutionFingerprint = React.useMemo(
-    () =>
-      savedGraphExecutionFingerprint(
-        createGraphDraft(authoredDocument, sharedPresentation),
-      ),
-    [authoredDocument, sharedPresentation],
-  );
-  const updateDocumentName = React.useCallback(
-    (name: string) => {
-      applyAuthoringCommands([{ kind: "rename_graph", name }]);
-    },
-    [applyAuthoringCommands],
-  );
-  const selectedNodeIds = React.useMemo(
-    () => [
-      ...nodes.flatMap((node) => (node.selected ? [node.id] : [])),
-      ...selectedAgentIds,
-      ...artifactViewers.nodes.flatMap((node) =>
-        node.selected ? [node.id] : [],
-      ),
-      ...artifactViewers.annotations.flatMap((node) =>
-        node.selected ? [node.id] : [],
-      ),
-    ],
-    [
-      artifactViewers.annotations,
-      artifactViewers.nodes,
-
-      nodes,
-      selectedAgentIds,
-    ],
-  );
-  const selectedNodeIdsRef = React.useRef(selectedNodeIds);
-  React.useLayoutEffect(() => {
-    selectedNodeIdsRef.current = selectedNodeIds;
-  }, [selectedNodeIds]);
-  const nodeTitles = React.useMemo(
-    () =>
-      Object.fromEntries(nodes.map((node) => [node.id, node.data.spec.title])),
-    [nodes],
-  );
-  const clearPendingConnectionRoute = React.useCallback(() => {
-    setPendingConnectionRoute(null);
-  }, [setPendingConnectionRoute]);
-  const closeNodeLibrary = React.useCallback(() => {
-    setLibraryOpen(false);
-  }, [setLibraryOpen]);
-
-  const sync = useWorkbenchSyncReducer({
-    workspaceId,
-    workspaceSlug,
-    projectId,
-    registry,
-    document: authoredDocument,
-    presentation: sharedPresentation,
-    executionRunning,
-    isExecutionRunning,
-    replaceDocument,
-    replacePresentation,
-    updateDocumentName,
-    refreshNodeSecretStatuses,
-    clearGraphSecretStatuses,
-    clearPendingConnectionRoute,
-    clearRunError,
-    closeNodeLibrary,
-    requestCanvasRefit,
-    refreshNodeRegistry,
-    applyAuthoringCommands,
-    setArtifactViewers,
-    authoredDocumentRef,
-    setRunError,
-    canEditProject,
-    canCreateProject,
-    canvasReady,
-    selectedNodeIds,
-    screenToCanvasPoint,
-    cellToWorldOrigin,
-    roomCommandSyncRef,
-    presentationRoomSyncRef,
-  });
   const {
     activeGraph,
     graphName,
@@ -642,7 +239,6 @@ function WorkbenchBody({
     projectRoom,
     openGraphId,
     projectReadiness,
-    projectEditsTrusted,
     projectHasNoGraph,
     localAuthoringEnabled,
     localAuthoringBlockedMessage,
@@ -657,45 +253,10 @@ function WorkbenchBody({
     onCanvasPointerMove,
     onCanvasPointerLeave,
     onDragCardsProgress,
-    unsyncedRoomEdits,
   } = sync;
   const canSubmitRoomCommands = projectRoom.canSubmitCommands;
   const submitRoomBatch = projectRoom.submitCommands;
   const savedProjectName = projectRoom.head?.name ?? "";
-  const canRunSavedGraph =
-    activeGraph !== null && canStartRun && projectEditsTrusted && !isDirty;
-  const runBlockedReason = savedGraphRunBlockedReason({
-    activeGraph: activeGraph !== null,
-    canStartRun,
-    projectEditsTrusted,
-    hasUnsyncedRoomEdits: unsyncedRoomEdits,
-    isDirty,
-  });
-
-  const run = useWorkbenchRunReducer({
-    workspaceId,
-    registryAvailable: Boolean(registry),
-    nodes,
-    edges,
-    origins: authoredDocument.origins,
-    projectId,
-    activeGraph,
-    currentExecutionFingerprint,
-    canRunSavedGraph,
-    runBlockedReason,
-    nodeSecretStatuses,
-    roomConnected: projectRoom.status === "ready",
-    roomActiveRuns: projectRoom.activeRuns,
-    roomRunsRevision: projectRoom.runsRevision,
-    roomInstancesRevision: projectRoom.instancesRevision,
-    roomInstances: projectRoom.instances,
-    openGraphId,
-    callTrail,
-    setNodes,
-    authoringError: authoring.authoringError,
-    onClearAuthoringError: authoring.clearAuthoringError,
-    onDismissAuthoringError: authoring.dismissAuthoringError,
-  });
   const {
     running,
     announcement: executionAnnouncement,
@@ -707,42 +268,22 @@ function WorkbenchBody({
     cancellingRunIds,
     cancelGraphRun,
   } = run;
+  const cleanupWrapRef = React.useRef<HTMLDivElement | null>(null);
+  const canvasSectionRef = React.useRef<HTMLElement>(null);
+  const [viewportZoom, setViewportZoom] = React.useState(1);
+  const sidePanel = useWorkbenchSidePanel();
+  const executionHistoryReturnFocusRef = React.useRef<HTMLElement | null>(null);
 
-  if (sync.projectCatalog.key !== projectCatalog.key) {
-    setProjectCatalog(sync.projectCatalog);
-  }
-  if (running !== executionRunning) {
-    setExecutionRunning(running);
-  }
-  React.useLayoutEffect(() => {
-    localAuthoringEnabledRef.current = localAuthoringEnabled;
-    const draftSession = advanceDraftSession(
-      placementProjectIdRef.current,
-      projectId,
-      draftSessionRef.current,
+  const openProjectInNewTab = React.useCallback(() => {
+    if (!projectId) return;
+    // Internal route: workbenchProjectPath() returns a same-origin path from encoded params.
+    // pi-lens-ignore: no-open-redirect
+    window.open(
+      workbenchProjectPath(workspaceSlug, projectId),
+      "_blank",
+      "noopener,noreferrer",
     );
-    draftSessionRef.current = draftSession;
-    placementProjectIdRef.current = projectId;
-    canvasTargetRef.current = canvasPlacementTarget({
-      projectId,
-      graphId: openGraphId,
-      draftSessionId: String(draftSession),
-    });
-    localAuthoringBlockedMessageRef.current = localAuthoringBlockedMessage;
-    executionRunningRef.current = run.isExecutionRunning;
-    runErrorBridgeRef.current = {
-      set: run.setRunError,
-      clear: run.clearRunError,
-    };
-  }, [
-    localAuthoringBlockedMessage,
-    localAuthoringEnabled,
-    openGraphId,
-    projectId,
-    run.clearRunError,
-    run.isExecutionRunning,
-    run.setRunError,
-  ]);
+  }, [projectId, workspaceSlug]);
 
   React.useEffect(() => {
     // Refit when the graph or canvas changes, leaving the camera alone during edits.
@@ -896,7 +437,7 @@ function WorkbenchBody({
     running,
     documentRef: authoredDocumentRef,
     nodes,
-    artifactCards: activeArtifactViewers.nodes,
+    artifactCards: artifactViewers.nodes,
     savedNodes: activeGraph?.nodes ?? null,
     edges,
     origins: authoredDocument.origins,
@@ -980,7 +521,7 @@ function WorkbenchBody({
     authoredDocument,
     graphSemantics,
     sharedPresentation,
-    artifactViewers: activeArtifactViewers,
+    artifactViewers: artifactViewers,
     nodes,
     edges,
     selectedEdgeIdSet,
@@ -1032,7 +573,7 @@ function WorkbenchBody({
     edges,
     nodesRef,
     edgesRef,
-    artifactViewers: activeArtifactViewers,
+    artifactViewers: artifactViewers,
     artifactViewersRef,
     setArtifactViewers,
     viewerCommands,
@@ -1108,7 +649,7 @@ function WorkbenchBody({
   }, [cellScene]);
   const selectionLinks = useSelectionLinks({
     cards: selectionLinkCards,
-    bindings: activeArtifactViewers.bindings,
+    bindings: artifactViewers.bindings,
     editable: localAuthoringEnabled,
     saveBinding: saveArtifactViewerBinding,
     removeBinding: removeArtifactViewerBinding,
@@ -1149,6 +690,7 @@ function WorkbenchBody({
       canvasSelection,
       closeGridPanel,
       openContextMenu,
+      selectedNodeIdsRef,
     ],
   );
   const canvasMenuTrigger = useCanvasMenuTrigger(openCanvasMenu);

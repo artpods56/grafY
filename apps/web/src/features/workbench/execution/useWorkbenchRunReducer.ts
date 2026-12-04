@@ -33,6 +33,12 @@ type UseWorkbenchRunReducerOptions = Omit<
     readonly authoringError: string | null;
     readonly onClearAuthoringError: () => void;
     readonly onDismissAuthoringError: (message: string) => void;
+    /**
+     * Told in the same layout pass that records a Run starting or ending, so
+     * a caller that has to know before this hook runs (the authoring gate)
+     * re-renders together with it instead of copying the flag during render.
+     */
+    readonly onRunningChange?: (running: boolean) => void;
   };
 
 export function useWorkbenchRunReducer({
@@ -42,6 +48,7 @@ export function useWorkbenchRunReducer({
   authoringError,
   onClearAuthoringError,
   onDismissAuthoringError,
+  onRunningChange,
   ...executionOptions
 }: UseWorkbenchRunReducerOptions) {
   const { workspaceId, projectId, nodes, roomActiveRuns } = executionOptions;
@@ -139,9 +146,14 @@ export function useWorkbenchRunReducer({
     startRunWorkflowRef.current = startRunWorkflow;
   }, [startRunWorkflow]);
 
+  const onRunningChangeRef = React.useRef(onRunningChange);
+  React.useLayoutEffect(() => {
+    onRunningChangeRef.current = onRunningChange;
+  }, [onRunningChange]);
   React.useLayoutEffect(() => {
     runningRef.current = running;
     dispatch({ kind: "syncExecution", running, runningScope, announcement });
+    onRunningChangeRef.current?.(running);
   }, [announcement, dispatch, running, runningScope]);
 
   const isExecutionRunning = React.useCallback(() => runningRef.current, []);
