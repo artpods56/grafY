@@ -203,6 +203,12 @@ export interface UseSavedGraphLifecycleResult {
   openGraphId: string | null;
   openGraphInProject: (head: CollaborativeHead, graphId: string) => void;
   purgeLocalGraphState: () => void;
+  /** A leave waiting for the person's answer; the frame asks in a kit dialog. */
+  leaveRequest: { readonly proceed: () => void } | null;
+  /** Runs `proceed` now, or asks first while the room holds unconfirmed commands. */
+  guardLeave: (proceed: () => void) => void;
+  /** The answer to `leaveRequest`: leave, or stay. */
+  resolveLeave: (leave: boolean) => void;
 }
 
 export function useSavedGraphLifecycle({
