@@ -64,6 +64,45 @@ describe("structuredFailureFacts", () => {
     ctx: FailureContext = context,
   ) => failureCopy(structuredFailureFacts(code, detail, ctx));
 
+  it("words failed pages from the server's 0-based indexes, with the abort and Retry", () => {
+    expect(
+      copy("items_failed", {
+        count: 2,
+        total: 200,
+        attempted: 200,
+        first: 56,
+      }),
+    ).toMatchObject({
+      sentence:
+        "Read document couldn't read 2 of 200 pages, starting with page 57.",
+      action: "run.retryFailed",
+      actionLabel: "Retry failed pages",
+      note: "Running again reads all 200 pages.",
+    });
+    expect(
+      copy("items_failed", { count: 5, total: 200, attempted: 9, first: 0 })
+        .sentence,
+    ).toBe(
+      "Read document couldn't read 5 of 200 pages, starting with page 1. 9 of 200 pages were tried.",
+    );
+  });
+
+  it("gives one failed page its reason from the REST item list, or none from a room summary", () => {
+    expect(
+      copy("items_failed", {
+        items: [{ index: 3, code: "step_reported", message: "Blank page." }],
+        count: 1,
+        total: 10,
+        attempted: 10,
+        first: 3,
+      }).sentence,
+    ).toBe("Read document couldn't read page 4 of 10: Blank page.");
+    expect(
+      copy("items_failed", { count: 1, total: 10, attempted: 10, first: 3 })
+        .sentence,
+    ).toBe("Read document couldn't read page 4 of 10.");
+  });
+
   it("names the engine a missing key belongs to by its title, never its id", () => {
     expect(
       copy("missing_key", { secret_name: "api_key", node_id: "ocr" }),

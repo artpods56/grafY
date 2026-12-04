@@ -97,6 +97,8 @@ export interface CommandContext {
     readonly reasonKey: MessageKey | null;
     /** The held step's or engine's key is missing (Add key). */
     readonly selectedNeedsKey: boolean;
+    /** A step's last failure is `items_failed`: Retry failed pages. */
+    readonly retryFailed?: boolean;
   };
   /** Present when the selection can be grouped; `disabled` says why not. */
   readonly group: {
@@ -245,6 +247,10 @@ export function commandStates(
         )
       : HIDDEN,
     "run.stop": ctx.run.ownRunActive ? SHOWN : HIDDEN,
+    "run.retryFailed":
+      ctx.run.canStart && ctx.run.retryFailed
+        ? shown(!ctx.run.ownRunActive, "canvas.reason.running")
+        : HIDDEN,
     "runs.runAgain": ctx.run.canStart
       ? shown(!ctx.run.ownRunActive, "canvas.reason.running")
       : HIDDEN,

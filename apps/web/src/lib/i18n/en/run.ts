@@ -77,6 +77,8 @@ export const run = {
     other:
       "{step} couldn't read {count} of {total} pages, starting with page {first}.",
   },
+  "failure.itemsFailedPage": "{step} couldn't read page {first} of {total}.",
+  "failure.itemsTried": "{attempted} of {total} pages were tried.",
   "failure.providerUnavailable":
     "{engine} couldn't be reached. Try again in a moment.",
   "failure.invalidSetting":

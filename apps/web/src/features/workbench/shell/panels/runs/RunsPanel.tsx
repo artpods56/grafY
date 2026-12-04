@@ -18,6 +18,7 @@ import {
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
+import { Progress } from "@/components/ui/progress";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { phoneTouch } from "@/components/ui/touch-target";
 import type { RunList } from "@/lib/api";
@@ -155,6 +156,12 @@ const s = stylex.create({
     color: tokens.colorText,
   },
   failureText: { minWidth: 0, overflowWrap: "anywhere" },
+  items: {
+    display: "grid",
+    gap: "2px",
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
   spin: {
     animationName: spinKeyframes,
     animationDuration: "1s",
@@ -363,6 +370,7 @@ export function RunsPanel(context: PanelContext) {
 /** The failure actions a Runs row can take on the open Graph. */
 const ROW_FAILURE_ACTIONS = new Set<FailureAction>([
   "step.addKey",
+  "run.retryFailed",
   "step.pickEngine",
   "step.show",
 ]);
@@ -404,6 +412,23 @@ function RunRowView({
           <span {...stylex.props(s.what)}>{row.what}</span>
         </span>
         <span {...stylex.props(s.meta)}>{meta.join(" · ")}</span>
+        {row.items.map((item) => (
+          <span key={item.nodeId} data-run-items="" {...stylex.props(s.items)}>
+            <span>
+              {row.items.length > 1
+                ? `${item.step} · ${item.label}`
+                : item.label}
+            </span>
+            <Progress
+              value={item.done}
+              max={Math.max(1, item.total)}
+              tone="info"
+              thickness="thin"
+              label={item.step}
+              valueText={item.label}
+            />
+          </span>
+        ))}
         {row.failure ? (
           <span data-run-failure="" {...stylex.props(s.failure)}>
             <span {...stylex.props(s.failureText)}>{row.failure.sentence}</span>
@@ -494,7 +519,12 @@ function failureButton(
   ) {
     return null;
   }
-  if (failure.action === "step.show" && row.failedNodeId === null) return null;
+  if (
+    (failure.action === "step.show" || failure.action === "run.retryFailed") &&
+    row.failedNodeId === null
+  ) {
+    return null;
+  }
   return (
     <Button
       size="xs"

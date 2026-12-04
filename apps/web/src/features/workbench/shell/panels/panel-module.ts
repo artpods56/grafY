@@ -43,6 +43,11 @@ export interface RunsPanelContext {
   /** This tab's Run, which Stop withdraws through the Run flow. */
   readonly ownRunId: string | null;
   readonly cancellingRunIds: ReadonlySet<string>;
+  /**
+   * The working mapped steps of each active Run on the open Graph, with their
+   * items (§7.2: "57 of 200 pages · 3 min"). Absent where nothing counts.
+   */
+  readonly itemsByRun?: ReadonlyMap<string, readonly RunItemsProgress[]>;
   readonly onStop: (runId: string) => void;
   /** Run the out-of-date steps (the empty state's Run). */
   readonly onRun: () => void;
@@ -53,6 +58,14 @@ export interface RunsPanelContext {
    * Show step. Absent where the panel cannot act (tests, sandbox).
    */
   readonly onFailureAction?: (request: RunFailureActionRequest) => void;
+}
+
+/** One mapped step's items, as a Runs row shows them. */
+export interface RunItemsProgress {
+  readonly nodeId: string;
+  readonly step: string;
+  readonly done: number;
+  readonly total: number;
 }
 
 /** What a failed Run's action button asks the Workbench to do. */

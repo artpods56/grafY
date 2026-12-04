@@ -140,6 +140,39 @@ describe("runsModel", () => {
     ).toEqual(["missing_input", "interrupted", null]);
   });
 
+  it("shows each working mapped step's pages and the time so far", () => {
+    const model = runsModel({
+      ...base,
+      runs: [
+        run({
+          id: "r1",
+          status: "running",
+          finished_at: null,
+          created_at: "2026-12-04T11:57:00Z",
+        }),
+        run({ id: "r0" }),
+      ],
+      itemsByRun: new Map([
+        [
+          "r1",
+          [{ nodeId: "read", step: "Read document", done: 57, total: 200 }],
+        ],
+        ["r0", [{ nodeId: "read", step: "Read document", done: 1, total: 2 }]],
+      ]),
+    });
+    expect(model.now[0]?.items).toEqual([
+      {
+        nodeId: "read",
+        step: "Read document",
+        done: 57,
+        total: 200,
+        label: "57 of 200 pages · 3 min",
+      },
+    ]);
+    // A finished Run shows no live count.
+    expect(model.earlier[0]?.rows[0]?.items).toEqual([]);
+  });
+
   it("filters This graph and names the Graph in All graphs", () => {
     const runs = [run({ id: "a" }), run({ id: "b", graph_id: "g2" })];
     expect(runsModel({ ...base, runs }).earlier[0]?.rows).toHaveLength(1);

@@ -34,7 +34,10 @@ export interface FailureDetail {
   readonly reason?: string;
   readonly count?: number;
   readonly total?: number;
+  /** The page number (1-based) of the first failed item. */
   readonly first?: number;
+  /** Items tried before the abort rule stopped the step (B4b). */
+  readonly attempted?: number;
   /** The engine card's id, when known (Add key binds it). */
   readonly engineNodeId?: string;
 }
@@ -51,6 +54,11 @@ export interface FailureCopy {
   readonly action: FailureAction | null;
   readonly actionLabel: string | null;
   readonly engineNodeId?: string;
+  /**
+   * What running again does, under the sentence where there is room (Steps):
+   * "Running again reads all 200 pages." until the item memo ships (10b).
+   */
+  readonly note?: string;
 }
 
 const KNOWN = new Set<string>([
@@ -109,6 +117,22 @@ function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value)
     ? value
     : undefined;
+}
+
+function firstItem(items: unknown): Record<string, unknown> | undefined {
+  if (!Array.isArray(items)) return undefined;
+  const [item] = items as unknown[];
+  return item !== null && typeof item === "object"
+    ? (item as Record<string, unknown>)
+    : undefined;
+}
+
+function firstItemIndex(items: unknown): number | undefined {
+  return count(firstItem(items)?.index);
+}
+
+function firstItemMessage(items: unknown): string | undefined {
+  return text(firstItem(items)?.message);
 }
 
 /**
@@ -193,17 +217,24 @@ export function structuredFailureFacts(
       };
     }
     case "items_failed": {
+      // api-10a: `{items: [{index, code, message}], count, total, attempted,
+      // first}`; a room frame carries the summary only. Indexes are 0-based.
       const failed = count(detail.count) ?? count(detail.failed);
       const total = count(detail.total);
-      const first = count(detail.first);
-      const reason = text(detail.reason) ?? text(detail.message);
+      const firstIndex = count(detail.first) ?? firstItemIndex(detail.items);
+      const attempted = count(detail.attempted);
+      const reason =
+        text(detail.reason) ??
+        text(detail.message) ??
+        (failed === 1 ? firstItemMessage(detail.items) : undefined);
       return {
         code,
         step,
         detail: {
           ...(failed !== undefined ? { count: failed } : {}),
           ...(total !== undefined ? { total } : {}),
-          ...(first !== undefined ? { first } : {}),
+          ...(firstIndex !== undefined ? { first: firstIndex + 1 } : {}),
+          ...(attempted !== undefined ? { attempted } : {}),
           ...(reason ? { reason } : {}),
         },
       };
@@ -271,16 +302,27 @@ export function failureCopy({
       };
     case "items_failed": {
       const count = detail.count ?? 1;
+      const total = detail.total ?? count;
+      const first = detail.first ?? 1;
+      const said =
+        count === 1 && !detail.reason
+          ? t("failure.itemsFailedPage", { step, first, total })
+          : t("failure.itemsFailed", {
+              count,
+              step,
+              first,
+              total,
+              reason: detail.reason ?? "",
+            });
+      const stopped =
+        detail.attempted !== undefined && detail.attempted < total
+          ? ` ${t("failure.itemsTried", { attempted: detail.attempted, total })}`
+          : "";
       return {
         code,
-        sentence: t("failure.itemsFailed", {
-          count,
-          step,
-          first: detail.first ?? 1,
-          total: detail.total ?? count,
-          reason: detail.reason ?? "",
-        }),
+        sentence: `${said}${stopped}`,
         ...action("run.retryFailed", t("failure.action.retryFailed")),
+        note: t("failure.rerunAll", { count: total }),
       };
     }
     case "provider_unavailable":

@@ -111,6 +111,7 @@ import { LargeRunDialog, type LargeRun } from "./run/LargeRunDialog";
 import { RunButton } from "./run/RunButton";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
+import { itemsProgressFor } from "./run/item-progress";
 import { readFailureCopy } from "./run/read-failure";
 import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
 import { useRunFlow } from "./run/use-run-flow";
@@ -119,6 +120,7 @@ import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
 import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
 import {
+  activeRunForNode,
   DEFAULT_CELL_CLEANUP_PARAMS,
   partitionCellSelection,
 } from "./workbench-cell-canvas";
@@ -891,6 +893,43 @@ function WorkbenchBody({
   };
   // --- Run (§7.1–7.4) ---------------------------------------------------------
 
+  const runCallPath = React.useMemo(
+    () => callTrail.map((entry) => entry.nodeId),
+    [callTrail],
+  );
+  const nodeProgress = projectRoom.nodeProgress;
+  // A mapped step's own count (§7.2), read only from its pinned items frame.
+  const itemsOf = React.useCallback(
+    (nodeId: string) =>
+      projectId && openGraphId
+        ? itemsProgressFor(
+            nodeProgress,
+            { projectId, graphId: openGraphId, callPath: runCallPath },
+            nodeId,
+            nodeInstanceStates[nodeId]?.fingerprint,
+          )
+        : null,
+    [nodeInstanceStates, nodeProgress, openGraphId, projectId, runCallPath],
+  );
+  // The Runs panel's per-step bars: each working mapped step under its Run.
+  const itemsByRun = React.useMemo(() => {
+    const out = new Map<
+      string,
+      { nodeId: string; step: string; done: number; total: number }[]
+    >();
+    for (const node of nodes) {
+      if (nodeInstanceStates[node.id]?.state !== "running") continue;
+      const items = itemsOf(node.id);
+      if (!items) continue;
+      const active = activeRunForNode(openGraphRuns, node.id, runCallPath);
+      if (!active) continue;
+      const rows = out.get(active.run_id) ?? [];
+      rows.push({ nodeId: node.id, step: node.data.spec.title, ...items });
+      out.set(active.run_id, rows);
+    }
+    return out;
+  }, [itemsOf, nodeInstanceStates, nodes, openGraphRuns, runCallPath]);
+
   const runFlow = useRunFlow({
     nodes,
     edges,
@@ -907,6 +946,7 @@ function WorkbenchBody({
     canStart: canStartRun,
     draft: projectId === null,
     canRunNow: canRunSavedGraph && Boolean(registry),
+    itemsOf,
   });
   const [preflightOpen, setPreflightOpen] = React.useState(false);
   const [largeRun, setLargeRun] = React.useState<LargeRun | null>(null);
@@ -1057,6 +1097,11 @@ function WorkbenchBody({
     "run.selected": () => void runWorkflow("selected"),
     "run.outOfDate": startRunFlow,
     "run.stop": () => void cancelCurrentRun(),
+    "run.retryFailed": () => {
+      if (runFlow.model.retryFailed.length > 0) {
+        runWorkflow("selected", runFlow.model.retryFailed);
+      }
+    },
     "step.addKey": () => {
       if (heldEngineMissingKey) openAddKey(heldEngineMissingKey);
     },
@@ -1129,6 +1174,7 @@ function WorkbenchBody({
         ownRunActive: running,
         reasonKey: runFlow.model.reasonKey,
         selectedNeedsKey: heldEngineMissingKey !== null,
+        retryFailed: runFlow.model.retryFailed.length > 0,
       },
       group: collectMenuEntry({
         collectSpec,
@@ -1331,6 +1377,7 @@ function WorkbenchBody({
           canCancel: canCancelRun,
           ownRunId: ownRun?.runId ?? null,
           cancellingRunIds,
+          itemsByRun,
           onStop: (runId) => {
             if (runId === ownRun?.runId) void cancelCurrentRun();
             else cancelGraphRun(runId);
@@ -1347,6 +1394,8 @@ function WorkbenchBody({
               engineNodeId ??
               (nodeId ? runFlow.enginesOf(nodeId)[0]?.id : null);
             if (action === "step.addKey" && engineId) openAddKey(engineId);
+            else if (action === "run.retryFailed" && nodeId)
+              runWorkflow("selected", [nodeId]);
             else if (action === "step.pickEngine" && nodeId)
               pickEngineFor(nodeId);
             else if (nodeId) showStep(nodeId);
@@ -1584,6 +1633,11 @@ function WorkbenchBody({
         actions.push({
           label: t("failure.action.pickEngine"),
           onClick: () => pickEngineFor(failedNode.id),
+        });
+      } else if (copy.action === "run.retryFailed" && canStartRun) {
+        actions.push({
+          label: t("failure.action.retryFailed"),
+          onClick: () => runWorkflow("selected", [failedNode.id]),
         });
       }
       actions.push({

@@ -2,6 +2,7 @@ import { formatDate, formatRelative, t, type MessageKey } from "@/lib/i18n";
 import type { Run, RunStatus } from "@/lib/api";
 
 import { failureCopy, type FailureCopy } from "../../run/failure-copy";
+import type { RunItemsProgress } from "../panel-module";
 import { readFailureCopy } from "../../run/read-failure";
 
 /**
@@ -52,6 +53,12 @@ export interface RunRow {
   readonly failure: FailureCopy | null;
   /** The first failed step (`error_detail.step.node_id`), when named. */
   readonly failedNodeId: string | null;
+  /** While working: each mapped step's items, "57 of 200 pages · 3 min". */
+  readonly items: readonly RunRowItems[];
+}
+
+export interface RunRowItems extends RunItemsProgress {
+  readonly label: string;
 }
 
 export interface RunsModelInput {
@@ -62,6 +69,8 @@ export interface RunsModelInput {
   readonly nodeTitles: Readonly<Record<string, string>>;
   readonly graphNames: Readonly<Record<string, string>>;
   readonly now: number;
+  /** The working mapped steps of each active Run, from the room (§7.2). */
+  readonly itemsByRun?: ReadonlyMap<string, readonly RunItemsProgress[]>;
 }
 
 export interface RunsModel {
@@ -150,6 +159,31 @@ export function runDuration(
   return t("runs.duration.hours", { count: Math.round(minutes / 60) });
 }
 
+/** How long an active Run has been going: "12 s", "3 min" (no ETA). */
+export function runElapsed(run: Pick<Run, "created_at">, now: number): string {
+  const ms = now - Date.parse(run.created_at);
+  const seconds = Number.isFinite(ms) ? Math.max(1, Math.round(ms / 1000)) : 1;
+  if (seconds < 60) return t("runs.duration.seconds", { count: seconds });
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return t("runs.duration.minutes", { count: minutes });
+  return t("runs.duration.hours", { count: Math.round(minutes / 60) });
+}
+
+/** "57 of 200 pages · 3 min" for each working mapped step of an active Run. */
+export function runItems(
+  run: Run,
+  input: Pick<RunsModelInput, "itemsByRun" | "now">,
+): RunRowItems[] {
+  if (!isActiveRun(run)) return [];
+  const steps = input.itemsByRun?.get(run.id) ?? [];
+  if (steps.length === 0) return [];
+  const elapsed = runElapsed(run, input.now);
+  return steps.map((step) => ({
+    ...step,
+    label: t("runs.progress", { done: step.done, count: step.total, elapsed }),
+  }));
+}
+
 export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
   const status = STATUS[run.status as RunStatusName] ?? STATUS.failed;
   return {
@@ -173,6 +207,7 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
     error: run.error,
     failure: runFailure(run, input.nodeTitles),
     failedNodeId: failedStepId(run),
+    items: runItems(run, input),
   };
 }
 
