@@ -84,6 +84,8 @@ function instance(
         ? `result-${nodeId}`
         : overrides.fingerprint,
     error: overrides.error ?? null,
+    error_code: null,
+    error_detail: null,
   };
 }
 

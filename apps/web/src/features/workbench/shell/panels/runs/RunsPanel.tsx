@@ -212,7 +212,7 @@ export function RunsPanel(context: PanelContext) {
       revalidateOnMount: true,
       revalidateFirstPage: true,
     });
-  const pages = data ?? [];
+  const pages = React.useMemo(() => data ?? [], [data]);
   const list = React.useMemo(() => {
     const seen = new Set<string>();
     return pages

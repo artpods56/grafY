@@ -1135,9 +1135,7 @@ describe("LibraryPanel", () => {
     const root = createRoot(container);
     roots.push(root);
     await React.act(async () => {
-      root.render(
-        <LibraryPanel workspaceId="unreachable" onOpenInstance={vi.fn()} />,
-      );
+      root.render(<LibraryPanel workspaceId="unreachable" />);
     });
     await React.act(async () => {
       await vi.waitFor(() =>
