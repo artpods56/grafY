@@ -127,11 +127,14 @@ export function reviewReducer(
         ...state,
         count: Math.max(0, action.count),
         failedCount: Math.max(0, action.failedCount),
-        // A Failed filter with nothing failed has nothing to walk.
+        // A Failed filter with nothing failed has nothing to walk; an
+        // output that is nothing but failures opens on them.
         filter:
           state.filter === "failed" && action.failedCount === 0
             ? "all"
-            : state.filter,
+            : action.count === 0 && action.failedCount > 0
+              ? "failed"
+              : state.filter,
         phase:
           state.phase.kind === "loading" || state.phase.kind === "error"
             ? reading

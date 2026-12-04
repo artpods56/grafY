@@ -82,6 +82,9 @@ describe("reviewReducer", () => {
       loaded(10, 0),
     ).state;
     expect(none.filter).toBe("all");
+
+    // A failed step with no earlier output opens on its failed pages.
+    expect(run(initialReviewState(), loaded(0, 3)).state.filter).toBe("failed");
   });
 
   it("shows an error, and Try again reloads", () => {

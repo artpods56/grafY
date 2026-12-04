@@ -1,0 +1,137 @@
+"use client";
+
+import * as React from "react";
+import * as stylex from "@stylexjs/stylex";
+import { ChevronDown } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "@/components/ui/menu";
+import { t } from "@/lib/i18n";
+import { tokens } from "@/lib/stylex/tokens.stylex";
+
+import { PaneMessage, ReviewArtifactView } from "./ReviewArtifactView";
+import type { ReviewView } from "./review-view";
+
+export const paneStyles = stylex.create({
+  pane: {
+    display: "grid",
+    gridTemplateRows: "36px minmax(0, 1fr)",
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: tokens.colorSurface,
+  },
+  head: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    minWidth: 0,
+    paddingInline: tokens.space2,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.colorDivider,
+    fontSize: tokens.fontSizeSm,
+    color: tokens.colorMuted,
+  },
+  headTitle: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  note: {
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorSubtle,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  body: {
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "hidden",
+    position: "relative",
+  },
+});
+
+/**
+ * The source of the entry on screen (§8.2 Source pane): the scan by default,
+ * any upstream level through "Source ▾". With no proven source it says so;
+ * a level picked by hand pages alongside by position and is marked.
+ */
+export function SourcePane({ view }: { view: ReviewView }) {
+  const entry = view.entryAt(view.state.index);
+  const level = view.levels.find(
+    (candidate) => candidate.key === view.sourceLevel,
+  );
+  const source = entry.source;
+  return (
+    <section
+      aria-label={t("review.source")}
+      data-review-pane="source"
+      {...stylex.props(paneStyles.pane)}
+    >
+      <div {...stylex.props(paneStyles.head)}>
+        {view.levels.length > 0 ? (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label={t("review.sourceMenu", {
+                    level: level?.title ?? t("review.source"),
+                  })}
+                />
+              }
+            >
+              <span {...stylex.props(paneStyles.headTitle)}>
+                {level?.title ?? t("review.source")}
+              </span>
+              <ChevronDown size={12} aria-hidden="true" />
+            </MenuTrigger>
+            <MenuContent align="start">
+              <MenuRadioGroup value={view.sourceLevel ?? ""}>
+                {view.levels.map((candidate) => (
+                  <MenuRadioItem
+                    key={candidate.key}
+                    value={candidate.key}
+                    onClick={() => view.onPickSource(candidate.key)}
+                  >
+                    {candidate.title}
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuContent>
+          </Menu>
+        ) : (
+          <span {...stylex.props(paneStyles.headTitle)}>
+            {t("review.source")}
+          </span>
+        )}
+        {source && !entry.sourceAligned ? (
+          <span {...stylex.props(paneStyles.note)}>
+            {t("review.unaligned")}
+          </span>
+        ) : null}
+      </div>
+      <div {...stylex.props(paneStyles.body)}>
+        {source ? (
+          <ReviewArtifactView
+            workspaceId={view.workspaceId}
+            artifact={source}
+            previewKind={view.previewKindOf(source)}
+            name={level?.title ?? t("review.source")}
+          />
+        ) : (
+          <PaneMessage>{t("review.noSource")}</PaneMessage>
+        )}
+      </div>
+    </section>
+  );
+}
