@@ -250,6 +250,41 @@ def test_node_decorator_records_plugin_metadata_and_docstring() -> None:
     assert registration.key == ("example.default", 2)
     assert registration.secret_inputs == ()
     assert registration.cache_policy is NodeCachePolicy.NEVER
+    assert registration.index_sensitive is False
+
+
+def test_node_decorator_records_an_index_sensitive_operator() -> None:
+    plugin = Plugin(slug="example.indexed", title="Indexed examples")
+
+    plugin.node(
+        operator_id="example.indexed",
+        version=1,
+        title="Indexed example",
+        index_sensitive=True,
+    )(DefaultNode)
+
+    assert plugin.nodes[0].index_sensitive is True
+
+
+def test_operators_that_read_their_item_index_are_index_sensitive() -> None:
+    """An evaluation writes the item's index into its result (ADR 0027)."""
+
+    from grafy_api.services.families import build_application_registry
+
+    registry = build_application_registry()
+    indexed = {
+        registration.key[0]
+        for registration in registry.nodes
+        if registration.index_sensitive
+    }
+
+    assert indexed == {
+        "eval.geo_points",
+        "eval.table",
+        "eval.text",
+        "eval.tiff_ocr",
+        "eval.tiff_regions",
+    }
 
 
 def test_node_decorator_records_exact_cache_policy() -> None:

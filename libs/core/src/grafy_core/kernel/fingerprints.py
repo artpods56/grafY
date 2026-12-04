@@ -34,6 +34,12 @@ whose source is missing from the graph, or whose source sits later in the order
 than this instance, raises ``ValueError`` naming the instance rather than
 digesting an upstream it never read — the direction that can never claim reuse
 for a dependency it could not see.
+
+A mapped step also remembers each item it finished (ADR 0027). An item is keyed
+by ``map_item_fingerprint``: the step's *base* -- this same document with its
+map-mode inputs masked -- plus the ids of the artifacts that item reads, and its
+position only for an ``index_sensitive`` operator. The instance fingerprint
+itself is untouched by any of this.
 """
 
 import hashlib
@@ -48,6 +54,10 @@ from grafy_core.kernel.instances import (
     InstanceKey,
 )
 from grafy_core.plugins import NodeCachePolicy
+
+
+#: What a masked map-mode input digests in place of its list (ADR 0027).
+MAPPED_ITEM_MARKER = "<item>"
 
 
 def _canonical(value: object) -> str:
@@ -130,7 +140,15 @@ def _inputs(
     instance: ExpandedInstance,
     graph: ExpandedGraph,
     fingerprints: Mapping[InstanceKey, str],
+    *,
+    mask_mapped: bool = False,
 ) -> list[object]:
+    """The inputs section; ``mask_mapped`` hides what a map-mode input carries.
+
+    Masking replaces a map-mode connection's upstream fingerprint and a map-mode
+    origin's value with ``MAPPED_ITEM_MARKER``, and keeps everything else about
+    them, so the item key names the items themselves rather than the list.
+    """
     entries: list[object] = []
     for connection in instance.connections:
         source = connection.source
@@ -147,6 +165,8 @@ def _inputs(
                 "source before the instances it feeds"
             )
         edge = connection.edge
+        if mask_mapped and edge.collection_mode == "map":
+            upstream = MAPPED_ITEM_MARKER
         entries.append(
             [
                 edge.from_port,
@@ -165,11 +185,14 @@ def _inputs(
         # The value union carries no discriminator, so its exact JSON shape is
         # the artifact identity that enters the digest.
         value = origin.value.model_dump(mode="json")
+        digested = _canonical(value)
+        if mask_mapped and origin.collection_mode == "map":
+            digested = MAPPED_ITEM_MARKER
         entries.append(
             [
                 origin.to_port,
                 origin.to_plug,
-                _canonical(value),
+                digested,
                 origin.collection_mode,
                 _conversion_path(origin.conversion_path),
             ]
@@ -201,10 +224,90 @@ def compute_fingerprints(
             "identity": _identity(instance, facts),
             "inputs": _inputs(instance, graph, fingerprints),
         }
-        fingerprints[key] = hashlib.sha256(
-            _canonical(document).encode("utf-8")
-        ).hexdigest()
+        fingerprints[key] = _digest(document)
     return fingerprints
 
 
-__all__ = ["compute_fingerprints"]
+def _digest(document: object) -> str:
+    return hashlib.sha256(_canonical(document).encode("utf-8")).hexdigest()
+
+
+def _is_mapped(instance: ExpandedInstance) -> bool:
+    if any(
+        connection.edge.collection_mode == "map" for connection in instance.connections
+    ):
+        return True
+    return any(origin.collection_mode == "map" for origin in instance.origins)
+
+
+def map_item_base_fingerprint(
+    instance: ExpandedInstance,
+    graph: ExpandedGraph,
+    fingerprints: Mapping[InstanceKey, str],
+    facts: FingerprintFacts,
+) -> str | None:
+    """The part of a mapped step's item key every item shares (ADR 0027).
+
+    It is the instance's own fingerprint document with each map-mode input
+    masked: everything that decides what one item computes -- operator,
+    implementation, config, plugs, bindings, secret revisions, refresh
+    generation, every connection's transport and every other input's upstream
+    fingerprint -- and nothing about which list the items came from. Adding,
+    removing or reordering items therefore leaves it where it was, while any
+    other change moves it and with it every item key. ``fingerprints`` must
+    already hold the instance's upstreams, as ``compute_fingerprints`` returns
+    them. An instance with no map-mode input is not mapped and has no base.
+    """
+    if not _is_mapped(instance):
+        return None
+    document = {
+        "identity": _identity(instance, facts),
+        "inputs": _inputs(instance, graph, fingerprints, mask_mapped=True),
+        "map_item": True,
+    }
+    return _digest(document)
+
+
+def map_item_base_fingerprints(
+    graph: ExpandedGraph,
+    fingerprints: Mapping[InstanceKey, str],
+    facts: FingerprintFacts,
+) -> dict[InstanceKey, str]:
+    """``map_item_base_fingerprint`` of every mapped instance of the graph."""
+    bases: dict[InstanceKey, str] = {}
+    for key in graph.order:
+        base = map_item_base_fingerprint(
+            graph.instances[key], graph, fingerprints, facts
+        )
+        if base is not None:
+            bases[key] = base
+    return bases
+
+
+def map_item_fingerprint(
+    base: str,
+    item_ids: Sequence[str],
+    *,
+    index: int | None = None,
+) -> str:
+    """The key one item of a mapped step is remembered under.
+
+    ``item_ids`` are the ids of the artifacts each map-mode input hands this
+    item, in the step's map-input order, before any conversion (the conversion
+    is already part of ``base``). ``index`` is given only for an operator whose
+    output depends on where the item sits in its list (``index_sensitive``);
+    for every other step the same artifact is the same item wherever it sits.
+    """
+    document: dict[str, object] = {"base": base, "items": list(item_ids)}
+    if index is not None:
+        document["index"] = index
+    return _digest(document)
+
+
+__all__ = [
+    "MAPPED_ITEM_MARKER",
+    "compute_fingerprints",
+    "map_item_base_fingerprint",
+    "map_item_base_fingerprints",
+    "map_item_fingerprint",
+]
