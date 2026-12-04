@@ -70,7 +70,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 60
+    assert len(registry.nodes) == 62
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
@@ -164,8 +164,10 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             return {node["operator_id"]: node for node in response.json()["nodes"]}
 
         before = get_nodes()
-        assert len(before) == 60
+        assert len(before) == 62
         assert not before["eval.text"]["catalog_visible"]
+        # Review places a Corrections step; the step library does not offer it.
+        assert not before["sequence.apply_corrections"]["catalog_visible"]
         assert not before["eval.scorer.text_cer"]["catalog_visible"]
         assert before["table.import"]["catalog_visible"]
         assert before["mistral.ocr.provider"]["catalog_visible"]

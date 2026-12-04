@@ -13,4 +13,5 @@ def test_value_plugin_preserves_catalog_identity_and_freezes() -> None:
     assert {artifact.key for artifact in VALUE.artifact_types} == {INTEGER_VALUE.key}
     assert {node.key for node in registry.nodes} == {
         ("value.integer", 1),
+        ("value.apply_correction", 1),
     }
