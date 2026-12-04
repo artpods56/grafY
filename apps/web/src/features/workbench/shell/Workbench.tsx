@@ -454,11 +454,24 @@ function WorkbenchBody({
   const graphTitleName = graphMenu.openGraph?.name ?? t("graph.main");
   React.useEffect(() => {
     const previous = document.title;
-    document.title = t("app.title.project", {
+    const title = t("app.title.project", {
       project: projectName,
       graph: graphTitleName,
     });
+    const apply = () => {
+      if (document.title !== title) document.title = title;
+    };
+    apply();
+    // The router writes the route's metadata title on every navigation,
+    // including the `?graph=` replace after a save; keep ours on top.
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
     return () => {
+      observer.disconnect();
       document.title = previous;
     };
   }, [graphTitleName, projectName]);
