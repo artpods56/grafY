@@ -200,4 +200,12 @@ describe("SettingsOverlay", () => {
       dialog().querySelector("nav[aria-label='Settings sections']"),
     ).not.toBeNull();
   });
+
+  it("on a phone, opens a page loaded with a deep link at that section", async () => {
+    state.compact = true;
+    state.search = "settings=keys";
+    await render();
+    expect(dialog().textContent).toContain("Settings · API keys");
+    expect(dialog().querySelector("[data-body='keys']")).not.toBeNull();
+  });
 });

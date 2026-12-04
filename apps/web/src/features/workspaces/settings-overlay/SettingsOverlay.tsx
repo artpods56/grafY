@@ -155,8 +155,12 @@ export function SettingsOverlay() {
       : "general";
 
   // A phone opens at the list for General (⚙), at the section for a deep link.
+  // A page loaded with `?settings=` already set opens the same way.
   const [compactView, setCompactView] = React.useState<"list" | "section">(
-    "list",
+    () =>
+      route.section === null || route.section === "general"
+        ? "list"
+        : "section",
   );
   const [openedSection, setOpenedSection] = React.useState(route.section);
   if (openedSection !== route.section) {
