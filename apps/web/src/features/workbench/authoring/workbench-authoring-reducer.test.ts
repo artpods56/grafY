@@ -45,7 +45,6 @@ type Action = WorkbenchAuthoringUiAction<Discovery, Menu>;
 const reducer = workbenchAuthoringUiReducer<Discovery, Menu>;
 const BLOCKED = "Editing is paused.";
 const externalCloses: WorkbenchAuthoringUiEffect[] = [
-  { kind: "closeGraphBrowser" },
   { kind: "closeGridPanel" },
 ];
 
@@ -1104,7 +1103,7 @@ describe("useWorkbenchAuthoringReducer", () => {
       commands: readonly GraphCommand[];
       beforeName: string;
     }> = [];
-    const closes = { graph: 0, grid: 0, cleared: 0 };
+    const closes = { grid: 0, cleared: 0 };
     const enabledRef: { current: boolean } = { current: true };
     const blockedRef: { current: string } = { current: BLOCKED };
     const registryRef: { current: NodeRegistry | null } = { current: null };
@@ -1143,9 +1142,6 @@ describe("useWorkbenchAuthoringReducer", () => {
         },
         onClearRunError: () => {
           closes.cleared += 1;
-        },
-        onCloseGraphBrowser: () => {
-          closes.graph += 1;
         },
         onCloseGridPanel: () => {
           closes.grid += 1;
@@ -1329,7 +1325,7 @@ describe("useWorkbenchAuthoringReducer", () => {
     expect(shown.authoringError).toBe(
       "Graph command targets missing node missing",
     );
-    expect(view.closes()).toMatchObject({ graph: 4, grid: 4 });
+    expect(view.closes()).toMatchObject({ grid: 4 });
     act(() => {
       shown.dismissAuthoringError("transient");
     });
@@ -1349,6 +1345,6 @@ describe("useWorkbenchAuthoringReducer", () => {
       view.api().closeCanvasPopovers();
     });
     expect(view.api().canvasUpload).toBe("busy");
-    expect(view.closes().graph).toBe(5);
+    expect(view.closes().grid).toBe(5);
   });
 });

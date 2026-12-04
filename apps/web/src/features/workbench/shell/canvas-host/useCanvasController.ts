@@ -280,8 +280,6 @@ export interface CanvasControllerInput {
   engine: EnginePrompt;
   projectRoom: SyncState["projectRoom"];
   onDragCardsProgress: SyncState["onDragCardsProgress"];
-  closeGraphBrowser: () => void;
-  onCloseGraphBrowser: () => void;
   closeGridPanel: () => void;
   cleanupPanelOpen: boolean;
   setCleanupPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -340,8 +338,6 @@ export function useCanvasController({
   engine,
   projectRoom,
   onDragCardsProgress,
-  closeGraphBrowser,
-  onCloseGraphBrowser,
   closeGridPanel,
   cleanupPanelOpen,
   setCleanupPanelOpen,
@@ -1576,12 +1572,10 @@ export function useCanvasController({
       if (committed) canvasSelection.clearWorkflowSelection();
       setShapesMenuOpen(false);
       setLibraryOpen(false);
-      closeGraphBrowser();
     },
     [
       canvasCenter,
       canvasSelection,
-      closeGraphBrowser,
       commitArtifactViewers,
       setLibraryOpen,
       setShapesMenuOpen,
@@ -2514,7 +2508,6 @@ export function useCanvasController({
             ),
           ),
         onPaneClick: () => {
-          onCloseGraphBrowser();
           closeGridPanel();
           closeCanvasPopovers(false);
         },

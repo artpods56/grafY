@@ -169,7 +169,6 @@ export type WorkbenchAuthoringUiEffect =
       readonly commands: readonly GraphCommand[];
       readonly before: AuthoredGraphDocument;
     }
-  | { readonly kind: "closeGraphBrowser" }
   | { readonly kind: "closeGridPanel" };
 
 export const DEFAULT_AUTHORED_DOCUMENT: AuthoredGraphDocument = {
@@ -497,7 +496,6 @@ function openExclusivePopover<TDiscovery, TContextMenu>(
 }
 
 function emitExternalCloses(exec: AuthoringExec): void {
-  exec({ kind: "closeGraphBrowser" });
   exec({ kind: "closeGridPanel" });
 }
 

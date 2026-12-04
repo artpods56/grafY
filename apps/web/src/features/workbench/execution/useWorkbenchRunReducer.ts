@@ -34,7 +34,6 @@ type UseWorkbenchRunReducerOptions = Omit<
     readonly authoringError: string | null;
     readonly onClearAuthoringError: () => void;
     readonly onDismissAuthoringError: (message: string) => void;
-    readonly onCloseGraphBrowser: () => void;
   };
 
 export function useWorkbenchRunReducer({
@@ -44,7 +43,6 @@ export function useWorkbenchRunReducer({
   authoringError,
   onClearAuthoringError,
   onDismissAuthoringError,
-  onCloseGraphBrowser,
   ...executionOptions
 }: UseWorkbenchRunReducerOptions) {
   const { workspaceId, projectId, nodes, roomActiveRuns } = executionOptions;
@@ -98,9 +96,6 @@ export function useWorkbenchRunReducer({
           );
           break;
         }
-        case "closeGraphBrowser":
-          onCloseGraphBrowser();
-          break;
       }
     },
   );

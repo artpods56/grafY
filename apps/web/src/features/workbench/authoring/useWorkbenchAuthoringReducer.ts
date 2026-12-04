@@ -33,7 +33,6 @@ export interface WorkbenchAuthoringReducerDeps {
   >;
   readonly setRunError: React.Dispatch<React.SetStateAction<string | null>>;
   readonly onClearRunError?: () => void;
-  readonly onCloseGraphBrowser: () => void;
   readonly onCloseGridPanel: () => void;
 }
 
@@ -48,7 +47,6 @@ interface LiveAuthoringDeps {
   >;
   readonly setRunError: React.Dispatch<React.SetStateAction<string | null>>;
   readonly onClearRunError: (() => void) | undefined;
-  readonly onCloseGraphBrowser: () => void;
   readonly onCloseGridPanel: () => void;
 }
 
@@ -175,9 +173,6 @@ function runAuthoringEffect(
         effect.before,
       );
       return;
-    case "closeGraphBrowser":
-      deps.onCloseGraphBrowser();
-      return;
     case "closeGridPanel":
       deps.onCloseGridPanel();
       return;
@@ -203,7 +198,6 @@ export function useWorkbenchAuthoringReducer<
     setArtifactViewers,
     setRunError,
     onClearRunError,
-    onCloseGraphBrowser,
     onCloseGridPanel,
   } = deps;
 
@@ -223,7 +217,6 @@ export function useWorkbenchAuthoringReducer<
     setArtifactViewers,
     setRunError,
     onClearRunError,
-    onCloseGraphBrowser,
     onCloseGridPanel,
   });
 
@@ -267,7 +260,6 @@ export function useWorkbenchAuthoringReducer<
         setArtifactViewers,
         setRunError,
         onClearRunError,
-        onCloseGraphBrowser,
         onCloseGridPanel,
       };
       let commandEffects: WorkbenchAuthoringUiEffect[] = [];
@@ -295,7 +287,6 @@ export function useWorkbenchAuthoringReducer<
       nodeRegistry,
       nodeRegistryRef,
       onClearRunError,
-      onCloseGraphBrowser,
       onCloseGridPanel,
       roomCommandSyncRef,
       setArtifactViewers,

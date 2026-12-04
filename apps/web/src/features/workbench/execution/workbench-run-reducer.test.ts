@@ -243,10 +243,10 @@ describe("workbenchRunReducer", () => {
     expect(step(matched.state, failed).state).toBe(matched.state);
   });
 
-  it("opens history and closes the graph browser, then closes history independently", () => {
+  it("opens history, then closes it independently", () => {
     const opened = sequence({ kind: "openHistory", target: historyTarget });
     expect(opened.state.historyTarget).toEqual(historyTarget);
-    expect(opened.effects).toEqual([{ kind: "closeGraphBrowser" }]);
+    expect(opened.effects).toEqual([]);
 
     const closed = step(opened.state, { kind: "closeHistory" });
     expect(closed.state.historyTarget).toBeNull();

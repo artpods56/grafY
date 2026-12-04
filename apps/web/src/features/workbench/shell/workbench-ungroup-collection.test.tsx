@@ -274,7 +274,6 @@ async function mount() {
       roomCommandSyncRef,
       setArtifactViewers,
       setRunError: setRunErrorState,
-      onCloseGraphBrowser: closePanel,
       onCloseGridPanel: closePanel,
     });
     React.useLayoutEffect(() => {

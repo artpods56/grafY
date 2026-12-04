@@ -43,10 +43,6 @@ import {
 } from "./canvas-menu/CanvasContextMenu";
 import type { CanvasMenuRequest } from "./canvas-menu/canvas-menu-target";
 import { useCanvasMenuTrigger } from "./canvas-menu/useCanvasMenuTrigger";
-import {
-  NodeMenuRegistry,
-  NodeMenuRegistryContext,
-} from "./node-menu-registry";
 import { type ContextualDiscoverySession } from "../cell-canvas/ContextualNodeDiscovery";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import { artifactGroupingDisabledReason } from "../artifacts/artifact-grouping";
@@ -255,11 +251,6 @@ function WorkbenchBody({
     submitMove: () => undefined,
     submitMoveAnnotations: () => undefined,
   });
-  const closeGraphBrowserRef = React.useRef(() => {});
-  const onCloseGraphBrowser = React.useCallback(
-    () => closeGraphBrowserRef.current(),
-    [],
-  );
   const [cleanupPanelOpen, setCleanupPanelOpen] = React.useState(false);
   const cleanupWrapRef = React.useRef<HTMLDivElement | null>(null);
   const closeGridPanel = React.useCallback(() => {
@@ -295,7 +286,6 @@ function WorkbenchBody({
     roomCommandSyncRef,
     setArtifactViewers,
     setRunError,
-    onCloseGraphBrowser,
     onCloseGridPanel: closeGridPanel,
   });
   const {
@@ -428,7 +418,6 @@ function WorkbenchBody({
     setSelectedEdgeIdSet,
     setSelectedNodeIdSet,
   });
-  const [nodeMenus] = React.useState(() => new NodeMenuRegistry());
   const canvasSectionRef = React.useRef<HTMLElement>(null);
   const [artifactViewerActivities, setArtifactViewerActivities] =
     React.useState<Record<string, ActiveArtifactViewerActivity>>({});
@@ -657,7 +646,6 @@ function WorkbenchBody({
     deletingGraphId,
     persistenceError,
     dismissPersistenceError,
-    closeGraphBrowser,
     refreshSavedGraphs,
     saveCurrentGraph,
     removeSavedGraph,
@@ -717,7 +705,6 @@ function WorkbenchBody({
     authoringError: authoring.authoringError,
     onClearAuthoringError: authoring.clearAuthoringError,
     onDismissAuthoringError: authoring.dismissAuthoringError,
-    onCloseGraphBrowser,
   });
   const {
     running,
@@ -756,13 +743,11 @@ function WorkbenchBody({
     });
     localAuthoringBlockedMessageRef.current = localAuthoringBlockedMessage;
     executionRunningRef.current = run.isExecutionRunning;
-    closeGraphBrowserRef.current = closeGraphBrowser;
     runErrorBridgeRef.current = {
       set: run.setRunError,
       clear: run.clearRunError,
     };
   }, [
-    closeGraphBrowser,
     localAuthoringBlockedMessage,
     localAuthoringEnabled,
     openGraphId,
@@ -1262,8 +1247,6 @@ function WorkbenchBody({
     engine,
     projectRoom,
     onDragCardsProgress,
-    closeGraphBrowser,
-    onCloseGraphBrowser,
     closeGridPanel,
     cleanupPanelOpen,
     setCleanupPanelOpen,
@@ -1349,7 +1332,6 @@ function WorkbenchBody({
 
   const openCanvasMenu = React.useCallback(
     (request: CanvasMenuRequest) => {
-      onCloseGraphBrowser();
       closeGridPanel();
       let { target } = request;
       if (target.kind === "node") {
@@ -1379,7 +1361,6 @@ function WorkbenchBody({
       authoredDocumentRef,
       canvasSelection,
       closeGridPanel,
-      onCloseGraphBrowser,
       openContextMenu,
     ],
   );
@@ -1494,7 +1475,6 @@ function WorkbenchBody({
     // The rail's item opens its view, or closes the panel when that view is
     // already the one showing.
     const toggleSidePanelView = (view: SidePanelViewId) => {
-      closeGraphBrowser();
       setLibraryOpen(false);
       setLabPanelOpen(false);
       if (sidePanelIsOpen && sidePanelView === view) {
@@ -1561,7 +1541,6 @@ function WorkbenchBody({
     canDeleteProject,
     canEditProject,
     canSubmitRoomCommands,
-    closeGraphBrowser,
     deletingGraphId,
     graphName,
     isDirty,
@@ -1655,129 +1634,121 @@ function WorkbenchBody({
             onBackFromCall={backFromCall}
           />
         ) : null}
-        <NodeMenuRegistryContext.Provider value={nodeMenus}>
-          <CanvasHost
-            canvas={canvas.canvasProps}
-            selectionLinks={selectionLinks.context}
-            discovery={canvas.discovery}
-            pipeInspector={canvas.pipeInspector}
-            overlays={
-              <SelectionBar
-                selectedNodeCount={selectedNodeCount}
-                authoringEnabled={localAuthoringEnabled}
-                collectionMode={collectSpec !== null}
-                collectionSourceCount={selectedCollectionSources.length}
-                collectionDisabledReason={collectionDisabledReason}
-                collectsIntoSequence={collectsIntoSequence}
-                sequenceValuesKnown={Boolean(collectedArtifactRefs)}
-                sequenceArtifactCount={selectedArtifactCards.length}
-                groupingDisabledReason={groupingDisabledReason}
-                onCollect={collectSelectedArtifacts}
-                connectCardId={connectCardId}
-                onConnect={(cardId) =>
-                  cellCanvasHandle?.openPortChooser(cardId)
-                }
-                selectedForegroundCount={selectedForegroundCount}
-                canTidySelection={canTidySelection}
-                onTidySelection={() => cleanup.run("selected")}
-              />
-            }
-          >
-            {canEditProject &&
-            localAuthoringEnabled &&
-            cellScene &&
-            cellScene.graph.cards.length === 0 ? (
-              <div {...stylex.props(s.emptyCanvas)}>
-                <EmptyCanvasStarter
-                  status={canvasUpload}
-                  onFiles={(files) => {
-                    void uploadFilesOntoCanvas(
-                      files,
-                      canvasCenter({ x: 80, y: 80 }),
-                    );
-                  }}
-                  onBrowseSteps={() => setLibraryOpen(true)}
-                  onCreateArtifact={() => canvas.artifactEditor.openCreate()}
-                />
-              </div>
-            ) : canvasUpload ? (
-              <div {...stylex.props(s.emptyCanvas)} role="status">
-                {canvasUpload}
-              </div>
-            ) : null}
-            <ToolDock
-              registryReady={Boolean(registry)}
-              authoringEnabled={localAuthoringEnabled}
-              canvasReady={canvasReady}
-              projectId={projectId}
-              libraryOpen={libraryOpen}
-              onAddNode={() => {
-                closeGraphBrowser();
-                setLabPanelOpen(false);
-                toggleLibrary();
-              }}
-              onCreateArtifact={() => {
-                closeGraphBrowser();
-                setLibraryOpen(false);
-                setLabPanelOpen(false);
-                canvas.artifactEditor.openCreate();
-              }}
-              shapesMenuOpen={shapesMenuOpen}
-              onToggleShapesMenu={() => {
-                closeGraphBrowser();
-                setLibraryOpen(false);
-                setLabPanelOpen(false);
-                toggleShapesMenu();
-              }}
-              onAddAnnotation={(kind) => addAnnotation(kind)}
-              onOpenRuns={(button) => {
-                setLibraryOpen(false);
-                setLabPanelOpen(false);
-                executionHistoryReturnFocusRef.current = button;
-                openExecutionHistory({ nodeId: null, executionId: null });
-              }}
-              cleanupWrapRef={cleanupWrapRef}
-              cleanupPanelOpen={cleanupPanelOpen}
-              canCleanUpCanvas={canCleanUpCanvas}
-              foregroundCardCount={foregroundCardCount}
-              onToggleCleanupPanel={() => {
-                closeGraphBrowser();
-                setLibraryOpen(false);
-                setLabPanelOpen(false);
-                closeCanvasPopovers(false);
-                setCleanupPanelOpen((open) => !open);
-              }}
-              cleanup={{
-                params: cleanup.params,
-                onChange: cleanup.setParams,
-                onReset: () => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS),
-                onApply: (scope) => cleanup.run(scope),
-                onUndo: cleanup.undo,
-                onRevertInitial: cleanup.revertToInitial,
-                onClose: () => setCleanupPanelOpen(false),
-                selectedCount: selectedForegroundCount,
-                undoCount: cleanup.undoCount,
-              }}
-              duplicateCount={selectedWorkflowCount + selectedViewerCount}
-              onDuplicate={canvas.duplicateSelectedNodes}
+        <CanvasHost
+          canvas={canvas.canvasProps}
+          selectionLinks={selectionLinks.context}
+          discovery={canvas.discovery}
+          pipeInspector={canvas.pipeInspector}
+          overlays={
+            <SelectionBar
               selectedNodeCount={selectedNodeCount}
-              selectedPipeCount={selectedEdgeIdSet.size}
-              onDelete={canvas.deleteSelection}
+              authoringEnabled={localAuthoringEnabled}
+              collectionMode={collectSpec !== null}
+              collectionSourceCount={selectedCollectionSources.length}
+              collectionDisabledReason={collectionDisabledReason}
+              collectsIntoSequence={collectsIntoSequence}
+              sequenceValuesKnown={Boolean(collectedArtifactRefs)}
+              sequenceArtifactCount={selectedArtifactCards.length}
+              groupingDisabledReason={groupingDisabledReason}
+              onCollect={collectSelectedArtifacts}
+              connectCardId={connectCardId}
+              onConnect={(cardId) => cellCanvasHandle?.openPortChooser(cardId)}
+              selectedForegroundCount={selectedForegroundCount}
+              canTidySelection={canTidySelection}
+              onTidySelection={() => cleanup.run("selected")}
             />
-            <CanvasZoomControls
-              zoom={viewportZoom}
-              disabled={!canvasReady}
-              onZoomIn={() => cellCanvasHandle?.zoomIn()}
-              onZoomOut={() => cellCanvasHandle?.zoomOut()}
-              onResetZoom={() => cellCanvasHandle?.resetZoom()}
-              onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
-            />
-          </CanvasHost>
-          <PresenceOverlay
-            store={projectRoom.presenceStore}
-            graphId={openGraphId}
+          }
+        >
+          {canEditProject &&
+          localAuthoringEnabled &&
+          cellScene &&
+          cellScene.graph.cards.length === 0 ? (
+            <div {...stylex.props(s.emptyCanvas)}>
+              <EmptyCanvasStarter
+                status={canvasUpload}
+                onFiles={(files) => {
+                  void uploadFilesOntoCanvas(
+                    files,
+                    canvasCenter({ x: 80, y: 80 }),
+                  );
+                }}
+                onBrowseSteps={() => setLibraryOpen(true)}
+                onCreateArtifact={() => canvas.artifactEditor.openCreate()}
+              />
+            </div>
+          ) : canvasUpload ? (
+            <div {...stylex.props(s.emptyCanvas)} role="status">
+              {canvasUpload}
+            </div>
+          ) : null}
+          <ToolDock
+            registryReady={Boolean(registry)}
+            authoringEnabled={localAuthoringEnabled}
+            canvasReady={canvasReady}
+            projectId={projectId}
+            libraryOpen={libraryOpen}
+            onAddNode={() => {
+              setLabPanelOpen(false);
+              toggleLibrary();
+            }}
+            onCreateArtifact={() => {
+              setLibraryOpen(false);
+              setLabPanelOpen(false);
+              canvas.artifactEditor.openCreate();
+            }}
+            shapesMenuOpen={shapesMenuOpen}
+            onToggleShapesMenu={() => {
+              setLibraryOpen(false);
+              setLabPanelOpen(false);
+              toggleShapesMenu();
+            }}
+            onAddAnnotation={(kind) => addAnnotation(kind)}
+            onOpenRuns={(button) => {
+              setLibraryOpen(false);
+              setLabPanelOpen(false);
+              executionHistoryReturnFocusRef.current = button;
+              openExecutionHistory({ nodeId: null, executionId: null });
+            }}
+            cleanupWrapRef={cleanupWrapRef}
+            cleanupPanelOpen={cleanupPanelOpen}
+            canCleanUpCanvas={canCleanUpCanvas}
+            foregroundCardCount={foregroundCardCount}
+            onToggleCleanupPanel={() => {
+              setLibraryOpen(false);
+              setLabPanelOpen(false);
+              closeCanvasPopovers(false);
+              setCleanupPanelOpen((open) => !open);
+            }}
+            cleanup={{
+              params: cleanup.params,
+              onChange: cleanup.setParams,
+              onReset: () => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS),
+              onApply: (scope) => cleanup.run(scope),
+              onUndo: cleanup.undo,
+              onRevertInitial: cleanup.revertToInitial,
+              onClose: () => setCleanupPanelOpen(false),
+              selectedCount: selectedForegroundCount,
+              undoCount: cleanup.undoCount,
+            }}
+            duplicateCount={selectedWorkflowCount + selectedViewerCount}
+            onDuplicate={canvas.duplicateSelectedNodes}
+            selectedNodeCount={selectedNodeCount}
+            selectedPipeCount={selectedEdgeIdSet.size}
+            onDelete={canvas.deleteSelection}
           />
-        </NodeMenuRegistryContext.Provider>
+          <CanvasZoomControls
+            zoom={viewportZoom}
+            disabled={!canvasReady}
+            onZoomIn={() => cellCanvasHandle?.zoomIn()}
+            onZoomOut={() => cellCanvasHandle?.zoomOut()}
+            onResetZoom={() => cellCanvasHandle?.resetZoom()}
+            onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
+          />
+        </CanvasHost>
+        <PresenceOverlay
+          store={projectRoom.presenceStore}
+          graphId={openGraphId}
+        />
       </section>
 
       {canvasLabEnabled && labPanelOpen && (
@@ -1829,7 +1800,6 @@ function WorkbenchBody({
         canEdit={localAuthoringEnabled}
         managePacksHref={managePacksHref}
         selection={canvasMenuSelection}
-        nodeMenus={nodeMenus}
         actions={canvasMenuActions}
         onClose={closeContextMenu}
       />

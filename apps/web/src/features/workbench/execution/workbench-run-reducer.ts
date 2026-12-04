@@ -59,8 +59,7 @@ export type WorkbenchRunEffect =
       readonly kind: "cancelGraphRun";
       readonly projectId: string;
       readonly runId: string;
-    }
-  | { readonly kind: "closeGraphBrowser" };
+    };
 
 export function initialWorkbenchRunState(): WorkbenchRunState {
   return {
@@ -138,7 +137,6 @@ export const workbenchRunReducer: EffectReducer<
         error: action.kind === "cancelRunFailed" ? action.message : state.error,
       };
     case "openHistory":
-      exec({ kind: "closeGraphBrowser" });
       return { ...state, historyTarget: action.target };
     case "closeHistory":
       return state.historyTarget === null
