@@ -20,6 +20,13 @@ if TYPE_CHECKING:
 
 MAX_NODE_PROGRESS_MESSAGE_LENGTH: Final = 1_000
 MAX_NODE_PROGRESS_COUNTER: Final = 9_007_199_254_740_991
+MAX_NODE_PROGRESS_UNIT_LENGTH: Final = 32
+MAP_ITEMS_PROGRESS_UNIT: Final = "items"
+"""The unit of the frame a mapped step reports for itself: items finished of all.
+
+Its own items report inner frames with their ``invocation_path``. This one has an
+empty path, and a client reads a mapped step's count only from it.
+"""
 MAX_NODE_ERROR_MESSAGE_LENGTH: Final = 1_000
 MAX_NODE_PREVIEW_BYTES: Final = 2 * 1024 * 1024
 MAX_NODE_PREVIEW_LABEL_LENGTH: Final = 200
@@ -88,7 +95,11 @@ class NodeSecretMissingError(UserFacingNodeError):
 
 
 class NodeProgressReporter(Protocol):
-    """Host boundary for ephemeral, user-visible node progress."""
+    """Host boundary for ephemeral, user-visible node progress.
+
+    ``unit`` names what ``current`` and ``total`` count, when a client should read
+    them as more than a bar: ``"items"`` for a mapped step's own count.
+    """
 
     async def report_progress(
         self,
@@ -97,6 +108,7 @@ class NodeProgressReporter(Protocol):
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None: ...
 
 
@@ -288,8 +300,13 @@ class NodeExecutionContext:
         *,
         current: int | None = None,
         total: int | None = None,
+        unit: str | None = None,
     ) -> None:
-        """Publish bounded progress text without exposing node inputs or config."""
+        """Publish bounded progress text without exposing node inputs or config.
+
+        ``unit`` names what the counters count (``MAP_ITEMS_PROGRESS_UNIT`` for a
+        mapped step's own count); left out, they only fill a bar.
+        """
 
         normalized_message = message.strip()
         if normalized_message == "":
@@ -314,6 +331,13 @@ class NodeExecutionContext:
             )
         if current is not None and total is not None and current > total:
             raise ValueError("Node progress current value must not exceed total")
+        if unit is not None and (
+            unit.strip() != unit or not 0 < len(unit) <= MAX_NODE_PROGRESS_UNIT_LENGTH
+        ):
+            raise ValueError(
+                "Node progress unit must be a word of at most "
+                f"{MAX_NODE_PROGRESS_UNIT_LENGTH} characters"
+            )
 
         reporter = self.progress_reporter
         if reporter is None:
@@ -324,6 +348,7 @@ class NodeExecutionContext:
                 normalized_message,
                 current=current,
                 total=total,
+                unit=unit,
             )
         except Exception:
             # User-visible reporting is best-effort. Reporter failures must not

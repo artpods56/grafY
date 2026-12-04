@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import WebSocket
 from grafy_core.domain.collaboration import ProjectHead
+from grafy_core.node_context import MAP_ITEMS_PROGRESS_UNIT
 from grafy_shared.config import RealtimeConfig
 from pydantic import BaseModel
 from starlette.websockets import WebSocketDisconnect, WebSocketState
@@ -83,11 +84,34 @@ class _ProgressFrame:
 
 @dataclass(slots=True)
 class _InstanceProgress:
+    """The frames one computation of an instance reported, for the next joiner.
+
+    A mapped step's own count (``unit == "items"`` with an empty invocation path)
+    sits in a slot of its own: each item reports its inner frames too, and those
+    would push the count out of a buffer this short within a few items.
+    """
+
     computation_id: UUID
     fingerprint: str
     frames: deque[_ProgressFrame] = field(
         default_factory=lambda: deque(maxlen=_PROGRESS_FRAMES_PER_INSTANCE)
     )
+    items: _ProgressFrame | None = None
+
+    def append(self, frame: _ProgressFrame) -> None:
+        if _is_items_count(frame.message):
+            self.items = frame
+            return
+        self.frames.append(frame)
+
+    def replay(self) -> list[_ProgressFrame]:
+        if self.items is None:
+            return list(self.frames)
+        return [*self.frames, self.items]
+
+
+def _is_items_count(message: NodeProgressMessage) -> bool:
+    return message.unit == MAP_ITEMS_PROGRESS_UNIT and message.invocation_path == ()
 
 
 @dataclass(slots=True)
@@ -114,7 +138,7 @@ class _ProjectProgress:
             self.instances[identity] = bucket
         self.instances.move_to_end(identity)
         self.next_order += 1
-        bucket.frames.append(_ProgressFrame(order=self.next_order, message=message))
+        bucket.append(_ProgressFrame(order=self.next_order, message=message))
         while len(self.instances) > _PROGRESS_INSTANCES_PER_PROJECT:
             self.instances.popitem(last=False)
 
@@ -139,7 +163,7 @@ class _ProjectProgress:
             if fingerprint is None or bucket.fingerprint != fingerprint:
                 del self.instances[identity]
                 continue
-            kept.extend(bucket.frames)
+            kept.extend(bucket.replay())
         kept.sort(key=lambda frame: frame.order)
         return tuple(frame.message for frame in kept)
 

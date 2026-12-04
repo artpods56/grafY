@@ -79,6 +79,7 @@ class Reporter:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         del context
         self.events.append((message, current, total))

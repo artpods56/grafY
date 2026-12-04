@@ -236,6 +236,9 @@ class NodeProgressMessage(RoomProtocolModel):
     current: int | None = Field(default=None, ge=0)
     total: int | None = Field(default=None, ge=0)
     invocation_path: tuple[int, ...] = ()
+    #: What ``current`` and ``total`` count. ``"items"`` with an empty
+    #: ``invocation_path`` is a mapped step's own count of items finished.
+    unit: str | None = Field(default=None, min_length=1, max_length=32)
 
 
 class InstancesChangedMessage(RoomProtocolModel):

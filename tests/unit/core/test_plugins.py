@@ -184,6 +184,7 @@ class RecordingProgressReporter:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         self.reports.append((context, message, current, total))
 
@@ -196,6 +197,7 @@ class FailingProgressReporter:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         del context, message, current, total
         raise RuntimeError("progress transport failed")
@@ -367,6 +369,36 @@ async def test_node_context_progress_is_validated_and_survives_replacement() -> 
             "Oversized total",
             total=MAX_NODE_PROGRESS_COUNTER + 1,
         )
+
+
+@pytest.mark.asyncio
+async def test_node_context_progress_names_what_it_counts() -> None:
+    units: list[str | None] = []
+
+    class UnitReporter:
+        async def report_progress(
+            self,
+            context: NodeExecutionContext,
+            message: str,
+            *,
+            current: int | None,
+            total: int | None,
+            unit: str | None = None,
+        ) -> None:
+            del context, message, current, total
+            units.append(unit)
+
+    context = NodeExecutionContext(
+        workspace_id=WORKSPACE_ID, progress_reporter=UnitReporter()
+    )
+
+    await context.progress("items", current=1, total=5, unit="items")
+    await context.progress("Reading")
+
+    assert units == ["items", None]
+    for unit in ("", " items", "x" * 33):
+        with pytest.raises(ValueError, match="unit must be a word"):
+            await context.progress("items", current=1, total=5, unit=unit)
 
 
 def test_node_decorator_records_declared_secret_config_dependencies() -> None:

@@ -125,6 +125,7 @@ class Reporter:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         del context, current, total
         self.messages.append(message)
