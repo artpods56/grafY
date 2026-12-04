@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  entryCount,
+  filterCount,
   initialReviewState,
+  itemIndexAt,
   reviewReducer,
   type ReviewAction,
   type ReviewEffect,
@@ -102,12 +105,165 @@ describe("reviewReducer", () => {
     const start = run(initialReviewState(), loaded(3)).state;
     const editing = run(start, { type: "edit" }).state;
     expect(editing.phase.kind).toBe("editing");
-    expect(run(editing, { type: "next" }).state.index).toBe(0);
+    // An unchanged editor simply pages on.
+    expect(run(editing, { type: "next" }).state.index).toBe(1);
     const cancelled = run(editing, { type: "close" });
     expect(cancelled.state.phase.kind).toBe("reading");
     expect(cancelled.effects).toEqual([]);
     expect(run(cancelled.state, { type: "close" }).effects).toEqual([
       { kind: "close" },
     ]);
+  });
+
+  const subsets = (
+    notChecked: number[],
+    corrected: number[] = [],
+    newReading: number[] = [],
+  ) => ({ notChecked, corrected, newReading });
+
+  it("walks the mark filters through their items and counts them", () => {
+    const start = run(initialReviewState(), {
+      type: "loaded",
+      count: 5,
+      failedCount: 0,
+      subsets: subsets([1, 3, 4], [2]),
+    }).state;
+    const notChecked = run(start, {
+      type: "setFilter",
+      filter: "notChecked",
+    }).state;
+    expect(entryCount(notChecked)).toBe(3);
+    expect(itemIndexAt(notChecked, 1)).toBe(3);
+    expect(filterCount(start, "corrected")).toBe(1);
+  });
+
+  it("X marks the page and moves on; under Not checked the next slides in", () => {
+    const start = run(initialReviewState(), {
+      type: "loaded",
+      count: 5,
+      failedCount: 0,
+      subsets: subsets([0, 1, 2, 3, 4]),
+    }).state;
+    const all = run(start, { type: "check" });
+    expect(all.effects[0]).toEqual({
+      kind: "putCheck",
+      item: 0,
+      checked: true,
+    });
+    expect(all.state.index).toBe(1);
+
+    const filtered = run(start, { type: "setFilter", filter: "notChecked" });
+    const checked = run(filtered.state, { type: "check" });
+    expect(checked.effects).toEqual([
+      { kind: "putCheck", item: 0, checked: true },
+    ]);
+    expect(checked.state.index).toBe(0);
+    expect(itemIndexAt(checked.state, 0)).toBe(1);
+    expect(run(checked.state, { type: "uncheck" }).effects).toEqual([
+      { kind: "putCheck", item: 1, checked: false },
+    ]);
+  });
+
+  it("keeps the page on screen when the marks change", () => {
+    const start = run(
+      initialReviewState({ filter: "notChecked" }),
+      {
+        type: "loaded",
+        count: 5,
+        failedCount: 0,
+        subsets: subsets([1, 3, 4]),
+      },
+      { type: "next" },
+    ).state;
+    expect(itemIndexAt(start, start.index)).toBe(3);
+    const moved = run(start, { type: "marks", subsets: subsets([0, 1, 3]) });
+    expect(moved.state.index).toBe(2);
+    expect(moved.effects).toEqual([{ kind: "setItem", index: 2 }]);
+  });
+
+  it("asks once before adding the Corrections step, then saves and goes on", () => {
+    const start = run(initialReviewState(), loaded(3)).state;
+    const dirty = run(
+      start,
+      { type: "edit" },
+      { type: "draftChanged", dirty: true },
+      { type: "save", next: true, hasStep: false },
+    );
+    expect(dirty.state.phase.kind).toBe("confirmStep");
+    expect(dirty.effects).toEqual([]);
+    const cancelled = run(dirty.state, { type: "cancelConfirm" });
+    expect(cancelled.state.phase).toMatchObject({
+      kind: "editing",
+      dirty: true,
+    });
+
+    const confirmed = run(dirty.state, { type: "confirmStep" });
+    expect(confirmed.state.phase.kind).toBe("saving");
+    expect(confirmed.effects).toEqual([
+      { kind: "submitCorrection", item: 0, addStep: true },
+    ]);
+    const saved = run(confirmed.state, { type: "saved" });
+    expect(saved.state.phase.kind).toBe("reading");
+    expect(saved.state.index).toBe(1);
+  });
+
+  it("saves straight away once the step exists, and keeps the draft on failure", () => {
+    const start = run(initialReviewState(), loaded(3)).state;
+    const saving = run(
+      start,
+      { type: "edit" },
+      { type: "draftChanged", dirty: true },
+      { type: "save", hasStep: true },
+    );
+    expect(saving.effects).toEqual([
+      { kind: "submitCorrection", item: 0, addStep: false },
+    ]);
+    const failed = run(saving.state, { type: "saveFailed", message: "No" });
+    expect(failed.state.phase).toMatchObject({
+      kind: "editing",
+      dirty: true,
+      error: "No",
+    });
+  });
+
+  it("asks before leaving a changed page: save, discard or keep editing", () => {
+    const start = run(initialReviewState(), loaded(3)).state;
+    const dirty = run(
+      start,
+      { type: "edit" },
+      { type: "draftChanged", dirty: true },
+    ).state;
+    const asked = run(dirty, { type: "next" });
+    expect(asked.state.index).toBe(0);
+    expect(asked.state.phase).toMatchObject({ ask: { kind: "next" } });
+    expect(run(asked.state, { type: "keepEditing" }).state.phase).toMatchObject(
+      { kind: "editing", ask: null },
+    );
+    const discarded = run(asked.state, { type: "discard" });
+    expect(discarded.state.phase.kind).toBe("reading");
+    expect(discarded.state.index).toBe(1);
+    const saving = run(asked.state, { type: "save", hasStep: true });
+    expect(saving.state.phase).toEqual({
+      kind: "saving",
+      then: { kind: "next" },
+    });
+  });
+
+  it("raises a conflict over a changed draft, never replacing it", () => {
+    const start = run(initialReviewState(), loaded(3)).state;
+    const clean = run(start, { type: "edit" }).state;
+    expect(run(clean, { type: "peerCorrected", name: "Anna" }).state).toBe(
+      clean,
+    );
+    const dirty = run(clean, { type: "draftChanged", dirty: true }).state;
+    const conflict = run(dirty, { type: "peerCorrected", name: "Anna" }).state;
+    expect(conflict.phase).toEqual({ kind: "conflict", name: "Anna" });
+    expect(run(conflict, { type: "keepMine" }).state.phase).toMatchObject({
+      kind: "editing",
+      dirty: true,
+    });
+    expect(run(conflict, { type: "useTheirs" }).state.phase.kind).toBe(
+      "reading",
+    );
   });
 });
