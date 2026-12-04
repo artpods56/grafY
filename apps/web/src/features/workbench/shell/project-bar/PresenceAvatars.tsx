@@ -31,7 +31,20 @@ export function presencePeople(
   return [...people.values()];
 }
 
-function initials(name: string): string {
+/** The other people in this Project, kept current from the presence store. */
+export function usePresencePeople(
+  store: ProjectRoomPresenceStore,
+): readonly { id: string; name: string; color: string }[] {
+  const getSnapshot = React.useCallback(() => store.getParticipants(), [store]);
+  const participants = React.useSyncExternalStore(
+    store.subscribe,
+    getSnapshot,
+    getSnapshot,
+  );
+  return React.useMemo(() => presencePeople(participants), [participants]);
+}
+
+export function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   const letters = words.length > 1 ? [words[0], words.at(-1)] : [words[0]];
   return letters
@@ -51,16 +64,7 @@ export function PresenceAvatars({
 }: {
   store: ProjectRoomPresenceStore;
 }) {
-  const getSnapshot = React.useCallback(() => store.getParticipants(), [store]);
-  const participants = React.useSyncExternalStore(
-    store.subscribe,
-    getSnapshot,
-    getSnapshot,
-  );
-  const people = React.useMemo(
-    () => presencePeople(participants),
-    [participants],
-  );
+  const people = usePresencePeople(store);
   if (people.length === 0) return null;
   const extra = people.length - SHOWN;
   return (

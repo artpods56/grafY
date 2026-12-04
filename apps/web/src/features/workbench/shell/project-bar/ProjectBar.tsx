@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Diamond } from "lucide-react";
+import { ChevronDown, ChevronLeft, Diamond } from "lucide-react";
 
 import { t } from "@/lib/i18n";
 
@@ -37,6 +37,13 @@ export interface ProjectBarProps {
   readonly presenceStore: ProjectRoomPresenceStore | null;
   /** Leaves the Project through the leave guard. */
   readonly onNavigate: (href: string) => void;
+  /**
+   * The compact bar (§4 F1): ‹ · title block · Run. The title block opens the
+   * project sheet, which holds the menus the wide bar spreads out.
+   */
+  readonly compact?: boolean;
+  readonly onOpenProjectSheet?: () => void;
+  readonly projectSheetOpen?: boolean;
 }
 
 /** A plain left click, which the app routes itself; anything else is the browser's. */
@@ -67,8 +74,67 @@ export function ProjectBar({
   sync,
   presenceStore,
   onNavigate,
+  compact = false,
+  onOpenProjectSheet,
+  projectSheetOpen = false,
 }: ProjectBarProps) {
   const [renaming, setRenaming] = React.useState(false);
+  if (compact) {
+    const graphName = graphMenu?.openGraph?.name ?? t("graph.main");
+    return (
+      <header
+        aria-label={t("project.bar")}
+        {...stylex.props(s.bar, s.barCompact)}
+      >
+        <a
+          href={homeHref}
+          aria-label={t("project.home")}
+          {...stylex.props(s.back)}
+          onClick={(event) => {
+            if (!plainClick(event)) return;
+            event.preventDefault();
+            onNavigate(homeHref);
+          }}
+        >
+          <ChevronLeft size={22} aria-hidden="true" />
+        </a>
+        {/* The whole block opens the sheet; the button is its keyboard way in. */}
+        <div
+          {...stylex.props(s.titleBlock)}
+          onClick={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest("button")
+            ) {
+              return;
+            }
+            onOpenProjectSheet?.();
+          }}
+        >
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={projectSheetOpen}
+            {...stylex.props(s.titleButton)}
+            onClick={onOpenProjectSheet}
+          >
+            <span {...stylex.props(s.titleName)}>{projectName}</span>
+            <ChevronDown
+              size={14}
+              aria-hidden="true"
+              {...stylex.props(s.menuCaret)}
+            />
+          </button>
+          <span {...stylex.props(s.titleMeta)}>
+            <span {...stylex.props(s.titleGraph)}>{graphName}</span>
+            <span aria-hidden="true">·</span>
+            <SyncStatus status={sync} />
+          </span>
+        </div>
+        <span data-run-slot="" {...stylex.props(s.runSlot)} />
+      </header>
+    );
+  }
   return (
     <header aria-label={t("project.bar")} {...stylex.props(s.bar)}>
       <a

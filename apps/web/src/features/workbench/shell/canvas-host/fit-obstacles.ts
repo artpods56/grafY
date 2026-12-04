@@ -44,3 +44,55 @@ export function fitObstacles(): ScreenBox[] | null {
   if (!window.matchMedia(COMPACT_CANVAS_QUERY).matches) return null;
   return fitObstacleBoxes(document.querySelectorAll(FIT_OBSTACLE_SELECTOR));
 }
+
+/**
+ * The band of the canvas a person can see between the chrome over its top
+ * and bottom edges (the open sheet, the selection action bar). If the chrome
+ * leaves nothing, the whole canvas counts.
+ */
+export function visibleBand(
+  canvas: ScreenBox,
+  obstacles: readonly ScreenBox[] | null,
+): { top: number; bottom: number } {
+  let { top, bottom } = canvas;
+  const middle = (canvas.top + canvas.bottom) / 2;
+  for (const box of obstacles ?? []) {
+    const overlaps =
+      box.right > canvas.left &&
+      box.left < canvas.right &&
+      box.bottom > canvas.top &&
+      box.top < canvas.bottom;
+    if (!overlaps) continue;
+    // Chrome that reaches an edge (a sheet, the bottom bar) trims that edge
+    // however tall it is; other chrome trims the edge it is nearer.
+    if (box.bottom >= canvas.bottom || box.top >= middle) {
+      bottom = Math.min(bottom, box.top);
+    } else if (box.top <= canvas.top || box.bottom <= middle) {
+      top = Math.max(top, box.bottom);
+    }
+  }
+  return bottom > top
+    ? { top, bottom }
+    : { top: canvas.top, bottom: canvas.bottom };
+}
+
+/**
+ * How far, in screen pixels, to move the view down (positive) or up so the
+ * card sits inside the visible band with `margin` to spare: what selection on
+ * a phone does so the card is not under the action bar (§4 F11). Zero when it
+ * already shows; a card taller than the band keeps its top in view.
+ */
+export function revealShift(
+  card: { top: number; bottom: number },
+  band: { top: number; bottom: number },
+  margin = 12,
+): number {
+  const top = band.top + margin;
+  const bottom = band.bottom - margin;
+  if (card.top < top) return card.top - top;
+  if (card.bottom > bottom) {
+    // Never push the card's top out of the band to show its bottom.
+    return Math.min(card.bottom - bottom, card.top - top);
+  }
+  return 0;
+}

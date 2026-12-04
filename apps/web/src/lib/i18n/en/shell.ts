@@ -87,6 +87,8 @@ export const shell = {
   "panel.resize": "Resize panel",
   "panel.working": "Working",
   "panel.loading": "Loading the project…",
+  "panel.tabs": "Project tabs",
+  "panel.add": "Add",
 
   "canvas.region": "Canvas",
   "canvas.actions": "Canvas actions",
@@ -119,6 +121,7 @@ export const shell = {
   "canvas.menu.notes": "Note",
   "canvas.zoom.controls": "Canvas zoom controls",
   "canvas.zoom.level": "Zoom {percent}%",
+  "canvas.add.title": "Add",
 
   "canvas.reason.readOnly": "You can't edit this graph right now.",
   "canvas.reason.running": "Wait until the run finishes.",
@@ -162,6 +165,7 @@ export const shell = {
   "selection.download": "Download",
   "selection.saveToLibrary": "Save to Library",
   "selection.label": "Selection",
+  "selection.toolbar": "Selection actions",
 
   "graph.openCall": "Open called graph",
   "graph.openCallNamed": "Open called graph “{name}”",
@@ -193,6 +197,12 @@ export const shell = {
   "project.crumb.workspaces": "Workspaces",
   "project.presence.label": "People in this project",
   "project.presence.more": { one: "+{count}", other: "+{count}" },
+  "project.sheet.graphs": "Graphs",
+  "project.sheet.switchProject": "Switch project",
+  "project.sheet.workspace": "Workspace",
+  "project.sheet.people": "People",
+  "project.sheet.alone": "Only you are here.",
+  "project.sheet.rename": "Rename project",
 
   "picker.title": "Add a step",
   "picker.search": "Search steps",

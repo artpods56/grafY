@@ -153,6 +153,30 @@ describe("PanelHost", () => {
     );
   });
 
+  it("opens as a non-modal sheet on compact, a fit obstacle swiped by its header", async () => {
+    await renderPanel(
+      state({
+        tier: "compact",
+        presentation: "overlay",
+        docked: false,
+        view: "steps",
+      }),
+    );
+
+    const sheet = document.getElementById("grafy-side-panel");
+    expect(sheet?.getAttribute("data-side")).toBe("bottom");
+    expect(sheet?.getAttribute("data-canvas-fit-clearance")).toBe("true");
+    expect(sheet?.getAttribute("data-panel-view")).toBe("steps");
+    expect(sheet?.querySelector("h2")?.textContent).toBe("Steps");
+    expect(
+      sheet?.querySelector(
+        '[data-cell-canvas-chrome] button[aria-label="Hide panel"]',
+      ),
+    ).not.toBeNull();
+    expect(sheet?.querySelector("[data-base-ui-swipe-ignore]")).not.toBeNull();
+    expect(document.querySelector("aside#grafy-side-panel")).toBeNull();
+  });
+
   it("hides the panel from its header", async () => {
     const panel = state();
     await renderPanel(panel);

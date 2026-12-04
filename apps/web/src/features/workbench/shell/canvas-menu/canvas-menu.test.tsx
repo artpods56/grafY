@@ -308,6 +308,7 @@ describe("useCanvasMenuTrigger", () => {
       expect(onOpen).toHaveBeenCalledExactlyOnceWith({
         point: { x: 50, y: 50 },
         target: { kind: "pane" },
+        touch: true,
       });
 
       pointer(document.body, "pointermove", { x: 61, y: 50, ...touch });

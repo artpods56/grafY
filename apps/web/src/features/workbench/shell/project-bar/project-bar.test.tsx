@@ -120,6 +120,32 @@ describe("ProjectBar", () => {
     );
   });
 
+  it("draws the compact bar: ‹, the title block over the same Sync status", () => {
+    const onOpenProjectSheet = vi.fn();
+    const props = mount({
+      compact: true,
+      projectName: "Parish register 1843",
+      onOpenProjectSheet,
+    });
+    const statuses = document.querySelectorAll('[role="status"]');
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]?.getAttribute("aria-label")).toBe("Sync status");
+    expect(document.body.textContent).toContain("Main");
+    // No inline rename, project menu or Graph menu on a phone: the sheet has them.
+    expect(document.querySelector('[aria-label="Project menu"]')).toBeNull();
+
+    click(nameButton("Parish register 1843"));
+    expect(onOpenProjectSheet).toHaveBeenCalledTimes(1);
+
+    const back = document.querySelector<HTMLAnchorElement>(
+      'a[aria-label="All projects"]',
+    );
+    click(back as HTMLAnchorElement);
+    expect(props.onNavigate).toHaveBeenCalledWith(
+      "/workspaces/personal/projects",
+    );
+  });
+
   it("shows up to three people, then +N", () => {
     const store = new ProjectRoomPresenceStore();
     const participant = (n: number, actor = `a${n}`): PresenceParticipant => ({

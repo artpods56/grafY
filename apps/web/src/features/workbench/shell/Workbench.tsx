@@ -91,6 +91,18 @@ import {
   useOptionalAuthSession,
 } from "@/features/auth/AuthSessionBoundary";
 import { CanvasZoomControls } from "./canvas-host/CanvasZoomControls";
+import {
+  fitObstacles,
+  revealShift,
+  visibleBand,
+} from "./canvas-host/fit-obstacles";
+import { CanvasActionSheet } from "./canvas-menu/CanvasActionSheet";
+import { AddSheet } from "./compact/AddSheet";
+import { CompactTabBar } from "./compact/CompactTabBar";
+import { MoreSheet } from "./compact/MoreSheet";
+import { ProjectSheet } from "./compact/ProjectSheet";
+import { SelectionActionBar } from "./compact/SelectionActionBar";
+import type { CommandId } from "./commands/registry";
 import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
 import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
@@ -802,6 +814,9 @@ function WorkbenchBody({
           );
         }
       }
+      // A long press opens an action sheet, which must not sit under
+      // contextual discovery on a phone (§10.8).
+      if (request.touch) closeContextualDiscovery();
       const focused = document.activeElement;
       openContextMenu({
         ...request,
@@ -813,6 +828,7 @@ function WorkbenchBody({
       artifactViewers,
       authoredDocumentRef,
       canvasSelection,
+      closeContextualDiscovery,
       closeGridPanel,
       openContextMenu,
       selectedNodeIdsRef,
@@ -835,9 +851,24 @@ function WorkbenchBody({
     setLibraryOpen(false);
     setLabPanelOpen(false);
   };
+  const compact = panel.tier === "compact";
+  const [addSheetOpen, setAddSheetOpen] = React.useState(false);
+  const [moreSheetIds, setMoreSheetIds] = React.useState<
+    readonly CommandId[] | null
+  >(null);
+  const [projectSheetOpen, setProjectSheetOpen] = React.useState(false);
+  /**
+   * On a phone, contextual discovery paints at 85, above every sheet and
+   * dialog, so any sheet or dialog opened from a compact surface closes it
+   * first (§10.8).
+   */
+  const openFromCompact = (open: () => void) => {
+    if (compact) closeContextualDiscovery();
+    open();
+  };
   const togglePanelView = (view: PanelView) => {
     closeFloating();
-    panel.toggleView(view);
+    openFromCompact(() => panel.toggleView(view));
   };
   const commandHandlers: CommandHandlers = {
     "canvas.addStep": ({ at }) => {
@@ -999,6 +1030,21 @@ function WorkbenchBody({
     isEngine,
     handlers: commandHandlers,
   });
+  const holding =
+    commands.layout.primary.length > 0 || commands.layout.more.length > 0;
+  const onlyHeldCardId =
+    selectedNodeIds.length === 1 ? (onlySelectedCardId ?? null) : null;
+  const heldCardName = onlyHeldCardId
+    ? (cellScene?.graph.cards.find((card) => card.id === onlyHeldCardId)
+        ?.title ?? null)
+    : null;
+  // On a phone the selection action bar covers the canvas bottom: lift the
+  // card the person just picked above it (§4 F11).
+  useRevealHeldCard(
+    canvasSectionRef,
+    cellCanvasHandle,
+    compact && holding ? onlyHeldCardId : null,
+  );
 
   // Opening, closing or resizing a docked panel moves the canvas's left
   // edge. Keep the world point at the canvas centre where it was, so a panel
@@ -1035,62 +1081,64 @@ function WorkbenchBody({
       : []),
   ];
 
+  const projectCrumb = {
+    workspace,
+    workspaces,
+    recent: recentProjects,
+    projectsHref: (slug: string) =>
+      `/workspaces/${encodeURIComponent(slug)}/projects`,
+    teamsHref: `/workspaces/${encodeURIComponent(workspaceSlug)}/settings`,
+  };
+  const exportProject =
+    projectId === null
+      ? null
+      : () => {
+          void downloadProjectFile(workspaceId, projectId, projectName).catch(
+            (error: unknown) =>
+              setRunError(
+                error instanceof Error
+                  ? error.message
+                  : "The project could not be exported.",
+              ),
+          );
+        };
+  const openSettings = () =>
+    navigateAway(`/workspaces/${encodeURIComponent(workspaceSlug)}/settings`);
+  const openReports = operator
+    ? () => navigateAway("/admin/feedback")
+    : undefined;
+
   const projectBar = (
     <ProjectBar
       homeHref={`/workspaces/${encodeURIComponent(workspaceSlug)}/projects`}
-      crumb={{
-        workspace,
-        workspaces,
-        recent: recentProjects,
-        projectsHref: (slug) =>
-          `/workspaces/${encodeURIComponent(slug)}/projects`,
-        teamsHref: `/workspaces/${encodeURIComponent(workspaceSlug)}/settings`,
-      }}
+      crumb={projectCrumb}
       projectName={projectName}
       canRename={canRenameProject}
       onRename={renameProject}
       onCopyLink={copyViewLink}
-      onExport={
-        projectId === null
-          ? null
-          : () => {
-              void downloadProjectFile(
-                workspaceId,
-                projectId,
-                projectName,
-              ).catch((error: unknown) =>
-                setRunError(
-                  error instanceof Error
-                    ? error.message
-                    : "The project could not be exported.",
-                ),
-              );
-            }
-      }
+      onExport={exportProject}
       graphMenu={graphMenu}
       sync={projectSyncStatus}
       presenceStore={projectId === null ? null : projectRoom.presenceStore}
       onNavigate={navigateAway}
+      compact={compact}
+      projectSheetOpen={projectSheetOpen}
+      onOpenProjectSheet={() =>
+        openFromCompact(() => setProjectSheetOpen(true))
+      }
     />
   );
 
-  const activityBar = (
+  const activityBar = compact ? null : (
     <ActivityBar
       open={panel.open}
       view={panel.view}
       onToggleView={togglePanelView}
       badgeState={{ running }}
-      compact={panel.tier === "compact"}
       onShortcuts={() => setShortcutsOpen(true)}
-      onOpenReports={
-        operator ? () => navigateAway("/admin/feedback") : undefined
-      }
+      onOpenReports={openReports}
       helpExtraItems={helpExtraItems}
-      onOpenSettings={() =>
-        navigateAway(
-          `/workspaces/${encodeURIComponent(workspaceSlug)}/settings`,
-        )
-      }
+      onOpenSettings={openSettings}
       invitationCount={invitations?.length ?? 0}
       account={{
         name: sessionDisplayName(authSession),
@@ -1178,30 +1226,34 @@ function WorkbenchBody({
             {canvasUpload}
           </div>
         ) : null}
-        <CanvasDock
-          commands={commands}
-          pickerOpen={libraryOpen}
-          cleanupWrapRef={cleanupWrapRef}
-          cleanupPopover={
-            cleanupPanelOpen && devTools ? (
-              <CanvasCleanupPopover
-                params={cleanup.params}
-                onChange={cleanup.setParams}
-                onReset={() => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS)}
-                onApply={(scope) => cleanup.run(scope)}
-                onUndo={cleanup.undo}
-                onRevertInitial={cleanup.revertToInitial}
-                onClose={() => setCleanupPanelOpen(false)}
-                selectedCount={selectedForegroundCount}
-                canApply={canCleanUpCanvas}
-                undoCount={cleanup.undoCount}
-              />
-            ) : null
-          }
-        />
+        {compact ? null : (
+          <CanvasDock
+            commands={commands}
+            pickerOpen={libraryOpen}
+            cleanupWrapRef={cleanupWrapRef}
+            cleanupPopover={
+              cleanupPanelOpen && devTools ? (
+                <CanvasCleanupPopover
+                  params={cleanup.params}
+                  onChange={cleanup.setParams}
+                  onReset={() => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS)}
+                  onApply={(scope) => cleanup.run(scope)}
+                  onUndo={cleanup.undo}
+                  onRevertInitial={cleanup.revertToInitial}
+                  onClose={() => setCleanupPanelOpen(false)}
+                  selectedCount={selectedForegroundCount}
+                  canApply={canCleanUpCanvas}
+                  undoCount={cleanup.undoCount}
+                />
+              ) : null
+            }
+          />
+        )}
         <CanvasZoomControls
           zoom={viewportZoom}
           disabled={!canvasReady}
+          compact={compact}
+          raised={compact && holding}
           onZoomIn={() => cellCanvasHandle?.zoomIn()}
           onZoomOut={() => cellCanvasHandle?.zoomOut()}
           onResetZoom={() => cellCanvasHandle?.resetZoom()}
@@ -1213,6 +1265,31 @@ function WorkbenchBody({
         graphId={openGraphId}
       />
     </section>
+  );
+
+  const bottomBar = !compact ? null : holding ? (
+    <SelectionActionBar
+      commands={commands}
+      name={heldCardName}
+      onMore={(ids) => openFromCompact(() => setMoreSheetIds(ids))}
+    />
+  ) : (
+    <CompactTabBar
+      open={panel.open}
+      view={panel.view}
+      onToggleView={togglePanelView}
+      onAdd={
+        canEditProject && localAuthoringEnabled
+          ? () =>
+              openFromCompact(() => {
+                closeFloating();
+                setAddSheetOpen(true);
+              })
+          : undefined
+      }
+      addOpen={addSheetOpen}
+      badgeState={{ running }}
+    />
   );
 
   const bannerShown = roomBannerShown(projectReadiness.state);
@@ -1281,6 +1358,7 @@ function WorkbenchBody({
         ) : null
       }
       activityBar={activityBar}
+      bottomBar={bottomBar}
       panel={panelHost}
       canvas={canvasRegion}
     >
@@ -1307,11 +1385,57 @@ function WorkbenchBody({
       />
 
       <CanvasContextMenu
-        request={canvasMenu}
+        request={canvasMenu?.touch ? null : canvasMenu}
         commands={commands}
         at={canvasMenuPoint}
         onClose={closeContextMenu}
       />
+      <CanvasActionSheet
+        request={canvasMenu?.touch ? canvasMenu : null}
+        commands={commands}
+        at={canvasMenuPoint}
+        onClose={closeContextMenu}
+      />
+
+      {compact ? (
+        <>
+          <AddSheet
+            open={addSheetOpen}
+            onOpenChange={setAddSheetOpen}
+            commands={commands}
+            onChooseFromLibrary={() => panel.openView("files")}
+          />
+          <MoreSheet
+            ids={holding ? moreSheetIds : null}
+            onClose={() => setMoreSheetIds(null)}
+            commands={commands}
+          />
+          <ProjectSheet
+            open={projectSheetOpen}
+            onOpenChange={setProjectSheetOpen}
+            projectName={projectName}
+            canRename={canRenameProject}
+            onRename={renameProject}
+            graphMenu={graphMenu}
+            onCopyLink={copyViewLink}
+            onExport={exportProject}
+            crumb={projectCrumb}
+            onNavigate={navigateAway}
+            presenceStore={
+              projectId === null ? null : projectRoom.presenceStore
+            }
+            onOpenSettings={openSettings}
+            onShortcuts={() => setShortcutsOpen(true)}
+            onOpenReports={openReports}
+            helpExtraItems={helpExtraItems}
+            account={{
+              name: sessionDisplayName(authSession),
+              email: authSession.email ?? null,
+              onLogout: () => void logout(),
+            }}
+          />
+        </>
+      ) : null}
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
@@ -1378,6 +1502,43 @@ function WorkbenchBody({
       />
     </WorkbenchLayout>
   );
+}
+
+/**
+ * On a phone, picking a card brings it into the band above the selection
+ * action bar and any open sheet (§4 F11, tour P1): once the bar has drawn,
+ * the view moves by exactly as much as the card is hidden, at the same zoom.
+ */
+function useRevealHeldCard(
+  sectionRef: React.RefObject<HTMLElement | null>,
+  handle: CellCanvasHandle | null,
+  cardId: string | null,
+): void {
+  React.useEffect(() => {
+    if (!cardId || !handle) return;
+    const frame = window.requestAnimationFrame(() => {
+      const section = sectionRef.current;
+      const card = section?.querySelector(
+        `[data-card-id="${CSS.escape(cardId)}"]`,
+      );
+      if (!section || !card) return;
+      const box = section.getBoundingClientRect();
+      const band = visibleBand(
+        {
+          left: box.left,
+          top: box.top,
+          right: box.right,
+          bottom: box.bottom,
+        },
+        fitObstacles(),
+      );
+      const shift = revealShift(card.getBoundingClientRect(), band);
+      if (shift === 0) return;
+      const centre = handle.viewCenter();
+      handle.viewAt(centre.x, centre.y + shift / centre.zoom, centre.zoom);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [cardId, handle, sectionRef]);
 }
 
 /**

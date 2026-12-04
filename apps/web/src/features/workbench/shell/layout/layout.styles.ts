@@ -6,8 +6,8 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 /**
  * The Project frame's regions (§3.4, §3.5): the project bar across the top,
- * the activity bar down the start edge (a bottom row on compact), the docked
- * panel beside it and the canvas in what is left. Sizes come from the
+ * the activity bar down the start edge (the tab bar along the bottom on
+ * compact), the docked panel beside it and the canvas in what is left. Sizes come from the
  * unlayered `:root` variables in `globals.css`.
  */
 export const layoutStyles = stylex.create({
@@ -25,26 +25,18 @@ export const layoutStyles = stylex.create({
   activityBar: {
     position: "absolute",
     zIndex: layers.frame,
-    top: {
-      default: "var(--grafy-project-bar-height, 48px)",
-      [breakpoints.compact]: "auto",
-    },
+    top: "var(--grafy-project-bar-height, 48px)",
     bottom: 0,
     insetInlineStart: 0,
-    width: {
-      default: "var(--grafy-rail-width, 64px)",
-      [breakpoints.compact]: "100%",
-    },
-    height: {
-      default: "auto",
-      [breakpoints.compact]: "var(--grafy-bottom-bar-height, 56px)",
-    },
+    width: "var(--grafy-rail-width, 64px)",
+    // Compact draws the tab bar along the bottom instead (`bottomBar`).
+    display: { default: "block", [breakpoints.compact]: "none" },
   },
   /** The room banner's region: under the bar, across the canvas. */
   banner: {
     position: "absolute",
     zIndex: layers.frame,
-    top: "var(--grafy-project-bar-height, 48px)",
+    top: "calc(var(--grafy-project-bar-height, 48px) + env(safe-area-inset-top, 0px))",
     insetInlineStart:
       "calc(var(--grafy-rail-width, 0px) + var(--grafy-side-panel-width, 0px))",
     insetInlineEnd: 0,
@@ -53,7 +45,8 @@ export const layoutStyles = stylex.create({
   /** The canvas gives up the activity bar's and the docked panel's width. */
   canvas: {
     position: "absolute",
-    top: "var(--grafy-project-bar-height, 48px)",
+    // The compact bar sits under the notch and grows by its inset (0 elsewhere).
+    top: "calc(var(--grafy-project-bar-height, 48px) + env(safe-area-inset-top, 0px))",
     bottom: "var(--grafy-bottom-bar-height, 0px)",
     insetInlineStart:
       "calc(var(--grafy-rail-width, 0px) + var(--grafy-side-panel-width, 0px))",
