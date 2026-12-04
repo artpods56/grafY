@@ -17,4 +17,6 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workbench/shell/commands/**",
   "src/features/workbench/shell/toolbar/**",
   "src/features/workbench/shell/canvas-menu/**",
+  "src/features/workbench/shell/project-bar/**",
+  "src/features/workbench/shell/dialogs/**",
 ];
