@@ -247,6 +247,21 @@ describe("useCanvasMenuTrigger", () => {
     expect(onOpen).toHaveBeenLastCalledWith(
       expect.objectContaining({ target: { kind: "node", nodeId: "node-1" } }),
     );
+
+    // The dock and the zoom pill sit inside the canvas; their keys stay theirs.
+    onOpen.mockClear();
+    const zoom = el(".zoom") as HTMLElement;
+    zoom.focus();
+    const onChrome = new KeyboardEvent("keydown", {
+      key: "ContextMenu",
+      bubbles: true,
+      cancelable: true,
+    });
+    React.act(() => {
+      zoom.dispatchEvent(onChrome);
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onChrome.defaultPrevented).toBe(false);
   });
 
   it("opens while the finger is held still, never on a tap or a pan", () => {

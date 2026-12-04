@@ -15,6 +15,7 @@ import {
   CELL_CARD_ATTR,
   CELL_CARD_ID_ATTR,
   CELL_CARD_SELECTOR,
+  CELL_NOWHEEL_ATTR,
   CELL_TOUCH_PAN_ATTR,
   DOCKED_JOIN_ATTR,
   EDGE_SELECTOR_PILL_ATTR,
@@ -64,6 +65,9 @@ describe("canvas DOM contract", () => {
     ]) {
       expect(allCanvasSource, attribute).toContain(attribute);
     }
+    expect(source("../../cell-canvas/use-cell-viewport.ts")).toContain(
+      `[${CELL_NOWHEEL_ATTR}]`,
+    );
     expect(CANVAS_FIT_CLEARANCE_ATTR).toBe("data-canvas-fit-clearance");
     expect(BASE_UI_PORTAL_ATTR).toBe("data-base-ui-portal");
   });

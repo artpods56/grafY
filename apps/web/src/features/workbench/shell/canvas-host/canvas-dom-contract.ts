@@ -17,6 +17,8 @@ export const CANVAS_FIT_CLEARANCE_ATTR = "data-canvas-fit-clearance";
 /** A card on the canvas, and the id it carries. */
 export const CELL_CARD_ATTR = "data-cell-card";
 export const CELL_CARD_ID_ATTR = "data-card-id";
+/** Over the canvas, a plain wheel does not pan it (`use-cell-viewport.ts`). */
+export const CELL_NOWHEEL_ATTR = "data-cell-nowheel";
 /** A row in a card's list that a touch pans through instead of pressing. */
 export const CELL_TOUCH_PAN_ATTR = "data-cell-touch-pan";
 /** The three things on a pipe that name its edge id as their value. */
@@ -49,6 +51,11 @@ export const CELL_CARD_SELECTOR = flagSelector(CELL_CARD_ATTR);
 /** Spread on shell chrome that sits inside the canvas. */
 export const canvasChromeProps = {
   [CELL_CANVAS_CHROME_ATTR]: "true",
+} as const;
+
+/** Spread on chrome inside the canvas that a plain wheel must not pan through. */
+export const canvasNoWheelProps = {
+  [CELL_NOWHEEL_ATTR]: "true",
 } as const;
 
 /** Spread on shell chrome a phone fit keeps clear of. */
