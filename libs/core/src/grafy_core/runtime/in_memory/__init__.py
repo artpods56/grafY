@@ -31,6 +31,9 @@ from grafy_core.runtime.in_memory.artifacts import (
 from grafy_core.runtime.in_memory.collaboration import (
     InMemoryCollaborationRepository as InMemoryCollaborationRepository,
 )
+from grafy_core.runtime.in_memory.output_checks import (
+    InMemoryOutputCheckRepository as InMemoryOutputCheckRepository,
+)
 from grafy_core.runtime.in_memory.projects import (
     InMemoryProjectRepository as InMemoryProjectRepository,
 )
@@ -54,6 +57,7 @@ __all__ = [
     "InMemoryCollaborationRepository",
     "InMemoryDataStore",
     "InMemoryLibraryFolderRepository",
+    "InMemoryOutputCheckRepository",
     "InMemoryProjectRepository",
     "InMemoryResultStoreRepository",
     "InMemoryRunRepository",

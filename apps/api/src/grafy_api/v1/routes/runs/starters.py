@@ -1,11 +1,4 @@
-"""Who started each Run, named on the server.
-
-A Runs list says who started each Run, and anyone who may view Runs may read
-that: listing the Workspace's members is the owner's alone, so the names are
-resolved here instead of by the client. A starter who is still a member of the
-Workspace is named the way the Project room names them; a former member keeps
-their id and no name, and a client calls them a former member.
-"""
+"""Who started each Run, named on the server (see ``grafy_api.member_names``)."""
 
 from collections.abc import Callable, Iterable
 from uuid import UUID
@@ -13,7 +6,7 @@ from uuid import UUID
 from grafy_core.domain.runs import Run
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
-from grafy_api.realtime.protocol import bounded_display_name
+from grafy_api.member_names import member_display_names
 from grafy_api.v1.routes.runs.models import RunResponse, RunStarterResponse
 
 
@@ -25,30 +18,17 @@ async def run_starters(
 ) -> dict[UUID, RunStarterResponse]:
     """The starter of each of ``runs``, by user id, in one identity read."""
 
-    starter_ids = {
-        run.started_by_user_id for run in runs if run.started_by_user_id is not None
+    names = await member_display_names(
+        uow_factory,
+        workspace_id=workspace_id,
+        user_ids=(
+            run.started_by_user_id for run in runs if run.started_by_user_id is not None
+        ),
+    )
+    return {
+        user_id: RunStarterResponse(id=user_id, display_name=display_name)
+        for user_id, display_name in names.items()
     }
-    if not starter_ids:
-        return {}
-    starters: dict[UUID, RunStarterResponse] = {}
-    async with uow_factory() as uow:
-        members = {
-            membership.user_id
-            for membership in await uow.identity.list_memberships(workspace_id)
-            if membership.is_active
-        }
-        for user_id in sorted(starter_ids, key=str):
-            display_name = None
-            if user_id in members:
-                user = await uow.identity.get_user(user_id)
-                if user is not None:
-                    display_name = bounded_display_name(
-                        user.display_name, user.email or ""
-                    )
-            starters[user_id] = RunStarterResponse(
-                id=user_id, display_name=display_name
-            )
-    return starters
 
 
 async def run_responses(
