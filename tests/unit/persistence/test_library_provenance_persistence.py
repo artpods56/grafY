@@ -124,3 +124,33 @@ async def test_library_listing_stays_scoped_to_its_workspace_and_membership(
         listed = await entered.artifacts.list_library(WORKSPACE_ONE)
 
     assert [candidate.id for candidate in listed] == [library_artifact.id]
+
+
+@pytest.mark.asyncio
+async def test_a_library_rename_round_trips_beside_the_frozen_provenance(
+    database: Database,
+) -> None:
+    uow = SqlAlchemyUnitOfWork(database.sessions)
+    provenance = LibraryProvenance.from_upload(
+        saved_at=NOW,
+        original_filename="measurements.csv",
+    )
+    artifact = _artifact(WORKSPACE_ONE, download_name="measurements.csv")
+    artifact.library_provenance = provenance
+    async with uow as entered:
+        await entered.artifacts.add(artifact)
+        await entered.commit()
+
+    async with uow as entered:
+        loaded = await entered.artifacts.get(WORKSPACE_ONE, artifact.id)
+        assert loaded is not None
+        assert loaded.library_name is None
+        loaded.library_name = "Field measurements"
+        await entered.commit()
+
+    async with uow as entered:
+        reloaded = await entered.artifacts.get(WORKSPACE_ONE, artifact.id)
+
+    assert reloaded is not None
+    assert reloaded.library_name == "Field measurements"
+    assert reloaded.library_provenance == provenance

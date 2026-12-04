@@ -165,6 +165,28 @@ class LibraryService:
                 folder_id=placements.get(artifact_id),
             )
 
+    async def rename_artifact(
+        self, *, workspace_id: UUID, artifact_id: UUID, name: str
+    ) -> LibraryItemResponse:
+        """Give a Library item a new name, leaving its frozen provenance as it was.
+
+        Only an artifact this Workspace saved to its Library can be renamed: one
+        that is missing, belongs to another Workspace or was never saved is not
+        found, as for a delete.
+        """
+
+        async with self._uow as uow:
+            artifact = await uow.artifacts.get(workspace_id, artifact_id)
+            if artifact is None or artifact.library_provenance is None:
+                raise NotFoundError("Library artifact", str(artifact_id))
+            artifact.library_name = name
+            placements = await uow.library_folders.placements(workspace_id)
+            await uow.commit()
+            return self._present(
+                LibraryItem(artifact, artifact.library_provenance),
+                folder_id=placements.get(artifact_id),
+            )
+
     async def delete_artifact(self, *, workspace_id: UUID, artifact_id: UUID) -> None:
         async with self._uow as uow:
             artifact = await uow.artifacts.get(workspace_id, artifact_id)
@@ -206,7 +228,8 @@ class LibraryService:
         self, item: LibraryItem, *, folder_id: UUID | None = None
     ) -> LibraryItemResponse:
         artifact = item.artifact
-        name = item.provenance.name
+        # A rename wins over the name the provenance was saved with.
+        name = artifact.library_name or item.provenance.name
         if not name:
             for key in ("download_name", "source_name"):
                 value = artifact.metadata.get(key)
