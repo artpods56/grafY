@@ -85,8 +85,14 @@ export const files = {
     other: "Use {count} files in a step",
   },
   "useIn.newStep": "A new step…",
-  "useIn.map": "{step} reads one page at a time, so it runs {count} times.",
-  "useIn.direct": "{step} reads all {count} pages together.",
+  "useIn.map": {
+    one: "{step} reads one page at a time, so it runs once.",
+    other: "{step} reads one page at a time, so it runs {count} times.",
+  },
+  "useIn.direct": {
+    one: "{step} reads this page.",
+    other: "{step} reads all {count} pages together.",
+  },
   "useIn.replace": "Replace what's there ({what})",
   "useIn.append": "Add to it",
   "useIn.duplicates": {

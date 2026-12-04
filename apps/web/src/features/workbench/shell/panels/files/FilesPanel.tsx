@@ -76,7 +76,9 @@ const s = stylex.create({
   },
   scopeRow: {
     display: "grid",
-    gridTemplateColumns: "1fr auto",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridAutoFlow: "column",
+    gridAutoColumns: "auto",
     alignItems: "center",
     gap: tokens.space2,
   },
