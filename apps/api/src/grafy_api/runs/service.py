@@ -813,7 +813,7 @@ def _run_error(result: RunResult) -> str | None:
     """Why a Run did not succeed, in the computations' own words."""
     if result.status != "failed":
         return None
-    messages = [result.failures[key] for key in sorted(result.failures)]
+    messages = [result.failures[key].message for key in sorted(result.failures)]
     if messages:
         return "; ".join(messages)
     # A Run can also fail by having a computation skipped or cancelled with nobody

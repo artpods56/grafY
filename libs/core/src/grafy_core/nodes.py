@@ -15,6 +15,7 @@ from grafy_core.node_context import (
     NodeExecutionContext as NodeExecutionContext,
     NodePreviewReporter as NodePreviewReporter,
     NodeProgressReporter as NodeProgressReporter,
+    NodeSecretMissingError as NodeSecretMissingError,
     NodeSecretRequirementError as NodeSecretRequirementError,
     NodeSecrets as NodeSecrets,
     UserFacingNodeError as UserFacingNodeError,

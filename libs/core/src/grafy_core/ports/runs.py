@@ -28,7 +28,7 @@ class RunRepositoryPort(Protocol):
     ) -> Run | None: ...
 
     async def save(self, run: Run) -> None:
-        """Persist status, ``finished_at`` and ``error`` of an existing Run."""
+        """Persist status, ``finished_at`` and the error fields of an existing Run."""
         ...
 
     async def list_for_project(
@@ -43,7 +43,10 @@ class RunRepositoryPort(Protocol):
         ...
 
     async def interrupt_unfinished(self, *, at: datetime, error: str) -> list[Run]:
-        """Mark every running Run, in every Workspace, interrupted. Startup only."""
+        """Mark every running Run, in every Workspace, interrupted. Startup only.
+
+        Each one finishes with the ``interrupted`` failure code.
+        """
         ...
 
 

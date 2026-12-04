@@ -7,6 +7,7 @@ from pydantic import BaseModel, SecretStr
 
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.node_secrets import JsonValue
+from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.ports.node_secrets import (
     NodeSecretResolverPort,
     ResolvedNodeSecret,
@@ -42,9 +43,20 @@ class UserFacingNodeError(RuntimeError):
     message contains no credentials, prompts, provider response bodies, or other
     sensitive runtime state. Unknown exceptions remain private implementation
     failures and cross runtime adapters only as a generic error.
+
+    ``code`` says why in a word a client can phrase (``grafy_core.domain.
+    run_failures``). A node that only has a sentence leaves it at
+    ``step_reported``, and its sentence becomes the detail's ``message``. A
+    ``detail`` holds identifiers and labels, never a value the node was given.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: FailureCode = "step_reported",
+        detail: FailureDetail | None = None,
+    ) -> None:
         normalized = message.strip()
         if normalized == "":
             raise ValueError("User-facing node error message must not be blank")
@@ -54,6 +66,25 @@ class UserFacingNodeError(RuntimeError):
                 f"{MAX_NODE_ERROR_MESSAGE_LENGTH} characters"
             )
         super().__init__(normalized)
+        self.code: FailureCode = code
+        if detail is None and code == "step_reported":
+            detail = {"message": normalized}
+        self.detail: FailureDetail | None = None if detail is None else dict(detail)
+
+
+class NodeSecretMissingError(UserFacingNodeError):
+    """A node's declared secret could not be resolved: nobody added the key.
+
+    The detail names the secret and the node that holds it, so a client can offer
+    to add exactly that key.
+    """
+
+    def __init__(self, message: str, *, secret_name: str, node_id: str | None) -> None:
+        super().__init__(
+            message,
+            code="missing_key",
+            detail={"secret_name": secret_name, "node_id": node_id},
+        )
 
 
 class NodeProgressReporter(Protocol):
@@ -168,8 +199,10 @@ class NodeSecrets:
                 actor_user_id=self.actor_user_id,
             )
         except Exception as exc:
-            raise UserFacingNodeError(
-                f"Node {self.node_id!r} could not resolve its {declaration.title}"
+            raise NodeSecretMissingError(
+                f"Node {self.node_id!r} could not resolve its {declaration.title}",
+                secret_name=name,
+                node_id=self.node_id,
             ) from exc
 
     async def require_with_config(self, name: str) -> ResolvedNodeSecret:
@@ -187,8 +220,10 @@ class NodeSecrets:
                 actor_user_id=self.actor_user_id,
             )
         except Exception as exc:
-            raise UserFacingNodeError(
-                f"Node {self.node_id!r} could not resolve its {declaration.title}"
+            raise NodeSecretMissingError(
+                f"Node {self.node_id!r} could not resolve its {declaration.title}",
+                secret_name=name,
+                node_id=self.node_id,
             ) from exc
 
 

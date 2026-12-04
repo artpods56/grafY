@@ -12,6 +12,7 @@ from types import MappingProxyType
 from typing import Literal, Protocol
 
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.domain.run_failures import failure_code_of, failure_detail_of
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
 from grafy_core.kernel.lifecycle import (
     TERMINAL_STATES,
@@ -96,7 +97,8 @@ class RunResult:
     run_id: RunId
     status: Literal["succeeded", "failed", "cancelled"]
     computations: Mapping[str, ComputationState]  # fingerprint -> final state
-    failures: Mapping[str, str]  # fingerprint -> message
+    # fingerprint -> what the failed computation recorded, in plan order
+    failures: Mapping[str, FailureRecord]
 
 
 class Scheduler(Protocol):
@@ -138,7 +140,7 @@ class _Computation:
     demanders: set[RunId] = field(default_factory=set)
     task: asyncio.Task[None] | None = None
     dependencies: list[_Computation] = field(default_factory=list)
-    failure: str | None = None
+    failure: FailureRecord | None = None
 
 
 @dataclass
@@ -155,7 +157,13 @@ class _Run:
 def _run_result(run: _Run) -> RunResult:
     states = {record.plan.fingerprint: record.state for record in run.joined}
     failures = {
-        record.plan.fingerprint: record.failure or ""
+        record.plan.fingerprint: record.failure
+        or FailureRecord(
+            fingerprint=record.plan.fingerprint,
+            message="",
+            failed_at=datetime.now(UTC),
+            code="internal",
+        )
         for record in run.joined
         if record.state is ComputationState.FAILED
     }
@@ -392,9 +400,17 @@ class _Scheduler:
             raise
         except Exception as exc:
             # Failures live on the instance pointers, never in the result store.
-            record.failure = str(exc) or exc.__class__.__name__
-            # A pointer keeps only the message, so the traceback and its causes
-            # are logged here or lost.
+            # The exception says why with its code and detail; anything that
+            # says nothing is a problem in Grafy, ``internal``.
+            record.failure = FailureRecord(
+                fingerprint=fingerprint,
+                message=str(exc) or exc.__class__.__name__,
+                failed_at=datetime.now(UTC),
+                code=failure_code_of(exc),
+                detail=failure_detail_of(exc),
+            )
+            # A pointer keeps no traceback, so the traceback and its causes are
+            # logged here or lost.
             logger.error(
                 "computation_failed node_id=%s graph_id=%s",
                 record.plan.representative.key.node_id,
@@ -412,11 +428,9 @@ class _Scheduler:
             self._finish(record, ComputationEvent.SUCCEED)
 
     async def _record_failure(self, record: _Computation) -> None:
-        failure = FailureRecord(
-            fingerprint=record.plan.fingerprint,
-            message=record.failure or "",
-            failed_at=datetime.now(UTC),
-        )
+        failure = record.failure
+        if failure is None:  # pragma: no cover - set just before the call
+            return
         for instance in record.plan.instances:
             await self._store.record_failure(instance, failure)
 
