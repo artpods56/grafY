@@ -1,6 +1,6 @@
 # ADR 0009: The workbench side panel is the docked home of work surfaces
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR 0026 (the Project has its own frame)
 - **Related:** #79 (Artifacts drawer), #25 (nested Library folders), `docs/design/workbench-side-panel.md`
 
 The workbench keeps one docked left side panel beside the Workspace rail. Library
