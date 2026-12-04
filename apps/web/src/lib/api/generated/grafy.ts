@@ -840,7 +840,11 @@ export interface paths {
         readonly delete: operations["delete_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__delete"];
         readonly options?: never;
         readonly head?: never;
-        readonly patch?: never;
+        /**
+         * Rename Library Artifact
+         * @description Rename one Library item. Its content and provenance stay as they were.
+         */
+        readonly patch: operations["rename_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__patch"];
         readonly trace?: never;
     };
     readonly "/v1/workspaces/{workspace_id}/library/artifacts/from-artifact": {
@@ -2776,6 +2780,8 @@ export interface components {
             /** Source Node Id */
             readonly source_node_id: string;
         };
+        /** @enum {string} */
+        readonly FailureCode: "missing_key" | "key_rejected" | "missing_engine" | "missing_input" | "items_failed" | "provider_unavailable" | "invalid_setting" | "conversion_failed" | "step_reported" | "interrupted" | "internal";
         /**
          * FeedbackClient
          * @description The browser the report came from.
@@ -3747,6 +3753,12 @@ export interface components {
         readonly InstanceStateResponse: {
             /** Error */
             readonly error: string | null;
+            /** @description Why a failed instance failed. Null unless the state is failed, and for a failure recorded before codes were. */
+            readonly error_code: components["schemas"]["FailureCode"] | null;
+            /** Error Detail */
+            readonly error_detail: {
+                readonly [key: string]: unknown;
+            } | null;
             /** Fingerprint */
             readonly fingerprint: string;
             readonly key: components["schemas"]["InstanceKeyResponse"];
@@ -4705,6 +4717,14 @@ export interface components {
             /** Name */
             readonly name: string;
         };
+        /**
+         * RenameLibraryArtifactRequest
+         * @description A Library item's new name. Names may repeat: the artifact is the identity.
+         */
+        readonly RenameLibraryArtifactRequest: {
+            /** Name */
+            readonly name: string;
+        };
         /** RenameLibraryFolderRequest */
         readonly RenameLibraryFolderRequest: {
             /** Name */
@@ -4749,7 +4769,7 @@ export interface components {
         };
         /**
          * RunListResponse
-         * @description The Runs of one Project, newest first, optionally only the active ones.
+         * @description The Runs of one Project newest first: active ones, one Graph's, or a page.
          */
         readonly RunListResponse: {
             /** Runs */
@@ -4762,8 +4782,20 @@ export interface components {
              * Format: date-time
              */
             readonly created_at: string;
-            /** Error */
+            /**
+             * Error
+             * @description The failing steps' own messages, for logs and old clients.
+             */
             readonly error: string | null;
+            /** @description Why the Run did not succeed: the code of its first failed step in plan order. Null while running, after success or cancellation, and for Runs that failed before codes were recorded. */
+            readonly error_code: components["schemas"]["FailureCode"] | null;
+            /**
+             * Error Detail
+             * @description The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`graph_id`, `node_id`, `call_path` of the first one).
+             */
+            readonly error_detail: {
+                readonly [key: string]: unknown;
+            } | null;
             /** Finished At */
             readonly finished_at: string | null;
             /** Graph Id */
@@ -4778,6 +4810,8 @@ export interface components {
              * Format: uuid
              */
             readonly project_id: string;
+            /** @description Who started the Run; null when nobody is recorded. */
+            readonly started_by: components["schemas"]["RunStarterResponse"] | null;
             /** Started By User Id */
             readonly started_by_user_id: string | null;
             readonly status: components["schemas"]["RunStatus"];
@@ -4788,6 +4822,22 @@ export interface components {
              * Format: uuid
              */
             readonly workspace_id: string;
+        };
+        /**
+         * RunStarterResponse
+         * @description Who started a Run, named for anyone who may read the Run.
+         */
+        readonly RunStarterResponse: {
+            /**
+             * Display Name
+             * @description The starter's name while they are a member of the Workspace; null for a former member, whom a client calls one.
+             */
+            readonly display_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
         };
         /**
          * RunStatus
@@ -8037,6 +8087,42 @@ export interface operations {
             };
         };
     };
+    readonly rename_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RenameLibraryArtifactRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["LibraryItemResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly save_library_artifact_from_artifact_v1_workspaces__workspace_id__library_artifacts_from_artifact_post: {
         readonly parameters: {
             readonly query?: never;
@@ -9927,6 +10013,10 @@ export interface operations {
             readonly query?: {
                 /** @description Only the Runs still active in this Project. */
                 readonly active?: boolean;
+                /** @description The last Run of the page already read: the Runs after it, newest first. A Run this Project does not hold is 404. */
+                readonly before?: string | null;
+                /** @description Only the Runs of this Graph. */
+                readonly graph_id?: string | null;
             };
             readonly header?: never;
             readonly path: {

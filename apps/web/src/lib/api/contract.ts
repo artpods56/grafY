@@ -140,6 +140,10 @@ export type Run = Schemas["RunResponse"];
 export type RunList = Schemas["RunListResponse"];
 export type RunTargetInput = Schemas["RunTargetRequest"];
 export type StartRunRequest = Schemas["StartRunRequest"];
+/** Why a Run or an instance failed (B1); clients read unknown codes as `internal`. */
+export type FailureCode = Schemas["FailureCode"];
+/** Who started a Run: `display_name` is null for a former member. */
+export type RunStarter = Schemas["RunStarterResponse"];
 
 /**
  * One step of an edge's conversion path, as the Graph stores it.
@@ -264,6 +268,8 @@ export type NodeRegistry =
 export type LibraryItem = Schemas["LibraryItemResponse"];
 export type LibraryList = Schemas["LibraryListResponse"];
 export type LibraryFolder = Schemas["LibraryFolderResponse"];
+export type RenameLibraryArtifactRequest =
+  Schemas["RenameLibraryArtifactRequest"];
 export type SaveInstanceArtifactRequest =
   Schemas["SaveInstanceArtifactRequest"];
 export type SaveArtifactRequest = Schemas["SaveArtifactRequest"];

@@ -2131,6 +2131,22 @@
         "title": "DuplicateNodeCommand",
         "type": "object"
       },
+      "FailureCode": {
+        "enum": [
+          "missing_key",
+          "key_rejected",
+          "missing_engine",
+          "missing_input",
+          "items_failed",
+          "provider_unavailable",
+          "invalid_setting",
+          "conversion_failed",
+          "step_reported",
+          "interrupted",
+          "internal"
+        ],
+        "type": "string"
+      },
       "FeedbackClient": {
         "additionalProperties": false,
         "description": "The browser the report came from.",
@@ -5000,6 +5016,29 @@
             ],
             "title": "Error"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a failed instance failed. Null unless the state is failed, and for a failure recorded before codes were."
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          },
           "fingerprint": {
             "title": "Fingerprint",
             "type": "string"
@@ -5027,7 +5066,9 @@
           "state",
           "fingerprint",
           "last_result_fingerprint",
-          "error"
+          "error",
+          "error_code",
+          "error_detail"
         ],
         "title": "InstanceStateResponse",
         "type": "object"
@@ -7386,6 +7427,22 @@
         "title": "RenameGraphCommand",
         "type": "object"
       },
+      "RenameLibraryArtifactRequest": {
+        "description": "A Library item's new name. Names may repeat: the artifact is the identity.",
+        "properties": {
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RenameLibraryArtifactRequest",
+        "type": "object"
+      },
       "RenameLibraryFolderRequest": {
         "properties": {
           "name": {
@@ -7484,7 +7541,7 @@
       },
       "RunListResponse": {
         "additionalProperties": false,
-        "description": "The Runs of one Project, newest first, optionally only the active ones.",
+        "description": "The Runs of one Project newest first: active ones, one Graph's, or a page.",
         "properties": {
           "runs": {
             "items": {
@@ -7517,7 +7574,32 @@
                 "type": "null"
               }
             ],
+            "description": "The failing steps' own messages, for logs and old clients.",
             "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the Run did not succeed: the code of its first failed step in plan order. Null while running, after success or cancellation, and for Runs that failed before codes were recorded."
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`graph_id`, `node_id`, `call_path` of the first one).",
+            "title": "Error Detail"
           },
           "finished_at": {
             "anyOf": [
@@ -7544,6 +7626,17 @@
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
+          },
+          "started_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunStarterResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started the Run; null when nobody is recorded."
           },
           "started_by_user_id": {
             "anyOf": [
@@ -7580,12 +7673,44 @@
           "graph_id",
           "targets",
           "started_by_user_id",
+          "started_by",
           "status",
           "created_at",
           "finished_at",
-          "error"
+          "error",
+          "error_code",
+          "error_detail"
         ],
         "title": "RunResponse",
+        "type": "object"
+      },
+      "RunStarterResponse": {
+        "additionalProperties": false,
+        "description": "Who started a Run, named for anyone who may read the Run.",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The starter's name while they are a member of the Workspace; null for a former member, whom a client calls one.",
+            "title": "Display Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "RunStarterResponse",
         "type": "object"
       },
       "RunStatus": {
@@ -13644,6 +13769,76 @@
         "tags": [
           "library"
         ]
+      },
+      "patch": {
+        "description": "Rename one Library item. Its content and provenance stay as they were.",
+        "operationId": "rename_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameLibraryArtifactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryItemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rename Library Artifact",
+        "tags": [
+          "library"
+        ]
       }
     },
     "/v1/workspaces/{workspace_id}/library/folders": {
@@ -17536,6 +17731,44 @@
               "description": "Only the Runs still active in this Project.",
               "title": "Active",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Only the Runs of this Graph.",
+            "in": "query",
+            "name": "graph_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the Runs of this Graph.",
+              "title": "Graph Id"
+            }
+          },
+          {
+            "description": "The last Run of the page already read: the Runs after it, newest first. A Run this Project does not hold is 404.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last Run of the page already read: the Runs after it, newest first. A Run this Project does not hold is 404.",
+              "title": "Before"
             }
           }
         ],
