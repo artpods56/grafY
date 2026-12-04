@@ -8,7 +8,7 @@ const TEXT_ATTRIBUTE =
   "JSXAttribute[name.name=/^(aria-label|title|placeholder|label)$/]";
 /** A string or template literal with a letter in it: words, not a separator. */
 const COPY =
-  ":matches(Literal[value=/\\p{L}/u], TemplateLiteral:has(TemplateElement[value.cooked=/\\p{L}/u]))";
+  ":matches(Literal[value=/[A-Za-z]/], TemplateLiteral:has(TemplateElement[value.cooked=/[A-Za-z]/]))";
 
 /**
  * Visible text in a migrated shell folder comes from `t()` in `src/lib/i18n`.

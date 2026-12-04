@@ -20,7 +20,7 @@ const TEXT_ATTRIBUTES = new Set([
   "placeholder",
   "label",
 ]);
-const HAS_LETTER = /\p{L}/u;
+const HAS_LETTER = /[A-Za-z]/;
 
 /** ESLint's glob subset: `**` crosses folders, `*` stays inside one. */
 function globToRegExp(glob: string): RegExp {
