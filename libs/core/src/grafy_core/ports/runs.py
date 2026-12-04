@@ -16,6 +16,7 @@ from grafy_core.domain.runs import Run
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import (
     FailureRecord,
+    InstanceHistoryEntry,
     InstancePointer,
     StoredItemResult,
     StoredResult,
@@ -135,6 +136,32 @@ class ResultStoreRepositoryPort(Protocol):
         created_at: datetime,
     ) -> StoredItemResult:
         """Append once. An item key that already has an item keeps it unchanged."""
+        ...
+
+    async def add_history_entry_if_new(
+        self,
+        workspace_id: UUID,
+        entry: InstanceHistoryEntry,
+        *,
+        keep: int,
+    ) -> InstanceHistoryEntry | None:
+        """Append ``entry`` to its instance's output history and trim it to ``keep``.
+
+        An instance whose history already holds ``entry.fingerprint`` gains no entry
+        (None). The appended entry is recorded after every entry already there, so
+        newest first is the order of appending. The stored result it names must
+        exist.
+        """
+        ...
+
+    async def list_history(
+        self,
+        workspace_id: UUID,
+        instance: InstanceKey,
+        *,
+        limit: int,
+    ) -> list[InstanceHistoryEntry]:
+        """The instance's output history, newest first."""
         ...
 
 

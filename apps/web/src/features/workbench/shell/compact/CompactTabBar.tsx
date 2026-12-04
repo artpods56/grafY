@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Plus } from "lucide-react";
+import { BookOpenCheck, Plus } from "lucide-react";
 
 import { t } from "@/lib/i18n";
 
@@ -11,7 +11,7 @@ import { SIDE_PANEL_ELEMENT_ID } from "../panels/panel-state";
 import { PANEL_MODULES, type PanelView } from "../panels/panel-views";
 import { compactStyles as s } from "./compact.styles";
 
-/** The tab bar's order: Files · Steps · ＋ · Runs (Review joins in 14a). */
+/** The tab bar's order: Files · Steps · ＋ · Review · Runs (§4 F5). */
 const BEFORE_ADD: readonly PanelView[] = ["files", "steps"];
 const AFTER_ADD: readonly PanelView[] = ["runs"];
 
@@ -22,6 +22,8 @@ export interface CompactTabBarProps {
   /** Opens the Add sheet; absent on a read-only Graph, which hides ＋. */
   readonly onAdd?: () => void;
   readonly addOpen?: boolean;
+  /** Opens Review (§8.1); the tab bar hides while Review is open. */
+  readonly onReview?: () => void;
   readonly badgeState: PanelBadgeState;
 }
 
@@ -49,6 +51,7 @@ export function CompactTabBar({
   onToggleView,
   onAdd,
   addOpen = false,
+  onReview,
   badgeState,
 }: CompactTabBarProps) {
   const tab = (id: PanelView) => {
@@ -93,6 +96,20 @@ export function CompactTabBar({
         >
           <span aria-hidden="true" {...stylex.props(s.addDisc)}>
             <Plus size={20} />
+          </span>
+        </button>
+      ) : null}
+      {onReview ? (
+        <button
+          type="button"
+          aria-label={t("mode.review")}
+          data-activity-item="review"
+          {...stylex.props(s.tab, s.target)}
+          onClick={onReview}
+        >
+          <BookOpenCheck size={20} aria-hidden="true" />
+          <span aria-hidden="true" {...stylex.props(s.tabLabel)}>
+            {t("mode.review")}
           </span>
         </button>
       ) : null}

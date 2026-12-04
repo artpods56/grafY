@@ -17,7 +17,20 @@ import { ActivityBar } from "./activity-bar/ActivityBar";
 import { WorkbenchLayout, WorkbenchSkeleton } from "./layout/WorkbenchLayout";
 import { layoutStyles } from "./layout/layout.styles";
 import { PanelHost } from "./panels/PanelHost";
-import { SIDE_PANEL_MOTION_MS, useWorkbenchPanel } from "./panels/panel-state";
+import { useWorkbenchPanel } from "./panels/panel-state";
+import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
+import { ModeSwitch } from "./project-bar/ModeSwitch";
+import { ReviewMode } from "./review/ReviewMode";
+import type { ReviewFilter } from "./review/review-reducer";
+import { defaultReviewTarget } from "./review/reviewable";
+import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
+import { useOutputHistory } from "./review/use-output-history";
+import {
+  graphReviewableOutputs,
+  reviewableSteps,
+  useReviewSession,
+} from "./review/useReviewSession";
+import { useReviewRoute } from "./review/use-review-route";
 import type { PanelView } from "./panels/panel-views";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
@@ -44,6 +57,7 @@ import {
   runOutcomeInView,
   undoNotice,
   type Notice,
+  noticeTone,
 } from "./notices/notice-model";
 import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
 import { CanvasDock } from "./toolbar/CanvasDock";
@@ -489,30 +503,6 @@ function WorkbenchBody({
     (href: string) => guardLeave(() => router.push(href)),
     [guardLeave, router],
   );
-  const graphTitleName = graphMenu.openGraph?.name ?? t("graph.main");
-  React.useEffect(() => {
-    const previous = document.title;
-    const title = t("app.title.project", {
-      project: projectName,
-      graph: graphTitleName,
-    });
-    const apply = () => {
-      if (document.title !== title) document.title = title;
-    };
-    apply();
-    // The router writes the route's metadata title on every navigation,
-    // including the `?graph=` replace after a save; keep ours on top.
-    const observer = new MutationObserver(apply);
-    observer.observe(document.head, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-    });
-    return () => {
-      observer.disconnect();
-      document.title = previous;
-    };
-  }, [graphTitleName, projectName]);
   // Projects sorts by when each was last opened.
   React.useEffect(() => {
     if (projectId === null) return;
@@ -715,6 +705,183 @@ function WorkbenchBody({
   const libraryTree = useSWR(["library-tree", workspaceId], () =>
     libraryFoldersApi.listTree(workspaceId),
   );
+  // --- Review (§8): its route, what it reads, and the ways in --------------
+  const reviewOutputs = React.useMemo(
+    () => graphReviewableOutputs(nodes, edges, registry?.artifact_types ?? []),
+    [edges, nodes, registry],
+  );
+  // The open Graph's steps with the output Review opens, for the Runs
+  // panel's "What changed" (B7).
+  const historySteps = React.useMemo(
+    () =>
+      reviewableSteps(nodes, edges).map((step) => ({
+        nodeId: step.id,
+        reviewPort:
+          reviewOutputs.find((output) => output.nodeId === step.id)?.port ??
+          null,
+      })),
+    [edges, nodes, reviewOutputs],
+  );
+  const isReviewable = React.useCallback(
+    (nodeId: string, port: string) =>
+      reviewOutputs.some(
+        (output) => output.nodeId === nodeId && output.port === port,
+      ),
+    [reviewOutputs],
+  );
+  const documentLoaded = scene.cellScene !== null;
+  const reviewRoute = useReviewRoute({
+    isKnown: (nodeId) =>
+      documentLoaded ? nodes.some((node) => node.id === nodeId) : null,
+    onMissing: () =>
+      toastManager.add({ title: t("review.missing"), type: "info" }),
+  });
+  const reviewTarget = reviewRoute.target;
+  const { dismiss: dismissReview } = reviewRoute;
+  // The empty Review is held for the Graph it opened in, so switching Graph
+  // closes it without an effect.
+  const [emptyReviewGraph, setEmptyReviewGraph] = React.useState<string | null>(
+    null,
+  );
+  const emptyReviewOpen =
+    emptyReviewGraph !== null && emptyReviewGraph === openGraphId;
+  const setEmptyReviewOpen = (open: boolean) =>
+    setEmptyReviewGraph(open ? openGraphId : null);
+  const [reviewFilter, setReviewFilter] = React.useState<ReviewFilter>("all");
+  // Duplicate & Edit on an output card opens Review in the editor (§8.1).
+  const [reviewEdit, setReviewEdit] = React.useState(false);
+  const reviewOpen = reviewTarget !== null || emptyReviewOpen;
+  // The last output reviewed in each Graph: where the mode switch returns.
+  const lastReviewedRef = React.useRef(
+    new Map<string, { nodeId: string; port: string }>(),
+  );
+  React.useEffect(() => {
+    if (!reviewTarget || !openGraphId) return;
+    lastReviewedRef.current.set(openGraphId, {
+      nodeId: reviewTarget.nodeId,
+      port: reviewTarget.port,
+    });
+  }, [openGraphId, reviewTarget]);
+  // Switching Graph closes Review by replace (§2.3 rule 3).
+  const reviewGraphRef = React.useRef(openGraphId);
+  React.useEffect(() => {
+    if (reviewGraphRef.current === openGraphId) return;
+    const previous = reviewGraphRef.current;
+    reviewGraphRef.current = openGraphId;
+    // The open Graph arriving on load is not a switch: a reloaded Review
+    // stays open (§8.1).
+    if (previous !== null) dismissReview();
+  }, [dismissReview, openGraphId]);
+  const openReviewAt = React.useCallback(
+    (
+      nodeId: string,
+      port: string,
+      options: {
+        focusOwnsEntry?: boolean;
+        filter?: ReviewFilter;
+        edit?: boolean;
+        index?: number;
+        /** `previous` or a history entry: open in Compare (§7.6). */
+        compare?: string;
+        /** A history entry, shown read-only (Runs' Open output). */
+        history?: string;
+      } = {},
+    ) => {
+      setReviewFilter(options.filter ?? "all");
+      setReviewEdit(options.edit ?? false);
+      setEmptyReviewGraph(null);
+      reviewRoute.open(
+        {
+          nodeId,
+          port,
+          ...(options.index ? { index: options.index } : {}),
+          compare: options.compare ?? null,
+          history: options.history ?? null,
+        },
+        { focusOwnsEntry: options.focusOwnsEntry },
+      );
+    },
+    [reviewRoute],
+  );
+  const openReviewFromCard = React.useCallback(
+    (
+      stepId: string,
+      output: { readonly port: string },
+      focusOwnsEntry: boolean,
+    ) => {
+      if (!isReviewable(stepId, output.port)) return false;
+      openReviewAt(stepId, output.port, { focusOwnsEntry });
+      return true;
+    },
+    [isReviewable, openReviewAt],
+  );
+
+  const openReviewToEdit = React.useCallback(
+    (stepId: string, port: string, index: number, focusOwnsEntry: boolean) => {
+      if (!isReviewable(stepId, port)) return false;
+      openReviewAt(stepId, port, { focusOwnsEntry, edit: true, index });
+      return true;
+    },
+    [isReviewable, openReviewAt],
+  );
+
+  const closeReview = () => {
+    setEmptyReviewOpen(false);
+    if (reviewTarget) reviewRoute.close();
+  };
+  /** Runs `then` once Review's Back has landed, so its entry is gone first. */
+  const leaveReviewThen = (then: () => void) => {
+    if (!reviewTarget) {
+      setEmptyReviewOpen(false);
+      then();
+      return;
+    }
+    let done = false;
+    const land = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("popstate", land);
+      then();
+    };
+    window.addEventListener("popstate", land);
+    reviewRoute.close();
+    // Closed by replace (a shared link): there is no Back to wait for.
+    if (!new URL(window.location.href).searchParams.get("review")) land();
+  };
+  const reviewOutputTitle = reviewTarget
+    ? (nodes
+        .find((node) => node.id === reviewTarget.nodeId)
+        ?.data.spec.outputs.find((port) => port.name === reviewTarget.port)
+        ?.title ?? reviewTarget.port)
+    : null;
+  const graphTitleName = graphMenu.openGraph?.name ?? t("graph.main");
+  React.useEffect(() => {
+    const previous = document.title;
+    // In Review: "Review · {output} · {Project} — Grafy" (§2.3).
+    const title = reviewOutputTitle
+      ? t("review.title", { output: reviewOutputTitle, project: projectName })
+      : t("app.title.project", {
+          project: projectName,
+          graph: graphTitleName,
+        });
+    const apply = () => {
+      if (document.title !== title) document.title = title;
+    };
+    apply();
+    // The router writes the route's metadata title on every navigation,
+    // including the `?graph=` replace after a save; keep ours on top.
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => {
+      observer.disconnect();
+      document.title = previous;
+    };
+  }, [graphTitleName, projectName, reviewOutputTitle]);
+
   const canvas = useCanvasController({
     workspaceId,
     projectId,
@@ -767,6 +934,8 @@ function WorkbenchBody({
     look: cellLook,
     routing: cellRouting,
     updateConfig,
+    openReview: openReviewFromCard,
+    openReviewToEdit: openReviewToEdit,
   });
   const {
     addAnnotation,
@@ -1042,6 +1211,7 @@ function WorkbenchBody({
   };
   const stepsPanel = useStepsPanel({
     workspaceId,
+    document: authoredDocument,
     nodes,
     edges,
     origins: authoredDocument.origins,
@@ -1068,7 +1238,9 @@ function WorkbenchBody({
     openAddKey,
     pickEngineFor,
     runSteps: (ids) => runWorkflow("selected", ids),
-    openLarge: (nodeId) => canvas.focus.setFocusedCardIds([nodeId]),
+    // Opening focus over Review closes Review first (§2.3 rule 2).
+    openLarge: (nodeId) =>
+      leaveReviewThen(() => canvas.focus.setFocusedCardIds([nodeId])),
     showRuns: () => panel.openView("runs"),
     openCall,
     placeOutput: (nodeId, port) =>
@@ -1080,6 +1252,17 @@ function WorkbenchBody({
         typeLabel: null,
         artifactIds: [],
       }),
+    canReview: isReviewable,
+    reviewOutput: (nodeId, port, options) => {
+      const output = port
+        ? { nodeId, port }
+        : reviewOutputs.find((candidate) => candidate.nodeId === nodeId);
+      if (!output || !isReviewable(output.nodeId, output.port)) return;
+      openReviewAt(output.nodeId, output.port, {
+        focusOwnsEntry: canvas.focus.ownsEntry(),
+        filter: options?.failed ? "failed" : "all",
+      });
+    },
     updateArtifactCardRefs: cardCommands.updateArtifactCardRefs,
     applyAuthoringCommands,
     runCommand: (id) => commands.run(id),
@@ -1134,7 +1317,45 @@ function WorkbenchBody({
     );
   })();
 
+  // Review's ways in that need the selection or the canvas (§8.1).
+  const openReviewMode = () => {
+    const target = defaultReviewTarget(
+      reviewOutputs,
+      openGraphId ? (lastReviewedRef.current.get(openGraphId) ?? null) : null,
+      (id) => Boolean(nodeInstanceStates[id]?.last_result_fingerprint),
+    );
+    if (target) {
+      openReviewAt(target.nodeId, target.port, {
+        focusOwnsEntry: canvas.focus.ownsEntry(),
+      });
+    } else {
+      setEmptyReviewOpen(true);
+    }
+  };
+  const selectionReviewTarget = (() => {
+    if (!onlySelectedCardId || selectedNodeIds.length !== 1) return null;
+    const own = reviewOutputs.find(
+      (output) => output.nodeId === onlySelectedCardId,
+    );
+    if (own) return own;
+    const feed = artifactViewers.edges.find(
+      (edge) => edge.target === onlySelectedCardId,
+    );
+    const port = feed?.data?.sourcePortName;
+    return feed && port && isReviewable(feed.source, port)
+      ? { nodeId: feed.source, port }
+      : null;
+  })();
+
   const commandHandlers: CommandHandlers = {
+    "mode.review": () => (reviewOpen ? closeReview() : openReviewMode()),
+    "canvas.review": () => {
+      if (selectionReviewTarget) {
+        openReviewAt(selectionReviewTarget.nodeId, selectionReviewTarget.port, {
+          focusOwnsEntry: canvas.focus.ownsEntry(),
+        });
+      }
+    },
     "canvas.addStep": ({ at }) => {
       setLabPanelOpen(false);
       setLibraryOpen(true, at ?? null);
@@ -1271,6 +1492,98 @@ function WorkbenchBody({
     },
     [nodes],
   );
+  const { session: authSession, logout } = useAuthSession();
+  const reviewView = useReviewSession({
+    workspaceId,
+    projectId,
+    graphId: openGraphId,
+    target: reviewTarget,
+    setIndex: reviewRoute.setIndex,
+    setCompare: reviewRoute.setCompare,
+    currentUserId: authSession.user_id ?? null,
+    close: closeReview,
+    openOutput: (output) =>
+      openReviewAt(output.nodeId, output.port, {
+        focusOwnsEntry: canvas.focus.ownsEntry(),
+      }),
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    registry: registry ?? null,
+    refreshToken: projectRoom.instancesRevision,
+    initialFilter: reviewFilter,
+    runStep:
+      canStartRun && !running
+        ? (nodeId) => runWorkflow("selected", [nodeId])
+        : undefined,
+    runAll:
+      canStartRun && !running ? () => commands.run("run.outOfDate") : undefined,
+    showStep: (nodeId) => {
+      closeReview();
+      showStep(nodeId);
+    },
+    initialEdit: reviewEdit,
+    onInitialEditDone: () => setReviewEdit(false),
+    canCheck: canEditProject,
+    corrections: {
+      document: authoredDocument,
+      canEdit: canEditProject && localAuthoringEnabled,
+      offline:
+        projectRoom.status === "reconnecting" ||
+        projectRoom.status === "stopped",
+      apply: (commands) => applyAuthoringCommands([...commands]),
+      newStepBeside: canvas.newStepBeside,
+      onStepAdded: (nodeId) => {
+        reviewStepAddedRef.current = nodeId;
+      },
+      onSaved: (outOfDate) =>
+        toastManager.add({
+          title: t("review.saved", { count: outOfDate }),
+          type: "success",
+          data: {
+            channel: null,
+            kind: "success",
+            tone: noticeTone("success"),
+            actions:
+              canStartRun && !running
+                ? [
+                    {
+                      label: t("review.run"),
+                      onClick: () => commands.run("run.outOfDate"),
+                    },
+                  ]
+                : [],
+          },
+        }),
+      onError: (message) =>
+        toastManager.add({ title: message, type: "error", priority: "high" }),
+    },
+  });
+  // Review never leaves a held card behind on the hidden canvas (§8.2); a
+  // Corrections step it added is held once the canvas shows again (S1).
+  const reviewStepAddedRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (reviewOpen) {
+      canvasSelection.selectOnly({});
+      return;
+    }
+    const added = reviewStepAddedRef.current;
+    if (added) {
+      reviewStepAddedRef.current = null;
+      canvasSelection.selectOnly({ nodeIds: [added] });
+    }
+  }, [canvasSelection, reviewOpen]);
+  const reviewEditing =
+    reviewOpen &&
+    (reviewView.state.phase.kind === "editing" ||
+      reviewView.state.phase.kind === "saving" ||
+      reviewView.state.phase.kind === "confirmStep" ||
+      reviewView.state.phase.kind === "conflict");
+
   const commands = useWorkbenchCommands({
     context: {
       cardCount: cellScene?.graph.cards.length ?? 0,
@@ -1308,6 +1621,11 @@ function WorkbenchBody({
       canvasLab: canvasLabEnabled,
       projectSaved: projectId !== null,
       canCopyLink: Boolean(copyViewLink),
+      review: {
+        open: reviewOpen,
+        selection: selectionReviewTarget !== null,
+        editing: reviewEditing,
+      },
     },
     selectedCardIds: selectedNodeIds,
     selectedPipeCount: selectedEdgeIdSet.size,
@@ -1340,9 +1658,9 @@ function WorkbenchBody({
     cellCanvasHandle,
     panel.docked && panel.open,
     panel.width,
+    reviewOpen,
   );
 
-  const { session: authSession, logout } = useAuthSession();
   const { data: invitations } = useMyWorkspaceInvitations(authSession.user_id);
   const helpExtraItems = [
     ...(commands.states["dev.canvasLab"].visible
@@ -1411,6 +1729,17 @@ function WorkbenchBody({
       projectSheetOpen={projectSheetOpen}
       onOpenProjectSheet={() =>
         openFromCompact(() => setProjectSheetOpen(true))
+      }
+      modeSwitch={
+        compact ? null : (
+          <ModeSwitch
+            mode={reviewOpen ? "review" : "canvas"}
+            onChange={(mode) => {
+              if (mode === "review" && !reviewOpen) openReviewMode();
+              if (mode === "canvas" && reviewOpen) closeReview();
+            }}
+          />
+        )
       }
       run={
         <RunButton
@@ -1508,6 +1837,18 @@ function WorkbenchBody({
               pickEngineFor(nodeId);
             else if (nodeId) showStep(nodeId);
           },
+          historySteps,
+          onShowStep: showStep,
+          onOpenOutput: (nodeId, port, entryId) =>
+            openReviewAt(nodeId, port, {
+              focusOwnsEntry: canvas.focus.ownsEntry(),
+              history: entryId,
+            }),
+          onCompareWithNow: (nodeId, port, entryId) =>
+            openReviewAt(nodeId, port, {
+              focusOwnsEntry: canvas.focus.ownsEntry(),
+              compare: entryId,
+            }),
         },
       }}
     />
@@ -1522,7 +1863,12 @@ function WorkbenchBody({
   const canvasRegion = (
     <section
       ref={canvasSectionRef}
-      {...stylex.props(layoutStyles.canvas)}
+      // Under Review the canvas keeps its box, hidden and inert (§8.2).
+      inert={reviewOpen}
+      {...stylex.props(
+        layoutStyles.canvas,
+        reviewOpen && layoutStyles.canvasHidden,
+      )}
       aria-label={t("canvas.region")}
       onPointerDownCapture={canvasMenuTrigger.onPointerDownCapture}
       onContextMenu={canvasMenuTrigger.onContextMenu}
@@ -1537,7 +1883,11 @@ function WorkbenchBody({
         />
       ) : null}
       <CanvasHost
-        canvas={canvas.canvasProps}
+        canvas={
+          reviewOpen && canvas.canvasProps
+            ? { ...canvas.canvasProps, editable: false }
+            : canvas.canvasProps
+        }
         selectionLinks={selectionLinks.context}
         discovery={canvas.discovery}
         pipeInspector={canvas.pipeInspector}
@@ -1611,40 +1961,43 @@ function WorkbenchBody({
         />
       </div>
     ) : null;
-  const tabOrSelectionBar = !compact ? null : holding ? (
-    <SelectionActionBar
-      commands={commands}
-      name={heldCardName}
-      onMore={(ids) => openFromCompact(() => setMoreSheetIds(ids))}
-    />
-  ) : (
-    <CompactTabBar
-      open={panel.open}
-      view={panel.view}
-      onToggleView={togglePanelView}
-      onAdd={
-        canEditProject && localAuthoringEnabled
-          ? () =>
-              openFromCompact(() => {
-                closeFloating();
-                setAddSheetOpen(true);
-              })
-          : undefined
-      }
-      addOpen={addSheetOpen}
-      badgeState={{
-        running,
-        attention: stepsPanel.model.attention.length,
-        uploading: canvasUpload !== null,
-      }}
-    />
-  );
-  const bottomBar = compact ? (
-    <>
-      {holding ? null : runStrip}
-      {tabOrSelectionBar}
-    </>
-  ) : null;
+  const tabOrSelectionBar =
+    !compact || reviewOpen ? null : holding ? (
+      <SelectionActionBar
+        commands={commands}
+        name={heldCardName}
+        onMore={(ids) => openFromCompact(() => setMoreSheetIds(ids))}
+      />
+    ) : (
+      <CompactTabBar
+        open={panel.open}
+        view={panel.view}
+        onToggleView={togglePanelView}
+        onAdd={
+          canEditProject && localAuthoringEnabled
+            ? () =>
+                openFromCompact(() => {
+                  closeFloating();
+                  setAddSheetOpen(true);
+                })
+            : undefined
+        }
+        addOpen={addSheetOpen}
+        onReview={openReviewMode}
+        badgeState={{
+          running,
+          attention: stepsPanel.model.attention.length,
+          uploading: canvasUpload !== null,
+        }}
+      />
+    );
+  const bottomBar =
+    compact && !reviewOpen ? (
+      <>
+        {holding ? null : runStrip}
+        {tabOrSelectionBar}
+      </>
+    ) : null;
 
   // The run outcome notice (§7.1 Finished, §7.4): only for your own Run, and
   // not while Steps or Runs, which show the same thing, is open.
@@ -1652,6 +2005,32 @@ function WorkbenchBody({
   React.useEffect(() => {
     if (runOutcome && runsInView) clearRunOutcome();
   }, [clearRunOutcome, runOutcome, runsInView]);
+  // Run finished: Review the last target's output, or compare it with the
+  // one before (§7.1, §8.1), when B7 has an earlier one.
+  const runReviewTarget = (() => {
+    if (runOutcome?.status !== "succeeded") return null;
+    // The last step of the Run that has something to review, and its first
+    // reviewable output (as the selection's Review picks).
+    const last = [...reviewOutputs]
+      .reverse()
+      .find((output) => progressSnapshot.includes(output.nodeId));
+    return last
+      ? (reviewOutputs.find((output) => output.nodeId === last.nodeId) ?? null)
+      : null;
+  })();
+  const runTargetHistory = useOutputHistory({
+    workspaceId,
+    projectId,
+    graphId: openGraphId,
+    nodeId: runReviewTarget?.nodeId ?? null,
+    fingerprint: runReviewTarget
+      ? (nodeInstanceStates[runReviewTarget.nodeId]?.last_result_fingerprint ??
+        null)
+      : null,
+  });
+  const runCanCompare =
+    runReviewTarget !== null &&
+    canCompare(runTargetHistory.data?.entries ?? [], runReviewTarget.port);
   const runNotice: Notice | null = (() => {
     if (!runOutcome || running || runsInView || runOutcome.documentMoved) {
       return null;
@@ -1670,6 +2049,37 @@ function WorkbenchBody({
         channel: "run",
         kind: "success",
         title: t("notice.run.done", { count: done }),
+        actions: runReviewTarget
+          ? [
+              {
+                label: t("notice.run.review"),
+                onClick: () => {
+                  clearRunOutcome();
+                  openReviewAt(runReviewTarget.nodeId, runReviewTarget.port, {
+                    focusOwnsEntry: canvas.focus.ownsEntry(),
+                  });
+                },
+              },
+              ...(runCanCompare
+                ? [
+                    {
+                      label: t("notice.run.compare"),
+                      onClick: () => {
+                        clearRunOutcome();
+                        openReviewAt(
+                          runReviewTarget.nodeId,
+                          runReviewTarget.port,
+                          {
+                            focusOwnsEntry: canvas.focus.ownsEntry(),
+                            compare: COMPARE_PREVIOUS,
+                          },
+                        );
+                      },
+                    },
+                  ]
+                : []),
+            ]
+          : undefined,
         ...dismiss,
       };
     }
@@ -1830,6 +2240,15 @@ function WorkbenchBody({
       bottomBar={bottomBar}
       panel={panelHost}
       canvas={canvasRegion}
+      review={
+        reviewOpen ? (
+          <ReviewMode
+            view={reviewView}
+            compact={compact}
+            onBack={closeReview}
+          />
+        ) : null
+      }
     >
       <span
         role="status"
@@ -2095,39 +2514,4 @@ function useRevealHeldCard(
     });
     return () => window.cancelAnimationFrame(frame);
   }, [cardId, handle, sectionRef]);
-}
-
-/**
- * Keeps the world point at the canvas centre in place while the canvas's
- * width changes under a docked panel (§10.7): the centre is read when the
- * panel state changes, and restored on every resize of the canvas region
- * until the motion settles.
- */
-function useKeepCanvasCentre(
-  sectionRef: React.RefObject<HTMLElement | null>,
-  handle: CellCanvasHandle | null,
-  dockedOpen: boolean,
-  width: number,
-): void {
-  const previous = React.useRef({ dockedOpen, width });
-  React.useLayoutEffect(() => {
-    const was = previous.current;
-    previous.current = { dockedOpen, width };
-    if (was.dockedOpen === dockedOpen && was.width === width) return;
-    if (!dockedOpen && !was.dockedOpen) return;
-    const section = sectionRef.current;
-    if (!handle || !section || typeof ResizeObserver === "undefined") return;
-    const centre = handle.viewCenter();
-    const restore = () => handle.viewAt(centre.x, centre.y, centre.zoom);
-    const observer = new ResizeObserver(restore);
-    observer.observe(section);
-    const stop = window.setTimeout(
-      () => observer.disconnect(),
-      SIDE_PANEL_MOTION_MS + 200,
-    );
-    return () => {
-      window.clearTimeout(stop);
-      observer.disconnect();
-    };
-  }, [dockedOpen, handle, sectionRef, width]);
 }

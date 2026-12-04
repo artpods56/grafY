@@ -232,3 +232,54 @@ export function runsModel(input: RunsModelInput): RunsModel {
   }
   return { now, earlier, empty: rows.length === 0 };
 }
+
+/** A step whose output this Run changed (B7 `run_id`), and how to reach it. */
+export interface ChangedStep {
+  readonly nodeId: string;
+  readonly title: string;
+  /** The history entry this Run recorded. */
+  readonly entryId: string;
+  /** It is still the output the step shows (no Compare with now). */
+  readonly current: boolean;
+  /** The output Review opens; null when it has no reviewable output. */
+  readonly port: string | null;
+}
+
+/**
+ * The steps whose output a Run changed (§7.3 Expand): each step's newest
+ * history entry recorded by that Run, in the order the steps are given.
+ */
+export function changedSteps(
+  runId: string,
+  steps: readonly {
+    readonly nodeId: string;
+    readonly reviewPort: string | null;
+  }[],
+  historyByNode: Readonly<
+    Record<
+      string,
+      readonly {
+        readonly id: string;
+        readonly run_id: string | null;
+        readonly current: boolean;
+      }[]
+    >
+  >,
+  nodeTitles: Readonly<Record<string, string>>,
+): ChangedStep[] {
+  return steps.flatMap((step) => {
+    const entry = historyByNode[step.nodeId]?.find(
+      (candidate) => candidate.run_id === runId,
+    );
+    if (!entry) return [];
+    return [
+      {
+        nodeId: step.nodeId,
+        title: nodeTitles[step.nodeId] ?? t("runs.what.unknown"),
+        entryId: entry.id,
+        current: entry.current,
+        port: step.reviewPort,
+      },
+    ];
+  });
+}

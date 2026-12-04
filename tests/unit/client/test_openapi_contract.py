@@ -22,6 +22,8 @@ from grafy_client import (
     GeoRender,
     ImageInfo,
     InstanceKey,
+    InstanceHistory,
+    InstanceHistoryEntry,
     InstanceResult,
     InstanceState,
     LibraryFolder,
@@ -420,6 +422,13 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
             "InstanceResultResponse",
         ),
         (
+            base + "/{project_id}/instance-history",
+            "get",
+            None,
+            "200",
+            "InstanceHistoryResponse",
+        ),
+        (
             agent_base + "/conversations",
             "post",
             ("application/json", "StartAgentConversationRequest"),
@@ -553,6 +562,12 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         (InstanceKey, "InstanceKeyResponse", frozenset()),
         (InstanceState, "InstanceStateResponse", frozenset()),
         (InstanceResult, "InstanceResultResponse", frozenset({"outputs"})),
+        (
+            InstanceHistoryEntry,
+            "InstanceHistoryEntryResponse",
+            frozenset({"outputs"}),
+        ),
+        (InstanceHistory, "InstanceHistoryResponse", frozenset()),
         (Workspace, "WorkspaceResponse", frozenset()),
         (ProjectSummary, "ProjectSummaryResponse", frozenset()),
         # One client model reads both target kinds; the storage kind only makes

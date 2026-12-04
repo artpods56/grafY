@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
 import {
   ChevronRight,
@@ -21,7 +22,7 @@ import { Notice } from "@/components/ui/notice";
 import { Progress } from "@/components/ui/progress";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { phoneTouch } from "@/components/ui/touch-target";
-import type { RunList } from "@/lib/api";
+import { getInstanceHistory, type RunList } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -34,7 +35,12 @@ import type { FailureAction } from "../../run/failure-copy";
 import type { PanelContext } from "../panel-module";
 import { PanelMessage } from "../PanelMessage";
 
-import { runsModel, type RunRow, type RunsScope } from "./runs-model";
+import {
+  changedSteps,
+  runsModel,
+  type RunRow,
+  type RunsScope,
+} from "./runs-model";
 
 /** The no-room fallback poll while a Run is still active (§7.3 Data). */
 const ACTIVE_RUN_REFRESH_MS = 4000;
@@ -179,7 +185,129 @@ const s = stylex.create({
     color: tokens.colorMuted,
     fontSize: tokens.fontSizeSm,
   },
+  changed: {
+    display: "grid",
+    gap: tokens.space1,
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  changedRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: tokens.space1,
+    fontSize: tokens.fontSizeSm,
+    color: tokens.colorText,
+  },
+  changedTitle: {
+    flexBasis: "100%",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  expanders: { display: "flex", gap: tokens.space3 },
 });
+
+/**
+ * The steps whose output this Run changed (§7.3 Expand, B7 `run_id`), each
+ * with Show step · Open output · Compare with now. History is per step, so
+ * this reads each step of the open Graph's history once, when expanded.
+ */
+function ChangedSteps({
+  runId,
+  ctx,
+  workspaceId,
+  projectId,
+  graphId,
+  nodeTitles,
+}: {
+  runId: string;
+  ctx: NonNullable<PanelContext["runs"]>;
+  workspaceId: string;
+  projectId: string;
+  graphId: string;
+  nodeTitles: Readonly<Record<string, string>>;
+}) {
+  const steps = ctx.historySteps ?? [];
+  const ids = steps.map((step) => step.nodeId).join(",");
+  const { data, error } = useSWR(
+    ["run-changed-steps", workspaceId, projectId, graphId, runId, ids] as const,
+    async () => {
+      const lists = await Promise.all(
+        steps.map((step) =>
+          getInstanceHistory(workspaceId, projectId, {
+            graphId,
+            nodeId: step.nodeId,
+          })
+            .then((history) => [step.nodeId, history.entries] as const)
+            .catch(() => [step.nodeId, []] as const),
+        ),
+      );
+      return Object.fromEntries(lists);
+    },
+  );
+  if (error) return <span role="status">{t("runs.changed.error")}</span>;
+  if (!data) return <span role="status">{t("runs.changed.loading")}</span>;
+  const changed = changedSteps(runId, steps, data, nodeTitles);
+  if (changed.length === 0) {
+    return <span role="status">{t("runs.changed.none")}</span>;
+  }
+  return (
+    <ul aria-label={t("runs.changed.label")} {...stylex.props(s.changed)}>
+      {changed.map((step) => (
+        <li
+          key={step.nodeId}
+          data-run-changed-step=""
+          {...stylex.props(s.changedRow)}
+        >
+          <span {...stylex.props(s.changedTitle)}>
+            {step.current
+              ? t("runs.changed.current", { step: step.title })
+              : step.title}
+          </span>
+          {ctx.onShowStep ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              xstyle={phoneTouch.on}
+              onClick={() => ctx.onShowStep?.(step.nodeId)}
+            >
+              {t("runs.action.showStep")}
+            </Button>
+          ) : null}
+          {step.port && ctx.onOpenOutput ? (
+            <Button
+              size="xs"
+              variant="secondary"
+              xstyle={phoneTouch.on}
+              onClick={() =>
+                step.port &&
+                ctx.onOpenOutput?.(step.nodeId, step.port, step.entryId)
+              }
+            >
+              {t("runs.action.openOutput")}
+            </Button>
+          ) : null}
+          {step.port && !step.current && ctx.onCompareWithNow ? (
+            <Button
+              size="xs"
+              variant="secondary"
+              xstyle={phoneTouch.on}
+              onClick={() =>
+                step.port &&
+                ctx.onCompareWithNow?.(step.nodeId, step.port, step.entryId)
+              }
+            >
+              {t("runs.action.compareWithNow")}
+            </Button>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 const TONE_ICON = {
   working: LoaderCircle,
@@ -261,6 +389,9 @@ export function RunsPanel(context: PanelContext) {
 
   const rowProps = {
     ctx,
+    workspaceId,
+    projectId,
+    nodeTitles,
     openGraphId: graphId,
     onRunAgain: (row: RunRow) => ctx?.onRunAgain(row.graphId, row.targetIds),
   };
@@ -378,15 +509,27 @@ const ROW_FAILURE_ACTIONS = new Set<FailureAction>([
 function RunRowView({
   row,
   ctx,
+  workspaceId,
+  projectId,
+  nodeTitles,
   openGraphId,
   onRunAgain,
 }: {
   row: RunRow;
   ctx: PanelContext["runs"];
+  workspaceId: string;
+  projectId: string;
+  nodeTitles: Readonly<Record<string, string>>;
   openGraphId: string | null;
   onRunAgain: (row: RunRow) => void;
 }) {
   const [open, setOpen] = React.useState(false);
+  const [changedOpen, setChangedOpen] = React.useState(false);
+  const canShowChanged =
+    !row.active &&
+    row.graphId === openGraphId &&
+    ctx !== undefined &&
+    (ctx.historySteps?.length ?? 0) > 0;
   const Icon = TONE_ICON[row.tone];
   const canStop =
     row.active &&
@@ -435,19 +578,49 @@ function RunRowView({
             {failureButton(row, ctx, openGraphId, onRunAgain)}
           </span>
         ) : null}
-        <button
-          type="button"
-          aria-expanded={open}
-          {...stylex.props(s.expand)}
-          onClick={() => setOpen((value) => !value)}
-        >
-          <ChevronRight
-            size={12}
-            aria-hidden="true"
-            {...stylex.props(open ? s.chevronOpen : null)}
-          />
-          {t("runs.action.details")}
-        </button>
+        <span {...stylex.props(s.expanders)}>
+          {canShowChanged ? (
+            <button
+              type="button"
+              aria-expanded={changedOpen}
+              data-run-changed=""
+              {...stylex.props(s.expand)}
+              onClick={() => setChangedOpen((value) => !value)}
+            >
+              <ChevronRight
+                size={12}
+                aria-hidden="true"
+                {...stylex.props(changedOpen ? s.chevronOpen : null)}
+              />
+              {t("runs.changed.toggle")}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-expanded={open}
+            {...stylex.props(s.expand)}
+            onClick={() => setOpen((value) => !value)}
+          >
+            <ChevronRight
+              size={12}
+              aria-hidden="true"
+              {...stylex.props(open ? s.chevronOpen : null)}
+            />
+            {t("runs.action.details")}
+          </button>
+        </span>
+        {changedOpen && canShowChanged && ctx && openGraphId ? (
+          <span {...stylex.props(s.details)}>
+            <ChangedSteps
+              runId={row.id}
+              ctx={ctx}
+              workspaceId={workspaceId}
+              projectId={projectId}
+              graphId={openGraphId}
+              nodeTitles={nodeTitles}
+            />
+          </span>
+        ) : null}
         {open ? (
           <span {...stylex.props(s.details)}>
             <span {...stylex.props(s.id)}>

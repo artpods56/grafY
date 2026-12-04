@@ -49,6 +49,10 @@ from grafy_persistence.adapters.repositories.credentials import (
 from grafy_core.ports.node_secrets import (
     NodeSecretUnitOfWorkPort,
 )
+from grafy_core.ports.output_checks import (
+    OutputCheckRepositoryPort,
+    OutputCheckUnitOfWorkPort,
+)
 from grafy_core.ports.projects import ProjectRepositoryPort, ProjectUnitOfWorkPort
 from grafy_core.ports.library import LibraryUnitOfWorkPort
 from grafy_core.ports.runs import (
@@ -74,6 +78,7 @@ from grafy_persistence.adapters.repositories import (
     SqlUploadRepository,
     SqlLibraryFolderRepository,
     SqlCollaborationRepository,
+    SqlOutputCheckRepository,
 )
 
 
@@ -96,6 +101,7 @@ class _SqlAlchemyUnitOfWorkState:
     uploads: UploadRepositoryPort
     library_folders: LibraryFolderRepositoryPort
     collaboration: CollaborationRepositoryPort
+    output_checks: OutputCheckRepositoryPort
 
 
 logger = logging.getLogger(__name__)
@@ -212,6 +218,7 @@ class SqlAlchemyUnitOfWork(
     IdentityUnitOfWorkPort,
     UploadUnitOfWorkPort,
     CollaborationUnitOfWorkPort,
+    OutputCheckUnitOfWorkPort,
 ):
     """Task-local transactions for Projects, Runs, results, and Workspace-owned data."""
 
@@ -315,6 +322,11 @@ class SqlAlchemyUnitOfWork(
     def collaboration(self) -> CollaborationRepositoryPort:
         return self._entered_state().collaboration
 
+    @property
+    @override
+    def output_checks(self) -> OutputCheckRepositoryPort:
+        return self._entered_state().output_checks
+
     @override
     async def __aenter__(self) -> "SqlAlchemyUnitOfWork":
         if self._state.get() is not None:
@@ -341,6 +353,7 @@ class SqlAlchemyUnitOfWork(
                 uploads=SqlUploadRepository(session),
                 library_folders=SqlLibraryFolderRepository(session),
                 collaboration=SqlCollaborationRepository(session),
+                output_checks=SqlOutputCheckRepository(session),
             )
         )
         return self

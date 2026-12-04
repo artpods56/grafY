@@ -70,8 +70,9 @@ function downloadFormat(
 /**
  * One stored output of a step (§7.5): "Transcription · Text · 3 h ago", its
  * size, dimmed with "From an earlier version of this step" when the step has
- * changed since. **Place on canvas** is the primary action until Review
- * arrives; the row drags onto the canvas with the Library's payload (S8).
+ * changed since. **Review** is the primary action for an output Review reads
+ * (§7.5); others keep **Place on canvas**. The row drags onto the canvas with
+ * the Library's payload (S8).
  */
 export function OutputRow({
   workspaceId,
@@ -84,6 +85,7 @@ export function OutputRow({
   canSave,
   onShow,
   onPlace,
+  onReview,
   onSave,
 }: {
   readonly workspaceId: string;
@@ -96,6 +98,8 @@ export function OutputRow({
   readonly canSave: boolean;
   readonly onShow: () => void;
   readonly onPlace: () => void;
+  /** Opens Review of this output; absent when Review does not read it. */
+  readonly onReview?: () => void;
   readonly onSave: () => void;
 }) {
   const typeLabel = formatArtifactTypeLabel(
@@ -140,7 +144,16 @@ export function OutputRow({
         </span>
       </span>
       <span {...stylex.props(s.actions)}>
-        {canEdit ? (
+        {onReview ? (
+          <Button
+            variant="secondary"
+            size="xs"
+            xstyle={phoneTouch.on}
+            onClick={onReview}
+          >
+            {t("selection.review")}
+          </Button>
+        ) : canEdit ? (
           <Button
             variant="secondary"
             size="xs"

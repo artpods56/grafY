@@ -283,3 +283,100 @@ export function listNodeFieldOptions(
     { signal },
   );
 }
+
+// --- Review: Checked marks and output history -------------------------------
+
+export type OutputCheck = components["schemas"]["OutputCheckResponse"];
+export type OutputCheckList = components["schemas"]["OutputCheckListResponse"];
+export type OutputCheckWrite = components["schemas"]["OutputCheckWriteItem"];
+export type InstanceHistory = components["schemas"]["InstanceHistoryResponse"];
+export type InstanceHistoryEntry =
+  components["schemas"]["InstanceHistoryEntryResponse"];
+
+/** One output port of one step: what a Checked mark is about. */
+export interface OutputPortAddress {
+  graphId: string;
+  nodeId: string;
+  port: string;
+}
+
+function projectPath(workspaceId: string, projectId: string, suffix: string) {
+  return `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}${suffix}`;
+}
+
+/** The Checked marks on one output port, each naming who checked it. */
+export function getOutputChecks(
+  workspaceId: string,
+  projectId: string,
+  output: OutputPortAddress,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({
+    graph_id: output.graphId,
+    node_id: output.nodeId,
+    port: output.port,
+  });
+  return request<OutputCheckList>(
+    "GET",
+    `${projectPath(workspaceId, projectId, "/output-checks")}?${query}`,
+    { signal },
+  );
+}
+
+/**
+ * Mark items of one output as checked, all at once or not at all. There is no
+ * DELETE: an item with `seen_artifact_id: null` removes its mark. An `index:`
+ * key needs the `source_sequence_id` of the list it was read on.
+ */
+export function putOutputChecks(
+  workspaceId: string,
+  projectId: string,
+  output: OutputPortAddress,
+  items: readonly OutputCheckWrite[],
+  signal?: AbortSignal,
+) {
+  return request<void>(
+    "PUT",
+    projectPath(workspaceId, projectId, "/output-checks"),
+    {
+      body: {
+        graph_id: output.graphId,
+        node_id: output.nodeId,
+        port: output.port,
+        items,
+      },
+      signal,
+    },
+  );
+}
+
+/**
+ * The outputs one step instance had, newest first (at most 20), with the
+ * settings and Run that produced each. `current` marks the one the step shows
+ * now, which is not always the newest.
+ */
+export function getInstanceHistory(
+  workspaceId: string,
+  projectId: string,
+  instance: {
+    graphId: string;
+    nodeId: string;
+    callPath?: readonly string[];
+    limit?: number;
+  },
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({
+    graph_id: instance.graphId,
+    node_id: instance.nodeId,
+  });
+  for (const segment of instance.callPath ?? []) {
+    query.append("call_path", segment);
+  }
+  if (instance.limit !== undefined) query.set("limit", String(instance.limit));
+  return request<InstanceHistory>(
+    "GET",
+    `${projectPath(workspaceId, projectId, "/instance-history")}?${query}`,
+    { signal },
+  );
+}

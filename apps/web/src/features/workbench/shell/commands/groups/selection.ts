@@ -34,7 +34,9 @@ export const selectionCommands = [
     id: "canvas.review",
     labelKey: "selection.review",
     icon: BookOpenCheck,
-    surfaces: ["sel", "ctx"],
+    // The held step's first reviewable output, or the held output card's.
+    shortcut: { key: "r" },
+    surfaces: ["sel", "ctx", "kbd"],
     group: "selection",
   },
   {

@@ -11,6 +11,9 @@ import { layoutStyles as s } from "./layout.styles";
  * The Project frame (§3.4, §4 F10): bar · activity bar · panel · canvas ·
  * notices · dialogs, as siblings in one `main`.
  *
+ * Review (§8.2) is the canvas region's sibling too: while it is open the
+ * canvas stays mounted underneath, hidden and inert, never `display: none`.
+ *
  * The panel host, notice host and dialogs are siblings of the canvas region,
  * never inside `CellCanvas`: the canvas root's pointer handler has no
  * containment check, and React bubbles events from portals along the React
@@ -24,6 +27,7 @@ export function WorkbenchLayout({
   bottomBar,
   panel,
   canvas,
+  review,
   children,
 }: {
   bar: React.ReactNode;
@@ -35,6 +39,8 @@ export function WorkbenchLayout({
   panel: React.ReactNode;
   /** The canvas region (`section aria-label="Canvas"`), drawn by the Workbench. */
   canvas: React.ReactNode;
+  /** Review mode over the canvas's region, when it is open. */
+  review?: React.ReactNode;
   /** Notices, dialogs, menus and the other hosts that float over the frame. */
   children?: React.ReactNode;
 }) {
@@ -47,6 +53,11 @@ export function WorkbenchLayout({
       ) : null}
       {panel}
       {canvas}
+      {review ? (
+        <div data-review-region="" {...stylex.props(s.review)}>
+          {review}
+        </div>
+      ) : null}
       {bottomBar}
       {children}
     </main>

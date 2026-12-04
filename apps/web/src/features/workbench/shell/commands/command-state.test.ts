@@ -236,4 +236,46 @@ describe("commandStates", () => {
       label: "Back to Main",
     });
   });
+
+  it("offers Review on a step with a reviewable output, and nothing that edits the canvas while Review is open (R14)", () => {
+    const step = [cardFacts()];
+    expect(commandStates(testContext(step))["canvas.review"].visible).toBe(
+      false,
+    );
+    expect(
+      commandStates(
+        testContext(step, { review: { open: false, selection: true } }),
+      )["canvas.review"].visible,
+    ).toBe(true);
+
+    const open = commandStates(
+      testContext(step, { review: { open: true, selection: true } }),
+    );
+    for (const id of [
+      "canvas.delete",
+      "canvas.openLarge",
+      "canvas.addStep",
+      "canvas.selectAll",
+      "canvas.review",
+      "canvas.fit",
+    ] as const) {
+      expect(open[id].visible).toBe(false);
+    }
+    expect(open["run.outOfDate"].visible).toBe(true);
+    expect(open["mode.review"].enabled).toBe(true);
+    expect(open["review.next"].visible).toBe(true);
+    expect(open["panel.steps"].visible).toBe(true);
+    expect(open["review.check"].visible).toBe(true);
+  });
+
+  it("⌘↵ runs in Review, but not while a correction is being edited", () => {
+    const step = [cardFacts()];
+    const editing = commandStates(
+      testContext(step, {
+        review: { open: true, selection: false, editing: true },
+      }),
+    );
+    expect(editing["run.outOfDate"].visible).toBe(false);
+    expect(editing["review.saveNext"].visible).toBe(true);
+  });
 });

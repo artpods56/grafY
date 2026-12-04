@@ -15,6 +15,11 @@ export interface FocusRoute {
   focusedCardIds: readonly string[];
   /** Opens (push), changes (replace) or, with `[]`, closes (back) focus. */
   setFocusedCardIds: (next: readonly string[]) => void;
+  /**
+   * Whether the current history entry is the one focus pushed: Review, opened
+   * over focus, takes that entry over (and goes back over it on close).
+   */
+  ownsEntry: () => boolean;
 }
 
 /**
@@ -48,5 +53,10 @@ export function useFocusRoute(): FocusRoute {
     writerRef.current.write(next.length > 0 ? next.join(",") : null);
   }, []);
 
-  return { focusedCardIds, setFocusedCardIds };
+  const ownsEntry = React.useCallback(
+    () => writerRef.current?.ownsEntry() ?? false,
+    [],
+  );
+
+  return { focusedCardIds, setFocusedCardIds, ownsEntry };
 }

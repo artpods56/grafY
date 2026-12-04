@@ -61,4 +61,15 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
   await expect(
     node.getByRole("status", { name: "Text input done", exact: true }),
   ).toBeVisible();
+
+  // The Review tab opens Review; its ‹ returns to the canvas and the tab bar.
+  await screen
+    .getByRole("navigation", { name: "Project tabs" })
+    .getByRole("button", { name: "Review", exact: true })
+    .click();
+  await expect(screen.getByRole("region", { name: "Review" })).toBeVisible();
+  await screen.getByRole("button", { name: "Back to canvas" }).click();
+  await expect(
+    screen.getByRole("navigation", { name: "Project tabs" }),
+  ).toBeVisible();
 });

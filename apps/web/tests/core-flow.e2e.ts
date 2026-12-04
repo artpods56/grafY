@@ -103,4 +103,16 @@ test("sign in, create a Graph, and run after a live edit", async ({
   await expect(
     screen.getByRole("button", { name: "Up to date", exact: true }),
   ).toBeVisible();
+
+  // A text output's row opens Review of it (§15.3 #25); Esc closes it.
+  await browser
+    .locator('[data-cell-card="true"] [data-appendix-output-action]')
+    .first()
+    .click();
+  await expect(browser).toHaveURL(/[?&]review=[^&]+/);
+  await expect(browser).toHaveURL(/[?&]output=[^&]+/);
+  const review = screen.getByRole("region", { name: "Review" });
+  await expect(review).toBeVisible();
+  await review.getByRole("button", { name: "Go to Item" }).press("Escape");
+  await expect(browser).not.toHaveURL(/[?&]review=/);
 });

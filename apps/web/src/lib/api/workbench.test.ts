@@ -8,7 +8,10 @@ import {
   getArtifactTableCell,
   getArtifactTablePage,
   getArtifactTableSchema,
+  getInstanceHistory,
+  getOutputChecks,
   listNodeFieldOptions,
+  putOutputChecks,
   queryArtifactGeoFeatures,
   queryArtifactTablePage,
   uploadFile,
@@ -279,5 +282,107 @@ describe("node field options API", () => {
     );
     expect(result.status).toBe("ok");
     expect(result.options).toEqual([{ value: "gpt-4.1-mini", label: null }]);
+  });
+});
+
+const PROJECT_ID = "project/1";
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("Review's Checked marks", () => {
+  it("reads the marks of one output port", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ checks: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getOutputChecks(WORKSPACE_ID, PROJECT_ID, {
+      graphId: "graph/1",
+      nodeId: "node 1",
+      port: "items",
+    });
+
+    expect(result).toEqual({ checks: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/output-checks?graph_id=graph%2F1&node_id=node+1&port=items",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("marks and unmarks in one PUT, unmarking with a null reading", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await putOutputChecks(
+      WORKSPACE_ID,
+      PROJECT_ID,
+      { graphId: "graph-1", nodeId: "node-1", port: "items" },
+      [
+        { item_key: "source-a", seen_artifact_id: "artifact-a" },
+        {
+          item_key: "index:3",
+          seen_artifact_id: null,
+          source_sequence_id: "sequence-1",
+        },
+      ],
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/output-checks",
+    );
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body as string)).toEqual({
+      graph_id: "graph-1",
+      node_id: "node-1",
+      port: "items",
+      items: [
+        { item_key: "source-a", seen_artifact_id: "artifact-a" },
+        {
+          item_key: "index:3",
+          seen_artifact_id: null,
+          source_sequence_id: "sequence-1",
+        },
+      ],
+    });
+  });
+});
+
+describe("output history", () => {
+  it("names the instance by Graph, node and call path", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ entries: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getInstanceHistory(WORKSPACE_ID, PROJECT_ID, {
+      graphId: "graph-1",
+      nodeId: "node-1",
+      callPath: ["call-a", "call-b"],
+      limit: 5,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/instance-history?graph_id=graph-1&node_id=node-1&call_path=call-a&call_path=call-b&limit=5",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("leaves the call path and limit out for a root instance", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ entries: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getInstanceHistory(WORKSPACE_ID, PROJECT_ID, {
+      graphId: "graph-1",
+      nodeId: "node-1",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/instance-history?graph_id=graph-1&node_id=node-1",
+      expect.objectContaining({ method: "GET" }),
+    );
   });
 });

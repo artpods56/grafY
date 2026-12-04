@@ -223,6 +223,11 @@ export function StepRow({
               canSave={panel.canSave}
               onShow={onShow}
               onPlace={() => steps.onPlaceOutput(row.id, output.port)}
+              onReview={
+                steps.onReviewOutput && steps.canReview?.(row.id, output.port)
+                  ? () => steps.onReviewOutput?.(row.id, output.port)
+                  : undefined
+              }
               onSave={() => steps.onSaveOutput(row.id, output)}
             />
           ))}

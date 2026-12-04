@@ -236,3 +236,33 @@ describe("engineHost", () => {
     expect(engineHost(null)).toBeNull();
   });
 });
+
+describe("stepsModel raw-port line", () => {
+  it("flags a step reading a corrected output without its corrections", () => {
+    const model = stepsModel(
+      input({
+        nodes: [
+          node("read", 0, 0, { title: "Read document" }),
+          node("fix", 100, 0, { title: "Corrections" }),
+          node("csv", 200, 0, { title: "Save as CSV" }),
+        ],
+        edges: [edge("read", "fix"), edge("read", "csv")],
+        states: {
+          read: state("fresh"),
+          fix: state("fresh"),
+          csv: state("fresh"),
+        },
+        rawPortReads: [{ edgeId: "e3", consumerId: "csv", producerId: "read" }],
+      }),
+    );
+    const line = model.attention.find((item) => item.nodeId === "csv");
+    expect(line).toMatchObject({
+      sentence:
+        "Save as CSV reads Read document's text without your corrections.",
+      action: "steps.useCorrected",
+      actionLabel: "Use corrected text",
+      edgeId: "e3",
+    });
+    expect(model.rows.find((row) => row.id === "csv")?.attention).toBe(true);
+  });
+});

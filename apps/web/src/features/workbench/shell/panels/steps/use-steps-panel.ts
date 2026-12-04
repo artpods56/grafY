@@ -25,6 +25,12 @@ import type { CommandId } from "../../commands/registry";
 import type { EngineKeyState, PreflightBlock } from "../../run/run-preflight";
 import type { StepsPanelContext } from "../panel-module";
 
+import {
+  planUseCorrected,
+  rawPortReads,
+  type CorrectionsDocument,
+} from "../../review/corrections-commands";
+import { createUuid } from "../../../authoring/uuid";
 import { planRemoveFromList, removeFromListConfirm } from "./remove-from-list";
 import {
   engineHost,
@@ -64,12 +70,16 @@ export interface StepsPanelInput {
   readonly showRuns: () => void;
   readonly openCall: (nodeId: string, graphId: string) => void;
   readonly placeOutput: (nodeId: string, port: string) => void;
+  readonly canReview?: StepsPanelContext["canReview"];
+  readonly reviewOutput?: StepsPanelContext["onReviewOutput"];
   readonly updateArtifactCardRefs: (
     cardId: string,
     value: ArtifactCardValue | null,
   ) => void;
   readonly applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   readonly runCommand: (id: CommandId) => void;
+  /** The open Graph as the document holds it (Corrections steps, §8.3). */
+  readonly document?: CorrectionsDocument;
 }
 
 function nodeKind(node: WorkflowNode): StepNodeKind {
@@ -181,9 +191,15 @@ export function useStepsPanel(input: StepsPanelInput): StepsPanelContext {
     [cards, operatorOf, origins],
   );
 
+  const document = input.document;
+  const rawReads = React.useMemo(
+    () => (document ? rawPortReads(document) : []),
+    [document],
+  );
   const model = React.useMemo(
     () =>
       stepsModel({
+        rawPortReads: rawReads,
         nodes: modelNodes,
         edges: modelEdges,
         states,
@@ -192,7 +208,16 @@ export function useStepsPanel(input: StepsPanelInput): StepsPanelContext {
         itemsOf,
         canRemoveItem: (nodeId, index) => planRemove(nodeId, index) !== null,
       }),
-    [blocked, itemsOf, keys, modelEdges, modelNodes, planRemove, states],
+    [
+      blocked,
+      itemsOf,
+      keys,
+      modelEdges,
+      modelNodes,
+      planRemove,
+      rawReads,
+      states,
+    ],
   );
 
   const titleOf = (nodeId: string) =>
@@ -222,6 +247,15 @@ export function useStepsPanel(input: StepsPanelInput): StepsPanelContext {
         case "run.tryAgain":
           input.runSteps([item.nodeId]);
           return;
+        case "steps.useCorrected": {
+          // One batch: the edge reads the Corrections output instead (§8.3).
+          const read = rawReads.find((found) => found.edgeId === item.edgeId);
+          if (!input.canEdit || !document || !read) return;
+          input.applyAuthoringCommands(
+            planUseCorrected(document, read, `edge-${createUuid()}`),
+          );
+          return;
+        }
         default:
           input.showStep(item.nodeId);
       }
@@ -252,6 +286,8 @@ export function useStepsPanel(input: StepsPanelInput): StepsPanelContext {
       });
     },
     onPlaceOutput: input.placeOutput,
+    canReview: input.canReview,
+    onReviewOutput: input.reviewOutput,
     onSaveOutput: (nodeId, output) => {
       if (!input.canSave || !output.single) return;
       const name = Array.from(

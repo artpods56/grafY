@@ -65,6 +65,7 @@ import type {
 } from "../cell-canvas/cell-contracts";
 import { artifactTypeColor } from "../config-ui/nodes.css";
 import { appendixExpandedHeightCells } from "../cell-canvas/cell-operator-adapter";
+import { correctionCounts } from "./review/corrections-commands";
 import {
   cellGraphFromAuthoredDocument,
   cellOriginFromWorld,
@@ -586,6 +587,7 @@ export function buildAppendixSpec({
   registry,
   nowMs,
   failureContext,
+  corrected,
 }: {
   node: WorkflowNode;
   status?: CellNodeRunState["status"];
@@ -594,6 +596,8 @@ export function buildAppendixSpec({
   nowMs?: number;
   /** Names the ids a failure message carries (engines, other steps). */
   failureContext?: Omit<FailureContext, "step" | "nodeId">;
+  /** Corrections kept for each output port, by port (§8.3 guard). */
+  corrected?: ReadonlyMap<string, { count: number; stepTitle: string }>;
 }): CellExecutionAppendixSpec | undefined {
   const resolvedStatus = status ?? cellNodeStatus(node, instance).status;
   const { run, execution, layout, spec, artifactTypeBindings } = node.data;
@@ -656,7 +660,17 @@ export function buildAppendixSpec({
       const portDef = specOutputs.find(
         (candidate) => candidate.name === output.port,
       );
-      const label = portDef?.title?.trim() || output.port;
+      const portLabel = portDef?.title?.trim() || output.port;
+      const fixes = corrected?.get(output.port);
+      // The raw port keeps the machine reading; its row says where the
+      // corrected text is ("✎ 12 corrected · in Corrections").
+      const label = fixes
+        ? t("review.outputCorrected", {
+            output: portLabel,
+            count: fixes.count,
+            step: fixes.stepTitle,
+          })
+        : portLabel;
       const firstArtifact = output.artifacts[0];
       const portType = portDef
         ? resolvedPortArtifactType(portDef, artifactTypeBindings)
@@ -783,6 +797,22 @@ export function buildWorkbenchCellScene({
 }) {
   const nodeRunState: Record<string, CellNodeRunState> = {};
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const corrections = correctionCounts(document);
+  const correctedOf = (nodeId: string) => {
+    const node = nodeById.get(nodeId);
+    if (!node) return undefined;
+    const out = new Map<string, { count: number; stepTitle: string }>();
+    for (const port of node.data.spec.outputs) {
+      const found = corrections.get(`${nodeId}:${port.name}`);
+      if (found) {
+        out.set(port.name, {
+          count: found.count,
+          stepTitle: nodeById.get(found.stepId)?.data.spec.title ?? "",
+        });
+      }
+    }
+    return out.size > 0 ? out : undefined;
+  };
   const titleOf = (nodeId: string) => nodeById.get(nodeId)?.data.spec.title;
   const inputTitleOf = (nodeId: string, portName: string) =>
     nodeById
@@ -814,6 +844,7 @@ export function buildWorkbenchCellScene({
         instance,
         registry,
         failureContext: { titleOf, inputTitleOf, engines },
+        corrected: correctedOf(node.id),
       }),
     };
   }
