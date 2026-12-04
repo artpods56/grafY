@@ -74,6 +74,12 @@ export type HistoryParamWriteInput = {
   readonly also?: HistoryParamUpdate;
   /** Whether the current entry is one this writer pushed. */
   readonly ownsEntry: boolean;
+  /**
+   * Open by replacing the current entry instead of pushing one: Review opened
+   * over the focus view takes the focus entry's place (§2.3 rule 2), so Back
+   * lands on the plain canvas and never reopens focus.
+   */
+  readonly openByReplace?: boolean;
 };
 
 /** Which history call a write makes. Pure. */
@@ -83,6 +89,7 @@ export function planHistoryParamWrite({
   value,
   also = {},
   ownsEntry,
+  openByReplace = false,
 }: HistoryParamWriteInput): HistoryParamWrite {
   const wasOpen = hasHistoryParam(href, param);
   const opening = value !== null && value !== "";
@@ -92,7 +99,7 @@ export function planHistoryParamWrite({
     ...also,
   });
 
-  if (opening && !wasOpen) return { kind: "push", url };
+  if (opening && !wasOpen && !openByReplace) return { kind: "push", url };
   if (!opening && wasOpen && ownsEntry) return { kind: "back" };
   if (url === relativeHref(href)) return { kind: "none" };
   return { kind: "replace", url };
@@ -106,11 +113,23 @@ export type HistoryParamEnvironment = {
   removeEventListener(type: "popstate", listener: () => void): void;
 };
 
+/** How an opening write takes its entry. */
+export type HistoryParamWriteOptions = {
+  /**
+   * Open by replacing the current entry, which another writer pushed (focus).
+   * `adopt` says whether that entry was pushed in this session: then it
+   * becomes this writer's, and closing goes back over it; otherwise closing
+   * replaces, as for a page loaded with the param.
+   */
+  readonly replace?: { readonly adopt: boolean };
+};
+
 export type HistoryParamWriter = {
   /** Opens, changes or closes the param (`null`), and returns the call it made. */
   write(
     value: string | null,
     also?: HistoryParamUpdate,
+    options?: HistoryParamWriteOptions,
   ): HistoryParamWriteResult;
   /** Whether the current history entry is one this writer pushed. */
   ownsEntry(): boolean;
@@ -128,7 +147,11 @@ export function createHistoryParamWriter(
 ): HistoryParamWriter {
   let owned = false;
   let backPending = false;
-  let held: { value: string | null; also?: HistoryParamUpdate } | null = null;
+  let held: {
+    value: string | null;
+    also?: HistoryParamUpdate;
+    options?: HistoryParamWriteOptions;
+  } | null = null;
 
   // Back or Forward moved over our entry: it is no longer ours to pop. When it
   // is the Back this writer started, make the write held behind it.
@@ -138,24 +161,27 @@ export function createHistoryParamWriter(
     backPending = false;
     const next = held;
     held = null;
-    if (next) write(next.value, next.also);
+    if (next) write(next.value, next.also, next.options);
   };
   environment.addEventListener("popstate", onPopState);
 
   function write(
     value: string | null,
     also?: HistoryParamUpdate,
+    options?: HistoryParamWriteOptions,
   ): HistoryParamWriteResult {
     if (backPending) {
-      held = { value, also };
+      held = { value, also, options };
       return { kind: "deferred" };
     }
+    const wasOpen = hasHistoryParam(environment.location.href, param);
     const plan = planHistoryParamWrite({
       href: environment.location.href,
       param,
       value,
       also,
       ownsEntry: owned,
+      openByReplace: options?.replace !== undefined,
     });
     switch (plan.kind) {
       case "push":
@@ -170,8 +196,10 @@ export function createHistoryParamWriter(
       case "replace":
         environment.history.replaceState(null, "", plan.url);
         // Changing the value keeps the entry ours; closing by replace leaves
-        // no entry of ours on top.
+        // no entry of ours on top. Opening by replace takes the entry over
+        // when the writer that pushed it says it may.
         if (value === null || value === "") owned = false;
+        else if (!wasOpen && options?.replace) owned = options.replace.adopt;
         break;
       case "none":
         break;

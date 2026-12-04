@@ -61,6 +61,7 @@ export const shell = {
 
   "mode.canvas": "Canvas",
   "mode.review": "Review",
+  "mode.label": "Mode",
 
   "history.title": "Version history",
   "history.auto": "Saved automatically",

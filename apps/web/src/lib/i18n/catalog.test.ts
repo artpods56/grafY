@@ -69,6 +69,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // "Source" is a role in Review (the page an output was read from).
   "review.source": ["source"],
   "review.noSource": ["source"],
+  "review.sourceMenu": ["source"],
   // §11.2 wording on the two empty states: the person's own material, before a
   // file exists to name.
   "canvas.empty.title": ["source"],
