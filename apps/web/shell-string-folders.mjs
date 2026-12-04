@@ -1,0 +1,16 @@
+/**
+ * The folders whose visible strings come only from the message catalog
+ * (`src/lib/i18n`). Each entry is a glob relative to `apps/web`, in ESLint's
+ * `files` syntax (`src/features/workbench/shell/layout/**`).
+ *
+ * Two guards read this one list, so a folder joins both at once:
+ * - `eslint.config.mjs` adds a `react/jsx-no-literals` block for it;
+ * - `src/lib/i18n/shell-strings.test.ts` fails on a JSX text node, or an
+ *   `aria-label`, `title`, `placeholder` or `label` string literal, in it.
+ *
+ * Each slice appends the folders it migrates. On a rebase conflict, keep the
+ * union of both lists.
+ *
+ * @type {readonly string[]}
+ */
+export const SHELL_STRING_FOLDERS = [];
