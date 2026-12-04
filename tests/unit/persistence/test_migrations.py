@@ -61,7 +61,7 @@ VAULT_TABLES = {
 HEAD_TABLES = (
     (BASELINE_TABLES - {"node_secrets"})
     | (VAULT_TABLES - {"node_user_credential_overrides"})
-    | {"workspace_packs", "feedback_reports"}
+    | {"workspace_packs", "feedback_reports", "map_item_results"}
 )
 
 
@@ -107,12 +107,14 @@ def test_revisions_form_one_chain() -> None:
         "0005_workspace_only_credentials.py",
         "0006_drop_legacy_inline_node_secrets.py",
         "0007_failure_details_and_library_names.py",
+        "0008_map_item_results.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0007_failure_details_lib_names"]
+    assert script.get_heads() == ["0008_map_item_results"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0008_map_item_results",
         "0007_failure_details_lib_names",
         "0006_drop_inline_node_secrets",
         "0005_workspace_only_credentials",
@@ -449,6 +451,55 @@ def test_failure_details_backfill_interrupted_runs_and_reverse(
                 for column in inspect(connection).get_columns("artifact_objects")
             }
             assert connection.scalar(text("SELECT COUNT(*) FROM project_runs")) == 2
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+def test_map_item_results_are_created_with_an_empty_metadata_default_and_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+    from uuid import UUID
+
+    database_path = tmp_path / "map-items.sqlite3"
+    monkeypatch.setenv("GRAFY_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
+    get_settings.cache_clear()
+    config = _alembic_config()
+    engine = create_engine(f"sqlite:///{database_path}")
+    workspace_id = UUID(int=11)
+    now = datetime.now(UTC)
+    try:
+        command.upgrade(config, "0008_map_item_results")
+        with engine.begin() as connection:
+            connection.execute(
+                schema.workspaces.insert().values(
+                    id=workspace_id,
+                    slug="items",
+                    name="Items",
+                    kind="shared",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            connection.execute(
+                text("""
+                INSERT INTO map_item_results
+                (workspace_id, item_fingerprint, outputs, created_at)
+                VALUES (:workspace, :key, '[]', '2026-01-01 00:00:00')
+            """),
+                {"workspace": workspace_id.hex, "key": "a" * 64},
+            )
+        with engine.connect() as connection:
+            assert (
+                connection.execute(
+                    text("SELECT output_metadata FROM map_item_results")
+                ).scalar_one()
+                == "{}"
+            )
+        command.downgrade(config, "0007_failure_details_lib_names")
+        with engine.connect() as connection:
+            assert "map_item_results" not in _table_names(connection)
     finally:
         engine.dispose()
         get_settings.cache_clear()

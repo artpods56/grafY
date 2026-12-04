@@ -32,6 +32,7 @@ from grafy_api.runs.service import RunService
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
+    JsonObject,
     NodeConfig,
     NodeInput,
     NodeOutput,
@@ -61,6 +62,7 @@ from grafy_core.kernel.project import (
 from grafy_core.kernel.results import (
     FailureRecord,
     InstancePointer,
+    StoredItemResult,
     StoredResult,
 )
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
@@ -573,6 +575,7 @@ class FakeResultStoreRepository:
     def __init__(self) -> None:
         self.results: dict[tuple[UUID, str], StoredResult] = {}
         self.pointers: dict[tuple[UUID, InstanceKey], InstancePointer] = {}
+        self.items: dict[tuple[UUID, str], StoredItemResult] = {}
 
     async def artifact_is_referenced(
         self, workspace_id: UUID, artifact_id: UUID
@@ -660,6 +663,35 @@ class FakeResultStoreRepository:
             ),
             last_failure=failure,
         )
+
+    async def get_item_result(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+    ) -> StoredItemResult | None:
+        return self.items.get((workspace_id, item_fingerprint))
+
+    async def put_item_result_if_absent(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+        *,
+        created_at: datetime,
+    ) -> StoredItemResult:
+        key = (workspace_id, item_fingerprint)
+        existing = self.items.get(key)
+        if existing is not None:
+            return existing
+        stored = StoredItemResult(
+            item_fingerprint=item_fingerprint,
+            outputs=dict(outputs),
+            output_metadata=dict(output_metadata),
+            created_at=created_at,
+        )
+        self.items[key] = stored
+        return stored
 
 
 class FakeRunUnitOfWork:

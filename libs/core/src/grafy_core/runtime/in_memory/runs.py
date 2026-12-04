@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
 from types import MappingProxyType
@@ -8,11 +9,16 @@ from uuid import UUID
 if TYPE_CHECKING:
     from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 
-from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
+from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, JsonObject
 from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.domain.runs import Run, RunStatus
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.results import FailureRecord, InstancePointer, StoredResult
+from grafy_core.kernel.results import (
+    FailureRecord,
+    InstancePointer,
+    StoredItemResult,
+    StoredResult,
+)
 from grafy_core.ports.runs import ResultStoreRepositoryPort, RunRepositoryPort
 
 from grafy_core.runtime.in_memory.store import InMemoryDataStore, newest_first
@@ -223,3 +229,43 @@ class InMemoryResultStoreRepository(ResultStoreRepositoryPort):
             ),
             last_failure=failure,
         )
+
+    @override
+    async def get_item_result(
+        self, workspace_id: UUID, item_fingerprint: str
+    ) -> StoredItemResult | None:
+        row = self._store.map_item_results.get((workspace_id, item_fingerprint))
+        return None if row is None else _item_copy(row)
+
+    @override
+    async def put_item_result_if_absent(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+        *,
+        created_at: datetime,
+    ) -> StoredItemResult:
+        key = (workspace_id, item_fingerprint)
+        row = self._store.map_item_results.get(key)
+        if row is None:
+            row = StoredItemResult(
+                item_fingerprint=item_fingerprint,
+                outputs={
+                    port: value.model_copy(deep=True) for port, value in outputs.items()
+                },
+                output_metadata=deepcopy(output_metadata),
+                created_at=created_at,
+            )
+            self._store.map_item_results[key] = row
+        return _item_copy(row)
+
+
+def _item_copy(row: StoredItemResult) -> StoredItemResult:
+    return StoredItemResult(
+        item_fingerprint=row.item_fingerprint,
+        outputs=MappingProxyType(dict(row.outputs)),
+        output_metadata=deepcopy(row.output_metadata),
+        created_at=row.created_at,
+    )

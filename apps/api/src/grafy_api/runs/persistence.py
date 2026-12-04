@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from typing import override
 from uuid import UUID
 
+from grafy_core.artifacts import JsonObject
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.kernel.instances import InstanceKey
@@ -26,6 +27,7 @@ from grafy_core.kernel.results import (
     FailureRecord,
     InstancePointer,
     ResultStore,
+    StoredItemResult,
     StoredResult,
 )
 from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
@@ -92,6 +94,31 @@ class PersistentResultStore(ResultStore):
         async with self._uow_factory() as uow:
             await uow.results.set_failure_pointer(self._workspace_id, instance, failure)
             await uow.commit()
+
+    @override
+    async def get_item_result(self, item_fingerprint: str) -> StoredItemResult | None:
+        async with self._uow_factory() as uow:
+            return await uow.results.get_item_result(
+                self._workspace_id, item_fingerprint
+            )
+
+    @override
+    async def put_item_result(
+        self,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+    ) -> StoredItemResult:
+        async with self._uow_factory() as uow:
+            stored = await uow.results.put_item_result_if_absent(
+                self._workspace_id,
+                item_fingerprint,
+                outputs,
+                output_metadata,
+                created_at=datetime.now(UTC),
+            )
+            await uow.commit()
+            return stored
 
 
 class RepositoryProjectDocuments(ProjectDocumentSource):
