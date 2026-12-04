@@ -20,7 +20,7 @@ from grafy_core.kernel.lifecycle import (
     ComputationState,
     transition,
 )
-from grafy_core.kernel.results import FailureRecord, ResultStore
+from grafy_core.kernel.results import FailureRecord, ResultStore, SuccessContext
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,13 @@ type ComputationRunner = Callable[
 ]
 """Raises to fail. Cancellation arrives as ``asyncio.CancelledError``."""
 
+type SuccessContextFactory = Callable[[ComputationPlan, RunId], SuccessContext]
+"""What a finished computation records in its instances' output history.
+
+Called once per successful computation with its plan and the Run whose demand
+created it. It must not raise; a failure records the history without context.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class RunResult:
@@ -146,6 +153,9 @@ class _Computation:
     task: asyncio.Task[None] | None = None
     dependencies: list[_Computation] = field(default_factory=list)
     failure: FailureRecord | None = None
+    # The Run whose demand created this attempt: a computation shared by several
+    # Runs is credited to the first one in its instances' output history.
+    created_by: RunId | None = None
 
 
 @dataclass
@@ -204,6 +214,7 @@ class _Scheduler:
         runner: ComputationRunner,
         concurrency: int,
         listener: SchedulerListener | None = None,
+        success_context: SuccessContextFactory | None = None,
     ) -> None:
         if concurrency < 1:
             raise ValueError(f"concurrency must be at least 1, got {concurrency}")
@@ -211,6 +222,7 @@ class _Scheduler:
         self._runner = runner
         self._concurrency = concurrency
         self._listener = listener
+        self._success_context = success_context
         # The one attempt per fingerprint that Runs may currently join. A fresh
         # attempt for a terminal fingerprint replaces the entry, so an old Run
         # keeps its own record and its own answer.
@@ -269,7 +281,7 @@ class _Scheduler:
         if record is None or record.state in TERMINAL_STATES:
             # No attempt yet, or the last one failed, was skipped or was
             # cancelled: a rerun retries, so this is a fresh attempt.
-            record = _Computation(plan=computation)
+            record = _Computation(plan=computation, created_by=run_id)
             self._records[fingerprint] = record
         record.demanders.add(run_id)
         return record
@@ -398,8 +410,9 @@ class _Scheduler:
             # The result belongs to the fingerprint the computation started with,
             # even if the document moved on while the runner was out.
             await self._store.put_result(fingerprint, outputs)
+            context = self._context_of(record)
             for instance in record.plan.instances:
-                await self._store.record_success(instance, fingerprint)
+                await self._store.record_success(instance, fingerprint, context=context)
         except asyncio.CancelledError:
             # ``cancel`` already moved this computation to cancelled; the record
             # is not ours to touch again, only to leave.
@@ -432,6 +445,19 @@ class _Scheduler:
             self._finish(record, ComputationEvent.FAIL)
         else:
             self._finish(record, ComputationEvent.SUCCEED)
+
+    def _context_of(self, record: _Computation) -> SuccessContext | None:
+        if self._success_context is None or record.created_by is None:
+            return None
+        try:
+            return self._success_context(record.plan, record.created_by)
+        except Exception:
+            # History without context still says when; it never fails a result.
+            logger.exception(
+                "computation_success_context_failed fingerprint=%s",
+                record.plan.fingerprint,
+            )
+            return None
 
     async def _record_failure(self, record: _Computation) -> None:
         failure = record.failure
@@ -488,12 +514,14 @@ def build_scheduler(
     runner: ComputationRunner,
     concurrency: int,
     listener: SchedulerListener | None = None,
+    success_context: SuccessContextFactory | None = None,
 ) -> Scheduler:
     return _Scheduler(
         store=store,
         runner=runner,
         concurrency=concurrency,
         listener=listener,
+        success_context=success_context,
     )
 
 
@@ -506,5 +534,6 @@ __all__: Sequence[str] = [
     "RunResult",
     "Scheduler",
     "SchedulerListener",
+    "SuccessContextFactory",
     "build_scheduler",
 ]

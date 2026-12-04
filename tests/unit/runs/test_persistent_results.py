@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, insert, select
 
 from grafy_api.runs.persistence import (
     PersistentResultStore,
@@ -29,7 +29,11 @@ from grafy_core.domain.projects import Project
 from grafy_core.domain.runs import Run, RunStatus
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
-from grafy_core.kernel.results import FailureRecord
+from grafy_core.kernel.results import (
+    INSTANCE_HISTORY_LIMIT,
+    FailureRecord,
+    SuccessContext,
+)
 from grafy_persistence import schema
 from grafy_persistence.database import Database
 from grafy_persistence.unit_of_work import SqlAlchemyUnitOfWork
@@ -335,3 +339,127 @@ async def test_head_document_of_an_unknown_project_or_workspace_is_not_found(
     # that exists under Workspace one.
     with pytest.raises(NotFoundError):
         await source.head_document(WORKSPACE_TWO, PROJECT_ID)
+
+
+# Output history (spec B7).
+
+ANNA = UUID("00000000-0000-0000-0000-0000000000a1")
+
+
+async def _seed_anna(database: Database) -> None:
+    async with database.engine.begin() as connection:
+        await connection.execute(
+            insert(schema.users).values(
+                id=ANNA,
+                active=True,
+                email_verified=False,
+                display_name="Anna",
+                created_at=T1,
+                updated_at=T1,
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_history_records_each_new_result_once_and_survives_a_restart(
+    database: Database,
+) -> None:
+    await _seed_project(database)
+    await _seed_anna(database)
+    store = _store(database, WORKSPACE_ONE)
+    first, second = "1" * 64, "2" * 64
+    run_one, run_two = uuid4(), uuid4()
+    for fingerprint in (first, second):
+        await store.put_result(fingerprint, {"out": _ref(uuid4())})
+    settings: dict[str, object] = {
+        "operator_id": "example.read",
+        "operator_version": 1,
+        "config": {"language": "pl"},
+        "engines": [],
+    }
+
+    await store.record_success(
+        _key(),
+        first,
+        context=SuccessContext(
+            run_id=run_one, started_by_user_id=ANNA, settings=settings
+        ),
+    )
+    await store.record_success(_key(), second, context=SuccessContext(run_id=run_two))
+    # An Undo points back at the first result: no computation, so no entry.
+    await store.record_success(_key(), first)
+    await store.record_success(_key(), first, context=SuccessContext(run_id=uuid4()))
+
+    restarted = _store(database, WORKSPACE_ONE)
+    newest, oldest = await restarted.get_history(_key())
+    assert (newest.fingerprint, newest.run_id, newest.settings) == (
+        second,
+        run_two,
+        None,
+    )
+    assert (oldest.fingerprint, oldest.run_id) == (first, run_one)
+    assert (oldest.started_by_user_id, oldest.settings) == (ANNA, settings)
+    assert oldest.instance == _key()
+    assert newest.recorded_at > oldest.recorded_at
+    pointer = await restarted.get_pointer(_key())
+    assert pointer is not None and pointer.last_result_fingerprint == first
+    # Another instance, and another Workspace, read no history.
+    assert await restarted.get_history(_key(call_path=("call-1",))) == []
+    assert await _store(database, WORKSPACE_TWO).get_history(_key()) == []
+
+
+@pytest.mark.asyncio
+async def test_history_keeps_the_newest_entries_in_the_same_write(
+    database: Database,
+) -> None:
+    await _seed_project(database)
+    store = _store(database, WORKSPACE_ONE)
+    fingerprints = [f"{index:064x}" for index in range(INSTANCE_HISTORY_LIMIT + 2)]
+    for fingerprint in fingerprints:
+        await store.put_result(fingerprint, {"out": _ref(uuid4())})
+        await store.record_success(_key(), fingerprint)
+
+    history = await store.get_history(_key())
+
+    assert [entry.fingerprint for entry in history] == list(
+        reversed(fingerprints[-INSTANCE_HISTORY_LIMIT:])
+    )
+    assert [
+        entry.fingerprint for entry in await store.get_history(_key(), limit=1)
+    ] == [fingerprints[-1]]
+    async with database.sessions() as session:
+        rows = await session.scalar(
+            select(func.count()).select_from(schema.instance_result_history)
+        )
+    assert rows == INSTANCE_HISTORY_LIMIT
+
+
+@pytest.mark.asyncio
+async def test_history_outlives_its_starter_and_not_its_project(
+    database: Database,
+) -> None:
+    await _seed_project(database)
+    await _seed_anna(database)
+    store = _store(database, WORKSPACE_ONE)
+    fingerprint = "e" * 64
+    await store.put_result(fingerprint, {"out": _ref(uuid4())})
+    await store.record_success(
+        _key(), fingerprint, context=SuccessContext(started_by_user_id=ANNA)
+    )
+
+    async with database.engine.begin() as connection:
+        await connection.execute(delete(schema.users).where(schema.users.c.id == ANNA))
+    [entry] = await store.get_history(_key())
+    assert entry.started_by_user_id is None
+
+    async with database.engine.begin() as connection:
+        await connection.execute(
+            delete(schema.projects).where(schema.projects.c.id == PROJECT_ID)
+        )
+    async with database.sessions() as session:
+        rows = await session.scalar(
+            select(func.count()).select_from(schema.instance_result_history)
+        )
+    assert rows == 0
+    # The result itself belongs to the Workspace and stays.
+    assert await store.get_result(fingerprint) is not None

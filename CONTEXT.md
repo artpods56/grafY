@@ -247,8 +247,12 @@ item key: the step's fingerprint with its mapped inputs masked, plus the ids of
 the artifacts that item reads, plus its position only for an `index_sensitive`
 operator (ADR 0027). A remembered item is never run again, so removing,
 reordering or adding items reads only what is new, and any other change to the
-step or its other inputs reads every item. It has no garbage collection yet;
-remembered items will be one of its roots.
+step or its other inputs reads every item. Each instance also keeps an output
+history: the last 20 results its pointer moved to, each with the Run, the person
+and the public settings that produced it. Pointing back at a result already in the
+history (an Undo) adds nothing, so the history records computations, not pointer
+moves. It has no garbage collection yet; remembered items and history entries will
+be among its roots.
 
 ### Instance state
 

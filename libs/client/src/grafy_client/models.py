@@ -394,6 +394,25 @@ class InstanceResult(ClientModel):
     created_at: datetime | None
 
 
+class InstanceHistoryEntry(ClientModel):
+    """One output a node instance had; ``current`` when it is the one shown now."""
+
+    id: UUID
+    fingerprint: str
+    recorded_at: datetime
+    run_id: UUID | None
+    started_by: RunStarter | None
+    settings: dict[str, object] | None
+    outputs: dict[str, object] | None
+    current: bool
+
+
+class InstanceHistory(ClientModel):
+    """The outputs of one node instance, newest first."""
+
+    entries: list[InstanceHistoryEntry]
+
+
 class ProjectFolder(ClientModel):
     id: UUID
     name: str
@@ -569,6 +588,8 @@ __all__ = [
     "GeoRender",
     "ImageInfo",
     "ImportedProject",
+    "InstanceHistory",
+    "InstanceHistoryEntry",
     "InstanceKey",
     "InstanceResult",
     "InstanceState",

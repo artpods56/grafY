@@ -1,6 +1,6 @@
 """Run HTTP routes: the demand side of a Project (ADR 0020).
 
-Six routes, all under one Project, and all of them read the Project before the Run
+Seven routes, all under one Project, and all of them read the Project before the Run
 service: a Run is a demand over a document, so a request that names no Project of
 this Workspace has nothing to demand.
 
@@ -14,6 +14,8 @@ this Workspace has nothing to demand.
 * ``GET  /projects/{project_id}/instance-result`` reads what one instance last
   produced, which may be older than the document — that is what keeps a stale node
   showing something.
+* ``GET  /projects/{project_id}/instance-history`` reads the outputs one instance
+  had, newest first, each with the Run, person and settings that produced it.
 
 There is no "the active execution" here: any number of Runs are active in one
 Project at once, and a Run neither holds the document nor locks anyone else out.
@@ -27,6 +29,9 @@ from fastapi.responses import StreamingResponse
 
 from grafy_core.domain.identity import WorkspaceCapability
 from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.results import INSTANCE_HISTORY_LIMIT
+
+from grafy_api.member_names import member_display_names
 
 from grafy_api.runs.ports import RunRejectedError
 from grafy_api.v1.routes.auth.dependencies import (
@@ -39,11 +44,14 @@ from grafy_api.v1.routes.runs.dependencies import (
     RunServiceDependency,
 )
 from grafy_api.v1.routes.runs.models import (
+    InstanceHistoryEntryResponse,
+    InstanceHistoryResponse,
     InstanceResultResponse,
     InstanceStateListResponse,
     InstanceStateResponse,
     RunListResponse,
     RunResponse,
+    RunStarterResponse,
     StartRunRequest,
 )
 from grafy_api.v1.routes.runs.starters import run_response, run_responses
@@ -235,6 +243,84 @@ async def get_instance_result(
     except RunRejectedError as exc:
         raise _rejected(exc) from exc
     return InstanceResultResponse.from_result(snapshot, result)
+
+
+@router.get("/projects/{project_id}/instance-history")
+async def get_instance_history(
+    project_id: UUID,
+    project: ProjectScopeDependency,
+    runs: RunServiceDependency,
+    identity: IdentityUnitOfWorkFactoryDependency,
+    runs_access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
+    artifacts_access: require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS),
+    graph_id: Annotated[str, Query(min_length=1)],
+    node_id: Annotated[str, Query(min_length=1)],
+    call_path: Annotated[
+        tuple[str, ...],
+        Query(
+            description=(
+                "The call path of the callee, one repeated parameter per call node, "
+                "in call order. Empty for an instance of the root Graph."
+            )
+        ),
+    ] = (),
+    limit: Annotated[int, Query(ge=1, le=INSTANCE_HISTORY_LIMIT)] = (
+        INSTANCE_HISTORY_LIMIT
+    ),
+) -> InstanceHistoryResponse:
+    """The outputs one instance had, newest first, and which one it shows now.
+
+    An entry is recorded when a computation moves the instance to an output it
+    has not had among its last 20; pointing back at an earlier output (an Undo,
+    a value set back) records nothing, and that earlier entry becomes ``current``.
+    ``current`` is the output ``instance-result`` shows, never "the newest row".
+    The outputs are artifact references and inline values, so this route takes
+    ``view_artifacts`` as well as ``view_runs``, as ``instance-result`` does.
+    """
+
+    del runs_access, artifacts_access
+    key = InstanceKey(
+        project_id=str(project.id),
+        graph_id=graph_id,
+        call_path=tuple(call_path),
+        node_id=node_id,
+    )
+    try:
+        snapshot, entries = await runs.instance_history(
+            workspace_id=project.workspace_id,
+            project_id=project.id,
+            key=key,
+            limit=limit,
+        )
+    except RunRejectedError as exc:
+        raise _rejected(exc) from exc
+    names = await member_display_names(
+        identity,
+        workspace_id=project.workspace_id,
+        user_ids=(
+            entry.started_by_user_id
+            for entry, _ in entries
+            if entry.started_by_user_id is not None
+        ),
+    )
+    return InstanceHistoryResponse(
+        entries=[
+            InstanceHistoryEntryResponse.from_entry(
+                entry,
+                result,
+                started_by=(
+                    None
+                    if entry.started_by_user_id is None
+                    else RunStarterResponse(
+                        id=entry.started_by_user_id,
+                        display_name=names[entry.started_by_user_id],
+                    )
+                ),
+                current_fingerprint=snapshot.last_result_fingerprint,
+            )
+            for entry, result in entries
+        ]
+    )
 
 
 @router.get("/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream")

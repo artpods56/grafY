@@ -10,7 +10,11 @@ from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
-from grafy_core.kernel.results import FailureRecord
+from grafy_core.kernel.results import (
+    INSTANCE_HISTORY_LIMIT,
+    FailureRecord,
+    SuccessContext,
+)
 
 PROJECT_ID = "project-1"
 GRAPH_ID = "graph-1"
@@ -214,3 +218,79 @@ async def test_a_map_item_is_first_write_wins_and_keeps_its_metadata() -> None:
     assert again.output_metadata == {"gated_outputs": {"text": "Engine"}}
     # A map item is no result: the fingerprint namespace is the store's own.
     assert await store.get_result(FIRST_FINGERPRINT) is None
+
+
+# Output history (spec B7): computations, not pointer moves.
+
+
+async def test_each_new_result_is_recorded_newest_first_with_its_context() -> None:
+    store = InMemoryResultStore()
+    run_one, run_two = UUID(int=1), UUID(int=2)
+    anna = UUID(int=0xA)
+    await store.put_result(FIRST_FINGERPRINT, _outputs("1"))
+    await store.put_result(SECOND_FINGERPRINT, _outputs("2"))
+
+    await store.record_success(
+        _key(),
+        FIRST_FINGERPRINT,
+        context=SuccessContext(
+            run_id=run_one, started_by_user_id=anna, settings={"config": {"n": 1}}
+        ),
+    )
+    await store.record_success(
+        _key(), SECOND_FINGERPRINT, context=SuccessContext(run_id=run_two)
+    )
+
+    newest, oldest = await store.get_history(_key())
+    assert (newest.fingerprint, newest.run_id) == (SECOND_FINGERPRINT, run_two)
+    assert (newest.started_by_user_id, newest.settings) == (None, None)
+    assert (oldest.fingerprint, oldest.run_id) == (FIRST_FINGERPRINT, run_one)
+    assert oldest.started_by_user_id == anna
+    assert oldest.settings == {"config": {"n": 1}}
+    assert newest.recorded_at > oldest.recorded_at
+    assert await store.get_history(_key("node-2")) == []
+
+
+async def test_pointing_back_at_a_result_already_held_records_nothing() -> None:
+    store = InMemoryResultStore()
+    await store.put_result(FIRST_FINGERPRINT, _outputs("1"))
+    await store.put_result(SECOND_FINGERPRINT, _outputs("2"))
+    await store.record_success(_key(), FIRST_FINGERPRINT)
+    await store.record_success(_key(), SECOND_FINGERPRINT)
+
+    # An Undo, then the same result recorded again by a later Run.
+    await store.record_success(_key(), FIRST_FINGERPRINT)
+    await store.record_success(_key(), FIRST_FINGERPRINT)
+
+    assert [entry.fingerprint for entry in await store.get_history(_key())] == [
+        SECOND_FINGERPRINT,
+        FIRST_FINGERPRINT,
+    ]
+
+
+async def test_the_history_keeps_the_newest_entries_and_honours_a_limit() -> None:
+    store = InMemoryResultStore()
+    fingerprints = [f"{index:064x}" for index in range(INSTANCE_HISTORY_LIMIT + 3)]
+    for fingerprint in fingerprints:
+        await store.put_result(fingerprint, _outputs("1"))
+        await store.record_success(_key(), fingerprint)
+
+    history = await store.get_history(_key())
+
+    assert [entry.fingerprint for entry in history] == list(
+        reversed(fingerprints[-INSTANCE_HISTORY_LIMIT:])
+    )
+    assert [
+        entry.fingerprint for entry in await store.get_history(_key(), limit=2)
+    ] == [
+        fingerprints[-1],
+        fingerprints[-2],
+    ]
+
+
+async def test_a_failure_records_no_history() -> None:
+    store = InMemoryResultStore()
+
+    await store.record_failure(_key(), _failure(FIRST_FINGERPRINT))
+
+    assert await store.get_history(_key()) == []
