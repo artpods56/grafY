@@ -98,6 +98,7 @@ class ProjectNodeProgress:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         if (
             context.project_id is None
@@ -124,6 +125,7 @@ class ProjectNodeProgress:
                 current=current,
                 total=total,
                 invocation_path=context.invocation_path,
+                unit=unit,
             ),
         )
 
