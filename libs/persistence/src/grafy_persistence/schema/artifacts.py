@@ -38,6 +38,9 @@ artifact_objects = Table(
     Column("sha256", String(64), nullable=True),
     Column("metadata", JSON, nullable=False),
     Column("library_provenance", LibraryProvenanceType(), nullable=True),
+    # The name a Library item was renamed to. Provenance is frozen, so a rename
+    # never edits it; NULL shows the name the provenance gives.
+    Column("library_name", String(160), nullable=True),
     UniqueConstraint("workspace_id", "id", name="uq_artifact_objects_workspace_id_id"),
     Index(
         "ix_artifact_objects_workspace_type",

@@ -785,6 +785,7 @@ def _item_result(
     operator_id="eval.geo_points",
     version=1,
     title="Evaluate georeferenced points",
+    index_sensitive=True,
 )
 @final
 class EvalGeoPointsNode(

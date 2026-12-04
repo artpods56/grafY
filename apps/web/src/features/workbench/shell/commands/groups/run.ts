@@ -1,4 +1,4 @@
-import { Cpu, KeyRound, Play, RotateCcw, Square } from "lucide-react";
+import { Cpu, KeyRound, Play, RotateCcw, RotateCw, Square } from "lucide-react";
 
 import type { CommandSpec } from "../types";
 
@@ -30,6 +30,16 @@ export const runCommands = [
     icon: Square,
     shortcut: { key: ".", mod: true },
     surfaces: ["kbd"],
+    group: "run",
+  },
+  {
+    // Run ▾ and a failed step's action (§7.4): re-runs the steps whose pages
+    // failed (`items_failed`). The item memo keeps the finished pages, so only
+    // the failed and the not-attempted ones are read.
+    id: "run.retryFailed",
+    labelKey: "run.menu.retry",
+    icon: RotateCw,
+    surfaces: [],
     group: "run",
   },
   {

@@ -69,6 +69,7 @@ export const run = {
 
   "failure.missingKey": "{step} couldn't start: {engine} needs an API key.",
   "failure.keyRejected": "{engine} didn't accept the API key “{key}”.",
+  "failure.keyRejectedUnnamed": "{engine} didn't accept its API key.",
   "failure.missingEngine": "{step} has no engine.",
   "failure.missingInput": "{step} needs “{input}” before it can run.",
   "failure.itemsFailed": {
@@ -76,6 +77,8 @@ export const run = {
     other:
       "{step} couldn't read {count} of {total} pages, starting with page {first}.",
   },
+  "failure.itemsFailedPage": "{step} couldn't read page {first} of {total}.",
+  "failure.itemsTried": "{attempted} of {total} pages were tried.",
   "failure.providerUnavailable":
     "{engine} couldn't be reached. Try again in a moment.",
   "failure.invalidSetting":
@@ -92,7 +95,6 @@ export const run = {
     one: "{count} page is done and won't be read again.",
     other: "{count} pages are done and won't be read again.",
   },
-  "failure.rerunAll": "Running again reads all {count} pages.",
   "failure.action.addKey": "Add key",
   "failure.action.checkKey": "Check key",
   "failure.action.pickEngine": "Pick an engine",
@@ -146,7 +148,10 @@ export const run = {
   "runs.action.runAgain": "Run these steps again",
   "runs.action.details": "Technical details",
   "runs.by.member": "by another member",
-  "runs.footer": "Showing the last 50 runs of this project.",
+  "runs.by.former": "by a former member",
+  "runs.older": "Show older runs",
+  "runs.olderLoading": "Loading older runs…",
+  "runs.olderError": "Older runs could not be loaded.",
   "runs.loading": "Loading runs…",
   "runs.error": "The runs of this project could not be loaded.",
   "runs.retry": "Try again",

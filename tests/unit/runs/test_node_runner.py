@@ -194,6 +194,34 @@ class ReadSecretNode(Node[SecretConfig, SecretInput, SecretOutput]):
         return SecretOutput(text=api_key.get_secret_value())
 
 
+class EachSecretInput(NodeInput):
+    text: str
+
+
+@ECHO.node(
+    operator_id="test.read_secret_each",
+    version=1,
+    title="Read secret per item",
+    secret_inputs=(API_KEY,),
+    required_capabilities=(PluginRuntimeCapability.NODE_SECRETS,),
+)
+@final
+class ReadSecretEachNode(Node[SecretConfig, EachSecretInput, SecretOutput]):
+    """Reads its API key once per item, so a mapped run can lack it."""
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: SecretConfig,
+        inputs: EachSecretInput,
+        /,
+    ) -> SecretOutput:
+        del config
+        api_key = await context.secrets.require(API_KEY.name)
+        return SecretOutput(text=f"{inputs.text}:{api_key.get_secret_value()}")
+
+
 class RecordingNodeSecrets:
     """A secret store holding one key per node, looked up by where the node sits."""
 
@@ -333,6 +361,8 @@ class Harness:
     runner: ComputationRunner
     object_root: Path
     secrets: RecordingNodeSecrets
+    #: The same runner built with ``map_item_memo`` off.
+    runner_without_memo: ComputationRunner | None = None
 
     def stored_object_count(self) -> int:
         root = self.object_root
@@ -389,6 +419,9 @@ class Harness:
         graph: ExpandedGraph,
         node_id: str,
         upstream: Mapping[str, str] | None = None,
+        *,
+        map_base_fingerprint: str | None = None,
+        runner: ComputationRunner | None = None,
     ) -> Mapping[str, ArtifactOutputValue]:
         """Compute one instance, reading each named feeder's result from the store."""
 
@@ -400,11 +433,12 @@ class Harness:
             keys[feeder]: fingerprint
             for feeder, fingerprint in (upstream or {}).items()
         }
-        return await self.runner(
+        return await (runner or self.runner)(
             ComputationRequest(
                 fingerprint=f"fingerprint-{node_id}",
                 instance=instance,
                 upstream_fingerprints=fingerprints,
+                map_base_fingerprint=map_base_fingerprint,
             )
         )
 
@@ -523,6 +557,7 @@ def build_factory(
     plugin_context: PluginRuntimeContext | None,
     values: ArtifactValues,
     node_secrets: NodeSecretResolverPort | None = None,
+    map_item_memo: bool = True,
 ) -> NodeComputationRunnerFactory:
     return NodeComputationRunnerFactory(
         registry=registry,
@@ -531,6 +566,7 @@ def build_factory(
         values=values,
         max_map_concurrency=2,
         plugin_context=plugin_context,
+        map_item_memo=map_item_memo,
     )
 
 
@@ -570,6 +606,14 @@ def harness(tmp_path: Path) -> Harness:
         node_secrets=secrets,
     )
     store = InMemoryResultStore()
+    without_memo = build_factory(
+        registry=registry,
+        runtime=runtime,
+        plugin_context=runtime_context,
+        values=values,
+        node_secrets=secrets,
+        map_item_memo=False,
+    )
     return Harness(
         unit_of_work=uow,
         store=store,
@@ -577,6 +621,11 @@ def harness(tmp_path: Path) -> Harness:
         object_root=object_root,
         secrets=secrets,
         runner=factory.for_project(
+            workspace_id=WORKSPACE_ID,
+            project_id=PROJECT_ID,
+            store=store,
+        ),
+        runner_without_memo=without_memo.for_project(
             workspace_id=WORKSPACE_ID,
             project_id=PROJECT_ID,
             store=store,
@@ -671,8 +720,13 @@ async def test_collect_with_only_a_spare_plug_has_no_input(harness: Harness) -> 
         ),
     )
 
-    with pytest.raises(NodeComputationError, match=r"required input 'items' has no"):
+    with pytest.raises(
+        NodeComputationError, match=r"required input 'items' has no"
+    ) as failure:
         await harness.compute_node(graph, "collect")
+
+    assert failure.value.code == "missing_input"
+    assert failure.value.detail == {"port": "items"}
 
 
 async def test_a_plug_that_keeps_no_spares_must_be_fed(harness: Harness) -> None:
@@ -690,8 +744,12 @@ async def test_a_plug_that_keeps_no_spares_must_be_fed(harness: Harness) -> None
     with pytest.raises(
         NodeComputationError,
         match="Each slot needs exactly one connection",
-    ):
+    ) as failure:
         await harness.compute_node(graph, "parent")
+
+    # The node's own sentence, which a client shows as it is.
+    assert failure.value.code == "step_reported"
+    assert failure.value.detail == {"message": str(failure.value)}
 
 
 async def test_applies_the_projection_an_edge_declares(harness: Harness) -> None:
@@ -827,6 +885,56 @@ async def test_map_runs_the_node_once_per_item(harness: Harness) -> None:
         assert context.node_id == "echo"
         assert context.call_path == ()
         assert context.fingerprint == "fingerprint-echo"
+
+
+async def test_a_mapped_step_remembers_its_items_under_the_base_it_was_given(
+    harness: Harness,
+) -> None:
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand(
+        _node("echo", "test.echo_text", config={"prefix": "* "}),
+        origins=(_origin("echo", "text", sequence, collection_mode="map"),),
+    )
+    first = await harness.compute_node(graph, "echo", map_base_fingerprint="b" * 64)
+    ECHO_RUNS.clear()
+
+    again = await harness.compute_node(graph, "echo", map_base_fingerprint="b" * 64)
+
+    assert ECHO_RUNS == []
+    assert again == first
+
+
+async def test_with_the_item_memo_off_a_mapped_step_reads_every_item_again(
+    harness: Harness,
+) -> None:
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand(
+        _node("echo", "test.echo_text", config={"prefix": "* "}),
+        origins=(_origin("echo", "text", sequence, collection_mode="map"),),
+    )
+    without_memo = harness.runner_without_memo
+    assert without_memo is not None
+    await harness.compute_node(graph, "echo", map_base_fingerprint="b" * 64)
+    ECHO_RUNS.clear()
+
+    await harness.compute_node(
+        graph,
+        "echo",
+        map_base_fingerprint="b" * 64,
+        runner=without_memo,
+    )
+    assert len(ECHO_RUNS) == 2
+    ECHO_RUNS.clear()
+
+    # Nothing the memo-less runner did was remembered either.
+    await harness.compute_node(
+        graph,
+        "echo",
+        map_base_fingerprint="c" * 64,
+        runner=without_memo,
+    )
+    await harness.compute_node(graph, "echo", map_base_fingerprint="c" * 64)
+    assert len(ECHO_RUNS) == 4
 
 
 async def test_a_map_connection_must_carry_a_sequence(harness: Harness) -> None:
@@ -1263,7 +1371,62 @@ async def test_a_node_whose_key_was_never_set_fails_as_a_user_error(
 
     graph = _expand(_node("first", "test.read_secret"))
 
-    with pytest.raises(NodeRunError, match="could not resolve its API key"):
+    with pytest.raises(NodeRunError, match="could not resolve its API key") as failure:
         await harness.compute_node(graph, "first")
 
     assert harness.secrets.lookups[0]["node_id"] == "first"
+    assert failure.value.code == "missing_key"
+    assert failure.value.detail == {"secret_name": "api_key", "node_id": "first"}
+
+
+async def test_a_missing_key_in_a_mapped_step_keeps_its_code_and_names_the_item(
+    harness: Harness,
+) -> None:
+    """The key fails inside one item, under three wrappers, and stays missing_key."""
+
+    sequence = await harness.write_sequence(TEXT_VALUE.key, ["first", "second"])
+    graph = _expand(
+        _node("each", "test.read_secret_each"),
+        origins=(_origin("each", "text", sequence, collection_mode="map"),),
+    )
+
+    with pytest.raises(NodeComputationError) as failure:
+        await harness.compute_node(graph, "each")
+
+    assert failure.value.code == "missing_key"
+    assert failure.value.detail == {
+        "secret_name": "api_key",
+        "node_id": "each",
+        "item_index": 0,
+    }
+
+
+async def test_an_empty_list_to_run_over_is_a_missing_input(harness: Harness) -> None:
+    empty = ArtifactRefSequence.from_key(key=TEXT_VALUE.key, item_refs=[])
+    graph = _expand(
+        _node("echo", "test.echo_text", config={"prefix": ""}),
+        origins=(_origin("echo", "text", empty, collection_mode="map"),),
+    )
+
+    with pytest.raises(NodeComputationError, match="must not be empty") as failure:
+        await harness.compute_node(graph, "echo")
+
+    assert failure.value.code == "missing_input"
+    assert failure.value.detail == {"port": "text"}
+
+
+async def test_a_setting_the_node_rejects_names_the_field_and_never_the_value(
+    harness: Harness,
+) -> None:
+    text = await harness.write(TEXT_VALUE.key, "one")
+    graph = _expand(
+        _node("echo", "test.echo_text", config={"prefix": 4096}),
+        origins=(_origin("echo", "text", text),),
+    )
+
+    with pytest.raises(NodeRunError) as failure:
+        await harness.compute_node(graph, "echo")
+
+    assert failure.value.code == "invalid_setting"
+    assert failure.value.detail == {"field": "prefix"}
+    assert "4096" not in str(failure.value.detail)

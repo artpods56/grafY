@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { History, ListChecks, Play, Square } from "lucide-react";
+import { History, ListChecks, Play, RotateCw, Square } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { MenuContent, MenuItem, MenuSeparator } from "@/components/ui/menu";
@@ -41,6 +41,7 @@ export function RunMenuContent({
   const selected = commands.states["run.selected"];
   const stop = commands.states["run.stop"];
   const outOfDate = commands.states["run.outOfDate"];
+  const retry = commands.states["run.retryFailed"];
   return (
     <MenuContent align="end" aria-label={t("run.button.menu")}>
       <MenuItem
@@ -60,6 +61,15 @@ export function RunMenuContent({
         {t("run.menu.selected")}
       </MenuItem>
       <div {...stylex.props(s.menuNote)}>{t("run.menu.selectedHint")}</div>
+      {retry.visible ? (
+        <MenuItem
+          icon={<RotateCw size={13} />}
+          disabled={!retry.enabled}
+          onClick={() => commands.run("run.retryFailed")}
+        >
+          {t("run.menu.retry")}
+        </MenuItem>
+      ) : null}
       {stop.visible ? (
         <MenuItem
           icon={<Square size={13} />}

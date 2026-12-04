@@ -97,10 +97,9 @@ import {
   type RoomInstanceState,
 } from "../collaboration/protocol";
 import { actorColor } from "../collaboration/remote-selection";
-import {
-  legacyFailureCopy,
-  type LegacyFailureContext,
-} from "./run/legacy-failure-text";
+import type { FailureContext } from "./run/failure-copy";
+import { itemsProgressOfFrame } from "./run/item-progress";
+import { readFailureCopy } from "./run/read-failure";
 import type { CanvasSelection } from "../authoring/workbench-canvas-selection";
 
 function cellNodeStatus(
@@ -152,15 +151,20 @@ interface CellLiveProgressEntry {
   readonly fingerprint: string;
 }
 
+interface CellLiveProgressHistory {
+  /** Inner frames, newest first. */
+  readonly entries: readonly CellLiveProgressEntry[];
+  /** A mapped step's own count (`unit: "items"`, empty path), kept apart. */
+  readonly items?: CellLiveProgressEntry | null;
+}
+
 /** Progress and cancel for the nodes on the open graph and call trail. */
 export interface CellLiveRunInput {
   readonly projectId: string;
   readonly graphId: string;
   readonly callPath: readonly string[];
   readonly progress?: {
-    get(
-      key: string,
-    ): { readonly entries: readonly CellLiveProgressEntry[] } | undefined;
+    get(key: string): CellLiveProgressHistory | undefined;
   };
   readonly runs: readonly ActiveRunSummary[];
   readonly cancellingRunIds: ReadonlySet<string>;
@@ -232,18 +236,32 @@ function liveProgressFor(
       map_index: null,
     }),
   );
+  const recentMessages = (history?.entries ?? [])
+    .filter((entry) => entry.fingerprint === fingerprint)
+    .map((entry) => ({
+      sequence: entry.sequence,
+      message: entry.message,
+      current: entry.current,
+      total: entry.total,
+    }));
+  // A mapped step reads "Working · 57/200" from its own count; its items'
+  // inner frames stay in the trail below (§7.2).
+  const items = itemsProgressOfFrame(history?.items, fingerprint);
+  if (items) {
+    return {
+      latestMessage: t("status.working"),
+      current: items.done,
+      total: items.total,
+      recentMessages,
+    };
+  }
   const latest = history?.entries[0];
   if (!latest || latest.fingerprint !== fingerprint) return null;
   return {
     latestMessage: latest.message,
     current: latest.current,
     total: latest.total,
-    recentMessages: history.entries.map((entry) => ({
-      sequence: entry.sequence,
-      message: entry.message,
-      current: entry.current,
-      total: entry.total,
-    })),
+    recentMessages,
   };
 }
 
@@ -575,7 +593,7 @@ export function buildAppendixSpec({
   registry?: NodeRegistry | null;
   nowMs?: number;
   /** Names the ids a failure message carries (engines, other steps). */
-  failureContext?: Omit<LegacyFailureContext, "step">;
+  failureContext?: Omit<FailureContext, "step" | "nodeId">;
 }): CellExecutionAppendixSpec | undefined {
   const resolvedStatus = status ?? cellNodeStatus(node, instance).status;
   const { run, execution, layout, spec, artifactTypeBindings } = node.data;
@@ -592,10 +610,14 @@ export function buildAppendixSpec({
     const raw = instance?.error || execution.error || run?.error || "";
     // The status sentence from failure-copy (§7.4): never an id or a class
     // name; the raw text stays out of the card.
-    const error = legacyFailureCopy(raw, {
-      step: spec.title,
-      ...failureContext,
-    }).sentence;
+    const error = readFailureCopy(
+      {
+        code: instance?.error ? instance.error_code : null,
+        detail: instance?.error_detail,
+        message: raw,
+      },
+      { step: spec.title, nodeId: node.id, ...failureContext },
+    ).sentence;
     const completedAtLabel =
       run?.status === "failed" &&
       (!instance?.error || instance.error === run.error)

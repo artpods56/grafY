@@ -192,3 +192,25 @@ async def test_pointers_are_kept_per_instance() -> None:
     assert second_pointer is not None
     assert second_pointer.last_result_fingerprint is None
     assert second_pointer.last_failure is not None
+
+
+async def test_a_map_item_is_first_write_wins_and_keeps_its_metadata() -> None:
+    store = InMemoryResultStore()
+    assert await store.get_item_result(FIRST_FINGERPRINT) is None
+
+    metadata: dict[str, object] = {"gated_outputs": {"text": "Engine"}}
+    first = await store.put_item_result(FIRST_FINGERPRINT, _outputs("1"), metadata)
+    metadata["gated_outputs"] = {}
+    second = await store.put_item_result(FIRST_FINGERPRINT, _outputs("2"), {})
+
+    assert second.created_at == first.created_at
+    assert _content_hash(second.outputs) == "1" * 64
+    assert second.output_metadata == {"gated_outputs": {"text": "Engine"}}
+    handed = await store.get_item_result(FIRST_FINGERPRINT)
+    assert handed is not None
+    handed.output_metadata.clear()
+    again = await store.get_item_result(FIRST_FINGERPRINT)
+    assert again is not None
+    assert again.output_metadata == {"gated_outputs": {"text": "Engine"}}
+    # A map item is no result: the fingerprint namespace is the store's own.
+    assert await store.get_result(FIRST_FINGERPRINT) is None

@@ -9,6 +9,7 @@ import {
   noticeSignature,
   noticeToast,
   roomBannerState,
+  runOutcomeInView,
   undoNotice,
   withNoticeDefaults,
   type Notice,
@@ -235,5 +236,14 @@ describe("room banner state", () => {
       retry: false,
       reload: false,
     });
+  });
+});
+
+describe("runOutcomeInView", () => {
+  it("is true only while Steps or Runs is open", () => {
+    expect(runOutcomeInView({ open: true, view: "steps" })).toBe(true);
+    expect(runOutcomeInView({ open: true, view: "runs" })).toBe(true);
+    expect(runOutcomeInView({ open: true, view: "files" })).toBe(false);
+    expect(runOutcomeInView({ open: false, view: "steps" })).toBe(false);
   });
 });

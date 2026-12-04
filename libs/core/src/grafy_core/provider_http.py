@@ -33,6 +33,10 @@ from weakref import WeakKeyDictionary
 import httpx
 from pydantic import SecretStr
 
+from grafy_core.domain.run_failures import (
+    provider_status_failure,
+    provider_unreachable_failure,
+)
 from grafy_core.egress import EgressRejectedError, PinnedPublicAddressTransport
 from grafy_core.node_context import UserFacingNodeError
 
@@ -157,8 +161,13 @@ async def post_json(request: ProviderRequest) -> bytes:
                     attempt + 1 >= request.attempts
                 ):
                     await _log_refusal(request, response)
+                    code, detail = provider_status_failure(
+                        response.status_code, provider=request.service
+                    )
                     raise UserFacingNodeError(
-                        f"{request.service} returned HTTP {response.status_code}"
+                        f"{request.service} returned HTTP {response.status_code}",
+                        code=code,
+                        detail=detail,
                     )
         except EgressRejectedError as exc:
             raise UserFacingNodeError(
@@ -169,7 +178,8 @@ async def post_json(request: ProviderRequest) -> bytes:
                 message = f"Could not reach {request.service}"
                 if request.connection_route is not None:
                     message += f" through {request.connection_route}"
-                raise UserFacingNodeError(message) from exc
+                code, detail = provider_unreachable_failure(request.service)
+                raise UserFacingNodeError(message, code=code, detail=detail) from exc
     raise AssertionError(f"{request.service} request attempts exhausted")
 
 

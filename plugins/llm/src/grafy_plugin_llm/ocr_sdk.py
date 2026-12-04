@@ -7,6 +7,10 @@ import httpx
 from grafy_core.artifact_contracts import MarkdownValue
 from grafy_core.contracts.ocr import DocumentOcrResult
 from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.domain.run_failures import (
+    provider_status_failure,
+    provider_unreachable_failure,
+)
 from grafy_core.egress import EgressPolicy, EgressRejectedError, PinnedPublicAddressTransport
 from grafy_core.nodes import active_node_context, emit_node_preview, emit_node_progress
 from openai import (
@@ -44,6 +48,8 @@ from grafy_plugin_llm.openai_compatible_sdk import egress_rejection, safe_defaul
 from grafy_plugin_llm.reasoning import reasoning_effort_param
 
 VISION_LLM_OCR_MAX_IMAGE_BYTES: Final = 20_000_000
+# What a failure names as the provider: the key's provider kind.
+_PROVIDER: Final = "openai_compatible"
 _DIRECT_IMAGE_TYPES: Final = frozenset(
     {
         "image/gif",
@@ -256,15 +262,21 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
                     )
                     completion = await client.chat.completions.create(**request)
         except APITimeoutError:
+            code, detail = provider_unreachable_failure(_PROVIDER)
             raise VisionLlmOcrProviderError(
                 f"Vision LLM OCR request to {endpoint!r} timed out for model "
-                f"{config.model!r}"
+                f"{config.model!r}",
+                code=code,
+                detail=detail,
             ) from None
         except APIStatusError as exc:
+            code, detail = provider_status_failure(exc.status_code, provider=_PROVIDER)
             raise VisionLlmOcrProviderError(
                 f"Vision LLM OCR request to {endpoint!r} returned HTTP "
                 f"{exc.status_code} for model {config.model!r}. "
-                f"{_status_guidance(exc.status_code)}"
+                f"{_status_guidance(exc.status_code)}",
+                code=code,
+                detail=detail,
             ) from None
         except (APIConnectionError, EgressRejectedError) as exc:
             rejection = egress_rejection(exc)
@@ -273,9 +285,12 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
                     f"Vision LLM OCR request to {endpoint!r} may not be dialed "
                     f"by this deployment for model {config.model!r}: {rejection}"
                 ) from None
+            code, detail = provider_unreachable_failure(_PROVIDER)
             raise VisionLlmOcrProviderError(
                 f"Vision LLM OCR request to {endpoint!r} could not connect for "
-                f"model {config.model!r}"
+                f"model {config.model!r}",
+                code=code,
+                detail=detail,
             ) from None
         except APIResponseValidationError:
             raise VisionLlmOcrProviderError(

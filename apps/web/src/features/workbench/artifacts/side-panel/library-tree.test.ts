@@ -16,6 +16,7 @@ import {
   libraryFileSubtitle,
   libraryFolderPath,
   libraryProvenanceLine,
+  libraryTypeTitles,
   uniqueLibraryFolderName,
 } from "./library-tree";
 
@@ -356,6 +357,25 @@ describe("the rows keep the Library's file naming", () => {
         }),
       ),
     ).toBe("Scan result");
+  });
+
+  it("shows a renamed upload by its new name, once the type titles are known", () => {
+    const titles = libraryTypeTitles([
+      { key: { id: "file.png", schema_version: 1 }, title: "PNG image" },
+    ]);
+    const fresh = item("photo", {
+      name: "PNG image",
+      original_filename: "IMG_0042.png",
+    });
+    const renamed = item("photo", {
+      name: "Harbour, east side",
+      original_filename: "IMG_0042.png",
+    });
+    expect(libraryFileDisplayName(fresh, titles)).toBe("IMG_0042.png");
+    expect(libraryFileDisplayName(renamed, titles)).toBe("Harbour, east side");
+    // Without the catalog a rename cannot be told from the fallback.
+    expect(libraryFileDisplayName(renamed)).toBe("IMG_0042.png");
+    expect(libraryTypeTitles([])).toBeUndefined();
   });
 
   it("puts the size before where it came from", () => {

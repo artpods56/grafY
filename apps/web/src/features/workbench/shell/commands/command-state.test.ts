@@ -92,11 +92,15 @@ describe("selectionLayout (§6.3)", () => {
     expect(more).toEqual(["canvas.duplicate"]);
   });
 
-  it("one file card: Add next step · Open large; Download, Save to Library, Duplicate, Delete", () => {
+  it("one file card: Use in a step · Add next step · Open large; Download, Save to Library, Duplicate, Delete", () => {
     const { primary, more } = layoutOf(
       testContext([cardFacts({ kind: "file", downloadable: true })]),
     );
-    expect(primary).toEqual(["canvas.addNextStep", "canvas.openLarge"]);
+    expect(primary).toEqual([
+      "files.useInStep",
+      "canvas.addNextStep",
+      "canvas.openLarge",
+    ]);
     expect(more).toEqual([
       "output.download",
       "output.saveToLibrary",
@@ -105,11 +109,12 @@ describe("selectionLayout (§6.3)", () => {
     ]);
   });
 
-  it("one list card: Add next step · Open large · Ungroup", () => {
+  it("one list card: Use in a step · Add next step · Open large · Ungroup", () => {
     const { primary, more } = layoutOf(
       testContext([cardFacts({ kind: "list" })]),
     );
     expect(primary).toEqual([
+      "files.useInStep",
       "canvas.addNextStep",
       "canvas.openLarge",
       "canvas.ungroup",

@@ -53,7 +53,6 @@ const context: PanelContext = {
   registry: null,
   canSave: false,
   refreshToken: 0,
-  onOpenInstance: vi.fn(),
 };
 
 async function renderPanel(
@@ -138,11 +137,14 @@ describe("PanelHost", () => {
     ).not.toBeNull();
   });
 
-  it("hosts the stored outputs as Steps, headed Outputs", async () => {
+  it("hosts the Steps panel under a Steps header", async () => {
     await renderPanel(state({ view: "steps" }));
 
     expect(docked()?.querySelector("h2")?.textContent).toBe("Steps");
-    expect(docked()?.querySelector('[aria-label="Outputs"]')).not.toBeNull();
+    // Without the Workbench's steps context it reads as the draft.
+    expect(docked()?.textContent).toContain(
+      "Outputs appear once a step has run.",
+    );
   });
 
   it("tells the draft that runs come after the first save", async () => {

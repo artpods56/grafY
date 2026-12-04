@@ -15,9 +15,12 @@ function run(overrides: Partial<Run> = {}): Run {
     status: "succeeded",
     targets: [],
     started_by_user_id: "me",
+    started_by: { id: "me", display_name: "Me" },
     created_at: "2026-12-04T11:58:00Z",
     finished_at: "2026-12-04T11:58:12Z",
     error: null,
+    error_code: null,
+    error_detail: null,
     ...overrides,
   };
 }
@@ -57,6 +60,7 @@ describe("runsModel", () => {
           status: "running",
           finished_at: null,
           started_by_user_id: "anna",
+          started_by: null,
         }),
         run({ id: "r1", status: "cancelled" }),
       ],
@@ -65,6 +69,108 @@ describe("runsModel", () => {
       ["Working", "by another member"],
     ]);
     expect(model.earlier[0]?.rows[0]?.statusWord).toBe("Stopped");
+  });
+
+  it("names the starter the server resolved, and a former member as one", () => {
+    const model = runsModel({
+      ...base,
+      runs: [
+        run({
+          id: "a",
+          started_by_user_id: "anna",
+          started_by: { id: "anna", display_name: "Anna Nowak" },
+        }),
+        run({
+          id: "b",
+          started_by_user_id: "gone",
+          started_by: { id: "gone", display_name: null },
+        }),
+      ],
+    });
+    expect(model.earlier[0]?.rows.map((row) => row.by)).toEqual([
+      "by Anna Nowak",
+      "by a former member",
+    ]);
+  });
+
+  it("reads a failed Run's code as its sentence and action, never the raw text", () => {
+    const model = runsModel({
+      ...base,
+      nodeTitles: { read: "Read document", ocr: "Mistral OCR" },
+      runs: [
+        run({
+          status: "failed",
+          error: "Node 'read' could not build the service from node 'ocr'",
+          error_code: "missing_key",
+          error_detail: {
+            secret_name: "api_key",
+            node_id: "ocr",
+            failed_steps: 1,
+            step: { graph_id: "g1", node_id: "read", call_path: [] },
+          },
+        }),
+      ],
+    });
+    const row = model.earlier[0]?.rows[0];
+    expect(row?.failure).toMatchObject({
+      sentence: "Read document couldn't start: Mistral OCR needs an API key.",
+      action: "step.addKey",
+      actionLabel: "Add key",
+      engineNodeId: "ocr",
+    });
+    expect(row?.failedNodeId).toBe("read");
+  });
+
+  it("falls back to the message for a failure recorded before codes, and says an interrupted Run", () => {
+    const model = runsModel({
+      ...base,
+      runs: [
+        run({
+          id: "old",
+          status: "failed",
+          targets: [{ node_id: "read", call_path: [] }],
+          error: "Read document needs “Pages” connected before it can run.",
+        }),
+        run({ id: "int", status: "interrupted" }),
+        run({ id: "ok" }),
+      ],
+    });
+    expect(
+      model.earlier[0]?.rows.map((row) => row.failure?.code ?? null),
+    ).toEqual(["missing_input", "interrupted", null]);
+  });
+
+  it("shows each working mapped step's pages and the time so far", () => {
+    const model = runsModel({
+      ...base,
+      runs: [
+        run({
+          id: "r1",
+          status: "running",
+          finished_at: null,
+          created_at: "2026-12-04T11:57:00Z",
+        }),
+        run({ id: "r0" }),
+      ],
+      itemsByRun: new Map([
+        [
+          "r1",
+          [{ nodeId: "read", step: "Read document", done: 57, total: 200 }],
+        ],
+        ["r0", [{ nodeId: "read", step: "Read document", done: 1, total: 2 }]],
+      ]),
+    });
+    expect(model.now[0]?.items).toEqual([
+      {
+        nodeId: "read",
+        step: "Read document",
+        done: 57,
+        total: 200,
+        label: "57 of 200 pages · 3 min",
+      },
+    ]);
+    // A finished Run shows no live count.
+    expect(model.earlier[0]?.rows[0]?.items).toEqual([]);
   });
 
   it("filters This graph and names the Graph in All graphs", () => {

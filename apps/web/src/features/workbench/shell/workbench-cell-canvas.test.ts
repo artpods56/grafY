@@ -787,6 +787,66 @@ describe("buildWorkbenchCellScene", () => {
     expect(otherTrail).toMatchObject({ canCancel: false });
   });
 
+  it("counts a mapped step from its items frame and keeps inner frames in the trail", () => {
+    const key = instanceKeyText({
+      project_id: "project",
+      graph_id: "graph",
+      call_path: [],
+      node_id: "source",
+      map_index: null,
+    });
+    const inner = {
+      sequence: 40,
+      message: "Calling the model",
+      current: 1,
+      total: 3,
+      fingerprint: "instance",
+    };
+    const items = {
+      sequence: 39,
+      message: "items",
+      current: 57,
+      total: 200,
+      fingerprint: "instance",
+    };
+    const scene = (fingerprint: string) =>
+      buildWorkbenchCellScene({
+        document: graph,
+        registry,
+        presentation,
+        nodes: [
+          { ...sourceNode, data: { ...sourceNode.data, run } },
+          targetNode,
+        ],
+        nodeInstanceStates: {
+          source: { ...instance, state: "running", fingerprint, error: null },
+        },
+        collapsedAppendices: new Set(),
+        canRun: true,
+        liveRun: {
+          projectId: "project",
+          graphId: "graph",
+          callPath: [] as readonly string[],
+          progress: new Map([[key, { entries: [inner], items }]]),
+          runs: [],
+          cancellingRunIds: new Set<string>(),
+          canCancelRun: false,
+          onCancelNodeRun: () => {},
+        },
+      }).surfaceById.source;
+
+    expect(scene("instance")).toMatchObject({
+      progress: {
+        latestMessage: "Working",
+        current: 57,
+        total: 200,
+        recentMessages: [{ sequence: 40, message: "Calling the model" }],
+      },
+    });
+    // A count left from an earlier fingerprint is not this run's.
+    expect(scene("next")).not.toHaveProperty("progress");
+  });
+
   it("cancels the sole run from an upstream node and refuses a second cancel", () => {
     const runs = [
       {

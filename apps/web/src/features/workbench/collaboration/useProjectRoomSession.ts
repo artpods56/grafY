@@ -42,34 +42,53 @@ export interface ProjectRoomSubmitResult {
 }
 
 interface NodeProgressHistory {
+  /** Inner frames, newest first. A mapped step's own count is not among them. */
   readonly entries: readonly NodeProgressMessage[];
   readonly omittedCount: number;
+  /**
+   * The newest frame that counts a mapped step's items (`unit: "items"`, empty
+   * `invocation_path`), kept apart so the items' own frames never push it out.
+   */
+  readonly items: NodeProgressMessage | null;
 }
 
 const MAX_PROGRESS_ENTRIES = 20;
 const MAX_PROGRESS_NODES = 128;
 const EMPTY_PROGRESS: ReadonlyMap<string, NodeProgressHistory> = new Map();
 
-function insertNodeProgress(
+/** A frame that counts a mapped step's own items (B4a). */
+export function isItemsProgressFrame(
+  frame: Pick<NodeProgressMessage, "unit" | "invocation_path">,
+): boolean {
+  return frame.unit === "items" && frame.invocation_path.length === 0;
+}
+
+export function insertNodeProgress(
   current: ReadonlyMap<string, NodeProgressHistory>,
   event: NodeProgressMessage,
 ): ReadonlyMap<string, NodeProgressHistory> {
   const key = instanceKeyText(event.instance);
   const history = current.get(key);
-  const latest = history?.entries[0];
+  const latest = history?.entries[0] ?? history?.items ?? undefined;
   const sameComputation = latest?.computation_id === event.computation_id;
-  if (sameComputation && latest.sequence >= event.sequence) return current;
-  const entries = [
-    event,
-    ...(sameComputation
-      ? (history?.entries ?? []).slice(0, MAX_PROGRESS_ENTRIES - 1)
-      : []),
-  ];
+  const itemsFrame = isItemsProgressFrame(event);
+  const kept = sameComputation ? history : undefined;
+  // Replay sends frames by arrival, so the items slot and the inner ring are
+  // each checked against their own newest sequence.
+  const newest = itemsFrame ? kept?.items : kept?.entries[0];
+  if (newest && newest.sequence >= event.sequence) return current;
+  const entries = itemsFrame
+    ? (kept?.entries ?? [])
+    : [event, ...(kept?.entries ?? []).slice(0, MAX_PROGRESS_ENTRIES - 1)];
+  const items = itemsFrame ? event : (kept?.items ?? null);
   const next = new Map(current);
   next.delete(key);
   next.set(key, {
     entries,
-    omittedCount: event.sequence - entries.length,
+    omittedCount: itemsFrame
+      ? (kept?.omittedCount ?? 0)
+      : event.sequence - entries.length,
+    items,
   });
   if (next.size > MAX_PROGRESS_NODES) {
     const oldest = next.keys().next();

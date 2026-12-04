@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from uuid import UUID, uuid4
 
 from grafy_core.domain.identity import ActorContext
+from grafy_core.domain.run_failures import FailureDetail
 from grafy_core.domain.runs import Run
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.node_context import NodeExecutionContext
@@ -57,6 +58,21 @@ def instance_key_entry(key: InstanceKey) -> InstanceKeyEntry:
     )
 
 
+#: Detail keys that only the REST routes carry: a mapped step's per-item list
+#: is too large to ride in every room frame.
+_REST_ONLY_DETAIL_KEYS = frozenset({"items"})
+
+
+def summary_failure_detail(detail: FailureDetail | None) -> FailureDetail | None:
+    """A failure detail without what only the REST routes carry."""
+
+    if detail is None:
+        return None
+    return {
+        key: value for key, value in detail.items() if key not in _REST_ONLY_DETAIL_KEYS
+    }
+
+
 def instance_state_entry(snapshot: InstanceStateSnapshot) -> InstanceStateEntry:
     return InstanceStateEntry(
         **instance_key_entry(snapshot.key).model_dump(),
@@ -64,6 +80,8 @@ def instance_state_entry(snapshot: InstanceStateSnapshot) -> InstanceStateEntry:
         fingerprint=snapshot.fingerprint,
         last_result_fingerprint=snapshot.last_result_fingerprint,
         error=None if snapshot.error is None else snapshot.error[:2000],
+        error_code=snapshot.error_code,
+        error_detail=summary_failure_detail(snapshot.error_detail),
     )
 
 
@@ -80,6 +98,7 @@ class ProjectNodeProgress:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         if (
             context.project_id is None
@@ -106,6 +125,7 @@ class ProjectNodeProgress:
                 current=current,
                 total=total,
                 invocation_path=context.invocation_path,
+                unit=unit,
             ),
         )
 
@@ -141,6 +161,8 @@ class ProjectRunEvents:
                     run_id=run.id,
                     status=run.status.value,
                     error=None if run.error is None else run.error[:2000],
+                    error_code=run.error_code,
+                    error_detail=summary_failure_detail(run.error_detail),
                 ),
             )
         except Exception:

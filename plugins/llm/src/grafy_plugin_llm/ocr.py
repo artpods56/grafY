@@ -6,7 +6,12 @@ from grafy_core.config_ui import field_ui
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature, DocumentOcrResult
 from grafy_core.documents import PdfFile, RasterImage
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
-from grafy_core.nodes import Node, NodeExecutionContext, UserFacingNodeError
+from grafy_core.nodes import (
+    Node,
+    NodeExecutionContext,
+    NodeSecretMissingError,
+    UserFacingNodeError,
+)
 from grafy_core.plugins import (
     NodeHttpEgressContract,
     NodeSecretInput,
@@ -242,6 +247,14 @@ class VisionLlmOcrProviderNode(
                 )
             api_key = resolved.value
             base_url = resolve_openai_base_url(resolved.config)
+        except NodeSecretMissingError as exc:
+            # The key is missing, not broken: say so, so the author can add it.
+            raise VisionLlmOcrProviderError(
+                "Vision LLM OCR could not resolve its API key for "
+                f"node {context.node_id!r} and model {config.model!r}",
+                code=exc.code,
+                detail=exc.detail,
+            ) from exc
         except Exception as exc:
             raise VisionLlmOcrProviderError(
                 "Vision LLM OCR could not resolve its API key for "

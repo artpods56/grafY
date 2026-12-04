@@ -392,7 +392,7 @@ async def test_an_unfed_service_plug_is_refused(
     runner, _secrets, _uow, _values = harness
     graph = _expand(_node("left", "test.reader_consumer"))
     keys = {key.node_id: key for key in graph.instances}
-    with pytest.raises(NodeComputationError, match="no incoming connection"):
+    with pytest.raises(NodeComputationError, match="no incoming connection") as failure:
         await runner(  # type: ignore[operator]
             ComputationRequest(
                 fingerprint="fingerprint-left",
@@ -401,6 +401,50 @@ async def test_an_unfed_service_plug_is_refused(
                 service_sources={},
             )
         )
+
+    # An unfed service plug is an engine to connect, not data to provide.
+    assert failure.value.code == "missing_engine"
+    assert failure.value.detail == {"port": "reader"}
+
+
+async def test_an_engine_without_its_key_is_missing_key_and_names_the_engine(
+    harness: tuple[object, RecordingNodeSecrets, InMemoryUnitOfWork, ArtifactValues],
+) -> None:
+    runner, _secrets, _uow, _values = harness
+    graph = _expand(
+        _node("alpha", "test.alpha_provider"),
+        _node("left", "test.reader_consumer"),
+        edges=(_edge("alpha", "reader", "left", "reader"),),
+    )
+
+    with pytest.raises(NodeComputationError) as failure:
+        await _compute_consumer(runner, graph, "left", "alpha")
+
+    assert failure.value.code == "missing_key"
+    assert failure.value.detail == {
+        "secret_name": "api_key",
+        "node_id": "alpha",
+        "provider_node_id": "alpha",
+    }
+    assert PROVIDER_BUILDS == []
+
+
+async def test_an_engine_setting_it_rejects_is_invalid_setting_on_the_engine(
+    harness: tuple[object, RecordingNodeSecrets, InMemoryUnitOfWork, ArtifactValues],
+) -> None:
+    runner, secrets, _uow, _values = harness
+    secrets.keys["alpha"] = "key-alpha"
+    graph = _expand(
+        _node("alpha", "test.alpha_provider", config={"label": 7}),
+        _node("left", "test.reader_consumer"),
+        edges=(_edge("alpha", "reader", "left", "reader"),),
+    )
+
+    with pytest.raises(NodeComputationError) as failure:
+        await _compute_consumer(runner, graph, "left", "alpha")
+
+    assert failure.value.code == "invalid_setting"
+    assert failure.value.detail == {"field": "label", "provider_node_id": "alpha"}
 
 
 async def _text(

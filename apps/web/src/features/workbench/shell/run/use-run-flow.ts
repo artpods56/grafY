@@ -21,6 +21,7 @@ import type { LargeRun } from "./LargeRunDialog";
 import {
   runButtonModel,
   runProgress,
+  workingItems,
   type RunButtonModel,
   type RunInstanceFacts,
   type RunStepFacts,
@@ -51,6 +52,10 @@ export interface RunFlowInput {
   readonly canStart: boolean;
   readonly draft: boolean;
   readonly canRunNow: boolean;
+  /** A step's item count on the open Graph, from its pinned items frame. */
+  readonly itemsOf?: (
+    nodeId: string,
+  ) => { readonly done: number; readonly total: number } | null;
 }
 
 export interface RunFlow {
@@ -87,6 +92,7 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     canStart,
     draft,
     canRunNow,
+    itemsOf,
   } = input;
 
   const steps = React.useMemo<RunStepFacts[]>(
@@ -104,6 +110,7 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
       out[id] = {
         state: instance.state,
         lastResultFingerprint: instance.last_result_fingerprint,
+        errorCode: instance.error_code ?? null,
       };
     }
     return out;
@@ -175,7 +182,13 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     };
   }, [activeRuns, ownRunId]);
 
-  const progress = running ? runProgress(progressSnapshot, states) : null;
+  const progress = running
+    ? runProgress(
+        progressSnapshot,
+        states,
+        itemsOf ? workingItems(steps, states, progressSnapshot, itemsOf) : null,
+      )
+    : null;
   const model = runButtonModel({
     steps,
     states,

@@ -338,6 +338,13 @@ class RunTarget(ClientModel):
     call_path: tuple[str, ...] = ()
 
 
+class RunStarter(ClientModel):
+    """Who started a Run; ``display_name`` is None for a former member."""
+
+    id: UUID
+    display_name: str | None
+
+
 class Run(ClientModel):
     id: UUID
     workspace_id: UUID
@@ -345,10 +352,14 @@ class Run(ClientModel):
     graph_id: str
     targets: tuple[RunTarget, ...]
     started_by_user_id: UUID | None
+    started_by: RunStarter | None
     status: Literal["running", "succeeded", "failed", "cancelled", "interrupted"]
     created_at: datetime
     finished_at: datetime | None
     error: str | None
+    # A plain string, so a code a newer API adds still reads.
+    error_code: str | None
+    error_detail: dict[str, object] | None
 
     @property
     def terminal(self) -> bool:
@@ -369,6 +380,8 @@ class InstanceState(ClientModel):
     fingerprint: str
     last_result_fingerprint: str | None
     error: str | None
+    error_code: str | None
+    error_detail: dict[str, object] | None
 
 
 class InstanceResult(ClientModel):
@@ -573,6 +586,7 @@ __all__ = [
     "ProjectOrganization",
     "ProjectSummary",
     "Run",
+    "RunStarter",
     "RunTarget",
     "ServiceContract",
     "ServiceContractKey",

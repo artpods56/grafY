@@ -14,6 +14,8 @@ import type { PreflightBlock, RunPreflight } from "./run-preflight";
 export interface RunInstanceFacts {
   readonly state: InstanceStateName | "cancelling";
   readonly lastResultFingerprint: string | null;
+  /** The last failure's code (B1), when the step failed. */
+  readonly errorCode?: string | null;
 }
 
 export interface RunStepFacts {
@@ -77,11 +79,31 @@ export interface RunButtonModel {
   readonly progress: RunProgress | null;
   /** "Anna is running 3 steps", for the chip. */
   readonly othersLabel: string | null;
+  /**
+   * Steps whose last failure is `items_failed`, in canvas order: what Retry
+   * failed pages runs again (`run.retryFailed`).
+   */
+  readonly retryFailed: readonly string[];
 }
 
 /** Whether a step needs to run: stale (with or without a result) or failed. */
 export function isOutOfDate(facts: RunInstanceFacts | undefined): boolean {
   return facts?.state === "stale" || facts?.state === "failed";
+}
+
+/** The steps whose last failure is `items_failed`, in canvas order. */
+export function itemsFailedSteps(
+  steps: readonly RunStepFacts[],
+  states: Readonly<Record<string, RunInstanceFacts>>,
+): string[] {
+  return steps
+    .filter(
+      (step) =>
+        !step.isEngine &&
+        states[step.id]?.state === "failed" &&
+        states[step.id]?.errorCode === "items_failed",
+    )
+    .map((step) => step.id);
 }
 
 /** The steps Run would compute, in canvas order. */
@@ -111,6 +133,7 @@ export function runButtonModel(input: RunButtonInput): RunButtonModel {
     progress: null,
     othersLabel,
     reasonKey: null,
+    retryFailed: itemsFailedSteps(input.steps, input.states),
   };
 
   if (!input.canStart) {
@@ -123,6 +146,7 @@ export function runButtonModel(input: RunButtonInput): RunButtonModel {
       tone: "secondary",
       enabled: false,
       reasonKey: "run.disabled.viewer",
+      retryFailed: [],
     };
   }
 
@@ -219,4 +243,29 @@ export function runProgress(
     else if (state === "failed") failed += 1;
   }
   return { done, failed, total: snapshot.length, items };
+}
+
+/**
+ * The one mapped step working in your Run, with its items (§7.1: "■ Stop ·
+ * Read document 57 of 200"). Null when no working step counts items, or when
+ * more than one does: then the bar counts steps.
+ */
+export function workingItems(
+  steps: readonly RunStepFacts[],
+  states: Readonly<Record<string, RunInstanceFacts>>,
+  snapshot: readonly string[],
+  itemsOf: (
+    nodeId: string,
+  ) => { readonly done: number; readonly total: number } | null,
+): RunProgress["items"] {
+  let match: RunProgress["items"] = null;
+  for (const step of steps) {
+    if (step.isEngine || states[step.id]?.state !== "running") continue;
+    if (snapshot.length > 0 && !snapshot.includes(step.id)) continue;
+    const items = itemsOf(step.id);
+    if (!items) continue;
+    if (match) return null;
+    match = { step: step.title, done: items.done, total: items.total };
+  }
+  return match;
 }

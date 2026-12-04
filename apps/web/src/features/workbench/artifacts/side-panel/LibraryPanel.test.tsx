@@ -24,6 +24,7 @@ const moveItems = vi.hoisted(() => vi.fn());
 const deleteLibraryArtifact = vi.hoisted(() => vi.fn());
 const uploadFile = vi.hoisted(() => vi.fn());
 const saveUploadedArtifactToLibrary = vi.hoisted(() => vi.fn());
+const renameLibraryArtifact = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<Record<string, unknown>>("@/lib/api");
@@ -40,6 +41,7 @@ vi.mock("@/lib/api", async () => {
     deleteLibraryArtifact,
     uploadFile,
     saveUploadedArtifactToLibrary,
+    renameLibraryArtifact,
     artifactContentUrl: (
       _workspaceId: string,
       contentUrl: string | null | undefined,
@@ -346,9 +348,13 @@ let workspaceCounter = 0;
 
 async function renderPanel(
   tree: { folders: LibraryFolder[]; items: PlacedLibraryItem[] },
-  onOpenInstance = vi.fn(),
-  panelProps: { canEdit?: boolean } = {},
-): Promise<{ onOpenInstance: ReturnType<typeof vi.fn>; workspaceId: string }> {
+  onShowUses = vi.fn(),
+  panelProps: {
+    canEdit?: boolean;
+    onPlace?: (items: readonly PlacedLibraryItem[]) => void;
+    usedArtifactIds?: ReadonlySet<string>;
+  } = {},
+): Promise<{ onShowUses: ReturnType<typeof vi.fn>; workspaceId: string }> {
   listTree.mockResolvedValue(tree);
   workspaceCounter += 1;
   const workspaceId = `workspace-${workspaceCounter}`;
@@ -360,8 +366,8 @@ async function renderPanel(
     root.render(
       <LibraryPanel
         workspaceId={workspaceId}
-        onOpenInstance={onOpenInstance}
-        canEdit={panelProps.canEdit}
+        onShowUses={onShowUses}
+        {...panelProps}
       />,
     );
   });
@@ -370,7 +376,7 @@ async function renderPanel(
       expect(document.body.textContent).not.toContain("Loading the Library"),
     );
   });
-  return { onOpenInstance, workspaceId };
+  return { onShowUses, workspaceId };
 }
 
 afterEach(() => {
@@ -389,6 +395,7 @@ afterEach(() => {
     deleteLibraryArtifact,
     uploadFile,
     saveUploadedArtifactToLibrary,
+    renameLibraryArtifact,
   ]) {
     call.mockReset();
   }
@@ -840,12 +847,12 @@ describe("LibraryPanel", () => {
     expect(tile!.querySelector("pre")?.textContent).toContain("plot(x),y(x)");
   });
 
-  it("opens the Graph a selected artifact came from", async () => {
-    const { onOpenInstance } = await renderPanel({
-      folders: [FIELDWORK],
-      items: [RUN_ITEM],
-    });
-    onOpenInstance.mockClear();
+  it("shows where a selected artifact is used in this Project", async () => {
+    const { onShowUses } = await renderPanel(
+      { folders: [FIELDWORK], items: [RUN_ITEM] },
+      vi.fn(),
+      { usedArtifactIds: new Set(["artifact-run"]) },
+    );
 
     await React.act(async () => {
       fileRow("artifact-run").click();
@@ -856,13 +863,99 @@ describe("LibraryPanel", () => {
           '[aria-label="Selected artifact"] button',
         ),
       ]
-        .find((button) => button.textContent === "Where it came from")!
+        .find((button) => button.textContent === "Show where it's used")!
         .click();
     });
 
-    // It names the Graph and the result, not an execution: the Run is retired,
-    // the result and the node that made it are not.
-    expect(onOpenInstance).toHaveBeenCalledWith("graph-1", "fp-sales-resize");
+    expect(onShowUses).toHaveBeenCalledWith("artifact-run");
+  });
+
+  it("tags the rows this Project uses, and only those", async () => {
+    await renderPanel(
+      { folders: [], items: [RUN_ITEM, UPLOAD_ITEM] },
+      vi.fn(),
+      {
+        usedArtifactIds: new Set(["artifact-upload"]),
+      },
+    );
+
+    expect(
+      fileRow("artifact-upload").querySelector("[data-in-project]")
+        ?.textContent,
+    ).toBe("In this project");
+    expect(
+      fileRow("artifact-run").querySelector("[data-in-project]"),
+    ).toBeNull();
+  });
+
+  it("places a file on the canvas on double-click and Enter", async () => {
+    const onPlace = vi.fn();
+    await renderPanel({ folders: [], items: [UPLOAD_ITEM] }, vi.fn(), {
+      onPlace,
+    });
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+
+    await React.act(async () => {
+      fileRow("artifact-upload").dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true }),
+      );
+    });
+    expect(onPlace).toHaveBeenCalledWith([UPLOAD_ITEM]);
+
+    await React.act(async () => {
+      fileRow("artifact-upload").focus();
+      press(fileRow("artifact-upload"), "Enter");
+    });
+    expect(onPlace).toHaveBeenCalledTimes(2);
+    // The original moved to ⋯ Open original.
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("renames a file with F2 through the Library", async () => {
+    renameLibraryArtifact.mockResolvedValue({
+      ...UPLOAD_ITEM,
+      name: "Harbour",
+    });
+    const { workspaceId } = await renderPanel({
+      folders: [],
+      items: [UPLOAD_ITEM],
+    });
+
+    await React.act(async () => {
+      fileRow("artifact-upload").focus();
+      press(fileRow("artifact-upload"), "F2");
+    });
+    const input = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Name"]',
+    );
+    expect(input?.value).toBe("harbour-front.jpg");
+
+    await React.act(async () => {
+      typeInto(input!, "Harbour");
+    });
+    await React.act(async () => {
+      press(input!, "Enter");
+    });
+
+    expect(renameLibraryArtifact).toHaveBeenCalledWith(
+      workspaceId,
+      "artifact-upload",
+      "Harbour",
+    );
+  });
+
+  it("offers a viewer no folder or upload actions", async () => {
+    await renderPanel({ folders: [FIELDWORK], items: [] }, vi.fn(), {
+      canEdit: false,
+    });
+
+    expect(document.querySelector('[aria-label="New folder"]')).toBeNull();
+    expect(
+      document.querySelector('[aria-label="Upload files to the Library"]'),
+    ).toBeNull();
+    expect(
+      document.querySelector('[aria-label="Actions for Fieldwork"]'),
+    ).toBeNull();
   });
 
   it("falls back to the folder icon when a thumbnail cannot load", async () => {
@@ -1042,9 +1135,7 @@ describe("LibraryPanel", () => {
     const root = createRoot(container);
     roots.push(root);
     await React.act(async () => {
-      root.render(
-        <LibraryPanel workspaceId="unreachable" onOpenInstance={vi.fn()} />,
-      );
+      root.render(<LibraryPanel workspaceId="unreachable" />);
     });
     await React.act(async () => {
       await vi.waitFor(() =>

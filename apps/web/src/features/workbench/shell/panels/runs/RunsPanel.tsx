@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import useSWR from "swr";
+import useSWRInfinite from "swr/infinite";
 import {
   ChevronRight,
   CircleCheck,
@@ -18,6 +18,7 @@ import {
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
+import { Progress } from "@/components/ui/progress";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { phoneTouch } from "@/components/ui/touch-target";
 import type { RunList } from "@/lib/api";
@@ -26,9 +27,10 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {
   loadProjectRuns,
-  projectRunsKey,
-  type ProjectRunsKey,
+  projectRunsPageKey,
+  RUNS_PAGE_SIZE,
 } from "../../../execution/execution-history-query";
+import type { FailureAction } from "../../run/failure-copy";
 import type { PanelContext } from "../panel-module";
 import { PanelMessage } from "../PanelMessage";
 
@@ -138,8 +140,25 @@ const s = stylex.create({
     wordBreak: "break-all",
   },
   footer: {
-    margin: 0,
+    display: "grid",
+    justifyItems: "start",
+    gap: tokens.space1,
     padding: tokens.space3,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
+  failure: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: tokens.space2,
+    fontSize: tokens.fontSizeSm,
+    color: tokens.colorText,
+  },
+  failureText: { minWidth: 0, overflowWrap: "anywhere" },
+  items: {
+    display: "grid",
+    gap: "2px",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
   },
@@ -177,13 +196,33 @@ const TONE_ICON = {
 export function RunsPanel(context: PanelContext) {
   const { workspaceId, projectId, graphId, nodeTitles, runs: ctx } = context;
   const [scope, setScope] = React.useState<RunsScope>("graph");
-  const key = projectRunsKey(workspaceId, projectId);
-  const { data, error, isLoading, isValidating, mutate } = useSWR<
-    RunList,
-    Error,
-    ProjectRunsKey | null
-  >(key, loadProjectRuns, { revalidateOnMount: true });
-  const list = data?.runs ?? [];
+  // "This graph" asks the route for one Graph's Runs; older pages follow the
+  // last Run read (`before`), one "Show older runs" at a time.
+  const getKey = React.useMemo(
+    () =>
+      projectRunsPageKey(
+        workspaceId,
+        projectId,
+        scope === "graph" ? graphId : null,
+      ),
+    [graphId, projectId, scope, workspaceId],
+  );
+  const { data, error, isLoading, isValidating, mutate, size, setSize } =
+    useSWRInfinite<RunList, Error>(getKey, loadProjectRuns, {
+      revalidateOnMount: true,
+      revalidateFirstPage: true,
+    });
+  const pages = React.useMemo(() => data ?? [], [data]);
+  const list = React.useMemo(() => {
+    const seen = new Set<string>();
+    return pages
+      .flatMap((page) => page.runs)
+      .filter((run) => (seen.has(run.id) ? false : (seen.add(run.id), true)));
+  }, [pages]);
+  const lastPage = pages.at(-1);
+  const hasOlder =
+    lastPage !== undefined && lastPage.runs.length >= RUNS_PAGE_SIZE;
+  const loadingOlder = size > pages.length && isValidating;
   const anyActive = list.some((run) => run.status === "running");
 
   // The room's run.started / run.finished is the cue to read again.
@@ -222,6 +261,7 @@ export function RunsPanel(context: PanelContext) {
 
   const rowProps = {
     ctx,
+    openGraphId: graphId,
     onRunAgain: (row: RunRow) => ctx?.onRunAgain(row.graphId, row.targetIds),
   };
 
@@ -304,8 +344,21 @@ export function RunsPanel(context: PanelContext) {
                 </div>
               </section>
             ))}
-            {list.length >= 50 ? (
-              <p {...stylex.props(s.footer)}>{t("runs.footer")}</p>
+            {hasOlder || loadingOlder ? (
+              <div {...stylex.props(s.footer)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={loadingOlder}
+                  xstyle={phoneTouch.on}
+                  onClick={() => void setSize(size + 1)}
+                >
+                  {loadingOlder ? t("runs.olderLoading") : t("runs.older")}
+                </Button>
+                {error && !loadingOlder && pages.length > 0 ? (
+                  <span role="status">{t("runs.olderError")}</span>
+                ) : null}
+              </div>
             ) : null}
           </>
         )}
@@ -314,13 +367,23 @@ export function RunsPanel(context: PanelContext) {
   );
 }
 
+/** The failure actions a Runs row can take on the open Graph. */
+const ROW_FAILURE_ACTIONS = new Set<FailureAction>([
+  "step.addKey",
+  "run.retryFailed",
+  "step.pickEngine",
+  "step.show",
+]);
+
 function RunRowView({
   row,
   ctx,
+  openGraphId,
   onRunAgain,
 }: {
   row: RunRow;
   ctx: PanelContext["runs"];
+  openGraphId: string | null;
   onRunAgain: (row: RunRow) => void;
 }) {
   const [open, setOpen] = React.useState(false);
@@ -349,6 +412,29 @@ function RunRowView({
           <span {...stylex.props(s.what)}>{row.what}</span>
         </span>
         <span {...stylex.props(s.meta)}>{meta.join(" · ")}</span>
+        {row.items.map((item) => (
+          <span key={item.nodeId} data-run-items="" {...stylex.props(s.items)}>
+            <span>
+              {row.items.length > 1
+                ? `${item.step} · ${item.label}`
+                : item.label}
+            </span>
+            <Progress
+              value={item.done}
+              max={Math.max(1, item.total)}
+              tone="info"
+              thickness="thin"
+              label={item.step}
+              valueText={item.label}
+            />
+          </span>
+        ))}
+        {row.failure ? (
+          <span data-run-failure="" {...stylex.props(s.failure)}>
+            <span {...stylex.props(s.failureText)}>{row.failure.sentence}</span>
+            {failureButton(row, ctx, openGraphId, onRunAgain)}
+          </span>
+        ) : null}
         <button
           type="button"
           aria-expanded={open}
@@ -412,5 +498,52 @@ function RunRowView({
         ) : null}
       </span>
     </div>
+  );
+}
+
+/** The one action a failed Run's sentence offers, where the panel can act. */
+function failureButton(
+  row: RunRow,
+  ctx: PanelContext["runs"],
+  openGraphId: string | null,
+  onRunAgain: (row: RunRow) => void,
+): React.ReactNode {
+  const failure = row.failure;
+  if (!failure?.action || !failure.actionLabel || !ctx?.canStart) return null;
+  if (row.graphId !== openGraphId) return null;
+  const run =
+    failure.action === "run.again" || failure.action === "run.tryAgain";
+  if (
+    !run &&
+    !(ROW_FAILURE_ACTIONS.has(failure.action) && ctx.onFailureAction)
+  ) {
+    return null;
+  }
+  if (
+    (failure.action === "step.show" || failure.action === "run.retryFailed") &&
+    row.failedNodeId === null
+  ) {
+    return null;
+  }
+  return (
+    <Button
+      size="xs"
+      variant="secondary"
+      xstyle={phoneTouch.on}
+      onClick={() => {
+        if (run) {
+          onRunAgain(row);
+          return;
+        }
+        ctx.onFailureAction?.({
+          action: failure.action as FailureAction,
+          graphId: row.graphId,
+          nodeId: row.failedNodeId,
+          engineNodeId: failure.engineNodeId ?? null,
+        });
+      }}
+    >
+      {failure.actionLabel}
+    </Button>
   );
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   runButtonModel,
   runProgress,
+  workingItems,
   type RunButtonInput,
 } from "./run-button-model";
 
@@ -91,6 +92,42 @@ describe("runButtonModel", () => {
     });
   });
 
+  it("names the one mapped step and its items while it works", () => {
+    const model = runButtonModel(
+      input({
+        ownRun: {
+          progress: {
+            done: 0,
+            failed: 0,
+            total: 1,
+            items: { step: "Read document", done: 57, total: 200 },
+          },
+          stopping: false,
+        },
+      }),
+    );
+    expect(model).toMatchObject({
+      label: "Stop · Read document 57 of 200",
+      shortLabel: "57/200",
+    });
+  });
+
+  it("offers Retry failed pages only for a step whose pages failed", () => {
+    expect(runButtonModel(input()).retryFailed).toEqual([]);
+    const states = {
+      ...input().states,
+      c: {
+        state: "failed" as const,
+        lastResultFingerprint: "r",
+        errorCode: "items_failed",
+      },
+    };
+    expect(runButtonModel(input({ states })).retryFailed).toEqual(["c"]);
+    expect(
+      runButtonModel(input({ states, canStart: false })).retryFailed,
+    ).toEqual([]);
+  });
+
   it("is hidden for a viewer and disabled while saving or an empty draft", () => {
     expect(runButtonModel(input({ canStart: false })).kind).toBe("hidden");
     expect(runButtonModel(input({ saving: true }))).toMatchObject({
@@ -119,5 +156,52 @@ describe("runProgress", () => {
         c: { state: "running", lastResultFingerprint: null },
       }),
     ).toEqual({ done: 1, failed: 1, total: 3, items: null });
+  });
+});
+
+describe("workingItems", () => {
+  const counts: Record<string, { done: number; total: number }> = {
+    b: { done: 4, total: 10 },
+    c: { done: 57, total: 200 },
+  };
+  const itemsOf = (id: string) => counts[id] ?? null;
+
+  it("names the one working step that counts items", () => {
+    expect(
+      workingItems(
+        steps,
+        {
+          a: { state: "running", lastResultFingerprint: null },
+          c: { state: "running", lastResultFingerprint: null },
+        },
+        ["a", "c"],
+        itemsOf,
+      ),
+    ).toEqual({ step: "Read document", done: 57, total: 200 });
+  });
+
+  it("counts steps again when two mapped steps work at once", () => {
+    expect(
+      workingItems(
+        steps,
+        {
+          b: { state: "running", lastResultFingerprint: null },
+          c: { state: "running", lastResultFingerprint: null },
+        },
+        [],
+        itemsOf,
+      ),
+    ).toBeNull();
+  });
+
+  it("ignores a count outside the Run's snapshot", () => {
+    expect(
+      workingItems(
+        steps,
+        { c: { state: "running", lastResultFingerprint: null } },
+        ["a"],
+        itemsOf,
+      ),
+    ).toBeNull();
   });
 });

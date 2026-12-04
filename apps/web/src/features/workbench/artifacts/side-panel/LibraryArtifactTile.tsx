@@ -3,8 +3,8 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
-  ArrowUpRight,
   Boxes,
+  Crosshair,
   Download,
   File as FileIcon,
   FileCode,
@@ -23,6 +23,7 @@ import {
   type LibraryFolder,
   type PlacedLibraryItem,
 } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   formatArtifactTypeLabel,
@@ -34,7 +35,6 @@ import {
   isBrowserRenderableImage,
   isItemText,
   libraryFileBadge,
-  libraryFileDisplayName,
   libraryFolderPath,
   libraryProvenanceLine,
   type LibraryFileBadgeKind,
@@ -64,23 +64,21 @@ export function LibraryArtifactTile({
   workspaceId,
   item,
   folders,
-  onOpenInstance,
+  name,
+  onShowUses,
   onClose,
 }: {
   workspaceId: string;
   item: PlacedLibraryItem;
   folders: readonly LibraryFolder[];
-  /** Jump to the Graph the artifact came from, naming the result it came from. */
-  onOpenInstance: (graphId: string, resultFingerprint: string | null) => void;
+  /** The name the rows show for it. */
+  name: string;
+  /** Show where it's used: select the card that uses it (§9.1). */
+  onShowUses?: (artifactId: string) => void;
   onClose: () => void;
 }) {
-  const name = libraryFileDisplayName(item);
   const contentUrl = artifactContentUrl(workspaceId, item.artifact.content_url);
-  // An item remembers the node instance it was saved from, not the Run that
-  // happened to make that result fresh: the Run is gone, the instance is not.
   const { provenance } = item;
-  const fromGraph =
-    provenance.source === "instance" ? provenance.graph_id : null;
   const location = ["Library", ...libraryFolderPath(folders, item.folder_id)];
   const size = formatLibraryByteSize(item.artifact.byte_size);
   const [imageFailed, setImageFailed] = React.useState(false);
@@ -161,7 +159,7 @@ export function LibraryArtifactTile({
           </span>
         </div>
 
-        {contentUrl || fromGraph ? (
+        {contentUrl || onShowUses ? (
           <span {...stylex.props(s.actions)}>
             {contentUrl ? (
               <ButtonLink
@@ -175,20 +173,15 @@ export function LibraryArtifactTile({
                 Open original
               </ButtonLink>
             ) : null}
-            {fromGraph ? (
+            {onShowUses ? (
               <Button
                 type="button"
                 variant="secondary"
                 size="xs"
-                onClick={() =>
-                  onOpenInstance(
-                    fromGraph,
-                    provenance.result_fingerprint ?? null,
-                  )
-                }
+                onClick={() => onShowUses(item.artifact.artifact_id)}
               >
-                <ArrowUpRight size={11} aria-hidden="true" />
-                Where it came from
+                <Crosshair size={11} aria-hidden="true" />
+                {t("files.action.showUses")}
               </Button>
             ) : null}
           </span>

@@ -206,18 +206,28 @@ export function startRun(
   });
 }
 
+export interface ListRunsOptions {
+  readonly activeOnly?: boolean;
+  /** Only this Graph's Runs. */
+  readonly graphId?: string;
+  /** The last Run of the page already read: the older Runs after it. */
+  readonly before?: string;
+}
+
 export function listRuns(
   workspaceId: string,
   projectId: string,
-  options: { activeOnly?: boolean } = {},
+  options: ListRunsOptions = {},
   signal?: AbortSignal,
 ) {
-  const query =
-    options.activeOnly === true
-      ? "?active=true"
-      : options.activeOnly === false
-        ? "?active=false"
-        : "";
+  const params = new URLSearchParams();
+  if (options.activeOnly !== undefined) {
+    params.set("active", options.activeOnly ? "true" : "false");
+  }
+  if (options.graphId) params.set("graph_id", options.graphId);
+  if (options.before) params.set("before", options.before);
+  const encoded = params.toString();
+  const query = encoded ? `?${encoded}` : "";
   return request<RunList>(
     "GET",
     projectPath(workspaceId, projectId, `/runs${query}`),

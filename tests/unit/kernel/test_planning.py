@@ -17,7 +17,10 @@ import pytest
 
 from grafy_core.artifacts import ArtifactRef
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_core.kernel.fingerprints import compute_fingerprints
+from grafy_core.kernel.fingerprints import (
+    compute_fingerprints,
+    map_item_base_fingerprints,
+)
 from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.planning import plan_run
@@ -448,3 +451,36 @@ async def test_shared_content_runs_once_and_every_instance_points_at_the_result(
         pointer = await store.get_pointer(instance)
         assert pointer is not None
         assert pointer.last_result_fingerprint == inner_fingerprint
+
+
+async def test_a_mapped_computation_hands_its_item_base_to_the_runner() -> None:
+    """The base reaches the runner; an unmapped computation carries none."""
+
+    builder = ExpandedGraphBuilder()
+    pages = builder.add_instance(_value_node("pages", 1))
+    read = builder.add_instance(
+        make_node("read", operator_id="test.arithmetic.add", config={})
+    )
+    builder.connect(pages, read, collection_mode="map")
+    graph = builder.build()
+    prints = _fingerprints(graph)
+    bases = map_item_base_fingerprints(graph, prints, FakeFacts())
+    store = InMemoryResultStore()
+    runner = RecordingRunner()
+    scheduler = build_scheduler(store=store, runner=runner, concurrency=1)
+
+    plan = await plan_run(
+        graph=graph,
+        fingerprints=prints,
+        targets=[read],
+        store=store,
+        map_base_fingerprints=bases,
+    )
+    assert plan.computations[prints[read]].map_base_fingerprint == bases[read]
+    assert plan.computations[prints[pages]].map_base_fingerprint is None
+    await scheduler.submit("run-1", plan)
+    assert (await _wait_run(scheduler, "run-1")).status == "succeeded"
+
+    assert {
+        request.fingerprint: request.map_base_fingerprint for request in runner.requests
+    } == {prints[pages]: None, prints[read]: bases[read]}

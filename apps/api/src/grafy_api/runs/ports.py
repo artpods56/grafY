@@ -5,11 +5,12 @@ wires the real adapters; tests wire fakes.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
 
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.domain.runs import Run
 from grafy_core.kernel.facts import FingerprintFacts
 from grafy_core.kernel.instances import InstanceKey
@@ -67,11 +68,19 @@ class ProjectDocumentSource(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class InstanceStateSnapshot:
+    """One instance's derived state; a failed one says why.
+
+    ``error_code`` is ``None`` for a failure recorded before failures had codes.
+    """
+
     key: InstanceKey
     state: InstanceState
     fingerprint: str
     last_result_fingerprint: str | None = None
     error: str | None = None
+    error_code: FailureCode | None = None
+    # A dict, so it is left out of the hash; it still takes part in equality.
+    error_detail: FailureDetail | None = field(default=None, hash=False)
 
 
 class RunEvents(Protocol):

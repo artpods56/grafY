@@ -97,6 +97,8 @@ export interface CommandContext {
     readonly reasonKey: MessageKey | null;
     /** The held step's or engine's key is missing (Add key). */
     readonly selectedNeedsKey: boolean;
+    /** A step's last failure is `items_failed`: Retry failed pages. */
+    readonly retryFailed?: boolean;
   };
   /** Present when the selection can be grouped; `disabled` says why not. */
   readonly group: {
@@ -245,6 +247,10 @@ export function commandStates(
         )
       : HIDDEN,
     "run.stop": ctx.run.ownRunActive ? SHOWN : HIDDEN,
+    "run.retryFailed":
+      ctx.run.canStart && ctx.run.retryFailed
+        ? shown(!ctx.run.ownRunActive, "canvas.reason.running")
+        : HIDDEN,
     "runs.runAgain": ctx.run.canStart
       ? shown(!ctx.run.ownRunActive, "canvas.reason.running")
       : HIDDEN,
@@ -287,6 +293,21 @@ export function commandStates(
       ctx.canEditProject
         ? shown(!one.inLibrary, "canvas.reason.inLibrary")
         : HIDDEN,
+    // Row actions of the Steps panel: editing the canvas.
+    "output.place": shown(!edit, edit),
+    "output.removeFromList": shown(!edit, edit),
+    // Files panel rows (§6.2): browsing is open to everyone, changes are edits.
+    "files.place": shown(!edit, edit),
+    "files.useInStep":
+      one && (one.kind === "file" || one.kind === "list")
+        ? shown(!edit, edit)
+        : HIDDEN,
+    "files.showUses": SHOWN,
+    "files.open": SHOWN,
+    "files.download": SHOWN,
+    "files.rename": ctx.canEditProject ? SHOWN : HIDDEN,
+    "files.move": ctx.canEditProject ? SHOWN : HIDDEN,
+    "files.delete": ctx.canEditProject ? SHOWN : HIDDEN,
     "canvas.duplicate": held ? shown(!edit, edit) : HIDDEN,
     "canvas.editConnection":
       sel.kind === "pipe"

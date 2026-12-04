@@ -81,7 +81,12 @@ class EvalTextOutput(NodeOutput):
     ] = None
 
 
-@EVAL.node(operator_id="eval.text", version=1, title="Evaluate text")
+@EVAL.node(
+    operator_id="eval.text",
+    version=1,
+    title="Evaluate text",
+    index_sensitive=True,
+)
 @final
 class EvalTextNode(Node[EvalItemConfig, EvalTextInput, EvalTextOutput]):
     """Score a text or Markdown prediction with the connected text scorer."""
@@ -119,7 +124,12 @@ class EvalTableOutput(NodeOutput):
     rows: Table
 
 
-@EVAL.node(operator_id="eval.table", version=1, title="Evaluate table")
+@EVAL.node(
+    operator_id="eval.table",
+    version=1,
+    title="Evaluate table",
+    index_sensitive=True,
+)
 @final
 class EvalTableNode(Node[EvalItemConfig, EvalTableInput, EvalTableOutput]):
     """Score a prediction table against a reference table and show row details."""

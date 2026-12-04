@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
 
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
@@ -22,7 +22,11 @@ import type { PanelView } from "./panels/panel-views";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
+import { AddFilesDialog } from "./dialogs/AddFilesDialog";
 import { DialogHost } from "./dialogs/DialogHost";
+import { canPickFolders, entriesFromFileList } from "./dialogs/dropped-files";
+import { UseInStepDialog } from "./dialogs/UseInStepDialog";
+import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
 import { collectMenuEntry } from "./session/selection-model";
 import { useSelectionModel } from "./session/useSelectionModel";
 import {
@@ -35,7 +39,9 @@ import {
   issueNotices,
   linkedViewNotice,
   noticeKey,
+  noticeToast,
   type NoticeAction,
+  runOutcomeInView,
   undoNotice,
   type Notice,
 } from "./notices/notice-model";
@@ -67,12 +73,18 @@ import { downloadProjectFile } from "./project-bar/export-project-file";
 import { syncStatus } from "./project-bar/sync-status-model";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
-import { markProjectOpened } from "@/lib/api";
+import {
+  libraryFoldersApi,
+  markProjectOpened,
+  type GraphDefinition,
+  type LibraryFolder,
+} from "@/lib/api";
 import {
   CanvasLabProvider,
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
 import { PresenceOverlay, toRoomRenameProjectCommand } from "../collaboration";
+import { cardArtifactRefs } from "../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
 import {
   COLLECTION_PORT,
@@ -111,14 +123,18 @@ import { LargeRunDialog, type LargeRun } from "./run/LargeRunDialog";
 import { RunButton } from "./run/RunButton";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
-import { legacyFailureCopy } from "./run/legacy-failure-text";
+import { itemsProgressFor } from "./run/item-progress";
+import { readFailureCopy } from "./run/read-failure";
 import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
 import { useRunFlow } from "./run/use-run-flow";
+import { useStepsPanel } from "./panels/steps/use-steps-panel";
+import { useFilesPanel } from "./panels/files/use-files-panel";
 import type { CommandId } from "./commands/registry";
 import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
 import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
 import {
+  activeRunForNode,
   DEFAULT_CELL_CLEANUP_PARAMS,
   partitionCellSelection,
 } from "./workbench-cell-canvas";
@@ -127,6 +143,8 @@ import { useArtifactCardCommands } from "./workbench-artifact-cards";
 
 const NO_CARDS: readonly CellCardModel[] = [];
 const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
+const NO_GRAPHS: readonly GraphDefinition[] = [];
+const NO_FOLDERS: readonly LibraryFolder[] = [];
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -337,17 +355,6 @@ function WorkbenchBody({
   const canvasSectionRef = React.useRef<HTMLElement>(null);
   const [viewportZoom, setViewportZoom] = React.useState(1);
   const panel = useWorkbenchPanel();
-
-  const openProjectInNewTab = React.useCallback(() => {
-    if (!projectId) return;
-    // Internal route: workbenchProjectPath() returns a same-origin path from encoded params.
-    // pi-lens-ignore: no-open-redirect
-    window.open(
-      workbenchProjectPath(workspaceSlug, projectId),
-      "_blank",
-      "noopener,noreferrer",
-    );
-  }, [projectId, workspaceSlug]);
 
   React.useEffect(() => {
     // Refit when the graph or canvas changes, leaving the camera alone during edits.
@@ -699,9 +706,20 @@ function WorkbenchBody({
     updateConfigPatch,
   });
   const { cellScene } = scene;
+  const fileDialogs = useFilesDialogs({
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    registry: registry ?? null,
+  });
+  const libraryTree = useSWR(["library-tree", workspaceId], () =>
+    libraryFoldersApi.listTree(workspaceId),
+  );
   const canvas = useCanvasController({
     workspaceId,
     projectId,
+    projectName,
+    requestAddFiles: fileDialogs.openAddFiles,
     openGraphId,
     registry,
     mutateCache,
@@ -753,9 +771,9 @@ function WorkbenchBody({
   const {
     addAnnotation,
     addCatalogNode,
-    canvasCenter,
     cleanup,
     uploadFilesOntoCanvas,
+    addFilesFrom,
   } = canvas;
 
   rememberCanvasCards(
@@ -863,6 +881,7 @@ function WorkbenchBody({
   const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
+  const folderInputRef = React.useRef<HTMLInputElement | null>(null);
   const [onlySelectedCardId] = selectedNodeIds;
   const [onlySelectedPipeId] = selectedEdgeIdSet;
   const cardProps = canvas.canvasProps;
@@ -891,6 +910,43 @@ function WorkbenchBody({
   };
   // --- Run (§7.1–7.4) ---------------------------------------------------------
 
+  const runCallPath = React.useMemo(
+    () => callTrail.map((entry) => entry.nodeId),
+    [callTrail],
+  );
+  const nodeProgress = projectRoom.nodeProgress;
+  // A mapped step's own count (§7.2), read only from its pinned items frame.
+  const itemsOf = React.useCallback(
+    (nodeId: string) =>
+      projectId && openGraphId
+        ? itemsProgressFor(
+            nodeProgress,
+            { projectId, graphId: openGraphId, callPath: runCallPath },
+            nodeId,
+            nodeInstanceStates[nodeId]?.fingerprint,
+          )
+        : null,
+    [nodeInstanceStates, nodeProgress, openGraphId, projectId, runCallPath],
+  );
+  // The Runs panel's per-step bars: each working mapped step under its Run.
+  const itemsByRun = React.useMemo(() => {
+    const out = new Map<
+      string,
+      { nodeId: string; step: string; done: number; total: number }[]
+    >();
+    for (const node of nodes) {
+      if (nodeInstanceStates[node.id]?.state !== "running") continue;
+      const items = itemsOf(node.id);
+      if (!items) continue;
+      const active = activeRunForNode(openGraphRuns, node.id, runCallPath);
+      if (!active) continue;
+      const rows = out.get(active.run_id) ?? [];
+      rows.push({ nodeId: node.id, step: node.data.spec.title, ...items });
+      out.set(active.run_id, rows);
+    }
+    return out;
+  }, [itemsOf, nodeInstanceStates, nodes, openGraphRuns, runCallPath]);
+
   const runFlow = useRunFlow({
     nodes,
     edges,
@@ -907,6 +963,7 @@ function WorkbenchBody({
     canStart: canStartRun,
     draft: projectId === null,
     canRunNow: canRunSavedGraph && Boolean(registry),
+    itemsOf,
   });
   const [preflightOpen, setPreflightOpen] = React.useState(false);
   const [largeRun, setLargeRun] = React.useState<LargeRun | null>(null);
@@ -916,6 +973,10 @@ function WorkbenchBody({
   const showStep = (nodeId: string) => {
     canvasSelection.selectOnly({ nodeIds: [nodeId] });
     fitCanvasView({ nodes: [{ id: nodeId }], padding: 0.3, maxZoom: 1.2 });
+  };
+  const showCard = (cardId: string) => {
+    canvasSelection.selectOnly({ viewerIds: [cardId] });
+    fitCanvasView({ nodes: [{ id: cardId }], padding: 0.3, maxZoom: 1.2 });
   };
   const openAddKey = (engineNodeId: string, secretName?: string) => {
     const engineNode = nodes.find((node) => node.id === engineNodeId);
@@ -979,6 +1040,86 @@ function WorkbenchBody({
     if (runFlow.preflight.ready.length === 0) return;
     runWorkflow("selected", runFlow.preflight.ready);
   };
+  const stepsPanel = useStepsPanel({
+    workspaceId,
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    artifactCards: artifactViewers.nodes,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    keys: runFlow.keys,
+    blocked: runFlow.preflight.blocked,
+    itemsOf,
+    graphNames: Object.fromEntries(
+      (projectRoom.head?.document.graphs ?? []).map((graph) => [
+        graph.id,
+        graph.name,
+      ]),
+    ),
+    canEdit: canEditProject && localAuthoringEnabled,
+    canStart: canStartRun && !running,
+    canSave: canEditProject,
+    toastManager,
+    mutateCache,
+    showStep,
+    openAddKey,
+    pickEngineFor,
+    runSteps: (ids) => runWorkflow("selected", ids),
+    openLarge: (nodeId) => canvas.focus.setFocusedCardIds([nodeId]),
+    showRuns: () => panel.openView("runs"),
+    openCall,
+    placeOutput: (nodeId, port) =>
+      cardProps?.onOutputPortClick?.(nodeId, {
+        port,
+        label: port,
+        count: 0,
+        kind: "single",
+        typeLabel: null,
+        artifactIds: [],
+      }),
+    updateArtifactCardRefs: cardCommands.updateArtifactCardRefs,
+    applyAuthoringCommands,
+    runCommand: (id) => commands.run(id),
+  });
+  const filesPanel = useFilesPanel({
+    workspaceId,
+    projectId,
+    openGraphId,
+    graphs: projectRoom.head?.document.graphs ?? NO_GRAPHS,
+    openNodes: nodes,
+    openOrigins: authoredDocument.origins,
+    openCards: artifactViewers.nodes,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    itemsOf,
+    registry: registry ?? null,
+    refreshToken: projectRoom.instancesRevision,
+    canEdit: canEditProject && localAuthoringEnabled,
+    uploading: canvasUpload,
+    offline:
+      projectRoom.status === "reconnecting" || projectRoom.status === "stopped",
+    placeItems: canvas.placeLibraryItems,
+    showCard,
+    showStep,
+    openGraph: openProjectGraph,
+    addFiles: () => commands.run("canvas.addFiles"),
+    addFolder: canPickFolders()
+      ? () => {
+          closeFloating();
+          folderInputRef.current?.click();
+        }
+      : null,
+    useInStep: (items, sourceCardId) =>
+      fileDialogs.openUseInStep({
+        refs: items.map(libraryItemRef),
+        sourceCardId: sourceCardId ?? null,
+      }),
+  });
   const heldOnly =
     selectedNodeIds.length === 1 ? onlySelectedCardId : undefined;
   const heldEngineMissingKey = (() => {
@@ -1007,6 +1148,16 @@ function WorkbenchBody({
       closeFloating();
       fileDropAtRef.current = at ?? null;
       fileInputRef.current?.click();
+    },
+    "files.useInStep": () => {
+      const card = artifactViewers.nodes.find(
+        (candidate) => candidate.id === onlySelectedCardId,
+      );
+      if (!card) return;
+      fileDialogs.openUseInStep({
+        refs: cardArtifactRefs(card.data.artifactRef),
+        sourceCardId: card.id,
+      });
     },
     "canvas.addNote": ({ at }) => addAnnotation("text", at),
     "canvas.addRectangle": ({ at }) => addAnnotation("rectangle", at),
@@ -1057,6 +1208,11 @@ function WorkbenchBody({
     "run.selected": () => void runWorkflow("selected"),
     "run.outOfDate": startRunFlow,
     "run.stop": () => void cancelCurrentRun(),
+    "run.retryFailed": () => {
+      if (runFlow.model.retryFailed.length > 0) {
+        runWorkflow("selected", runFlow.model.retryFailed);
+      }
+    },
     "step.addKey": () => {
       if (heldEngineMissingKey) openAddKey(heldEngineMissingKey);
     },
@@ -1129,6 +1285,7 @@ function WorkbenchBody({
         ownRunActive: running,
         reasonKey: runFlow.model.reasonKey,
         selectedNeedsKey: heldEngineMissingKey !== null,
+        retryFailed: runFlow.model.retryFailed.length > 0,
       },
       group: collectMenuEntry({
         collectSpec,
@@ -1277,7 +1434,11 @@ function WorkbenchBody({
       open={panel.open}
       view={panel.view}
       onToggleView={togglePanelView}
-      badgeState={{ running }}
+      badgeState={{
+        running,
+        attention: stepsPanel.model.attention.length,
+        uploading: canvasUpload !== null,
+      }}
       onShortcuts={() => setShortcutsOpen(true)}
       onOpenReports={openReports}
       helpExtraItems={helpExtraItems}
@@ -1305,15 +1466,8 @@ function WorkbenchBody({
         // A stored output belongs to an instance, and the room is what says
         // one landed; that push is the panel's cue to read the list again.
         refreshToken: projectRoom.instancesRevision,
-        onOpenInstance: (graphId) => {
-          if (graphId !== openGraphId) {
-            // A saved output can come from another Graph, and every Graph of
-            // this Project lives behind this address.
-            openProjectInNewTab();
-            return;
-          }
-          panel.openView("runs");
-        },
+        files: filesPanel,
+        steps: stepsPanel,
         runs: {
           revision: projectRoom.runsRevision,
           live: projectRoom.status === "ready",
@@ -1331,6 +1485,7 @@ function WorkbenchBody({
           canCancel: canCancelRun,
           ownRunId: ownRun?.runId ?? null,
           cancellingRunIds,
+          itemsByRun,
           onStop: (runId) => {
             if (runId === ownRun?.runId) void cancelCurrentRun();
             else cancelGraphRun(runId);
@@ -1340,6 +1495,18 @@ function WorkbenchBody({
             if (graphId !== openGraphId) return;
             if (nodeIds.length === 0) commands.run("run.outOfDate");
             else runWorkflow("selected", nodeIds);
+          },
+          onFailureAction: ({ action, graphId, nodeId, engineNodeId }) => {
+            if (graphId !== openGraphId) return;
+            const engineId =
+              engineNodeId ??
+              (nodeId ? runFlow.enginesOf(nodeId)[0]?.id : null);
+            if (action === "step.addKey" && engineId) openAddKey(engineId);
+            else if (action === "run.retryFailed" && nodeId)
+              runWorkflow("selected", [nodeId]);
+            else if (action === "step.pickEngine" && nodeId)
+              pickEngineFor(nodeId);
+            else if (nodeId) showStep(nodeId);
           },
         },
       }}
@@ -1379,12 +1546,7 @@ function WorkbenchBody({
           <div {...stylex.props(s.emptyCanvas)}>
             <EmptyCanvasStarter
               status={canvasUpload}
-              onFiles={(files) => {
-                void uploadFilesOntoCanvas(
-                  files,
-                  canvasCenter({ x: 80, y: 80 }),
-                );
-              }}
+              onFiles={(files) => addFilesFrom(entriesFromFileList(files))}
               onChooseFromLibrary={() => {
                 closeFloating();
                 panel.openView("files");
@@ -1470,7 +1632,11 @@ function WorkbenchBody({
           : undefined
       }
       addOpen={addSheetOpen}
-      badgeState={{ running }}
+      badgeState={{
+        running,
+        attention: stepsPanel.model.attention.length,
+        uploading: canvasUpload !== null,
+      }}
     />
   );
   const bottomBar = compact ? (
@@ -1482,8 +1648,7 @@ function WorkbenchBody({
 
   // The run outcome notice (§7.1 Finished, §7.4): only for your own Run, and
   // not while Steps or Runs, which show the same thing, is open.
-  const runsInView =
-    panel.open && (panel.view === "runs" || panel.view === "steps");
+  const runsInView = runOutcomeInView(panel);
   React.useEffect(() => {
     if (runOutcome && runsInView) clearRunOutcome();
   }, [clearRunOutcome, runOutcome, runsInView]);
@@ -1540,17 +1705,25 @@ function WorkbenchBody({
       nodes.find((node) => nodeInstanceStates[node.id]?.state === "failed")?.id;
     const failedNode = nodes.find((node) => node.id === failedId);
     const copy = failedNode
-      ? legacyFailureCopy(nodeInstanceStates[failedNode.id]?.error, {
-          step: failedNode.data.spec.title,
-          titleOf: (id) =>
-            nodes.find((node) => node.id === id)?.data.spec.title,
-          inputTitleOf: (id, portName) =>
-            nodes
-              .find((node) => node.id === id)
-              ?.data.spec.inputs.find((port) => port.name === portName)
-              ?.title ?? undefined,
-          engines: runFlow.enginesOf(failedNode.id),
-        })
+      ? readFailureCopy(
+          {
+            code: nodeInstanceStates[failedNode.id]?.error_code,
+            detail: nodeInstanceStates[failedNode.id]?.error_detail,
+            message: nodeInstanceStates[failedNode.id]?.error,
+          },
+          {
+            step: failedNode.data.spec.title,
+            nodeId: failedNode.id,
+            titleOf: (id) =>
+              nodes.find((node) => node.id === id)?.data.spec.title,
+            inputTitleOf: (id, portName) =>
+              nodes
+                .find((node) => node.id === id)
+                ?.data.spec.inputs.find((port) => port.name === portName)
+                ?.title ?? undefined,
+            engines: runFlow.enginesOf(failedNode.id),
+          },
+        )
       : null;
     const actions: NoticeAction[] = [];
     if (copy && failedNode) {
@@ -1566,6 +1739,11 @@ function WorkbenchBody({
         actions.push({
           label: t("failure.action.pickEngine"),
           onClick: () => pickEngineFor(failedNode.id),
+        });
+      } else if (copy.action === "run.retryFailed" && canStartRun) {
+        actions.push({
+          label: t("failure.action.retryFailed"),
+          onClick: () => runWorkflow("selected", [failedNode.id]),
         });
       }
       actions.push({
@@ -1795,9 +1973,60 @@ function WorkbenchBody({
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
           if (files.length === 0) return;
+          addFilesFrom(entriesFromFileList(files), fileDropAtRef.current);
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        {...{ webkitdirectory: "" }}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length === 0) return;
+          addFilesFrom(entriesFromFileList(files));
+        }}
+      />
+
+      <AddFilesDialog
+        request={fileDialogs.addFiles}
+        projectName={projectName}
+        folders={libraryTree.data?.folders ?? NO_FOLDERS}
+        onClose={fileDialogs.closeAddFiles}
+        onAdd={(choice) => {
           void uploadFilesOntoCanvas(
-            files,
-            fileDropAtRef.current ?? canvasCenter({ x: 80, y: 80 }),
+            choice.files,
+            fileDialogs.addFiles?.point ?? null,
+            { layout: choice.layout, folder: choice.folder },
+          );
+        }}
+      />
+      <UseInStepDialog
+        request={fileDialogs.useInStep}
+        context={fileDialogs.useInStepContext}
+        onClose={fileDialogs.closeUseInStep}
+        onUse={(choice) => {
+          const stepId = canvas.putFilesInStep(choice);
+          if (!stepId) return;
+          toastManager.add(
+            noticeToast({
+              key: noticeKey("authoring", "useInStep", stepId),
+              channel: "authoring",
+              kind: "info",
+              title: t("useIn.done", {
+                step: choice.target.stepTitle,
+                count: choice.added,
+              }),
+              actions: [
+                {
+                  label: t("run.button.plain"),
+                  onClick: () => runWorkflow("selected", [stepId]),
+                },
+              ],
+            }),
           );
         }}
       />

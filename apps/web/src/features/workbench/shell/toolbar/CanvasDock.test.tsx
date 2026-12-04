@@ -106,8 +106,9 @@ describe("CanvasDock", () => {
     const { dock } = renderDock(
       testContext([cardFacts({ kind: "file", downloadable: true })]),
     );
-    expect(buttonNames(dock).slice(0, 2)).toEqual([
+    expect(buttonNames(dock).slice(0, 3)).toEqual([
       "Add next step",
+      "Use in a step…",
       "Open large",
     ]);
   });

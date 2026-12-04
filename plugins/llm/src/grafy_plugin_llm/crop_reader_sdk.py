@@ -10,6 +10,10 @@ from uuid import UUID
 
 import httpx
 from grafy_core.contracts.ocr import TextReading
+from grafy_core.domain.run_failures import (
+    provider_status_failure,
+    provider_unreachable_failure,
+)
 from grafy_core.egress import (
     EgressPolicy,
     EgressRejectedError,
@@ -51,6 +55,9 @@ from grafy_plugin_llm.crop_sheet import CropSheetError, PackedCropSheet, pack_cr
 from grafy_plugin_llm.openai_compatible import DEFAULT_OPENAI_BASE_URL
 from grafy_plugin_llm.openai_compatible_sdk import egress_rejection, safe_default_headers
 from grafy_plugin_llm.reasoning import ReasoningEffortLevel, reasoning_effort_param
+
+# What a failure names as the provider: the key's provider kind.
+_PROVIDER: Final = "openai_compatible"
 
 OUTPUT_CONTRACT_INSTRUCTIONS: Final = (
     "You will receive a contact-sheet image containing numbered text crops. "
@@ -457,15 +464,21 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                     else:
                         raise
         except APITimeoutError:
+            code, detail = provider_unreachable_failure(_PROVIDER)
             raise VisionLlmCropReaderError(
                 f"Vision LLM text recognizer request to {endpoint!r} timed out "
-                f"for model {config.model!r}"
+                f"for model {config.model!r}",
+                code=code,
+                detail=detail,
             ) from None
         except APIStatusError as exc:
+            code, detail = provider_status_failure(exc.status_code, provider=_PROVIDER)
             raise VisionLlmCropReaderError(
                 f"Vision LLM text recognizer request to {endpoint!r} returned HTTP "
                 f"{exc.status_code} for model {config.model!r}. "
-                f"{_status_guidance(exc.status_code)}"
+                f"{_status_guidance(exc.status_code)}",
+                code=code,
+                detail=detail,
             ) from None
         except (APIConnectionError, EgressRejectedError) as exc:
             rejection = egress_rejection(exc)
@@ -474,9 +487,12 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                     f"Vision LLM text recognizer request to {endpoint!r} may not be "
                     f"dialed by this deployment for model {config.model!r}: {rejection}"
                 ) from None
+            code, detail = provider_unreachable_failure(_PROVIDER)
             raise VisionLlmCropReaderError(
                 f"Vision LLM text recognizer request to {endpoint!r} could not connect "
-                f"for model {config.model!r}"
+                f"for model {config.model!r}",
+                code=code,
+                detail=detail,
             ) from None
         except APIResponseValidationError:
             raise VisionLlmCropReaderError(

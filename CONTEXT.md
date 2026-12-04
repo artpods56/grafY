@@ -228,7 +228,13 @@ scoped by Workspace. Entries are never mutated. Failures are recorded on the
 instance, not in the store. The only mutable per-instance record is its pointer to
 the last result and last failure, so a stale node keeps showing what it last
 produced. The store subsumes the invocation cache and the materialized output
-binding. It has no garbage collection yet.
+binding. Beside results it remembers each finished item of a mapped step under an
+item key: the step's fingerprint with its mapped inputs masked, plus the ids of
+the artifacts that item reads, plus its position only for an `index_sensitive`
+operator (ADR 0027). A remembered item is never run again, so removing,
+reordering or adding items reads only what is new, and any other change to the
+step or its other inputs reads every item. It has no garbage collection yet;
+remembered items will be one of its roots.
 
 ### Instance state
 
@@ -699,7 +705,25 @@ Ordered sequence consumers that need cross-item context receive a `direct` MANY
 input and execute once. `map` is reserved for invocations whose items are
 independent; it never assembles items into one value, so mapping prompt messages
 into a completion runs one single-message conversation per message rather than
-building one conversation. Node results are whole-node entries in the result store, not per-item checkpoints.
+building one conversation. Node results are whole-node entries in the result
+store; each finished item is also remembered on its own (see Result store), so a
+mapped step that stopped or failed part way reads only its unfinished items when
+it runs again.
+
+A mapped step runs every item to the end: one failed item does not stop the
+others. If any item failed, the step fails with `items_failed`, whose detail lists
+each failed item's index, reason and sentence (at most 200), with `count`, `total`,
+`attempted` and the `first` failed index; when no item succeeded and every item
+failed for the same reason, that reason is the step's instead. The step stops
+starting items after five in a row, in the order they finished, failed for the same
+reason (a provider refusing every request): items already started finish, and the
+rest are not attempted. While it runs, the step reports its own count of finished
+items as a `node.progress` frame with `unit: "items"` and an empty
+`invocation_path`, at most four a second, beside the frames its items report.
+A single-input mapped output records the ids of the items it was mapped over, before
+any conversion, as `metadata.source_item_ids`, index for index; a conversion that
+writes a converted sequence keeps the sequence's metadata, since it writes one
+artifact per item.
 
 A node instance participating in concurrent MAP execution must be task-reentrant.
 Its `run` calls may overlap on the same event loop, so implementations must keep

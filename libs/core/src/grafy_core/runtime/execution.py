@@ -3,8 +3,14 @@ from dataclasses import replace
 from enum import StrEnum
 from typing import cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
+from grafy_core.domain.run_failures import (
+    FailureCode,
+    FailureDetail,
+    failure_code_of,
+    failure_detail_of,
+)
 from grafy_core.artifacts import (
     ArtifactTypeKey,
     JsonObject,
@@ -41,16 +47,57 @@ class PluginFailureCode(StrEnum):
 
 
 class NodeRunError(RuntimeError):
-    """A node operator failed with stable execution context and classification."""
+    """A node operator failed with stable execution context and classification.
+
+    ``failure_code`` says which stage of the runtime failed. ``code`` and
+    ``detail`` say why in a client's terms: they are the ``UserFacingNodeError``'s
+    own when one caused this, and ``None`` (read as ``internal``) otherwise.
+    """
 
     def __init__(
         self,
         message: str,
         *,
         failure_code: PluginFailureCode,
+        code: FailureCode | None = None,
+        detail: FailureDetail | None = None,
     ) -> None:
         super().__init__(message)
         self.failure_code = failure_code
+        self.code: FailureCode | None = code
+        self.detail: FailureDetail | None = detail
+
+    @classmethod
+    def caused_by(
+        cls,
+        message: str,
+        cause: BaseException,
+        *,
+        failure_code: PluginFailureCode,
+    ) -> "NodeRunError":
+        """Wrap ``cause``, keeping the code and detail it carries."""
+
+        return cls(
+            message,
+            failure_code=failure_code,
+            code=failure_code_of(cause),
+            detail=failure_detail_of(cause),
+        )
+
+
+def invalid_setting_detail(exc: ValidationError) -> FailureDetail:
+    """The setting a config validation failed on, without the value it held.
+
+    Only the location of the first error is kept: the input of a
+    ``ValidationError`` may hold whatever text the author typed.
+    """
+
+    errors = exc.errors(include_input=False, include_url=False)
+    if not errors:
+        return {"field": None}
+    location = errors[0].get("loc", ())
+    field = ".".join(str(part) for part in location)
+    return {"field": field or None}
 
 
 class NodeRuntime:
@@ -97,7 +144,18 @@ class NodeRuntime:
             context,
             artifact_type_bindings=effective_bindings,
         )
-        validated_config = node.config_contract.model.model_validate(raw_config)
+        try:
+            validated_config = node.config_contract.model.model_validate(raw_config)
+        except ValidationError as exc:
+            detail = invalid_setting_detail(exc)
+            raise NodeRunError(
+                f"Node {context.node_id!r} operator {node.operator_id}@"
+                f"{node.operator_version} has an invalid setting "
+                f"{detail['field']!r} ({PluginFailureCode.CONTRACT_FAILURE.value})",
+                failure_code=PluginFailureCode.CONTRACT_FAILURE,
+                code="invalid_setting",
+                detail=detail,
+            ) from exc
         context = bind_node_secret_config(context, validated_config)
 
         materialized_inputs, provenance = await self._materializer.materialize(
@@ -118,10 +176,11 @@ class NodeRuntime:
                     materialized_inputs,
                 )
         except UserFacingNodeError as exc:
-            raise NodeRunError(
+            raise NodeRunError.caused_by(
                 f"Node {context.node_id!r} operator {node.operator_id}@"
                 f"{node.operator_version} failed "
                 f"({PluginFailureCode.OPERATOR_FAILURE.value}): {exc}",
+                exc,
                 failure_code=PluginFailureCode.OPERATOR_FAILURE,
             ) from exc
         except NodeRunError:
@@ -129,10 +188,12 @@ class NodeRuntime:
             # re-wrapping it here would report every typed failure as operator_failure.
             raise
         except Exception as exc:
-            raise NodeRunError(
+            # The message stays private; a code the exception carries does not.
+            raise NodeRunError.caused_by(
                 f"Node {context.node_id!r} operator {node.operator_id}@"
                 f"{node.operator_version} failed "
                 f"({PluginFailureCode.OPERATOR_FAILURE.value})",
+                exc,
                 failure_code=PluginFailureCode.OPERATOR_FAILURE,
             ) from exc
         output_contract = resolved_contracts.output_contract
