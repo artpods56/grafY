@@ -1,0 +1,365 @@
+"use client";
+
+import * as React from "react";
+import * as stylex from "@stylexjs/stylex";
+import { Drawer } from "@base-ui/react/drawer";
+import { ChevronsLeft } from "lucide-react";
+
+import { IconButton } from "@/components/ui/button";
+import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
+import { t } from "@/lib/i18n";
+import { layers } from "@/lib/stylex/layers.stylex";
+import { tokens } from "@/lib/stylex/tokens.stylex";
+
+import { dockedPanelWidth } from "../layout/frame-layout";
+import { KeyBoundary } from "../layout/KeyBoundary";
+import type { PanelContext } from "./panel-module";
+import {
+  beginSidePanelResize,
+  endSidePanelResize,
+  previewSidePanelWidth,
+  SIDE_PANEL_ELEMENT_ID,
+  SIDE_PANEL_MOTION_MS,
+  type WorkbenchPanelState,
+} from "./panel-state";
+import { PANEL_MODULES } from "./panel-views";
+
+const RESIZE_STEP = 16;
+
+const s = stylex.create({
+  /* Docked (wide): beside the activity bar, one sidebar unit with it on
+   * colorSurface, a hairline at its end and no shadow (§10.1 L1). */
+  dock: {
+    position: "fixed",
+    zIndex: layers.frame,
+    top: "var(--grafy-project-bar-height, 48px)",
+    bottom: "var(--grafy-bottom-bar-height, 0px)",
+    insetInlineStart: "var(--grafy-rail-width, 0px)",
+    width: "var(--grafy-side-panel-expanded-width, 360px)",
+    display: "flex",
+    flexDirection: "column",
+    overflow: "hidden",
+    backgroundColor: tokens.colorSurface,
+    borderInlineEndWidth: 1,
+    borderInlineEndStyle: "solid",
+    borderInlineEndColor: tokens.colorDivider,
+    color: tokens.colorText,
+    // Parked behind the activity bar until it slides out, and hidden once it
+    // is back there.
+    transform: "translateX(-100%)",
+    visibility: "hidden",
+    transitionProperty: "transform, visibility",
+    transitionDuration:
+      "var(--grafy-side-panel-duration, 0ms), var(--grafy-side-panel-duration, 0ms)",
+    transitionTimingFunction: "var(--grafy-side-panel-ease, ease), linear",
+  },
+  dockOpen: { transform: "none", visibility: "visible" },
+  header: {
+    flexShrink: 0,
+    height: "44px",
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    paddingInline: "12px 6px",
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.colorDivider,
+  },
+  title: {
+    flex: 1,
+    minWidth: 0,
+    margin: 0,
+    overflow: "hidden",
+    color: tokens.colorTextEmphasis,
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 600,
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  body: {
+    flex: 1,
+    minHeight: 0,
+    display: "flex",
+    flexDirection: "column",
+    overflow: "hidden",
+  },
+  resizer: {
+    position: "absolute",
+    insetBlock: 0,
+    insetInlineEnd: "-3px",
+    width: "7px",
+    borderStyle: "none",
+    backgroundColor: "transparent",
+    cursor: "col-resize",
+    outlineWidth: 0,
+    touchAction: "none",
+    ":hover": { backgroundColor: tokens.colorAccentSoft },
+    ":focus-visible": { backgroundColor: tokens.colorAccentSoft },
+  },
+  /* Overlay (medium, and compact until slice 07): the same panel over the
+   * canvas edge, no scrim, the canvas stays usable around it. */
+  overlayViewport: {
+    position: "fixed",
+    inset: 0,
+    zIndex: layers.overlayPanel,
+    pointerEvents: "none",
+  },
+  overlayPopup: {
+    position: "absolute",
+    top: "var(--grafy-project-bar-height, 48px)",
+    bottom: "var(--grafy-bottom-bar-height, 0px)",
+    insetInlineStart: "var(--grafy-rail-width, 0px)",
+    width: {
+      default: "320px",
+      [breakpoints.compact]: "calc(100% - var(--grafy-rail-width, 0px))",
+    },
+    display: "flex",
+    flexDirection: "column",
+    overflow: "hidden",
+    pointerEvents: "auto",
+    backgroundColor: tokens.colorSurface,
+    borderInlineEndWidth: 1,
+    borderInlineEndStyle: "solid",
+    borderInlineEndColor: tokens.colorDivider,
+    color: tokens.colorText,
+    boxShadow: tokens.shadowNodeRaised,
+    transform: {
+      default: "translateX(var(--drawer-swipe-movement-x, 0px))",
+      ":is([data-starting-style], [data-ending-style])": "translateX(-100%)",
+    },
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: "var(--grafy-side-panel-duration, 0ms)",
+      ":is([data-swiping])": "0ms",
+    },
+    transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
+  },
+});
+
+/**
+ * The one panel host of the Project frame (§4 F6). Docked beside the activity
+ * bar on the wide tier (resizable 240–420), an overlay over the canvas edge on
+ * the medium tier, and (until slice 07's sheets) a full-width overlay on a
+ * phone. Its body is the open view's module, inside a `KeyBoundary`, so a key
+ * pressed in a panel never deletes a card.
+ */
+export function PanelHost({
+  panel,
+  context,
+}: {
+  panel: WorkbenchPanelState;
+  context: PanelContext;
+}) {
+  const view = PANEL_MODULES[panel.view];
+  const title = t(view.titleKey);
+  const Body = view.Body;
+  const close = () => panel.setOpen(false);
+  const contents = (
+    <>
+      <header {...stylex.props(s.header)} data-cell-canvas-chrome="true">
+        <h2 {...stylex.props(s.title)}>{title}</h2>
+        <IconButton
+          label={t("panel.hide")}
+          size="md"
+          tooltip="kit"
+          onClick={close}
+        >
+          <ChevronsLeft size={16} />
+        </IconButton>
+      </header>
+      <KeyBoundary onEscape={panel.docked ? undefined : close}>
+        <div {...stylex.props(s.body)}>
+          <Body {...context} />
+        </div>
+      </KeyBoundary>
+    </>
+  );
+
+  if (!panel.docked) {
+    // Base UI keeps the popup mounted through its exit transition.
+    return (
+      <Drawer.Root
+        open={panel.open}
+        modal={false}
+        disablePointerDismissal
+        swipeDirection="left"
+        onOpenChange={(next) => panel.setOpen(next)}
+      >
+        <Drawer.Portal>
+          <Drawer.Viewport {...stylex.props(s.overlayViewport)}>
+            <Drawer.Popup
+              id={SIDE_PANEL_ELEMENT_ID}
+              aria-label={title}
+              data-panel-view={panel.view}
+              {...stylex.props(s.overlayPopup)}
+            >
+              {contents}
+            </Drawer.Popup>
+          </Drawer.Viewport>
+        </Drawer.Portal>
+      </Drawer.Root>
+    );
+  }
+
+  return (
+    <DockedPanel open={panel.open} title={title} view={panel.view}>
+      {contents}
+      <PanelResizer
+        width={panel.width}
+        onPreview={previewSidePanelWidth}
+        onCommit={panel.setWidth}
+      />
+    </DockedPanel>
+  );
+}
+
+/**
+ * True while `open`, and for as long as the closing motion runs after it — the
+ * time the panel's contents stay mounted so they slide out rather than vanish.
+ */
+function useStaysForExit(open: boolean): boolean {
+  const [exiting, setExiting] = React.useState(false);
+  const [wasOpen, setWasOpen] = React.useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setExiting(!open);
+  }
+
+  React.useEffect(() => {
+    if (!exiting) return;
+    const timer = window.setTimeout(
+      () => setExiting(false),
+      SIDE_PANEL_MOTION_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [exiting]);
+
+  return open || exiting;
+}
+
+/**
+ * The docked column. Its box is always there, parked behind the activity bar
+ * while closed, so opening moves it in the same frame the canvas edge moves;
+ * only its contents mount and unmount (closed means unmounted, L3).
+ */
+function DockedPanel({
+  open,
+  title,
+  view,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  view: string;
+  children: React.ReactNode;
+}) {
+  const hasContents = useStaysForExit(open);
+  const panelRef = React.useRef<HTMLElement>(null);
+
+  // Closing from inside the panel hands focus to its activity-bar item rather
+  // than dropping it on the document.
+  React.useEffect(() => {
+    if (open) return;
+    if (!panelRef.current?.contains(document.activeElement)) return;
+    document
+      .querySelector<HTMLElement>(`[data-activity-item="${view}"]`)
+      ?.focus();
+  }, [open, view]);
+
+  return (
+    <aside
+      ref={panelRef}
+      id={SIDE_PANEL_ELEMENT_ID}
+      aria-label={title}
+      inert={!open}
+      data-state={open ? "open" : "closed"}
+      data-panel-view={view}
+      {...stylex.props(s.dock, open ? s.dockOpen : null)}
+    >
+      {hasContents ? children : null}
+    </aside>
+  );
+}
+
+function clampToViewport(width: number): number {
+  return dockedPanelWidth(width, window.innerWidth);
+}
+
+function PanelResizer({
+  width,
+  onPreview,
+  onCommit,
+}: {
+  width: number;
+  onPreview: (width: number) => void;
+  onCommit: (width: number) => void;
+}) {
+  const dragRef = React.useRef<{
+    pointerId: number;
+    startX: number;
+    startWidth: number;
+  } | null>(null);
+
+  React.useEffect(() => endSidePanelResize, []);
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t("panel.resize")}
+      aria-valuenow={width}
+      tabIndex={0}
+      {...stylex.props(s.resizer)}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        dragRef.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startWidth: width,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        beginSidePanelResize();
+      }}
+      onPointerMove={(event) => {
+        const drag = dragRef.current;
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        onPreview(
+          clampToViewport(drag.startWidth + (event.clientX - drag.startX)),
+        );
+      }}
+      onPointerUp={(event) => {
+        const drag = dragRef.current;
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+        dragRef.current = null;
+        endSidePanelResize();
+        onCommit(
+          clampToViewport(drag.startWidth + (event.clientX - drag.startX)),
+        );
+      }}
+      onPointerCancel={(event) => {
+        const drag = dragRef.current;
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        dragRef.current = null;
+        endSidePanelResize();
+        // The drag never finished: put the edge back where it was.
+        onPreview(drag.startWidth);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          onCommit(clampToViewport(width - RESIZE_STEP));
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          onCommit(clampToViewport(width + RESIZE_STEP));
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          onCommit(dockedPanelWidth(null, window.innerWidth));
+        }
+      }}
+    />
+  );
+}

@@ -89,8 +89,6 @@ async function renderDrawer(
 ) {
   const container = document.createElement("div");
   document.body.append(container);
-  const returnFocusElement = document.createElement("button");
-  document.body.append(returnFocusElement);
   const root = createRoot(container);
   mountedRoots.set(root, container);
   const swrConfig = { provider: () => cache, dedupingInterval: 0 };
@@ -98,8 +96,6 @@ async function renderDrawer(
     workspaceId: "workspace-1",
     projectId: "project-1",
     graphId: OPEN_GRAPH_ID,
-    returnFocusRef: { current: returnFocusElement },
-    onClose: () => undefined,
     ...props,
   };
   const rerender = async (
@@ -126,7 +122,7 @@ async function renderDrawer(
     mountedRoots.delete(root);
     container.remove();
   };
-  return { container, rerender, returnFocusElement, unmount };
+  return { container, rerender, unmount };
 }
 
 function buttonNamed(container: HTMLElement, name: string): HTMLButtonElement {
@@ -164,14 +160,15 @@ function rowAt(container: HTMLElement, index: number): HTMLElement {
 }
 
 describe("ExecutionHistoryDrawer", () => {
-  it("is a labelled Runs dialog rather than an execution history", async () => {
+  it("is content only: no dialog frame and no close control of its own", async () => {
     apiMocks.listRuns.mockResolvedValue(runList());
 
     const { container } = await renderDrawer();
 
-    const dialog = container.querySelector('[role="dialog"]');
-    expect(dialog?.getAttribute("aria-label")).toBe("Runs");
-    expect(container.textContent).toContain("Runs");
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(
+      container.querySelector('button[aria-label="Close runs"]'),
+    ).toBeNull();
     expect(container.textContent).not.toContain("Execution history");
   });
 
@@ -391,56 +388,6 @@ describe("ExecutionHistoryDrawer", () => {
       ).click();
     });
     await vi.waitFor(() => expect(apiMocks.listRuns).toHaveBeenCalledTimes(2));
-  });
-
-  it("focuses its close button on open and hands focus back on close", async () => {
-    apiMocks.listRuns.mockResolvedValue(runList());
-
-    const onClose = vi.fn();
-    const { container, returnFocusElement } = await renderDrawer({ onClose });
-
-    const closeButton = buttonNamed(container, "Close runs");
-    expect(document.activeElement).toBe(closeButton);
-
-    await React.act(async () => {
-      closeButton.click();
-    });
-
-    expect(onClose).toHaveBeenCalledOnce();
-    expect(document.activeElement).toBe(returnFocusElement);
-  });
-
-  it("closes on Escape after focus leaves the drawer and restores the trigger", async () => {
-    apiMocks.listRuns.mockResolvedValue(runList());
-    const onClose = vi.fn();
-    const { returnFocusElement } = await renderDrawer({ onClose });
-
-    returnFocusElement.focus();
-
-    await React.act(async () => {
-      returnFocusElement.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      );
-    });
-
-    expect(onClose).toHaveBeenCalledOnce();
-    expect(document.activeElement).toBe(returnFocusElement);
-  });
-
-  it("hands focus back when the drawer closes with focus inside it", async () => {
-    apiMocks.listRuns.mockResolvedValue(runList(run({ id: "run-1" })));
-    apiMocks.listWorkspaceMembers.mockResolvedValue([]);
-
-    const { container, returnFocusElement, unmount } = await renderDrawer();
-    await vi.waitFor(() => expect(rows(container)).toHaveLength(1));
-    buttonNamed(container, "Refresh runs").focus();
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(
-      "Refresh runs",
-    );
-
-    await unmount();
-
-    expect(document.activeElement).toBe(returnFocusElement);
   });
 
   it("keeps the retired execution-history vocabulary out of its copy", async () => {

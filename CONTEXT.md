@@ -323,6 +323,8 @@ it is never an instance, never scheduled, and links to it never enter a fingerpr
 Its setup (name, instructions, model, connected context and tools) is Graph document
 content. A Graph may hold several Agents. It uses the deployment default model unless
 whoever configures it gives it an endpoint and key of their own.
+The rebuilt Workbench frame offers no way to add an Agent (ADR 0026); the MCP
+adapter keeps `add_agent`, and a Graph that holds Agents still opens and runs.
 _Avoid_: assistant, chatbot, bot
 
 ### Agent conversation

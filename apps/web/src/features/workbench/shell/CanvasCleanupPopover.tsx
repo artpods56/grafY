@@ -224,14 +224,14 @@ export function CanvasCleanupPopover({
   return (
     <div
       role="dialog"
-      aria-label="Clean up canvas options"
+      aria-label="Layout settings"
       data-canvas-cleanup-panel="true"
       {...stylex.props(s.panel)}
     >
       <div {...stylex.props(s.header)}>
         <div {...stylex.props(s.titleGroup)}>
           <LayoutGrid size={13} />
-          <h2 {...stylex.props(s.title)}>Clean up canvas</h2>
+          <h2 {...stylex.props(s.title)}>Layout settings</h2>
         </div>
         <div {...stylex.props(s.headerActions)}>
           <IconButton
@@ -418,8 +418,8 @@ export function CanvasCleanupPopover({
           >
             <LayoutGrid size={13} />
             {effectiveScope === "selected"
-              ? `Tidy ${selectedCount} selected`
-              : "Clean up canvas"}
+              ? `Tidy up ${selectedCount} selected`
+              : "Tidy up"}
           </Button>
         </div>
       </div>

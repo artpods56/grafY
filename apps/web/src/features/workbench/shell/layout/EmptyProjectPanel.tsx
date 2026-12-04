@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 /** What a Project with no Graph in it shows where the canvas would be. */
@@ -24,12 +25,6 @@ const styles = stylex.create({
     color: tokens.colorText,
   },
   title: { fontSize: "15px", fontWeight: 600 },
-  body: {
-    fontSize: "13px",
-    lineHeight: 1.5,
-    maxWidth: "380px",
-    color: tokens.colorMuted,
-  },
 });
 
 export interface EmptyProjectPanelProps {
@@ -44,26 +39,18 @@ export function EmptyProjectPanel({
 }: EmptyProjectPanelProps) {
   return (
     <div role="status" {...stylex.props(styles.panel)}>
-      <p {...stylex.props(styles.title)}>This Project holds no Graphs.</p>
-      <p {...stylex.props(styles.body)}>
-        A Graph is the canvas of nodes you compute with. Add one to start
-        building here.
-      </p>
+      <p {...stylex.props(styles.title)}>{t("canvas.emptyProject")}</p>
       <Button
         type="button"
         variant="primary"
         size="sm"
         disabled={!canAdd}
-        title={
-          canAdd
-            ? "Add a Graph to this Project"
-            : "Editing is paused until the Project room is ready."
-        }
+        title={canAdd ? undefined : t("canvas.emptyProject.paused")}
         xstyle={phoneTouch.rail}
         onClick={onAddGraph}
       >
         <Plus size={13} />
-        Add a Graph
+        {t("graph.add")}
       </Button>
     </div>
   );

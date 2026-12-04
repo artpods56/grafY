@@ -1,0 +1,397 @@
+import { t, type MessageKey } from "@/lib/i18n";
+
+import { isCommandId, type CommandId } from "./registry";
+import type { CommandState } from "./types";
+
+/** What is held, as §6.3 sorts it. */
+export type SelectionKind =
+  | "none"
+  | "step"
+  | "engine"
+  | "file"
+  | "list"
+  | "output"
+  | "note"
+  | "pipe"
+  | "many";
+
+/** The facts about one card that sort a selection. */
+export interface SelectedCardFacts {
+  readonly kind:
+    "step" | "engine" | "file" | "list" | "output" | "note" | "other";
+  readonly hasPorts: boolean;
+  readonly hasOutput: boolean;
+  /** A step with an empty required engine input. */
+  readonly needsEngine: boolean;
+  /** An artifact card with something to download. */
+  readonly downloadable: boolean;
+  readonly inLibrary: boolean;
+}
+
+export interface SelectionFacts {
+  readonly kind: SelectionKind;
+  readonly cardCount: number;
+  readonly pipeCount: number;
+  /** Held steps that can run (not engines). */
+  readonly stepCount: number;
+  /** The one held card, when exactly one card is held. */
+  readonly card: SelectedCardFacts | null;
+}
+
+/** Sorts what is held into one §6.3 row. */
+export function classifySelection(
+  cards: readonly SelectedCardFacts[],
+  pipeCount: number,
+): SelectionFacts {
+  const stepCount = cards.filter((card) => card.kind === "step").length;
+  const [only] = cards;
+  if (cards.length === 0) {
+    return {
+      kind: pipeCount === 1 ? "pipe" : pipeCount > 1 ? "many" : "none",
+      cardCount: 0,
+      pipeCount,
+      stepCount,
+      card: null,
+    };
+  }
+  if (cards.length === 1 && only && pipeCount === 0) {
+    return {
+      kind: only.kind === "other" ? "note" : only.kind,
+      cardCount: 1,
+      pipeCount,
+      stepCount,
+      card: only,
+    };
+  }
+  return {
+    kind: "many",
+    cardCount: cards.length,
+    pipeCount,
+    stepCount,
+    card: cards.length === 1 && only ? only : null,
+  };
+}
+
+/** Everything the enable logic reads (§6.1 rule 1: it exists once, here). */
+export interface CommandContext {
+  readonly selection: SelectionFacts;
+  /** Cards on the open Graph. */
+  readonly cardCount: number;
+  /** `localAuthoringEnabled`: this person may edit the open Graph now. */
+  readonly authoring: boolean;
+  readonly registryReady: boolean;
+  readonly canvasReady: boolean;
+  readonly running: boolean;
+  /** The selection model's verdict on Run for the held steps. */
+  readonly runSelectedDisabled: boolean;
+  /** Present when the selection can be grouped; `disabled` says why not. */
+  readonly group: {
+    readonly disabled: boolean;
+    readonly title?: string;
+  } | null;
+  readonly canTidySelection: boolean;
+  readonly canCleanUpCanvas: boolean;
+  /** Present when one step is held (copy and paste of its settings). */
+  readonly settings: {
+    readonly canCopy: boolean;
+    readonly canPaste: boolean;
+    readonly pasteTitle: string;
+  } | null;
+  /** `edit_project`: Save to Library. */
+  readonly canEditProject: boolean;
+  /** The one held step calls another Graph. */
+  readonly selectedIsCall: boolean;
+  /** The open Graph was reached through a call step: the caller's name. */
+  readonly callerName: string | null;
+  /** Graphs can be switched now (no Run of yours, every edit confirmed). */
+  readonly canSwitchGraph: boolean;
+  /** An Operator, or a development build. */
+  readonly devTools: boolean;
+  /** The Canvas lab is available to this person. */
+  readonly canvasLab: boolean;
+  /** A saved Project: its Runs and a link to this view exist. */
+  readonly projectSaved: boolean;
+  readonly canCopyLink: boolean;
+}
+
+const HIDDEN: CommandState = { visible: false, enabled: false };
+
+function shown(
+  enabled: boolean,
+  reason?: MessageKey | string,
+  label?: string,
+): CommandState {
+  if (enabled) return label ? { visible: true, enabled, label } : SHOWN;
+  const state: { -readonly [K in keyof CommandState]: CommandState[K] } = {
+    visible: true,
+    enabled: false,
+  };
+  if (reason) {
+    if (isReasonKey(reason)) state.reasonKey = reason;
+    else state.reasonText = reason;
+  }
+  if (label) state.label = label;
+  return state;
+}
+
+const SHOWN: CommandState = { visible: true, enabled: true };
+
+const REASON_KEYS = new Set<string>([
+  "canvas.reason.readOnly",
+  "canvas.reason.running",
+  "canvas.reason.noCards",
+  "canvas.reason.notRunnable",
+  "canvas.reason.inLibrary",
+  "canvas.reason.loading",
+  "graph.switch.blocked",
+]);
+
+function isReasonKey(value: string): value is MessageKey {
+  return REASON_KEYS.has(value);
+}
+
+/** The first reason an edit cannot happen now, if any. */
+function editBlocker(ctx: CommandContext): MessageKey | undefined {
+  if (!ctx.authoring) return "canvas.reason.readOnly";
+  return undefined;
+}
+
+/**
+ * Every command's state for one moment (§6.2 "Enabled when", §6.3). The dock,
+ * the selection section, the context menu, the keymap and the shortcuts
+ * dialog all read this one table, so they never disagree.
+ */
+export function commandStates(
+  ctx: CommandContext,
+): Readonly<Record<CommandId, CommandState>> {
+  const sel = ctx.selection;
+  const card = sel.card;
+  const one = sel.cardCount === 1 && sel.pipeCount === 0 ? card : null;
+  const held = sel.cardCount > 0;
+  const edit = editBlocker(ctx);
+  const addBlocker =
+    edit ?? (ctx.registryReady ? undefined : "canvas.reason.loading");
+
+  const runLabel =
+    sel.stepCount > 1
+      ? t("selection.runCount", { count: sel.stepCount })
+      : t("selection.run");
+  const runReason: MessageKey = ctx.running
+    ? "canvas.reason.running"
+    : !ctx.registryReady
+      ? "canvas.reason.loading"
+      : "canvas.reason.notRunnable";
+
+  const tidyWhole = sel.kind === "none";
+  const tidyEnabled = tidyWhole ? ctx.canCleanUpCanvas : ctx.canTidySelection;
+  const tidyReason: MessageKey | undefined = ctx.running
+    ? "canvas.reason.running"
+    : (edit ?? (ctx.cardCount < 2 ? "canvas.reason.noCards" : undefined));
+
+  return {
+    "canvas.addStep": shown(!addBlocker, addBlocker),
+    "canvas.addNextStep":
+      one?.hasOutput && one.kind !== "note"
+        ? shown(!addBlocker, addBlocker)
+        : HIDDEN,
+    "canvas.addFiles": shown(!edit, edit),
+    "canvas.addNote": shown(!edit, edit),
+    "canvas.addRectangle": shown(!edit, edit),
+    "canvas.addEllipse": shown(!edit, edit),
+    "canvas.writeValue": shown(!edit, edit),
+    "canvas.tidyUp":
+      tidyWhole || sel.cardCount > 1 ? shown(tidyEnabled, tidyReason) : HIDDEN,
+    "canvas.selectAll": shown(ctx.cardCount > 0, "canvas.reason.noCards"),
+    "canvas.fit": shown(ctx.canvasReady),
+    "canvas.zoomIn": shown(ctx.canvasReady),
+    "canvas.zoomOut": shown(ctx.canvasReady),
+    "canvas.zoomReset": shown(ctx.canvasReady),
+    "canvas.show": held ? shown(ctx.canvasReady) : HIDDEN,
+    "project.copyLink": ctx.canCopyLink ? SHOWN : HIDDEN,
+    "dev.layoutSettings": ctx.devTools
+      ? shown(ctx.canCleanUpCanvas, tidyReason)
+      : HIDDEN,
+    "dev.canvasLab": ctx.devTools && ctx.canvasLab ? SHOWN : HIDDEN,
+
+    "run.selected":
+      sel.stepCount > 0
+        ? shown(!ctx.runSelectedDisabled, runReason, runLabel)
+        : HIDDEN,
+    "canvas.openLarge":
+      held &&
+      sel.pipeCount === 0 &&
+      sel.cardCount <= 2 &&
+      sel.kind !== "note" &&
+      sel.kind !== "many"
+        ? SHOWN
+        : HIDDEN,
+    // Review mode arrives in slice 14a.
+    "canvas.review": HIDDEN,
+    "canvas.connect": one?.hasPorts ? shown(!edit, edit) : HIDDEN,
+    "step.pickEngine":
+      one?.kind === "step" && one.needsEngine ? shown(!edit, edit) : HIDDEN,
+    // The Add key and Replace step flows arrive with their dialogs (08, later).
+    "step.addKey": HIDDEN,
+    "step.replace": HIDDEN,
+    "step.copySettings": ctx.settings
+      ? shown(ctx.settings.canCopy, edit)
+      : HIDDEN,
+    "step.pasteSettings": ctx.settings
+      ? shown(ctx.settings.canPaste, ctx.settings.pasteTitle || edit)
+      : HIDDEN,
+    // Refresh needs `refresh_node`, which no web surface calls yet.
+    "step.refresh": HIDDEN,
+    "canvas.group": ctx.group
+      ? shown(!ctx.group.disabled, ctx.group.title ?? edit)
+      : HIDDEN,
+    "canvas.ungroup": one?.kind === "list" ? shown(!edit, edit) : HIDDEN,
+    "output.download": one?.downloadable ? SHOWN : HIDDEN,
+    "output.saveToLibrary":
+      one &&
+      (one.kind === "file" || one.kind === "output") &&
+      ctx.canEditProject
+        ? shown(!one.inLibrary, "canvas.reason.inLibrary")
+        : HIDDEN,
+    "canvas.duplicate": held ? shown(!edit, edit) : HIDDEN,
+    "canvas.editConnection":
+      sel.kind === "pipe"
+        ? shown(!edit && !ctx.running, edit ?? "canvas.reason.running")
+        : HIDDEN,
+    "canvas.removeConnection":
+      sel.kind === "pipe"
+        ? shown(!edit && !ctx.running, edit ?? "canvas.reason.running")
+        : HIDDEN,
+    "canvas.delete":
+      held || sel.pipeCount > 1
+        ? shown(!edit && ctx.canvasReady, edit)
+        : HIDDEN,
+    "canvas.clearSelection": held || sel.pipeCount > 0 ? SHOWN : HIDDEN,
+
+    "graph.switch": ctx.projectSaved ? SHOWN : HIDDEN,
+    "panel.files": SHOWN,
+    "panel.steps": SHOWN,
+    "panel.runs": SHOWN,
+    "panel.toggle": SHOWN,
+    "graph.openCall":
+      one?.kind === "step" && ctx.selectedIsCall
+        ? shown(ctx.canSwitchGraph, "graph.switch.blocked")
+        : HIDDEN,
+    "graph.back":
+      ctx.callerName !== null
+        ? shown(
+            ctx.canSwitchGraph,
+            "graph.switch.blocked",
+            t("graph.back", { caller: ctx.callerName }),
+          )
+        : HIDDEN,
+
+    "app.help.shortcuts": SHOWN,
+  };
+}
+
+/**
+ * §6.3: the selection's primary commands, in order, then the rest for ⋯ /
+ * More. Commands that are hidden now, or that a later slice registers, drop
+ * out.
+ */
+const LAYOUTS: Record<
+  Exclude<SelectionKind, "none">,
+  { readonly primary: readonly string[]; readonly more: readonly string[] }
+> = {
+  step: {
+    primary: [
+      "run.selected",
+      "canvas.openLarge",
+      "canvas.review",
+      "canvas.connect",
+    ],
+    more: [
+      "graph.openCall",
+      "canvas.addNextStep",
+      "step.pickEngine",
+      "step.addKey",
+      "step.replace",
+      "step.copySettings",
+      "step.pasteSettings",
+      "step.refresh",
+      "canvas.duplicate",
+      "canvas.delete",
+    ],
+  },
+  engine: {
+    primary: [
+      "step.addKey",
+      "canvas.connect",
+      "canvas.openLarge",
+      "canvas.delete",
+    ],
+    more: ["canvas.duplicate"],
+  },
+  file: {
+    primary: ["files.useInStep", "canvas.addNextStep", "canvas.openLarge"],
+    more: [
+      "output.download",
+      "output.saveToLibrary",
+      "canvas.duplicate",
+      "canvas.delete",
+    ],
+  },
+  list: {
+    primary: [
+      "files.useInStep",
+      "canvas.addNextStep",
+      "canvas.openLarge",
+      "canvas.ungroup",
+    ],
+    more: ["output.download", "canvas.duplicate", "canvas.delete"],
+  },
+  output: {
+    primary: ["canvas.review", "canvas.openLarge", "output.download"],
+    more: ["output.saveToLibrary", "output.edit", "canvas.delete"],
+  },
+  note: { primary: ["canvas.duplicate", "canvas.delete"], more: [] },
+  pipe: {
+    primary: ["canvas.editConnection", "canvas.removeConnection"],
+    more: [],
+  },
+  many: {
+    primary: ["run.selected", "canvas.group", "canvas.tidyUp", "canvas.delete"],
+    more: ["canvas.duplicate", "step.copySettings", "canvas.show"],
+  },
+};
+
+export interface SelectionLayout {
+  readonly primary: readonly CommandId[];
+  readonly more: readonly CommandId[];
+}
+
+export function selectionLayout(
+  ctx: CommandContext,
+  states: Readonly<Record<CommandId, CommandState>>,
+): SelectionLayout {
+  const { kind } = ctx.selection;
+  if (kind === "none") return { primary: [], more: [] };
+  const layout = LAYOUTS[kind];
+  const visible = (ids: readonly string[]) =>
+    ids.filter((id): id is CommandId => isCommandId(id) && states[id].visible);
+  let primary = visible(layout.primary);
+  let more = visible(layout.more);
+  // A step that needs an engine shows Pick an engine where Review would be.
+  if (kind === "step" && states["step.pickEngine"].visible) {
+    const at = primary.indexOf("canvas.connect");
+    primary = [
+      ...primary.slice(0, at < 0 ? primary.length : at),
+      "step.pickEngine",
+      ...(at < 0 ? [] : primary.slice(at)),
+    ];
+    more = more.filter((id) => id !== "step.pickEngine");
+  }
+  return { primary, more };
+}
+
+/** The words a disabled command shows for why. */
+export function commandReason(state: CommandState): string | undefined {
+  if (state.enabled) return undefined;
+  if (state.reasonKey) return t(state.reasonKey as "canvas.reason.readOnly");
+  return state.reasonText;
+}

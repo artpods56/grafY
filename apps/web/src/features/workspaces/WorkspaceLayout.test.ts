@@ -9,6 +9,7 @@ import type { Session, Workspace } from "@/lib/api";
 
 import {
   WorkspaceRail,
+  isProjectFrameRoute,
   lastOpenProjectIds,
   resolveSelectedWorkspace,
   sessionDisplayName,
@@ -29,7 +30,6 @@ const testState = vi.hoisted(() => ({
   setPreference: vi.fn(),
   logout: vi.fn(async () => undefined),
   /** What an open workbench publishes to the rail; null with none open. */
-  chrome: null as Record<string, unknown> | null,
   savedProjects: [] as Array<{
     id: string;
     name: string;
@@ -93,10 +93,6 @@ vi.mock("@/features/auth/AuthSessionBoundary", () => ({
   useAuthSession: () => ({ session: testSession, logout: vi.fn() }),
 }));
 
-vi.mock("@/features/workbench/shell/WorkbenchChromeContext", () => ({
-  useWorkbenchChrome: () => testState.chrome,
-}));
-
 vi.mock("@/hooks/use-api", () => ({
   useWorkspaceProjects: () => ({
     data: { projects: testState.savedProjects },
@@ -122,7 +118,6 @@ afterEach(async () => {
   testState.setPreference.mockReset();
   testState.logout.mockClear();
   testState.savedProjects = [];
-  testState.chrome = null;
   lastOpenProjectIds.clear();
   window.localStorage.clear();
   delete document.documentElement.dataset.railCollapsed;
@@ -400,49 +395,16 @@ describe("workspace rail route lifecycle", () => {
     );
   });
 
-  it("offers the Library panel only while a workbench is open", async () => {
-    const artifactsButton = (container: HTMLElement) =>
-      [...container.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === "Library",
-      );
-
-    const { container, rerender } = await renderWorkspaceRail();
-    expect(artifactsButton(container)).toBeUndefined();
-
-    const toggleSidePanel = vi.fn();
-    testState.chrome = {
-      activeGraphId: "graph-a",
-      graphName: "Graph A",
-      isDirty: false,
-      saving: false,
-      canSave: false,
-      save: vi.fn(),
-      renameGraph: vi.fn(),
-      deleteGraph: vi.fn(),
-      sidePanelOpen: false,
-      toggleSidePanel,
-      generatedPanelOpen: false,
-      toggleGeneratedPanel: vi.fn(),
-    };
-    await rerender();
-    const button = artifactsButton(container);
-    expect(button?.getAttribute("aria-expanded")).toBe("false");
-    expect(button?.getAttribute("data-active")).toBeNull();
-
-    await act(async () => button?.click());
-    expect(toggleSidePanel).toHaveBeenCalledTimes(1);
-
-    testState.chrome = { ...testState.chrome, sidePanelOpen: true };
-    await rerender();
-    expect(artifactsButton(container)?.getAttribute("aria-expanded")).toBe(
-      "true",
+  it("leaves the Project frame to the Workbench: no rail inside a Project", () => {
+    expect(isProjectFrameRoute("/workspaces/operations/projects/graph-a")).toBe(
+      true,
     );
-    expect(artifactsButton(container)?.getAttribute("aria-controls")).toBe(
-      "grafy-side-panel",
+    expect(isProjectFrameRoute("/workspaces/operations/projects/new")).toBe(
+      true,
     );
-    expect(artifactsButton(container)?.getAttribute("data-active")).toBe(
-      "true",
-    );
+    expect(isProjectFrameRoute("/workspaces/operations/projects")).toBe(false);
+    expect(isProjectFrameRoute("/workspaces/operations/projects/")).toBe(false);
+    expect(isProjectFrameRoute("/workspaces/operations/settings")).toBe(false);
   });
 
   it("does not reopen a mobile drawer after navigating away and back", async () => {
@@ -539,29 +501,11 @@ describe("workspace rail route lifecycle", () => {
     expect(document.documentElement.dataset.railCollapsed).toBe("false");
   });
 
-  it("groups Save, Library, and Results inside the Projects navigation when a workbench is open", async () => {
-    testState.chrome = {
-      activeGraphId: "graph-a",
-      graphName: "Graph A",
-      isDirty: false,
-      saving: false,
-      canSave: false,
-      save: vi.fn(),
-      renameGraph: vi.fn(),
-      deleteGraph: vi.fn(),
-      sidePanelOpen: false,
-      toggleSidePanel: vi.fn(),
-      generatedPanelOpen: true,
-      toggleGeneratedPanel: vi.fn(),
-    };
+  it("draws no This project group: the Project frame owns those controls", async () => {
     const { container } = await renderWorkspaceRail();
     const projectsNav = container.querySelector('nav[aria-label="Projects"]');
-    const thisProjectGroup = projectsNav?.querySelector('[role="group"]');
-    expect(thisProjectGroup).not.toBeNull();
-    expect(thisProjectGroup?.textContent).toContain("This project");
-    expect(thisProjectGroup?.textContent).toContain("Saved");
-    expect(thisProjectGroup?.textContent).toContain("Library");
-    expect(thisProjectGroup?.textContent).toContain("Results");
+    expect(projectsNav?.querySelector('[role="group"]')).toBeNull();
+    expect(container.textContent).not.toContain("This project");
   });
 
   it("exposes Light, Dark, and System theme options in the account popover", async () => {

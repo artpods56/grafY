@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import type { CollaborativeHead } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import {
@@ -24,6 +25,13 @@ interface SharedViewLinkOptions {
   /** A Graph is being fetched; its arrival refits the camera. */
   readonly loading: boolean;
   readonly openGraph: (graphId: string) => void;
+  /** Who can open a copied link: the notice names the Workspace (R10, T1). */
+  readonly workspaceName: string;
+  /**
+   * Hands the link over when the clipboard cannot take it (a plain-HTTP LAN
+   * origin, or a refused write): the frame shows `CopyLinkDialog`.
+   */
+  readonly onManualCopy: (href: string) => void;
   readonly notify: (toast: {
     title: string;
     description?: string;
@@ -44,6 +52,8 @@ export function useSharedViewLink({
   openGraphId,
   loading,
   openGraph,
+  workspaceName,
+  onManualCopy,
   notify,
 }: SharedViewLinkOptions): { copyViewLink: (() => void) | null } {
   // The link is read once: the Workbench outlives moves between Projects, and
@@ -132,19 +142,18 @@ export function useSharedViewLink({
     );
     // A plain-HTTP LAN origin has no async clipboard; hand the link over instead.
     if (!navigator.clipboard) {
-      window.prompt("Copy this link", href);
+      onManualCopy(href);
       return;
     }
     navigator.clipboard.writeText(href).then(
       () =>
         notify({
-          title: "Link copied",
-          description: "It opens this graph at this view.",
+          title: t("project.link.copied", { workspace: workspaceName }),
           type: "success",
         }),
-      () => window.prompt("Copy this link", href),
+      () => onManualCopy(href),
     );
-  }, [canvas, notify, openGraphId]);
+  }, [canvas, notify, onManualCopy, openGraphId, workspaceName]);
 
   const canCopy = canvas !== null && projectId !== null && openGraphId !== null;
   return { copyViewLink: canCopy ? copyViewLink : null };

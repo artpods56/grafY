@@ -3,16 +3,7 @@
 import * as React from "react";
 import { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
-import { Toast } from "@base-ui/react/toast";
 
-import { ExecutionHistoryDrawer } from "../execution/ExecutionHistoryDrawer";
-import { WorkbenchSidePanel } from "../artifacts/side-panel/WorkbenchSidePanel";
-import {
-  useWorkbenchSidePanel,
-  type SidePanelViewId,
-} from "../artifacts/side-panel/workbench-side-panel-state";
-import { GraphRoomRecoveryNotice } from "../collaboration/GraphRoomRecoveryNotice";
-import type { GlobalIssue } from "./GlobalIssueToastList";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
 import {
   selectionLinkCapability,
@@ -22,7 +13,12 @@ import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLink
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
 import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
 import { workbenchStyles as s } from "./Workbench.styles";
-import { COMPACT_CANVAS_QUERY } from "./canvas-host/fit-obstacles";
+import { ActivityBar } from "./activity-bar/ActivityBar";
+import { WorkbenchLayout, WorkbenchSkeleton } from "./layout/WorkbenchLayout";
+import { layoutStyles } from "./layout/layout.styles";
+import { PanelHost } from "./panels/PanelHost";
+import { SIDE_PANEL_MOTION_MS, useWorkbenchPanel } from "./panels/panel-state";
+import type { PanelView } from "./panels/panel-views";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
@@ -34,21 +30,42 @@ import {
   type ActiveArtifactViewerActivity,
 } from "./session/useWorkbenchSession";
 import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
-import { NoticeHost } from "./notices/NoticeHost";
-import { SelectionBar } from "./toolbar/SelectionBar";
-import { ToolDock } from "./toolbar/ToolDock";
+import { createNoticeManager, NoticeHost } from "./notices/NoticeHost";
 import {
-  CanvasContextMenu,
-  type CanvasMenuActions,
-  type CanvasMenuSelection,
-} from "./canvas-menu/CanvasContextMenu";
+  issueNotices,
+  linkedViewNotice,
+  undoNotice,
+  type Notice,
+} from "./notices/notice-model";
+import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
+import { CanvasDock } from "./toolbar/CanvasDock";
+import { CanvasContextMenu } from "./canvas-menu/CanvasContextMenu";
+import { ShortcutsDialog } from "./commands/ShortcutsDialog";
+import {
+  useWorkbenchCommands,
+  type CommandHandlers,
+} from "./commands/useWorkbenchCommands";
 import type { CanvasMenuRequest } from "./canvas-menu/canvas-menu-target";
 import { useCanvasMenuTrigger } from "./canvas-menu/useCanvasMenuTrigger";
 import { createUuid } from "@/features/workbench/authoring/uuid";
-import { usePublishWorkbenchChrome } from "./WorkbenchChromeContext";
 import { useSharedViewLink } from "./useSharedViewLink";
-import { renameProjectRemote } from "@/features/workspaces/graph-actions";
-import type { SavedGraphSummary } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import {
+  sessionDisplayName,
+  sessionInitials,
+  useWorkspaceContext,
+} from "@/features/workspaces/WorkspaceLayout";
+import { FeedbackControl } from "@/features/workspaces/FeedbackControl";
+import { FlaskConical, SlidersHorizontal } from "lucide-react";
+import { t } from "@/lib/i18n";
+import { ConfirmDialog } from "./dialogs/ConfirmDialog";
+import { CopyLinkDialog } from "./dialogs/CopyLinkDialog";
+import { ProjectBar } from "./project-bar/ProjectBar";
+import { downloadProjectFile } from "./project-bar/export-project-file";
+import { syncStatus } from "./project-bar/sync-status-model";
+import { useGraphMenu } from "./project-bar/use-graph-menu";
+import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
+import { markProjectOpened } from "@/lib/api";
 import {
   CanvasLabProvider,
   useCanvasLab,
@@ -59,19 +76,33 @@ import {
   COLLECTION_PORT,
   collectionsWithoutSpare,
 } from "../authoring/collection";
-import { type CanvasFitViewOptions } from "../authoring/types";
+import {
+  isServiceProviderNode,
+  type CanvasFitViewOptions,
+} from "../authoring/types";
 import { workbenchProjectPath } from "../routes";
-import { useOperatorStatus } from "@/hooks/use-api";
-import { useOptionalAuthSession } from "@/features/auth/AuthSessionBoundary";
-import { useMediaQuery } from "@/hooks/use-media-query";
-import { GraphSwitcher } from "../authoring/GraphSwitcher";
+import {
+  useMyWorkspaceInvitations,
+  useOperatorStatus,
+  useWorkspaceProjects,
+} from "@/hooks/use-api";
+import {
+  useAuthSession,
+  useOptionalAuthSession,
+} from "@/features/auth/AuthSessionBoundary";
 import { CanvasZoomControls } from "../cell-canvas/CanvasZoomControls";
-import { cardWorldRect } from "../cell-canvas/cell-model";
+import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
+import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
+import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
 import {
   DEFAULT_CELL_CLEANUP_PARAMS,
   partitionCellSelection,
 } from "./workbench-cell-canvas";
+import { CanvasCleanupPopover } from "./CanvasCleanupPopover";
 import { useArtifactCardCommands } from "./workbench-artifact-cards";
+
+const NO_CARDS: readonly CellCardModel[] = [];
+const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -95,9 +126,17 @@ export function Workbench(props: WorkbenchProps) {
   const userId = useOptionalAuthSession()?.session?.user_id;
   const { data: operatorStatus } = useOperatorStatus(userId);
   return (
-    <React.Suspense fallback={null}>
+    <React.Suspense fallback={<WorkbenchSkeleton />}>
       <CanvasLabProvider operator={operatorStatus?.is_operator === true}>
-        <WorkbenchBody {...props} />
+        <WorkbenchBody
+          {...props}
+          // Layout settings and the Canvas lab: Operators, and every dev build.
+          devTools={
+            operatorStatus?.is_operator === true ||
+            process.env.NODE_ENV !== "production"
+          }
+          operator={operatorStatus?.is_operator === true}
+        />
       </CanvasLabProvider>
     </React.Suspense>
   );
@@ -107,11 +146,13 @@ function WorkbenchBody({
   workspaceId,
   workspaceSlug,
   initialProjectId,
-}: WorkbenchProps) {
+  devTools,
+  operator,
+}: WorkbenchProps & { devTools: boolean; operator: boolean }) {
   // The address names a Project; the Graphs live inside it.
   const projectId = initialProjectId;
   const { mutate: mutateCache } = useSWRConfig();
-  const [toastManager] = React.useState(() => Toast.createToastManager());
+  const [toastManager] = React.useState(createNoticeManager);
   const {
     enabled: canvasLabEnabled,
     settings: cellLook,
@@ -173,7 +214,6 @@ function WorkbenchBody({
     canManageSecrets,
     canStartRun,
     canCancelRun,
-    canDeleteProject,
     managePacksHref,
     credentialsSettingsHref,
   } = permissions;
@@ -192,9 +232,6 @@ function WorkbenchBody({
     libraryOpen,
     libraryInsertAt,
     setLibraryOpen,
-    toggleLibrary,
-    shapesMenuOpen,
-    toggleShapesMenu,
     canvasMenu,
     openContextMenu,
     closeContextMenu,
@@ -205,9 +242,6 @@ function WorkbenchBody({
     setPendingConnectionRoute,
     pendingFolderDrop,
     setPendingFolderDrop,
-    runsTarget,
-    openRuns,
-    closeRuns,
   } = shellUi;
   const {
     nodeSecretStatuses,
@@ -230,12 +264,9 @@ function WorkbenchBody({
     isDirty,
     saving,
     openingGraphId,
-    deletingGraphId,
     persistenceError,
     dismissPersistenceError,
     refreshSavedGraphs,
-    saveCurrentGraph,
-    removeSavedGraph,
     projectRoom,
     openGraphId,
     projectReadiness,
@@ -253,6 +284,9 @@ function WorkbenchBody({
     onCanvasPointerMove,
     onCanvasPointerLeave,
     onDragCardsProgress,
+    leaveRequest,
+    guardLeave,
+    resolveLeave,
   } = sync;
   const canSubmitRoomCommands = projectRoom.canSubmitCommands;
   const submitRoomBatch = projectRoom.submitCommands;
@@ -271,8 +305,7 @@ function WorkbenchBody({
   const cleanupWrapRef = React.useRef<HTMLDivElement | null>(null);
   const canvasSectionRef = React.useRef<HTMLElement>(null);
   const [viewportZoom, setViewportZoom] = React.useState(1);
-  const sidePanel = useWorkbenchSidePanel();
-  const executionHistoryReturnFocusRef = React.useRef<HTMLElement | null>(null);
+  const panel = useWorkbenchPanel();
 
   const openProjectInNewTab = React.useCallback(() => {
     if (!projectId) return;
@@ -299,6 +332,11 @@ function WorkbenchBody({
       toastManager.add(toast),
     [toastManager],
   );
+  const router = useRouter();
+  const { workspace, workspaces } = useWorkspaceContext();
+  const [manualCopyHref, setManualCopyHref] = React.useState<string | null>(
+    null,
+  );
   // Declared after the refit above so a shared camera lands after it, not under it.
   const { copyViewLink } = useSharedViewLink({
     canvas: cellCanvasHandle,
@@ -307,6 +345,8 @@ function WorkbenchBody({
     openGraphId,
     loading: openingGraphId !== null,
     openGraph: openProjectGraph,
+    workspaceName: workspaceCrumbLabel(workspace),
+    onManualCopy: setManualCopyHref,
     notify: showToast,
   });
 
@@ -326,11 +366,7 @@ function WorkbenchBody({
   });
   const {
     selectedCall,
-    selectedNodeCount,
-    selectedWorkflowCount,
-    selectedViewerCount,
     selectedForegroundCount,
-    foregroundCardCount,
     selectedArtifactCards,
     collectedArtifactRefs,
     collectsIntoSequence,
@@ -341,45 +377,125 @@ function WorkbenchBody({
     canCleanUpCanvas,
     canTidySelection,
   } = selection;
-  const globalIssues = React.useMemo<GlobalIssue[]>(() => {
-    const issues: GlobalIssue[] = [];
-    if (registryError) {
-      issues.push({
-        id: "registry",
-        title: "Registry",
-        message:
-          registryError instanceof Error
-            ? registryError.message
-            : "The live node registry is unavailable.",
-      });
+
+  // The project bar (§4 F1–F3).
+  const canSwitchGraph = !running && !isDirty;
+  const graphMenu = useGraphMenu({
+    graphs: projectRoom.head?.document.graphs ?? [],
+    openGraphId,
+    canEdit: canSubmitRoomCommands && !running,
+    canSwitch: canSwitchGraph,
+    selectedCall,
+    callTrail,
+    addGraph: addProjectGraph,
+    renameGraph: renameProjectGraph,
+    duplicateGraph: duplicateProjectGraph,
+    removeGraph: removeProjectGraph,
+    openGraph: openProjectGraph,
+    openCall,
+    backFromCall,
+  });
+  // A saved Project's name lives on the room head; the draft's is the canvas
+  // document's, which the first save gives the new Project.
+  const projectName =
+    projectId === null ? graphName : savedProjectName || graphName;
+  const canRenameProject =
+    projectId === null
+      ? localAuthoringEnabled
+      : canEditProject && canSubmitRoomCommands;
+  const renameProject = (name: string) => {
+    if (projectId === null) {
+      setGraphName(name);
+      return;
     }
-    if (persistenceError) {
-      issues.push({
-        // The id is the toast's, whose owner still names this channel "graph".
-        id: "graph",
-        title: "Save",
-        message: persistenceError,
-      });
-    }
-    if (runError) {
-      issues.push({
-        id: "run",
-        title: "Run",
-        message: runError,
-      });
-    }
-    return issues;
-  }, [persistenceError, registryError, runError]);
-  const dismissGlobalIssue = React.useCallback(
-    (issue: GlobalIssue) => {
-      if (issue.id === "graph") {
-        dismissPersistenceError(issue.message);
-      }
-      if (issue.id === "run") {
-        dismissRunError(issue.message);
-      }
-    },
-    [dismissPersistenceError, dismissRunError],
+    if (!canSubmitRoomCommands) return;
+    // F1: the room's own command, so every open tab sees the new name.
+    void submitRoomBatch([
+      toRoomRenameProjectCommand(name, savedProjectName),
+    ]).then(
+      () => refreshSavedGraphs(),
+      (error: unknown) =>
+        setRunError(
+          error instanceof Error
+            ? error.message
+            : "The project could not be renamed.",
+        ),
+    );
+  };
+  const projectSyncStatus = syncStatus({
+    draft: projectId === null,
+    saving,
+    viewer: projectId !== null && !canEditProject,
+    roomStatus: projectRoom.status,
+    pendingCount: projectRoom.pendingCommandCount,
+    hasPending: projectRoom.hasPendingCommands,
+  });
+  const { data: workspaceProjects } = useWorkspaceProjects(workspace.id);
+  const recentProjects = React.useMemo(
+    () =>
+      [...(workspaceProjects?.projects ?? [])]
+        .filter((project) => project.id !== projectId)
+        .sort(
+          (left, right) =>
+            Date.parse(right.updated_at) - Date.parse(left.updated_at),
+        )
+        .slice(0, 5)
+        .map((project) => ({
+          id: project.id,
+          name: project.name,
+          href: workbenchProjectPath(workspaceSlug, project.id),
+        })),
+    [projectId, workspaceProjects, workspaceSlug],
+  );
+  const navigateAway = React.useCallback(
+    (href: string) => guardLeave(() => router.push(href)),
+    [guardLeave, router],
+  );
+  const graphTitleName = graphMenu.openGraph?.name ?? t("graph.main");
+  React.useEffect(() => {
+    const previous = document.title;
+    const title = t("app.title.project", {
+      project: projectName,
+      graph: graphTitleName,
+    });
+    const apply = () => {
+      if (document.title !== title) document.title = title;
+    };
+    apply();
+    // The router writes the route's metadata title on every navigation,
+    // including the `?graph=` replace after a save; keep ours on top.
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => {
+      observer.disconnect();
+      document.title = previous;
+    };
+  }, [graphTitleName, projectName]);
+  // Projects sorts by when each was last opened.
+  React.useEffect(() => {
+    if (projectId === null) return;
+    markProjectOpened(workspaceId, projectId).catch(() => undefined);
+  }, [projectId, workspaceId]);
+  const standingIssues = React.useMemo(
+    () =>
+      issueNotices(
+        { registryError, persistenceError, runError },
+        {
+          onDismissSave: dismissPersistenceError,
+          onDismissRun: dismissRunError,
+        },
+      ),
+    [
+      dismissPersistenceError,
+      dismissRunError,
+      persistenceError,
+      registryError,
+      runError,
+    ],
   );
   const cardCommands = useArtifactCardCommands({
     applyAuthoringCommands,
@@ -608,7 +724,6 @@ function WorkbenchBody({
     addCatalogNode,
     canvasCenter,
     cleanup,
-    removeCellElements,
     uploadFilesOntoCanvas,
   } = canvas;
 
@@ -662,6 +777,16 @@ function WorkbenchBody({
     (request: CanvasMenuRequest) => {
       closeGridPanel();
       let { target } = request;
+      if (target.kind === "edge") {
+        // The menu lists the commands for what is held: hold this pipe.
+        canvasSelection.selectOnly(
+          partitionCellSelection(
+            { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
+            authoredDocumentRef.current,
+            artifactViewers,
+          ),
+        );
+      }
       if (target.kind === "node") {
         const nodeId = target.nodeId;
         const selection = selectedNodeIdsRef.current;
@@ -697,36 +822,48 @@ function WorkbenchBody({
   const canvasMenuPoint = canvasMenu
     ? (screenToCanvasPoint(canvasMenu.point) ?? null)
     : null;
-  const canvasMenuSelection: CanvasMenuSelection = {
-    count: selectedNodeCount,
-    workflowCount: selectedWorkflowCount,
-    canRun: !selection.runSelectedDisabled,
-    canDuplicate:
-      Boolean(selectedWorkflowCount || selectedViewerCount) &&
-      localAuthoringEnabled,
-    canDelete: canvasReady && selectedNodeCount > 0 && localAuthoringEnabled,
-    collect: collectMenuEntry({
-      collectSpec,
-      collectionSourceCount: selectedCollectionSources.length,
-      collectionDisabledReason,
-      collectsIntoSequence,
-      sequenceValuesKnown: Boolean(collectedArtifactRefs),
-      sequenceArtifactCount: selectedArtifactCards.length,
-      groupingDisabledReason,
-      localAuthoringEnabled,
-    }),
-    canTidy: canTidySelection,
-    canCleanUpCanvas,
-    settings: selection.settingsMenu,
+
+  // --- Commands: one registry for the dock, the menu and the keys (§6) ------
+
+  const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
+  const [onlySelectedCardId] = selectedNodeIds;
+  const [onlySelectedPipeId] = selectedEdgeIdSet;
+  const cardProps = canvas.canvasProps;
+  const closeFloating = () => {
+    setLibraryOpen(false);
+    setLabPanelOpen(false);
   };
-  const canvasMenuActions: CanvasMenuActions = {
-    searchNodes: () => setLibraryOpen(true, canvasMenuPoint),
-    addNodeHere: (spec) => addCatalogNode(spec, canvasMenuPoint ?? undefined),
-    addAnnotationHere: (kind) =>
-      addAnnotation(kind, canvasMenuPoint ?? undefined),
-    createArtifactHere: () =>
-      canvas.artifactEditor.openCreate(canvasMenuPoint ?? undefined),
-    selectAll: () => {
+  const togglePanelView = (view: PanelView) => {
+    closeFloating();
+    panel.toggleView(view);
+  };
+  const commandHandlers: CommandHandlers = {
+    "canvas.addStep": ({ at }) => {
+      setLabPanelOpen(false);
+      setLibraryOpen(true, at ?? null);
+    },
+    "canvas.addNextStep": () => {
+      // With one card held the picker's step lands one cell to its right.
+      setLabPanelOpen(false);
+      setLibraryOpen(true, null);
+    },
+    "canvas.addFiles": ({ at }) => {
+      closeFloating();
+      fileDropAtRef.current = at ?? null;
+      fileInputRef.current?.click();
+    },
+    "canvas.addNote": ({ at }) => addAnnotation("text", at),
+    "canvas.addRectangle": ({ at }) => addAnnotation("rectangle", at),
+    "canvas.addEllipse": ({ at }) => addAnnotation("ellipse", at),
+    "canvas.writeValue": ({ at }) => {
+      closeFloating();
+      canvas.artifactEditor.openCreate(at);
+    },
+    "canvas.tidyUp": () =>
+      cleanup.run(selectedForegroundCount > 1 ? "selected" : "all"),
+    "canvas.selectAll": () => {
       if (!cellScene) return;
       canvasSelection.selectOnly(
         partitionCellSelection(
@@ -739,146 +876,414 @@ function WorkbenchBody({
         ),
       );
     },
-    cleanUpCanvas: () => cleanup.run("all"),
-    fitView: () => fitCanvasView(WORKBENCH_FIT_VIEW),
-    copyViewLink: copyViewLink ?? undefined,
-    openCanvasLab: canvasLabEnabled ? () => setLabPanelOpen(true) : undefined,
-    runSelection: () => void runWorkflow("selected"),
-    collect: collectSelectedArtifacts,
-    tidy: () => cleanup.run("selected"),
-    duplicate: canvas.duplicateSelectedNodes,
-    copySettings: selection.copySettings,
-    pasteSettings: selection.pasteSettings,
-    remove: canvas.deleteSelectedNodes,
-    fitSelection: () =>
+    "canvas.fit": () => fitCanvasView(WORKBENCH_FIT_VIEW),
+    "canvas.zoomIn": () => cellCanvasHandle?.zoomIn(),
+    "canvas.zoomOut": () => cellCanvasHandle?.zoomOut(),
+    "canvas.zoomReset": () => cellCanvasHandle?.resetZoom(),
+    "canvas.show": () =>
       fitCanvasView({
         nodes: selectedNodeIds.map((id) => ({ id })),
         padding: 0.3,
         maxZoom: 1.2,
       }),
-    deleteEdge: (edgeId) => {
-      if (!canvasReady || !localAuthoringEnabled || running) return;
-      removeCellElements([], [edgeId]);
+    "project.copyLink": () => copyViewLink?.(),
+    "panel.files": () => togglePanelView("files"),
+    "panel.steps": () => togglePanelView("steps"),
+    "panel.runs": () => togglePanelView("runs"),
+    "panel.toggle": () => {
+      closeFloating();
+      panel.toggle();
     },
+    "dev.layoutSettings": () => {
+      closeFloating();
+      closeCanvasPopovers(false);
+      setCleanupPanelOpen(true);
+    },
+    "dev.canvasLab": () => setLabPanelOpen(true),
+    "run.selected": () => void runWorkflow("selected"),
+    "canvas.openLarge": () =>
+      canvas.focus.setFocusedCardIds(selectedNodeIds.slice(0, 2)),
+    "canvas.connect": () => {
+      if (onlySelectedCardId)
+        cellCanvasHandle?.openPortChooser(onlySelectedCardId);
+    },
+    "step.pickEngine": () => {
+      if (!onlySelectedCardId || !cellScene) return;
+      const surface = cellScene.surfaceById[onlySelectedCardId];
+      if (surface?.kind !== "operator") return;
+      const port = Object.entries(surface.servicePortPrompts ?? {}).find(
+        ([, prompt]) => prompt.mode === "pick",
+      )?.[0];
+      if (port) cardProps?.onPickServiceEngine?.(onlySelectedCardId, port);
+    },
+    "step.copySettings": selection.copySettings,
+    "step.pasteSettings": selection.pasteSettings,
+    "canvas.group": collectSelectedArtifacts,
+    "canvas.ungroup": () => {
+      if (onlySelectedCardId)
+        cardProps?.onUngroupArtifactCard?.(onlySelectedCardId);
+    },
+    "output.download": () => {
+      if (!onlySelectedCardId) return;
+      const surface = cellScene?.surfaceById[onlySelectedCardId];
+      const [format] =
+        surface?.kind === "artifact" ? (surface.downloadFormats ?? []) : [];
+      cardProps?.onArtifactDownload?.(
+        onlySelectedCardId,
+        format?.format ?? null,
+      );
+    },
+    "output.saveToLibrary": () => {
+      if (onlySelectedCardId)
+        cardProps?.onArtifactSaveToLibrary?.(onlySelectedCardId);
+    },
+    "canvas.duplicate": canvas.duplicateSelectedNodes,
+    "canvas.editConnection": () => {
+      if (onlySelectedPipeId)
+        cardProps?.onSelectEdgeAttachment?.(onlySelectedPipeId);
+    },
+    "canvas.removeConnection": () => {
+      if (onlySelectedPipeId) canvas.removeWithUndo([], [onlySelectedPipeId]);
+    },
+    "canvas.delete": canvas.deleteSelection,
+    "canvas.clearSelection": () => canvasSelection.selectOnly({}),
+    "graph.openCall": () => {
+      if (selectedCall)
+        openCall(selectedCall.nodeId, selectedCall.calleeGraphId);
+    },
+    "graph.back": backFromCall,
+    "graph.switch": () => graphMenu.setOpen(true),
+    "app.help.shortcuts": () => setShortcutsOpen(true),
   };
+  const isEngine = React.useCallback(
+    (cardId: string) => {
+      const node = nodes.find((candidate) => candidate.id === cardId);
+      return node ? isServiceProviderNode(node.data.spec) : false;
+    },
+    [nodes],
+  );
+  const commands = useWorkbenchCommands({
+    context: {
+      cardCount: cellScene?.graph.cards.length ?? 0,
+      authoring: localAuthoringEnabled,
+      registryReady: Boolean(registry),
+      canvasReady,
+      running,
+      runSelectedDisabled: selection.runSelectedDisabled,
+      group: collectMenuEntry({
+        collectSpec,
+        collectionSourceCount: selectedCollectionSources.length,
+        collectionDisabledReason,
+        collectsIntoSequence,
+        sequenceValuesKnown: Boolean(collectedArtifactRefs),
+        sequenceArtifactCount: selectedArtifactCards.length,
+        groupingDisabledReason,
+        localAuthoringEnabled,
+      }),
+      canTidySelection,
+      canCleanUpCanvas,
+      settings: selection.settingsMenu,
+      canEditProject,
+      selectedIsCall: selectedCall !== null,
+      callerName: callTrail.at(-1)?.name ?? null,
+      canSwitchGraph,
+      devTools,
+      canvasLab: canvasLabEnabled,
+      projectSaved: projectId !== null,
+      canCopyLink: Boolean(copyViewLink),
+    },
+    selectedCardIds: selectedNodeIds,
+    selectedPipeCount: selectedEdgeIdSet.size,
+    cards: cellScene?.graph.cards ?? NO_CARDS,
+    surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
+    isEngine,
+    handlers: commandHandlers,
+  });
 
-  const sidePanelView = sidePanel.view;
-  const setSidePanelOpen = sidePanel.setOpen;
-  const setSidePanelView = sidePanel.setView;
-  const sidePanelIsOpen = sidePanel.open;
-  const chromeValue = React.useMemo(() => {
-    // The rail's item opens its view, or closes the panel when that view is
-    // already the one showing.
-    const toggleSidePanelView = (view: SidePanelViewId) => {
-      setLibraryOpen(false);
-      setLabPanelOpen(false);
-      if (sidePanelIsOpen && sidePanelView === view) {
-        setSidePanelOpen(false);
-        return;
+  // Opening, closing or resizing a docked panel moves the canvas's left
+  // edge. Keep the world point at the canvas centre where it was, so a panel
+  // never pans the canvas (§10.7).
+  useKeepCanvasCentre(
+    canvasSectionRef,
+    cellCanvasHandle,
+    panel.docked && panel.open,
+    panel.width,
+  );
+
+  const { session: authSession, logout } = useAuthSession();
+  const { data: invitations } = useMyWorkspaceInvitations(authSession.user_id);
+  const helpExtraItems = [
+    ...(commands.states["dev.canvasLab"].visible
+      ? [
+          {
+            id: "dev.canvasLab",
+            label: t("help.canvasLab"),
+            icon: <FlaskConical size={13} />,
+            onSelect: () => commands.run("dev.canvasLab"),
+          },
+        ]
+      : []),
+    ...(commands.states["dev.layoutSettings"].visible
+      ? [
+          {
+            id: "dev.layoutSettings",
+            label: t("help.layout"),
+            icon: <SlidersHorizontal size={13} />,
+            onSelect: () => commands.run("dev.layoutSettings"),
+          },
+        ]
+      : []),
+  ];
+
+  const projectBar = (
+    <ProjectBar
+      homeHref={`/workspaces/${encodeURIComponent(workspaceSlug)}/projects`}
+      crumb={{
+        workspace,
+        workspaces,
+        recent: recentProjects,
+        projectsHref: (slug) =>
+          `/workspaces/${encodeURIComponent(slug)}/projects`,
+        teamsHref: `/workspaces/${encodeURIComponent(workspaceSlug)}/settings`,
+      }}
+      projectName={projectName}
+      canRename={canRenameProject}
+      onRename={renameProject}
+      onCopyLink={copyViewLink}
+      onExport={
+        projectId === null
+          ? null
+          : () => {
+              void downloadProjectFile(
+                workspaceId,
+                projectId,
+                projectName,
+              ).catch((error: unknown) =>
+                setRunError(
+                  error instanceof Error
+                    ? error.message
+                    : "The project could not be exported.",
+                ),
+              );
+            }
       }
-      setSidePanelView(view);
-      setSidePanelOpen(true);
-    };
-    return {
-      sidePanelOpen: sidePanelIsOpen && sidePanelView === "artifacts",
-      toggleSidePanel: () => toggleSidePanelView("artifacts"),
-      generatedPanelOpen: sidePanelIsOpen && sidePanelView === "generated",
-      toggleGeneratedPanel: () => toggleSidePanelView("generated"),
-      activeGraphId: projectId,
-      graphName,
-      isDirty,
-      saving: saving || projectRoom.hasPendingCommands,
-      canSave:
-        projectId === null &&
-        activeGraph === null &&
-        localAuthoringEnabled &&
-        !saving &&
-        !running &&
-        !openingGraphId &&
-        !deletingGraphId,
-      save: async () => {
-        if (projectId !== null || activeGraph !== null) return;
-        let name = graphName.trim();
-        if (!name || name === "Untitled workflow") {
-          const next = window.prompt("Name this graph", name || "");
-          if (!next?.trim()) return;
-          name = next.trim().slice(0, 160);
-          setGraphName(name);
-        }
-        await saveCurrentGraph(name);
-      },
-      renameGraph: async (graph: SavedGraphSummary, name: string) => {
-        // A row in the rail or the browser is a Project. Renaming it is a
-        // different act from naming the Graph the canvas shows, which the name
-        // field above does with the document.
-        if (!canEditProject) {
-          throw new Error("You do not have permission to rename Projects.");
-        }
-        if (graph.id !== projectId || !canSubmitRoomCommands) {
-          await renameProjectRemote(workspaceId, graph, name);
-          void refreshSavedGraphs();
-          return;
-        }
-        await submitRoomBatch([
-          toRoomRenameProjectCommand(name, savedProjectName),
-        ]);
-        void refreshSavedGraphs();
-      },
-      deleteGraph: async (graph: SavedGraphSummary) => {
-        if (!canDeleteProject) {
-          throw new Error("You do not have permission to delete Projects.");
-        }
-        await removeSavedGraph(graph);
-      },
-    };
-  }, [
-    activeGraph,
-    canDeleteProject,
-    canEditProject,
-    canSubmitRoomCommands,
-    deletingGraphId,
-    graphName,
-    isDirty,
-    localAuthoringEnabled,
-    openingGraphId,
-    projectId,
-    projectRoom.hasPendingCommands,
-    refreshSavedGraphs,
-    removeSavedGraph,
-    running,
-    saveCurrentGraph,
-    savedProjectName,
-    saving,
-    setGraphName,
-    setLabPanelOpen,
-    setLibraryOpen,
-    setSidePanelOpen,
-    setSidePanelView,
-    sidePanelIsOpen,
-    sidePanelView,
-    submitRoomBatch,
-    workspaceId,
-  ]);
-  usePublishWorkbenchChrome(chromeValue);
+      graphMenu={graphMenu}
+      sync={projectSyncStatus}
+      presenceStore={projectId === null ? null : projectRoom.presenceStore}
+      onNavigate={navigateAway}
+    />
+  );
 
-  // On a phone a port is a few pixels wide: one selected card with ports gets
-  // a "Connect" button here, at the dock's breakpoints (`dockTouch` in
-  // `toolbar/toolbar.styles.ts`: 720px wide, or a phone on its side), which
-  // opens the canvas's port chooser. A desktop keeps the card's "⋯ → Connect…".
-  const phoneCanvas = useMediaQuery(COMPACT_CANVAS_QUERY);
-  const [onlySelectedCardId] = selectedNodeIds;
-  const connectCardId =
-    phoneCanvas &&
+  const activityBar = (
+    <ActivityBar
+      open={panel.open}
+      view={panel.view}
+      onToggleView={togglePanelView}
+      badgeState={{ running }}
+      compact={panel.tier === "compact"}
+      onShortcuts={() => setShortcutsOpen(true)}
+      onOpenReports={
+        operator ? () => navigateAway("/admin/feedback") : undefined
+      }
+      helpExtraItems={helpExtraItems}
+      onOpenSettings={() =>
+        navigateAway(
+          `/workspaces/${encodeURIComponent(workspaceSlug)}/settings`,
+        )
+      }
+      invitationCount={invitations?.length ?? 0}
+      account={{
+        name: sessionDisplayName(authSession),
+        email: authSession.email ?? null,
+        initials: sessionInitials(authSession),
+        onLogout: () => void logout(),
+      }}
+    />
+  );
+
+  const panelHost = (
+    <PanelHost
+      panel={panel}
+      context={{
+        workspaceId,
+        projectId,
+        graphId: openGraphId,
+        nodeTitles,
+        registry: registry ?? null,
+        canSave: canEditProject,
+        // A stored output belongs to an instance, and the room is what says
+        // one landed; that push is the panel's cue to read the list again.
+        refreshToken: projectRoom.instancesRevision,
+        onOpenInstance: (graphId) => {
+          if (graphId !== openGraphId) {
+            // A saved output can come from another Graph, and every Graph of
+            // this Project lives behind this address.
+            openProjectInNewTab();
+            return;
+          }
+          panel.openView("runs");
+        },
+      }}
+    />
+  );
+
+  const showStarter =
+    canEditProject &&
     localAuthoringEnabled &&
-    selectedNodeIds.length === 1 &&
-    onlySelectedCardId !== undefined &&
-    cellScene?.graph.cards.some(
-      (card) => card.id === onlySelectedCardId && card.ports.length > 0,
-    )
-      ? onlySelectedCardId
-      : null;
+    cellScene !== null &&
+    cellScene.graph.cards.length === 0;
+
+  const canvasRegion = (
+    <section
+      ref={canvasSectionRef}
+      {...stylex.props(layoutStyles.canvas)}
+      aria-label={t("canvas.region")}
+      onPointerDownCapture={canvasMenuTrigger.onPointerDownCapture}
+      onContextMenu={canvasMenuTrigger.onContextMenu}
+      onKeyDown={canvasMenuTrigger.onKeyDown}
+      onPointerMove={onCanvasPointerMove}
+      onPointerLeave={onCanvasPointerLeave}
+    >
+      {projectHasNoGraph ? (
+        <EmptyProjectPanel
+          canAdd={canSubmitRoomCommands}
+          onAddGraph={addProjectGraph}
+        />
+      ) : null}
+      <CanvasHost
+        canvas={canvas.canvasProps}
+        selectionLinks={selectionLinks.context}
+        discovery={canvas.discovery}
+        pipeInspector={canvas.pipeInspector}
+      >
+        {showStarter ? (
+          <div {...stylex.props(s.emptyCanvas)}>
+            <EmptyCanvasStarter
+              status={canvasUpload}
+              onFiles={(files) => {
+                void uploadFilesOntoCanvas(
+                  files,
+                  canvasCenter({ x: 80, y: 80 }),
+                );
+              }}
+              onChooseFromLibrary={() => {
+                closeFloating();
+                panel.openView("files");
+              }}
+              onAddStep={() => commands.run("canvas.addStep")}
+            />
+          </div>
+        ) : canvasUpload ? (
+          <div {...stylex.props(s.emptyCanvas)} role="status">
+            {canvasUpload}
+          </div>
+        ) : null}
+        <CanvasDock
+          commands={commands}
+          pickerOpen={libraryOpen}
+          cleanupWrapRef={cleanupWrapRef}
+          cleanupPopover={
+            cleanupPanelOpen && devTools ? (
+              <CanvasCleanupPopover
+                params={cleanup.params}
+                onChange={cleanup.setParams}
+                onReset={() => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS)}
+                onApply={(scope) => cleanup.run(scope)}
+                onUndo={cleanup.undo}
+                onRevertInitial={cleanup.revertToInitial}
+                onClose={() => setCleanupPanelOpen(false)}
+                selectedCount={selectedForegroundCount}
+                canApply={canCleanUpCanvas}
+                undoCount={cleanup.undoCount}
+              />
+            ) : null
+          }
+        />
+        <CanvasZoomControls
+          zoom={viewportZoom}
+          disabled={!canvasReady}
+          onZoomIn={() => cellCanvasHandle?.zoomIn()}
+          onZoomOut={() => cellCanvasHandle?.zoomOut()}
+          onResetZoom={() => cellCanvasHandle?.resetZoom()}
+          onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
+        />
+      </CanvasHost>
+      <PresenceOverlay
+        store={projectRoom.presenceStore}
+        graphId={openGraphId}
+      />
+    </section>
+  );
+
+  const bannerShown = roomBannerShown(projectReadiness.state);
+  const deleteNotice = canvas.deleteUndo.notice;
+  const notices: Notice[] = [
+    ...(viewerActivity
+      ? [
+          linkedViewNotice(viewerActivity, {
+            onRetry: viewerActivity.retry,
+            onDismiss:
+              viewerActivity.state === "warning" ||
+              viewerActivity.state === "error"
+                ? dismissLinkedView
+                : undefined,
+          }),
+        ]
+      : []),
+    ...standingIssues,
+    ...(engineConnectNotice
+      ? [
+          undoNotice({
+            undo: "engineConnect",
+            key: engineConnectNotice.undoNodeId,
+            title: engineConnectNotice.lead,
+            onUndo: undoEngineConnect,
+            onDismiss: dismissEngineConnectNotice,
+          }),
+        ]
+      : []),
+    ...(cleanup.toast
+      ? [
+          undoNotice({
+            undo: "tidyUp",
+            key: cleanup.toast.key,
+            title: cleanup.toast.lead,
+            onUndo: cleanup.undo,
+            onDismiss: cleanup.dismissToast,
+          }),
+        ]
+      : []),
+    ...(deleteNotice
+      ? [
+          undoNotice({
+            undo: "delete",
+            key: deleteNotice.key,
+            title: deleteNotice.lead,
+            onUndo: canvas.deleteUndo.undo,
+            onDismiss: canvas.deleteUndo.dismiss,
+          }),
+        ]
+      : []),
+  ];
+
   return (
-    <main {...stylex.props(s.shell)}>
+    <WorkbenchLayout
+      bar={projectBar}
+      banner={
+        projectId ? (
+          <RoomBanner
+            readiness={projectReadiness.state}
+            status={projectRoom.status}
+            terminalReason={projectRoom.terminalReason}
+            onRetry={projectRoom.retry}
+            onReload={() => window.location.reload()}
+          />
+        ) : null
+      }
+      activityBar={activityBar}
+      panel={panelHost}
+      canvas={canvasRegion}
+    >
       <span
         role="status"
         aria-live="polite"
@@ -887,164 +1292,6 @@ function WorkbenchBody({
       >
         {executionAnnouncement}
       </span>
-      {projectId ? (
-        <GraphRoomRecoveryNotice
-          readiness={projectReadiness.state}
-          status={projectRoom.status}
-          failure={projectRoom.failure}
-          terminalReason={projectRoom.terminalReason}
-          onRetry={projectRoom.retry}
-          onReload={() => window.location.reload()}
-        />
-      ) : null}
-      <section
-        ref={canvasSectionRef}
-        {...stylex.props(s.canvas)}
-        aria-label="Workflow canvas"
-        onPointerDownCapture={canvasMenuTrigger.onPointerDownCapture}
-        onContextMenu={canvasMenuTrigger.onContextMenu}
-        onKeyDown={canvasMenuTrigger.onKeyDown}
-        onPointerMove={onCanvasPointerMove}
-        onPointerLeave={onCanvasPointerLeave}
-      >
-        {projectHasNoGraph ? (
-          <EmptyProjectPanel
-            canAdd={canSubmitRoomCommands}
-            onAddGraph={addProjectGraph}
-          />
-        ) : null}
-        {projectRoom.head && projectRoom.head.document.graphs.length > 0 ? (
-          <GraphSwitcher
-            graphs={projectRoom.head.document.graphs}
-            openGraphId={openGraphId}
-            canEdit={canSubmitRoomCommands && !running}
-            onOpen={openProjectGraph}
-            onAdd={addProjectGraph}
-            onDuplicate={duplicateProjectGraph}
-            onRename={renameProjectGraph}
-            onDelete={removeProjectGraph}
-            selectedCall={selectedCall}
-            onOpenCall={openCall}
-            callTrail={callTrail}
-            onBackFromCall={backFromCall}
-          />
-        ) : null}
-        <CanvasHost
-          canvas={canvas.canvasProps}
-          selectionLinks={selectionLinks.context}
-          discovery={canvas.discovery}
-          pipeInspector={canvas.pipeInspector}
-          overlays={
-            <SelectionBar
-              selectedNodeCount={selectedNodeCount}
-              authoringEnabled={localAuthoringEnabled}
-              collectionMode={collectSpec !== null}
-              collectionSourceCount={selectedCollectionSources.length}
-              collectionDisabledReason={collectionDisabledReason}
-              collectsIntoSequence={collectsIntoSequence}
-              sequenceValuesKnown={Boolean(collectedArtifactRefs)}
-              sequenceArtifactCount={selectedArtifactCards.length}
-              groupingDisabledReason={groupingDisabledReason}
-              onCollect={collectSelectedArtifacts}
-              connectCardId={connectCardId}
-              onConnect={(cardId) => cellCanvasHandle?.openPortChooser(cardId)}
-              selectedForegroundCount={selectedForegroundCount}
-              canTidySelection={canTidySelection}
-              onTidySelection={() => cleanup.run("selected")}
-            />
-          }
-        >
-          {canEditProject &&
-          localAuthoringEnabled &&
-          cellScene &&
-          cellScene.graph.cards.length === 0 ? (
-            <div {...stylex.props(s.emptyCanvas)}>
-              <EmptyCanvasStarter
-                status={canvasUpload}
-                onFiles={(files) => {
-                  void uploadFilesOntoCanvas(
-                    files,
-                    canvasCenter({ x: 80, y: 80 }),
-                  );
-                }}
-                onBrowseSteps={() => setLibraryOpen(true)}
-                onCreateArtifact={() => canvas.artifactEditor.openCreate()}
-              />
-            </div>
-          ) : canvasUpload ? (
-            <div {...stylex.props(s.emptyCanvas)} role="status">
-              {canvasUpload}
-            </div>
-          ) : null}
-          <ToolDock
-            registryReady={Boolean(registry)}
-            authoringEnabled={localAuthoringEnabled}
-            canvasReady={canvasReady}
-            projectId={projectId}
-            libraryOpen={libraryOpen}
-            onAddNode={() => {
-              setLabPanelOpen(false);
-              toggleLibrary();
-            }}
-            onCreateArtifact={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              canvas.artifactEditor.openCreate();
-            }}
-            shapesMenuOpen={shapesMenuOpen}
-            onToggleShapesMenu={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              toggleShapesMenu();
-            }}
-            onAddAnnotation={(kind) => addAnnotation(kind)}
-            onOpenRuns={(button) => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              executionHistoryReturnFocusRef.current = button;
-              openRuns({ nodeId: null, executionId: null });
-            }}
-            cleanupWrapRef={cleanupWrapRef}
-            cleanupPanelOpen={cleanupPanelOpen}
-            canCleanUpCanvas={canCleanUpCanvas}
-            foregroundCardCount={foregroundCardCount}
-            onToggleCleanupPanel={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              closeCanvasPopovers(false);
-              setCleanupPanelOpen((open) => !open);
-            }}
-            cleanup={{
-              params: cleanup.params,
-              onChange: cleanup.setParams,
-              onReset: () => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS),
-              onApply: (scope) => cleanup.run(scope),
-              onUndo: cleanup.undo,
-              onRevertInitial: cleanup.revertToInitial,
-              onClose: () => setCleanupPanelOpen(false),
-              selectedCount: selectedForegroundCount,
-              undoCount: cleanup.undoCount,
-            }}
-            duplicateCount={selectedWorkflowCount + selectedViewerCount}
-            onDuplicate={canvas.duplicateSelectedNodes}
-            selectedNodeCount={selectedNodeCount}
-            selectedPipeCount={selectedEdgeIdSet.size}
-            onDelete={canvas.deleteSelection}
-          />
-          <CanvasZoomControls
-            zoom={viewportZoom}
-            disabled={!canvasReady}
-            onZoomIn={() => cellCanvasHandle?.zoomIn()}
-            onZoomOut={() => cellCanvasHandle?.zoomOut()}
-            onResetZoom={() => cellCanvasHandle?.resetZoom()}
-            onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
-          />
-        </CanvasHost>
-        <PresenceOverlay
-          store={projectRoom.presenceStore}
-          graphId={openGraphId}
-        />
-      </section>
 
       {canvasLabEnabled && labPanelOpen && (
         <CanvasLabPanel
@@ -1054,71 +1301,53 @@ function WorkbenchBody({
       )}
 
       <NoticeHost
-        viewerActivity={viewerActivity}
-        onDismissViewerActivity={
-          viewerActivity &&
-          (viewerActivity.state === "warning" ||
-            viewerActivity.state === "error")
-            ? dismissLinkedView
-            : undefined
-        }
         toastManager={toastManager}
-        globalIssues={globalIssues}
-        onDismissGlobalIssue={dismissGlobalIssue}
-        engineConnectLead={engineConnectNotice?.lead ?? null}
-        onUndoEngineConnect={undoEngineConnect}
-        onDismissEngineConnect={dismissEngineConnectNotice}
-        cleanupNotice={cleanup.toast}
-        onUndoCleanup={cleanup.undo}
-        onDismissCleanup={cleanup.dismissToast}
+        notices={notices}
+        bannerShown={projectId !== null && bannerShown}
       />
-
-      {runsTarget ? (
-        <ExecutionHistoryDrawer
-          key={`${projectId ?? "unsaved"}:${runsTarget.nodeId ?? "all"}:${runsTarget.executionId ?? "latest"}`}
-          workspaceId={workspaceId}
-          // A Run is a demand inside a Project: without this the drawer's read key
-          // never resolves and it can only ever say "open a saved project", which
-          // made the way to see Runs unreachable from the product while its own
-          // tests kept passing a projectId the caller never sent.
-          projectId={projectId}
-          graphId={openGraphId}
-          returnFocusRef={executionHistoryReturnFocusRef}
-          onClose={closeRuns}
-        />
-      ) : null}
 
       <CanvasContextMenu
         request={canvasMenu}
-        registry={registry ?? null}
-        activeGraphId={openGraphId}
-        canEdit={localAuthoringEnabled}
-        managePacksHref={managePacksHref}
-        selection={canvasMenuSelection}
-        actions={canvasMenuActions}
+        commands={commands}
+        at={canvasMenuPoint}
         onClose={closeContextMenu}
       />
 
-      <WorkbenchSidePanel
-        workspaceId={workspaceId}
-        sidePanel={sidePanel}
-        projectId={projectId}
-        graphId={openGraphId}
-        nodeTitles={nodeTitles}
-        registry={registry ?? null}
-        canSave={canEditProject}
-        // A stored result belongs to an instance, and the room is what says one
-        // landed; that push is the panel's cue to read the list again.
-        generatedRefreshToken={projectRoom.instancesRevision}
-        onOpenInstance={(graphId) => {
-          if (graphId !== openGraphId) {
-            // A saved artifact can come from another Graph, and every Graph of
-            // this Project lives behind this address.
-            openProjectInNewTab();
-            return;
-          }
-          executionHistoryReturnFocusRef.current = null;
-          openRuns({ nodeId: null, executionId: null });
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+
+      <CopyLinkDialog
+        href={manualCopyHref}
+        workspaceName={workspaceCrumbLabel(workspace)}
+        onClose={() => setManualCopyHref(null)}
+      />
+      <ConfirmDialog
+        open={leaveRequest !== null}
+        title={t("project.leave.leave")}
+        message={t("project.leave.confirm")}
+        confirmLabel={t("project.leave.leave")}
+        cancelLabel={t("project.leave.stay")}
+        onConfirm={() => resolveLeave(true)}
+        onOpenChange={(open) => {
+          if (!open) resolveLeave(false);
+        }}
+      />
+
+      <FeedbackControl workspaceId={workspaceId} />
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length === 0) return;
+          void uploadFilesOntoCanvas(
+            files,
+            fileDropAtRef.current ?? canvasCenter({ x: 80, y: 80 }),
+          );
         }}
       />
 
@@ -1147,6 +1376,41 @@ function WorkbenchBody({
         onAddWorkflowEdge={canvas.addWorkflowEdge}
         onCloseConnectionRoute={() => setPendingConnectionRoute(null)}
       />
-    </main>
+    </WorkbenchLayout>
   );
+}
+
+/**
+ * Keeps the world point at the canvas centre in place while the canvas's
+ * width changes under a docked panel (§10.7): the centre is read when the
+ * panel state changes, and restored on every resize of the canvas region
+ * until the motion settles.
+ */
+function useKeepCanvasCentre(
+  sectionRef: React.RefObject<HTMLElement | null>,
+  handle: CellCanvasHandle | null,
+  dockedOpen: boolean,
+  width: number,
+): void {
+  const previous = React.useRef({ dockedOpen, width });
+  React.useLayoutEffect(() => {
+    const was = previous.current;
+    previous.current = { dockedOpen, width };
+    if (was.dockedOpen === dockedOpen && was.width === width) return;
+    if (!dockedOpen && !was.dockedOpen) return;
+    const section = sectionRef.current;
+    if (!handle || !section || typeof ResizeObserver === "undefined") return;
+    const centre = handle.viewCenter();
+    const restore = () => handle.viewAt(centre.x, centre.y, centre.zoom);
+    const observer = new ResizeObserver(restore);
+    observer.observe(section);
+    const stop = window.setTimeout(
+      () => observer.disconnect(),
+      SIDE_PANEL_MOTION_MS + 200,
+    );
+    return () => {
+      window.clearTimeout(stop);
+      observer.disconnect();
+    };
+  }, [dockedOpen, handle, sectionRef, width]);
 }

@@ -100,6 +100,8 @@ export interface UseProjectRoomSessionResult {
   readonly capabilities: readonly WorkspaceCapability[];
   readonly authorizationVersion: number | null;
   readonly canSubmitCommands: boolean;
+  /** Command batches not yet confirmed by the room (queued plus in flight). */
+  readonly pendingCommandCount: number;
   readonly canPublishPresence: boolean;
   readonly canRun: boolean;
   readonly localSessionId: string | null;
@@ -192,6 +194,7 @@ export function useProjectRoomSession({
     React.useState<ProjectRoomTerminalReason | null>(null);
   const [failure, setFailure] = React.useState<ProjectRoomFailure | null>(null);
   const [hasPendingCommands, setHasPendingCommands] = React.useState(false);
+  const [pendingCommandCount, setPendingCommandCount] = React.useState(0);
   const [head, setHead] = React.useState<CollaborativeHead | null>(null);
   const [capabilities, setCapabilities] = React.useState<
     readonly WorkspaceCapability[]
@@ -289,6 +292,7 @@ export function useProjectRoomSession({
         setFailure(null);
         setHead(null);
         setHasPendingCommands(false);
+        setPendingCommandCount(0);
         setCapabilities([]);
         setAuthorizationVersion(null);
         setActiveRuns(EMPTY_RUNS);
@@ -318,6 +322,7 @@ export function useProjectRoomSession({
         pendingListener.current?.(pending);
         setHasPendingCommands(pending);
       },
+      onPendingCountChange: setPendingCommandCount,
       onHeadRefreshRequired: () => {
         onHeadRefreshRequiredRef.current?.();
       },
@@ -487,6 +492,7 @@ export function useProjectRoomSession({
     submitCommands,
     replaceHead,
     hasPendingCommands: stateIsCurrent && hasPendingCommands,
+    pendingCommandCount: stateIsCurrent ? pendingCommandCount : 0,
     publishPresence,
     retry,
   };

@@ -51,32 +51,32 @@ hairline divider, same row metrics, same hover and selection treatment, no
 shadow. A shadow means "floating above the work"; a docked pane must never have
 one.
 
-The panel is **docked, not overlaid**: the canvas is a real neighbour and loses
-width when the panel is open. Closed means not rendered, and the canvas takes
-the space back.
+The panel is **docked on the wide tier**: the canvas is a real neighbour and
+loses width when the panel is open. Closed means not rendered, and the canvas
+takes the space back. Inside a Project the panel sits beside the 64px activity
+bar, which replaces the Workspace rail there (ADR 0026).
 
 ```
    --grafy-rail-width        --grafy-side-panel-width
    ┌──────────┐              ┌─────────────┐
-   │  rail    │              │   panel     │
+   │ activity │              │   panel     │
 ───┴──────────┴──────────────┴─────────────┴──────────────────────────────
                                        ▲
-                          resizer (240…420px, persisted, 360px first visit)
+               resizer (240…420px, persisted; 320 below 1280, 360 at or above)
 ```
 
-Position follows the rail through CSS custom properties on `:root`, the same
-mechanism the rail already uses, so collapsing the rail slides the panel left
-with it:
-
 ```
-:root                        --grafy-side-panel-width: 0px
-@media (min-width: 1100px)   --grafy-side-panel-width: 360px   /* first visit */
-:root[data-side-panel=open]  --grafy-side-panel-width: var(--grafy-side-panel-expanded-width)
+:root                         --grafy-side-panel-width: 0px
+:root[data-side-panel=open]   --grafy-side-panel-width: var(--grafy-side-panel-expanded-width)
 :root[data-side-panel=closed] --grafy-side-panel-width: 0px
 ```
 
-Below `1100px` the docked column would starve the canvas, so the panel becomes
-a slide-over with a backdrop and the shell stops reserving width.
+There is no first-visit rule: the panel starts closed at every width. From
+861px it docks; at 861–1023 it narrows toward 240 so the canvas keeps at least
+480 (`shell/layout/frame-layout.ts`). At 721–860 it is a non-modal overlay over
+the canvas edge, with no scrim, and Escape closes it. On the compact tier it is
+a full-width overlay until the compact frame's sheets replace it. The views are
+Files, Steps and Runs, one module each under `shell/panels/`.
 
 ## 3. Anatomy
 

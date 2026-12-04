@@ -18,6 +18,7 @@ export type WorkspaceInvitation = Schemas["WorkspaceInvitationOwnerResponse"];
 export type WorkspaceInvitationForRecipient =
   Schemas["WorkspaceInvitationRecipientResponse"];
 export type WorkspaceCapability = Schemas["WorkspaceCapability"];
+export type UserProjectState = Schemas["UserProjectStateResponse"];
 export type WorkspaceRole = Schemas["WorkspaceRole"];
 export type PersonalAccessToken = Schemas["PersonalAccessTokenResponse"];
 export type PersonalAccessTokenCreated =

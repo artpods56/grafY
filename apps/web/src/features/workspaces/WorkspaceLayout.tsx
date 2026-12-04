@@ -5,11 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
 import {
   ChevronsUpDown,
-  Download,
-  FolderTree,
   Inbox,
-  Layers,
-  LoaderCircle,
   LogOut,
   Mail,
   Menu as MenuIcon,
@@ -18,7 +14,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Save,
   Settings,
   Sun,
   Users,
@@ -53,8 +48,6 @@ import {
 } from "@/components/ui/dialog";
 import { useAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { useFeedbackWorkspace } from "@/features/feedback/FeedbackProvider";
-import { useWorkbenchChrome } from "@/features/workbench/shell/WorkbenchChromeContext";
-import { SIDE_PANEL_ELEMENT_ID } from "@/features/workbench/artifacts/side-panel/workbench-side-panel-state";
 import {
   NEW_PROJECT_ROUTE_ID,
   workbenchProjectPath,
@@ -174,6 +167,30 @@ export function workspaceRouteGraphId(pathname: string): string | null {
   const graphId = match?.[1];
   if (!graphId || graphId === NEW_PROJECT_ROUTE_ID) return null;
   return decodeURIComponent(graphId);
+}
+
+/**
+ * Whether `pathname` is inside a Project (`/workspaces/{slug}/projects/{id}`,
+ * `/new` included). The Project brings its own frame — project bar and
+ * activity bar — so the Workspace rail is not drawn there (ADR 0026).
+ */
+export function isProjectFrameRoute(pathname: string): boolean {
+  return /^\/workspaces\/[^/]+\/projects\/[^/?#]+/.test(pathname);
+}
+
+/**
+ * Marks `<html>` with `data-frame="project"` while a Project is open, so the
+ * frame's CSS (`--grafy-rail-width` 64, 0 on compact) applies before paint.
+ */
+function useProjectFrameMark(projectFrame: boolean): void {
+  React.useLayoutEffect(() => {
+    if (!projectFrame) return;
+    const root = document.documentElement;
+    root.dataset.frame = "project";
+    return () => {
+      delete root.dataset.frame;
+    };
+  }, [projectFrame]);
 }
 
 const RAIL_RECENT_GRAPH_LIMIT = 6;
@@ -330,7 +347,6 @@ export function WorkspaceRail({
   const pathname = usePathname() ?? "";
   const { cycleTheme, preference, setPreference } = useTheme();
   const [collapsed, setCollapsed] = useRailCollapsed();
-  const thisProjectHeadingId = React.useId();
   const workspaceNameId = React.useId();
   const mobileViewport = useMediaQuery(RAIL_MOBILE_QUERY);
   const [accountMenuPath, setAccountMenuPath] = React.useState<string | null>(
@@ -362,7 +378,6 @@ export function WorkspaceRail({
     React.useState<RailMessage | null>(null);
   const mobileMenuButtonRef = React.useRef<HTMLButtonElement>(null);
   const mobileRailRef = React.useRef<HTMLElement>(null);
-  const chrome = useWorkbenchChrome();
   const dragRef = React.useRef<{
     pointerId: number;
     startX: number;
@@ -664,11 +679,7 @@ export function WorkspaceRail({
       if (!next) return;
       setGraphActionBusyId(graph.id);
       try {
-        if (chrome) {
-          await chrome.renameGraph(graph, next);
-        } else {
-          await renameProjectRemote(activeWorkspace.id, graph, next);
-        }
+        await renameProjectRemote(activeWorkspace.id, graph, next);
         void refreshGraphSummaries(activeWorkspace.id);
       } catch (error) {
         window.alert(
@@ -680,7 +691,7 @@ export function WorkspaceRail({
         setGraphActionBusyId(null);
       }
     },
-    [activeWorkspace, chrome, refreshGraphSummaries],
+    [activeWorkspace, refreshGraphSummaries],
   );
 
   const deleteGraph = React.useCallback(
@@ -688,12 +699,8 @@ export function WorkspaceRail({
       if (!activeWorkspace) return;
       setGraphActionBusyId(graph.id);
       try {
-        if (chrome) {
-          await chrome.deleteGraph(graph);
-        } else {
-          const deleted = await deleteProjectRemote(activeWorkspace.id, graph);
-          if (!deleted) return;
-        }
+        const deleted = await deleteProjectRemote(activeWorkspace.id, graph);
+        if (!deleted) return;
         void refreshGraphSummaries(activeWorkspace.id);
       } catch (error) {
         window.alert(
@@ -705,7 +712,7 @@ export function WorkspaceRail({
         setGraphActionBusyId(null);
       }
     },
-    [activeWorkspace, chrome, refreshGraphSummaries],
+    [activeWorkspace, refreshGraphSummaries],
   );
 
   const exportProjectJson = React.useCallback(
@@ -1122,191 +1129,6 @@ export function WorkspaceRail({
               </span>
             </button>
           ) : null}
-          {activeWorkspace && chrome ? (
-            <div
-              role="group"
-              aria-labelledby={thisProjectHeadingId}
-              className={stylex.props(railStyles.thisProjectGroup).className}
-            >
-              <p
-                id={thisProjectHeadingId}
-                className={
-                  stylex.props(
-                    railStyles.sectionLabel,
-                    visuallyCollapsed && railStyles.copyHidden,
-                  ).className
-                }
-              >
-                This project
-              </p>
-              <button
-                type="button"
-                className={
-                  stylex.props(
-                    railStyles.railItem,
-                    chrome.isDirty && railStyles.railItemActive,
-                  ).className
-                }
-                data-active={chrome.isDirty ? true : undefined}
-                title={
-                  chrome.saving
-                    ? "Saving graph…"
-                    : chrome.isDirty || !chrome.activeGraphId
-                      ? chrome.activeGraphId
-                        ? "Graph changes are unsynchronized"
-                        : "Save graph"
-                      : "All changes are saved"
-                }
-                disabled={!chrome.canSave}
-                onClick={() => void chrome.save()}
-              >
-                {chrome.saving ? (
-                  <LoaderCircle
-                    size={15}
-                    aria-hidden="true"
-                    className={stylex.props(railStyles.railSpin).className}
-                  />
-                ) : (
-                  <Save
-                    size={15}
-                    aria-hidden="true"
-                    className={railIconClass}
-                  />
-                )}
-                <span
-                  className={
-                    stylex.props(
-                      railStyles.itemSpan,
-                      visuallyCollapsed && railStyles.copyHidden,
-                    ).className
-                  }
-                >
-                  {chrome.saving
-                    ? "Saving…"
-                    : chrome.isDirty || !chrome.activeGraphId
-                      ? chrome.activeGraphId
-                        ? "Unsynced"
-                        : "Save"
-                      : "Saved"}
-                </span>
-              </button>
-              <button
-                type="button"
-                className={
-                  stylex.props(
-                    railStyles.railItem,
-                    chrome.sidePanelOpen && railStyles.railItemActive,
-                  ).className
-                }
-                data-active={chrome.sidePanelOpen ? true : undefined}
-                title={chrome.sidePanelOpen ? "Hide library" : "Show library"}
-                aria-expanded={chrome.sidePanelOpen}
-                aria-controls={
-                  chrome.sidePanelOpen ? SIDE_PANEL_ELEMENT_ID : undefined
-                }
-                data-side-panel-toggle=""
-                onClick={() => {
-                  // On a phone the navigation drawer gives way to the panel's own.
-                  closeMobileNavigation(false);
-                  chrome.toggleSidePanel();
-                }}
-              >
-                <FolderTree
-                  size={15}
-                  aria-hidden="true"
-                  className={railIconClass}
-                />
-                <span
-                  className={
-                    stylex.props(
-                      railStyles.itemSpan,
-                      visuallyCollapsed && railStyles.copyHidden,
-                    ).className
-                  }
-                >
-                  Library
-                </span>
-              </button>
-              <button
-                type="button"
-                className={
-                  stylex.props(
-                    railStyles.railItem,
-                    chrome.generatedPanelOpen && railStyles.railItemActive,
-                  ).className
-                }
-                data-active={chrome.generatedPanelOpen ? true : undefined}
-                aria-label="Results"
-                title={
-                  chrome.generatedPanelOpen
-                    ? "Hide results"
-                    : "Show results from this canvas"
-                }
-                aria-expanded={chrome.generatedPanelOpen}
-                aria-controls={
-                  chrome.generatedPanelOpen ? SIDE_PANEL_ELEMENT_ID : undefined
-                }
-                data-side-panel-toggle=""
-                onClick={() => {
-                  closeMobileNavigation(false);
-                  chrome.toggleGeneratedPanel();
-                }}
-              >
-                <Layers
-                  size={15}
-                  aria-hidden="true"
-                  className={railIconClass}
-                />
-                <span
-                  className={
-                    stylex.props(
-                      railStyles.itemSpan,
-                      visuallyCollapsed && railStyles.copyHidden,
-                    ).className
-                  }
-                >
-                  Results
-                </span>
-              </button>
-              <button
-                type="button"
-                className={stylex.props(railStyles.railItem).className}
-                title={
-                  chrome.activeGraphId
-                    ? "Export this project as portable JSON"
-                    : "Save the project before exporting"
-                }
-                disabled={
-                  !chrome.activeGraphId ||
-                  graphActionBusyId === chrome.activeGraphId
-                }
-                onClick={() => {
-                  if (!chrome.activeGraphId) return;
-                  closeMobileNavigation(false);
-                  void exportProjectJson(
-                    chrome.activeGraphId,
-                    chrome.graphName,
-                  );
-                }}
-              >
-                <Download
-                  size={15}
-                  aria-hidden="true"
-                  className={railIconClass}
-                />
-                <span
-                  className={
-                    stylex.props(
-                      railStyles.itemSpan,
-                      visuallyCollapsed && railStyles.copyHidden,
-                    ).className
-                  }
-                >
-                  Export JSON
-                </span>
-              </button>
-            </div>
-          ) : null}
         </nav>
 
         {activeWorkspace && !visuallyCollapsed && recentGraphs.length ? (
@@ -1624,8 +1446,22 @@ export default function WorkspaceLayout({
   children: React.ReactNode;
 }) {
   const { workspaceSlug } = useParams<{ workspaceSlug: string }>();
+  const pathname = usePathname() ?? "";
+  const projectFrame = isProjectFrameRoute(pathname);
+  useProjectFrameMark(projectFrame);
   const { session, logout } = useAuthSession();
   const { data, error, mutate } = useWorkspaces(session.user_id);
+  const openProjectId = workspaceRouteGraphId(pathname);
+  const openWorkspaceId = data?.find(
+    (candidate) => candidate.slug === workspaceSlug,
+  )?.id;
+  // Settings leads back to the Project last open here; the rail is not drawn
+  // inside a Project, so the layout remembers it.
+  React.useEffect(() => {
+    if (openWorkspaceId && openProjectId) {
+      lastOpenProjectIds.set(openWorkspaceId, openProjectId);
+    }
+  }, [openProjectId, openWorkspaceId]);
   const [previouslyResolvedWorkspace, setPreviouslyResolvedWorkspace] =
     React.useState<Pick<Workspace, "slug" | "id"> | undefined>(undefined);
 
@@ -1683,17 +1519,21 @@ export default function WorkspaceLayout({
         refreshWorkspaces: () => mutate(),
       }}
     >
-      <div className={stylex.props(railStyles.frame).className}>
-        <WorkspaceRail
-          workspaces={data}
-          activeSlug={workspace.slug}
-          session={session}
-          onLogout={logout}
-        />
-        <div className={stylex.props(railStyles.frameMain).className}>
-          {children}
+      {projectFrame ? (
+        children
+      ) : (
+        <div className={stylex.props(railStyles.frame).className}>
+          <WorkspaceRail
+            workspaces={data}
+            activeSlug={workspace.slug}
+            session={session}
+            onLogout={logout}
+          />
+          <div className={stylex.props(railStyles.frameMain).className}>
+            {children}
+          </div>
         </div>
-      </div>
+      )}
     </WorkspaceContext.Provider>
   );
 }

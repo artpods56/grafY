@@ -207,7 +207,7 @@ function dialog(): HTMLElement {
 
 function searchInput(): HTMLInputElement {
   const input = dialog().querySelector<HTMLInputElement>(
-    '[aria-label="Search nodes"]',
+    '[aria-label="Search steps"]',
   );
   if (!input) throw new Error("Node search was not rendered");
   return input;
@@ -351,7 +351,7 @@ describe("NodeSelector", () => {
       managePacksHref: "/workspaces/team/settings#tool-packs",
     });
     const manage = [...dialog().querySelectorAll("a")].find(
-      (link) => link.textContent === "Manage packs",
+      (link) => link.textContent === "Manage tool packs",
     );
     expect(manage?.getAttribute("href")).toBe(
       "/workspaces/team/settings#tool-packs",
@@ -656,12 +656,21 @@ describe("NodeSelector", () => {
     expect(searchInput().getAttribute("aria-controls")).toBe(
       "node-selector-results",
     );
+    // Nothing is preselected until the person types or moves.
+    expect(
+      dialog()
+        .querySelector('[role="listbox"]')
+        ?.getAttribute("aria-activedescendant"),
+    ).toBeNull();
+    expect(options()[0]?.getAttribute("aria-selected")).not.toBe("true");
+    await enterSearch("map");
     expect(
       dialog()
         .querySelector('[role="listbox"]')
         ?.getAttribute("aria-activedescendant"),
     ).toBe(options()[0]?.id);
     expect(options()[0]?.getAttribute("aria-selected")).toBe("true");
+    await enterSearch("");
     expect(status?.getAttribute("aria-live")).toBe("polite");
     expect(status?.getAttribute("aria-atomic")).toBe("true");
     expect(status?.textContent).toBe("5 nodes.");

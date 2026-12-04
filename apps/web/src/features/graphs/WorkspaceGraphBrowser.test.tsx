@@ -293,6 +293,15 @@ describe("workspace graph browser", () => {
     expect(container.textContent).not.toContain("No projects yet");
   });
 
+  it("says a revoked project is gone when a closed room lands here", async () => {
+    const container = await renderBrowser("?notice=revoked&view=all");
+    expect(container.textContent).toContain(
+      "You no longer have access to that project.",
+    );
+    const plain = await renderBrowser();
+    expect(plain.textContent).not.toContain("You no longer have access");
+  });
+
   it("creates a project directly in the active workspace", async () => {
     const container = await renderBrowser();
 

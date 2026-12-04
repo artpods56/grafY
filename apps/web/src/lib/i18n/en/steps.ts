@@ -6,6 +6,7 @@ export const steps = {
   "steps.attention": "Needs attention",
   "steps.empty": "No steps yet.",
   "steps.draft": "Outputs appear once a step has run.",
+  "steps.outputs": "Outputs",
   "steps.reason.corrected": "Corrections were added after this ran.",
   "steps.rawPort": "{step} reads {producer}'s text without your corrections.",
   "steps.useCorrected": "Use corrected text",

@@ -35,7 +35,7 @@ import {
   type ProjectRoomStatus,
 } from "./graph-room-session";
 import { graphReadiness } from "./graph-readiness";
-import type { TransientNodePosition } from "./protocol";
+import { ROOM_COMMAND_QUEUE_CAP, type TransientNodePosition } from "./protocol";
 import {
   toRoomGraphCommand,
   toRoomRenameGraphCommand,
@@ -53,6 +53,7 @@ import {
   nextNewGraphName,
   nextOpenGraphId,
   planRemoteCommandBatch,
+  projectsPathAfterRoomClosed,
   workbenchSyncReducer,
   type WorkbenchSyncAction,
   type WorkbenchSyncEffect,
@@ -262,7 +263,7 @@ function runWorkbenchSyncEffect(
       return;
     case "navigateToWorkspace":
       host.router.replace(
-        `/workspaces/${encodeURIComponent(effect.workspaceSlug)}`,
+        projectsPathAfterRoomClosed(effect.workspaceSlug, effect.reason),
       );
       return;
     case "openGraphInProject":
@@ -619,10 +620,16 @@ export function useWorkbenchSyncReducer({
   const projectEditsTrusted = projectId === null || projectReadiness.trusted;
   const graphOperationBusy =
     lifecycle.persistenceOperationBusy || executionRunning;
+  // A full outbox pauses editing until it drains (P10): another edit could
+  // not be queued.
+  const outboxFull = projectRoom.pendingCommandCount >= ROOM_COMMAND_QUEUE_CAP;
   const localAuthoringEnabled =
     !graphOperationBusy &&
     (projectId
-      ? canEditProject && projectEditsTrusted && projectRoom.canSubmitCommands
+      ? canEditProject &&
+        projectEditsTrusted &&
+        projectRoom.canSubmitCommands &&
+        !outboxFull
       : canCreateProject && lifecycle.activeGraph === null);
   const localAuthoringBlockedMessage = !(projectId
     ? canEditProject
@@ -725,14 +732,14 @@ export function useWorkbenchSyncReducer({
   );
   const addProjectGraph = React.useCallback(() => {
     const graphs = projectRoom.head?.document.graphs ?? [];
-    const name = nextNewGraphName(graphs, authoredDocumentRef.current.name);
+    const name = nextNewGraphName(graphs);
     const graphId = createUuid();
     commitProjectBatch(
       [{ kind: "add_graph", graph_id: graphId, name }],
       "The Graph could not be added to this Project.",
       graphId,
     );
-  }, [authoredDocumentRef, commitProjectBatch, projectRoom.head]);
+  }, [commitProjectBatch, projectRoom.head]);
   const renameProjectGraph = React.useCallback(
     (graphId: string, name: string) => {
       const current = projectRoom.head?.document.graphs.find(

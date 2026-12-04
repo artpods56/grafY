@@ -185,12 +185,15 @@ export function ArtifactEditorDialog({
   session,
   workspaceId,
   artifactTypes,
+  hiddenTypeKeys,
   onSaved,
   onClose,
 }: {
   session: ArtifactEditorSession | null;
   workspaceId: string;
   artifactTypes: readonly ArtifactTypeSpec[];
+  /** Type keys a new value cannot take here (types of switched-off Packs). */
+  hiddenTypeKeys?: ReadonlySet<string>;
   onSaved: (ref: ArtifactRef, session: ArtifactEditorSession) => void;
   onClose: () => void;
 }) {
@@ -208,6 +211,7 @@ export function ArtifactEditorDialog({
             session={session}
             workspaceId={workspaceId}
             artifactTypes={artifactTypes}
+            hiddenTypeKeys={hiddenTypeKeys}
             onSaved={onSaved}
             onClose={onClose}
           />
@@ -221,19 +225,24 @@ function ArtifactEditorDialogSession({
   session,
   workspaceId,
   artifactTypes,
+  hiddenTypeKeys,
   onSaved,
   onClose,
 }: {
   session: ArtifactEditorSession;
   workspaceId: string;
   artifactTypes: readonly ArtifactTypeSpec[];
+  hiddenTypeKeys?: ReadonlySet<string>;
   onSaved: (ref: ArtifactRef, session: ArtifactEditorSession) => void;
   onClose: () => void;
 }) {
   const intent = React.useMemo(() => sessionIntent(session), [session]);
   const authorable = React.useMemo(
-    () => authorableArtifactTypes(artifactTypes),
-    [artifactTypes],
+    () =>
+      authorableArtifactTypes(artifactTypes).filter(
+        (type) => !hiddenTypeKeys?.has(artifactTypeKey(type.key)),
+      ),
+    [artifactTypes, hiddenTypeKeys],
   );
 
   const runEffect = React.useCallback(

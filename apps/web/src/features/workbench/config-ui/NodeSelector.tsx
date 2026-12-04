@@ -36,6 +36,7 @@ import {
   resultOptionId,
 } from "./node-selector/NodeResultList";
 import { NodeSourceBar } from "./node-selector/NodeSourceBar";
+import { t } from "@/lib/i18n";
 
 /** Below this the picker shows the list or one node's details, not both. */
 const PHONE_LAYOUT_QUERY = "(max-width: 720px)";
@@ -225,6 +226,12 @@ function NodeBrowser({
       groupCatalogNodes(
         foundNodes,
         activeSource.kind === "all" && !searching ? sourceFilters : [],
+      ).map((group) =>
+        // The picker says what an engine is for; the canvas's discovery list
+        // keeps the short heading.
+        group.key.endsWith("-engines")
+          ? { ...group, title: t("picker.engines") }
+          : group,
       ),
     [activeSource.kind, foundNodes, searching, sourceFilters],
   );
@@ -235,9 +242,11 @@ function NodeBrowser({
 
   // --- The highlighted node ---------------------------------------------------
 
+  // Nothing is highlighted until the person types or moves: an opened picker
+  // never adds a step they did not point at. A search highlights its best match.
   const selectedSpec =
     orderedNodes.find((spec) => catalogNodeKey(spec) === activeKey) ??
-    orderedNodes[0] ??
+    (searching ? orderedNodes[0] : undefined) ??
     null;
   const listedKey = selectedSpec ? catalogNodeKey(selectedSpec) : null;
 
@@ -365,7 +374,9 @@ function NodeBrowser({
         {...stylex.props(s.header, showingDetailsOnly && s.headerPhoneDetails)}
       >
         <div {...stylex.props(s.visuallyHidden)}>
-          <DialogTitle id="node-selector-title">Add node</DialogTitle>
+          <DialogTitle id="node-selector-title">
+            {t("picker.title")}
+          </DialogTitle>
           <DialogDescription
             id="node-selector-description"
             {...stylex.props(s.visuallyHidden)}
@@ -381,14 +392,14 @@ function NodeBrowser({
           />
           <input
             ref={searchRef}
-            aria-label="Search nodes"
+            aria-label={t("picker.search")}
             aria-autocomplete="list"
             aria-controls={RESULTS_ID}
             aria-activedescendant={
               selectedSpec ? resultOptionId(selectedSpec) : undefined
             }
             value={query}
-            placeholder="Search steps"
+            placeholder={t("picker.search")}
             autoComplete="off"
             spellCheck={false}
             onChange={(event) => changeQuery(event.currentTarget.value)}

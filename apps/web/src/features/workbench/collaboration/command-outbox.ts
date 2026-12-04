@@ -81,6 +81,12 @@ export interface ProjectRoomCommandOutboxOptions {
   readonly createCommandId?: () => string;
   readonly onHeadRefreshRequired?: () => void;
   readonly onPendingCommandsChange?: (pending: boolean) => void;
+  /**
+   * The number of batches not yet confirmed (queued plus in flight), each time
+   * it changes. The project bar words it ("Offline · 3 changes waiting") and
+   * reads a full queue as "editing paused".
+   */
+  readonly onPendingCountChange?: (count: number) => void;
   readonly onCommandRejected?: (message: ProjectCommandRejectedMessage) => void;
 }
 
@@ -101,6 +107,7 @@ export class ProjectRoomCommandOutbox {
   private readonly onHeadRefreshRequired: (() => void) | undefined;
   private readonly onPendingCommandsChange:
     ((pending: boolean) => void) | undefined;
+  private readonly onPendingCountChange: ((count: number) => void) | undefined;
   private readonly onCommandRejected:
     ((message: ProjectCommandRejectedMessage) => void) | undefined;
 
@@ -110,6 +117,7 @@ export class ProjectRoomCommandOutbox {
   /** When true, do not send queued commands until a full snapshot lands. */
   private awaitingHeadRehydration = false;
   private reportedPending = false;
+  private reportedCount = 0;
 
   constructor(options: ProjectRoomCommandOutboxOptions = {}) {
     this.headPointer = options.headPointer ?? (() => null);
@@ -118,6 +126,7 @@ export class ProjectRoomCommandOutbox {
     this.onHeadRefreshRequired = options.onHeadRefreshRequired;
     this.onCommandRejected = options.onCommandRejected;
     this.onPendingCommandsChange = options.onPendingCommandsChange;
+    this.onPendingCountChange = options.onPendingCountChange;
   }
 
   pendingCount(): number {
@@ -129,7 +138,12 @@ export class ProjectRoomCommandOutbox {
   }
 
   private notifyPendingCommands(): void {
-    const pending = this.pendingCount() > 0 || this.isAwaitingHeadRehydration();
+    const count = this.pendingCount();
+    if (count !== this.reportedCount) {
+      this.reportedCount = count;
+      this.onPendingCountChange?.(count);
+    }
+    const pending = count > 0 || this.isAwaitingHeadRehydration();
     if (pending === this.reportedPending) return;
     this.reportedPending = pending;
     this.onPendingCommandsChange?.(pending);

@@ -191,8 +191,16 @@ import {
 } from "./canvas-controller-model";
 import { isOnCanvasPane } from "./canvas-dom-contract";
 import { fitObstacles } from "./fit-obstacles";
+import { planStepPlacement, visibleCentre } from "./placement";
 import type { PresenceAwareCellCanvasProps } from "./PresenceAwareCellCanvas";
 import { useCardCommands } from "./card-commands";
+import { t } from "@/lib/i18n";
+import {
+  headAfterDelete,
+  snapshotDelete,
+  undoBatch,
+  type DeleteSnapshot,
+} from "../commands/delete-undo";
 import { useOutputPortClick } from "./output-port-click";
 import { useFocusRoute } from "./use-focus-route";
 import type { CanvasScene } from "./useCanvasScene";
@@ -1105,13 +1113,47 @@ export function useCanvasController({
     [openGraphId, projectGraphs],
   );
 
-  /** Adds a node with its corner at `at`, else centred on the canvas. */
+  /**
+   * Where a step added without a point lands: one cell right of the one
+   * selected card, else the visible centre of the canvas, on free cells.
+   */
+  const newStepPosition = React.useCallback((): XYPosition => {
+    const box = canvasSectionRef.current?.getBoundingClientRect();
+    const screen =
+      box && box.width > 0
+        ? visibleCentre(
+            {
+              left: box.left,
+              top: box.top,
+              right: box.right,
+              bottom: box.bottom,
+            },
+            fitObstacles(),
+          )
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const centre = screenToCanvasPoint(screen) ?? { x: 600, y: 280 };
+    const [only] = selectedNodeIds;
+    return planStepPlacement({
+      centre,
+      cards:
+        cellScene?.graph.cards.map((card) => ({
+          id: card.id,
+          col: card.col,
+          row: card.row,
+          widthCells: card.widthCells,
+          heightCells: card.heightCells,
+        })) ?? [],
+      selectedCardId:
+        selectedNodeIds.length === 1 && only !== undefined ? only : null,
+    });
+  }, [canvasSectionRef, cellScene, screenToCanvasPoint, selectedNodeIds]);
+
+  /** Adds a node with its corner at `at`, else by `newStepPosition`. */
   const addCatalogNode = React.useCallback(
     (spec: NodeSpec, at?: XYPosition) => {
       const id = `node-${createUuid()}`;
       const place = at ?? libraryInsertAt;
-      const center = canvasCenter({ x: 600, y: 280 });
-      const position = place ?? { x: center.x - 140, y: center.y - 110 };
+      const position = place ?? newStepPosition();
       const data = newCatalogNodeData(spec);
       applyAuthoringCommands([addNodeCommand(id, data, position)]);
       canvasSelection.selectOnly({ nodeIds: [id] });
@@ -1120,11 +1162,11 @@ export function useCanvasController({
     },
     [
       applyAuthoringCommands,
-      canvasCenter,
       canvasSelection,
       closeContextualDiscovery,
       libraryInsertAt,
       newCatalogNodeData,
+      newStepPosition,
       setLibraryOpen,
     ],
   );
@@ -1660,14 +1702,111 @@ export function useCanvasController({
     ],
   );
 
+  // --- Delete with Undo ------------------------------------------------------
+  //
+  // Every delete a person makes (Delete in the dock, the selection and the
+  // menu, and the canvas's own ⌫) goes through `removeWithUndo`. The canvas's ⌫
+  // reports pipes and cards in two calls, so the removals of one task are
+  // gathered and applied once, on a microtask, as one batch with one snapshot.
+  const [deleteNotice, setDeleteNotice] = React.useState<{
+    key: string;
+    lead: string;
+    snapshot: DeleteSnapshot;
+  } | null>(null);
+  const pendingDeleteRef = React.useRef<{
+    cards: Set<string>;
+    pipes: Set<string>;
+  } | null>(null);
+  const flushDelete = React.useCallback(() => {
+    const pending = pendingDeleteRef.current;
+    pendingDeleteRef.current = null;
+    if (!pending || !localAuthoringEnabled) return;
+    const cardIds = [...pending.cards];
+    const pipeIds = [...pending.pipes];
+    const before = {
+      document: authoredDocumentRef.current,
+      presentation: artifactViewersRef.current,
+    };
+    let snapshot: DeleteSnapshot | null = null;
+    try {
+      snapshot = snapshotDelete(
+        before,
+        headAfterDelete(before, cardIds, pipeIds, artifactOriginCanvasEdges),
+      );
+    } catch {
+      // A head the delete cannot be replayed on still deletes; it only has no Undo.
+      snapshot = null;
+    }
+    removeCellElements(cardIds, pipeIds);
+    if (!snapshot) return;
+    setDeleteNotice({
+      key: createUuid(),
+      lead:
+        snapshot.cardCount > 0
+          ? t("notice.deleted", { count: snapshot.cardCount })
+          : t("notice.deletedPipes", { count: snapshot.pipeCount }),
+      snapshot,
+    });
+  }, [
+    artifactOriginCanvasEdges,
+    artifactViewersRef,
+    authoredDocumentRef,
+    localAuthoringEnabled,
+    removeCellElements,
+  ]);
+  const removeWithUndo = React.useCallback(
+    (cardIds: readonly string[], pipeIds: readonly string[]) => {
+      if (!cardIds.length && !pipeIds.length) return;
+      let pending = pendingDeleteRef.current;
+      if (!pending) {
+        pending = { cards: new Set(), pipes: new Set() };
+        pendingDeleteRef.current = pending;
+        queueMicrotask(flushDelete);
+      }
+      for (const id of cardIds) pending.cards.add(id);
+      for (const id of pipeIds) pending.pipes.add(id);
+    },
+    [flushDelete],
+  );
+  const undoDelete = React.useCallback(() => {
+    const notice = deleteNotice;
+    setDeleteNotice(null);
+    if (!notice) return;
+    const batch = undoBatch(notice.snapshot, {
+      document: authoredDocumentRef.current,
+      presentation: artifactViewersRef.current,
+    });
+    if (!batch || !localAuthoringEnabledRef.current) {
+      toastManager.add({ title: t("notice.undoFailed"), type: "error" });
+      return;
+    }
+    if (batch.commands.length) applyAuthoringCommands(batch.commands);
+    const restoredPresentation = batch.presentation;
+    if (restoredPresentation) commitArtifactViewers(() => restoredPresentation);
+    canvasSelection.selectOnly(batch.restored);
+  }, [
+    applyAuthoringCommands,
+    artifactViewersRef,
+    authoredDocumentRef,
+    canvasSelection,
+    commitArtifactViewers,
+    deleteNotice,
+    localAuthoringEnabledRef,
+    toastManager,
+  ]);
+  const dismissDeleteNotice = React.useCallback(
+    () => setDeleteNotice(null),
+    [],
+  );
+
   const deleteSelectedNodes = React.useCallback(() => {
     if (!canvasReady || !selectedNodeIds.length || running) return;
     setPendingConnectionRoute(null);
     setRunError(null);
-    removeCellElements(selectedNodeIds, []);
+    removeWithUndo(selectedNodeIds, []);
   }, [
     canvasReady,
-    removeCellElements,
+    removeWithUndo,
     running,
     selectedNodeIds,
     setPendingConnectionRoute,
@@ -1681,10 +1820,10 @@ export function useCanvasController({
     if (!selectedNodeIds.length && !selectedEdgeIdSet.size) return;
     setPendingConnectionRoute(null);
     setRunError(null);
-    removeCellElements(selectedNodeIds, [...selectedEdgeIdSet]);
+    removeWithUndo(selectedNodeIds, [...selectedEdgeIdSet]);
   }, [
     canvasReady,
-    removeCellElements,
+    removeWithUndo,
     running,
     selectedEdgeIdSet,
     selectedNodeIds,
@@ -2437,8 +2576,8 @@ export function useCanvasController({
           activeContextualDiscovery?.sourceEndpoint.kind === "node"
             ? activeContextualDiscovery.sourceNodeId
             : null,
-        onRemoveCards: (ids) => removeCellElements(ids, []),
-        onRemovePipes: (ids) => removeCellElements([], ids),
+        onRemoveCards: (ids) => removeWithUndo(ids, []),
+        onRemovePipes: (ids) => removeWithUndo([], ids),
         onSelectionChange: (selection) =>
           canvasSelection.selectOnly(
             partitionCellSelection(
@@ -2557,7 +2696,7 @@ export function useCanvasController({
             },
           ]),
         onUpdateViewerEdge: updateArtifactViewerEdge,
-        onRemovePipe: (pipeId) => removeCellElements([], [pipeId]),
+        onRemovePipe: (pipeId) => removeWithUndo([], [pipeId]),
       }
     : null;
 
@@ -2575,6 +2714,14 @@ export function useCanvasController({
     deleteSelectedNodes,
     deleteSelection,
     removeCellElements,
+    removeWithUndo,
+    deleteUndo: {
+      notice: deleteNotice
+        ? { key: deleteNotice.key, lead: deleteNotice.lead }
+        : null,
+      undo: undoDelete,
+      dismiss: dismissDeleteNotice,
+    },
     updateEdge,
     addWorkflowEdge,
     placeFolderDropGroups,

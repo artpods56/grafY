@@ -35,10 +35,9 @@ describe("EmptyProjectPanel", () => {
   it("says the Project holds no Graphs and offers to add one", async () => {
     const { container, button, onAddGraph } = await render(true);
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "This Project holds no Graphs.",
+      "This project has no graphs yet.",
     );
-    expect(button.textContent).toBe("Add a Graph");
-    expect(button.title).toBe("Add a Graph to this Project");
+    expect(button.textContent).toBe("Add graph");
     expect(button.disabled).toBe(false);
     await act(async () => button.click());
     expect(onAddGraph).toHaveBeenCalledTimes(1);
@@ -47,8 +46,6 @@ describe("EmptyProjectPanel", () => {
   it("explains the wait while the room is not ready", async () => {
     const { button } = await render(false);
     expect(button.disabled).toBe(true);
-    expect(button.title).toBe(
-      "Editing is paused until the Project room is ready.",
-    );
+    expect(button.title).toBe("Editing is paused until the project is ready.");
   });
 });
