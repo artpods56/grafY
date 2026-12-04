@@ -15,6 +15,7 @@ import { fitClearanceProps } from "../canvas-host/canvas-dom-contract";
 import { dockedPanelWidth } from "../layout/frame-layout";
 import { KeyBoundary } from "../layout/KeyBoundary";
 import type { PanelContext } from "./panel-module";
+import { PanelSheetContext } from "./panel-sheet";
 import {
   beginSidePanelResize,
   endSidePanelResize,
@@ -247,6 +248,10 @@ function CompactPanelSheet({
     setWasOpen(panel.open);
     if (panel.open) setSnap(0.5);
   }
+  const controls = React.useMemo(
+    () => ({ lowerToHalf: () => setSnap(0.5) }),
+    [],
+  );
   return (
     <Sheet
       open={panel.open}
@@ -261,7 +266,9 @@ function CompactPanelSheet({
       swipeArea="header"
       popupAttributes={{ ...fitClearanceProps, "data-panel-view": panel.view }}
     >
-      {children}
+      <PanelSheetContext.Provider value={controls}>
+        {children}
+      </PanelSheetContext.Provider>
     </Sheet>
   );
 }

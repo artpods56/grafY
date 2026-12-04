@@ -5,6 +5,8 @@ import type { NodeRegistry } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 
 import type { FailureAction } from "../run/failure-copy";
+import type { StoredOutput } from "../../artifacts/use-graph-outputs";
+import type { AttentionItem, StepsModel } from "./steps/steps-model";
 
 /** What every panel body is handed by the panel host. */
 export interface PanelContext {
@@ -25,6 +27,44 @@ export interface PanelContext {
   ) => void;
   /** The Runs panel's own inputs; absent in tests and the sandbox. */
   readonly runs?: RunsPanelContext;
+  /** The Steps panel's own inputs; absent in tests and the sandbox. */
+  readonly steps?: StepsPanelContext;
+}
+
+/** What the Steps panel reads beyond the shared context (§7.5). */
+export interface StepsPanelContext {
+  /** The outline, Needs attention and the summary, derived once per render. */
+  readonly model: StepsModel;
+  /** `edit_project` and the room lets this person edit now. */
+  readonly canEdit: boolean;
+  /** `start_run`, and no Run of yours is active. */
+  readonly canStart: boolean;
+  /** An output port's title on a step ("Transcription"). */
+  readonly outputTitleOf: (nodeId: string, port: string) => string;
+  /** Show on canvas: select the step and pan it into view. */
+  readonly onShowStep: (nodeId: string) => void;
+  /** An attention row's button (Add key, Pick an engine, Retry failed pages…). */
+  readonly onAttention: (item: AttentionItem) => void;
+  readonly onRunStep: (nodeId: string) => void;
+  readonly onOpenLarge: (nodeId: string) => void;
+  readonly onPickEngine: (nodeId: string) => void;
+  readonly onAddKey: (engineNodeId: string) => void;
+  readonly onRetryFailed: (nodeId: string) => void;
+  readonly onShowRuns: () => void;
+  readonly onOpenCall: (nodeId: string, graphId: string) => void;
+  /** The confirm's words for Remove from the list; null when it can't. */
+  readonly removeConfirm: (
+    nodeId: string,
+    itemIndex: number,
+  ) => { readonly title: string; readonly body: string } | null;
+  /** Remove from the list, once confirmed: one batch (§9.5). */
+  readonly onRemoveFromList: (nodeId: string, itemIndex: number) => void;
+  /** `output.place`: reveal the output card, or place one beside the step. */
+  readonly onPlaceOutput: (nodeId: string, port: string) => void;
+  /** `output.saveToLibrary` for a single stored output, auto-named. */
+  readonly onSaveOutput: (nodeId: string, output: StoredOutput) => void;
+  readonly onAddStep: () => void;
+  readonly onAddFiles: () => void;
 }
 
 /** What the Runs panel reads beyond the shared context (§7.3). */
@@ -82,6 +122,8 @@ export interface RunFailureActionRequest {
 export interface PanelBadgeState {
   /** A Run is active in this Project. */
   readonly running: boolean;
+  /** Steps › Needs attention rows (§7.5 badge "⚠ n"). */
+  readonly attention?: number;
 }
 
 /** A badge on an activity-bar item: a working ring, or a count. */

@@ -355,3 +355,15 @@ export function roomBannerState(
     reload: stopped,
   };
 }
+
+/**
+ * Whether the panel already shows a Run's outcome (§7.4 rule 4): Steps holds
+ * the failure and its action, Runs its row, so neither is toasted while one
+ * of them is open.
+ */
+export function runOutcomeInView(panel: {
+  readonly open: boolean;
+  readonly view: string;
+}): boolean {
+  return panel.open && (panel.view === "steps" || panel.view === "runs");
+}

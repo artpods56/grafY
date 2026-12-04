@@ -36,6 +36,7 @@ import {
   linkedViewNotice,
   noticeKey,
   type NoticeAction,
+  runOutcomeInView,
   undoNotice,
   type Notice,
 } from "./notices/notice-model";
@@ -115,6 +116,7 @@ import { itemsProgressFor } from "./run/item-progress";
 import { readFailureCopy } from "./run/read-failure";
 import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
 import { useRunFlow } from "./run/use-run-flow";
+import { useStepsPanel } from "./panels/steps/use-steps-panel";
 import type { CommandId } from "./commands/registry";
 import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
@@ -1019,6 +1021,50 @@ function WorkbenchBody({
     if (runFlow.preflight.ready.length === 0) return;
     runWorkflow("selected", runFlow.preflight.ready);
   };
+  const stepsPanel = useStepsPanel({
+    workspaceId,
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    artifactCards: artifactViewers.nodes,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    keys: runFlow.keys,
+    blocked: runFlow.preflight.blocked,
+    itemsOf,
+    graphNames: Object.fromEntries(
+      (projectRoom.head?.document.graphs ?? []).map((graph) => [
+        graph.id,
+        graph.name,
+      ]),
+    ),
+    canEdit: canEditProject && localAuthoringEnabled,
+    canStart: canStartRun && !running,
+    canSave: canEditProject,
+    toastManager,
+    mutateCache,
+    showStep,
+    openAddKey,
+    pickEngineFor,
+    runSteps: (ids) => runWorkflow("selected", ids),
+    openLarge: (nodeId) => canvas.focus.setFocusedCardIds([nodeId]),
+    showRuns: () => panel.openView("runs"),
+    openCall,
+    placeOutput: (nodeId, port) =>
+      cardProps?.onOutputPortClick?.(nodeId, {
+        port,
+        label: port,
+        count: 0,
+        kind: "single",
+        typeLabel: null,
+        artifactIds: [],
+      }),
+    updateArtifactCardRefs: cardCommands.updateArtifactCardRefs,
+    applyAuthoringCommands,
+    runCommand: (id) => commands.run(id),
+  });
   const heldOnly =
     selectedNodeIds.length === 1 ? onlySelectedCardId : undefined;
   const heldEngineMissingKey = (() => {
@@ -1323,7 +1369,7 @@ function WorkbenchBody({
       open={panel.open}
       view={panel.view}
       onToggleView={togglePanelView}
-      badgeState={{ running }}
+      badgeState={{ running, attention: stepsPanel.model.attention.length }}
       onShortcuts={() => setShortcutsOpen(true)}
       onOpenReports={openReports}
       helpExtraItems={helpExtraItems}
@@ -1360,6 +1406,7 @@ function WorkbenchBody({
           }
           panel.openView("runs");
         },
+        steps: stepsPanel,
         runs: {
           revision: projectRoom.runsRevision,
           live: projectRoom.status === "ready",
@@ -1529,7 +1576,7 @@ function WorkbenchBody({
           : undefined
       }
       addOpen={addSheetOpen}
-      badgeState={{ running }}
+      badgeState={{ running, attention: stepsPanel.model.attention.length }}
     />
   );
   const bottomBar = compact ? (
@@ -1541,8 +1588,7 @@ function WorkbenchBody({
 
   // The run outcome notice (§7.1 Finished, §7.4): only for your own Run, and
   // not while Steps or Runs, which show the same thing, is open.
-  const runsInView =
-    panel.open && (panel.view === "runs" || panel.view === "steps");
+  const runsInView = runOutcomeInView(panel);
   React.useEffect(() => {
     if (runOutcome && runsInView) clearRunOutcome();
   }, [clearRunOutcome, runOutcome, runsInView]);
