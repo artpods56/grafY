@@ -39,7 +39,7 @@ from grafy_core.ports.node_secrets import NodeSecretResolverPort
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.execution import NodeRuntime, invalid_setting_detail
 from grafy_core.service_contracts import BoundServiceProvider
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
 from grafy_api.runs.contract import (
     BoundNode,
@@ -50,6 +50,7 @@ from grafy_api.runs.contract import (
 from grafy_api.runs.edge_values import EdgeValueResolver
 from grafy_api.runs.errors import NodeComputationError
 from grafy_api.runs.node_execution import NodeExecutionService
+from grafy_api.runs.public_config import public_config
 
 
 class NodeComputationRunner:
@@ -360,7 +361,7 @@ class NodeComputationRunner:
                 "input": feed.to_port,
                 "operator_id": node.operator_id,
                 "operator_version": node.operator_version,
-                "config": _public_config(source.node.config_dict()),
+                "config": public_config(source.node.config_dict()),
             },
         )
 
@@ -378,31 +379,6 @@ def _service_build_error(
         code="internal",
         detail={"provider_node_id": provider_id},
     )
-
-
-def _public_config(config: Mapping[str, object]) -> dict[str, object]:
-    """The saved config, with any secret value removed.
-
-    A node's secrets are not part of its config. This still drops a ``SecretStr``
-    so a credential cannot ride into the consumer's output metadata.
-    """
-
-    redacted: dict[str, object] = {}
-    for key, value in config.items():
-        redacted[key] = _public_value(value)
-    return redacted
-
-
-def _public_value(value: object) -> object:
-    if isinstance(value, SecretStr):
-        return ""
-    if isinstance(value, dict):
-        mapping = cast(dict[object, object], value)
-        return {str(key): _public_value(item) for key, item in mapping.items()}
-    if isinstance(value, list):
-        items = cast(list[object], value)
-        return [_public_value(item) for item in items]
-    return value
 
 
 class NodeComputationRunnerFactory:

@@ -30,7 +30,12 @@ from grafy_core.domain.projects import (
 )
 from grafy_core.domain.runs import Run
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.results import InstancePointer, StoredItemResult, StoredResult
+from grafy_core.kernel.results import (
+    InstanceHistoryEntry,
+    InstancePointer,
+    StoredItemResult,
+    StoredResult,
+)
 from grafy_core.ports.output_checks import OutputCheck, OutputPortRef
 
 
@@ -121,6 +126,12 @@ class InMemoryDataStore:
     map_item_results: dict[tuple[UUID, str], StoredItemResult] = field(
         default_factory=dict[tuple[UUID, str], StoredItemResult]
     )
+    # (workspace_id, instance) -> output history, newest first, trimmed on append.
+    instance_history: dict[tuple[UUID, InstanceKey], list[InstanceHistoryEntry]] = (
+        field(
+            default_factory=dict[tuple[UUID, InstanceKey], list[InstanceHistoryEntry]]
+        )
+    )
     # (output port, item_key). A Checked mark is replaced in place and removed
     # outright, like the SQL table: marks are not history.
     output_checks: dict[tuple[OutputPortRef, str], OutputCheck] = field(
@@ -166,6 +177,7 @@ class InMemoryDataStore:
         self.pointers = clone(other.pointers)
         self.map_item_results = clone(other.map_item_results)
         self.output_checks = clone(other.output_checks)
+        self.instance_history = clone(other.instance_history)
         self.workspace_locations = clone(other.workspace_locations)
         self.workspace_packs = clone(other.workspace_packs)
         self.workspace_members = clone(other.workspace_members)

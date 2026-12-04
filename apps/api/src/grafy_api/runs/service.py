@@ -39,6 +39,7 @@ from grafy_api.runs.ports import (
     ToolCallFailedError,
     ToolCallResult,
 )
+from grafy_api.runs.public_config import step_settings
 from grafy_api.runs.state import InstanceStateTracker
 from grafy_core.domain.graph_documents import GraphOrigin
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
@@ -48,7 +49,11 @@ from grafy_core.kernel.fingerprints import (
     compute_fingerprints,
     map_item_base_fingerprints,
 )
-from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
+from grafy_core.kernel.instances import (
+    ExpandedGraph,
+    ExpandedInstance,
+    InstanceKey,
+)
 from grafy_core.kernel.lifecycle import ComputationState
 from grafy_core.kernel.planning import plan_run
 from grafy_core.kernel.project import (
@@ -57,12 +62,16 @@ from grafy_core.kernel.project import (
     UnknownGraphError,
 )
 from grafy_core.kernel.results import (
+    INSTANCE_HISTORY_LIMIT,
     FailureRecord,
+    InstanceHistoryEntry,
     InstancePointer,
     ResultStore,
     StoredResult,
+    SuccessContext,
 )
 from grafy_core.kernel.scheduler import (
+    ComputationPlan,
     RunPlan,
     RunResult,
     Scheduler,
@@ -231,13 +240,6 @@ class RunService:
             actor_user_id=started_by_user_id,
             map_base_fingerprints=map_bases,
         )
-        for key in keys:
-            target_fingerprint = fingerprints[key]
-            if target_fingerprint in plan.computations:
-                continue
-            if await runtime.store.get_result(target_fingerprint) is not None:
-                await runtime.store.record_success(key, target_fingerprint)
-
         run = Run(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -245,6 +247,26 @@ class RunService:
             targets=tuple(targets),
             started_by_user_id=started_by_user_id,
         )
+        for key in keys:
+            target_fingerprint = fingerprints[key]
+            if target_fingerprint in plan.computations:
+                continue
+            if await runtime.store.get_result(target_fingerprint) is not None:
+                # A result stored before (by another instance, or before an
+                # Undo): this Run points the target at it, and its history
+                # credits this Run when the result is new to the target.
+                target = expanded.instances[key]
+                await runtime.store.record_success(
+                    key,
+                    target_fingerprint,
+                    context=SuccessContext(
+                        run_id=run.id,
+                        started_by_user_id=started_by_user_id,
+                        settings=step_settings(
+                            target, self._service_sources(expanded, target)
+                        ),
+                    ),
+                )
         await self._record(run)
         if not plan.computations:
             # Nothing was stale: the Run asked for what already held. It is still
@@ -585,6 +607,38 @@ class RunService:
         ).get_result(result_fingerprint)
         return snapshot, result
 
+    async def instance_history(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        key: InstanceKey,
+        limit: int = INSTANCE_HISTORY_LIMIT,
+    ) -> tuple[
+        InstanceStateSnapshot, list[tuple[InstanceHistoryEntry, StoredResult | None]]
+    ]:
+        """An instance's state and its output history, newest first.
+
+        Each entry comes with the result it names; a history row keeps its result
+        stored, so the result is missing only if it was removed by hand.
+        """
+        snapshots = await self._snapshots(
+            workspace_id=workspace_id,
+            project_id=project_id,
+        )
+        snapshot = next((item for item in snapshots if item.key == key), None)
+        if snapshot is None:
+            raise RunRejectedError(
+                "unknown_target",
+                f"{_describe_key(key)} is not an instance of project {project_id}",
+            )
+        store = self._result_store_factory(workspace_id)
+        entries = await store.get_history(key, limit=limit)
+        results = await asyncio.gather(
+            *(store.get_result(entry.fingerprint) for entry in entries)
+        )
+        return snapshot, list(zip(entries, results, strict=True))
+
     async def project_changed(
         self, *, workspace_id: UUID, project_id: UUID, wait: bool = True
     ) -> None:
@@ -648,8 +702,21 @@ class RunService:
                 ),
                 concurrency=self._concurrency,
                 listener=_TransitionsAnnounced(runtime, self._transition_moved),
+                success_context=_success_context,
             )
         return runtime.scheduler
+
+    def _service_sources(
+        self, graph: ExpandedGraph, instance: ExpandedInstance
+    ) -> dict[InstanceKey, ExpandedInstance]:
+        """The engines connected to ``instance``, as the planner finds them."""
+        sources: dict[InstanceKey, ExpandedInstance] = {}
+        for connection in instance.connections:
+            source = graph.instances[connection.source]
+            operator = (source.node.operator_id, source.node.operator_version)
+            if operator in self._service_operators:
+                sources[connection.source] = source
+        return sources
 
     async def _watch(
         self, run_id: UUID, runtime: _ProjectRuntime, run: Run, plan: RunPlan
@@ -842,6 +909,23 @@ class RunService:
                     )
                 )
         return snapshots
+
+
+def _success_context(plan: ComputationPlan, run_id: str) -> SuccessContext:
+    """Credit a computation to the Run whose demand created it.
+
+    A tool call's demand is not a Run, but its computations record no instance
+    pointer, so they never reach an output history.
+    """
+    try:
+        credited: UUID | None = UUID(run_id)
+    except ValueError:
+        credited = None
+    return SuccessContext(
+        run_id=credited,
+        started_by_user_id=plan.actor_user_id,
+        settings=step_settings(plan.representative, plan.service_sources),
+    )
 
 
 def _pointer_failure(

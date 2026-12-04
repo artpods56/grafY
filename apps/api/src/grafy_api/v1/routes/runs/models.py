@@ -8,7 +8,7 @@ from grafy_core.domain.graph_documents import GraphIdentifier
 from grafy_core.domain.run_failures import FailureCode
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.results import StoredResult
+from grafy_core.kernel.results import InstanceHistoryEntry, StoredResult
 from grafy_core.kernel.state import InstanceState
 
 from grafy_api.runs.ports import InstanceStateSnapshot
@@ -172,3 +172,59 @@ class InstanceResultResponse(RunApiModel):
             outputs=None if result is None else dict(result.outputs),
             created_at=None if result is None else result.created_at,
         )
+
+
+class InstanceHistoryEntryResponse(RunApiModel):
+    """One output an instance had, what produced it, and whether it shows now."""
+
+    id: UUID
+    fingerprint: str
+    recorded_at: datetime
+    run_id: UUID | None = Field(
+        description=(
+            "The Run whose demand computed this output; null when none was known."
+        )
+    )
+    started_by: RunStarterResponse | None = Field(
+        description="Who started that Run; null when nobody is recorded."
+    )
+    settings: dict[str, object] | None = Field(
+        description=(
+            "The step's operator and public config, and each connected engine's "
+            "under `engines`; never a secret. Null when none was recorded."
+        )
+    )
+    outputs: dict[str, ArtifactOutputValue] | None = Field(
+        description="The output, by port; null only if its result is gone."
+    )
+    current: bool = Field(
+        description=(
+            "Whether this is the output `instance-result` shows for the instance now."
+        )
+    )
+
+    @classmethod
+    def from_entry(
+        cls,
+        entry: InstanceHistoryEntry,
+        result: StoredResult | None,
+        *,
+        started_by: RunStarterResponse | None,
+        current_fingerprint: str | None,
+    ) -> "InstanceHistoryEntryResponse":
+        return cls(
+            id=entry.id,
+            fingerprint=entry.fingerprint,
+            recorded_at=entry.recorded_at,
+            run_id=entry.run_id,
+            started_by=started_by,
+            settings=None if entry.settings is None else dict(entry.settings),
+            outputs=None if result is None else dict(result.outputs),
+            current=entry.fingerprint == current_fingerprint,
+        )
+
+
+class InstanceHistoryResponse(RunApiModel):
+    entries: list[InstanceHistoryEntryResponse] = Field(
+        description="Newest first, at most 20."
+    )
