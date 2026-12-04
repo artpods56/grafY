@@ -135,6 +135,8 @@ export interface CommandContext {
   readonly review?: {
     readonly open: boolean;
     readonly selection: boolean;
+    /** A correction is being edited: ⌘↵ saves it rather than running. */
+    readonly editing?: boolean;
   };
 }
 
@@ -159,6 +161,10 @@ const IN_REVIEW = new Set<string>([
   "review.next",
   "review.prev",
   "review.close",
+  "review.check",
+  "review.edit",
+  "review.save",
+  "review.saveNext",
   "app.help.shortcuts",
 ]);
 
@@ -222,6 +228,8 @@ export function commandStates(
   for (const id of Object.keys(out) as CommandId[]) {
     if (!IN_REVIEW.has(id)) out[id] = HIDDEN;
   }
+  // ⌘↵ runs in Review, except in the editor, where it saves and goes on.
+  if (ctx.review.editing) out["run.outOfDate"] = HIDDEN;
   return out;
 }
 
@@ -388,6 +396,10 @@ function canvasCommandStates(
     "review.next": ctx.review?.open ? SHOWN : HIDDEN,
     "review.prev": ctx.review?.open ? SHOWN : HIDDEN,
     "review.close": ctx.review?.open ? SHOWN : HIDDEN,
+    "review.check": ctx.review?.open ? SHOWN : HIDDEN,
+    "review.edit": ctx.review?.open ? SHOWN : HIDDEN,
+    "review.save": ctx.review?.open ? SHOWN : HIDDEN,
+    "review.saveNext": ctx.review?.open ? SHOWN : HIDDEN,
 
     "app.help.shortcuts": SHOWN,
   };

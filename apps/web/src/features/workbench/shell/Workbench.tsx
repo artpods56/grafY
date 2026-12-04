@@ -54,6 +54,7 @@ import {
   runOutcomeInView,
   undoNotice,
   type Notice,
+  noticeTone,
 } from "./notices/notice-model";
 import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
 import { CanvasDock } from "./toolbar/CanvasDock";
@@ -732,6 +733,8 @@ function WorkbenchBody({
   const setEmptyReviewOpen = (open: boolean) =>
     setEmptyReviewGraph(open ? openGraphId : null);
   const [reviewFilter, setReviewFilter] = React.useState<ReviewFilter>("all");
+  // Duplicate & Edit on an output card opens Review in the editor (§8.1).
+  const [reviewEdit, setReviewEdit] = React.useState(false);
   const reviewOpen = reviewTarget !== null || emptyReviewOpen;
   // The last output reviewed in each Graph: where the mode switch returns.
   const lastReviewedRef = React.useRef(
@@ -755,12 +758,18 @@ function WorkbenchBody({
     (
       nodeId: string,
       port: string,
-      options: { focusOwnsEntry?: boolean; filter?: ReviewFilter } = {},
+      options: {
+        focusOwnsEntry?: boolean;
+        filter?: ReviewFilter;
+        edit?: boolean;
+        index?: number;
+      } = {},
     ) => {
       setReviewFilter(options.filter ?? "all");
+      setReviewEdit(options.edit ?? false);
       setEmptyReviewGraph(null);
       reviewRoute.open(
-        { nodeId, port },
+        { nodeId, port, ...(options.index ? { index: options.index } : {}) },
         { focusOwnsEntry: options.focusOwnsEntry },
       );
     },
@@ -774,6 +783,15 @@ function WorkbenchBody({
     ) => {
       if (!isReviewable(stepId, output.port)) return false;
       openReviewAt(stepId, output.port, { focusOwnsEntry });
+      return true;
+    },
+    [isReviewable, openReviewAt],
+  );
+
+  const openReviewToEdit = React.useCallback(
+    (stepId: string, port: string, index: number, focusOwnsEntry: boolean) => {
+      if (!isReviewable(stepId, port)) return false;
+      openReviewAt(stepId, port, { focusOwnsEntry, edit: true, index });
       return true;
     },
     [isReviewable, openReviewAt],
@@ -889,6 +907,7 @@ function WorkbenchBody({
     routing: cellRouting,
     updateConfig,
     openReview: openReviewFromCard,
+    openReviewToEdit: openReviewToEdit,
   });
   const {
     addAnnotation,
@@ -1445,6 +1464,95 @@ function WorkbenchBody({
     },
     [nodes],
   );
+  const reviewView = useReviewSession({
+    workspaceId,
+    projectId,
+    graphId: openGraphId,
+    target: reviewTarget,
+    setIndex: reviewRoute.setIndex,
+    close: closeReview,
+    openOutput: (output) =>
+      openReviewAt(output.nodeId, output.port, {
+        focusOwnsEntry: canvas.focus.ownsEntry(),
+      }),
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    registry: registry ?? null,
+    refreshToken: projectRoom.instancesRevision,
+    initialFilter: reviewFilter,
+    runStep:
+      canStartRun && !running
+        ? (nodeId) => runWorkflow("selected", [nodeId])
+        : undefined,
+    runAll:
+      canStartRun && !running ? () => commands.run("run.outOfDate") : undefined,
+    showStep: (nodeId) => {
+      closeReview();
+      showStep(nodeId);
+    },
+    initialEdit: reviewEdit,
+    onInitialEditDone: () => setReviewEdit(false),
+    canCheck: canEditProject,
+    corrections: {
+      document: authoredDocument,
+      canEdit: canEditProject && localAuthoringEnabled,
+      offline:
+        projectRoom.status === "reconnecting" ||
+        projectRoom.status === "stopped",
+      apply: (commands) => applyAuthoringCommands([...commands]),
+      newStepBeside: canvas.newStepBeside,
+      onStepAdded: (nodeId) => {
+        reviewStepAddedRef.current = nodeId;
+      },
+      onSaved: (outOfDate) =>
+        toastManager.add({
+          title: t("review.saved", { count: outOfDate }),
+          type: "success",
+          data: {
+            channel: null,
+            kind: "success",
+            tone: noticeTone("success"),
+            actions:
+              canStartRun && !running
+                ? [
+                    {
+                      label: t("review.run"),
+                      onClick: () => commands.run("run.outOfDate"),
+                    },
+                  ]
+                : [],
+          },
+        }),
+      onError: (message) =>
+        toastManager.add({ title: message, type: "error", priority: "high" }),
+    },
+  });
+  // Review never leaves a held card behind on the hidden canvas (§8.2); a
+  // Corrections step it added is held once the canvas shows again (S1).
+  const reviewStepAddedRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (reviewOpen) {
+      canvasSelection.selectOnly({});
+      return;
+    }
+    const added = reviewStepAddedRef.current;
+    if (added) {
+      reviewStepAddedRef.current = null;
+      canvasSelection.selectOnly({ nodeIds: [added] });
+    }
+  }, [canvasSelection, reviewOpen]);
+  const reviewEditing =
+    reviewOpen &&
+    (reviewView.state.phase.kind === "editing" ||
+      reviewView.state.phase.kind === "saving" ||
+      reviewView.state.phase.kind === "confirmStep" ||
+      reviewView.state.phase.kind === "conflict");
+
   const commands = useWorkbenchCommands({
     context: {
       cardCount: cellScene?.graph.cards.length ?? 0,
@@ -1482,7 +1590,11 @@ function WorkbenchBody({
       canvasLab: canvasLabEnabled,
       projectSaved: projectId !== null,
       canCopyLink: Boolean(copyViewLink),
-      review: { open: reviewOpen, selection: selectionReviewTarget !== null },
+      review: {
+        open: reviewOpen,
+        selection: selectionReviewTarget !== null,
+        editing: reviewEditing,
+      },
     },
     selectedCardIds: selectedNodeIds,
     selectedPipeCount: selectedEdgeIdSet.size,
@@ -1569,43 +1681,6 @@ function WorkbenchBody({
   const openReports = operator
     ? () => navigateAway("/admin/feedback")
     : undefined;
-
-  const reviewView = useReviewSession({
-    workspaceId,
-    projectId,
-    graphId: openGraphId,
-    target: reviewTarget,
-    setIndex: reviewRoute.setIndex,
-    close: closeReview,
-    openOutput: (output) =>
-      openReviewAt(output.nodeId, output.port, {
-        focusOwnsEntry: canvas.focus.ownsEntry(),
-      }),
-    nodes,
-    edges,
-    origins: authoredDocument.origins,
-    instanceStates: nodeInstanceStates,
-    statesLoaded:
-      projectRoom.status === "ready" ||
-      Object.keys(nodeInstanceStates).length > 0,
-    registry: registry ?? null,
-    refreshToken: projectRoom.instancesRevision,
-    initialFilter: reviewFilter,
-    runStep:
-      canStartRun && !running
-        ? (nodeId) => runWorkflow("selected", [nodeId])
-        : undefined,
-    runAll:
-      canStartRun && !running ? () => commands.run("run.outOfDate") : undefined,
-    showStep: (nodeId) => {
-      closeReview();
-      showStep(nodeId);
-    },
-  });
-  // Review never leaves a held card behind on the hidden canvas (§8.2).
-  React.useEffect(() => {
-    if (reviewOpen) canvasSelection.selectOnly({});
-  }, [canvasSelection, reviewOpen]);
 
   const projectBar = (
     <ProjectBar

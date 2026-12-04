@@ -4,11 +4,19 @@ import * as React from "react";
 import useSWR, { preload, useSWRConfig } from "swr";
 
 import {
+  createArtifact,
+  createdArtifactToRef,
   getInstanceResult,
+  getOutputChecks,
+  putOutputChecks,
   type ArtifactOutputValue,
   type ArtifactRef,
   type ArtifactTypeSpec,
   type NodeRegistry,
+  type NodeSpec,
+  type OutputCheck,
+  type OutputCheckList,
+  type SavedGraphNode,
   type SavedGraphOrigin,
 } from "@/lib/api";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
@@ -21,6 +29,8 @@ import {
   fetchCardText,
 } from "../../artifacts/artifact-renderers/card-text";
 import { useInstanceOutputs } from "../../artifacts/use-graph-outputs";
+import type { GraphCommand } from "../../authoring/graph-document";
+import { createUuid } from "../../authoring/uuid";
 import {
   GRAPH_INPUT_OPERATOR_ID,
   GRAPH_OUTPUT_OPERATOR_ID,
@@ -34,6 +44,31 @@ import {
 import type { RoomInstanceState } from "../../collaboration";
 import { topologicalOrder } from "../panels/steps/steps-model";
 import {
+  checkWrite,
+  itemIdentities,
+  itemMarks,
+  reviewSubsets,
+  stripMarks,
+  type ItemIdentity,
+  type ReviewSubsets,
+} from "./checks-model";
+import {
+  LIST_CORRECTIONS_OPERATOR,
+  VALUE_CORRECTIONS_OPERATOR,
+  entryFor,
+  findCorrectionsStep,
+  isCorrectionsOperator,
+  itemCorrections,
+  orphanSlots,
+  planAddCorrectionsStep,
+  planKeepCorrection,
+  planRemoveCorrections,
+  planSaveCorrection,
+  stepsFrom,
+  type CorrectionsDocument,
+  type ItemCorrection,
+} from "./corrections-commands";
+import {
   failedSources,
   mappedInputList,
   reviewPairing,
@@ -43,15 +78,22 @@ import {
   type PairingOrigin,
   type ReviewPairing,
 } from "./review-pairing";
+import { reviewEditorFor } from "./ReviewEditor";
 import {
   initialReviewState,
+  itemIndexAt,
   reviewReducer,
   type ReviewAction,
   type ReviewEffect,
   type ReviewFilter,
   type ReviewState,
 } from "./review-reducer";
-import type { ReviewBanner, ReviewEntry, ReviewView } from "./review-view";
+import type {
+  ReviewBanner,
+  ReviewEditing,
+  ReviewEntry,
+  ReviewView,
+} from "./review-view";
 import {
   previewKindOfType,
   reviewableOutputs,
@@ -59,6 +101,51 @@ import {
   type ReviewableStep,
 } from "./reviewable";
 import type { ReviewTarget } from "./use-review-route";
+
+/** Marks are read again this often while Review is open (§8.4, D15). */
+export const CHECKS_REFRESH_MS = 20_000;
+
+type ChecksKey = readonly [
+  "output-checks",
+  string,
+  string,
+  string,
+  string,
+  string,
+];
+
+function loadChecks([
+  ,
+  workspaceId,
+  projectId,
+  graphId,
+  nodeId,
+  port,
+]: ChecksKey) {
+  return getOutputChecks(workspaceId, projectId, { graphId, nodeId, port });
+}
+
+/** What Review needs from the Workbench to save corrections (§8.3). */
+export interface ReviewCorrectionsHost {
+  /** The open Graph as the document holds it. */
+  readonly document: CorrectionsDocument;
+  /** `edit_project` with a confirmed head (C-3). */
+  readonly canEdit: boolean;
+  readonly offline: boolean;
+  /** One batch (C-4). */
+  readonly apply: (commands: readonly GraphCommand[]) => void;
+  /** A new step one cell right of the producer, bound to `T`. */
+  readonly newStepBeside: (
+    spec: NodeSpec,
+    besideNodeId: string,
+    bindings: Readonly<Record<string, { id: string; schema_version: number }>>,
+  ) => SavedGraphNode | null;
+  /** The Corrections step was added: hold it once Review closes. */
+  readonly onStepAdded: (nodeId: string) => void;
+  /** "Correction saved. 2 steps are now out of date." [Run] */
+  readonly onSaved: (outOfDate: number) => void;
+  readonly onError: (message: string) => void;
+}
 
 /** The open Graph's steps with their artifact outputs, in Steps order. */
 export function reviewableSteps(
@@ -184,6 +271,14 @@ export interface ReviewSessionInput {
   /** Runs every out-of-date step (the empty state's Run). */
   readonly runAll?: () => void;
   readonly showStep: (nodeId: string) => void;
+  /** Saving corrections; absent where nothing can be corrected. */
+  readonly corrections?: ReviewCorrectionsHost;
+  /** Checked marks can be written (`edit_project`). */
+  readonly canCheck?: boolean;
+  /** Opens straight in the editor (Duplicate & Edit on an output card). */
+  readonly initialEdit?: boolean;
+  /** The editor was opened (or could not be): `initialEdit` is spent. */
+  readonly onInitialEditDone?: () => void;
 }
 
 function thumbnailUrl(
@@ -355,6 +450,58 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     [instance, itemsFailed, node, pairingEdges, pairingOrigins, storedOutput],
   );
 
+  // --- Corrections and Checked marks (§8.3, §8.4) ------------------------
+  const identities = React.useMemo<ItemIdentity[]>(
+    () => (output ? itemIdentities(output) : []),
+    [output],
+  );
+  const host = input.corrections;
+  const doc = host?.document ?? null;
+  // A Corrections step's own output already holds the corrections; they are
+  // made on its producer's output.
+  const ownIsCorrections = node
+    ? isCorrectionsOperator(node.data.spec.operator_id)
+    : false;
+  const step = React.useMemo(
+    () =>
+      doc && node && !ownIsCorrections
+        ? findCorrectionsStep(doc, node.id, port)
+        : null,
+    [doc, node, ownIsCorrections, port],
+  );
+  const corrections = React.useMemo<(ItemCorrection | null)[]>(
+    () => itemCorrections(step, identities),
+    [identities, step],
+  );
+  const orphans = React.useMemo(
+    () => (output ? orphanSlots(step, identities) : []),
+    [identities, output, step],
+  );
+
+  const checksKey: ChecksKey | null =
+    target && projectId && graphId
+      ? ["output-checks", workspaceId, projectId, graphId, nodeId, port]
+      : null;
+  const checks = useSWR(checksKey, loadChecks, {
+    refreshInterval: CHECKS_REFRESH_MS,
+  });
+  const checkList = checks.data?.checks ?? NO_CHECKS;
+  const marks = React.useMemo(
+    () => itemMarks(identities, checkList),
+    [checkList, identities],
+  );
+  const subsets = React.useMemo<ReviewSubsets>(
+    () => reviewSubsets(marks, corrections),
+    [corrections, marks],
+  );
+  const subsetsRef = React.useRef(subsets);
+  React.useLayoutEffect(() => {
+    subsetsRef.current = subsets;
+  });
+
+  /** The draft being edited, in browser memory only (C-6). */
+  const draftRef = React.useRef<Record<string, unknown> | null>(null);
+
   // --- The reducer, its effects run here (A4) ---------------------------
   const outputKey = target ? `${target.nodeId}:${target.port}` : "";
   const [state, setState] = React.useState<ReviewState>(() =>
@@ -373,6 +520,10 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     pairingRef.current = pairing;
   });
   const { mutate: mutateCache } = useSWRConfig();
+  const actionsRef = React.useRef<{
+    putCheck: (item: number, checked: boolean) => void;
+    submit: (item: number, addStep: boolean) => Promise<void>;
+  } | null>(null);
 
   const runEffect = React.useCallback(
     (effect: ReviewEffect) => {
@@ -384,7 +535,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
           const current = pairingRef.current;
           if (!current) return;
           for (const at of effect.indexes) {
-            const ref = current.items[at];
+            const ref = current.items[itemIndexAt(stateRef.current, at)];
             if (!ref) continue;
             const kind = previewKindOf(ref);
             if (kind === "image" || kind === "pdf" || kind === "table") {
@@ -412,6 +563,12 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
           return;
         case "close":
           live.current.close();
+          return;
+        case "putCheck":
+          actionsRef.current?.putCheck(effect.item, effect.checked);
+          return;
+        case "submitCorrection":
+          void actionsRef.current?.submit(effect.item, effect.addStep);
           return;
       }
     },
@@ -470,7 +627,12 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       return;
     }
     if (!ready) return;
-    dispatch({ type: "loaded", count, failedCount: failed.length });
+    dispatch({
+      type: "loaded",
+      count,
+      failedCount: failed.length,
+      subsets: subsetsRef.current,
+    });
   }, [
     count,
     dispatch,
@@ -493,6 +655,20 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       ? pickedLevel.level
       : (pairing?.defaultLevel ?? null);
 
+  const correctionLabel = React.useCallback(
+    (item: number): string => {
+      const mark = marks[item];
+      if (mark?.by) {
+        return t("review.correctedBy", {
+          name: mark.by,
+          when: formatRelative(mark.at),
+        });
+      }
+      return t("review.corrected");
+    },
+    [marks],
+  );
+
   const entryAt = React.useCallback(
     (index: number): ReviewEntry => {
       if (state.filter === "failed") {
@@ -504,29 +680,271 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
           failure,
         };
       }
+      const item = itemIndexAt(state, index);
       const level = pairing?.levels.find((c) => c.key === sourceLevel);
+      const correction = corrections[item] ?? null;
       return {
-        output: pairing?.items[index] ?? null,
-        source: level?.refs[index] ?? null,
+        output: pairing?.items[item] ?? null,
+        source: level?.refs[item] ?? null,
         sourceAligned: level?.aligned ?? false,
         failure: null,
+        reading: pairing?.items[item] ?? null,
+        correction: correction
+          ? {
+              ref: correction.ref,
+              label: correctionLabel(item),
+              newReading: correction.newReading,
+            }
+          : null,
+        mark: marks[item] ?? null,
       };
     },
-    [failed, pairing, sourceLevel, state.filter],
+    [correctionLabel, corrections, failed, marks, pairing, sourceLevel, state],
+  );
+
+  const marksAt = React.useCallback(
+    (index: number) => {
+      if (state.filter === "failed") return null;
+      const item = itemIndexAt(state, index);
+      if (item < 0) return null;
+      return stripMarks(marks[item] ?? null, corrections[item] ?? null);
+    },
+    [corrections, marks, state],
   );
 
   const thumbLevel =
     pairing?.levels.find((level) => level.aligned && level.visual) ?? null;
   const thumbnailOf = React.useCallback(
     (index: number): string | null => {
+      const item = itemIndexAt(state, index);
       const ref =
         state.filter === "failed"
           ? (failed[index]?.ref ?? null)
-          : (thumbLevel?.refs[index] ?? pairing?.items[index] ?? null);
+          : (thumbLevel?.refs[item] ?? pairing?.items[item] ?? null);
       return ref ? thumbnailUrl(workspaceId, ref, previewKindOf(ref)) : null;
     },
-    [failed, pairing, previewKindOf, state.filter, thumbLevel, workspaceId],
+    [failed, pairing, previewKindOf, state, thumbLevel, workspaceId],
   );
+
+  // --- Writing marks and corrections ------------------------------------
+  const writeChecks = (writes: ReturnType<typeof checkWrite>[]) => {
+    if (!checksKey || !projectId || !graphId) return;
+    const address = { graphId, nodeId, port };
+    const now = new Date().toISOString();
+    const optimistic = (current?: OutputCheckList): OutputCheckList => {
+      const keys = new Set(writes.map((write) => write.item_key));
+      const kept = (current?.checks ?? []).filter(
+        (check) => !keys.has(check.item_key),
+      );
+      const added: OutputCheck[] = writes.flatMap((write) =>
+        write.seen_artifact_id
+          ? [
+              {
+                item_key: write.item_key,
+                source_sequence_id: write.source_sequence_id ?? null,
+                seen_artifact_id: write.seen_artifact_id,
+                checked_by: null,
+                checked_at: now,
+              },
+            ]
+          : [],
+      );
+      return { checks: [...kept, ...added] };
+    };
+    void mutateCache(
+      checksKey,
+      async () => {
+        await putOutputChecks(workspaceId, projectId, address, writes);
+        return getOutputChecks(workspaceId, projectId, address);
+      },
+      { optimisticData: optimistic, rollbackOnError: true, revalidate: false },
+    ).catch(() => host?.onError(t("review.checkFailed")));
+  };
+
+  const applyCorrections = (commands: readonly GraphCommand[]) => {
+    if (!host?.canEdit || host.offline || commands.length === 0) return;
+    host.apply(commands);
+  };
+  const newOriginId = () => `origin-${createUuid()}`;
+
+  const hasNode = node !== null;
+  const submit = async (item: number, addStep: boolean) => {
+    const draft = draftRef.current;
+    const identity = identities[item];
+    const reading = pairing?.items[item];
+    const fail = (message?: string) =>
+      dispatch({
+        type: "saveFailed",
+        message: message || t("review.saveFailed"),
+      });
+    if (!host || !host.canEdit || host.offline || !draft || !identity) {
+      fail();
+      return;
+    }
+    if (!reading || !hasNode || !pairing) {
+      fail();
+      return;
+    }
+    try {
+      const current = corrections[item] ?? null;
+      const created = await createArtifact(workspaceId, {
+        artifact_type: reading.artifact_type,
+        schema_version: reading.schema_version,
+        payload: draft,
+        // Editing twice keeps the chain: the new text derives from the last.
+        derived_from_artifact_id:
+          current?.ref.artifact_id ?? reading.artifact_id,
+        title: t(
+          pairing.unit === "page"
+            ? "review.correctionTitle.page"
+            : "review.correctionTitle.item",
+          {
+            output:
+              live.current.nodes
+                .find((candidate) => candidate.id === nodeId)
+                ?.data.spec.outputs.find((candidate) => candidate.name === port)
+                ?.title ?? port,
+            index: item + 1,
+          },
+        ),
+      });
+      const ref = createdArtifactToRef(created);
+      const liveDoc = live.current.corrections?.document ?? host.document;
+      const liveStep = findCorrectionsStep(liveDoc, nodeId, port);
+      let commands: GraphCommand[];
+      let added: string | null = null;
+      if (liveStep) {
+        const slot = itemCorrections(liveStep, identities)[item]?.slot ?? null;
+        commands = planSaveCorrection(
+          liveStep,
+          slot,
+          ref,
+          entryFor(identity),
+          newOriginId,
+        );
+      } else if (addStep) {
+        const operator = pairing.isList
+          ? LIST_CORRECTIONS_OPERATOR
+          : VALUE_CORRECTIONS_OPERATOR;
+        const spec = registry?.nodes.find(
+          (candidate) => candidate.operator_id === operator,
+        );
+        const stepNode = spec
+          ? host.newStepBeside(spec, nodeId, {
+              T: {
+                id: reading.artifact_type,
+                schema_version: reading.schema_version,
+              },
+            })
+          : null;
+        if (!stepNode) {
+          fail();
+          return;
+        }
+        added = stepNode.id;
+        commands = planAddCorrectionsStep({
+          doc: liveDoc,
+          producerId: nodeId,
+          port,
+          isList: pairing.isList,
+          node: stepNode,
+          ref,
+          entry: entryFor(identity),
+          newEdgeId: () => `edge-${createUuid()}`,
+          newOriginId,
+        });
+      } else {
+        fail();
+        return;
+      }
+      host.apply(commands);
+      // Saving a correction marks the page, on the reading it corrected (§8.4).
+      writeChecks([checkWrite(identity, identity.readingId)]);
+      // The step itself (new or not) and everything after it go out of date;
+      // the producer stays up to date.
+      const outOfDate = liveStep
+        ? stepsFrom(liveStep.nodeId, liveDoc.edges).length
+        : stepsFrom(nodeId, liveDoc.edges).length;
+      host.onSaved(outOfDate);
+      if (added) host.onStepAdded(added);
+      draftRef.current = null;
+      dispatch({ type: "saved" });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : undefined);
+    }
+  };
+
+  React.useLayoutEffect(() => {
+    actionsRef.current = {
+      putCheck: (item, checked) => {
+        const identity = identities[item];
+        if (!identity || !input.canCheck) return;
+        writeChecks([
+          checkWrite(identity, checked ? identity.readingId : null),
+        ]);
+      },
+      submit,
+    };
+  });
+
+  // The filters follow the marks as they change (own writes, 20 s re-reads).
+  const subsetsKey = JSON.stringify(subsets);
+  React.useEffect(() => {
+    if (stateRef.current.phase.kind === "loading") return;
+    dispatch({ type: "marks", subsets: subsetsRef.current });
+  }, [dispatch, subsetsKey]);
+
+  // A peer's correction to the page being edited raises a conflict (§8.5).
+  const currentItem =
+    state.filter === "failed" ? -1 : itemIndexAt(state, state.index);
+  const shownCorrection = corrections[currentItem]?.ref ?? null;
+  const editingPhase =
+    state.phase.kind === "editing" ||
+    state.phase.kind === "saving" ||
+    state.phase.kind === "confirmStep" ||
+    state.phase.kind === "conflict";
+  const shownCorrectionId = shownCorrection?.artifact_id ?? null;
+  const currentReading = pairing?.items[currentItem] ?? null;
+  // What the editor opened on stays put while it is open, so a peer's save
+  // never swaps the text under a draft.
+  const [editBase, setEditBase] = React.useState<{
+    item: number;
+    ref: ArtifactRef | null;
+  } | null>(null);
+  if (editingPhase && (!editBase || editBase.item !== currentItem)) {
+    setEditBase({ item: currentItem, ref: shownCorrection ?? currentReading });
+  } else if (!editingPhase && editBase) {
+    setEditBase(null);
+  }
+  const seenCorrection = React.useRef<{
+    item: number;
+    id: string | null;
+  } | null>(null);
+  React.useEffect(() => {
+    if (!editingPhase) {
+      seenCorrection.current = null;
+      return;
+    }
+    const seen = seenCorrection.current;
+    if (!seen || seen.item !== currentItem) {
+      seenCorrection.current = { item: currentItem, id: shownCorrectionId };
+      return;
+    }
+    if (seen.id !== shownCorrectionId && state.phase.kind === "editing") {
+      seenCorrection.current = { ...seen, id: shownCorrectionId };
+      dispatch({
+        type: "peerCorrected",
+        name: marks[currentItem]?.by ?? "",
+      });
+    }
+  }, [
+    currentItem,
+    dispatch,
+    editingPhase,
+    marks,
+    shownCorrectionId,
+    state.phase.kind,
+  ]);
 
   // --- Words ----------------------------------------------------------------
   const stepTitle = node?.data.spec.title ?? "";
@@ -605,6 +1023,81 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     [artifactTypes, edges, nodes],
   );
 
+  // --- Edit (§8.2 Output pane) --------------------------------------------
+  const readingSpec = currentReading
+    ? artifactTypes.find(
+        (spec) =>
+          spec.key.id === currentReading.artifact_type &&
+          spec.key.schema_version === currentReading.schema_version,
+      )
+    : undefined;
+  const correctable =
+    currentReading !== null &&
+    readingSpec?.authorable === true &&
+    reviewEditorFor(currentReading) !== null;
+  const editable =
+    host !== undefined &&
+    node !== null &&
+    !ownIsCorrections &&
+    currentReading !== null;
+  const canStartEdit = editable && host.canEdit && correctable && !host.offline;
+  let editing: ReviewEditing | undefined;
+  if (host && editable) {
+    const canEdit = host.canEdit;
+    editing = {
+      available: canEdit && correctable,
+      disabled: host.offline,
+      reason: !correctable
+        ? t("review.noEditor")
+        : canEdit && host.offline
+          ? t("review.offline")
+          : null,
+      hasStep: step !== null,
+      producerTitle: stepTitle,
+      base: editBase?.ref ?? null,
+      onDraft: (payload) => {
+        draftRef.current = payload;
+      },
+    };
+  }
+
+  // Duplicate & Edit on an output card opens straight in the editor, once.
+  const initialEdit = input.initialEdit ?? false;
+  React.useEffect(() => {
+    // The live state: a new output resets to loading in an earlier effect.
+    if (!initialEdit || stateRef.current.phase.kind !== "reading") return;
+    if (canStartEdit) dispatch({ type: "edit" });
+    live.current.onInitialEditDone?.();
+  }, [canStartEdit, dispatch, initialEdit, state.phase.kind]);
+
+  const correctionActions =
+    host && step && currentItem >= 0
+      ? {
+          remove: () => {
+            const found = corrections[currentItem];
+            if (found)
+              applyCorrections(
+                planRemoveCorrections(step, [found.slot], newOriginId),
+              );
+          },
+          keep: () => {
+            const found = corrections[currentItem];
+            const identity = identities[currentItem];
+            if (found && identity)
+              applyCorrections(
+                planKeepCorrection(step, found.slot, identity.readingId),
+              );
+          },
+          useNew: () => {
+            const found = corrections[currentItem];
+            if (found)
+              applyCorrections(
+                planRemoveCorrections(step, [found.slot], newOriginId),
+              );
+          },
+        }
+      : undefined;
+
   return {
     workspaceId,
     state,
@@ -624,5 +1117,21 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
     banner,
     empty,
     onShowOnCanvas: node ? () => input.showStep(node.id) : undefined,
+    marksAt,
+    editing,
+    corrections: correctionActions,
+    canCheck: Boolean(input.canCheck && output),
+    orphans:
+      step && orphans.length > 0 && host?.canEdit
+        ? {
+            count: orphans.length,
+            remove: () =>
+              applyCorrections(
+                planRemoveCorrections(step, orphans, newOriginId),
+              ),
+          }
+        : null,
   };
 }
+
+const NO_CHECKS: readonly OutputCheck[] = [];

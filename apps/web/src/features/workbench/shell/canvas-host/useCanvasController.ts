@@ -331,6 +331,13 @@ export interface CanvasControllerInput {
     output: CellExecutionAppendixOutput,
     focusOwnsEntry: boolean,
   ) => boolean;
+  /** Opens Review in the editor at one item of a step's output (§8.1). */
+  openReviewToEdit?: (
+    stepId: string,
+    port: string,
+    index: number,
+    focusOwnsEntry: boolean,
+  ) => boolean;
 }
 
 /**
@@ -393,6 +400,7 @@ export function useCanvasController({
   routing: cellRouting,
   updateConfig,
   openReview,
+  openReviewToEdit,
 }: CanvasControllerInput) {
   const {
     authoredDocumentRef,
@@ -1295,6 +1303,40 @@ export function useCanvasController({
         selectedNodeIds.length === 1 && only !== undefined ? only : null,
     });
   }, [canvasSectionRef, cellScene, screenToCanvasPoint, selectedNodeIds]);
+
+  /**
+   * A new step placed one cell right of `besideNodeId` on free cells, bound
+   * to `bindings` (Review's Corrections step, §8.3). The node only: the
+   * caller puts it in its batch.
+   */
+  const newStepBeside = React.useCallback(
+    (
+      spec: NodeSpec,
+      besideNodeId: string,
+      bindings: Readonly<
+        Record<string, { id: string; schema_version: number }>
+      >,
+    ) => {
+      const id = `node-${createUuid()}`;
+      const data = newCatalogNodeData(spec);
+      data.artifactTypeBindings = { ...data.artifactTypeBindings, ...bindings };
+      const beside = nodesRef.current.find((node) => node.id === besideNodeId);
+      const position = planStepPlacement({
+        centre: beside?.position ?? { x: 600, y: 280 },
+        cards:
+          cellScene?.graph.cards.map((card) => ({
+            id: card.id,
+            col: card.col,
+            row: card.row,
+            widthCells: card.widthCells,
+            heightCells: card.heightCells,
+          })) ?? [],
+        selectedCardId: besideNodeId,
+      });
+      return addNodeCommand(id, data, position).node;
+    },
+    [cellScene, newCatalogNodeData, nodesRef],
+  );
 
   /**
    * Place on canvas (§9.1 `files.place`): Library files land at the visible
@@ -2375,6 +2417,10 @@ export function useCanvasController({
     setArtifactEditor,
     setInlineEditingCardId,
     duplicateArtifactCard,
+    openReviewToEdit: openReviewToEdit
+      ? (stepId, port, index) =>
+          openReviewToEdit(stepId, port, index, focusRoute.ownsEntry())
+      : undefined,
   });
 
   // --- Clean-up and its undo ---------------------------------------------------
@@ -3032,6 +3078,7 @@ export function useCanvasController({
     pipeInspector,
     canvasCenter,
     addCatalogNode,
+    newStepBeside,
     addAnnotation,
     uploadFilesOntoCanvas,
     duplicateSelectedNodes,

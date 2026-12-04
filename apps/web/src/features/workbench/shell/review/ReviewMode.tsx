@@ -11,7 +11,11 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { isShortcutTarget } from "../commands/keymap";
-import { FilterControl, ReviewHeader } from "./ReviewHeader";
+import { ConfirmCorrectionsStep } from "./ConfirmCorrectionsStep";
+import { ConflictBanner } from "./ConflictBanner";
+import { NewReadingBanner } from "./NewReadingBanner";
+import { CheckButton, FilterControl, ReviewHeader } from "./ReviewHeader";
+import { ReviewLine } from "./ReviewLine";
 import { OutputPane } from "./OutputPane";
 import { PagesStrip } from "./PagesStrip";
 import { ReviewEmptyState } from "./ReviewEmptyState";
@@ -61,6 +65,8 @@ const s = stylex.create({
     backgroundColor: tokens.colorDivider,
   },
   both: { gridTemplateRows: "minmax(0, 45fr) minmax(0, 55fr)" },
+  // Editing on a phone: the scan collapses to a strip over the editor.
+  bothEditing: { gridTemplateRows: "96px minmax(0, 1fr)" },
   banner: {
     display: "flex",
     alignItems: "center",
@@ -104,6 +110,8 @@ const s = stylex.create({
     borderTopColor: tokens.colorDivider,
     touchAction: "pan-y",
   },
+  footerThree: { gridTemplateColumns: "1fr 1.4fr 1fr" },
+  lines: { display: "grid", minWidth: 0 },
   compactRows: { gridTemplateRows: "auto auto auto minmax(0, 1fr) auto" },
   paneCell: { display: "grid", minHeight: 0, minWidth: 0 },
   hidden: { display: "none" },
@@ -131,7 +139,23 @@ export function ReviewMode({
   const { dispatch } = view;
   const swipeRef = React.useRef<{ x: number; y: number } | null>(null);
 
+  const phase = view.state.phase.kind;
+  const editingNow = phase === "editing";
+  const hasStep = view.editing?.hasStep ?? false;
+  const canEdit = Boolean(view.editing?.available && !view.editing.disabled);
+  const canCheck = Boolean(view.canCheck);
   React.useEffect(() => {
+    // ⌘S and ⌘↵ save from inside the editor, before the Project's keymap
+    // (where ⌘↵ would run).
+    const onSaveKey = (event: KeyboardEvent) => {
+      if (!editingNow || event.isComposing) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== "s" && key !== "enter") return;
+      event.preventDefault();
+      event.stopPropagation();
+      dispatch({ type: "save", next: key === "enter", hasStep });
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -140,12 +164,18 @@ export function ReviewMode({
       if (key === "j" || key === "ArrowRight") dispatch({ type: "next" });
       else if (key === "k" || key === "ArrowLeft") dispatch({ type: "prev" });
       else if (key === "Escape") dispatch({ type: "close" });
+      else if (key === "x" && canCheck) dispatch({ type: "check" });
+      else if (key === "e" && canEdit) dispatch({ type: "edit" });
       else return;
       event.preventDefault();
     };
+    window.addEventListener("keydown", onSaveKey, true);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dispatch]);
+    return () => {
+      window.removeEventListener("keydown", onSaveKey, true);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [canCheck, canEdit, dispatch, editingNow, hasStep]);
 
   const count = entryCount(view.state);
   const banner = view.banner;
@@ -166,7 +196,89 @@ export function ReviewMode({
     );
   }
 
-  const bannerNode = banner ? (
+  const statePhase = view.state.phase;
+  const entry =
+    statePhase.kind === "loading" || statePhase.kind === "error"
+      ? null
+      : view.entryAt(view.state.index);
+  const lines: React.ReactNode[] = [];
+  if (statePhase.kind === "conflict") {
+    lines.push(
+      <ConflictBanner
+        key="conflict"
+        name={statePhase.name === "" ? null : statePhase.name}
+        onKeepMine={() => dispatch({ type: "keepMine" })}
+        onUseTheirs={() => dispatch({ type: "useTheirs" })}
+      />,
+    );
+  }
+  if (statePhase.kind === "editing" && statePhase.ask) {
+    lines.push(
+      <ReviewLine
+        key="unsaved"
+        kind="unsaved"
+        tone="warning"
+        role="alert"
+        text={t("review.unsaved")}
+        actions={[
+          {
+            label: t("review.save"),
+            primary: true,
+            onClick: () => dispatch({ type: "save", hasStep }),
+          },
+          {
+            label: t("review.discard"),
+            onClick: () => dispatch({ type: "discard" }),
+          },
+          {
+            label: t("review.keepEditing"),
+            onClick: () => dispatch({ type: "keepEditing" }),
+          },
+        ]}
+      />,
+    );
+  }
+  if (
+    statePhase.kind === "reading" &&
+    entry?.correction?.newReading &&
+    view.corrections
+  ) {
+    lines.push(
+      <NewReadingBanner
+        key="newReading"
+        disabled={!canEdit}
+        onKeep={view.corrections.keep}
+        onUseNew={view.corrections.useNew}
+      />,
+    );
+  }
+  if (view.orphans && view.orphans.count > 0) {
+    lines.push(
+      <ReviewLine
+        key="orphans"
+        kind="orphans"
+        tone="info"
+        text={t("review.orphans", { count: view.orphans.count })}
+        actions={[
+          {
+            label: t("review.removeOrphans"),
+            onClick: view.orphans.remove,
+            disabled: !canEdit,
+          },
+        ]}
+      />,
+    );
+  }
+  const confirm = view.editing ? (
+    <ConfirmCorrectionsStep
+      open={statePhase.kind === "confirmStep"}
+      step={view.editing.producerTitle}
+      onConfirm={() => dispatch({ type: "confirmStep" })}
+      onCancel={() => dispatch({ type: "cancelConfirm" })}
+    />
+  ) : null;
+
+  const bannerLine = banner ? (
     <div
       role="status"
       data-review-banner={banner.kind}
@@ -185,6 +297,13 @@ export function ReviewMode({
       ) : null}
     </div>
   ) : null;
+  const bannerNode =
+    bannerLine || lines.length > 0 ? (
+      <div {...stylex.props(s.lines)}>
+        {bannerLine}
+        {lines}
+      </div>
+    ) : null;
 
   const reading =
     view.state.phase.kind === "loading" ? (
@@ -215,6 +334,7 @@ export function ReviewMode({
           </div>
         )}
         <PagesStrip view={view} />
+        {confirm}
       </section>
     );
   }
@@ -246,7 +366,12 @@ export function ReviewMode({
       </div>
       {bannerNode ?? <span />}
       {reading ?? (
-        <div {...stylex.props(s.stack, paneView === "both" && s.both)}>
+        <div
+          {...stylex.props(
+            s.stack,
+            paneView === "both" && (editingNow ? s.bothEditing : s.both),
+          )}
+        >
           <div {...stylex.props(s.paneCell, paneView === "text" && s.hidden)}>
             <SourcePane view={view} />
           </div>
@@ -257,7 +382,7 @@ export function ReviewMode({
       )}
       <div
         data-review-footer=""
-        {...stylex.props(s.footer)}
+        {...stylex.props(s.footer, !editingNow && canCheck && s.footerThree)}
         // A swipe pages here only, never on the scan, so it never fights
         // pinch and pan (§8.2 Compact).
         onPointerDown={(event) => {
@@ -276,33 +401,58 @@ export function ReviewMode({
           dispatch({ type: dx < 0 ? "next" : "prev" });
         }}
       >
-        <Button
-          variant="secondary"
-          size="md"
-          xstyle={phoneTouch.rail}
-          disabled={!paging || index <= 0}
-          aria-label={t(
-            view.unit === "page" ? "review.prev.page" : "review.prev.item",
-          )}
-          onClick={() => dispatch({ type: "prev" })}
-        >
-          <ChevronLeft size={16} aria-hidden="true" />
-          {t("review.prevShort")}
-        </Button>
-        <Button
-          variant="secondary"
-          size="md"
-          xstyle={phoneTouch.rail}
-          disabled={!paging || index >= count - 1}
-          aria-label={t(
-            view.unit === "page" ? "review.next.page" : "review.next.item",
-          )}
-          onClick={() => dispatch({ type: "next" })}
-        >
-          {t("review.nextShort")}
-          <ChevronRight size={16} aria-hidden="true" />
-        </Button>
+        {editingNow ? (
+          <>
+            <Button
+              variant="secondary"
+              size="md"
+              xstyle={phoneTouch.rail}
+              onClick={() => dispatch({ type: "discard" })}
+            >
+              {t("review.discard")}
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              xstyle={phoneTouch.rail}
+              onClick={() => dispatch({ type: "save", hasStep })}
+            >
+              {t("review.save")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              variant="secondary"
+              size="md"
+              xstyle={phoneTouch.rail}
+              disabled={!paging || index <= 0}
+              aria-label={t(
+                view.unit === "page" ? "review.prev.page" : "review.prev.item",
+              )}
+              onClick={() => dispatch({ type: "prev" })}
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+              {t("review.prevShort")}
+            </Button>
+            {canCheck ? <CheckButton view={view} size="md" /> : null}
+            <Button
+              variant="secondary"
+              size="md"
+              xstyle={phoneTouch.rail}
+              disabled={!paging || index >= count - 1}
+              aria-label={t(
+                view.unit === "page" ? "review.next.page" : "review.next.item",
+              )}
+              onClick={() => dispatch({ type: "next" })}
+            >
+              {t("review.nextShort")}
+              <ChevronRight size={16} aria-hidden="true" />
+            </Button>
+          </>
+        )}
       </div>
+      {confirm}
     </section>
   );
 }

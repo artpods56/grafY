@@ -72,6 +72,31 @@ const s = stylex.create({
     color: tokens.colorText,
   },
   failed: { borderColor: tokens.colorDanger },
+  marks: {
+    position: "absolute",
+    insetInlineEnd: "1px",
+    bottom: "1px",
+    display: "flex",
+    gap: "1px",
+    pointerEvents: "none",
+  },
+  mark: {
+    display: "grid",
+    placeItems: "center",
+    minWidth: "13px",
+    height: "13px",
+    paddingInline: "1px",
+    borderRadius: tokens.radiusSm,
+    fontSize: "9px",
+    lineHeight: 1,
+    color: tokens.colorText,
+    backgroundColor: tokens.colorSurface,
+  },
+  checkedMark: {
+    color: tokens.colorSuccess,
+    backgroundColor: tokens.colorSuccessSoft,
+  },
+  newMark: { backgroundColor: tokens.colorWarningSoft },
   thumb: {
     width: "100%",
     height: "100%",
@@ -82,8 +107,8 @@ const s = stylex.create({
 
 /**
  * The pages strip (§8.2, 64px): virtualised thumbnails of the current
- * filter's entries, the one on screen marked; clicking one opens it. Marks
- * for corrected, checked and new readings arrive with 14b.
+ * filter's entries, the one on screen marked; clicking one opens it. Each
+ * shows ✎ corrected · ✓ checked · ◐ new reading; failed entries are framed.
  */
 export function PagesStrip({ view }: { view: ReviewView }) {
   const count = entryCount(view.state);
@@ -111,7 +136,18 @@ export function PagesStrip({ view }: { view: ReviewView }) {
   const slots = Array.from({ length: end - start }, (_, offset) => {
     const at = start + offset;
     const thumb = view.thumbnailOf(at);
-    const label = t("review.stripItem", { unit, index: at + 1 });
+    const marks = failed ? null : (view.marksAt?.(at) ?? null);
+    const words = marks
+      ? [
+          marks.corrected ? t("review.filter.corrected") : null,
+          marks.checked ? t("review.checked") : null,
+          marks.newReading ? t("review.filter.newReading") : null,
+        ].filter((word): word is string => word !== null)
+      : [];
+    const label = [
+      t("review.stripItem", { unit, index: at + 1 }),
+      ...words,
+    ].join(" · ");
     return (
       <button
         key={at}
@@ -130,6 +166,25 @@ export function PagesStrip({ view }: { view: ReviewView }) {
         ) : (
           at + 1
         )}
+        {marks && words.length > 0 ? (
+          <span aria-hidden="true" {...stylex.props(s.marks)}>
+            {marks.corrected ? (
+              <span {...stylex.props(s.mark)}>
+                {t("review.mark.corrected")}
+              </span>
+            ) : null}
+            {marks.checked ? (
+              <span {...stylex.props(s.mark, s.checkedMark)}>
+                {t("review.mark.checked")}
+              </span>
+            ) : null}
+            {marks.newReading ? (
+              <span {...stylex.props(s.mark, s.newMark)}>
+                {t("review.mark.newReading")}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </button>
     );
   });

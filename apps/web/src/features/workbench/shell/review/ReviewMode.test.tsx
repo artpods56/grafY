@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef } from "@/lib/api";
 
-import { cleanup, click, render } from "../dialogs/test-render";
+import { button, cleanup, click, render } from "../dialogs/test-render";
 import { stripWindow, STRIP_SLOT } from "./PagesStrip";
 import { ReviewMode } from "./ReviewMode";
 import {
@@ -17,6 +17,14 @@ import {
 import type { ReviewView } from "./review-view";
 
 // The viewers read stored bytes; a test only needs to see which one is shown.
+// The editor reads the stored payload; a test only needs to see it open.
+vi.mock("./ReviewEditor", () => ({
+  ReviewEditor: ({ artifact }: { artifact: ArtifactRef }) => (
+    <div data-editing={artifact.artifact_id} />
+  ),
+  reviewEditorFor: () => null,
+}));
+
 vi.mock("./ReviewArtifactView", () => ({
   ReviewArtifactView: ({ artifact }: { artifact: ArtifactRef }) => (
     <div data-shown={artifact.artifact_id} />
@@ -214,6 +222,172 @@ describe("ReviewMode", () => {
       ) as HTMLButtonElement,
     );
     expect(onBack).toHaveBeenCalled();
+  });
+});
+
+const editing = {
+  available: true,
+  disabled: false,
+  reason: null,
+  hasStep: false,
+  producerTitle: "Read document",
+  base: null,
+  onDraft: () => undefined,
+};
+
+describe("ReviewMode corrections and checks", () => {
+  it("marks with Checked, next and with X", () => {
+    const { view, actions } = fixture({ canCheck: true });
+    render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
+    click(button("Checked, next"));
+    press("x");
+    expect(actions.filter((action) => action.type === "check")).toHaveLength(2);
+  });
+
+  it("offers Edit for a correctable output, and E opens it", () => {
+    const { view, actions } = fixture({ editing });
+    render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
+    click(button("Edit"));
+    press("e");
+    expect(actions.filter((action) => action.type === "edit")).toHaveLength(2);
+  });
+
+  it("says when an output can't be corrected, with no Edit", () => {
+    const { view } = fixture({
+      editing: {
+        ...editing,
+        available: false,
+        reason: "This kind of output can't be corrected here yet.",
+      },
+    });
+    render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
+    expect(region().textContent).toContain("can't be corrected here yet");
+    expect(
+      Array.from(document.querySelectorAll("button")).some(
+        (candidate) => candidate.textContent === "Edit",
+      ),
+    ).toBe(false);
+  });
+
+  it("shows the correction in place of the reading, marked in the strip", () => {
+    const { view } = fixture({
+      entryAt: () => ({
+        output: ref("t1"),
+        source: null,
+        sourceAligned: false,
+        failure: null,
+        correction: {
+          ref: ref("c1"),
+          label: "Corrected by Anna · 2 min ago",
+          newReading: false,
+        },
+      }),
+      marksAt: () => ({ corrected: true, checked: true, newReading: false }),
+    });
+    render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
+    expect(
+      document
+        .querySelector('[data-review-pane="output"] [data-shown]')
+        ?.getAttribute("data-shown"),
+    ).toBe("c1");
+    expect(region().textContent).toContain("✎ Corrected by Anna");
+    expect(
+      document
+        .querySelector('[data-review-strip-item="1"]')
+        ?.getAttribute("aria-label"),
+    ).toBe("Page 1 · Corrected · Checked");
+  });
+
+  it("asks before keeping a correction over a new reading", () => {
+    const keep = vi.fn();
+    const useNew = vi.fn();
+    const { view } = fixture({
+      entryAt: () => ({
+        output: ref("t1"),
+        source: null,
+        sourceAligned: false,
+        failure: null,
+        correction: { ref: ref("c1"), label: "Corrected", newReading: true },
+      }),
+      editing,
+      corrections: { keep, useNew, remove: vi.fn() },
+    });
+    render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
+    expect(region().textContent).toContain(
+      "This page was read again after you corrected it.",
+    );
+    click(button("Keep my correction"));
+    click(button("Use the new reading"));
+    expect(keep).toHaveBeenCalled();
+    expect(useNew).toHaveBeenCalled();
+  });
+
+  it("holds the editor through a conflict and offers both ways out", () => {
+    const base = fixture().view;
+    const { view, actions } = fixture({
+      editing,
+      state: { ...base.state, phase: { kind: "conflict", name: "Anna" } },
+    });
+    render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
+    expect(document.querySelector("[data-editing]")).not.toBeNull();
+    expect(region().textContent).toContain(
+      "Anna corrected this page while you were editing.",
+    );
+    click(button("Keep mine"));
+    click(button("Use Anna's"));
+    expect(actions.map((action) => action.type)).toEqual([
+      "keepMine",
+      "useTheirs",
+    ]);
+  });
+
+  it("asks before leaving changes, and saves with ⌘S", () => {
+    const base = fixture().view;
+    const { view, actions } = fixture({
+      editing: { ...editing, hasStep: true },
+      state: {
+        ...base.state,
+        phase: {
+          kind: "editing",
+          dirty: true,
+          ask: { kind: "next" },
+          error: null,
+        },
+      },
+    });
+    render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
+    expect(region().textContent).toContain("You have changes on this page.");
+    click(button("Discard changes"));
+    React.act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "s",
+          metaKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+    expect(actions).toEqual([
+      { type: "discard" },
+      { type: "save", next: false, hasStep: true },
+    ]);
+  });
+
+  it("on a phone the footer checks, and turns into Discard and Save while editing", () => {
+    const base = fixture().view;
+    const { view, actions } = fixture({
+      canCheck: true,
+      editing,
+      state: {
+        ...base.state,
+        phase: { kind: "editing", dirty: true, ask: null, error: null },
+      },
+    });
+    render(<ReviewMode view={view} compact onBack={() => undefined} />);
+    const footer = document.querySelector("[data-review-footer]");
+    expect(footer?.textContent).toContain("Save correction");
+    click(button("Save correction"));
+    expect(actions).toContainEqual({ type: "save", hasStep: false });
   });
 });
 

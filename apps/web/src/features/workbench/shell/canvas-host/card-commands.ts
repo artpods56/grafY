@@ -81,6 +81,28 @@ export function libraryNameForCard({
   return Array.from(name).slice(0, LIBRARY_NAME_MAX).join("");
 }
 
+/**
+ * The step output an output card shows, and which item of it the card's
+ * artifact is (0 when it cannot tell); null for a card no step feeds.
+ */
+export function outputCardReviewTarget(
+  cardId: string,
+  artifactId: string,
+  viewerEdges: ArtifactViewerCanvasState["edges"],
+  nodes: readonly Pick<WorkflowNode, "id" | "data">[],
+): { nodeId: string; port: string; index: number } | null {
+  const feed = viewerEdges.find((edge) => edge.target === cardId);
+  const port = feed?.data?.sourcePortName;
+  if (!feed || !port) return null;
+  const run = nodes.find((node) => node.id === feed.source)?.data.run;
+  const artifacts =
+    run?.outputs?.find((output) => output.port === port)?.artifacts ?? [];
+  const index = artifacts.findIndex(
+    (artifact) => artifact.artifact_id === artifactId,
+  );
+  return { nodeId: feed.source, port, index: Math.max(0, index) };
+}
+
 /** The one artifact a single-item card shows; null for a sequence or nothing. */
 function singleArtifact(
   surface: CellCardSurfaceData | undefined,
@@ -112,6 +134,15 @@ export type CardCommandsDeps = {
   readonly toastManager: ToastManager;
   readonly setArtifactEditor: (session: ArtifactEditorSession) => void;
   readonly setInlineEditingCardId: (cardId: string) => void;
+  /**
+   * Opens Review in the editor at `index` of a step's output, when Review
+   * reads that output (§8.1); whether it did.
+   */
+  readonly openReviewToEdit?: (
+    nodeId: string,
+    port: string,
+    index: number,
+  ) => boolean;
   /** Copies a card beside itself with `ref`; the new card's id. */
   readonly duplicateArtifactCard: (
     cardId: string,
@@ -131,8 +162,10 @@ export type CardCommandProps = Pick<
  * What a card's ⋯ verbs do, as the canvas props that already carry them
  * (there is no core change for these): Download, Save to Library (auto-named,
  * never prompted), Edit (a standalone card) and Duplicate & Edit (an output
- * card). Edit and Duplicate & Edit open today's editor, or edit TIFF text
- * regions in place on the card.
+ * card). Edit opens today's editor for a standalone card, or edits TIFF
+ * text regions in place. Duplicate & Edit on an output card Review reads
+ * opens Review in the editor at that item (§8.1; the core label stays);
+ * other output cards keep today's editor.
  */
 export function useCardCommands({
   workspaceId,
@@ -146,6 +179,7 @@ export function useCardCommands({
   setArtifactEditor,
   setInlineEditingCardId,
   duplicateArtifactCard,
+  openReviewToEdit,
 }: CardCommandsDeps): CardCommandProps {
   const onArtifactDownload = React.useCallback(
     (cardId: string, format: string | null) => {
@@ -228,6 +262,18 @@ export function useCardCommands({
       const refs = cardArtifactRefs(value);
       const sourceRef = refs.length === 1 ? refs[0] : undefined;
       if (!sourceRef) return;
+      const review = outputCardReviewTarget(
+        cardId,
+        sourceRef.artifact_id,
+        artifactViewers.edges,
+        nodes,
+      );
+      if (
+        review &&
+        openReviewToEdit?.(review.nodeId, review.port, review.index)
+      ) {
+        return;
+      }
       if (isInlineEditableTiffRegions(sourceRef)) {
         const newCardId = duplicateArtifactCard(cardId, sourceRef);
         if (newCardId) setInlineEditingCardId(newCardId);
@@ -244,6 +290,7 @@ export function useCardCommands({
       artifactViewers.nodes,
       duplicateArtifactCard,
       nodes,
+      openReviewToEdit,
       setArtifactEditor,
       setInlineEditingCardId,
     ],

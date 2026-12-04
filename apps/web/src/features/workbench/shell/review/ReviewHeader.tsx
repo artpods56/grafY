@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -232,7 +233,7 @@ function Pager({ view }: { view: ReviewView }) {
 
 /** Chips at ≥ 1280, a "Show ▾" select below (§8.2 Header). */
 export function FilterControl({ view }: { view: ReviewView }) {
-  const filters = reviewFilters(view.state);
+  const filters = reviewFilters(view.state, { marks: Boolean(view.marksAt) });
   const set = (filter: ReviewFilter) =>
     view.dispatch({ type: "setFilter", filter });
   return (
@@ -271,8 +272,53 @@ export function FilterControl({ view }: { view: ReviewView }) {
   );
 }
 
+/** ✓ Checked, next (X): marks the page and moves on in the filter (§8.4). */
+export function CheckButton({
+  view,
+  size = "sm",
+}: {
+  view: ReviewView;
+  size?: "sm" | "md";
+}) {
+  if (!view.canCheck) return null;
+  const entry = view.entryAt(view.state.index);
+  const disabled =
+    view.state.phase.kind !== "reading" ||
+    view.state.filter === "failed" ||
+    entry.output === null;
+  return (
+    <Button
+      variant="primary"
+      size={size}
+      xstyle={phoneTouch.rail}
+      disabled={disabled}
+      aria-keyshortcuts="X"
+      title={
+        entry.mark?.state === "checked" && entry.mark.by
+          ? t("review.checkedBy", { name: entry.mark.by })
+          : undefined
+      }
+      data-review-check=""
+      onClick={() => view.dispatch({ type: "check" })}
+    >
+      <Check size={14} aria-hidden="true" />
+      {t("review.check")}
+    </Button>
+  );
+}
+
 function MoreMenu({ view }: { view: ReviewView }) {
-  if (!view.onShowOnCanvas) return null;
+  const entry = view.entryAt(view.state.index);
+  const reading = view.state.phase.kind === "reading";
+  const canUncheck = Boolean(view.canCheck && entry.mark && reading);
+  const canRemove = Boolean(
+    view.corrections &&
+    entry.correction &&
+    reading &&
+    view.editing?.available &&
+    !view.editing.disabled,
+  );
+  if (!view.onShowOnCanvas && !canUncheck && !canRemove) return null;
   return (
     <Menu>
       <MenuTrigger
@@ -287,9 +333,21 @@ function MoreMenu({ view }: { view: ReviewView }) {
         <MoreHorizontal size={16} />
       </MenuTrigger>
       <MenuContent align="end">
-        <MenuItem onClick={view.onShowOnCanvas}>
-          {t("canvas.showOnCanvas")}
-        </MenuItem>
+        {canUncheck ? (
+          <MenuItem onClick={() => view.dispatch({ type: "uncheck" })}>
+            {t("review.uncheck")}
+          </MenuItem>
+        ) : null}
+        {canRemove ? (
+          <MenuItem onClick={view.corrections?.remove}>
+            {t("review.remove")}
+          </MenuItem>
+        ) : null}
+        {view.onShowOnCanvas ? (
+          <MenuItem onClick={view.onShowOnCanvas}>
+            {t("canvas.showOnCanvas")}
+          </MenuItem>
+        ) : null}
       </MenuContent>
     </Menu>
   );
@@ -335,6 +393,7 @@ export function ReviewHeader({
       <span aria-hidden="true" {...stylex.props(s.divider)} />
       <FilterControl view={view} />
       <span {...stylex.props(s.spacer)} />
+      <CheckButton view={view} />
       <MoreMenu view={view} />
     </div>
   );
