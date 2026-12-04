@@ -144,7 +144,18 @@ export interface RoomInstanceState extends RoomInstanceKey {
   readonly fingerprint: string;
   readonly last_result_fingerprint: string | null;
   readonly error: string | null;
+  /**
+   * Why it failed (B1), read tolerantly: any string, so a code added later
+   * reads as `internal` in failure-copy. Null on a pre-0007 failure, absent on
+   * an older server.
+   */
+  readonly error_code?: string | null;
+  /** The failure's detail (a secret name, a port, a field), or null. */
+  readonly error_detail?: FailureDetailRecord | null;
 }
+
+/** A failure's JSON detail as the server sends it. */
+export type FailureDetailRecord = Readonly<Record<string, unknown>>;
 
 export interface RoomReadyMessage {
   readonly protocol_version: 1;
@@ -178,6 +189,8 @@ export interface RunFinishedMessage {
   readonly run_id: string;
   readonly status: TerminalRunStatus;
   readonly error: string | null;
+  readonly error_code?: string | null;
+  readonly error_detail?: FailureDetailRecord | null;
 }
 
 export interface NodeProgressMessage {
@@ -371,6 +384,23 @@ function optionalString(value: unknown): string | null | undefined {
   return isString(value) ? value : undefined;
 }
 
+/**
+ * `error_code` / `error_detail`, tolerant: a field of the wrong shape reads as
+ * null rather than failing the frame, because the raw `error` still carries it.
+ */
+function parseFailureFields(value: Record<string, unknown>): {
+  error_code: string | null;
+  error_detail: FailureDetailRecord | null;
+} {
+  return {
+    error_code: isString(value.error_code) ? value.error_code : null,
+    error_detail:
+      isRecord(value.error_detail) && !Array.isArray(value.error_detail)
+        ? value.error_detail
+        : null,
+  };
+}
+
 function parseParticipant(value: unknown): PresenceParticipant | null {
   if (!isRecord(value)) return null;
   const actor = parseActor(value.actor);
@@ -543,6 +573,7 @@ function parseInstanceState(value: unknown): RoomInstanceState | null {
     fingerprint: value.fingerprint,
     last_result_fingerprint: lastResult ?? null,
     error: error ?? null,
+    ...parseFailureFields(value),
   };
 }
 
@@ -764,6 +795,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
       run_id: raw.run_id,
       status,
       error: error ?? null,
+      ...parseFailureFields(raw),
     };
   }
 

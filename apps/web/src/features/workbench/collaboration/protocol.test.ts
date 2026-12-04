@@ -114,3 +114,67 @@ describe("parseServerRoomMessage room.ready node_progress", () => {
     });
   });
 });
+
+describe("parseServerRoomMessage failure codes", () => {
+  const failed = {
+    project_id: "project",
+    graph_id: "graph",
+    call_path: [],
+    node_id: "ocr",
+    map_index: null,
+    state: "failed",
+    fingerprint: "fp",
+    last_result_fingerprint: null,
+    error: "Node 'ocr' could not build the service (NodeSecretUnavailable)",
+  };
+
+  it("reads an instance's error_code and error_detail", () => {
+    const parsed = parseServerRoomMessage(
+      roomReady({
+        instances: [
+          {
+            ...failed,
+            error_code: "missing_key",
+            error_detail: { secret_name: "api_key", node_id: "mistral" },
+          },
+        ],
+      }),
+    );
+    if (parsed?.type !== "room.ready") throw new Error("not ready");
+    expect(parsed.instances[0]).toMatchObject({
+      error_code: "missing_key",
+      error_detail: { secret_name: "api_key", node_id: "mistral" },
+    });
+  });
+
+  it("reads a pre-0007 failure, or a malformed detail, as null without refusing the frame", () => {
+    const parsed = parseServerRoomMessage(
+      roomReady({
+        instances: [failed, { ...failed, node_id: "b", error_detail: [1] }],
+      }),
+    );
+    if (parsed?.type !== "room.ready") throw new Error("not ready");
+    expect(parsed.instances.map((item) => item.error_code)).toEqual([
+      null,
+      null,
+    ]);
+    expect(parsed.instances[1]?.error_detail).toBeNull();
+  });
+
+  it("keeps an unknown code as written so the reader can call it internal", () => {
+    const parsed = parseServerRoomMessage({
+      protocol_version: 1,
+      type: "run.finished",
+      run_id: "run",
+      status: "failed",
+      error: "boom",
+      error_code: "something_new",
+      error_detail: { failed_steps: 2 },
+    });
+    expect(parsed).toMatchObject({
+      type: "run.finished",
+      error_code: "something_new",
+      error_detail: { failed_steps: 2 },
+    });
+  });
+});

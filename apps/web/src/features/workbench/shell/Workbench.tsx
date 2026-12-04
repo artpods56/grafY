@@ -111,7 +111,7 @@ import { LargeRunDialog, type LargeRun } from "./run/LargeRunDialog";
 import { RunButton } from "./run/RunButton";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
-import { legacyFailureCopy } from "./run/legacy-failure-text";
+import { readFailureCopy } from "./run/read-failure";
 import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
 import { useRunFlow } from "./run/use-run-flow";
 import type { CommandId } from "./commands/registry";
@@ -1540,17 +1540,25 @@ function WorkbenchBody({
       nodes.find((node) => nodeInstanceStates[node.id]?.state === "failed")?.id;
     const failedNode = nodes.find((node) => node.id === failedId);
     const copy = failedNode
-      ? legacyFailureCopy(nodeInstanceStates[failedNode.id]?.error, {
-          step: failedNode.data.spec.title,
-          titleOf: (id) =>
-            nodes.find((node) => node.id === id)?.data.spec.title,
-          inputTitleOf: (id, portName) =>
-            nodes
-              .find((node) => node.id === id)
-              ?.data.spec.inputs.find((port) => port.name === portName)
-              ?.title ?? undefined,
-          engines: runFlow.enginesOf(failedNode.id),
-        })
+      ? readFailureCopy(
+          {
+            code: nodeInstanceStates[failedNode.id]?.error_code,
+            detail: nodeInstanceStates[failedNode.id]?.error_detail,
+            message: nodeInstanceStates[failedNode.id]?.error,
+          },
+          {
+            step: failedNode.data.spec.title,
+            nodeId: failedNode.id,
+            titleOf: (id) =>
+              nodes.find((node) => node.id === id)?.data.spec.title,
+            inputTitleOf: (id, portName) =>
+              nodes
+                .find((node) => node.id === id)
+                ?.data.spec.inputs.find((port) => port.name === portName)
+                ?.title ?? undefined,
+            engines: runFlow.enginesOf(failedNode.id),
+          },
+        )
       : null;
     const actions: NoticeAction[] = [];
     if (copy && failedNode) {

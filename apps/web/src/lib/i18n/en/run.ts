@@ -69,6 +69,7 @@ export const run = {
 
   "failure.missingKey": "{step} couldn't start: {engine} needs an API key.",
   "failure.keyRejected": "{engine} didn't accept the API key “{key}”.",
+  "failure.keyRejectedUnnamed": "{engine} didn't accept its API key.",
   "failure.missingEngine": "{step} has no engine.",
   "failure.missingInput": "{step} needs “{input}” before it can run.",
   "failure.itemsFailed": {

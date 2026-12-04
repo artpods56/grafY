@@ -97,10 +97,8 @@ import {
   type RoomInstanceState,
 } from "../collaboration/protocol";
 import { actorColor } from "../collaboration/remote-selection";
-import {
-  legacyFailureCopy,
-  type LegacyFailureContext,
-} from "./run/legacy-failure-text";
+import type { FailureContext } from "./run/failure-copy";
+import { readFailureCopy } from "./run/read-failure";
 import type { CanvasSelection } from "../authoring/workbench-canvas-selection";
 
 function cellNodeStatus(
@@ -575,7 +573,7 @@ export function buildAppendixSpec({
   registry?: NodeRegistry | null;
   nowMs?: number;
   /** Names the ids a failure message carries (engines, other steps). */
-  failureContext?: Omit<LegacyFailureContext, "step">;
+  failureContext?: Omit<FailureContext, "step" | "nodeId">;
 }): CellExecutionAppendixSpec | undefined {
   const resolvedStatus = status ?? cellNodeStatus(node, instance).status;
   const { run, execution, layout, spec, artifactTypeBindings } = node.data;
@@ -592,10 +590,14 @@ export function buildAppendixSpec({
     const raw = instance?.error || execution.error || run?.error || "";
     // The status sentence from failure-copy (§7.4): never an id or a class
     // name; the raw text stays out of the card.
-    const error = legacyFailureCopy(raw, {
-      step: spec.title,
-      ...failureContext,
-    }).sentence;
+    const error = readFailureCopy(
+      {
+        code: instance?.error ? instance.error_code : null,
+        detail: instance?.error_detail,
+        message: raw,
+      },
+      { step: spec.title, nodeId: node.id, ...failureContext },
+    ).sentence;
     const completedAtLabel =
       run?.status === "failed" &&
       (!instance?.error || instance.error === run.error)

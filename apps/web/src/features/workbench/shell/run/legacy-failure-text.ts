@@ -1,29 +1,19 @@
 import {
   failureCopy,
+  type FailureContext,
   type FailureCopy,
   type FailureFacts,
 } from "./failure-copy";
 
 /**
- * Today's failure messages, read into `failure-copy`'s shape until the server
- * sends `error_code` + `error_detail` (B1, slice 09). Anything this does not
+ * Failure messages recorded before migration 0007 (`error_code` null), read
+ * into `failure-copy`'s shape (§16 S-5; delete per §17 D-a). Anything this does not
  * recognise is `internal`: the raw text never reaches a person, because it can
  * hold node ids and exception class names.
  */
 
-export interface LegacyFailureContext {
-  /** The failed step's title. */
-  readonly step: string;
-  /** A node's title, for the ids today's messages carry. */
-  readonly titleOf?: (nodeId: string) => string | undefined;
-  /** An input's title on a node, for the port names today's messages carry. */
-  readonly inputTitleOf?: (
-    nodeId: string,
-    portName: string,
-  ) => string | undefined;
-  /** The engines wired into the failed step: the first names a key failure. */
-  readonly engines?: readonly { readonly id: string; readonly title: string }[];
-}
+/** The same names `failure-copy` reads a structured failure with. */
+export type LegacyFailureContext = FailureContext;
 
 /** `_service_build_error` (`node_runner.py:344-354`). */
 const SERVICE_BUILD =
