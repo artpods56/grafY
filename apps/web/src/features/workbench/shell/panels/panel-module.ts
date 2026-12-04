@@ -21,6 +21,31 @@ export interface PanelContext {
     graphId: string,
     resultFingerprint: string | null,
   ) => void;
+  /** The Runs panel's own inputs; absent in tests and the sandbox. */
+  readonly runs?: RunsPanelContext;
+}
+
+/** What the Runs panel reads beyond the shared context (§7.3). */
+export interface RunsPanelContext {
+  /** Bumped by the room on `run.started` / `run.finished`. */
+  readonly revision: number;
+  /** True while the room carries Run pushes (no poll needed). */
+  readonly live: boolean;
+  readonly offline: boolean;
+  readonly currentUserId: string | null;
+  readonly graphNames: Readonly<Record<string, string>>;
+  /** `start_run`: Run, Run again. */
+  readonly canStart: boolean;
+  /** `cancel_run`: Stop on others' Runs too. */
+  readonly canCancel: boolean;
+  /** This tab's Run, which Stop withdraws through the Run flow. */
+  readonly ownRunId: string | null;
+  readonly cancellingRunIds: ReadonlySet<string>;
+  readonly onStop: (runId: string) => void;
+  /** Run the out-of-date steps (the empty state's Run). */
+  readonly onRun: () => void;
+  /** Run these steps again (`runs.runAgain`). */
+  readonly onRunAgain: (graphId: string, nodeIds: readonly string[]) => void;
 }
 
 /** The facts a badge is read from (§4 F5). Later slices add their own. */

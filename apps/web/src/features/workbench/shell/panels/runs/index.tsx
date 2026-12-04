@@ -1,26 +1,13 @@
 import { History } from "lucide-react";
 
-import { ExecutionHistoryDrawer } from "../../../execution/ExecutionHistoryDrawer";
-import { t } from "@/lib/i18n";
-import type { PanelContext, PanelModule } from "../panel-module";
-import { PanelMessage } from "../PanelMessage";
+import type { PanelModule } from "../panel-module";
 
-/** Runs (§4 F9). Until slice 08 it hosts the run list. */
-function RunsBody({ workspaceId, projectId, graphId }: PanelContext) {
-  if (projectId === null) return <PanelMessage>{t("runs.draft")}</PanelMessage>;
-  return (
-    <ExecutionHistoryDrawer
-      key={projectId}
-      workspaceId={workspaceId}
-      projectId={projectId}
-      graphId={graphId}
-    />
-  );
-}
+import { RunsPanel } from "./RunsPanel";
 
+/** Runs (§4 F9, §7.3): the Project's executions list. */
 export const runsPanel: PanelModule = {
   titleKey: "panel.runs",
   icon: History,
-  Body: RunsBody,
+  Body: RunsPanel,
   badge: ({ running }) => (running ? { kind: "ring" } : null),
 };
