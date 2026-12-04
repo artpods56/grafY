@@ -68,8 +68,11 @@ need keep their pointers, because those results are what those nodes currently c
 - In-flight state lives in the single API owner. On startup every `running` Run, in
   every Workspace, is marked `interrupted`; stored results stay fresh, so a rerun
   resumes from the fresh frontier.
+- A mapped step remembers each finished item in `map_item_results` (ADR 0027), keyed by
+  its item base and the item's artifact ids; a re-run reads only the items it has no
+  row for. `GRAFY_MAP_ITEM_MEMO=false` turns that off.
 - The result store has no garbage collection yet. That is required before production
-  use and is tracked separately.
+  use and is tracked separately; `map_item_results` rows will be among its roots.
 
 ## Verify a change here
 
