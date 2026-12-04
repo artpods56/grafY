@@ -191,6 +191,7 @@ import {
 } from "./canvas-controller-model";
 import { isOnCanvasPane } from "./canvas-dom-contract";
 import { fitObstacles } from "./fit-obstacles";
+import { planStepPlacement, visibleCentre } from "./placement";
 import type { PresenceAwareCellCanvasProps } from "./PresenceAwareCellCanvas";
 import { useCardCommands } from "./card-commands";
 import { t } from "@/lib/i18n";
@@ -1112,13 +1113,47 @@ export function useCanvasController({
     [openGraphId, projectGraphs],
   );
 
-  /** Adds a node with its corner at `at`, else centred on the canvas. */
+  /**
+   * Where a step added without a point lands: one cell right of the one
+   * selected card, else the visible centre of the canvas, on free cells.
+   */
+  const newStepPosition = React.useCallback((): XYPosition => {
+    const box = canvasSectionRef.current?.getBoundingClientRect();
+    const screen =
+      box && box.width > 0
+        ? visibleCentre(
+            {
+              left: box.left,
+              top: box.top,
+              right: box.right,
+              bottom: box.bottom,
+            },
+            fitObstacles(),
+          )
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const centre = screenToCanvasPoint(screen) ?? { x: 600, y: 280 };
+    const [only] = selectedNodeIds;
+    return planStepPlacement({
+      centre,
+      cards:
+        cellScene?.graph.cards.map((card) => ({
+          id: card.id,
+          col: card.col,
+          row: card.row,
+          widthCells: card.widthCells,
+          heightCells: card.heightCells,
+        })) ?? [],
+      selectedCardId:
+        selectedNodeIds.length === 1 && only !== undefined ? only : null,
+    });
+  }, [canvasSectionRef, cellScene, screenToCanvasPoint, selectedNodeIds]);
+
+  /** Adds a node with its corner at `at`, else by `newStepPosition`. */
   const addCatalogNode = React.useCallback(
     (spec: NodeSpec, at?: XYPosition) => {
       const id = `node-${createUuid()}`;
       const place = at ?? libraryInsertAt;
-      const center = canvasCenter({ x: 600, y: 280 });
-      const position = place ?? { x: center.x - 140, y: center.y - 110 };
+      const position = place ?? newStepPosition();
       const data = newCatalogNodeData(spec);
       applyAuthoringCommands([addNodeCommand(id, data, position)]);
       canvasSelection.selectOnly({ nodeIds: [id] });
@@ -1127,11 +1162,11 @@ export function useCanvasController({
     },
     [
       applyAuthoringCommands,
-      canvasCenter,
       canvasSelection,
       closeContextualDiscovery,
       libraryInsertAt,
       newCatalogNodeData,
+      newStepPosition,
       setLibraryOpen,
     ],
   );
