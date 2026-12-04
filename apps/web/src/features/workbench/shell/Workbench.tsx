@@ -48,7 +48,10 @@ import {
 } from "./initiatingGraphPlacement";
 import { workbenchStyles as s } from "./Workbench.styles";
 import { isOnCanvasPane } from "./canvas-host/canvas-dom-contract";
-import { fitObstacles } from "./canvas-host/fit-obstacles";
+import {
+  COMPACT_CANVAS_QUERY,
+  fitObstacles,
+} from "./canvas-host/fit-obstacles";
 import {
   PresenceAwareCellCanvas,
   isInlineEditableTiffRegions,
@@ -3857,10 +3860,10 @@ function WorkbenchBody({
     [selectedNodeIds],
   );
   // On a phone a port is a few pixels wide: one selected card with ports gets
-  // a "Connect" button here, at the dock's breakpoints (`s.dockTouch`: 720px
-  // wide, or a phone on its side), which opens the canvas's port chooser. A
-  // desktop keeps the card's "⋯ → Connect…".
-  const phoneCanvas = useMediaQuery("(max-width: 720px), (max-height: 500px)");
+  // a "Connect" button here, at the dock's breakpoints (`dockTouch` in
+  // `toolbar/toolbar.styles.ts`: 720px wide, or a phone on its side), which
+  // opens the canvas's port chooser. A desktop keeps the card's "⋯ → Connect…".
+  const phoneCanvas = useMediaQuery(COMPACT_CANVAS_QUERY);
   const [onlySelectedCardId] = selectedNodeIds;
   const connectCardId =
     phoneCanvas &&

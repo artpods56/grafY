@@ -23,7 +23,12 @@ export const CELL_TOUCH_PAN_ATTR = "data-cell-touch-pan";
 export const EDGE_SELECTOR_PILL_ATTR = "data-edge-selector-pill";
 export const DOCKED_JOIN_ATTR = "data-docked-join";
 export const PIPE_HIT_ATTR = "data-pipe-hit";
-/** An input row a Library drag can drop onto. */
+/**
+ * An input row a Library drag can drop onto. The drop hit-test
+ * (`artifacts/artifact-drop-hit-test.ts`) reads this, the portal flag and the
+ * canvas flag; it may not import the shell, so the contract test pins its
+ * spelling instead.
+ */
 export const INPUT_NODE_ID_ATTR = "data-input-node-id";
 /** A Base UI portal: a popup over the canvas, never the canvas under it. */
 export const BASE_UI_PORTAL_ATTR = "data-base-ui-portal";
@@ -40,12 +45,6 @@ export const CANVAS_FIT_CLEARANCE_SELECTOR = flagSelector(
   CANVAS_FIT_CLEARANCE_ATTR,
 );
 export const CELL_CARD_SELECTOR = flagSelector(CELL_CARD_ATTR);
-export const CELL_TOUCH_PAN_SELECTOR = flagSelector(CELL_TOUCH_PAN_ATTR);
-export const EDGE_SELECTOR_PILL_SELECTOR = `[${EDGE_SELECTOR_PILL_ATTR}]`;
-export const DOCKED_JOIN_SELECTOR = `[${DOCKED_JOIN_ATTR}]`;
-export const PIPE_HIT_SELECTOR = `[${PIPE_HIT_ATTR}]`;
-export const INPUT_NODE_ID_SELECTOR = `[${INPUT_NODE_ID_ATTR}]`;
-export const BASE_UI_PORTAL_SELECTOR = `[${BASE_UI_PORTAL_ATTR}]`;
 
 /** Spread on shell chrome that sits inside the canvas. */
 export const canvasChromeProps = {

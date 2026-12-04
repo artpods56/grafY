@@ -68,6 +68,13 @@ describe("canvas DOM contract", () => {
     expect(BASE_UI_PORTAL_ATTR).toBe("data-base-ui-portal");
   });
 
+  it("matches the Library drop hit-test, which may not import the shell", () => {
+    const hitTest = source("../../artifacts/artifact-drop-hit-test.ts");
+    expect(hitTest).toContain(`"[${INPUT_NODE_ID_ATTR}]"`);
+    expect(hitTest).toContain(`"[${BASE_UI_PORTAL_ATTR}]"`);
+    expect(hitTest).toContain(`'${CELL_CANVAS_SELECTOR}'`);
+  });
+
   it("builds selectors that match the flag value", () => {
     document.body.innerHTML = `
       <div data-cell-canvas="true">
