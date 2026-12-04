@@ -6,6 +6,7 @@ import {
   TOUCH_LONG_PRESS_MS,
   TOUCH_SLOP_PX,
 } from "../../cell-canvas/cell-canvas-interaction-reducer";
+import { CELL_CARD_SELECTOR } from "../canvas-host/canvas-dom-contract";
 import {
   canvasMenuTarget,
   wantsNativeMenu,
@@ -187,7 +188,7 @@ export function useCanvasMenuTrigger(
       if (!asked || !(event.target instanceof Element)) return;
       if (wantsNativeMenu(event.target)) return;
       const focused = event.target;
-      const node = focused.closest('[data-cell-card="true"]');
+      const node = focused.closest(CELL_CARD_SELECTOR);
       const box = (node ?? event.currentTarget).getBoundingClientRect();
       const target = node ? canvasMenuTarget(node) : { kind: "pane" as const };
       if (!target) return;

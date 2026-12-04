@@ -1,3 +1,12 @@
+import {
+  CELL_CARD_ID_ATTR,
+  CELL_CARD_SELECTOR,
+  DOCKED_JOIN_ATTR,
+  EDGE_SELECTOR_PILL_ATTR,
+  PIPE_HIT_ATTR,
+  isOnCanvasPane,
+} from "../canvas-host/canvas-dom-contract";
+
 /**
  * What a right-click on the canvas landed on. The canvas menu opens on the
  * thing under the pointer: a node, the multi-selection's frame, an edge, or
@@ -30,26 +39,22 @@ export function wantsNativeMenu(element: Element): boolean {
 
 /** The canvas thing under `element`, or null for chrome that sits on the canvas. */
 export function canvasMenuTarget(element: Element): CanvasMenuTarget | null {
-  if (!element.closest('[data-cell-canvas="true"]')) return null;
-  if (element.closest('[data-cell-canvas-chrome="true"]')) return null;
-  const card = element.closest<HTMLElement>('[data-cell-card="true"]');
+  if (!isOnCanvasPane(element)) return null;
+  const card = element.closest<HTMLElement>(CELL_CARD_SELECTOR);
   if (card) {
-    const nodeId = card.getAttribute("data-card-id");
+    const nodeId = card.getAttribute(CELL_CARD_ID_ATTR);
     return nodeId ? { kind: "node", nodeId } : null;
   }
-  const pill = element.closest<HTMLElement>("[data-edge-selector-pill]");
-  if (pill) {
-    const edgeId = pill.getAttribute("data-edge-selector-pill");
-    return edgeId ? { kind: "edge", edgeId } : null;
-  }
-  const join = element.closest<HTMLElement>("[data-docked-join]");
-  if (join) {
-    const edgeId = join.getAttribute("data-docked-join");
-    return edgeId ? { kind: "edge", edgeId } : null;
-  }
-  const pipeHit = element.closest<HTMLElement>("[data-pipe-hit]");
-  if (pipeHit) {
-    const edgeId = pipeHit.getAttribute("data-pipe-hit");
+  // A pipe's selector pill, its docked join and its hit path each carry the
+  // edge id as the attribute's value.
+  for (const attribute of [
+    EDGE_SELECTOR_PILL_ATTR,
+    DOCKED_JOIN_ATTR,
+    PIPE_HIT_ATTR,
+  ]) {
+    const part = element.closest<HTMLElement>(`[${attribute}]`);
+    if (!part) continue;
+    const edgeId = part.getAttribute(attribute);
     return edgeId ? { kind: "edge", edgeId } : null;
   }
   return { kind: "pane" };
