@@ -24,7 +24,9 @@ EXPECTED_BUILTIN_OPERATORS = {
     ("sequence.count", 1),
     ("sequence.slice", 1),
     ("sequence.item_at", 1),
+    ("sequence.apply_corrections", 1),
     ("value.integer", 1),
+    ("value.apply_correction", 1),
     ("text.input", 1),
     ("schema.builder", 1),
     ("table.concat", 1),
@@ -84,7 +86,7 @@ def test_file_plugins_install_alongside_builtin_artifact_contracts() -> None:
 def test_application_catalog_has_explicit_descriptions() -> None:
     registry = build_application_registry()
 
-    assert len(registry.nodes) == 60
+    assert len(registry.nodes) == 62
     for node in registry.nodes:
         assert node.description.strip(), node.key
         assert "ABC" not in node.description, node.key
