@@ -228,7 +228,13 @@ scoped by Workspace. Entries are never mutated. Failures are recorded on the
 instance, not in the store. The only mutable per-instance record is its pointer to
 the last result and last failure, so a stale node keeps showing what it last
 produced. The store subsumes the invocation cache and the materialized output
-binding. It has no garbage collection yet.
+binding. Beside results it remembers each finished item of a mapped step under an
+item key: the step's fingerprint with its mapped inputs masked, plus the ids of
+the artifacts that item reads, plus its position only for an `index_sensitive`
+operator (ADR 0027). A remembered item is never run again, so removing,
+reordering or adding items reads only what is new, and any other change to the
+step or its other inputs reads every item. It has no garbage collection yet;
+remembered items will be one of its roots.
 
 ### Instance state
 
@@ -699,7 +705,10 @@ Ordered sequence consumers that need cross-item context receive a `direct` MANY
 input and execute once. `map` is reserved for invocations whose items are
 independent; it never assembles items into one value, so mapping prompt messages
 into a completion runs one single-message conversation per message rather than
-building one conversation. Node results are whole-node entries in the result store, not per-item checkpoints.
+building one conversation. Node results are whole-node entries in the result
+store; each finished item is also remembered on its own (see Result store), so a
+mapped step that stopped or failed part way reads only its unfinished items when
+it runs again.
 
 A mapped step runs every item to the end: one failed item does not stop the
 others. If any item failed, the step fails with `items_failed`, whose detail lists
