@@ -78,11 +78,8 @@ export function runWhat(
   if (run.targets.length === 0) return t("runs.what.all");
   const [first] = run.targets;
   const step = (first && nodeTitles[first.node_id]) ?? t("runs.what.unknown");
-  return t("runs.what.steps", {
-    count: run.targets.length,
-    step,
-    more: run.targets.length - 1,
-  });
+  if (run.targets.length === 1) return step;
+  return t("runs.what.more", { count: run.targets.length - 1, step });
 }
 
 export function runBy(

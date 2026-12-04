@@ -765,7 +765,8 @@ export function buildWorkbenchCellScene({
   const inputTitleOf = (nodeId: string, portName: string) =>
     nodeById
       .get(nodeId)
-      ?.data.spec.inputs.find((port) => port.name === portName)?.title;
+      ?.data.spec.inputs.find((port) => port.name === portName)?.title ??
+    undefined;
   for (const node of nodes) {
     const instance = nodeInstanceStates[node.id];
     const isProvider = isServiceProviderNode(node.data.spec);

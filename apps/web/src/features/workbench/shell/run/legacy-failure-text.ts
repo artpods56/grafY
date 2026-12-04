@@ -29,7 +29,8 @@ export interface LegacyFailureContext {
 const SERVICE_BUILD =
   /^Node '([^']+)' could not build the service from node '([^']+)' \(([A-Za-z_][\w.]*)\)$/;
 /** A node's own failure, wrapped by the runner (`operator_failure` and kin). */
-const OPERATOR_FAILURE = /^Node '[^']+' operator \S+ failed \((\w+)\): (.+)$/s;
+const OPERATOR_FAILURE =
+  /^Node '[^']+' operator \S+ failed \((\w+)\): ([\s\S]+)$/;
 const SECRET_UNAVAILABLE =
   /node secret is not configured|NodeSecretUnavailable/i;
 const MISSING_INPUT =

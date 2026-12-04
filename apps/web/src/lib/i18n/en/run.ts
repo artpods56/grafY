@@ -130,7 +130,10 @@ export const run = {
   "runs.status.interrupted": "Interrupted",
   "runs.what.all": "All out-of-date steps",
   "runs.what.unknown": "A step",
-  "runs.what.steps": { one: "{step}", other: "{step} and {more} more" },
+  "runs.what.more": {
+    one: "{step} and {count} more",
+    other: "{step} and {count} more",
+  },
   "runs.by.you": "by you",
   "runs.by.name": "by {name}",
   "runs.empty": "No runs yet. Press Run to update your steps.",

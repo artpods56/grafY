@@ -1547,7 +1547,8 @@ function WorkbenchBody({
           inputTitleOf: (id, portName) =>
             nodes
               .find((node) => node.id === id)
-              ?.data.spec.inputs.find((port) => port.name === portName)?.title,
+              ?.data.spec.inputs.find((port) => port.name === portName)
+              ?.title ?? undefined,
           engines: runFlow.enginesOf(failedNode.id),
         })
       : null;
