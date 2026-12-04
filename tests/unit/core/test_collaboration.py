@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
+from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
     AddCallNodeCommand,
     AddEdgeCommand,
@@ -1814,3 +1814,86 @@ def test_project_export_document_validates_envelope() -> None:
                 "document": doc.model_dump(mode="json"),
             }
         )
+
+
+def _corrections_graph() -> GraphDocument:
+    """A list step with two corrections and a single step with one (ADR 0028)."""
+
+    text = ArtifactTypeKey("scalar.text", 1)
+    corrected = [ArtifactRef.from_key(artifact_id=uuid4(), key=text) for _ in range(2)]
+    entries = [
+        {"source_id": f"scan-{index}", "based_on": str(uuid4())} for index in range(2)
+    ]
+    return GraphDocument(
+        nodes=(
+            GraphNode(
+                kind="builtin",
+                id="corrections",
+                operator_id="sequence.apply_corrections",
+                operator_version=1,
+                position=GraphPoint(x=0, y=0),
+                config={"entries": entries},
+            ),
+            GraphNode(
+                kind="builtin",
+                id="summary-corrections",
+                operator_id="value.apply_correction",
+                operator_version=1,
+                position=GraphPoint(x=0, y=0),
+                config={"entries": [{"source_id": None, "based_on": str(uuid4())}]},
+            ),
+            # Another operator's "entries" are its own setting, not corrections.
+            _node("other", config={"entries": ["keep"]}),
+        ),
+        origins=(
+            GraphOrigin(
+                id="corrections-corrected",
+                to_node="corrections",
+                to_port="corrected",
+                value=ArtifactRefSequence.from_key(key=text, item_refs=corrected),
+            ),
+            GraphOrigin(
+                id="summary-corrected",
+                to_node="summary-corrections",
+                to_port="corrected",
+                value=corrected[0],
+            ),
+        ),
+    )
+
+
+def _corrections_project() -> ProjectDocument:
+    return ProjectDocument(
+        graphs=(GraphDefinition(id="main", name="Main", document=_corrections_graph()),)
+    )
+
+
+def _entries(document: ProjectDocument) -> dict[str, object]:
+    return {
+        node.id: node.config_dict().get("entries")
+        for node in document.get_graph("main").document.nodes
+    }
+
+
+def test_portable_export_clears_corrections_and_counts_them() -> None:
+    sanitized, summary = sanitize_project_for_portable_transfer(_corrections_project())
+
+    assert summary.stripped_corrections == 3
+    assert summary.stripped_origins == 2
+    assert _entries(sanitized) == {
+        "corrections": [],
+        "summary-corrections": [],
+        "other": ["keep"],
+    }
+    assert sanitized.get_graph("main").document.origins == ()
+
+
+def test_cross_workspace_copy_clears_corrections_without_a_count() -> None:
+    copied = sanitize_project_for_cross_workspace_copy(_corrections_project())
+
+    assert _entries(copied) == {
+        "corrections": [],
+        "summary-corrections": [],
+        "other": ["keep"],
+    }
+    assert copied.get_graph("main").document.origins == ()
