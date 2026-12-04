@@ -135,9 +135,11 @@ export const shell = {
   "help.key.alt": "Alt",
   "help.key.delete": "Delete",
   "help.key.escape": "Esc",
+  "help.key.enter": "Enter",
 
   "help.group.canvas": "Canvas",
   "help.group.selection": "Selection",
+  "help.group.run": "Running",
   "help.group.graph": "Graphs",
   "help.group.panels": "Panels",
   "help.group.help": "Help",
