@@ -87,11 +87,14 @@ export function CanvasCleanupNotice({
   lead,
   onUndo,
   onDismiss,
+  regionLabel = "Canvas cleanup",
 }: {
   noticeKey: string | null;
   lead: string | null;
   onUndo: () => void;
   onDismiss: () => void;
+  /** The notice region's name; the Delete notice reuses this toast until 06c. */
+  regionLabel?: string;
 }) {
   return (
     <Toast.Provider timeout={10_000} limit={1}>
@@ -100,6 +103,7 @@ export function CanvasCleanupNotice({
         lead={lead}
         onUndo={onUndo}
         onDismiss={onDismiss}
+        regionLabel={regionLabel}
       />
     </Toast.Provider>
   );
@@ -110,11 +114,13 @@ function CanvasCleanupToast({
   lead,
   onUndo,
   onDismiss,
+  regionLabel,
 }: {
   noticeKey: string | null;
   lead: string | null;
   onUndo: () => void;
   onDismiss: () => void;
+  regionLabel: string;
 }) {
   const { add, close, toasts } = Toast.useToastManager();
   const leadRef = React.useRef(lead);
@@ -153,7 +159,7 @@ function CanvasCleanupToast({
   return (
     <Toast.Portal>
       <Toast.Viewport
-        aria-label="Canvas cleanup"
+        aria-label={regionLabel}
         data-canvas-cleanup-notice="true"
         {...stylex.props(s.viewport)}
       >

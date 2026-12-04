@@ -608,7 +608,6 @@ function WorkbenchBody({
     addCatalogNode,
     canvasCenter,
     cleanup,
-    removeCellElements,
     uploadFilesOntoCanvas,
   } = canvas;
 
@@ -758,7 +757,7 @@ function WorkbenchBody({
       }),
     deleteEdge: (edgeId) => {
       if (!canvasReady || !localAuthoringEnabled || running) return;
-      removeCellElements([], [edgeId]);
+      canvas.removeWithUndo([], [edgeId]);
     },
   };
 
@@ -1071,6 +1070,9 @@ function WorkbenchBody({
         cleanupNotice={cleanup.toast}
         onUndoCleanup={cleanup.undo}
         onDismissCleanup={cleanup.dismissToast}
+        deleteNotice={canvas.deleteUndo.notice}
+        onUndoDelete={canvas.deleteUndo.undo}
+        onDismissDelete={canvas.deleteUndo.dismiss}
       />
 
       {runsTarget ? (

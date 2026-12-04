@@ -24,9 +24,15 @@ vi.mock("../GlobalIssueToastList", () => ({
 vi.mock("../EngineConnectNotice", () => ({
   EngineConnectNotice: double("engine-connect"),
 }));
-vi.mock("../CanvasCleanupNotice", () => ({
-  CanvasCleanupNotice: double("cleanup"),
-}));
+vi.mock("../CanvasCleanupNotice", () => {
+  const cleanup = double("cleanup");
+  const remove = double("delete");
+  // The Delete notice reuses the cleanup toast until 06c, named by its region.
+  return {
+    CanvasCleanupNotice: (props: Record<string, unknown>) =>
+      props.regionLabel === "Delete" ? remove(props) : cleanup(props),
+  };
+});
 
 import { NoticeHost, type NoticeHostProps } from "./NoticeHost";
 
@@ -47,7 +53,7 @@ function props(overrides: Partial<NoticeHostProps> = {}): NoticeHostProps {
 }
 
 describe("NoticeHost", () => {
-  it("mounts the four notices in their stacking order", () => {
+  it("mounts the five notices in their stacking order", () => {
     const html = renderToStaticMarkup(<NoticeHost {...props()} />);
     const order = [...html.matchAll(/data-notice="([^"]+)"/g)].map(
       ([, name]) => name,
@@ -57,6 +63,7 @@ describe("NoticeHost", () => {
       "global-issues",
       "engine-connect",
       "cleanup",
+      "delete",
     ]);
   });
 
@@ -68,6 +75,9 @@ describe("NoticeHost", () => {
       globalIssues: [{ id: "run", title: "Run", message: "Failed" }],
       engineConnectLead: "Connected Mistral",
       cleanupNotice: { key: "k", lead: "Tidied 3 cards" },
+      deleteNotice: { key: "d", lead: "Deleted 2 cards." },
+      onUndoDelete: vi.fn(),
+      onDismissDelete: vi.fn(),
     });
     renderToStaticMarkup(<NoticeHost {...hostProps} />);
     expect(seen.props["linked-view"]).toMatchObject({
@@ -89,6 +99,12 @@ describe("NoticeHost", () => {
       lead: "Tidied 3 cards",
       onUndo: hostProps.onUndoCleanup,
       onDismiss: hostProps.onDismissCleanup,
+    });
+    expect(seen.props.delete).toMatchObject({
+      noticeKey: "d",
+      lead: "Deleted 2 cards.",
+      onUndo: hostProps.onUndoDelete,
+      onDismiss: hostProps.onDismissDelete,
     });
   });
 

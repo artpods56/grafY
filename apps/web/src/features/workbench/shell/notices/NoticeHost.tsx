@@ -2,6 +2,8 @@
 
 import { Toast } from "@base-ui/react/toast";
 
+import { t } from "@/lib/i18n";
+
 import type { ArtifactViewerActivity } from "../../artifacts/artifact-interactions";
 import { CanvasCleanupNotice } from "../CanvasCleanupNotice";
 import { EngineConnectNotice } from "../EngineConnectNotice";
@@ -33,6 +35,11 @@ export interface NoticeHostProps {
   cleanupNotice: { key: string; lead: string } | null;
   onUndoCleanup: () => void;
   onDismissCleanup: () => void;
+
+  /** The Delete notice with its Undo, or null when there is none. */
+  deleteNotice?: { key: string; lead: string } | null;
+  onUndoDelete?: () => void;
+  onDismissDelete?: () => void;
 }
 
 /**
@@ -51,6 +58,9 @@ export function NoticeHost({
   cleanupNotice,
   onUndoCleanup,
   onDismissCleanup,
+  deleteNotice = null,
+  onUndoDelete = () => undefined,
+  onDismissDelete = () => undefined,
 }: NoticeHostProps) {
   return (
     <>
@@ -75,6 +85,13 @@ export function NoticeHost({
         lead={cleanupNotice?.lead ?? null}
         onUndo={onUndoCleanup}
         onDismiss={onDismissCleanup}
+      />
+      <CanvasCleanupNotice
+        noticeKey={deleteNotice?.key ?? null}
+        lead={deleteNotice?.lead ?? null}
+        onUndo={onUndoDelete}
+        onDismiss={onDismissDelete}
+        regionLabel={t("notice.deleteRegion")}
       />
     </>
   );

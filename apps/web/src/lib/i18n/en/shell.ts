@@ -130,6 +130,11 @@ export const shell = {
     one: "Deleted {count} card.",
     other: "Deleted {count} cards.",
   },
+  "notice.deletedPipes": {
+    one: "Removed {count} connection.",
+    other: "Removed {count} connections.",
+  },
+  "notice.deleteRegion": "Delete",
   "notice.undo": "Undo",
   "notice.undoFailed":
     "Couldn't undo: someone changed this part of the canvas.",
