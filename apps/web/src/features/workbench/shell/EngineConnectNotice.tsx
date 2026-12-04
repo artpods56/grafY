@@ -11,7 +11,8 @@ const TOAST_ID = "engine-connect";
 const s = stylex.create({
   viewport: {
     position: "fixed",
-    zIndex: 80,
+    // Under the phone rail scrim (55) and kit dialogs (layers.modal, 60).
+    zIndex: 54,
     right: {
       default: "24px",
       "@media (max-width: 720px)":
