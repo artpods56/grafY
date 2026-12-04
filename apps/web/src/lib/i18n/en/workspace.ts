@@ -67,6 +67,7 @@ export const workspace = {
   "library.newFolder": "New folder",
   "library.upload": "Upload",
   "library.outputName": "{step} – {output} – {date}",
+  "library.cardName": "{type} · {id}",
 
   "settings.title": "Settings · {workspace}",
   "settings.close": "Close settings",

@@ -73,7 +73,10 @@ export function libraryNameForCard({
   } else {
     name =
       surface.filename?.trim() ||
-      `${surface.typeLabel} · ${artifactId.slice(0, 8)}`;
+      t("library.cardName", {
+        type: surface.typeLabel,
+        id: artifactId.slice(0, 8),
+      });
   }
   return Array.from(name).slice(0, LIBRARY_NAME_MAX).join("");
 }
