@@ -11,8 +11,9 @@ menu, Graph ▾, sync status, presence), a 64px activity bar down the start edge
 (Files · Steps · Runs, then Help, Settings and Account), one panel host beside
 it, and the canvas in what is left. `WorkspaceLayout` sets
 `:root[data-frame="project"]`, which makes `--grafy-rail-width` 64 (0 on the
-compact tier, where the activity bar becomes a bottom row until the compact
-frame's tab bar replaces it).
+compact tier). On compact (≤ 720 wide or ≤ 500 tall) the frame is a 52px bar
+(‹ · title block · Run), a tab bar (Files · Steps · ＋ · Runs) that a selection
+swaps for the selection action bar, and panels as non-modal bottom sheets.
 
 ## Decisions
 
@@ -54,5 +55,7 @@ frame's tab bar replaces it).
 - No `features/workbench/**` file imports `features/workspaces/graph-actions.ts`
   any more, so it can be deleted once the Projects library is rebuilt.
 - The Runs list is content only; the Runs panel frames it.
-- Phone users inside a Project reach Projects (◆), Files, Steps, Runs, Help,
-  Settings and Account through the interim bottom row.
+- Phone users inside a Project reach Projects (‹), the panels through the tab
+  bar, the adds through ＋, and the project menu, Graphs, Switch project,
+  Workspace, People, Settings, Help and Account through the project sheet
+  behind the title block.
