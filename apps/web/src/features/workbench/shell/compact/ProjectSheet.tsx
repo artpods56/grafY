@@ -3,8 +3,14 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
+  Archive,
   Building2,
+  Copy,
   Download,
+  FolderInput,
+  History,
+  Send,
+  Trash2,
   FolderOpen,
   Inbox,
   Keyboard,
@@ -26,6 +32,7 @@ import { t } from "@/lib/i18n";
 import type { ProjectRoomPresenceStore } from "../../collaboration";
 import { RenameDialog } from "../dialogs/RenameDialog";
 import { usePresencePeople } from "../project-bar/PresenceAvatars";
+import type { OpenProjectActions } from "../project-bar/ProjectMenu";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import {
   workspaceCrumbLabel,
@@ -49,6 +56,8 @@ export interface ProjectSheetProps {
   readonly graphMenu: GraphMenuModel | null;
   readonly onCopyLink: (() => void) | null;
   readonly onExport: (() => void) | null;
+  /** The saved Project's actions (F2); absent for a draft. */
+  readonly projectActions?: OpenProjectActions | null;
   /** Recent Projects and the Workspaces, as the wide crumb menu lists them. */
   readonly crumb: Omit<WorkspaceCrumbMenuProps, "onNavigate">;
   /** Leaves the Project through the leave guard. */
@@ -81,6 +90,7 @@ export function ProjectSheet({
   graphMenu,
   onCopyLink,
   onExport,
+  projectActions = null,
   crumb,
   onNavigate,
   presenceStore,
@@ -122,11 +132,58 @@ export function ProjectSheet({
               onSelect={act(onCopyLink)}
             />
           ) : null}
+          {projectActions ? (
+            <SheetRow
+              icon={<History size={20} />}
+              label={t("project.menu.versionHistory")}
+              onSelect={act(projectActions.onVersionHistory)}
+            />
+          ) : null}
+          {projectActions?.permissions.canDuplicate ? (
+            <SheetRow
+              icon={<Copy size={20} />}
+              label={t("project.menu.duplicate")}
+              onSelect={act(() => projectActions.act("duplicate"))}
+            />
+          ) : null}
+          {projectActions ? (
+            <SheetRow
+              icon={<Send size={20} />}
+              label={t("project.menu.copyToWorkspace")}
+              onSelect={act(() => projectActions.act("copy"))}
+            />
+          ) : null}
           {onExport ? (
             <SheetRow
               icon={<Download size={20} />}
               label={t("project.menu.export")}
               onSelect={act(onExport)}
+            />
+          ) : null}
+          {projectActions?.permissions.canEdit ? (
+            <>
+              <SheetRow
+                icon={<FolderInput size={20} />}
+                label={t("project.menu.moveToFolder")}
+                onSelect={act(() => projectActions.act("move"))}
+              />
+              <SheetRow
+                icon={<Archive size={20} />}
+                label={t(
+                  projectActions.archived
+                    ? "projects.menu.restore"
+                    : "project.menu.archive",
+                )}
+                onSelect={act(() => projectActions.act("archive"))}
+              />
+            </>
+          ) : null}
+          {projectActions?.permissions.canDelete ? (
+            <SheetRow
+              icon={<Trash2 size={20} />}
+              label={t("project.menu.delete")}
+              danger
+              onSelect={act(() => projectActions.act("delete"))}
             />
           ) : null}
 

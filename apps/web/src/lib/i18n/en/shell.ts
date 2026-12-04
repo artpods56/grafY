@@ -48,8 +48,6 @@ export const shell = {
   "graph.duplicate": "Duplicate graph",
   "graph.delete": "Delete graph…",
   "graph.main": "Main",
-  "graph.delete.confirmNoHistory":
-    "Delete “{name}”? This can't be undone from here.",
   "graph.delete.confirm":
     "Delete “{name}”? You can bring it back from Version history.",
   "graph.delete.refused":

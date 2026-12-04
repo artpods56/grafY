@@ -148,7 +148,7 @@ export function GraphMenu({ menu }: { menu: GraphMenuModel }) {
         title={t("graph.delete.title")}
         message={
           dialog?.kind === "delete"
-            ? t("graph.delete.confirmNoHistory", { name: dialog.name })
+            ? t("graph.delete.confirm", { name: dialog.name })
             : ""
         }
         confirmLabel={t("app.dialog.delete")}
