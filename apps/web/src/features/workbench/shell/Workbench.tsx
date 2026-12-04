@@ -32,6 +32,8 @@ import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
 import { DialogHost } from "./dialogs/DialogHost";
+import { collectMenuEntry } from "./session/selection-model";
+import { useSelectionModel } from "./session/useSelectionModel";
 import { useShellUi } from "./session/useShellUi";
 import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
 import { NoticeHost } from "./notices/NoticeHost";
@@ -46,7 +48,6 @@ import type { CanvasMenuRequest } from "./canvas-menu/canvas-menu-target";
 import { useCanvasMenuTrigger } from "./canvas-menu/useCanvasMenuTrigger";
 import { type ContextualDiscoverySession } from "../cell-canvas/ContextualNodeDiscovery";
 import { createUuid } from "@/features/workbench/authoring/uuid";
-import { artifactGroupingDisabledReason } from "../artifacts/artifact-grouping";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { usePublishWorkbenchChrome } from "./WorkbenchChromeContext";
 import { useSharedViewLink } from "./useSharedViewLink";
@@ -56,7 +57,6 @@ import {
   CanvasLabProvider,
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
-import { validateConfig } from "../config-ui/config-schema";
 import { useNodeSecrets } from "../execution/useNodeSecrets";
 import { useWorkbenchAuthoringReducer } from "../authoring/useWorkbenchAuthoringReducer";
 import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
@@ -69,18 +69,11 @@ import { savedGraphRunBlockedReason } from "../execution/useRunExecution";
 import { useWorkbenchRunReducer } from "../execution/useWorkbenchRunReducer";
 import { nodeOverlaysFromNodes } from "../authoring/graph-document-adapter";
 import {
-  ARTIFACT_VIEWER_EDGE_TYPE,
-  ARTIFACT_VIEWER_INPUT_HANDLE,
   artifactViewersFromPresentation,
   presentationFromArtifactViewers,
   type GraphPresentation,
 } from "../artifacts/artifact-viewer";
 import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
-import {
-  collectArtifactCardRefs,
-  originBelongsToCard,
-  selectionCollectsIntoSequence,
-} from "../artifacts/artifact-card";
 import {
   hydrateAuthoredGraphDocument,
   savedGraphExecutionFingerprint,
@@ -89,13 +82,9 @@ import { resolveGraphSemantics } from "../authoring/graph-semantics";
 import { type ArtifactViewerActivity } from "../artifacts/artifact-interactions";
 import {
   COLLECTION_PORT,
-  collectDisabledReason,
   collectionsWithoutSpare,
-  isCollectionSpec,
-  type CollectionSource,
 } from "../authoring/collection";
 import {
-  workflowNodeIsSupported,
   type CanvasFitViewOptions,
   type WorkflowEdge,
   type WorkflowNodeConfig,
@@ -125,16 +114,7 @@ import {
 } from "./workbench-cell-canvas";
 import { useNodeCommands } from "../authoring/workbench-node-commands";
 import { useArtifactCardCommands } from "./workbench-artifact-cards";
-import {
-  newNodeKind,
-  registryWithProjectGraphs,
-} from "../authoring/project-graphs";
-import {
-  copyNodeSettings,
-  pasteSettingsReason,
-  settingsPastePatch,
-  type CopiedNodeSettings,
-} from "../authoring/node-settings-clipboard";
+import { registryWithProjectGraphs } from "../authoring/project-graphs";
 import { type GraphDefinition } from "@/lib/api";
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
@@ -789,219 +769,37 @@ function WorkbenchBody({
     notify: showToast,
   });
 
-  /** The call node a person could step into: exactly one node is selected and it is a call. */
-  const selectedCall = React.useMemo(() => {
-    const chosen = nodes.filter((node) => node.selected);
-    const [only] = chosen;
-    if (chosen.length !== 1 || !only) return null;
-    if (newNodeKind(only.data.spec) !== "call") return null;
-    return {
-      nodeId: only.id,
-      calleeGraphId: only.data.spec.operator_id,
-      calleeName: only.data.spec.title,
-    };
-  }, [nodes]);
-
-  // Settings a person copied, held until the page goes: it survives switching
-  // Graphs, which is the whole point, and never leaves the browser.
-  const [copiedSettings, setCopiedSettings] =
-    React.useState<CopiedNodeSettings | null>(null);
-  /** The one workflow node a settings copy or paste would act on, if any. */
-  const heldSettingsNode = React.useMemo(() => {
-    if (selectedNodeIds.length !== 1) return null;
-    const [only] = nodes.filter((node) => node.selected);
-    return only ?? null;
-  }, [nodes, selectedNodeIds.length]);
-  /** What the menu may do with the held node's settings, or null when it may not see them. */
-  const settingsMenu = React.useMemo(() => {
-    const held = heldSettingsNode;
-    if (held === null) return null;
-    const authored = authoredDocument.nodes.find(
-      (candidate) => candidate.id === held.id,
-    );
-    // A call node places a sibling Graph and owns no settings to move.
-    if (!authored || authored.kind === "call") return null;
-    const reason = pasteSettingsReason(copiedSettings, authored);
-    const patch =
-      copiedSettings === null
-        ? null
-        : settingsPastePatch(copiedSettings, authored, held.data.spec);
-    return {
-      canCopy: true,
-      canPaste: localAuthoringEnabled && reason === null && patch !== null,
-      pasteTitle:
-        reason ??
-        (patch === null
-          ? "Nothing in the copied settings fits this node."
-          : ""),
-    };
-  }, [
-    authoredDocument.nodes,
-    copiedSettings,
-    heldSettingsNode,
+  const selection = useSelectionModel({
+    registry,
+    nodes,
+    artifactViewers,
+    selectedAgentIds,
+    selectedNodeIds,
+    authoredDocument,
+    authoredDocumentRef,
     localAuthoringEnabled,
-  ]);
-
-  const selectedNodeCount = selectedNodeIds.length;
-  // What the selection permits is a walk over the graph, and a drag re-renders
-  // this body sixty times a second without moving the selection. Each derivation
-  // below is cached against what it actually reads, so a gesture costs a
-  // dependency check instead of a validation pass over every node.
-  const selectedNodesAreRunnable = React.useMemo(
-    () =>
-      nodes.every(
-        (node) =>
-          !node.selected ||
-          (workflowNodeIsSupported(node.data) &&
-            validateConfig(node.data.spec.config_schema, node.data.config)
-              .length === 0),
-      ),
-    [nodes],
-  );
-  const selectedWorkflowCount = React.useMemo(
-    () => nodes.filter((node) => node.selected).length,
-    [nodes],
-  );
-  const selectedViewerCount = React.useMemo(
-    () => artifactViewers.nodes.filter((node) => node.selected).length,
-    [artifactViewers.nodes],
-  );
-  const selectedArtifactCards = React.useMemo(
-    () =>
-      artifactViewers.nodes.flatMap((node) => {
-        if (!node.selected) return [];
-        const value = artifactCardConnectionValue(
-          node,
-          artifactViewers.edges,
-          nodes,
-        );
-        return value ? [{ node, value }] : [];
-      }),
-    [artifactViewers.edges, artifactViewers.nodes, nodes],
-  );
-  const collectedArtifactRefs = React.useMemo(
-    () =>
-      collectArtifactCardRefs(
-        selectedArtifactCards.map(({ node, value }) => ({
-          position: node.position,
-          value,
-        })),
-      ),
-    [selectedArtifactCards],
-  );
-  const selectedViewerCards = React.useMemo(
-    () => artifactViewers.nodes.filter((node) => node.selected),
-    [artifactViewers.nodes],
-  );
-  const collectCardValues = React.useMemo(
-    () =>
-      Object.fromEntries(
-        selectedArtifactCards.map(({ node, value }) => [node.id, value]),
-      ),
-    [selectedArtifactCards],
-  );
-  const collectsIntoSequence = React.useMemo(
-    () =>
-      selectionCollectsIntoSequence(
-        selectedArtifactCards.map(({ value }) => value),
-      ),
-    [selectedArtifactCards],
-  );
-  const groupingDisabledReason = React.useMemo(
-    () =>
-      selectedNodeCount !== selectedViewerCards.length
-        ? "Select only artifacts to collect."
-        : selectedViewerCards.length > 0 &&
-            selectedArtifactCards.length !== selectedViewerCards.length
-          ? "Run the producing node first, so its artifact is known."
-          : artifactGroupingDisabledReason({
-              cards: selectedArtifactCards.map(({ node }) => node),
-              state: artifactViewers,
-              origins: authoredDocument.origins,
-              values: collectCardValues,
-              allowProducerFeeds: true,
-            }),
-    [
-      artifactViewers,
-      authoredDocument.origins,
-      collectCardValues,
-      selectedArtifactCards,
-      selectedNodeCount,
-      selectedViewerCards,
-    ],
-  );
-  // With the collection operator available, "Collect" makes a collection: it
-  // can gather Library cards and cards on a node's output alike.
-  const collectSpec = React.useMemo(
-    () => registry?.nodes.find((spec) => isCollectionSpec(spec)) ?? null,
-    [registry],
-  );
-  const selectedCollectionSources = React.useMemo(
-    () =>
-      artifactViewers.nodes.flatMap((node): CollectionSource[] => {
-        if (!node.selected) return [];
-        const feed = artifactViewers.edges.find(
-          (edge) =>
-            edge.type === ARTIFACT_VIEWER_EDGE_TYPE &&
-            edge.target === node.id &&
-            edge.targetHandle === ARTIFACT_VIEWER_INPUT_HANDLE,
-        );
-        if (feed && node.data.mode === "artifact") {
-          return [
-            {
-              kind: "output",
-              cardId: node.id,
-              position: node.position,
-              sourceNodeId: feed.source,
-              sourcePortName: feed.data?.sourcePortName ?? "",
-            },
-          ];
-        }
-        if (!feed && node.data.artifactRef) {
-          return [
-            {
-              kind: "library",
-              cardId: node.id,
-              position: node.position,
-              value: node.data.artifactRef,
-            },
-          ];
-        }
-        return [];
-      }),
-    [artifactViewers.edges, artifactViewers.nodes],
-  );
-  const collectionDisabledReason = (() => {
-    if (!collectSpec) return null;
-    if (selectedNodeCount !== selectedCollectionSources.length) {
-      return "Select only artifacts to collect.";
-    }
-    const cardIds = new Set(
-      selectedCollectionSources.map((source) => source.cardId),
-    );
-    const carried = authoredDocument.origins.some((origin) =>
-      selectedCollectionSources.some(
-        (source) =>
-          source.kind === "library" &&
-          originBelongsToCard(origin, source.cardId, source.value),
-      ),
-    );
-    if (
-      carried ||
-      artifactViewers.bindings.some(
-        (binding) =>
-          cardIds.has(binding.sourceViewerId) ||
-          cardIds.has(binding.targetViewerId),
-      )
-    ) {
-      return "Disconnect what these artifacts feed before collecting them.";
-    }
-    return collectDisabledReason(selectedCollectionSources, nodes);
-  })();
-
-  const runSelectionBusy = !registry || running || selectedWorkflowCount === 0;
-  const runSelectedDisabled =
-    !canRunSavedGraph || runSelectionBusy || !selectedNodesAreRunnable;
+    canvasReady,
+    running,
+    canRunSavedGraph,
+    updateConfigPatch,
+  });
+  const {
+    selectedCall,
+    selectedNodeCount,
+    selectedWorkflowCount,
+    selectedViewerCount,
+    selectedForegroundCount,
+    foregroundCardCount,
+    selectedArtifactCards,
+    collectedArtifactRefs,
+    collectsIntoSequence,
+    groupingDisabledReason,
+    collectSpec,
+    selectedCollectionSources,
+    collectionDisabledReason,
+    canCleanUpCanvas,
+    canTidySelection,
+  } = selection;
   const globalIssues = React.useMemo<GlobalIssue[]>(() => {
     const issues: GlobalIssue[] = [];
     if (registryError) {
@@ -1317,25 +1115,6 @@ function WorkbenchBody({
     onActivityChange: updateArtifactViewerActivity,
   });
 
-  const selectedForegroundCount =
-    selectedWorkflowCount + selectedViewerCount + selectedAgentIds.size;
-  const foregroundCardCount =
-    authoredDocument.nodes.length +
-    authoredDocument.agents.length +
-    artifactViewers.nodes.length;
-  const canCleanUpCanvas =
-    Boolean(registry) &&
-    canvasReady &&
-    localAuthoringEnabled &&
-    !running &&
-    foregroundCardCount > 0;
-  const canTidySelection =
-    Boolean(registry) &&
-    canvasReady &&
-    localAuthoringEnabled &&
-    !running &&
-    selectedForegroundCount > 1;
-
   // --- The canvas right-click menu --------------------------------------------
 
   const openCanvasMenu = React.useCallback(
@@ -1379,37 +1158,24 @@ function WorkbenchBody({
   const canvasMenuSelection: CanvasMenuSelection = {
     count: selectedNodeCount,
     workflowCount: selectedWorkflowCount,
-    canRun: !runSelectedDisabled,
+    canRun: !selection.runSelectedDisabled,
     canDuplicate:
       Boolean(selectedWorkflowCount || selectedViewerCount) &&
       localAuthoringEnabled,
     canDelete: canvasReady && selectedNodeCount > 0 && localAuthoringEnabled,
-    collect: collectSpec
-      ? selectedCollectionSources.length > 1
-        ? {
-            disabled:
-              !localAuthoringEnabled || Boolean(collectionDisabledReason),
-            title: collectionDisabledReason ?? undefined,
-          }
-        : null
-      : collectsIntoSequence
-        ? {
-            disabled:
-              !collectedArtifactRefs ||
-              !localAuthoringEnabled ||
-              Boolean(groupingDisabledReason),
-            title:
-              groupingDisabledReason ??
-              (collectedArtifactRefs
-                ? selectedArtifactCards.length === 1
-                  ? "Put this artifact in a sequence"
-                  : `Collect ${selectedArtifactCards.length} selected artifacts into an ordered sequence`
-                : "Select artifacts of the same type to collect"),
-          }
-        : null,
+    collect: collectMenuEntry({
+      collectSpec,
+      collectionSourceCount: selectedCollectionSources.length,
+      collectionDisabledReason,
+      collectsIntoSequence,
+      sequenceValuesKnown: Boolean(collectedArtifactRefs),
+      sequenceArtifactCount: selectedArtifactCards.length,
+      groupingDisabledReason,
+      localAuthoringEnabled,
+    }),
     canTidy: canTidySelection,
     canCleanUpCanvas,
-    settings: settingsMenu,
+    settings: selection.settingsMenu,
   };
   const canvasMenuActions: CanvasMenuActions = {
     searchNodes: () => setLibraryOpen(true, canvasMenuPoint),
@@ -1439,29 +1205,8 @@ function WorkbenchBody({
     collect: collectSelectedArtifacts,
     tidy: () => cleanup.run("selected"),
     duplicate: canvas.duplicateSelectedNodes,
-    copySettings: () => {
-      const held = heldSettingsNode;
-      if (held === null) return;
-      const authored = authoredDocumentRef.current.nodes.find(
-        (candidate) => candidate.id === held.id,
-      );
-      if (!authored) return;
-      setCopiedSettings(copyNodeSettings(authored));
-    },
-    pasteSettings: () => {
-      const held = heldSettingsNode;
-      if (held === null || copiedSettings === null) return;
-      const authored = authoredDocumentRef.current.nodes.find(
-        (candidate) => candidate.id === held.id,
-      );
-      if (!authored) return;
-      const patch = settingsPastePatch(
-        copiedSettings,
-        authored,
-        held.data.spec,
-      );
-      if (patch) updateConfigPatch(held.id, patch);
-    },
+    copySettings: selection.copySettings,
+    pasteSettings: selection.pasteSettings,
     remove: canvas.deleteSelectedNodes,
     fitSelection: () =>
       fitCanvasView({
