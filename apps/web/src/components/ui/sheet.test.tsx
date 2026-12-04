@@ -59,7 +59,7 @@ describe("Sheet", () => {
     expect(sheet.getAttribute("role")).toBe("dialog");
 
     const viewport = sheet.parentElement;
-    expect(viewport?.className).toBe("viewport viewportModal");
+    expect(viewport?.className).toBe("viewport viewportFrame viewportModal");
     expect(viewport?.querySelector(".backdrop")).not.toBeNull();
 
     expect(sheet.querySelector('.handle[aria-hidden="true"]')).not.toBeNull();
@@ -96,8 +96,32 @@ describe("Sheet", () => {
     );
 
     const viewport = popup().parentElement;
-    expect(viewport?.className).toBe("viewport viewportPassive");
+    expect(viewport?.className).toBe("viewport viewportFrame viewportPassive");
     expect(document.body.querySelector(".backdrop")).toBeNull();
+  });
+
+  it("swipes from the header only when asked, and carries the caller's attributes", async () => {
+    await mount(
+      <Sheet
+        open
+        modal={false}
+        onOpenChange={() => undefined}
+        title="Steps"
+        swipeArea="header"
+        popupAttributes={{ "data-canvas-fit-clearance": "true" }}
+      >
+        <p>Body</p>
+      </Sheet>,
+    );
+
+    const sheet = popup();
+    expect(sheet.getAttribute("data-canvas-fit-clearance")).toBe("true");
+    expect(
+      sheet.querySelector(".body")?.hasAttribute("data-base-ui-swipe-ignore"),
+    ).toBe(true);
+    expect(
+      sheet.querySelector(".header")?.hasAttribute("data-base-ui-swipe-ignore"),
+    ).toBe(false);
   });
 
   it("comes from the right without a handle, and can fill the screen", async () => {
