@@ -324,8 +324,8 @@ _Avoid_: directory, collection
 
 ### Run artifact
 
-An output a node instance's result holds, shown in the Generated drawer. The drawer
-is a view of the Project's stored results (the last result of each instance), so an
+An output a node instance's result holds, shown as an Outputs row under its step in
+the Steps panel (and opened in Review). The panel is a view of the Project's stored results (the last result of each instance), so an
 item stays visible after the node goes stale and one reaches the Library only through
 an explicit save. Saving into the Library adds a reference to the same identity
 rather than moving or copying it.

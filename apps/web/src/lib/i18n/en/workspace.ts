@@ -3,6 +3,9 @@ import type { Catalog } from "../catalog";
 /** The Workspace frame: app splash, Workspace, account, help, Projects, Library, Settings. */
 export const workspace = {
   "app.splash.opening": "Opening your projects…",
+  "app.splash.failed": "Workspaces couldn't be loaded",
+  "app.splash.failedDetail":
+    "Grafy could not determine which workspace to open.",
 
   "workspace.personal": "Personal",
   "workspace.switcher.teams": "Teams…",

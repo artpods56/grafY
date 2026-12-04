@@ -791,7 +791,7 @@ describe("NodeSelector", () => {
       return (
         <>
           <button ref={openerRef} type="button" onClick={() => setOpen(true)}>
-            Open Add node
+            Open Add step
           </button>
           <NodeSelector
             open={open}

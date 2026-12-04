@@ -26,7 +26,8 @@ fetches nothing and does not change the address.
   has not confirmed yet.
 - A Graph another writer removes falls back to the Project's first Graph on the
   next sync.
-- The Graph switcher (`authoring/GraphSwitcher.tsx`) is a controlled component. The
+- The Graph menu (`shell/project-bar/GraphMenu.tsx`, Graph ▾ in the project bar;
+  the Graphs group of the project sheet on a phone) is a controlled component. The
   Workbench stays the only writer: add, duplicate, rename and delete are Project
   commands (`add_graph`, `rename_graph`, `remove_graph`). A duplicate is one
   `add_graph` whose `document` is a copy of the open Graph's, the same shape a
@@ -80,10 +81,10 @@ existing run-time requirement, not a hydration error.
 
 ## Deleting a Graph
 
-A Graph that still has callers cannot be deleted. The switcher refuses before
+A Graph that still has callers cannot be deleted. The Graph menu refuses before
 sending anything and names the calling Graphs; the server refuses again
 (`graph_has_callers`) for a caller added in the meantime. The way back from an
-accepted delete is checkpoint restore.
+accepted delete is Version history (name ▾ › Version history…): restore a version from before the delete.
 
 ## Opening a call
 

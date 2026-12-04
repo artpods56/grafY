@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { ThresholdStatus } from "@/components/threshold-status";
+import { t } from "@/lib/i18n";
 import { useAuthSession } from "@/features/auth/AuthSessionBoundary";
 import { resolveSelectedWorkspace } from "@/features/workspaces/WorkspaceLayout";
 import { useWorkspaces } from "@/hooks/use-api";
@@ -33,7 +34,7 @@ import {
  */
 export function WorkspaceGraphRedirect() {
   return (
-    <React.Suspense fallback={<OpeningGraphs />}>
+    <React.Suspense fallback={<OpeningProjects />}>
       <GraphEntryRedirect />
     </React.Suspense>
   );
@@ -70,26 +71,21 @@ function GraphEntryRedirect() {
   if (error) {
     return (
       <ThresholdStatus
-        title="Workspaces couldn't be loaded"
-        detail="Grafy could not determine which workspace to open."
+        title={t("app.splash.failed")}
+        detail={t("app.splash.failedDetail")}
         action={
           <Button variant="primary" size="lg" onClick={() => void mutate()}>
-            Try again
+            {t("workspace.status.tryAgain")}
           </Button>
         }
       />
     );
   }
 
-  return <OpeningGraphs />;
+  return <OpeningProjects />;
 }
 
-function OpeningGraphs() {
-  return (
-    <ThresholdStatus
-      title="Opening graphs"
-      detail="Selecting your workspace…"
-      loading
-    />
-  );
+/** The `/` splash (§2.2): "Opening your projects…" until Projects lands. */
+function OpeningProjects() {
+  return <ThresholdStatus title={t("app.splash.opening")} detail="" loading />;
 }

@@ -387,9 +387,6 @@ describe("CanvasContextMenu", () => {
       "Fit to screen",
       "Copy link to this view",
     ]);
-    expect(labels.some((label) => /Search nodes|Add node/.test(label))).toBe(
-      false,
-    );
     React.act(() => menuItem("Add step…").click());
     expect(handlers["canvas.addStep"]).toHaveBeenCalledWith({
       at: { x: 40, y: 60 },

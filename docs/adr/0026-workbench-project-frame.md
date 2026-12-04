@@ -46,14 +46,19 @@ swaps for the selection action bar, and panels as non-modal bottom sheets.
   for the Workspace context and the account, help and feedback controls
   (`AccountMenu`, `HelpMenu`, `FeedbackControl`), which the Workspace rail
   adopts later. Nothing in `features/workspaces` imports the workbench shell.
-  The Projects library will reach the Project actions through a barrel export
-  (`ws/project-actions.ts`), the one other workbench → workspaces import this
+  The open Project's menu reaches the Project actions through
+  `ws/project-actions.ts` and their dialogs through
+  `ws/project-action-dialogs.tsx`, the other workbench → workspaces imports this
   ADR tolerates.
+- **Amended (slice 16): the Library page.** `features/workbench/index.ts`
+  exports `WorkspaceLibraryPage` beside `Workbench`, so the
+  `/workspaces/{slug}/library` route mounts the Files panel's Library in page
+  mode without reaching into the shell.
 
 ## Consequences
 
-- No `features/workbench/**` file imports `features/workspaces/graph-actions.ts`
-  any more, so it can be deleted once the Projects library is rebuilt.
+- `features/workspaces/graph-actions.ts` and `GraphRowMenu.tsx` are deleted;
+  the Projects page and the Project menu share `project-actions.ts`.
 - The Runs list is content only; the Runs panel frames it.
 - Phone users inside a Project reach Projects (‹), the panels through the tab
   bar, the adds through ＋, and the project menu, Graphs, Switch project,

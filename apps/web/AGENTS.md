@@ -62,7 +62,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `/workspaces/{slug}/projects/{projectId}`, and `/projects/new` inside a
   Workspace opens an unsaved Project. `/graphs/{id}` stays as a redirect entry so
   an old bookmark lands on the Project that holds it.
-- `src/app/page.tsx` (`/`) renders the cross-location browser. Settings is an
+- `src/app/page.tsx` (`/`) shows "Opening your projects…" and `replace`s to the
+  chosen Workspace's Projects page (`/workspaces/{slug}/projects`); the Library
+  page is `/workspaces/{slug}/library` (`workspaceLibraryPath`). Settings is an
   overlay over the mounted page, opened by `?settings={section}`
   (`features/workspaces/settings-overlay/`); `/workspaces`,
   `/workspaces/{slug}` and `/workspaces/{slug}/settings[#id]` redirect into it.
@@ -124,14 +126,21 @@ cannot resolve, which `tsc` and Vitest both pass.
   pixel size at every viewport. Whether the app should have three families is open
   (issue #211); collapsing one into another silently removes a target, so don't.
 - `WorkspaceRail` is used by the workspace layout (`[workspaceSlug]/layout.tsx`),
-  which every `/workspaces/[slug]` screen mounts, and by `/workspaces` and
-  `/admin/feedback` outside it (no Settings overlay there, so ⚙ is a link).
+  which every `/workspaces/[slug]` Workspace page (Projects, Library) mounts, and
+  by `/workspaces` and `/admin/feedback` outside it (no Settings overlay there,
+  so ⚙ is a link). On compact the layout shows `AppHeader` and `AppTabBar`
+  (Projects · Library) instead.
   It shows above compact; on compact (`breakpoints.compact`, ≤ 720 wide or ≤ 500
   tall) the app header replaces it and `--grafy-rail-width` is 0.
   Any prop added outside the core interface must be optional.
 - `graphAgeLabel`, `sortGraphsByRecency`, and `filterGraphsByQuery` live in
-  `WorkspaceGraphPanel.tsx` — they are reused outside the panel and should
-  remain importable.
+  `WorkspaceGraphPanel.tsx` (the panel component itself is gone) and should
+  remain importable. Project row actions live in `workspaces/project-actions.ts`
+  and `project-action-dialogs.tsx`, shared by the Projects page and the open
+  Project's menu.
+- Breakpoints: `lib/breakpoints.ts` (`COMPACT_QUERY` for `useMediaQuery`) and
+  `lib/stylex/breakpoints.stylex.ts` (`breakpoints.compact` for StyleX). Layers:
+  `lib/stylex/layers.stylex.ts` is the z-order contract.
 - `DialogContent` owns dialog frame geometry through its typed `size` prop.
   Consumers may own their internal layout, but must not override popup width,
   height, or responsive frame constraints inline.
@@ -241,7 +250,10 @@ cannot resolve, which `tsc` and Vitest both pass.
   API is unavailable.
 
 - Web Storage is for device-local presentation preferences only. Current keys
-  cover theme, workspace-rail collapse, and canvas-grid settings.
+  cover theme (`grafy-theme`), workspace-rail collapse
+  (`grafy-workspace-rail-collapsed`), the side panel (`grafy-side-panel-open`,
+  `-view`, `-width`), the Files scope (`grafy-files-scope`), collapsed Library
+  folders (`grafy-library-folders-collapsed`), and canvas-grid settings.
 - Do not persist workspace selection, graph state, collaboration state,
   credentials, authorization data, or server-owned user settings in
   `localStorage` or `sessionStorage`.
