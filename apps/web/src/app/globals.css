@@ -31,6 +31,25 @@
   --grafy-mobile-header-height: 56px;
   --grafy-mobile-overlay-top: 68px;
   --grafy-mobile-page-top: 80px;
+  /* The rebuilt shell's bars, read by the project bar and app header (slice 06)
+   * and the compact tab bar (slice 07). Bare lengths: a bar that sits under the
+   * notch adds env(safe-area-inset-top) itself. The bottom bar is 0 until the
+   * compact frame draws one, which sets calc(56px + env(safe-area-inset-bottom)). */
+  --grafy-project-bar-height: 48px;
+  --grafy-bottom-bar-height: 0px;
+}
+
+/* Compact: a phone held upright, then on its side (the landscape value wins). */
+@media (max-width: 720px) {
+  :root {
+    --grafy-project-bar-height: 52px;
+  }
+}
+
+@media (max-height: 500px) {
+  :root {
+    --grafy-project-bar-height: 44px;
+  }
 }
 
 :root[data-rail-collapsed="true"] {
