@@ -28,7 +28,7 @@ from grafy_api.runs.service import RunService
 from grafy_core.domain.runs import RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.state import InstanceState
-from tests.unit.kernel.builders import make_key
+from tests.unit.kernel.builders import make_edge, make_key
 from tests.unit.runs.fakes import (
     OTHER_PROJECT_ID,
     OTHER_WORKSPACE_ID,
@@ -1322,3 +1322,36 @@ async def test_toggling_config_back_to_a_cached_value_restores_its_result(
     assert stale_result is not None
     assert stale_result.fingerprint == fp_a
     await service.close()
+
+
+async def test_a_mapped_step_is_handed_the_base_its_items_are_remembered_under(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``start`` derives the item base beside the fingerprints (ADR 0027)."""
+
+    mapped = graph(
+        "main",
+        [value_node("value"), never_node("sink")],
+        [
+            make_edge(
+                "value->sink", "value", "sink", from_port="value", collection_mode="map"
+            )
+        ],
+    )
+    service = harness(tmp_path, monkeypatch, project=document(mapped))
+
+    await service.start()
+    await service.running("value")
+    service.release("value")
+    await service.running("sink")
+    run = await service.complete("sink")
+
+    assert run.status is RunStatus.SUCCEEDED
+    bases = {
+        request.instance.key.node_id: request.map_base_fingerprint
+        for request in service.runner.requests
+    }
+    assert bases["value"] is None
+    assert bases["sink"] is not None
+    assert len(bases["sink"]) == 64
+    assert bases["sink"] != service.runner.requests[-1].fingerprint

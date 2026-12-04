@@ -6,8 +6,10 @@ this one reads from. Artifact upstreams are read from the Workspace-bound result
 store. A service upstream is not stored: the runner builds that object from the
 connected provider instance, with that instance's config and a context bound to
 its address, and passes the object into the consumer. The object is built once
-for the computation. The runner never writes the store: the scheduler appends
-the returned outputs under the fingerprint it asked for (ADR 0020).
+for the computation. The runner never writes a result: the scheduler appends
+the returned outputs under the fingerprint it asked for (ADR 0020). A mapped
+step does write to the store, one remembered item at a time (ADR 0027), when
+the computation carries an item base and remembering items is switched on.
 
 One call is independent of every other: the runner holds no state a computation
 can disturb, so a scheduler may run any number of them concurrently.
@@ -65,10 +67,12 @@ class NodeComputationRunner:
         node_secrets: NodeSecretResolverPort,
         progress_reporter_factory: Callable[[], NodeProgressReporter] | None = None,
         preview_reporter_factory: Callable[[], NodePreviewReporter] | None = None,
+        map_item_memo: bool = True,
     ) -> None:
         self._workspace_id = workspace_id
         self._project_id = project_id
         self._store = store
+        self._map_item_memo = map_item_memo
         self._binder = binder
         self._edge_values = edge_values
         self._node_execution = node_execution
@@ -157,6 +161,8 @@ class NodeComputationRunner:
             context=context,
             metadata=metadata,
             bound_services=bound_services,
+            item_store=self._store if self._map_item_memo else None,
+            map_base_fingerprint=request.map_base_fingerprint,
         )
 
     async def _omitted_outputs(
@@ -347,12 +353,16 @@ class NodeComputationRunner:
                 for feature in entry.features
             ),
         )
-        return getattr(validated_output, feed.from_port), provider, {
-            "input": feed.to_port,
-            "operator_id": node.operator_id,
-            "operator_version": node.operator_version,
-            "config": _public_config(source.node.config_dict()),
-        }
+        return (
+            getattr(validated_output, feed.from_port),
+            provider,
+            {
+                "input": feed.to_port,
+                "operator_id": node.operator_id,
+                "operator_version": node.operator_version,
+                "config": _public_config(source.node.config_dict()),
+            },
+        )
 
 
 def _service_build_error(
@@ -408,7 +418,9 @@ class NodeComputationRunnerFactory:
     from its class and the runner works without one. ``node_secrets`` is what a
     node reads its own credential through: the runner binds it to the executing
     node on that node's execution context, while the secret revisions that make a
-    node stale enter its fingerprint outside the runner.
+    node stale enter its fingerprint outside the runner. ``map_item_memo`` off
+    makes every mapped step read every item, remembering none (the rollback of
+    ADR 0027).
     """
 
     def __init__(
@@ -422,7 +434,9 @@ class NodeComputationRunnerFactory:
         plugin_context: PluginRuntimeContext | None = None,
         progress_reporter_factory: Callable[[], NodeProgressReporter] | None = None,
         preview_reporter_factory: Callable[[], NodePreviewReporter] | None = None,
+        map_item_memo: bool = True,
     ) -> None:
+        self._map_item_memo = map_item_memo
         self._binder = NodeContractBinder(
             registry=registry,
             plugin_context=plugin_context,
@@ -453,6 +467,7 @@ class NodeComputationRunnerFactory:
             node_secrets=self._node_secrets,
             progress_reporter_factory=self._progress_reporter_factory,
             preview_reporter_factory=self._preview_reporter_factory,
+            map_item_memo=self._map_item_memo,
         )
 
 

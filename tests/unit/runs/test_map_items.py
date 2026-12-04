@@ -1,8 +1,10 @@
-"""A mapped step runs every item to the end and reports its own count.
+"""A mapped step runs every item to the end, reports its own count, and
+remembers the items it finished.
 
 The step under test is ``test.gate_text``: it upper-cases one text and does what
 the test scripted for that text -- wait on an ``asyncio.Event``, fail with a
-reason, or succeed. Every wait is on an event; nothing sleeps.
+reason, or succeed. ``test.gate_text_indexed`` does the same and is declared
+``index_sensitive``. Every wait is on an event; nothing sleeps.
 """
 
 import asyncio
@@ -15,18 +17,22 @@ from uuid import UUID
 import pytest
 from grafy_api.runs.contract import BoundNode
 from grafy_api.runs.errors import NodeComputationError
-from grafy_api.runs.node_execution import NodeExecutionService
+from grafy_api.runs.node_execution import MapItemStore, NodeExecutionService
 from grafy_core.artifact_contracts import INTEGER_VALUE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
     ArtifactTypeKey,
+    JsonObject,
     NodeConfig,
     NodeInput,
     NodeOutput,
 )
 from grafy_core.canonical_conversions import INTEGER_TO_TEXT
+from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.run_failures import FailureCode
+from grafy_core.kernel.memory_results import InMemoryResultStore
+from grafy_core.kernel.results import StoredItemResult
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -52,6 +58,9 @@ from grafy_storage import LocalFileObjectStore
 from grafy_workbench.text import TEXT
 from grafy_workbench.value import VALUE
 
+#: The item base the mapped step is remembered under, as ``RunService`` derives it.
+BASE = "b" * 64
+
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000001001")
 PROJECT_ID = UUID("00000000-0000-0000-0000-000000001002")
 
@@ -70,6 +79,8 @@ class Script:
     _release: dict[str, asyncio.Event] = field(default_factory=dict[str, asyncio.Event])
     #: The time the clock jumps to when a text starts.
     clock_at_start: dict[str, float] = field(default_factory=dict[str, float])
+    #: Each text records ``read_<text>`` in its output metadata.
+    record_metadata: bool = False
 
     def started_event(self, text: str) -> asyncio.Event:
         return self._started.setdefault(text, asyncio.Event())
@@ -108,6 +119,26 @@ class GateOutput(NodeOutput):
     text: str
 
 
+async def _gate(context: NodeExecutionContext, text: str) -> GateOutput:
+    script().started.append(text)
+    await context.progress("Reading")
+    if text in script().clock_at_start:
+        NOW[0] = script().clock_at_start[text]
+    script().started_event(text).set()
+    if text in script().held:
+        try:
+            await script().wait_released(text)
+        except asyncio.CancelledError:
+            script().cancelled.append(text)
+            raise
+    if text in script().failures:
+        code, message = script().failures[text]
+        raise UserFacingNodeError(message, code=code)
+    if script().record_metadata:
+        context.output_metadata[f"read_{text}"] = True
+    return GateOutput(text=text.upper())
+
+
 @GATE.node(operator_id="test.gate_text", version=1, title="Gate text")
 @final
 class GateTextNode(Node[GateConfig, GateInput, GateOutput]):
@@ -121,22 +152,28 @@ class GateTextNode(Node[GateConfig, GateInput, GateOutput]):
         inputs: GateInput,
         /,
     ) -> GateOutput:
-        text = inputs.text
-        script().started.append(text)
-        await context.progress("Reading")
-        if text in script().clock_at_start:
-            NOW[0] = script().clock_at_start[text]
-        script().started_event(text).set()
-        if text in script().held:
-            try:
-                await script().wait_released(text)
-            except asyncio.CancelledError:
-                script().cancelled.append(text)
-                raise
-        if text in script().failures:
-            code, message = script().failures[text]
-            raise UserFacingNodeError(message, code=code)
-        return GateOutput(text=text.upper())
+        return await _gate(context, inputs.text)
+
+
+@GATE.node(
+    operator_id="test.gate_text_indexed",
+    version=1,
+    title="Gate text by position",
+    index_sensitive=True,
+)
+@final
+class IndexedGateTextNode(Node[GateConfig, GateInput, GateOutput]):
+    """``test.gate_text`` for a step whose output depends on an item's position."""
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: GateConfig,
+        inputs: GateInput,
+        /,
+    ) -> GateOutput:
+        return await _gate(context, inputs.text)
 
 
 @dataclass(frozen=True)
@@ -219,14 +256,19 @@ class Harness:
         sequence: ArtifactRefSequence,
         *,
         transforms: Mapping[str, Sequence[EdgeTransform]] | None = None,
+        item_store: MapItemStore | None = None,
+        base: str | None = BASE,
+        indexed: bool = False,
     ) -> Mapping[str, object]:
-        node = GateTextNode()
+        node = IndexedGateTextNode() if indexed else GateTextNode()
         invocation = NodeInvocation(mode=InvocationMode.MAP, map_inputs=("text",))
         validate_invocation(node, invocation)
         return await service.execute(
             bound=BoundNode(
                 node=node,
-                registration=self.registry.node_registration("test.gate_text", 1),
+                registration=self.registry.node_registration(
+                    node.operator_id, node.operator_version
+                ),
                 resolved_contracts=resolve_node_contracts(node, {}, {}),
                 invocation=invocation,
                 config={},
@@ -244,6 +286,8 @@ class Harness:
                 progress_reporter=self.progress,
             ),
             transforms=transforms or {"text": (AS_TEXT,)},
+            item_store=item_store,
+            map_base_fingerprint=base if item_store is not None else None,
         )
 
 
@@ -560,3 +604,208 @@ async def test_a_mapped_output_names_the_item_each_result_came_from(
     assert mapped.metadata["source_item_ids"] == [
         str(ref.artifact_id) for ref in numbers.item_refs
     ]
+
+
+# --- Remembered items (ADR 0027) ----------------------------------------------
+
+
+class CountingItemStore(InMemoryResultStore):
+    """The in-memory result store, counting what a mapped step asks of it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+        self.writes = 0
+
+    @override
+    async def get_item_result(self, item_fingerprint: str) -> StoredItemResult | None:
+        self.reads += 1
+        return await super().get_item_result(item_fingerprint)
+
+    @override
+    async def put_item_result(
+        self,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+    ) -> StoredItemResult:
+        self.writes += 1
+        return await super().put_item_result(item_fingerprint, outputs, output_metadata)
+
+
+async def _texts(harness: Harness, outputs: Mapping[str, object]) -> list[str]:
+    mapped = outputs["text"]
+    assert isinstance(mapped, ArtifactRefSequence)
+    return [await harness.text_of(ref) for ref in mapped.item_refs]
+
+
+async def test_after_a_stop_only_the_unfinished_items_are_read(
+    harness: Harness,
+) -> None:
+    store = CountingItemStore()
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+    script().held.add("p2")
+    stopped = asyncio.create_task(
+        harness.run(harness.service(), sequence, item_store=store)
+    )
+    await script().started_event("p2").wait()
+    _ = stopped.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await stopped
+    assert script().started == ["p0", "p1", "p2"]
+
+    SCRIPTS[0] = Script()
+    harness.progress.frames.clear()
+    outputs = await harness.run(harness.service(), sequence, item_store=store)
+
+    assert script().started == ["p2", "p3", "p4"]
+    assert await _texts(harness, outputs) == ["P0", "P1", "P2", "P3", "P4"]
+    # The count starts at the two items the stopped run finished.
+    assert harness.progress.counts() == [(2, 5), (3, 5), (4, 5), (5, 5)]
+
+
+async def test_retrying_reads_only_the_failed_and_the_not_attempted_items(
+    harness: Harness,
+) -> None:
+    store = CountingItemStore()
+    pages = [f"p{index}" for index in range(8)]
+    sequence = await harness.sequence(TEXT_VALUE.key, pages)
+    # p0 succeeds, p1..p5 fail alike and stop the step; p6 and p7 are never tried.
+    script().failures.update(
+        {page: ("key_rejected", "The key was refused.") for page in pages[1:6]}
+    )
+    with pytest.raises(NodeComputationError) as stopped:
+        await harness.run(harness.service(), sequence, item_store=store)
+    assert stopped.value.code == "items_failed"
+    assert script().started == pages[:6]
+
+    SCRIPTS[0] = Script()
+    outputs = await harness.run(harness.service(), sequence, item_store=store)
+
+    assert script().started == pages[1:]
+    assert await _texts(harness, outputs) == [page.upper() for page in pages]
+
+
+async def test_a_finished_run_is_not_read_again(harness: Harness) -> None:
+    store = CountingItemStore()
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+    first = await harness.run(harness.service(), sequence, item_store=store)
+
+    SCRIPTS[0] = Script()
+    harness.progress.frames.clear()
+    again = await harness.run(harness.service(), sequence, item_store=store)
+
+    assert script().started == []
+    assert again == first
+    assert harness.progress.counts() == [(5, 5)]
+
+
+async def test_removing_an_item_reads_nothing_for_a_step_that_ignores_position(
+    harness: Harness,
+) -> None:
+    store = CountingItemStore()
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+    await harness.run(harness.service(), sequence, item_store=store)
+    shorter = ArtifactRefSequence.from_key(
+        key=TEXT_VALUE.key,
+        item_refs=[ref for index, ref in enumerate(sequence.item_refs) if index != 2],
+    )
+
+    SCRIPTS[0] = Script()
+    outputs = await harness.run(harness.service(), shorter, item_store=store)
+
+    assert script().started == []
+    assert await _texts(harness, outputs) == ["P0", "P1", "P3", "P4"]
+
+
+async def test_removing_an_item_rereads_the_items_after_it_for_an_index_sensitive_step(
+    harness: Harness,
+) -> None:
+    store = CountingItemStore()
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+    await harness.run(harness.service(), sequence, item_store=store, indexed=True)
+    shorter = ArtifactRefSequence.from_key(
+        key=TEXT_VALUE.key,
+        item_refs=[ref for index, ref in enumerate(sequence.item_refs) if index != 2],
+    )
+
+    SCRIPTS[0] = Script()
+    outputs = await harness.run(
+        harness.service(), shorter, item_store=store, indexed=True
+    )
+
+    assert script().started == ["p3", "p4"]
+    assert await _texts(harness, outputs) == ["P0", "P1", "P3", "P4"]
+
+
+async def test_a_step_whose_base_moved_reads_every_item_again(
+    harness: Harness,
+) -> None:
+    """A refresh, a setting or an engine change moves the base (ADR 0027)."""
+
+    store = CountingItemStore()
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+    await harness.run(harness.service(), sequence, item_store=store)
+
+    SCRIPTS[0] = Script()
+    await harness.run(harness.service(), sequence, item_store=store, base="c" * 64)
+
+    assert script().started == PAGES
+
+
+async def test_a_remembered_item_brings_back_the_metadata_it_recorded(
+    harness: Harness,
+) -> None:
+    store = CountingItemStore()
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+    script().record_metadata = True
+    first = await harness.run(harness.service(), sequence, item_store=store)
+
+    SCRIPTS[0] = Script()
+    again = await harness.run(harness.service(), sequence, item_store=store)
+
+    assert script().started == []
+    mapped = again["text"]
+    assert isinstance(mapped, ArtifactRefSequence)
+    for page in PAGES:
+        assert mapped.metadata[f"read_{page}"] is True
+    assert mapped == first["text"]
+
+
+async def test_without_a_store_no_item_is_remembered_and_every_item_is_read(
+    harness: Harness,
+) -> None:
+    """``map_item_memo`` off hands the step no store; nothing else changes."""
+
+    store = CountingItemStore()
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+    await harness.run(harness.service(), sequence, item_store=store)
+    reads, writes = store.reads, store.writes
+
+    SCRIPTS[0] = Script()
+    harness.progress.frames.clear()
+    await harness.run(harness.service(), sequence, item_store=None)
+
+    assert script().started == PAGES
+    assert (store.reads, store.writes) == (reads, writes)
+    assert harness.progress.counts() == [(0, 5), (1, 5), (2, 5), (3, 5), (4, 5), (5, 5)]
+
+
+async def test_a_store_that_cannot_keep_an_item_still_lets_the_step_succeed(
+    harness: Harness,
+) -> None:
+    class FailingWrites(CountingItemStore):
+        @override
+        async def put_item_result(
+            self,
+            item_fingerprint: str,
+            outputs: Mapping[str, ArtifactOutputValue],
+            output_metadata: JsonObject,
+        ) -> StoredItemResult:
+            raise RuntimeError("the database went away")
+
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+
+    outputs = await harness.run(harness.service(), sequence, item_store=FailingWrites())
+
+    assert await _texts(harness, outputs) == ["P0", "P1", "P2", "P3", "P4"]
