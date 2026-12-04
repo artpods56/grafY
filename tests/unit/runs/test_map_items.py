@@ -524,3 +524,39 @@ async def test_cancelling_the_step_cancels_the_items_in_flight_and_starts_no_mor
     assert script().started == ["p0", "p1"]
     assert sorted(script().cancelled) == ["p0", "p1"]
     assert harness.progress.counts() == [(0, 5)]
+
+
+async def test_a_mapped_output_names_the_item_each_result_came_from(
+    harness: Harness,
+) -> None:
+    """The ids are the refs the step was mapped over, before their conversion."""
+
+    numbers = await harness.sequence(INTEGER_VALUE.key, [1, 2, 3])
+
+    outputs = await harness.run(
+        harness.service(),
+        numbers,
+        transforms={
+            "text": (
+                EdgeTransform(
+                    projection_path=None,
+                    conversions=(INTEGER_TO_TEXT,),
+                    delivered=TEXT_VALUE.key,
+                    label="numbers",
+                ),
+            )
+        },
+    )
+
+    mapped = outputs["text"]
+    assert isinstance(mapped, ArtifactRefSequence)
+    assert [await harness.text_of(ref) for ref in mapped.item_refs] == [
+        "1",
+        "2",
+        "3",
+    ]
+    assert mapped.metadata["map_input"] == "text"
+    assert mapped.metadata["source_sequence_id"] == str(numbers.sequence_id)
+    assert mapped.metadata["source_item_ids"] == [
+        str(ref.artifact_id) for ref in numbers.item_refs
+    ]
