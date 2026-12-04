@@ -24,6 +24,9 @@ from .identity import (
 from .library import (
     SqlLibraryFolderRepository as SqlLibraryFolderRepository,
 )
+from .output_checks import (
+    SqlOutputCheckRepository as SqlOutputCheckRepository,
+)
 from .provider_operations import (
     SqlProviderOperationStore as SqlProviderOperationStore,
 )
