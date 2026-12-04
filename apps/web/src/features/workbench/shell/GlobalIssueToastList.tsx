@@ -23,7 +23,8 @@ interface GlobalIssueToastListProps {
 const s = stylex.create({
   toastViewport: {
     position: "fixed",
-    zIndex: 80,
+    // Under the phone rail scrim (55) and kit dialogs (layers.modal, 60).
+    zIndex: 54,
     top: "70px",
     right: "13px",
     width: "min(380px, calc(100vw - 26px))",

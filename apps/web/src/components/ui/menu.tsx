@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { Check, ChevronRight } from "lucide-react";
+import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 
@@ -309,9 +310,9 @@ export function MenuLabel({ children }: { children: React.ReactNode }) {
 }
 
 const menu = stylex.create({
-  /** The app's popup layer, above the canvas and its floating chrome. */
+  /** The app's popup layer, above the canvas, its floating chrome and every modal. */
   positioner: {
-    zIndex: 80,
+    zIndex: layers.popups,
     outline: "none",
   },
   panel: {

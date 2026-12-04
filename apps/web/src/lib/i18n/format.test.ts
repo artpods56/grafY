@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  formatCount,
+  formatList,
+  formatRelative,
+  parseTemplate,
+  selectPlural,
+  t,
+  tParts,
+} from "./format";
+
+describe("t", () => {
+  it("picks the plural form from count", () => {
+    expect(t("run.button.label", { count: 1 })).toBe("Run 1 step");
+    expect(t("run.button.label", { count: 3 })).toBe("Run 3 steps");
+    expect(t("run.button.label", { count: 0 })).toBe("Run 0 steps");
+  });
+
+  it("fills named placeholders", () => {
+    expect(
+      t("failure.missingKey", { step: "Read document", engine: "Mistral OCR" }),
+    ).toBe("Read document couldn't start: Mistral OCR needs an API key.");
+  });
+
+  it("fills the other placeholders of a plural message", () => {
+    expect(t("run.others", { name: "Ada", count: 2 })).toBe(
+      "Ada is running 2 steps",
+    );
+    expect(
+      t("failure.itemsFailed", {
+        step: "Read document",
+        count: 1,
+        first: 4,
+        total: 200,
+        reason: "the page is blank",
+      }),
+    ).toBe("Read document couldn't read page 4 of 200: the page is blank");
+  });
+
+  it("formats numeric params for the locale", () => {
+    expect(t("failure.rerunAll", { count: 1200 })).toBe(
+      "Running again reads all 1,200 pages.",
+    );
+  });
+
+  it("returns a message with no placeholder as written", () => {
+    expect(t("panel.files")).toBe("Files");
+  });
+
+  it("shows a missing placeholder instead of 'undefined'", () => {
+    // Only reachable by defeating the types, which is what the cast does.
+    const params = {} as { step: string; engine: string };
+    expect(t("failure.missingKey", params)).toBe(
+      "{step} couldn't start: {engine} needs an API key.",
+    );
+  });
+});
+
+describe("tParts", () => {
+  it("keeps each placeholder as its own part", () => {
+    expect(
+      tParts("failure.missingKey", {
+        step: "Read document",
+        engine: "Mistral",
+      }),
+    ).toEqual([
+      { param: "step", text: "Read document" },
+      { text: " couldn't start: " },
+      { param: "engine", text: "Mistral" },
+      { text: " needs an API key." },
+    ]);
+  });
+
+  it("returns one text part for a plain message", () => {
+    expect(tParts("mode.review")).toEqual([{ text: "Review" }]);
+  });
+});
+
+describe("parseTemplate", () => {
+  it("reads doubled braces as literal braces", () => {
+    expect(parseTemplate("{{literal}} and {name}")).toEqual([
+      { text: "{literal} and " },
+      { param: "name" },
+    ]);
+  });
+
+  it("keeps an unclosed brace as text", () => {
+    expect(parseTemplate("a {b")).toEqual([{ text: "a {b" }]);
+  });
+});
+
+describe("selectPlural", () => {
+  it("falls back to other when the locale's category has no form", () => {
+    expect(selectPlural({ other: "many" }, 1)).toBe("many");
+    expect(selectPlural({ one: "one", other: "many" }, 1)).toBe("one");
+    expect(selectPlural({ one: "one", other: "many" }, 2)).toBe("many");
+  });
+});
+
+describe("formatCount", () => {
+  it("groups digits", () => {
+    expect(formatCount(1234567)).toBe("1,234,567");
+  });
+});
+
+describe("formatRelative", () => {
+  const now = new Date("2026-03-10T12:00:00Z");
+
+  it("says now for the last few seconds", () => {
+    expect(formatRelative(new Date("2026-03-10T11:59:40Z"), now)).toBe("now");
+  });
+
+  it("counts minutes, hours and days back", () => {
+    expect(formatRelative(new Date("2026-03-10T11:55:00Z"), now)).toBe(
+      "5 minutes ago",
+    );
+    expect(formatRelative(new Date("2026-03-10T09:00:00Z"), now)).toBe(
+      "3 hours ago",
+    );
+    expect(formatRelative(new Date("2026-03-09T12:00:00Z"), now)).toBe(
+      "yesterday",
+    );
+    expect(formatRelative(new Date("2026-03-07T12:00:00Z"), now)).toBe(
+      "3 days ago",
+    );
+  });
+
+  it("gives a date from a week back, with the year only when it differs", () => {
+    expect(formatRelative(new Date("2026-02-14T12:00:00Z"), now)).toBe(
+      "Feb 14",
+    );
+    expect(formatRelative(new Date("2025-02-14T12:00:00Z"), now)).toBe(
+      "Feb 14, 2025",
+    );
+  });
+
+  it("accepts an ISO string", () => {
+    expect(formatRelative("2026-03-10T11:00:00Z", now)).toBe("1 hour ago");
+  });
+});
+
+describe("formatList", () => {
+  it("joins items the locale's way", () => {
+    expect(formatList(["Read document"])).toBe("Read document");
+    expect(formatList(["A", "B", "C"])).toBe("A, B, and C");
+    expect(formatList(["A", "B"], "disjunction")).toBe("A or B");
+  });
+});
+
+/**
+ * Never called: `tsc` checks these lines, and each `@ts-expect-error` fails the
+ * type check if the call it marks stops being an error.
+ */
+export function typeChecks() {
+  // @ts-expect-error: a plural message needs its count.
+  t("run.button.label");
+  // @ts-expect-error: count must be a number, because it picks the form.
+  t("run.button.label", { count: "3" });
+  // @ts-expect-error: every placeholder is required.
+  t("failure.missingKey", { step: "Read document" });
+  // @ts-expect-error: an unknown key is refused.
+  t("run.button.nope");
+  t("panel.files");
+  t("failure.missingKey", { step: "Read document", engine: 1 });
+}

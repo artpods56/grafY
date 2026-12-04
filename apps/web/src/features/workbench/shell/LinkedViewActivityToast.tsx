@@ -20,7 +20,8 @@ const TOAST_ID = "linked-view";
 const s = stylex.create({
   viewport: {
     position: "fixed",
-    zIndex: 70,
+    // Under the phone rail scrim (55) and kit dialogs (layers.modal, 60).
+    zIndex: 53,
     bottom: {
       default: "78px",
       "@media (max-width: 720px)": "calc(80px + env(safe-area-inset-bottom))",

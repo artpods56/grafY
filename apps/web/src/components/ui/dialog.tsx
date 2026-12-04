@@ -4,21 +4,27 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
+import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { cx } from "@/lib/utils";
 import { IconButton } from "./button";
 import { phoneTouch } from "./touch-target";
 
 const s = stylex.create({
+  /**
+   * The modal layer (60), below the popups layer (80), so a menu or tooltip
+   * opened inside a dialog paints above it. A dialog opened from the focus view
+   * ties with it at 60 and paints on top because Base UI appends it later.
+   */
   overlay: {
     position: "fixed",
-    zIndex: 100,
+    zIndex: layers.modal,
     inset: 0,
     backgroundColor: "light-dark(rgba(17, 17, 17, 0.32), rgba(0, 0, 0, 0.55))",
   },
   content: {
     position: "fixed",
-    zIndex: 100,
+    zIndex: layers.modal,
     left: "50%",
     top: "50%",
     transform: "translate(-50%, -50%)",

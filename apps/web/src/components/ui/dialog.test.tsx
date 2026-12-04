@@ -35,6 +35,7 @@ vi.mock("@stylexjs/stylex", () => {
         ]),
       ),
     defineVars: (variables: unknown) => variables,
+    defineConsts: (constants: unknown) => constants,
     keyframes: () => "keyframes",
     defaultMarker: () => ({}),
     when: { ancestor: (selector: string) => selector },

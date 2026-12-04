@@ -66,6 +66,12 @@ export const tokens = stylex.defineVars({
     "light-dark(rgba(220, 92, 92, 0.1), rgba(232, 105, 105, 0.12))",
   colorWarningSoft:
     "light-dark(rgba(201, 146, 15, 0.1), rgba(251, 191, 36, 0.12))",
+  /** The fill of an "Up to date" or success chip, behind a `colorSuccess` dot. */
+  colorSuccessSoft:
+    "light-dark(rgba(42, 157, 124, 0.1), rgba(67, 197, 158, 0.14))",
+  /** The fill of a "Waiting" or "Working" chip, behind a `colorInfo` dot. */
+  colorInfoSoft:
+    "light-dark(rgba(74, 143, 212, 0.1), rgba(96, 165, 250, 0.14))",
   // accents — refined charcoal ink, not a brand hue
   colorAccent: "light-dark(#24292F, #EEF1F6)",
   colorAccentHover: "light-dark(#353C45, #DCE1EA)",
@@ -126,6 +132,14 @@ export const tokens = stylex.defineVars({
   fontSizeXs: "11px",
   fontSizeSm: "12px",
   fontSizeMd: "13px",
+  /** Body and row text on the compact (phone) frame, one step above `fontSizeMd`. */
+  fontSizeBase: "14px",
+  /** Review's reading text, set at `lineHeightBody` or looser. */
+  fontSizeReading: "15px",
   fontSizeLg: "1.125rem",
   fontSizeXl: "1.5rem",
+  /** Titles and one-line labels. */
+  lineHeightTight: "1.25",
+  /** Running text: rows with a sub-line, notices, dialog bodies. */
+  lineHeightBody: "1.45",
 });

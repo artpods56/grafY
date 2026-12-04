@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Button as BaseButton } from "@base-ui/react/button";
 import Link from "next/link";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import { Tooltip } from "./tooltip";
 
 export type ButtonVariant =
   "primary" | "secondary" | "soft" | "ghost" | "danger" | "plain" | "dashed";
@@ -53,12 +54,22 @@ export type IconButtonProps = Omit<
    */
   children?: React.ReactNode;
   /**
-   * A native tooltip. Defaults to `label`, because an icon with no text is the
+   * The tooltip text. Defaults to `label`, because an icon with no text is the
    * case where one earns its place. Pass `null` where the control already sits in
    * visible text — a nav toggle beside its heading — and the button stops drawing
    * a tooltip that only repeats what the person can read.
    */
   title?: string | null;
+  /**
+   * How the tooltip is drawn. `"native"` (the default) is the browser's `title`
+   * attribute. `"kit"` is the styled kit `Tooltip`, with `shortcut` as a key cap,
+   * for frame chrome (bars, dock, zoom, panels). Controls inside a canvas card
+   * stay `"native"`: a kit tooltip adds hover listeners and a portalled popup to
+   * every card button, and its events would reach the canvas.
+   */
+  tooltip?: "native" | "kit";
+  /** The keyboard shortcut a `"kit"` tooltip shows after its text, e.g. "⌘K". */
+  shortcut?: string;
   variant?: IconButtonVariant;
   size?: IconButtonSize;
   shape?: "square" | "round";
@@ -488,6 +499,8 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
     {
       label,
       title,
+      tooltip = "native",
+      shortcut,
       variant = "ghost",
       size = "sm",
       shape = "square",
@@ -499,6 +512,8 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
     },
     ref,
   ) {
+    const tooltipText = title === null ? null : (title ?? label);
+    const kitTooltip = tooltip === "kit" && tooltipText !== null;
     const styled = stylex.props(
       icon.base,
       icon[variant],
@@ -508,18 +523,24 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
       pressed && variant === "accent" ? icon.accentPressed : null,
       xstyle,
     );
-    return (
+    const button = (
       <BaseButton
         ref={ref}
         {...props}
         aria-label={label}
-        title={title === null ? undefined : (title ?? label)}
+        title={tooltip === "native" ? (tooltipText ?? undefined) : undefined}
         aria-pressed={pressed}
         className={joinClassNames(styled.className, className)}
         style={styled.style}
       >
         {children}
       </BaseButton>
+    );
+    if (!kitTooltip) return button;
+    return (
+      <Tooltip label={tooltipText} shortcut={shortcut}>
+        {button}
+      </Tooltip>
     );
   },
 );
