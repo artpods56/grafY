@@ -1,6 +1,7 @@
 import { inputPlugsForPort } from "../authoring/input-plugs";
 import { isCollectionNode } from "../authoring/collection-spec";
 import { validateConfig } from "../config-ui/config-schema";
+import { boundConfigFields } from "../authoring/config-input-ports";
 import {
   isServiceProviderNode,
   portHasInstancePlugs,
@@ -55,6 +56,26 @@ function originSatisfiesSlot(
     origin.to_port === portName &&
     (origin.to_plug ?? null) === plugId
   );
+}
+
+/**
+ * The settings of `nodeId` that an enabled edge or an origin fills
+ * (`config.<field>`), which its typed config no longer has to satisfy.
+ */
+export function boundConfigFieldsFor(
+  nodeId: string,
+  edges: readonly WorkflowEdge[],
+  origins: readonly SavedGraphOrigin[],
+): ReadonlySet<string> {
+  const ports: string[] = [];
+  for (const edge of edges) {
+    if (edge.target !== nodeId || edge.data?.enabled === false) continue;
+    if (edge.targetPort) ports.push(edge.targetPort);
+  }
+  for (const origin of origins) {
+    if (origin.to_node === nodeId) ports.push(origin.to_port);
+  }
+  return boundConfigFields(ports);
 }
 
 export function selectedNodeAndAncestorIds(
@@ -265,6 +286,7 @@ export function executionValidationIssue(
     const issue = validateConfig(
       node.data.spec.config_schema,
       node.data.config,
+      boundConfigFieldsFor(node.id, executionEdges, origins),
     )[0];
     if (!issue) continue;
     return {

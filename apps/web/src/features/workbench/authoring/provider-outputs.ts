@@ -2,6 +2,7 @@ import type { NodeSpec, Port } from "@/lib/api";
 
 import { serviceContractKey } from "./service-contract-key";
 import { portIsService } from "./types";
+import { findInputPort } from "./config-input-ports";
 
 export interface UnsupportedProviderOutput {
   portName: string;
@@ -192,9 +193,7 @@ export function notProducedInputReasons(
     );
     if (!sourcePort) continue;
 
-    const targetPort = node.data.spec.inputs.find(
-      (port) => port.name === edge.targetPort,
-    );
+    const targetPort = findInputPort(node.data.spec, edge.targetPort);
     const label = targetPort ? portWords(targetPort) : edge.targetPort;
 
     const unsupported = unsupportedOutputForPort(

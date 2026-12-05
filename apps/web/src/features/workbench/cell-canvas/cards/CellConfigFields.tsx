@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { AlertTriangle, ChevronRight, Plus, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronRight,
+  Link2,
+  Plus,
+  Trash2,
+  Unlink,
+} from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -52,6 +59,7 @@ import {
   type ShelfPlacement,
 } from "../cell-config-plan";
 import type {
+  CellConfigBindingSource,
   CellConfigFieldSpec,
   CellFieldOptionsSource,
 } from "../cell-contracts";
@@ -177,6 +185,37 @@ const s = stylex.create({
     marginBlock: "-4px",
   },
   labelInvalid: { color: tokens.colorDanger },
+  /**
+   * Where a wired setting's value comes from, in place of its editor: one
+   * control row, quiet like a filled port, with the way back to typing at its
+   * end.
+   */
+  boundPill: {
+    minWidth: 0,
+    height: "22px",
+    display: "flex",
+    alignItems: "center",
+    gap: "4px",
+    paddingInlineStart: "6px",
+    paddingInlineEnd: "1px",
+    borderRadius: tokens.radiusSm,
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: `color-mix(in oklab, ${tokens.colorAccent} 35%, ${tokens.colorBorder})`,
+    backgroundColor: `color-mix(in oklab, ${tokens.colorAccent} 8%, ${tokens.colorSurfaceSunken})`,
+    color: tokens.colorText,
+    fontSize: "9px",
+    lineHeight: 1.3,
+  },
+  boundIcon: { flexShrink: 0, color: tokens.colorAccent },
+  boundLabel: { flexShrink: 0, color: tokens.colorMuted, fontWeight: 500 },
+  boundSource: {
+    minWidth: 0,
+    flexGrow: 1,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   required: { flexShrink: 0, color: tokens.colorSubtle },
   /**
    * A control that shares its row with the next one's: 3px short of the row
@@ -1845,6 +1884,61 @@ function PlainFieldControl({
   }
 }
 
+/**
+ * A setting an edge or a Library origin fills: its label, then where the value
+ * comes from and the one control that hands it back to the typed value. A
+ * toggle has one row, so its name rides inside the pill.
+ */
+function BoundConfigField({
+  field,
+  source,
+  onUnbind,
+}: {
+  field: CellConfigFieldSpec;
+  source: CellConfigBindingSource;
+  onUnbind?: () => void;
+}) {
+  const inline = fieldDenseRows(field) < 2;
+  const pill = (
+    <span
+      data-config-bound={source.kind}
+      title={source.title}
+      {...stylex.props(s.boundPill)}
+    >
+      <Link2 size={10} aria-hidden="true" {...stylex.props(s.boundIcon)} />
+      {inline ? (
+        <span {...stylex.props(s.boundLabel)}>{field.label}</span>
+      ) : null}
+      <span {...stylex.props(s.boundSource)}>{source.label}</span>
+      {onUnbind ? (
+        <IconButton
+          size="2xs"
+          variant="ghost"
+          label={`Disconnect ${field.label}`}
+          title={`Disconnect, and type ${field.label} again`}
+          data-config-unbind={field.id}
+          onClick={onUnbind}
+        >
+          <Unlink size={10} />
+        </IconButton>
+      ) : null}
+    </span>
+  );
+  if (inline) return <div {...stylex.props(s.toggleRow)}>{pill}</div>;
+  return (
+    <div {...stylex.props(s.cell, s.labelled)}>
+      {field.schemaField ? (
+        <FieldLabel field={field.schemaField} title={field.label} />
+      ) : (
+        <span {...stylex.props(s.label)}>
+          <span {...stylex.props(s.labelText)}>{field.label}</span>
+        </span>
+      )}
+      {pill}
+    </div>
+  );
+}
+
 /** A group header or the advanced fold: chevron, name, and what it holds. */
 function SectionRow({
   field,
@@ -1933,6 +2027,13 @@ export interface CellConfigBandProps {
   /** Stops a press on a control from starting a card drag. */
   onPointerDown?: (event: React.PointerEvent) => void;
   className?: string;
+  /**
+   * The card the band belongs to. A bindable setting names it on its row, so
+   * a Library value dropped on the setting attaches to `config.<field>`.
+   */
+  cardId?: string;
+  /** Hands a wired setting back to its typed value. Unset when not editable. */
+  onUnbind?: (fieldId: string) => void;
 }
 
 /**
@@ -1955,6 +2056,8 @@ export function CellConfigBand({
   onToggleSection,
   onPointerDown,
   className,
+  cardId,
+  onUnbind,
 }: CellConfigBandProps) {
   const { placements } = configShelfPlacements(fields);
   const context: FieldContext = {
@@ -1987,7 +2090,16 @@ export function CellConfigBand({
     const placement = placements[index];
     if (!field || !placement) return null;
     let control: React.ReactNode;
-    if (field.kind === "group" || field.kind === "advanced") {
+    const source = field.binding?.source;
+    if (source) {
+      control = (
+        <BoundConfigField
+          field={field}
+          source={source}
+          onUnbind={onUnbind ? () => onUnbind(field.id) : undefined}
+        />
+      );
+    } else if (field.kind === "group" || field.kind === "advanced") {
       control = <SectionRow field={field} onToggleSection={onToggleSection} />;
     } else if (field.kind === "issues") {
       control = (
@@ -2023,6 +2135,13 @@ export function CellConfigBand({
         key={field.id}
         data-config-field={field.id}
         data-config-rows={fieldDenseRows(field)}
+        {...(field.binding && cardId
+          ? {
+              "data-config-port": field.binding.portId,
+              "data-input-node-id": cardId,
+              "data-input-port-name": field.binding.portId,
+            }
+          : {})}
         {...stylex.props(s.cell, spareRows > 0 ? s.cellOnShelfBottom : null)}
         style={placementStyle(placement, firstRow, spareRows)}
       >

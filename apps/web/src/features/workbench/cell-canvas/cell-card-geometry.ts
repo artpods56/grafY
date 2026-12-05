@@ -89,6 +89,37 @@ export function countConfigShelfCells(
   return Math.max(1, configShelfPlacements(fields).totalRows);
 }
 
+/**
+ * The band row each bindable setting's socket sits on, by entry index. A
+ * setting's socket rides its own first row; one in a shelf's right column
+ * takes its control row instead, so it never shares a row with the field
+ * beside it. A row two sockets would share goes to the first, and the second
+ * is left without one: it still takes a Library drop on its control.
+ */
+export function configSocketRows(
+  fields: readonly CellConfigFieldSpec[],
+): Map<number, number> {
+  const { placements } = configShelfPlacements(fields);
+  const rows = new Map<number, number>();
+  const taken = new Set<number>();
+  fields.forEach((field, index) => {
+    const placement = placements[index];
+    if (!field.binding || !placement) return;
+    const end = placement.row + placement.rows;
+    const first =
+      placement.column === 2 && placement.rows > 1
+        ? placement.row + 1
+        : placement.row;
+    for (let row = first; row < end; row += 1) {
+      if (taken.has(row)) continue;
+      taken.add(row);
+      rows.set(index, row);
+      return;
+    }
+  });
+  return rows;
+}
+
 function portCentreY(rowOffset: number): number {
   return (rowOffset + 0.5) * CELL_SIZE;
 }
@@ -111,6 +142,8 @@ export function computeOperatorCardLayout(
 
   let lastRegularRow: number | null = null;
   for (const port of card.ports) {
+    // A setting's socket sits on its row in the config band.
+    if (port.configField) continue;
     const isPlug = plugPortNames.some(
       (name) => port.name === name || port.id.startsWith(`${name}:`),
     );

@@ -120,6 +120,11 @@ export interface CellPort {
   serviceContractLabel?: string;
   /** Why this port cannot carry a result yet, shown before a run. */
   mutedCaption?: string;
+  /**
+   * The config field this socket sets (`config.<field>`). It sits on that
+   * field's row in the config band, not among the port rows, and draws no tab.
+   */
+  configField?: string;
 }
 
 export interface CellCardModel {

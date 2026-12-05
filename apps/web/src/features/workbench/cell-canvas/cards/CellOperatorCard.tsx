@@ -422,6 +422,24 @@ const s = stylex.create({
     },
   },
   // A punched port answers the pointer with its ring, not a tinted disc.
+  /**
+   * An open setting's socket: it keeps its place on the field's row but stays
+   * faint until it is pointed at, so a card of settings is not a fence of
+   * rings. A wire snapping to it lights it fully.
+   */
+  portQuiet: {
+    opacity: {
+      default: 0.4,
+      ":hover:not(:disabled)": 1,
+      ":focus-visible": 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+  },
+  stemQuiet: { opacity: 0.4 },
   portPunched: {
     backgroundColor: {
       default: "transparent",
@@ -1647,6 +1665,8 @@ function CellCardPort({
       ? tokens.colorAccent
       : artifactTypeColor(port.artifactTypeId, tokens.colorMuted);
   const sequence = port.shape === "many";
+  // An open setting's socket is faint until pointed at or wired to.
+  const quiet = port.configField !== undefined && !connected && !hot;
   const plugSplitIndex =
     port.direction === "input" ? port.id.indexOf("::") : -1;
   const dropInputAttrs =
@@ -1685,6 +1705,7 @@ function CellCardPort({
               backgroundColor: portColor,
             },
             s.stem,
+            quiet && s.stemQuiet,
           )}
         />
       )}
@@ -1695,6 +1716,7 @@ function CellCardPort({
         data-port-well={punched ? "punched" : undefined}
         data-port-kind={port.kind ?? "artifact"}
         data-port-muted={port.mutedCaption ? "true" : undefined}
+        data-port-config-field={port.configField}
         title={port.mutedCaption}
         data-port-connected={connected ? "true" : "false"}
         data-port-card-id={card.id}
@@ -1719,6 +1741,7 @@ function CellCardPort({
           } as React.CSSProperties,
           s.port,
           punched ? s.portPunched : hot && s.portHot,
+          quiet && s.portQuiet,
         )}
       >
         {punched ? (
@@ -1779,6 +1802,8 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
   openServicePortId?: string;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
+  /** Hands a wired setting back to its typed value, dropping what fills it. */
+  onUnbindConfigField?: (cardId: string, fieldId: string) => void;
   /**
    * The choices one of this card's fields could hold, read from the saved node.
    * Unset where the node has no family to ask, and its fields stay plain text.
@@ -2455,6 +2480,7 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     openServicePortId,
     onPickServiceEngine,
     onListFieldOptions,
+    onUnbindConfigField,
   } = props;
   const state = useResolvedCardState(card.id, props);
   const punched = props.well === "punched";
@@ -2513,6 +2539,8 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const portRows = new Map<number, { input?: CellPort; output?: CellPort }>();
   for (const port of card.ports) {
     if (plugIds.has(port.id)) continue;
+    // A setting's socket sits on its own row in the config band, untabbed.
+    if (port.configField) continue;
     const isPlug = plugPortNames.some(
       (name) => port.name === name || port.id.startsWith(`${name}:`),
     );
@@ -2769,6 +2797,12 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}
           fieldOptions={fieldOptions}
+          cardId={card.id}
+          onUnbind={
+            onUnbindConfigField
+              ? (fieldId) => onUnbindConfigField(card.id, fieldId)
+              : undefined
+          }
           style={bandStyle(
             layout.configBand.startRow,
             layout.configBand.heightCells,

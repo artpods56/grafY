@@ -141,6 +141,7 @@ import type {
   CellPipeInspectorProps,
 } from "../../cell-canvas/CellPipeInspector";
 import { isUnderCardsFrame } from "../../cell-canvas/cell-canvas-interaction-reducer";
+import { graphCommandsFromConfigUnbind } from "../../cell-canvas/cell-operator-adapter";
 import {
   annotationHexFromToken,
   graphCommandsFromCellResizeForDocument,
@@ -197,6 +198,7 @@ import { useOutputPortClick } from "./output-port-click";
 import { useFocusRoute } from "./use-focus-route";
 import type { CanvasScene } from "./useCanvasScene";
 import type { ShellUi } from "../session/useShellUi";
+import { findInputPort } from "../../authoring/config-input-ports";
 
 type Authoring = ReturnType<typeof useWorkbenchAuthoringReducer>;
 type CanvasShellUi = ShellUi<ContextualDiscoverySession, CanvasMenuRequest>;
@@ -613,9 +615,7 @@ export function useCanvasController({
         (candidate) => candidate.id === target.nodeId,
       );
       if (!node || !workflowNodeIsSupported(node.data)) return;
-      const port = node.data.spec.inputs.find(
-        (candidate) => candidate.name === target.portName,
-      );
+      const port = findInputPort(node.data.spec, target.portName);
       if (!port || !artifactDropTargetFitsNode(target, node.data, port)) return;
       const commands = artifactDropCommands(
         payload,
@@ -764,9 +764,7 @@ export function useCanvasController({
             ? node?.data.spec.outputs.find(
                 (candidate) => candidate.name === portName,
               )
-            : node?.data.spec.inputs.find(
-                (candidate) => candidate.name === portName,
-              );
+            : findInputPort(node?.data.spec, portName);
         const existingBinding =
           node?.data.artifactTypeBindings[binding.variable];
         if (
@@ -967,8 +965,9 @@ export function useCanvasController({
       const sourcePort = sourceNode.data.spec.outputs.find(
         (port) => port.name === endpoints.source.portName,
       );
-      const targetPort = targetNode.data.spec.inputs.find(
-        (port) => port.name === endpoints.target.portName,
+      const targetPort = findInputPort(
+        targetNode.data.spec,
+        endpoints.target.portName,
       );
       setPendingConnectionRoute({
         connection,
@@ -2339,9 +2338,7 @@ export function useCanvasController({
     const sourceNode = nodes.find((node) => node.id === edge.source);
     const targetNode = nodes.find((node) => node.id === edge.target);
     if (!sourceNode || !targetNode) return null;
-    const targetPort = targetNode.data.spec.inputs.find(
-      (port) => port.name === edge.targetPort,
-    );
+    const targetPort = findInputPort(targetNode.data.spec, edge.targetPort);
     if (targetPort?.kind !== "service") return null;
     return {
       providerTitle: sourceNode.data.spec.title,
@@ -2463,6 +2460,16 @@ export function useCanvasController({
         },
         onOperatorConfigChange: updateConfig,
         onOperatorListFieldOptions: listCellFieldOptions,
+        onOperatorUnbindConfigField: (cardId, fieldId) => {
+          if (!localAuthoringEnabled) return;
+          applyAuthoringCommands(
+            graphCommandsFromConfigUnbind(
+              authoredDocumentRef.current,
+              cardId,
+              fieldId,
+            ),
+          );
+        },
         onOperatorToggleConfigSection: setConfigSection,
         onOperatorAddPlug: addNodeInputPlug,
         onOperatorRemovePlug: (cardId, portName, plugId) =>

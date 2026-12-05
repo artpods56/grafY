@@ -6,10 +6,13 @@ this one reads from. Artifact upstreams are read from the Workspace-bound result
 store. A service upstream is not stored: the runner builds that object from the
 connected provider instance, with that instance's config and a context bound to
 its address, and passes the object into the consumer. The object is built once
-for the computation. The runner never writes a result: the scheduler appends
-the returned outputs under the fingerprint it asked for (ADR 0020). A mapped
-step does write to the store, one remembered item at a time (ADR 0027), when
-the computation carries an item base and remembering items is switched on.
+for the computation. A connection or origin aimed at a setting
+(``config.<field>``), on the step or on a provider it builds, is resolved here and
+laid over the typed config before the config model validates it. The runner
+never writes a result: the scheduler appends the returned outputs under the
+fingerprint it asked for (ADR 0020). A mapped step does write to the store, one
+remembered item at a time (ADR 0027), when the computation carries an item base
+and remembering items is switched on.
 
 One call is independent of every other: the runner holds no state a computation
 can disturb, so a scheduler may run any number of them concurrently.
@@ -17,6 +20,7 @@ can disturb, so a scheduler may run any number of them concurrently.
 
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import cast
 from uuid import UUID
 
@@ -130,6 +134,17 @@ class NodeComputationRunner:
             unsupported,
             gated,
         )
+        if bound.config_slots:
+            # The settings a connection feeds replace the typed ones; the node's
+            # config model still validates the result when the node runs.
+            bound = replace(
+                bound,
+                config=await self._edge_values.resolve_config(
+                    config=bound.config,
+                    slots=bound.config_slots,
+                    workspace_id=self._workspace_id,
+                ),
+            )
         # Secrets belong to the node that is about to run, so they are bound here,
         # once, to this Project's identity and to the operator's own declaration:
         # a node names a credential, it never names where one lives.
@@ -142,7 +157,7 @@ class NodeComputationRunner:
             service_inputs,
             bound_services,
             provider_records,
-        ) = await self._build_service_inputs(request, bound)
+        ) = await self._build_service_inputs(request, bound, upstream)
         assembled = await self._edge_values.assemble_inputs(
             slots=bound.slots,
             ports=bound.ports,
@@ -224,10 +239,20 @@ class NodeComputationRunner:
     ) -> dict[InstanceKey, Mapping[str, ArtifactOutputValue]]:
         instance = request.instance
         service_keys = set(request.service_sources)
+        # A provider's settings may read stored outputs too; its consumer builds
+        # it, so those are read here with the consumer's own.
+        connections = [
+            *instance.connections,
+            *(
+                connection
+                for provider in request.service_sources.values()
+                for connection in provider.connections
+            ),
+        ]
         sources = sorted(
             {
                 connection.source
-                for connection in instance.connections
+                for connection in connections
                 if connection.source not in service_keys
             },
             key=lambda key: key.sort_key,
@@ -261,6 +286,7 @@ class NodeComputationRunner:
         self,
         request: ComputationRequest,
         bound: BoundNode,
+        upstream: Mapping[InstanceKey, Mapping[str, ArtifactOutputValue]],
     ) -> tuple[dict[str, object], dict[str, BoundServiceProvider], list[JsonObject]]:
         """Build each connected service once, and the credential-free record of it.
 
@@ -276,7 +302,7 @@ class NodeComputationRunner:
         records: list[JsonObject] = []
         for feed in bound.service_feeds:
             value, provider, record = await self._build_service(
-                consumer_id, request, feed
+                consumer_id, request, feed, upstream
             )
             values[feed.to_port] = value
             providers[feed.to_port] = provider
@@ -288,6 +314,7 @@ class NodeComputationRunner:
         consumer_id: str,
         request: ComputationRequest,
         feed: ServiceFeed,
+        upstream: Mapping[InstanceKey, Mapping[str, ArtifactOutputValue]],
     ) -> tuple[object, BoundServiceProvider, JsonObject]:
         source = feed.source
         provider_id = source.key.node_id
@@ -295,9 +322,20 @@ class NodeComputationRunner:
         # Every failure below is the engine's, so each one names it.
         engine: dict[str, object] = {"provider_node_id": provider_id}
         try:
-            validated_config = node.config_contract.model.model_validate(
-                source.node.config_dict()
+            config = await self._edge_values.resolve_config(
+                config=source.node.config_dict(),
+                slots=self._binder.bind_service_config(source, registration, upstream),
+                workspace_id=self._workspace_id,
             )
+        except NodeComputationError as exc:
+            raise NodeComputationError.caused_by(
+                f"Node {consumer_id!r} could not build the service from node "
+                f"{provider_id!r}: {exc}",
+                exc,
+                extra=engine,
+            ) from exc
+        try:
+            validated_config = node.config_contract.model.model_validate(config)
         except ValidationError as exc:
             raise NodeComputationError(
                 f"Node {consumer_id!r} could not build the service from node "
@@ -361,7 +399,7 @@ class NodeComputationRunner:
                 "input": feed.to_port,
                 "operator_id": node.operator_id,
                 "operator_version": node.operator_version,
-                "config": public_config(source.node.config_dict()),
+                "config": public_config(config),
             },
         )
 
