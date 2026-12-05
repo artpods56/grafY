@@ -37,8 +37,6 @@ const syncRunning = {
   announcement: "Run queued",
 } satisfies WorkbenchRunAction;
 
-const historyTarget = { nodeId: "node-1", executionId: null };
-
 describe("workbenchRunReducer", () => {
   it("sets and replaces the transient error, preserving identity for the same message", () => {
     const first = step(initialWorkbenchRunState(), {
@@ -129,7 +127,6 @@ describe("workbenchRunReducer", () => {
     expect(state).toEqual({
       error: "Run error",
       cancellingRunIds: [],
-      historyTarget: null,
       running: true,
       runningScope: "selected",
       announcement: "Run queued",
@@ -243,24 +240,10 @@ describe("workbenchRunReducer", () => {
     expect(step(matched.state, failed).state).toBe(matched.state);
   });
 
-  it("opens history and closes the graph browser, then closes history independently", () => {
-    const opened = sequence({ kind: "openHistory", target: historyTarget });
-    expect(opened.state.historyTarget).toEqual(historyTarget);
-    expect(opened.effects).toEqual([{ kind: "closeGraphBrowser" }]);
-
-    const closed = step(opened.state, { kind: "closeHistory" });
-    expect(closed.state.historyTarget).toBeNull();
-    expect(closed.effects).toEqual([]);
-    expect(step(closed.state, { kind: "closeHistory" }).state).toBe(
-      closed.state,
-    );
-  });
-
   it("resets project-specific state and preserves the execution snapshot", () => {
     const { state } = sequence(
       syncRunning,
       { kind: "setError", message: "Old project error" },
-      { kind: "openHistory", target: historyTarget },
       requestCancel,
     );
     const reset = step(state, {

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Menu } from "@base-ui/react/menu";
 import * as stylex from "@stylexjs/stylex";
@@ -16,6 +17,7 @@ import {
   type IconButtonSize,
   type IconButtonVariant,
 } from "./button";
+import { TOOLTIP_DELAY_MS } from "./tooltip";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -27,6 +29,7 @@ afterEach(async () => {
   });
   mountedRoots.clear();
   document.body.replaceChildren();
+  vi.useRealTimers();
 });
 
 async function mount(element: React.ReactElement) {
@@ -357,5 +360,120 @@ describe("IconButton", () => {
     expect(button.querySelector('svg[data-icon="more"]')).not.toBeNull();
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
     expect(button.className).toBe("base ghost sm square");
+  });
+});
+
+describe("IconButton tooltips", () => {
+  /** Rests a mouse on `target` for `ms`. */
+  async function hover(target: Element, ms: number) {
+    await act(async () => {
+      target.dispatchEvent(
+        new PointerEvent("pointerenter", { pointerType: "mouse" }),
+      );
+      target.dispatchEvent(new MouseEvent("mouseenter"));
+      target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  }
+
+  const tooltipPopup = () => document.body.querySelector(".popup");
+
+  it("keeps the native title and the markup it always had by default", () => {
+    // Pinned as a string: every card button in the canvas draws this, and a
+    // kit tooltip there would be a card-face change.
+    const markup =
+      '<button type="button" tabindex="0" aria-label="Run step" title="Run step" aria-pressed="false" class="base ghost sm square"><svg></svg></button>';
+    expect(
+      renderToStaticMarkup(
+        <IconButton label="Run step" pressed={false}>
+          <svg />
+        </IconButton>,
+      ),
+    ).toBe(markup);
+    expect(
+      renderToStaticMarkup(
+        <IconButton label="Run step" pressed={false} tooltip="native">
+          <svg />
+        </IconButton>,
+      ),
+    ).toBe(markup);
+  });
+
+  it("never opens a kit tooltip in native mode", async () => {
+    vi.useFakeTimers();
+    const container = await mount(
+      <IconButton label="Run step" shortcut="R">
+        <svg />
+      </IconButton>,
+    );
+
+    await hover(onlyButton(container), TOOLTIP_DELAY_MS * 2);
+    expect(tooltipPopup()).toBeNull();
+  });
+
+  it("draws the kit tooltip instead of a title when asked", async () => {
+    vi.useFakeTimers();
+    const container = await mount(
+      <IconButton label="Zoom in" tooltip="kit" shortcut="⌘+">
+        <svg />
+      </IconButton>,
+    );
+    const button = onlyButton(container);
+
+    expect(button.hasAttribute("title")).toBe(false);
+    expect(button.getAttribute("aria-label")).toBe("Zoom in");
+    expect(button.className).toBe("base ghost sm square");
+
+    await hover(button, TOOLTIP_DELAY_MS - 50);
+    expect(tooltipPopup()).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(tooltipPopup()?.textContent).toBe("Zoom in⌘+");
+    expect(tooltipPopup()?.querySelector("kbd")?.textContent).toBe("⌘+");
+  });
+
+  it("shows title in the kit tooltip when it differs from the label", async () => {
+    vi.useFakeTimers();
+    const container = await mount(
+      <IconButton label="Hide panel" title="Hide the Files panel" tooltip="kit">
+        <svg />
+      </IconButton>,
+    );
+
+    await hover(onlyButton(container), TOOLTIP_DELAY_MS + 10);
+    expect(tooltipPopup()?.textContent).toBe("Hide the Files panel");
+  });
+
+  it("draws no tooltip at all for a null title in kit mode", async () => {
+    vi.useFakeTimers();
+    const container = await mount(
+      <IconButton label="Toggle rail" title={null} tooltip="kit">
+        <svg />
+      </IconButton>,
+    );
+    const button = onlyButton(container);
+
+    expect(button.hasAttribute("title")).toBe(false);
+    await hover(button, TOOLTIP_DELAY_MS * 2);
+    expect(tooltipPopup()).toBeNull();
+  });
+
+  it("still works as a Base UI trigger's render target in kit mode", async () => {
+    const container = await mount(
+      <Menu.Root>
+        <Menu.Trigger render={<IconButton label="More" tooltip="kit" />}>
+          <svg data-icon="more" />
+        </Menu.Trigger>
+      </Menu.Root>,
+    );
+    const button = onlyButton(container);
+
+    expect(button.getAttribute("aria-label")).toBe("More");
+    expect(button.getAttribute("aria-haspopup")).toBe("menu");
+    expect(button.querySelector('svg[data-icon="more"]')).not.toBeNull();
+    expect(button.hasAttribute("title")).toBe(false);
   });
 });

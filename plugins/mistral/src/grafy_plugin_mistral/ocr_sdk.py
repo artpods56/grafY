@@ -6,6 +6,10 @@ from uuid import UUID
 import httpx2 as httpx
 from grafy_core.contracts.ocr import DocumentOcrResult
 from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.domain.run_failures import (
+    provider_status_failure,
+    provider_unreachable_failure,
+)
 from grafy_core.egress import EgressPolicy, EgressRejectedError
 from grafy_core.nodes import active_node_context, emit_node_progress
 from mistralai.client import UNSET, Mistral
@@ -26,6 +30,8 @@ from grafy_plugin_mistral.ocr import (
 MISTRAL_API_BASE_URL: Final = "https://api.mistral.ai"
 MISTRAL_OCR_MODEL: Final = "mistral-ocr-latest"
 MISTRAL_OCR_MAX_SOURCE_BYTES: Final = 50_000_000
+# What a failure names as the provider: the key's provider kind.
+_PROVIDER: Final = "mistral"
 _RETRYABLE_STATUS: Final = frozenset({408, 429, 500, 502, 503, 504})
 _SUPPORTED_IMAGE_CONTENT_TYPES: Final = frozenset(
     {
@@ -173,12 +179,18 @@ def _provider_error(
             f"for model {model!r}: {exc}"
         )
     if isinstance(exc, httpx.TimeoutException):
+        code, detail = provider_unreachable_failure(_PROVIDER)
         return MistralOcrProviderError(
-            f"OCR request to {endpoint!r} timed out for model {model!r}"
+            f"OCR request to {endpoint!r} timed out for model {model!r}",
+            code=code,
+            detail=detail,
         )
     if isinstance(exc, httpx.NetworkError):
+        code, detail = provider_unreachable_failure(_PROVIDER)
         return MistralOcrProviderError(
-            f"OCR request to {endpoint!r} could not connect for model {model!r}"
+            f"OCR request to {endpoint!r} could not connect for model {model!r}",
+            code=code,
+            detail=detail,
         )
     if isinstance(exc, mistral_errors.ResponseValidationError):
         return MistralOcrProviderError(
@@ -187,9 +199,12 @@ def _provider_error(
         )
     status_code = getattr(exc, "status_code", None)
     if isinstance(status_code, int):
+        code, detail = provider_status_failure(status_code, provider=_PROVIDER)
         return MistralOcrProviderError(
             f"OCR request to {endpoint!r} returned HTTP {status_code} for model "
-            f"{model!r}. {_status_guidance(status_code)}"
+            f"{model!r}. {_status_guidance(status_code)}",
+            code=code,
+            detail=detail,
         )
     return MistralOcrProviderError(
         f"OCR request to {endpoint!r} failed for model {model!r} with "

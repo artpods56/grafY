@@ -2,16 +2,10 @@ import type { EffectReducer } from "@/lib/state/effect-reducer";
 
 import type { RunScope } from "./execution-plan";
 
-export interface ExecutionHistoryTarget {
-  readonly nodeId: string | null;
-  readonly executionId: string | null;
-}
-
 export interface WorkbenchRunState {
   readonly error: string | null;
   /** Run ids with a cancel request in flight. Two nodes can cancel at once. */
   readonly cancellingRunIds: readonly string[];
-  readonly historyTarget: ExecutionHistoryTarget | null;
   readonly running: boolean;
   readonly runningScope: RunScope | null;
   readonly announcement: string;
@@ -43,8 +37,6 @@ export type WorkbenchRunAction =
       readonly runId: string;
       readonly message: string;
     }
-  | { readonly kind: "openHistory"; readonly target: ExecutionHistoryTarget }
-  | { readonly kind: "closeHistory" }
   | { readonly kind: "resetForProject"; readonly projectId: string | null };
 
 export type WorkbenchRunEffect =
@@ -59,14 +51,12 @@ export type WorkbenchRunEffect =
       readonly kind: "cancelGraphRun";
       readonly projectId: string;
       readonly runId: string;
-    }
-  | { readonly kind: "closeGraphBrowser" };
+    };
 
 export function initialWorkbenchRunState(): WorkbenchRunState {
   return {
     error: null,
     cancellingRunIds: [],
-    historyTarget: null,
     running: false,
     runningScope: null,
     announcement: "",
@@ -137,27 +127,11 @@ export const workbenchRunReducer: EffectReducer<
         ),
         error: action.kind === "cancelRunFailed" ? action.message : state.error,
       };
-    case "openHistory":
-      exec({ kind: "closeGraphBrowser" });
-      return { ...state, historyTarget: action.target };
-    case "closeHistory":
-      return state.historyTarget === null
-        ? state
-        : { ...state, historyTarget: null };
     case "resetForProject":
       void action.projectId;
-      if (
-        state.error === null &&
-        state.cancellingRunIds.length === 0 &&
-        state.historyTarget === null
-      ) {
+      if (state.error === null && state.cancellingRunIds.length === 0) {
         return state;
       }
-      return {
-        ...state,
-        error: null,
-        cancellingRunIds: [],
-        historyTarget: null,
-      };
+      return { ...state, error: null, cancellingRunIds: [] };
   }
 };

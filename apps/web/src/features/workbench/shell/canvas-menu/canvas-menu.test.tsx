@@ -11,7 +11,6 @@ import {
   type CanvasMenuActions,
   type CanvasMenuSelection,
 } from "./CanvasContextMenu";
-import { NodeMenuRegistry } from "../node-menu-registry";
 import { useCanvasMenuTrigger } from "./useCanvasMenuTrigger";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -247,6 +246,21 @@ describe("useCanvasMenuTrigger", () => {
     expect(onOpen).toHaveBeenLastCalledWith(
       expect.objectContaining({ target: { kind: "node", nodeId: "node-1" } }),
     );
+
+    // The dock and the zoom pill sit inside the canvas; their keys stay theirs.
+    onOpen.mockClear();
+    const zoom = el(".zoom") as HTMLElement;
+    zoom.focus();
+    const onChrome = new KeyboardEvent("keydown", {
+      key: "ContextMenu",
+      bubbles: true,
+      cancelable: true,
+    });
+    React.act(() => {
+      zoom.dispatchEvent(onChrome);
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onChrome.defaultPrevented).toBe(false);
   });
 
   it("opens while the finger is held still, never on a tap or a pan", () => {
@@ -361,7 +375,6 @@ describe("CanvasContextMenu cleanup actions", () => {
           activeGraphId="g1"
           canEdit={true}
           selection={selection}
-          nodeMenus={new NodeMenuRegistry()}
           actions={actions}
           onClose={() => undefined}
         />,
@@ -405,7 +418,6 @@ describe("CanvasContextMenu cleanup actions", () => {
           activeGraphId="g1"
           canEdit={true}
           selection={selection}
-          nodeMenus={new NodeMenuRegistry()}
           actions={actions}
           onClose={() => undefined}
         />,
@@ -454,7 +466,6 @@ describe("CanvasContextMenu settings actions", () => {
           activeGraphId="g1"
           canEdit={true}
           selection={selection}
-          nodeMenus={new NodeMenuRegistry()}
           actions={actions}
           onClose={() => undefined}
         />,

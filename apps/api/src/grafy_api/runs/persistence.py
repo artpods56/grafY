@@ -17,16 +17,21 @@ Neither adapter imports HTTP or route modules.
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import override
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from grafy_core.artifacts import JsonObject
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import (
+    INSTANCE_HISTORY_LIMIT,
     FailureRecord,
+    InstanceHistoryEntry,
     InstancePointer,
     ResultStore,
+    StoredItemResult,
     StoredResult,
+    SuccessContext,
 )
 from grafy_core.ports.collaboration import CollaborationUnitOfWorkPort
 from grafy_core.ports.runs import RunUnitOfWorkPort
@@ -74,14 +79,47 @@ class PersistentResultStore(ResultStore):
             return await uow.results.get_pointer(self._workspace_id, instance)
 
     @override
-    async def record_success(self, instance: InstanceKey, fingerprint: str) -> None:
+    async def record_success(
+        self,
+        instance: InstanceKey,
+        fingerprint: str,
+        *,
+        context: SuccessContext | None = None,
+    ) -> None:
+        # The pointer and the history entry are written together: a history row
+        # names exactly the results the instance was pointed at.
         async with self._uow_factory() as uow:
             if (await uow.results.get_result(self._workspace_id, fingerprint)) is None:
                 raise KeyError(f"No stored result for fingerprint {fingerprint!r}")
+            previous = await uow.results.get_pointer(self._workspace_id, instance)
             await uow.results.set_success_pointer(
                 self._workspace_id, instance, fingerprint
             )
+            if previous is None or previous.last_result_fingerprint != fingerprint:
+                context = context or SuccessContext()
+                await uow.results.add_history_entry_if_new(
+                    self._workspace_id,
+                    InstanceHistoryEntry(
+                        id=uuid4(),
+                        instance=instance,
+                        fingerprint=fingerprint,
+                        recorded_at=datetime.now(UTC),
+                        run_id=context.run_id,
+                        started_by_user_id=context.started_by_user_id,
+                        settings=context.settings,
+                    ),
+                    keep=INSTANCE_HISTORY_LIMIT,
+                )
             await uow.commit()
+
+    @override
+    async def get_history(
+        self, instance: InstanceKey, *, limit: int = INSTANCE_HISTORY_LIMIT
+    ) -> list[InstanceHistoryEntry]:
+        async with self._uow_factory() as uow:
+            return await uow.results.list_history(
+                self._workspace_id, instance, limit=limit
+            )
 
     @override
     async def record_failure(
@@ -92,6 +130,31 @@ class PersistentResultStore(ResultStore):
         async with self._uow_factory() as uow:
             await uow.results.set_failure_pointer(self._workspace_id, instance, failure)
             await uow.commit()
+
+    @override
+    async def get_item_result(self, item_fingerprint: str) -> StoredItemResult | None:
+        async with self._uow_factory() as uow:
+            return await uow.results.get_item_result(
+                self._workspace_id, item_fingerprint
+            )
+
+    @override
+    async def put_item_result(
+        self,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+    ) -> StoredItemResult:
+        async with self._uow_factory() as uow:
+            stored = await uow.results.put_item_result_if_absent(
+                self._workspace_id,
+                item_fingerprint,
+                outputs,
+                output_metadata,
+                created_at=datetime.now(UTC),
+            )
+            await uow.commit()
+            return stored
 
 
 class RepositoryProjectDocuments(ProjectDocumentSource):

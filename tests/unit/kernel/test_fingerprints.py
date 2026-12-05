@@ -21,7 +21,12 @@ from grafy_core.domain.graph_documents import (
     GraphNode,
     GraphOrigin,
 )
-from grafy_core.kernel.fingerprints import compute_fingerprints
+from grafy_core.kernel.fingerprints import (
+    compute_fingerprints,
+    map_item_base_fingerprint,
+    map_item_base_fingerprints,
+    map_item_fingerprint,
+)
 from grafy_core.kernel.instances import Connection, ExpandedGraph, InstanceKey
 from grafy_core.plugins import NodeCachePolicy
 from tests.unit.kernel.builders import (
@@ -53,6 +58,8 @@ UNFED_NODE_FINGERPRINT = (
 FED_NODE_FINGERPRINT = (
     "517297f4e2ae1a9262aec5297d0bc0825abfc85d88c17f60d94706396116a3e9"
 )
+# Changing it forgets every remembered map item (ADR 0027).
+FED_NODE_ITEM_BASE = "b3adeb61d216f686279206f18d65787cadf8d9ab2ffe1c8702ade92dfa3f5927"
 
 SOURCE = "source"
 TARGET = "target"
@@ -1293,9 +1300,18 @@ def test_the_digest_scheme_has_a_known_answer() -> None:
     assert {
         key.node_id: value for key, value in compute_fingerprints(unfed, facts).items()
     } == {"lone": UNFED_NODE_FINGERPRINT}
+    fed_fingerprints = compute_fingerprints(fed, facts)
+    assert {key.node_id: value for key, value in fed_fingerprints.items()} == {
+        "source": UNFED_NODE_FINGERPRINT,
+        "target": FED_NODE_FINGERPRINT,
+    }
+    # The target maps over its one connection, so it also has an item base.
     assert {
-        key.node_id: value for key, value in compute_fingerprints(fed, facts).items()
-    } == {"source": UNFED_NODE_FINGERPRINT, "target": FED_NODE_FINGERPRINT}
+        key.node_id: value
+        for key, value in map_item_base_fingerprints(
+            fed, fed_fingerprints, facts
+        ).items()
+    } == {"target": FED_NODE_ITEM_BASE}
 
 
 def test_the_builder_vocabulary_matches_the_pinned_models() -> None:
@@ -1325,3 +1341,165 @@ def test_the_builder_vocabulary_matches_the_pinned_models() -> None:
     assert origin.to_plug is None
     assert key.sort_key[0] == "project-1"
     assert artifact.artifact_type == "scalar.integer"
+
+
+# --- The item key of a mapped step (ADR 0027) ---------------------------------
+
+PAGES = "pages"
+ENGINE = "engine"
+READ = "read"
+
+
+def _mapped() -> Scenario:
+    """``pages`` maps into ``read``, which also reads one ``engine`` directly."""
+    return Scenario(
+        nodes=(
+            make_node(PAGES, operator_id="value.integer", config={"value": 1}),
+            make_node(ENGINE, operator_id="value.integer", config={"value": 7}),
+            make_node(READ, operator_id="test.arithmetic.add", config={"left": 0}),
+        ),
+        edges=(
+            make_edge(
+                "e-pages-read",
+                PAGES,
+                READ,
+                to_port="value",
+                collection_mode="map",
+                conversion=(("text.to.lower", 1),),
+            ),
+            make_edge("e-engine-read", ENGINE, READ, to_port="engine"),
+        ),
+    )
+
+
+def _bases(scenario: Scenario) -> dict[str, str]:
+    graph = scenario.graph()
+    fingerprints = compute_fingerprints(graph, scenario.facts)
+    return {
+        key.node_id: base
+        for key, base in map_item_base_fingerprints(
+            graph, fingerprints, scenario.facts
+        ).items()
+    }
+
+
+def _read_base(scenario: Scenario) -> str:
+    return _bases(scenario)[READ]
+
+
+def test_only_a_mapped_instance_has_an_item_base() -> None:
+    scenario = _mapped()
+    graph = scenario.graph()
+    fingerprints = compute_fingerprints(graph, scenario.facts)
+
+    bases = _bases(scenario)
+
+    assert set(bases) == {READ}
+    assert FINGERPRINT_SHAPE.match(bases[READ])
+    assert bases[READ] != fingerprints[make_key(READ)]
+    assert (
+        map_item_base_fingerprint(
+            graph.instances[make_key(PAGES)], graph, fingerprints, scenario.facts
+        )
+        is None
+    )
+
+
+def test_a_different_list_keeps_the_base_while_the_fingerprint_moves() -> None:
+    scenario = _mapped()
+    changed = scenario.with_node(PAGES, config={"value": 2})
+
+    assert changed.fingerprints()[READ] != scenario.fingerprints()[READ]
+    assert _read_base(changed) == _read_base(scenario)
+
+
+def test_a_different_mapped_origin_keeps_the_base() -> None:
+    scenario = Scenario(
+        nodes=(make_node(READ, operator_id="test.arithmetic.add", config={}),),
+        origins=(
+            make_origin(
+                "o-pages",
+                READ,
+                to_port="value",
+                value=make_artifact(artifact_id=ARTIFACT_ID_ONE),
+                collection_mode="map",
+            ),
+        ),
+    )
+    changed = scenario.with_origin(
+        "o-pages", value=make_artifact(artifact_id=ARTIFACT_ID_TWO)
+    )
+
+    assert changed.fingerprints()[READ] != scenario.fingerprints()[READ]
+    assert _read_base(changed) == _read_base(scenario)
+
+
+def _base_moves(mutate: Callable[[Scenario], Scenario]) -> bool:
+    scenario = _mapped()
+    return _read_base(mutate(scenario)) != _read_base(scenario)
+
+
+@pytest.mark.parametrize(
+    ("case", "mutate"),
+    [
+        ("config", lambda s: s.with_node(READ, config={"left": 1})),
+        (
+            "conversion path",
+            lambda s: s.with_edge(
+                "e-pages-read", conversion_path=make_conversions(("text.to.upper", 1))
+            ),
+        ),
+        (
+            "projection",
+            lambda s: s.with_edge("e-pages-read", projection=make_projection(["a"])),
+        ),
+        ("engine", lambda s: s.with_node(ENGINE, config={"value": 8})),
+        (
+            "secret revision",
+            lambda s: s.with_facts(s.facts.with_secrets(READ, {"api_key": "rev-2"})),
+        ),
+        (
+            "implementation",
+            lambda s: s.with_facts(
+                s.facts.with_implementation("test.arithmetic.add", "f" * 64)
+            ),
+        ),
+        (
+            "refresh generation",
+            lambda s: s.with_facts(
+                s.facts.with_cache_policy(READ, NodeCachePolicy.NEVER)
+            ).with_refresh(READ, 1),
+        ),
+    ],
+)
+def test_everything_but_the_list_moves_the_base(
+    case: str, mutate: Callable[[Scenario], Scenario]
+) -> None:
+    assert _base_moves(mutate), f"{case} left the item base alone"
+
+
+def test_a_refresh_of_a_never_cache_step_moves_its_base() -> None:
+    never = _mapped().with_facts(
+        FakeFacts().with_cache_policy(READ, NodeCachePolicy.NEVER)
+    )
+
+    assert _read_base(never.with_refresh(READ, 1)) != _read_base(never)
+
+
+def test_the_item_key_names_the_items_and_only_an_index_when_asked() -> None:
+    base = _read_base(_mapped())
+    one = str(ARTIFACT_ID_ONE)
+    two = str(ARTIFACT_ID_TWO)
+
+    assert map_item_fingerprint(base, [one]) == map_item_fingerprint(base, [one])
+    assert map_item_fingerprint(base, [one]) != map_item_fingerprint(base, [two])
+    assert map_item_fingerprint(base, [one]) != map_item_fingerprint("0" * 64, [one])
+    assert map_item_fingerprint(base, [one, two]) != map_item_fingerprint(
+        base, [two, one]
+    )
+    assert map_item_fingerprint(base, [one], index=3) != map_item_fingerprint(
+        base, [one], index=4
+    )
+    assert map_item_fingerprint(base, [one], index=0) != map_item_fingerprint(
+        base, [one]
+    )

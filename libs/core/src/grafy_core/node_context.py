@@ -7,6 +7,7 @@ from pydantic import BaseModel, SecretStr
 
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.node_secrets import JsonValue
+from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.ports.node_secrets import (
     NodeSecretResolverPort,
     ResolvedNodeSecret,
@@ -19,6 +20,13 @@ if TYPE_CHECKING:
 
 MAX_NODE_PROGRESS_MESSAGE_LENGTH: Final = 1_000
 MAX_NODE_PROGRESS_COUNTER: Final = 9_007_199_254_740_991
+MAX_NODE_PROGRESS_UNIT_LENGTH: Final = 32
+MAP_ITEMS_PROGRESS_UNIT: Final = "items"
+"""The unit of the frame a mapped step reports for itself: items finished of all.
+
+Its own items report inner frames with their ``invocation_path``. This one has an
+empty path, and a client reads a mapped step's count only from it.
+"""
 MAX_NODE_ERROR_MESSAGE_LENGTH: Final = 1_000
 MAX_NODE_PREVIEW_BYTES: Final = 2 * 1024 * 1024
 MAX_NODE_PREVIEW_LABEL_LENGTH: Final = 200
@@ -42,9 +50,20 @@ class UserFacingNodeError(RuntimeError):
     message contains no credentials, prompts, provider response bodies, or other
     sensitive runtime state. Unknown exceptions remain private implementation
     failures and cross runtime adapters only as a generic error.
+
+    ``code`` says why in a word a client can phrase (``grafy_core.domain.
+    run_failures``). A node that only has a sentence leaves it at
+    ``step_reported``, and its sentence becomes the detail's ``message``. A
+    ``detail`` holds identifiers and labels, never a value the node was given.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: FailureCode = "step_reported",
+        detail: FailureDetail | None = None,
+    ) -> None:
         normalized = message.strip()
         if normalized == "":
             raise ValueError("User-facing node error message must not be blank")
@@ -54,10 +73,33 @@ class UserFacingNodeError(RuntimeError):
                 f"{MAX_NODE_ERROR_MESSAGE_LENGTH} characters"
             )
         super().__init__(normalized)
+        self.code: FailureCode = code
+        if detail is None and code == "step_reported":
+            detail = {"message": normalized}
+        self.detail: FailureDetail | None = None if detail is None else dict(detail)
+
+
+class NodeSecretMissingError(UserFacingNodeError):
+    """A node's declared secret could not be resolved: nobody added the key.
+
+    The detail names the secret and the node that holds it, so a client can offer
+    to add exactly that key.
+    """
+
+    def __init__(self, message: str, *, secret_name: str, node_id: str | None) -> None:
+        super().__init__(
+            message,
+            code="missing_key",
+            detail={"secret_name": secret_name, "node_id": node_id},
+        )
 
 
 class NodeProgressReporter(Protocol):
-    """Host boundary for ephemeral, user-visible node progress."""
+    """Host boundary for ephemeral, user-visible node progress.
+
+    ``unit`` names what ``current`` and ``total`` count, when a client should read
+    them as more than a bar: ``"items"`` for a mapped step's own count.
+    """
 
     async def report_progress(
         self,
@@ -66,6 +108,7 @@ class NodeProgressReporter(Protocol):
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None: ...
 
 
@@ -168,8 +211,10 @@ class NodeSecrets:
                 actor_user_id=self.actor_user_id,
             )
         except Exception as exc:
-            raise UserFacingNodeError(
-                f"Node {self.node_id!r} could not resolve its {declaration.title}"
+            raise NodeSecretMissingError(
+                f"Node {self.node_id!r} could not resolve its {declaration.title}",
+                secret_name=name,
+                node_id=self.node_id,
             ) from exc
 
     async def require_with_config(self, name: str) -> ResolvedNodeSecret:
@@ -187,8 +232,10 @@ class NodeSecrets:
                 actor_user_id=self.actor_user_id,
             )
         except Exception as exc:
-            raise UserFacingNodeError(
-                f"Node {self.node_id!r} could not resolve its {declaration.title}"
+            raise NodeSecretMissingError(
+                f"Node {self.node_id!r} could not resolve its {declaration.title}",
+                secret_name=name,
+                node_id=self.node_id,
             ) from exc
 
 
@@ -253,8 +300,13 @@ class NodeExecutionContext:
         *,
         current: int | None = None,
         total: int | None = None,
+        unit: str | None = None,
     ) -> None:
-        """Publish bounded progress text without exposing node inputs or config."""
+        """Publish bounded progress text without exposing node inputs or config.
+
+        ``unit`` names what the counters count (``MAP_ITEMS_PROGRESS_UNIT`` for a
+        mapped step's own count); left out, they only fill a bar.
+        """
 
         normalized_message = message.strip()
         if normalized_message == "":
@@ -279,6 +331,13 @@ class NodeExecutionContext:
             )
         if current is not None and total is not None and current > total:
             raise ValueError("Node progress current value must not exceed total")
+        if unit is not None and (
+            unit.strip() != unit or not 0 < len(unit) <= MAX_NODE_PROGRESS_UNIT_LENGTH
+        ):
+            raise ValueError(
+                "Node progress unit must be a word of at most "
+                f"{MAX_NODE_PROGRESS_UNIT_LENGTH} characters"
+            )
 
         reporter = self.progress_reporter
         if reporter is None:
@@ -289,6 +348,7 @@ class NodeExecutionContext:
                 normalized_message,
                 current=current,
                 total=total,
+                unit=unit,
             )
         except Exception:
             # User-visible reporting is best-effort. Reporter failures must not

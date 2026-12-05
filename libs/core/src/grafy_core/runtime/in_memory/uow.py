@@ -12,6 +12,7 @@ from grafy_core.ports.agent_turns import AgentTurnRepositoryPort
 from grafy_core.ports.artifacts import ArtifactRepositoryPort, UnitOfWorkPort
 from grafy_core.ports.collaboration import CollaborationRepositoryPort
 from grafy_core.ports.library_folders import LibraryFolderRepositoryPort
+from grafy_core.ports.output_checks import OutputCheckRepositoryPort
 from grafy_core.ports.projects import ProjectRepositoryPort
 from grafy_core.ports.runs import ResultStoreRepositoryPort, RunRepositoryPort
 from grafy_core.ports.workspace_packs import WorkspacePackRepositoryPort
@@ -25,6 +26,7 @@ from grafy_core.runtime.in_memory.artifacts import (
     InMemoryLibraryFolderRepository,
 )
 from grafy_core.runtime.in_memory.collaboration import InMemoryCollaborationRepository
+from grafy_core.runtime.in_memory.output_checks import InMemoryOutputCheckRepository
 from grafy_core.runtime.in_memory.projects import InMemoryProjectRepository
 from grafy_core.runtime.in_memory.runs import (
     InMemoryRunRepository,
@@ -48,6 +50,7 @@ class _InMemoryUnitOfWorkState:
     agent_conversations: AgentConversationRepositoryPort
     agent_turns: AgentTurnRepositoryPort
     workspace_packs: WorkspacePackRepositoryPort
+    output_checks: OutputCheckRepositoryPort
 
 
 class InMemoryUnitOfWork(UnitOfWorkPort):
@@ -106,6 +109,10 @@ class InMemoryUnitOfWork(UnitOfWorkPort):
     def workspace_packs(self) -> WorkspacePackRepositoryPort:
         return self._entered_state().workspace_packs
 
+    @property
+    def output_checks(self) -> OutputCheckRepositoryPort:
+        return self._entered_state().output_checks
+
     @override
     async def __aenter__(self) -> Self:
         if self._state.get() is not None:
@@ -129,6 +136,7 @@ class InMemoryUnitOfWork(UnitOfWorkPort):
                         working_store
                     ),
                     agent_turns=InMemoryAgentTurnRepository(working_store),
+                    output_checks=InMemoryOutputCheckRepository(working_store),
                 )
             )
         except BaseException:

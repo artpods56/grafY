@@ -16,4 +16,5 @@ def test_sequence_plugin_preserves_catalog_identity_and_freezes() -> None:
         ("sequence.count", 1),
         ("sequence.slice", 1),
         ("sequence.item_at", 1),
+        ("sequence.apply_corrections", 1),
     }

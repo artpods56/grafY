@@ -115,6 +115,13 @@ async def test_a_failing_step_reports_the_same_message(tmp_path: Path) -> None:
     )
     assert str(failure.value) == message
     assert not str(failure.value).startswith("Input ")
+    assert failure.value.code == "conversion_failed"
+    assert failure.value.detail == {
+        "artifact_id": str(ref.artifact_id),
+        "artifact_type": third.target.spec.key.id,
+        "schema_version": third.target.spec.key.schema_version,
+        "item_index": None,
+    }
 
     with pytest.raises(EdgeTransformError) as indexed:
         await materializer.materialize(
@@ -129,3 +136,5 @@ async def test_a_failing_step_reports_the_same_message(tmp_path: Path) -> None:
         f"Failed conversion step 2/3 'test.second'@1 for artifact "
         f"{ref.artifact_id} at sequence item 4 on {_LABEL}"
     )
+    assert indexed.value.detail is not None
+    assert indexed.value.detail["item_index"] == 4

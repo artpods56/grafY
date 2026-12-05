@@ -1,11 +1,13 @@
 """Run and result-store SQL schema (ADR 0020, issue #195).
 
-Three tables, three lifetimes. ``node_results`` is append-only and belongs to the
+Five tables, three lifetimes. ``node_results`` is append-only and belongs to the
 Workspace, not to any Project: a stored result stays reusable until the Workspace
-itself goes away. ``instance_pointers`` and ``project_runs`` are mutable bookkeeping
-about Projects and cascade with them, so deleting a Project drops its Run history
-and its instance pointers while the results those Runs produced remain addressable
-by fingerprint.
+itself goes away. ``map_item_results`` is the same kind of table for the finished
+items of mapped steps (ADR 0027), keyed by item key rather than fingerprint.
+``instance_pointers``, ``instance_result_history`` and ``project_runs`` are
+bookkeeping about Projects and cascade with them, so deleting a Project drops its
+Run history, its instance pointers and its output history while the results those
+Runs produced remain addressable by fingerprint.
 
 Every table is keyed by ``workspace_id``, and everything that belongs to a Project
 joins through the ``(workspace_id, project_id)`` pair on ``projects``, so a row of
@@ -54,6 +56,28 @@ node_results = Table(
     Column("created_at", UTCDateTime(), nullable=False),
 )
 
+map_item_results = Table(
+    "map_item_results",
+    metadata,
+    Column(
+        "workspace_id",
+        SaUuid(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("item_fingerprint", String(64), primary_key=True),
+    # The item's own refs, one per output port; never a sequence.
+    Column("outputs", ArtifactOutputsType(), nullable=False),
+    # What the item recorded on its context, merged into the step's sequences.
+    Column(
+        "output_metadata",
+        JSON,
+        nullable=False,
+        server_default="{}",
+    ),
+    Column("created_at", UTCDateTime(), nullable=False),
+)
+
 instance_pointers = Table(
     "instance_pointers",
     metadata,
@@ -81,6 +105,10 @@ instance_pointers = Table(
     Column("failure_fingerprint", String(64), nullable=True),
     Column("failure_message", Text, nullable=True),
     Column("failed_at", UTCDateTime(), nullable=True),
+    # Why it failed, as a code a client phrases, and the code's JSON detail.
+    # Both NULL for a failure recorded before failures had codes.
+    Column("failure_code", String(64), nullable=True),
+    Column("failure_detail", JSON(none_as_null=True), nullable=True),
     ForeignKeyConstraint(
         ("workspace_id", "project_id"),
         ("projects.workspace_id", "projects.id"),
@@ -98,6 +126,51 @@ instance_pointers = Table(
         "ix_instance_pointers_workspace_project",
         "workspace_id",
         "project_id",
+    ),
+)
+
+# The output history of an instance: the results its pointer moved to, newest
+# first, at most 20 (trimmed in the inserting transaction). A history row keeps
+# its result alive (RESTRICT), like a pointer does, and goes with its Project.
+instance_result_history = Table(
+    "instance_result_history",
+    metadata,
+    Column("id", SaUuid(as_uuid=True), primary_key=True),
+    Column(
+        "workspace_id",
+        SaUuid(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("project_id", SaUuid(as_uuid=True), nullable=False),
+    Column("instance_digest", String(64), nullable=False),
+    Column("fingerprint", String(64), nullable=False),
+    # The Run whose demand created the computation; NULL where none was known.
+    Column("run_id", SaUuid(as_uuid=True), nullable=True),
+    Column(
+        "started_by_user_id",
+        SaUuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    ),
+    # The step's public config and its engines'; never a secret.
+    Column("settings", JSON(none_as_null=True), nullable=True),
+    Column("recorded_at", UTCDateTime(), nullable=False),
+    ForeignKeyConstraint(
+        ("workspace_id", "project_id"),
+        ("projects.workspace_id", "projects.id"),
+        ondelete="CASCADE",
+    ),
+    ForeignKeyConstraint(
+        ("workspace_id", "fingerprint"),
+        ("node_results.workspace_id", "node_results.fingerprint"),
+        ondelete="RESTRICT",
+    ),
+    Index(
+        "ix_instance_result_history_instance_recorded",
+        "workspace_id",
+        "instance_digest",
+        "recorded_at",
     ),
 )
 
@@ -130,6 +203,8 @@ project_runs = Table(
     Column("created_at", UTCDateTime(), nullable=False),
     Column("finished_at", UTCDateTime(), nullable=True),
     Column("error", Text, nullable=True),
+    Column("error_code", String(64), nullable=True),
+    Column("error_detail", JSON(none_as_null=True), nullable=True),
     ForeignKeyConstraint(
         ("workspace_id", "project_id"),
         ("projects.workspace_id", "projects.id"),

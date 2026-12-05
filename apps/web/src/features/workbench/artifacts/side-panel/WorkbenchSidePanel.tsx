@@ -7,6 +7,7 @@ import { PanelLeftClose } from "lucide-react";
 
 import { IconButton } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   beginSidePanelResize,
@@ -96,7 +97,9 @@ const s = stylex.create({
   drawerViewport: {
     position: "fixed",
     inset: 0,
-    zIndex: 90,
+    // Ties with the kit Dialog; a dialog opened from the drawer is portaled
+    // later, so it paints on top.
+    zIndex: layers.modal,
   },
   drawerBackdrop: {
     position: "fixed",

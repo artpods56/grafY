@@ -28,6 +28,10 @@ from openai.types.shared_params import ResponseFormatJSONSchema
 from pydantic import SecretStr
 
 from grafy_core.artifacts import JsonObject
+from grafy_core.domain.run_failures import (
+    provider_status_failure,
+    provider_unreachable_failure,
+)
 from grafy_core.egress import (
     EgressPolicy,
     EgressRejectedError,
@@ -61,6 +65,8 @@ from grafy_plugin_llm.prompt_images import (
 
 
 OPENAI_COMPATIBLE_MAX_IMAGES: Final = 8
+# What a failure names as the provider: the key's provider kind.
+_PROVIDER: Final = "openai_compatible"
 OPENAI_COMPATIBLE_MAX_IMAGE_BYTES: Final = 20_000_000
 OPENAI_COMPATIBLE_MAX_TOTAL_IMAGE_BYTES: Final = 50_000_000
 OPENAI_COMPATIBLE_SUPPORTED_IMAGE_CONTENT_TYPES: Final = frozenset(
@@ -278,9 +284,12 @@ class OpenAICompatibleSdkProvider(OpenAICompatibleProvider):
                     await emit_node_progress(active_node_context(), "Calling LLM…")
                     completion = await client.chat.completions.create(**request)
         except APITimeoutError:
+            code, detail = provider_unreachable_failure(_PROVIDER)
             raise OpenAICompatibleProviderError(
                 f"Chat Completions request to {endpoint!r} timed out for model "
-                f"{config.model!r}"
+                f"{config.model!r}",
+                code=code,
+                detail=detail,
             ) from None
         except APIStatusError as exc:
             if exc.status_code == 400:
@@ -314,9 +323,12 @@ class OpenAICompatibleSdkProvider(OpenAICompatibleProvider):
                 )
             else:
                 guidance = "The provider rejected the request."
+            code, detail = provider_status_failure(exc.status_code, provider=_PROVIDER)
             raise OpenAICompatibleProviderError(
                 f"Chat Completions request to {endpoint!r} returned HTTP "
-                f"{exc.status_code} for model {config.model!r}. {guidance}"
+                f"{exc.status_code} for model {config.model!r}. {guidance}",
+                code=code,
+                detail=detail,
             ) from None
         except (APIConnectionError, EgressRejectedError) as exc:
             # SDK versions may wrap transport refusals in connection errors. A
@@ -329,9 +341,12 @@ class OpenAICompatibleSdkProvider(OpenAICompatibleProvider):
                     f"Chat Completions request to {endpoint!r} may not be dialed "
                     f"by this deployment for model {config.model!r}: {rejection}"
                 ) from None
+            code, detail = provider_unreachable_failure(_PROVIDER)
             raise OpenAICompatibleProviderError(
                 f"Chat Completions request to {endpoint!r} could not connect for "
-                f"model {config.model!r}"
+                f"model {config.model!r}",
+                code=code,
+                detail=detail,
             ) from None
         except APIResponseValidationError:
             raise OpenAICompatibleProviderError(

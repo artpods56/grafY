@@ -2131,6 +2131,22 @@
         "title": "DuplicateNodeCommand",
         "type": "object"
       },
+      "FailureCode": {
+        "enum": [
+          "missing_key",
+          "key_rejected",
+          "missing_engine",
+          "missing_input",
+          "items_failed",
+          "provider_unavailable",
+          "invalid_setting",
+          "conversion_failed",
+          "step_reported",
+          "interrupted",
+          "internal"
+        ],
+        "type": "string"
+      },
       "FeedbackClient": {
         "additionalProperties": false,
         "description": "The browser the report came from.",
@@ -4859,6 +4875,113 @@
         "title": "InGraphCommand",
         "type": "object"
       },
+      "InstanceHistoryEntryResponse": {
+        "additionalProperties": false,
+        "description": "One output an instance had, what produced it, and whether it shows now.",
+        "properties": {
+          "current": {
+            "description": "Whether this is the output `instance-result` shows for the instance now.",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "outputs": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ArtifactOutputValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The output, by port; null only if its result is gone.",
+            "title": "Outputs"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Run whose demand computed this output; null when none was known.",
+            "title": "Run Id"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step's operator and public config, and each connected engine's under `engines`; never a secret. Null when none was recorded.",
+            "title": "Settings"
+          },
+          "started_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunStarterResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started that Run; null when nobody is recorded."
+          }
+        },
+        "required": [
+          "id",
+          "fingerprint",
+          "recorded_at",
+          "run_id",
+          "started_by",
+          "settings",
+          "outputs",
+          "current"
+        ],
+        "title": "InstanceHistoryEntryResponse",
+        "type": "object"
+      },
+      "InstanceHistoryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "description": "Newest first, at most 20.",
+            "items": {
+              "$ref": "#/components/schemas/InstanceHistoryEntryResponse"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "title": "InstanceHistoryResponse",
+        "type": "object"
+      },
       "InstanceKeyResponse": {
         "additionalProperties": false,
         "properties": {
@@ -5000,6 +5123,29 @@
             ],
             "title": "Error"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a failed instance failed. Null unless the state is failed, and for a failure recorded before codes were."
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          },
           "fingerprint": {
             "title": "Fingerprint",
             "type": "string"
@@ -5027,7 +5173,9 @@
           "state",
           "fingerprint",
           "last_result_fingerprint",
-          "error"
+          "error",
+          "error_code",
+          "error_detail"
         ],
         "title": "InstanceStateResponse",
         "type": "object"
@@ -5986,6 +6134,148 @@
           "outputs"
         ],
         "title": "NodeSpecResponse",
+        "type": "object"
+      },
+      "OutputCheckAuthorResponse": {
+        "additionalProperties": false,
+        "description": "Who checked an item, named for anyone who may read the mark.",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their name while they are a member of the Workspace; null for a former member, whom a client calls one.",
+            "title": "Display Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "OutputCheckAuthorResponse",
+        "type": "object"
+      },
+      "OutputCheckListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/OutputCheckResponse"
+            },
+            "title": "Checks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "title": "OutputCheckListResponse",
+        "type": "object"
+      },
+      "OutputCheckResponse": {
+        "additionalProperties": false,
+        "description": "One item of one output that a person read and accepts.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "checked_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutputCheckAuthorResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item_key": {
+            "description": "The source item id, `index:{n}` for a list without source ids, or `whole` for a single output.",
+            "title": "Item Key",
+            "type": "string"
+          },
+          "seen_artifact_id": {
+            "description": "The reading that was checked; any other reading is new.",
+            "format": "uuid",
+            "title": "Seen Artifact Id",
+            "type": "string"
+          },
+          "source_sequence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list an `index:` mark was made on. Show the mark only while the output's own `source_sequence_id` is this one.",
+            "title": "Source Sequence Id"
+          }
+        },
+        "required": [
+          "item_key",
+          "source_sequence_id",
+          "seen_artifact_id",
+          "checked_by",
+          "checked_at"
+        ],
+        "title": "OutputCheckResponse",
+        "type": "object"
+      },
+      "OutputCheckWriteItem": {
+        "additionalProperties": false,
+        "properties": {
+          "item_key": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Item Key",
+            "type": "string"
+          },
+          "seen_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reading that was checked; null removes the mark.",
+            "title": "Seen Artifact Id"
+          },
+          "source_sequence_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Sequence Id"
+          }
+        },
+        "required": [
+          "item_key",
+          "seen_artifact_id"
+        ],
+        "title": "OutputCheckWriteItem",
         "type": "object"
       },
       "PdfInfoResponse": {
@@ -6947,6 +7237,7 @@
               "stripped_library_context_links",
               "stripped_card_context_links",
               "stripped_legacy_config_keys",
+              "stripped_corrections",
               "credentials_required",
               "custom_agent_model"
             ],
@@ -7196,6 +7487,47 @@
           "draft_pending"
         ],
         "title": "ProjectSummaryResponse",
+        "type": "object"
+      },
+      "PutOutputChecksRequest": {
+        "additionalProperties": false,
+        "description": "Mark or unmark items of one output, all at once or not at all.",
+        "properties": {
+          "graph_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Graph Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OutputCheckWriteItem"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "node_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          },
+          "port": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "graph_id",
+          "node_id",
+          "port",
+          "items"
+        ],
+        "title": "PutOutputChecksRequest",
         "type": "object"
       },
       "RefreshNodeCommand": {
@@ -7517,7 +7849,32 @@
                 "type": "null"
               }
             ],
+            "description": "The failing steps' own messages, for logs and old clients.",
             "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the Run did not succeed: the code of its first failed step in plan order. Null while running, after success or cancellation, and for Runs that failed before codes were recorded."
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`graph_id`, `node_id`, `call_path` of the first one).",
+            "title": "Error Detail"
           },
           "finished_at": {
             "anyOf": [
@@ -7583,9 +7940,40 @@
           "status",
           "created_at",
           "finished_at",
-          "error"
+          "error",
+          "error_code",
+          "error_detail"
         ],
         "title": "RunResponse",
+        "type": "object"
+      },
+      "RunStarterResponse": {
+        "additionalProperties": false,
+        "description": "Who started a Run, named for anyone who may read the Run.",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The starter's name while they are a member of the Workspace; null for a former member, whom a client calls one.",
+            "title": "Display Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "RunStarterResponse",
         "type": "object"
       },
       "RunStatus": {
@@ -17272,6 +17660,115 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/instance-history": {
+      "get": {
+        "description": "The outputs one instance had, newest first, and which one it shows now.\n\nAn entry is recorded when a computation moves the instance to an output it\nhas not had among its last 20; pointing back at an earlier output (an Undo,\na value set back) records nothing, and that earlier entry becomes ``current``.\n``current`` is the output ``instance-result`` shows, never \"the newest row\".\nThe outputs are artifact references and inline values, so this route takes\n``view_artifacts`` as well as ``view_runs``, as ``instance-result`` does.",
+        "operationId": "get_instance_history_v1_workspaces__workspace_id__projects__project_id__instance_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The call path of the callee, one repeated parameter per call node, in call order. Empty for an instance of the root Graph.",
+            "in": "query",
+            "name": "call_path",
+            "required": false,
+            "schema": {
+              "default": [],
+              "description": "The call path of the callee, one repeated parameter per call node, in call order. Empty for an instance of the root Graph.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Call Path",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Instance History",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/projects/{project_id}/instance-result": {
       "get": {
         "description": "One instance's state and the last result it produced, possibly stale.\n\nOutputs are artifact references and inline values, so this route demands\n``view_artifacts`` as well as ``view_runs``: the first says you may see that an\ninstance ran, the second that you may read what it handed back. Both go through\n``require_workspace_capability`` rather than one check plus ``access.require``,\nbecause a Personal Access Token's scope is only consulted on that path \u2014 a\nnarrower token must not reach outputs its scope leaves out.",
@@ -17497,6 +17994,164 @@
           }
         ],
         "summary": "Record Project Open",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/output-checks": {
+      "get": {
+        "description": "The Checked marks on one output port, each naming who checked it.\n\nA mark is about a step's output, so reading it takes ``view_runs`` beside\n``view_project``; both go through ``require_workspace_capability`` so a narrower\nPersonal Access Token is held to its scope.",
+        "operationId": "list_output_checks_v1_workspaces__workspace_id__projects__project_id__output_checks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "port",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Port",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutputCheckListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Output Checks",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "description": "Mark items of one output as checked; ``seen_artifact_id: null`` unmarks one.\n\nUnmarking travels in the same body rather than on a DELETE: a body on DELETE is\nunevenly carried by proxies and client generators.",
+        "operationId": "put_output_checks_v1_workspaces__workspace_id__projects__project_id__output_checks_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutOutputChecksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Output Checks",
         "tags": [
           "projects"
         ]

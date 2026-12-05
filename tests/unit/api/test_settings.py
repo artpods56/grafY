@@ -136,6 +136,16 @@ def test_map_max_concurrency_can_be_selected_from_the_environment(
 # pyright: ignore[reportCallIssue]
 
 
+def test_the_map_item_memo_is_on_and_can_be_switched_off_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert ExecutionConfig(_env_file=None).map_item_memo is True  # pyright: ignore[reportCallIssue]
+
+    monkeypatch.setenv("GRAFY_MAP_ITEM_MEMO", "false")
+
+    assert ExecutionConfig(_env_file=None).map_item_memo is False  # pyright: ignore[reportCallIssue]
+
+
 def test_map_max_concurrency_must_be_positive() -> None:
     with pytest.raises(ValidationError):
         ExecutionConfig(_env_file=None, map_max_concurrency=0)  # pyright: ignore[reportCallIssue]

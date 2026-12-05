@@ -249,6 +249,98 @@ async def test_the_buffer_is_bounded_per_instance_and_per_project() -> None:
     ]
 
 
+async def test_a_mapped_step_keeps_its_items_count_past_the_inner_frames() -> None:
+    """A reload mid-run still sees "3 / 5" after the items filled the buffer."""
+
+    hub = ProjectRoomHub()
+    workspace_id = uuid4()
+    project_id = uuid4()
+    computation = uuid4()
+    sequence = 0
+
+    async def publish(
+        message: str,
+        *,
+        current: int,
+        total: int,
+        invocation_path: tuple[int, ...] = (),
+        unit: str | None = None,
+    ) -> None:
+        nonlocal sequence
+        sequence += 1
+        await _publish(
+            hub,
+            workspace_id,
+            project_id,
+            NodeProgressMessage(
+                instance=_key(project_id, "ocr"),
+                fingerprint="fp",
+                computation_id=computation,
+                sequence=sequence,
+                message=message,
+                current=current,
+                total=total,
+                invocation_path=invocation_path,
+                unit=unit,
+            ),
+        )
+
+    await publish("items", current=2, total=5, unit="items")
+    await publish("items", current=3, total=5, unit="items")
+    for inner in range(25):
+        await publish("Reading", current=inner, total=25, invocation_path=(3,))
+
+    frames = await hub.snapshot_node_progress(
+        workspace_id,
+        project_id,
+        active_instances=(_state(project_id, "ocr", "running"),),
+    )
+
+    counts = [frame for frame in frames if frame.unit == "items"]
+    assert [(frame.current, frame.total) for frame in counts] == [(3, 5)]
+    assert counts[0].invocation_path == ()
+    inner_frames = [frame for frame in frames if frame.unit is None]
+    assert len(inner_frames) == _FRAMES_PER_INSTANCE
+    assert inner_frames[-1].current == 24
+    assert [frame.sequence for frame in frames] == sorted(
+        frame.sequence for frame in frames
+    )
+
+
+async def test_an_items_unit_inside_an_item_is_an_inner_frame() -> None:
+    hub = ProjectRoomHub()
+    workspace_id = uuid4()
+    project_id = uuid4()
+    computation = uuid4()
+    for sequence in range(1, _FRAMES_PER_INSTANCE + 2):
+        await _publish(
+            hub,
+            workspace_id,
+            project_id,
+            NodeProgressMessage(
+                instance=_key(project_id, "ocr"),
+                fingerprint="fp",
+                computation_id=computation,
+                sequence=sequence,
+                message="Regions",
+                current=sequence,
+                total=30,
+                invocation_path=(0,),
+                unit="items",
+            ),
+        )
+
+    frames = await hub.snapshot_node_progress(
+        workspace_id,
+        project_id,
+        active_instances=(_state(project_id, "ocr", "running"),),
+    )
+
+    assert [frame.sequence for frame in frames] == list(
+        range(2, _FRAMES_PER_INSTANCE + 2)
+    )
+
+
 async def test_instances_changed_drops_one_node_and_keeps_the_other() -> None:
     hub = ProjectRoomHub()
     workspace_id = uuid4()

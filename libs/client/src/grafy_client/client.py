@@ -32,6 +32,7 @@ from .models import (
     GeoRender,
     ImageInfo,
     ImportedProject,
+    InstanceHistory,
     InstanceResult,
     InstanceState,
     NodeCatalog,
@@ -730,6 +731,29 @@ class RunClient:
             },
         )
         return InstanceResult.model_validate(payload)
+
+    async def instance_history(
+        self,
+        workspace_id: UUID,
+        project_id: UUID,
+        *,
+        graph_id: str,
+        node_id: str,
+        call_path: Sequence[str] = (),
+        limit: int = 20,
+    ) -> InstanceHistory:
+        payload = await self._transport.request_json(
+            operation="get instance history",
+            method="GET",
+            path=self._path(workspace_id, project_id, "/instance-history"),
+            params={
+                "graph_id": graph_id,
+                "node_id": node_id,
+                "call_path": list(call_path),
+                "limit": limit,
+            },
+        )
+        return InstanceHistory.model_validate(payload)
 
 
 _UPLOAD_CHUNK_BYTES = 1024 * 1024

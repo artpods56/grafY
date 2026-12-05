@@ -278,7 +278,8 @@ class GraphOrigin(GraphValue):
     to_port: GraphIdentifier
     to_plug: GraphIdentifier | None = None
     value: ArtifactRef | ArtifactRefSequence
-    # One owner per reference; None marks a cardless Library contribution.
+    # One owner per reference; None marks a cardless contribution: a Library item,
+    # or a corrected artifact a Corrections step reads (ADR 0028).
     source_card_ids: tuple[GraphIdentifier | None, ...] | None = None
     collection_mode: Literal["direct", "map"] = "direct"
     conversion_path: tuple[GraphConversion, ...] = Field(

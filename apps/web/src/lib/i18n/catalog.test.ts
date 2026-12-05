@@ -1,0 +1,249 @@
+import { describe, expect, it } from "vitest";
+
+import type { Message } from "./catalog";
+import { en, enAreas } from "./en";
+
+/** The areas §11.1 of the shell design names. A key starts with one of them. */
+const AREAS = new Set([
+  "app",
+  "workspace",
+  "projects",
+  "library",
+  "settings",
+  "account",
+  "help",
+  "project",
+  "graph",
+  "mode",
+  "run",
+  "preflight",
+  "panel",
+  "steps",
+  "files",
+  "upload",
+  "useIn",
+  "runs",
+  "review",
+  "history",
+  "canvas",
+  "selection",
+  "picker",
+  "engine",
+  "key",
+  "notice",
+  "failure",
+  "status",
+  "feedback",
+]);
+
+/**
+ * Words that must not reach the screen (CONTEXT.md vocabulary, product-docs §1c):
+ * the screen says step, file, output, text, table and key instead.
+ */
+const BANNED_WORDS: readonly { word: string; pattern: RegExp }[] = [
+  { word: "node", pattern: /\bnodes?\b/i },
+  { word: "workflow", pattern: /\bworkflows?\b/i },
+  { word: "execution", pattern: /\bexecutions?\b/i },
+  { word: "artifact", pattern: /\bartifacts?\b/i },
+  { word: "result", pattern: /\bresults?\b/i },
+  { word: "source", pattern: /\bsources?\b/i },
+  { word: "plug", pattern: /\bplugs?\b/i },
+  { word: "fingerprint", pattern: /\bfingerprints?\b/i },
+  { word: "uuid", pattern: /\buuids?\b/i },
+  { word: "secret", pattern: /\bsecrets?\b/i },
+  { word: "stale", pattern: /\bstale\b/i },
+  { word: "fresh", pattern: /\bfresh\b/i },
+  { word: "canvas lab", pattern: /\bcanvas lab\b/i },
+  { word: "agent", pattern: /\bagents?\b/i },
+  // A raw type id such as `scalar.text@1`.
+  { word: "type id", pattern: /\b[a-z_]+\.[a-z_.]+@\d+\b/ },
+];
+
+/**
+ * Where a banned word is the right word, by key. Each entry says why, so a new
+ * exception has to argue for itself here.
+ */
+const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+  // Operators only: the Help menu shows it to operators, never to members.
+  "help.canvasLab": ["canvas lab"],
+  // "Source" is a role in Review (the page an output was read from).
+  "review.source": ["source"],
+  "review.noSource": ["source"],
+  // §11.2 wording on the two empty states: the person's own material, before a
+  // file exists to name.
+  "canvas.empty.title": ["source"],
+  "projects.empty.body": ["source"],
+};
+
+const PLACEHOLDER_NAME = /^[a-z][A-Za-z0-9]*$/;
+const KEY_SEGMENT = /^[a-z][A-Za-z0-9]*$/;
+
+function formsOf(message: Message): Array<[string, string]> {
+  if (typeof message === "string") return [["text", message]];
+  return Object.entries(message).flatMap(([category, form]) =>
+    typeof form === "string" ? [[category, form] as [string, string]] : [],
+  );
+}
+
+/** Placeholder names in one form, or a description of why the form is malformed. */
+function placeholdersOf(template: string): string[] | string {
+  const names: string[] = [];
+  let index = 0;
+  while (index < template.length) {
+    const char = template[index];
+    const next = template[index + 1];
+    if ((char === "{" && next === "{") || (char === "}" && next === "}")) {
+      index += 2;
+      continue;
+    }
+    if (char === "}") return `a lone "}" at ${index}`;
+    if (char === "{") {
+      const close = template.indexOf("}", index + 1);
+      if (close === -1) return `an unclosed "{" at ${index}`;
+      const name = template.slice(index + 1, close);
+      if (!PLACEHOLDER_NAME.test(name)) return `a bad placeholder "{${name}}"`;
+      names.push(name);
+      index = close + 1;
+      continue;
+    }
+    index += 1;
+  }
+  return names;
+}
+
+/** The visible text of a form, with its placeholders taken out. */
+function visibleText(template: string): string {
+  return template.replace(/\{\{|\}\}/g, "").replace(/\{[^}]*\}/g, " ");
+}
+
+const entries = Object.entries(en) as Array<[string, Message]>;
+
+describe("the English catalog", () => {
+  it("defines each key in exactly one area file", () => {
+    const owner = new Map<string, string>();
+    const duplicates: string[] = [];
+    for (const [area, messages] of Object.entries(enAreas)) {
+      for (const key of Object.keys(messages)) {
+        const first = owner.get(key);
+        if (first) duplicates.push(`${key} (${first} and ${area})`);
+        else owner.set(key, area);
+      }
+    }
+    expect(duplicates).toEqual([]);
+    expect(owner.size).toBe(entries.length);
+  });
+
+  it("names keys area.surface.element with lowerCamel segments", () => {
+    const bad = entries
+      .map(([key]) => key)
+      .filter((key) => {
+        const segments = key.split(".");
+        return (
+          segments.length < 2 ||
+          !AREAS.has(segments[0] ?? "") ||
+          !segments.every((segment) => KEY_SEGMENT.test(segment))
+        );
+      });
+    expect(bad).toEqual([]);
+  });
+
+  it("gives every plural an other form that shows the count", () => {
+    const bad = entries.filter(([, message]) => {
+      if (typeof message === "string") return false;
+      return (
+        typeof message.other !== "string" || !message.other.includes("{count}")
+      );
+    });
+    expect(bad.map(([key]) => key)).toEqual([]);
+  });
+
+  it("writes placeholders well-formed", () => {
+    const bad: string[] = [];
+    for (const [key, message] of entries) {
+      for (const [category, form] of formsOf(message)) {
+        const found = placeholdersOf(form);
+        if (typeof found === "string")
+          bad.push(`${key} (${category}): ${found}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("spells a placeholder the same way in every plural form", () => {
+    // A form may leave out a placeholder another form needs (English `one` often
+    // drops the count); the types ask the caller for the union. What a form may
+    // not do is spell one differently, which would leave it unfilled.
+    const bad: string[] = [];
+    for (const [key, message] of entries) {
+      if (typeof message === "string") continue;
+      const spellings = new Map<string, Set<string>>();
+      for (const [, form] of formsOf(message)) {
+        const names = placeholdersOf(form);
+        if (typeof names === "string") continue;
+        for (const name of names) {
+          const folded = name.toLowerCase();
+          const set = spellings.get(folded) ?? new Set<string>();
+          set.add(name);
+          spellings.set(folded, set);
+        }
+      }
+      for (const set of spellings.values()) {
+        if (set.size > 1) bad.push(`${key}: ${[...set].join(" / ")}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("holds no HTML", () => {
+    const bad = entries.filter(([, message]) =>
+      formsOf(message).some(([, form]) => /<\/?[a-z][^>]*>/i.test(form)),
+    );
+    expect(bad.map(([key]) => key)).toEqual([]);
+  });
+
+  it("uses none of the banned words in visible copy", () => {
+    const found: string[] = [];
+    for (const [key, message] of entries) {
+      const allowed = ALLOWED[key] ?? [];
+      for (const [, form] of formsOf(message)) {
+        const text = visibleText(form);
+        for (const { word, pattern } of BANNED_WORDS) {
+          if (allowed.includes(word)) continue;
+          if (pattern.test(text)) found.push(`${key}: "${word}" in “${form}”`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("keeps every allowance pointing at a key that still uses the word", () => {
+    const stale: string[] = [];
+    for (const [key, words] of Object.entries(ALLOWED)) {
+      const message = (en as Record<string, Message | undefined>)[key];
+      if (!message) {
+        stale.push(`${key}: no such key`);
+        continue;
+      }
+      const text = formsOf(message)
+        .map(([, form]) => visibleText(form))
+        .join(" ");
+      for (const word of words) {
+        const banned = BANNED_WORDS.find((entry) => entry.word === word);
+        if (!banned || !banned.pattern.test(text))
+          stale.push(`${key}: ${word}`);
+      }
+    }
+    expect(stale).toEqual([]);
+  });
+
+  it("catches a banned word the scan is meant to catch", () => {
+    const text = visibleText("Run the {step} node on this artifact");
+    const hits = BANNED_WORDS.filter(({ pattern }) => pattern.test(text)).map(
+      ({ word }) => word,
+    );
+    expect(hits).toEqual(["node", "artifact"]);
+    expect(
+      BANNED_WORDS.some(({ pattern }) => pattern.test("scalar.text@1")),
+    ).toBe(true);
+  });
+});

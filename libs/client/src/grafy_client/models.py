@@ -223,6 +223,7 @@ ProjectImportWarningCode = Literal[
     "stripped_library_context_links",
     "stripped_card_context_links",
     "stripped_legacy_config_keys",
+    "stripped_corrections",
     "credentials_required",
     "custom_agent_model",
 ]
@@ -338,6 +339,13 @@ class RunTarget(ClientModel):
     call_path: tuple[str, ...] = ()
 
 
+class RunStarter(ClientModel):
+    """Who started a Run; ``display_name`` is None for a former member."""
+
+    id: UUID
+    display_name: str | None
+
+
 class Run(ClientModel):
     id: UUID
     workspace_id: UUID
@@ -349,6 +357,9 @@ class Run(ClientModel):
     created_at: datetime
     finished_at: datetime | None
     error: str | None
+    # A plain string, so a code a newer API adds still reads.
+    error_code: str | None
+    error_detail: dict[str, object] | None
 
     @property
     def terminal(self) -> bool:
@@ -369,6 +380,8 @@ class InstanceState(ClientModel):
     fingerprint: str
     last_result_fingerprint: str | None
     error: str | None
+    error_code: str | None
+    error_detail: dict[str, object] | None
 
 
 class InstanceResult(ClientModel):
@@ -378,6 +391,25 @@ class InstanceResult(ClientModel):
     result_fingerprint: str | None
     outputs: dict[str, object] | None
     created_at: datetime | None
+
+
+class InstanceHistoryEntry(ClientModel):
+    """One output a node instance had; ``current`` when it is the one shown now."""
+
+    id: UUID
+    fingerprint: str
+    recorded_at: datetime
+    run_id: UUID | None
+    started_by: RunStarter | None
+    settings: dict[str, object] | None
+    outputs: dict[str, object] | None
+    current: bool
+
+
+class InstanceHistory(ClientModel):
+    """The outputs of one node instance, newest first."""
+
+    entries: list[InstanceHistoryEntry]
 
 
 class ProjectFolder(ClientModel):
@@ -555,6 +587,8 @@ __all__ = [
     "GeoRender",
     "ImageInfo",
     "ImportedProject",
+    "InstanceHistory",
+    "InstanceHistoryEntry",
     "InstanceKey",
     "InstanceResult",
     "InstanceState",
@@ -573,6 +607,7 @@ __all__ = [
     "ProjectOrganization",
     "ProjectSummary",
     "Run",
+    "RunStarter",
     "RunTarget",
     "ServiceContract",
     "ServiceContractKey",

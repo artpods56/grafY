@@ -9,6 +9,7 @@ import {
   FEEDBACK_SHORTCUT,
   useFeedback,
 } from "@/features/feedback/FeedbackProvider";
+import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { railStyles } from "./workspace-rail.stylex";
@@ -23,7 +24,9 @@ const s = stylex.create({
   /** The rail's own colours, drawn where the slot is but above the backdrop. */
   raised: {
     position: "fixed",
-    zIndex: 101,
+    // Above a kit dialog and its backdrop (layers.modal), under the menus and
+    // tooltips a dialog opens (layers.popups).
+    zIndex: layers.feedbackAboveModal,
     margin: 0,
     backgroundColor: {
       default: tokens.colorRailBg,

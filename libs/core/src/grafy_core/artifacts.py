@@ -491,6 +491,8 @@ class ArtifactObject:
     sha256: str | None = None
     metadata: JsonObject = field(default_factory=dict)
     library_provenance: LibraryProvenance | None = None
+    # A Library item's name after a rename; ``None`` keeps the provenance's name.
+    library_name: str | None = None
 
     def ref(self) -> ArtifactRef:
         return ArtifactRef.from_key(

@@ -55,6 +55,7 @@ import type {
   CellCardSurfaceData,
   CellConnectDropEmptyEvent,
   CellDockedJoin,
+  CellExecutionAppendixOutput,
   CellFieldOptionsLister,
   CellRemotePeerState,
   CellResizeCommit,
@@ -249,6 +250,15 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
     plugId: string,
   ) => void;
   onOperatorToggleAppendix?: (cardId: string) => void;
+  /**
+   * A click on one output row of a card's execution tray. Given, the rows
+   * draw as buttons, on the canvas copy and on the focused copy alike; left
+   * out, they stay plain rows.
+   */
+  onOutputPortClick?: (
+    cardId: string,
+    output: CellExecutionAppendixOutput,
+  ) => void;
   activeServicePort?: { cardId: string; portId: string } | null;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
@@ -309,6 +319,15 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   ) => void;
   onCollectionRemoveMember?: (cardId: string, memberId: string) => void;
   onHandleReady?: (handle: CellCanvasHandle | null) => void;
+  /**
+   * The focused card ids, when the host owns focus. Given (even empty), the
+   * canvas is controlled: F, a card's Focus and the focus view's own changes
+   * call `onFocusChange` and never touch the URL. Left out, the canvas keeps
+   * focus in the `focus` query parameter itself (`use-card-focus.ts`).
+   */
+  focusedCardIds?: readonly string[];
+  /** The focused card ids a person asked for; controlled mode only. */
+  onFocusChange?: (next: readonly string[]) => void;
   onViewportZoomChange?: (zoom: number) => void;
   onStatsChange?: (stats: CellCanvasStats) => void;
   children?: React.ReactNode;
@@ -554,6 +573,7 @@ export function CellCanvas({
   onOperatorAddPlug,
   onOperatorRemovePlug,
   onOperatorToggleAppendix,
+  onOutputPortClick,
   activeServicePort,
   onPickServiceEngine,
   onOperatorListFieldOptions,
@@ -577,6 +597,8 @@ export function CellCanvas({
   onInlineArtifactSaved,
   onCollectionRemoveMember,
   onHandleReady,
+  focusedCardIds: controlledFocusedCardIds,
+  onFocusChange,
   onViewportZoomChange,
   onStatsChange,
   children,
@@ -618,7 +640,29 @@ export function CellCanvas({
     () => new Set(graph.cards.map((card) => card.id)),
     [graph.cards],
   );
-  const { focusedCardIds, setFocusedCardIds } = useCardFocus(knownCardIds);
+  // The hook runs either way (hooks are unconditional); controlled, its
+  // setter and its history push are never called.
+  const ownFocus = useCardFocus(knownCardIds);
+  const focusControlled = controlledFocusedCardIds !== undefined;
+  const focusedCardIds = React.useMemo(
+    () =>
+      controlledFocusedCardIds === undefined
+        ? ownFocus.focusedCardIds
+        : controlledFocusedCardIds.filter((id) => knownCardIds.has(id)),
+    [controlledFocusedCardIds, knownCardIds, ownFocus.focusedCardIds],
+  );
+  const onFocusChangeRef = React.useRef(onFocusChange);
+  React.useLayoutEffect(() => {
+    onFocusChangeRef.current = onFocusChange;
+  });
+  const setOwnFocusedCardIds = ownFocus.setFocusedCardIds;
+  const setFocusedCardIds = React.useCallback(
+    (next: readonly string[]) => {
+      if (focusControlled) onFocusChangeRef.current?.(next);
+      else setOwnFocusedCardIds(next);
+    },
+    [focusControlled, setOwnFocusedCardIds],
+  );
   const focusCard = React.useCallback(
     (cardId: string) =>
       setFocusedCardIds(focusTargets(cardId, store.getSelection().cardIds)),
@@ -2260,6 +2304,7 @@ export function CellCanvas({
             onConfigChange={editable ? onOperatorConfigChange : undefined}
             onToggleConfigSection={onOperatorToggleConfigSection}
             onToggleAppendix={onOperatorToggleAppendix}
+            onOutputPortClick={onOutputPortClick}
             openServicePortId={focused ? undefined : openServicePortId}
             onPickServiceEngine={
               editable && !focused ? onPickServiceEngine : undefined

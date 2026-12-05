@@ -15,10 +15,12 @@ vi.mock("@/lib/stylex/tokens.stylex", () => ({
  * gets it: a file that wants to assert on a class name already can, and one
  * that does not care simply ignores the class names it is handed.
  *
- * `keyframes`, `defaultMarker`, `when` and `defineVars` are stubbed because
- * application code calls them (see `grep -o 'stylex\.[a-z]' src`); without an
- * entry here the namespace member is `undefined` and the module under test
- * throws on import.
+ * `keyframes`, `defaultMarker`, `when`, `defineVars` and `defineConsts` are
+ * stubbed because application code calls them (see `grep -o 'stylex\.[a-z]' src`);
+ * without an entry here the namespace member is `undefined` and the module under
+ * test throws on import. `defineConsts` hands back its constants unchanged, so a
+ * test that imports `breakpoints.stylex` or `layers.stylex` compares the real
+ * query strings and z-values.
  */
 vi.mock("@stylexjs/stylex", () => ({
   create: <Styles extends Record<string, object>>(styles: Styles) =>
@@ -29,6 +31,7 @@ vi.mock("@stylexjs/stylex", () => ({
       ]),
     ) as Styles,
   defineVars: <Variables>(variables: Variables) => variables,
+  defineConsts: <Constants>(constants: Constants) => constants,
   createTheme: <Overrides extends object>(
     _variables: unknown,
     overrides: Overrides,

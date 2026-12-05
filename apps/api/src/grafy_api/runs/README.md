@@ -68,8 +68,19 @@ need keep their pointers, because those results are what those nodes currently c
 - In-flight state lives in the single API owner. On startup every `running` Run, in
   every Workspace, is marked `interrupted`; stored results stay fresh, so a rerun
   resumes from the fresh frontier.
+- A mapped step remembers each finished item in `map_item_results` (ADR 0027), keyed by
+  its item base and the item's artifact ids; a re-run reads only the items it has no
+  row for. `GRAFY_MAP_ITEM_MEMO=false` turns that off.
+- Each instance keeps an output history (`instance_result_history`, spec B7): a row is
+  added when a computation, or a Run finding a stored result, moves the pointer to a
+  result the instance's history does not hold, with the creating Run, its starter and
+  the step's public settings (`runs/public_config.py`, never a secret). Pointing back
+  at a held result (Undo, a value set back) adds nothing. The newest 20 are kept,
+  trimmed in the inserting transaction.
 - The result store has no garbage collection yet. That is required before production
-  use and is tracked separately.
+  use and is tracked separately; `map_item_results` rows will be among its roots, and
+  so will history rows: each one references its result (the foreign key is
+  `RESTRICT`), so a collector must keep every result a history row names.
 
 ## Verify a change here
 

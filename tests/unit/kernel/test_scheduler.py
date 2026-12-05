@@ -20,6 +20,7 @@ from grafy_core.kernel.fingerprints import compute_fingerprints
 from grafy_core.kernel.instances import ExpandedInstance, InstanceKey
 from grafy_core.kernel.lifecycle import ComputationState
 from grafy_core.kernel.memory_results import InMemoryResultStore
+from grafy_core.kernel.results import SuccessContext
 from grafy_core.kernel.scheduler import (
     ComputationPlan,
     ComputationRequest,
@@ -307,7 +308,12 @@ async def test_a_failure_skips_every_dependent_and_fails_the_run(
         "D": ComputationState.SKIPPED,
         "E": ComputationState.SUCCEEDED,
     }
-    assert dict(result.failures) == {"A": "A could not compute"}
+    assert {key: record.message for key, record in result.failures.items()} == {
+        "A": "A could not compute"
+    }
+    # An exception that says nothing about why is a problem in Grafy.
+    assert result.failures["A"].code == "internal"
+    assert result.failures["A"].detail is None
     # The log is the only place the traceback survives.
     [logged] = [r for r in caplog.records if r.name.endswith("kernel.scheduler")]
     assert logged.getMessage().startswith("computation_failed node_id=A ")
@@ -320,6 +326,7 @@ async def test_a_failure_skips_every_dependent_and_fails_the_run(
     assert failed_pointer.last_failure is not None
     assert failed_pointer.last_failure.fingerprint == "A"
     assert failed_pointer.last_failure.message == "A could not compute"
+    assert failed_pointer.last_failure.code == "internal"
     # A failure is never a result: nothing is stored under any of these.
     for fingerprint in ("A", "B", "C", "D"):
         assert await store.get_result(fingerprint) is None
@@ -361,6 +368,53 @@ async def test_two_runs_share_one_computation_and_the_runner_runs_once() -> None
     }
     assert second.status == "succeeded"
     assert dict(second.computations) == {"X": ComputationState.SUCCEEDED}
+
+
+async def test_a_shared_computation_is_credited_to_the_run_that_created_it() -> None:
+    runner = FakeRunner()
+    store = InMemoryResultStore()
+    asked: list[tuple[str, str]] = []
+
+    def context(plan: ComputationPlan, run_id: str) -> SuccessContext:
+        asked.append((plan.fingerprint, run_id))
+        return SuccessContext(
+            run_id=UUID(int=int(run_id.removeprefix("run-"))),
+            settings={"node": plan.representative.key.node_id},
+        )
+
+    scheduler = build_scheduler(
+        store=store, runner=runner, concurrency=2, success_context=context
+    )
+    await scheduler.submit("run-1", plan_from({"X": []}))
+    await _started(runner, "X")
+    await scheduler.submit("run-2", plan_from({"X": []}))
+    runner.release("X").set()
+    await _wait_run(scheduler, "run-1")
+    await _wait_run(scheduler, "run-2")
+
+    assert asked == [("X", "run-1")]
+    [entry] = await store.get_history(_key("X"))
+    assert entry.run_id == UUID(int=1)
+    assert entry.settings == {"node": "X"}
+
+
+async def test_a_context_that_raises_still_records_the_result() -> None:
+    runner = FakeRunner()
+    store = InMemoryResultStore()
+
+    def broken(plan: ComputationPlan, run_id: str) -> SuccessContext:
+        raise RuntimeError("no context")
+
+    scheduler = build_scheduler(
+        store=store, runner=runner, concurrency=1, success_context=broken
+    )
+    await scheduler.submit("run-1", plan_from({"X": []}))
+    runner.release("X").set()
+    result = await _wait_run(scheduler, "run-1")
+
+    assert result.status == "succeeded"
+    [entry] = await store.get_history(_key("X"))
+    assert (entry.fingerprint, entry.run_id, entry.settings) == ("X", None, None)
 
 
 # 5. Cancellation is ref-counted by demand.
@@ -563,11 +617,48 @@ async def test_a_failed_computation_is_retried_by_a_new_run() -> None:
     again = await _wait_run(scheduler, "run-1")
     assert again.status == "failed"
     assert dict(again.computations) == {"A": ComputationState.FAILED}
-    assert dict(again.failures) == {"A": "A could not compute"}
+    assert {key: record.message for key, record in again.failures.items()} == {
+        "A": "A could not compute"
+    }
     pointer = await store.get_pointer(_key("A"))
     assert pointer is not None
     assert pointer.last_result_fingerprint == "A"
     assert pointer.last_failure is None
+
+
+class _CodedFailure(RuntimeError):
+    def __init__(self, message: str, code: str, detail: dict[str, object]) -> None:
+        super().__init__(message)
+        self.code = code
+        self.detail = detail
+
+
+async def test_a_failure_keeps_its_code_and_detail_in_plan_order() -> None:
+    """Why a computation failed reaches the pointer and the Run, in plan order."""
+
+    store = InMemoryResultStore()
+
+    async def runner(request: ComputationRequest) -> Mapping[str, ArtifactOutputValue]:
+        if request.fingerprint == "B":
+            raise _CodedFailure("B has no key", "missing_key", {"secret_name": "k"})
+        if request.fingerprint == "A":
+            raise _CodedFailure("A has no input", "missing_input", {"port": "p"})
+        raise _CodedFailure("C said no", "not_a_failure_code", {"ignored": True})
+
+    scheduler = build_scheduler(store=store, runner=runner, concurrency=3)
+    await scheduler.submit("run-1", plan_from({"B": [], "A": [], "C": []}))
+    result = await _wait_run(scheduler, "run-1")
+
+    assert list(result.failures) == ["B", "A", "C"]
+    assert result.failures["B"].code == "missing_key"
+    assert result.failures["B"].detail == {"secret_name": "k"}
+    assert result.failures["A"].code == "missing_input"
+    # A code outside the vocabulary says nothing, and neither does its detail.
+    assert result.failures["C"].code == "internal"
+    assert result.failures["C"].detail is None
+    pointer = await store.get_pointer(_key("B"))
+    assert pointer is not None
+    assert pointer.last_failure == result.failures["B"]
 
 
 async def test_a_new_run_replaces_a_failed_attempt_another_run_still_holds() -> None:

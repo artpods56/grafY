@@ -11,7 +11,6 @@ import { useRunExecution } from "./useRunExecution";
 import {
   initialWorkbenchRunState,
   workbenchRunReducer,
-  type ExecutionHistoryTarget,
 } from "./workbench-run-reducer";
 
 type RunExecutionOptions = Parameters<typeof useRunExecution>[0];
@@ -34,7 +33,12 @@ type UseWorkbenchRunReducerOptions = Omit<
     readonly authoringError: string | null;
     readonly onClearAuthoringError: () => void;
     readonly onDismissAuthoringError: (message: string) => void;
-    readonly onCloseGraphBrowser: () => void;
+    /**
+     * Told in the same layout pass that records a Run starting or ending, so
+     * a caller that has to know before this hook runs (the authoring gate)
+     * re-renders together with it instead of copying the flag during render.
+     */
+    readonly onRunningChange?: (running: boolean) => void;
   };
 
 export function useWorkbenchRunReducer({
@@ -44,7 +48,7 @@ export function useWorkbenchRunReducer({
   authoringError,
   onClearAuthoringError,
   onDismissAuthoringError,
-  onCloseGraphBrowser,
+  onRunningChange,
   ...executionOptions
 }: UseWorkbenchRunReducerOptions) {
   const { workspaceId, projectId, nodes, roomActiveRuns } = executionOptions;
@@ -98,9 +102,6 @@ export function useWorkbenchRunReducer({
           );
           break;
         }
-        case "closeGraphBrowser":
-          onCloseGraphBrowser();
-          break;
       }
     },
   );
@@ -145,9 +146,14 @@ export function useWorkbenchRunReducer({
     startRunWorkflowRef.current = startRunWorkflow;
   }, [startRunWorkflow]);
 
+  const onRunningChangeRef = React.useRef(onRunningChange);
+  React.useLayoutEffect(() => {
+    onRunningChangeRef.current = onRunningChange;
+  }, [onRunningChange]);
   React.useLayoutEffect(() => {
     runningRef.current = running;
     dispatch({ kind: "syncExecution", running, runningScope, announcement });
+    onRunningChangeRef.current?.(running);
   }, [announcement, dispatch, running, runningScope]);
 
   const isExecutionRunning = React.useCallback(() => runningRef.current, []);
@@ -167,15 +173,6 @@ export function useWorkbenchRunReducer({
   const cancelGraphRun = React.useCallback(
     (runId: string) => dispatch({ kind: "requestCancelRun", runId, projectId }),
     [dispatch, projectId],
-  );
-  const openExecutionHistory = React.useCallback(
-    (target: ExecutionHistoryTarget) =>
-      dispatch({ kind: "openHistory", target }),
-    [dispatch],
-  );
-  const closeExecutionHistory = React.useCallback(
-    () => dispatch({ kind: "closeHistory" }),
-    [dispatch],
   );
 
   const openGraphRuns = React.useMemo(
@@ -223,9 +220,6 @@ export function useWorkbenchRunReducer({
     runWorkflow,
     cancellingRunIds,
     cancelGraphRun,
-    executionHistoryTarget: state.historyTarget,
-    openExecutionHistory,
-    closeExecutionHistory,
     openGraphRuns,
     nodeInstanceStates,
     ownRunStatus,
