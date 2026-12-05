@@ -351,18 +351,21 @@ describe("CellOperatorCard", () => {
         latestMessage: "Parsing OCR pages…",
         current: 3,
         total: 12,
+        unit: "pages",
         recentMessages: [
           {
             sequence: 2,
             message: "Parsing OCR pages…",
             current: 3,
             total: 12,
+            unit: "pages",
           },
           {
             sequence: 1,
             message: "Sending document…",
             current: null,
             total: null,
+            unit: null,
           },
         ],
       },
@@ -381,7 +384,7 @@ describe("CellOperatorCard", () => {
     const rest = header(false);
     expect(rest).toContain('data-card-live-event="true"');
     expect(rest).toContain("Parsing OCR pages…");
-    expect(rest).toContain("3/12");
+    expect(rest).toContain("3/12 pages");
     expect(rest).toContain('data-card-run-spinner="true"');
     expect(rest).toContain('aria-label="Cancel run for Merge"');
     expect(rest).toContain('title="Cancel run"');

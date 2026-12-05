@@ -67,6 +67,8 @@ function instance(
     mapIndex?: number | null;
     fingerprint?: string | null;
     error?: string | null;
+    errorCode?: InstanceState["error_code"];
+    errorDetail?: InstanceState["error_detail"];
   } = {},
 ): InstanceState {
   return {
@@ -84,6 +86,8 @@ function instance(
         ? `result-${nodeId}`
         : overrides.fingerprint,
     error: overrides.error ?? null,
+    error_code: overrides.errorCode ?? null,
+    error_detail: overrides.errorDetail ?? null,
   };
 }
 
@@ -117,11 +121,15 @@ function instanceResult(
     fingerprint?: string | null;
     createdAt?: string | null;
     error?: string | null;
+    errorCode?: InstanceState["error_code"];
+    errorDetail?: InstanceState["error_detail"];
   } = {},
 ): InstanceResult {
   return {
     instance: instance(nodeId, overrides.state ?? "fresh", {
       error: overrides.error,
+      errorCode: overrides.errorCode,
+      errorDetail: overrides.errorDetail,
     }),
     outputs: overrides.outputs ?? { output: artifactValue(nodeId) },
     result_fingerprint:
@@ -262,6 +270,22 @@ describe("stored results", () => {
     );
     expect(bare?.error).toBe("This node failed without error details.");
   });
+
+  it("joins the fix a failure's code names onto the step's own words", () => {
+    const result = runNodeResultFromInstance(
+      instanceResult("a", {
+        state: "failed",
+        error: "Node 'a' could not resolve its API key.",
+        outputs: {},
+        errorCode: "missing_key",
+        errorDetail: { secret_name: "api_key" },
+      }),
+    );
+    expect(result?.error).toBe(
+      "Node 'a' could not resolve its API key.\n" +
+        "Add the api_key key in Workspace Settings, under Credentials, then run again.",
+    );
+  });
 });
 
 describe("publishing instances onto the canvas", () => {
@@ -289,6 +313,26 @@ describe("publishing instances onto the canvas", () => {
     expect(nodeById(next, "a").data.execution).toEqual({
       status: "failed",
       error: "boom",
+    });
+  });
+
+  it("joins the fix a failure's code names onto the card's error", () => {
+    const next = withInstanceStates(
+      [workflowNode("a")],
+      instanceStateByNodeId([
+        instance("a", "failed", {
+          error: "Node 'a' could not resolve its API key.",
+          errorCode: "missing_key",
+          errorDetail: { secret_name: "api_key" },
+        }),
+      ]),
+    );
+
+    expect(nodeById(next, "a").data.execution).toEqual({
+      status: "failed",
+      error:
+        "Node 'a' could not resolve its API key.\n" +
+        "Add the api_key key in Workspace Settings, under Credentials, then run again.",
     });
   });
 

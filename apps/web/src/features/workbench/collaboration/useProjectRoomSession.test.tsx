@@ -183,6 +183,8 @@ function instanceState(
     fingerprint: `fp-${graphId}-${nodeId}-${state}`,
     last_result_fingerprint: null,
     error: null,
+    error_code: null,
+    error_detail: null,
     ...overrides,
   };
 }

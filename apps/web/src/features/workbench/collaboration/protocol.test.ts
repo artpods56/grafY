@@ -114,3 +114,110 @@ describe("parseServerRoomMessage room.ready node_progress", () => {
     });
   });
 });
+
+describe("parseServerRoomMessage failure codes and progress units", () => {
+  const failedInstance = {
+    project_id: "project",
+    graph_id: "graph",
+    call_path: [],
+    node_id: "ocr",
+    map_index: null,
+    state: "failed",
+    fingerprint: "fp",
+    last_result_fingerprint: null,
+    error: "The OCR engine could not read the file.",
+  };
+
+  it("reads the code and detail a failed instance carries", () => {
+    const parsed = parseServerRoomMessage(
+      roomReady({
+        instances: [
+          {
+            ...failedInstance,
+            error_code: "missing_key",
+            error_detail: { secret_name: "api_key" },
+          },
+        ],
+      }),
+    );
+    expect(parsed).toMatchObject({
+      type: "room.ready",
+      instances: [
+        {
+          error_code: "missing_key",
+          error_detail: { secret_name: "api_key" },
+        },
+      ],
+    });
+  });
+
+  it("reads an instance without codes as none, not as a bad frame", () => {
+    const parsed = parseServerRoomMessage(
+      roomReady({ instances: [failedInstance] }),
+    );
+    expect(parsed).toMatchObject({
+      type: "room.ready",
+      instances: [{ error_code: null, error_detail: null }],
+    });
+  });
+
+  it("reads a code the client does not know as none", () => {
+    const parsed = parseServerRoomMessage(
+      roomReady({
+        instances: [{ ...failedInstance, error_code: "gone_wrong" }],
+      }),
+    );
+    expect(parsed).toMatchObject({
+      type: "room.ready",
+      instances: [{ error_code: null, error_detail: null }],
+    });
+  });
+
+  it("reads the code a finished Run failed with", () => {
+    const parsed = parseServerRoomMessage({
+      protocol_version: 1,
+      type: "run.finished",
+      run_id: "run-1",
+      status: "failed",
+      error: "The steps said this.",
+      error_code: "key_rejected",
+      error_detail: { provider: "Mistral", status: 401 },
+    });
+    expect(parsed).toMatchObject({
+      type: "run.finished",
+      error_code: "key_rejected",
+      error_detail: { provider: "Mistral" },
+    });
+  });
+
+  it("reads a finished Run without codes as none", () => {
+    const parsed = parseServerRoomMessage({
+      protocol_version: 1,
+      type: "run.finished",
+      run_id: "run-1",
+      status: "failed",
+      error: "The steps said this.",
+    });
+    expect(parsed).toMatchObject({
+      type: "run.finished",
+      error_code: null,
+      error_detail: null,
+    });
+  });
+
+  it("keeps what a progress frame counts", () => {
+    const parsed = parseServerRoomMessage(
+      progressFrame(3, { message: "items", unit: "items" }),
+    );
+    expect(parsed).toMatchObject({ type: "node.progress", unit: "items" });
+  });
+
+  it("reads a progress frame without a unit as none", () => {
+    const parsed = parseServerRoomMessage(progressFrame(3));
+    expect(parsed).toMatchObject({ type: "node.progress", unit: null });
+  });
+
+  it("rejects a progress frame whose unit is not a word", () => {
+    expect(parseServerRoomMessage(progressFrame(3, { unit: 3 }))).toBeNull();
+  });
+});

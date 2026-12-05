@@ -35,8 +35,9 @@ export async function loadProjectRuns([
 }
 
 /**
- * A Run records only `started_by_user_id`, and an authoring surface does not
- * print a user id, so the drawer resolves the starter through the Team roster.
+ * The server names each Run's starter (`started_by`), but a Run that predates
+ * the name records only `started_by_user_id`, and an authoring surface does not
+ * print a user id, so the drawer still resolves those through the Team roster.
  * This is a best-effort lookup: the roster is not the subject of the drawer and
  * its absence costs only a name.
  */

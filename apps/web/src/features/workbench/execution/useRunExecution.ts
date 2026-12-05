@@ -29,6 +29,7 @@ import {
   type RunScope,
   type WorkflowNode,
 } from "./execution-plan";
+import { failureFix, failurePhrase } from "./failure-reasons";
 import {
   instanceStateByNodeId,
   loadInstanceSnapshot,
@@ -131,6 +132,15 @@ function isTerminalRunStatus(status: RunStatus): boolean {
 }
 
 function runFailureMessage(run: Run): string {
+  // A Run that failed before codes were recorded, or on an older server, keeps
+  // the steps' own words as the whole message.
+  if (run.error_code !== null) {
+    const fix = failureFix(run.error_code, run.error_detail);
+    if (fix !== null) {
+      const plain = `${failurePhrase(run.error_code, run.error_detail)} ${fix}`;
+      return run.error ? `${plain} Details: ${run.error}` : plain;
+    }
+  }
   if (run.error) return run.error;
   switch (run.status) {
     case "failed":

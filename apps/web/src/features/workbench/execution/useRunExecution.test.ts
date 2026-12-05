@@ -170,7 +170,10 @@ function run(status: RunStatus, overrides: Partial<Run> = {}): Run {
     graph_id: GRAPH_ID,
     targets: [{ node_id: "a", call_path: [] }],
     started_by_user_id: null,
+    started_by: null,
     error: null,
+    error_code: null,
+    error_detail: null,
     project_id: PROJECT_ID,
     workspace_id: WORKSPACE_ID,
     created_at: "2026-07-20T08:00:00Z",
@@ -196,6 +199,8 @@ function instanceState(
     callPath?: readonly string[];
     fingerprint?: string | null;
     error?: string | null;
+    errorCode?: InstanceState["error_code"];
+    errorDetail?: InstanceState["error_detail"];
   } = {},
 ): InstanceState {
   return {
@@ -213,6 +218,8 @@ function instanceState(
         ? `result-${nodeId}`
         : overrides.fingerprint,
     error: overrides.error ?? null,
+    error_code: overrides.errorCode ?? null,
+    error_detail: overrides.errorDetail ?? null,
   };
 }
 
@@ -1060,6 +1067,33 @@ describe("settling this tab's own Run", () => {
     );
     expect(hook.result.current.announcement).toBe("Run failed.");
     expect(hook.result.current.running).toBe(false);
+    await hook.unmount();
+  });
+
+  it("phrases a coded Run failure for the person and keeps the steps' words as detail", async () => {
+    api.getRun.mockResolvedValue(
+      run("failed", {
+        error: "Node 'a' could not resolve its API key.",
+        error_code: "missing_key",
+        error_detail: { secret_name: "api_key" },
+      }),
+    );
+    const setRunError = vi.fn();
+    const canvas = canvasState([workflowNode("a")]);
+    const hook = await renderHook(
+      useRunExecution,
+      hookOptions(canvas, { setRunError }),
+    );
+    await settle();
+
+    await start(hook);
+    await settle();
+
+    expect(setRunError).toHaveBeenCalledWith(
+      "A step is missing its api_key key. " +
+        "Add the api_key key in Workspace Settings, under Credentials, then run again. " +
+        "Details: Node 'a' could not resolve its API key.",
+    );
     await hook.unmount();
   });
 

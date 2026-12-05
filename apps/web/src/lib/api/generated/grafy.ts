@@ -840,7 +840,11 @@ export interface paths {
         readonly delete: operations["delete_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__delete"];
         readonly options?: never;
         readonly head?: never;
-        readonly patch?: never;
+        /**
+         * Rename Library Artifact
+         * @description Rename one Library item. Its content and provenance stay as they were.
+         */
+        readonly patch: operations["rename_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__patch"];
         readonly trace?: never;
     };
     readonly "/v1/workspaces/{workspace_id}/library/artifacts/from-artifact": {
@@ -1651,6 +1655,33 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/instance-history": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Get Instance History
+         * @description The outputs one instance had, newest first, and which one it shows now.
+         *
+         *     An entry is recorded when a computation moves the instance to an output it
+         *     has not had among its last 20; pointing back at an earlier output (an Undo,
+         *     a value set back) records nothing, and that earlier entry becomes ``current``.
+         *     ``current`` is the output ``instance-result`` shows, never "the newest row".
+         *     The outputs are artifact references and inline values, so this route takes
+         *     ``view_artifacts`` as well as ``view_runs``, as ``instance-result`` does.
+         */
+        readonly get: operations["get_instance_history_v1_workspaces__workspace_id__projects__project_id__instance_history_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/instance-result": {
         readonly parameters: {
             readonly query?: never;
@@ -1713,6 +1744,37 @@ export interface paths {
         readonly put?: never;
         /** Record Project Open */
         readonly post: operations["record_project_open_v1_workspaces__workspace_id__projects__project_id__opened_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/output-checks": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List Output Checks
+         * @description The Checked marks on one output port, each naming who checked it.
+         *
+         *     A mark is about a step's output, so reading it takes ``view_runs`` beside
+         *     ``view_project``; both go through ``require_workspace_capability`` so a narrower
+         *     Personal Access Token is held to its scope.
+         */
+        readonly get: operations["list_output_checks_v1_workspaces__workspace_id__projects__project_id__output_checks_get"];
+        /**
+         * Put Output Checks
+         * @description Mark items of one output as checked; ``seen_artifact_id: null`` unmarks one.
+         *
+         *     Unmarking travels in the same body rather than on a DELETE: a body on DELETE is
+         *     unevenly carried by proxies and client generators.
+         */
+        readonly put: operations["put_output_checks_v1_workspaces__workspace_id__projects__project_id__output_checks_put"];
+        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -2776,6 +2838,8 @@ export interface components {
             /** Source Node Id */
             readonly source_node_id: string;
         };
+        /** @enum {string} */
+        readonly FailureCode: "missing_key" | "key_rejected" | "missing_engine" | "missing_input" | "items_failed" | "provider_unavailable" | "invalid_setting" | "conversion_failed" | "step_reported" | "interrupted" | "internal";
         /**
          * FeedbackClient
          * @description The browser the report came from.
@@ -3702,6 +3766,58 @@ export interface components {
              */
             readonly kind: "in_graph";
         };
+        /**
+         * InstanceHistoryEntryResponse
+         * @description One output an instance had, what produced it, and whether it shows now.
+         */
+        readonly InstanceHistoryEntryResponse: {
+            /**
+             * Current
+             * @description Whether this is the output `instance-result` shows for the instance now.
+             */
+            readonly current: boolean;
+            /** Fingerprint */
+            readonly fingerprint: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
+            /**
+             * Outputs
+             * @description The output, by port; null only if its result is gone.
+             */
+            readonly outputs: {
+                readonly [key: string]: components["schemas"]["ArtifactOutputValue"];
+            } | null;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            readonly recorded_at: string;
+            /**
+             * Run Id
+             * @description The Run whose demand computed this output; null when none was known.
+             */
+            readonly run_id: string | null;
+            /**
+             * Settings
+             * @description The step's operator and public config, and each connected engine's under `engines`; never a secret. Null when none was recorded.
+             */
+            readonly settings: {
+                readonly [key: string]: unknown;
+            } | null;
+            /** @description Who started that Run; null when nobody is recorded. */
+            readonly started_by: components["schemas"]["RunStarterResponse"] | null;
+        };
+        /** InstanceHistoryResponse */
+        readonly InstanceHistoryResponse: {
+            /**
+             * Entries
+             * @description Newest first, at most 20.
+             */
+            readonly entries: readonly components["schemas"]["InstanceHistoryEntryResponse"][];
+        };
         /** InstanceKeyResponse */
         readonly InstanceKeyResponse: {
             /** Call Path */
@@ -3747,6 +3863,12 @@ export interface components {
         readonly InstanceStateResponse: {
             /** Error */
             readonly error: string | null;
+            /** @description Why a failed instance failed. Null unless the state is failed, and for a failure recorded before codes were. */
+            readonly error_code: components["schemas"]["FailureCode"] | null;
+            /** Error Detail */
+            readonly error_detail: {
+                readonly [key: string]: unknown;
+            } | null;
             /** Fingerprint */
             readonly fingerprint: string;
             readonly key: components["schemas"]["InstanceKeyResponse"];
@@ -4092,6 +4214,67 @@ export interface components {
             readonly secret_inputs?: readonly components["schemas"]["NodeSecretInputResponse"][];
             /** Title */
             readonly title: string;
+        };
+        /**
+         * OutputCheckAuthorResponse
+         * @description Who checked an item, named for anyone who may read the mark.
+         */
+        readonly OutputCheckAuthorResponse: {
+            /**
+             * Display Name
+             * @description Their name while they are a member of the Workspace; null for a former member, whom a client calls one.
+             */
+            readonly display_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
+        };
+        /** OutputCheckListResponse */
+        readonly OutputCheckListResponse: {
+            /** Checks */
+            readonly checks: readonly components["schemas"]["OutputCheckResponse"][];
+        };
+        /**
+         * OutputCheckResponse
+         * @description One item of one output that a person read and accepts.
+         */
+        readonly OutputCheckResponse: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            readonly checked_at: string;
+            readonly checked_by: components["schemas"]["OutputCheckAuthorResponse"] | null;
+            /**
+             * Item Key
+             * @description The source item id, `index:{n}` for a list without source ids, or `whole` for a single output.
+             */
+            readonly item_key: string;
+            /**
+             * Seen Artifact Id
+             * Format: uuid
+             * @description The reading that was checked; any other reading is new.
+             */
+            readonly seen_artifact_id: string;
+            /**
+             * Source Sequence Id
+             * @description The list an `index:` mark was made on. Show the mark only while the output's own `source_sequence_id` is this one.
+             */
+            readonly source_sequence_id: string | null;
+        };
+        /** OutputCheckWriteItem */
+        readonly OutputCheckWriteItem: {
+            /** Item Key */
+            readonly item_key: string;
+            /**
+             * Seen Artifact Id
+             * @description The reading that was checked; null removes the mark.
+             */
+            readonly seen_artifact_id: string | null;
+            /** Source Sequence Id */
+            readonly source_sequence_id?: string | null;
         };
         /** PdfInfoResponse */
         readonly PdfInfoResponse: {
@@ -4518,7 +4701,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            readonly code: "unknown_operator" | "stripped_origins" | "stripped_artifact_cards" | "stripped_library_context_links" | "stripped_card_context_links" | "stripped_legacy_config_keys" | "credentials_required" | "custom_agent_model";
+            readonly code: "unknown_operator" | "stripped_origins" | "stripped_artifact_cards" | "stripped_library_context_links" | "stripped_card_context_links" | "stripped_legacy_config_keys" | "stripped_corrections" | "credentials_required" | "custom_agent_model";
             /** Graph Id */
             readonly graph_id?: string | null;
             /** Message */
@@ -4622,6 +4805,20 @@ export interface components {
             readonly updated_at: string;
         };
         /**
+         * PutOutputChecksRequest
+         * @description Mark or unmark items of one output, all at once or not at all.
+         */
+        readonly PutOutputChecksRequest: {
+            /** Graph Id */
+            readonly graph_id: string;
+            /** Items */
+            readonly items: readonly components["schemas"]["OutputCheckWriteItem"][];
+            /** Node Id */
+            readonly node_id: string;
+            /** Port */
+            readonly port: string;
+        };
+        /**
          * RefreshNodeCommand
          * @description Advance one node's refresh generation, the non-deterministic node's clock.
          *
@@ -4705,6 +4902,14 @@ export interface components {
             /** Name */
             readonly name: string;
         };
+        /**
+         * RenameLibraryArtifactRequest
+         * @description A Library item's new name. Names may repeat: the artifact is the identity.
+         */
+        readonly RenameLibraryArtifactRequest: {
+            /** Name */
+            readonly name: string;
+        };
         /** RenameLibraryFolderRequest */
         readonly RenameLibraryFolderRequest: {
             /** Name */
@@ -4749,7 +4954,7 @@ export interface components {
         };
         /**
          * RunListResponse
-         * @description The Runs of one Project, newest first, optionally only the active ones.
+         * @description The Runs of one Project newest first: active ones, one Graph's, or a page.
          */
         readonly RunListResponse: {
             /** Runs */
@@ -4762,8 +4967,20 @@ export interface components {
              * Format: date-time
              */
             readonly created_at: string;
-            /** Error */
+            /**
+             * Error
+             * @description The failing steps' own messages, for logs and old clients.
+             */
             readonly error: string | null;
+            /** @description Why the Run did not succeed: the code of its first failed step in plan order. Null while running, after success or cancellation, and for Runs that failed before codes were recorded. */
+            readonly error_code: components["schemas"]["FailureCode"] | null;
+            /**
+             * Error Detail
+             * @description The first failed step's detail, plus `failed_steps` (how many failed) and `step` (`graph_id`, `node_id`, `call_path` of the first one).
+             */
+            readonly error_detail: {
+                readonly [key: string]: unknown;
+            } | null;
             /** Finished At */
             readonly finished_at: string | null;
             /** Graph Id */
@@ -4778,6 +4995,8 @@ export interface components {
              * Format: uuid
              */
             readonly project_id: string;
+            /** @description Who started the Run; null when nobody is recorded. */
+            readonly started_by: components["schemas"]["RunStarterResponse"] | null;
             /** Started By User Id */
             readonly started_by_user_id: string | null;
             readonly status: components["schemas"]["RunStatus"];
@@ -4788,6 +5007,22 @@ export interface components {
              * Format: uuid
              */
             readonly workspace_id: string;
+        };
+        /**
+         * RunStarterResponse
+         * @description Who started a Run, named for anyone who may read the Run.
+         */
+        readonly RunStarterResponse: {
+            /**
+             * Display Name
+             * @description The starter's name while they are a member of the Workspace; null for a former member, whom a client calls one.
+             */
+            readonly display_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            readonly id: string;
         };
         /**
          * RunStatus
@@ -8037,6 +8272,42 @@ export interface operations {
             };
         };
     };
+    readonly rename_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RenameLibraryArtifactRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["LibraryItemResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly save_library_artifact_from_artifact_v1_workspaces__workspace_id__library_artifacts_from_artifact_post: {
         readonly parameters: {
             readonly query?: never;
@@ -9819,6 +10090,44 @@ export interface operations {
             };
         };
     };
+    readonly get_instance_history_v1_workspaces__workspace_id__projects__project_id__instance_history_get: {
+        readonly parameters: {
+            readonly query: {
+                /** @description The call path of the callee, one repeated parameter per call node, in call order. Empty for an instance of the root Graph. */
+                readonly call_path?: readonly string[];
+                readonly graph_id: string;
+                readonly limit?: number;
+                readonly node_id: string;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["InstanceHistoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly get_instance_result_v1_workspaces__workspace_id__projects__project_id__instance_result_get: {
         readonly parameters: {
             readonly query: {
@@ -9922,11 +10231,85 @@ export interface operations {
             };
         };
     };
+    readonly list_output_checks_v1_workspaces__workspace_id__projects__project_id__output_checks_get: {
+        readonly parameters: {
+            readonly query: {
+                readonly graph_id: string;
+                readonly node_id: string;
+                readonly port: string;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["OutputCheckListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly put_output_checks_v1_workspaces__workspace_id__projects__project_id__output_checks_put: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["PutOutputChecksRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly list_runs_v1_workspaces__workspace_id__projects__project_id__runs_get: {
         readonly parameters: {
             readonly query?: {
                 /** @description Only the Runs still active in this Project. */
                 readonly active?: boolean;
+                /** @description The last Run of the page already read: the Runs after it, newest first. A Run this Project does not hold is 404. */
+                readonly before?: string | null;
+                /** @description Only the Runs of this Graph. */
+                readonly graph_id?: string | null;
             };
             readonly header?: never;
             readonly path: {

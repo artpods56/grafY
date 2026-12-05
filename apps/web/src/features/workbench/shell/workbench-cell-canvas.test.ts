@@ -240,6 +240,8 @@ describe("buildWorkbenchCellScene", () => {
     fingerprint: "instance",
     last_result_fingerprint: "result",
     error: null,
+    error_code: null,
+    error_detail: null,
   } satisfies RoomInstanceState;
   const scene = (
     state: RoomInstanceState["state"],
@@ -641,6 +643,7 @@ describe("buildWorkbenchCellScene", () => {
         message: "Parsing OCR pages…",
         current: 3,
         total: 12,
+        unit: "pages",
         fingerprint: "instance",
       },
       {
@@ -648,6 +651,7 @@ describe("buildWorkbenchCellScene", () => {
         message: "Sending document to Mistral OCR…",
         current: null,
         total: null,
+        unit: null,
         fingerprint: "instance",
       },
     ];
@@ -662,6 +666,7 @@ describe("buildWorkbenchCellScene", () => {
               message: "Wrong trail",
               current: 1,
               total: 2,
+              unit: null,
               fingerprint: "instance",
             },
           ],
@@ -713,18 +718,21 @@ describe("buildWorkbenchCellScene", () => {
         latestMessage: "Parsing OCR pages…",
         current: 3,
         total: 12,
+        unit: "pages",
         recentMessages: [
           {
             sequence: 2,
             message: "Parsing OCR pages…",
             current: 3,
             total: 12,
+            unit: "pages",
           },
           {
             sequence: 1,
             message: "Sending document to Mistral OCR…",
             current: null,
             total: null,
+            unit: null,
           },
         ],
       },

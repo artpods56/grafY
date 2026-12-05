@@ -7,6 +7,7 @@ import {
   errorMessage,
   graphLabel,
   isActiveRun,
+  runFailureText,
   runFinishLabel,
   runStartLabel,
   runStarterNames,
@@ -28,9 +29,12 @@ function run(overrides: RunOverrides = {}): Run {
     graph_id: "11111111-1111-4111-8111-111111111111",
     targets: [{ node_id: "node-1", call_path: [] }],
     started_by_user_id: "user-1",
+    started_by: null,
     created_at: "2026-07-18T08:00:00Z",
     finished_at: "2026-07-18T08:09:00Z",
     error: null,
+    error_code: null,
+    error_detail: null,
     project_id: "22222222-2222-4222-8222-222222222222",
     workspace_id: "33333333-3333-4333-8333-333333333333",
     ...overrides,
@@ -232,6 +236,34 @@ describe("starterLabel", () => {
       "a Team member",
     );
   });
+
+  it("prefers the name the server recorded with the Run", () => {
+    const names = runStarterNames([member("user-1", "Ada Lovelace")]);
+
+    expect(
+      starterLabel(
+        run({
+          started_by_user_id: "user-gone",
+          started_by: {
+            id: "user-gone",
+            display_name: "Former Member",
+          },
+        }),
+        names,
+      ),
+    ).toBe("Former Member");
+    // A former member the server cannot name any more still falls back to the
+    // roster, and past it to the unresolvable-person wording.
+    expect(
+      starterLabel(
+        run({
+          started_by_user_id: "user-gone",
+          started_by: { id: "user-gone", display_name: null },
+        }),
+        names,
+      ),
+    ).toBe("a Team member");
+  });
 });
 
 describe("errorMessage", () => {
@@ -246,5 +278,38 @@ describe("errorMessage", () => {
       "Unknown error",
     );
     expect(errorMessage(undefined, "Unknown error")).toBe("Unknown error");
+  });
+});
+
+describe("runFailureText", () => {
+  it("keeps a Run's own words when it carries no code", () => {
+    expect(
+      runFailureText(
+        run({
+          status: "failed",
+          error: "Node 'ocr-1' could not read the file.",
+        }),
+      ),
+    ).toBe("Node 'ocr-1' could not read the file.");
+  });
+
+  it("joins the fix a failed Run's code names onto its words", () => {
+    expect(
+      runFailureText(
+        run({
+          status: "failed",
+          error: "Node 'ocr-1' could not resolve its API key.",
+          error_code: "missing_key",
+          error_detail: { secret_name: "api_key" },
+        }),
+      ),
+    ).toBe(
+      "Node 'ocr-1' could not resolve its API key.\n" +
+        "Add the api_key key in Workspace Settings, under Credentials, then run again.",
+    );
+  });
+
+  it("has nothing to show for a Run that did not fail", () => {
+    expect(runFailureText(run())).toBe(null);
   });
 });
