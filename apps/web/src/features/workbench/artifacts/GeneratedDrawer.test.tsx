@@ -132,6 +132,8 @@ function instance(
     fingerprint: `fingerprint-${nodeId}`,
     last_result_fingerprint: `result-${nodeId}`,
     error: null,
+    error_code: null,
+    error_detail: null,
     ...overrides,
   };
 }

@@ -1908,9 +1908,10 @@ function InputPortContents({
 function progressCounter(
   current: number | null,
   total: number | null,
+  unit: string | null,
 ): string | null {
   if (current === null || total === null || total <= 0) return null;
-  return `${current}/${total}`;
+  return unit === null ? `${current}/${total}` : `${current}/${total} ${unit}`;
 }
 
 function CellRunIndicator({
@@ -1993,7 +1994,7 @@ function CellLiveRunHeader({
   const fallback = queued ? "Queued…" : "Running…";
   const message = progress?.latestMessage ?? fallback;
   const counter = progress
-    ? progressCounter(progress.current, progress.total)
+    ? progressCounter(progress.current, progress.total, progress.unit)
     : null;
   const rows = progress?.recentMessages ?? [];
   return (
@@ -2047,7 +2048,11 @@ function CellLiveRunHeader({
               <li>{fallback}</li>
             ) : (
               rows.map((row) => {
-                const rowCount = progressCounter(row.current, row.total);
+                const rowCount = progressCounter(
+                  row.current,
+                  row.total,
+                  row.unit,
+                );
                 return (
                   <li key={row.sequence} {...stylex.props(s.trailRow)}>
                     <span {...stylex.props(s.trailMessage)}>{row.message}</span>

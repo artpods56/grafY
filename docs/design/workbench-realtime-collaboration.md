@@ -366,7 +366,7 @@ deployment does not register — the room opens with **no** instances rather tha
 a participant out of the only room that could repair the document
 ([`views.py:337-363`](../../apps/api/src/grafy_api/v1/routes/collaboration/views.py)).
 
-`room.ready` also carries `node_progress`, the `node.progress` frames for instances that are still `queued` or `running`. The hub keeps that list in memory only: 20 frames for one instance and 128 instances for one project. It drops an instance when `instances.changed` removes it or moves it off those states, and a snapshot drops a frame whose fingerprint no longer matches. A server that omits the field is an empty list. Nothing is written to the database.
+`room.ready` also carries `node_progress`, the `node.progress` frames for instances that are still `queued` or `running`. The hub keeps that list in memory only: 20 frames for one instance and 128 instances for one project, plus, in a slot of its own, the latest count a mapped step reports for itself (`unit: "items"` with an empty `invocation_path`), so a joiner still sees "57 / 200" after its items have filled the 20 frames with their own progress. It drops an instance when `instances.changed` removes it or moves it off those states, and a snapshot drops a frame whose fingerprint no longer matches. A server that omits the field is an empty list. Nothing is written to the database.
 
 **Frames are events, not answers.** A delta says _read the results again_; REST is the
 source of truth: `GET …/projects/{id}/runs`, `GET …/runs/{run_id}`, `POST …/runs`,

@@ -66,6 +66,12 @@ class SaveArtifactRequest(ApiResponse):
     name: BoundedLibraryName
 
 
+class RenameLibraryArtifactRequest(ApiResponse):
+    """A Library item's new name. Names may repeat: the artifact is the identity."""
+
+    name: BoundedLibraryName
+
+
 class LibraryFolderResponse(ApiResponse):
     """One row of the Library tree. ``parent_id`` of ``null`` is the root."""
 
@@ -125,6 +131,7 @@ __all__ = [
     "LibraryProvenanceResponse",
     "MoveLibraryArtifactsRequest",
     "MoveLibraryFolderRequest",
+    "RenameLibraryArtifactRequest",
     "RenameLibraryFolderRequest",
     "SaveArtifactRequest",
     "SaveInstanceArtifactRequest",

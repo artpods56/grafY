@@ -1,18 +1,21 @@
 """Run HTTP routes: the demand side of a Project (ADR 0020).
 
-Six routes, all under one Project, and all of them read the Project before the Run
+Seven routes, all under one Project, and all of them read the Project before the Run
 service: a Run is a demand over a document, so a request that names no Project of
 this Workspace has nothing to demand.
 
 * ``POST /projects/{project_id}/runs`` starts a Run for a Graph and its targets.
 * ``GET  /projects/{project_id}/runs`` lists Runs, ``?active=true`` for the ones
-  still running, which is also what the room carries in ``room.ready``.
+  still running, which is also what the room carries in ``room.ready``;
+  ``?graph_id=`` keeps one Graph's and ``?before=`` pages back from a Run.
 * ``GET  /projects/{project_id}/runs/{run_id}`` reads one Run.
 * ``POST /projects/{project_id}/runs/{run_id}/cancel`` withdraws one Run's demand.
 * ``GET  /projects/{project_id}/graphs/{graph_id}/instances`` reads derived state.
 * ``GET  /projects/{project_id}/instance-result`` reads what one instance last
   produced, which may be older than the document — that is what keeps a stale node
   showing something.
+* ``GET  /projects/{project_id}/instance-history`` reads the outputs one instance
+  had, newest first, each with the Run, person and settings that produced it.
 
 There is no "the active execution" here: any number of Runs are active in one
 Project at once, and a Run neither holds the document nor locks anyone else out.
@@ -26,22 +29,32 @@ from fastapi.responses import StreamingResponse
 
 from grafy_core.domain.identity import WorkspaceCapability
 from grafy_core.kernel.instances import InstanceKey
+from grafy_core.kernel.results import INSTANCE_HISTORY_LIMIT
+
+from grafy_api.member_names import member_display_names
 
 from grafy_api.runs.ports import RunRejectedError
-from grafy_api.v1.routes.auth.dependencies import require_workspace_capability
+from grafy_api.v1.routes.auth.dependencies import (
+    IdentityUnitOfWorkFactoryDependency,
+    require_workspace_capability,
+)
 from grafy_api.v1.routes.runs.dependencies import (
     NodePreviewHubDependency,
     ProjectScopeDependency,
     RunServiceDependency,
 )
 from grafy_api.v1.routes.runs.models import (
+    InstanceHistoryEntryResponse,
+    InstanceHistoryResponse,
     InstanceResultResponse,
     InstanceStateListResponse,
     InstanceStateResponse,
     RunListResponse,
     RunResponse,
+    RunStarterResponse,
     StartRunRequest,
 )
+from grafy_api.v1.routes.runs.starters import run_response, run_responses
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["runs"])
 
@@ -66,6 +79,7 @@ async def start_run(
     payload: StartRunRequest,
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
+    identity: IdentityUnitOfWorkFactoryDependency,
     access: require_workspace_capability(WorkspaceCapability.START_RUN),
 ) -> RunResponse:
     """Ask for a Graph's targets to become fresh, and start satisfying the demand."""
@@ -80,7 +94,7 @@ async def start_run(
         )
     except RunRejectedError as exc:
         raise _rejected(exc) from exc
-    return RunResponse.from_run(run)
+    return await run_response(identity, run)
 
 
 @router.get("/projects/{project_id}/runs")
@@ -88,17 +102,37 @@ async def list_runs(
     project_id: UUID,
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
+    identity: IdentityUnitOfWorkFactoryDependency,
     access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
     active: Annotated[
         bool, Query(description="Only the Runs still active in this Project.")
     ] = False,
+    graph_id: Annotated[
+        str | None,
+        Query(min_length=1, description="Only the Runs of this Graph."),
+    ] = None,
+    before: Annotated[
+        UUID | None,
+        Query(
+            description=(
+                "The last Run of the page already read: the Runs after it, newest "
+                "first. A Run this Project does not hold is 404."
+            )
+        ),
+    ] = None,
 ) -> RunListResponse:
     listed = await runs.list_runs(
         workspace_id=project.workspace_id,
         project_id=project.id,
         active_only=active,
+        graph_id=graph_id,
+        before=before,
     )
-    return RunListResponse(runs=[RunResponse.from_run(run) for run in listed])
+    return RunListResponse(
+        runs=await run_responses(
+            identity, workspace_id=project.workspace_id, runs=listed
+        )
+    )
 
 
 @router.get("/projects/{project_id}/runs/{run_id}")
@@ -107,6 +141,7 @@ async def get_run(
     run_id: UUID,
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
+    identity: IdentityUnitOfWorkFactoryDependency,
     access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
 ) -> RunResponse:
     run = await runs.get_run(
@@ -114,7 +149,7 @@ async def get_run(
         project_id=project.id,
         run_id=run_id,
     )
-    return RunResponse.from_run(run)
+    return await run_response(identity, run)
 
 
 @router.post("/projects/{project_id}/runs/{run_id}/cancel")
@@ -123,6 +158,7 @@ async def cancel_run(
     run_id: UUID,
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
+    identity: IdentityUnitOfWorkFactoryDependency,
     access: require_workspace_capability(WorkspaceCapability.CANCEL_RUN),
 ) -> RunResponse:
     """Withdraw one Run's demand; a computation another Run still needs goes on."""
@@ -132,7 +168,7 @@ async def cancel_run(
         project_id=project.id,
         run_id=run_id,
     )
-    return RunResponse.from_run(run)
+    return await run_response(identity, run)
 
 
 @router.get("/projects/{project_id}/graphs/{graph_id}/instances")
@@ -207,6 +243,84 @@ async def get_instance_result(
     except RunRejectedError as exc:
         raise _rejected(exc) from exc
     return InstanceResultResponse.from_result(snapshot, result)
+
+
+@router.get("/projects/{project_id}/instance-history")
+async def get_instance_history(
+    project_id: UUID,
+    project: ProjectScopeDependency,
+    runs: RunServiceDependency,
+    identity: IdentityUnitOfWorkFactoryDependency,
+    runs_access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
+    artifacts_access: require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS),
+    graph_id: Annotated[str, Query(min_length=1)],
+    node_id: Annotated[str, Query(min_length=1)],
+    call_path: Annotated[
+        tuple[str, ...],
+        Query(
+            description=(
+                "The call path of the callee, one repeated parameter per call node, "
+                "in call order. Empty for an instance of the root Graph."
+            )
+        ),
+    ] = (),
+    limit: Annotated[int, Query(ge=1, le=INSTANCE_HISTORY_LIMIT)] = (
+        INSTANCE_HISTORY_LIMIT
+    ),
+) -> InstanceHistoryResponse:
+    """The outputs one instance had, newest first, and which one it shows now.
+
+    An entry is recorded when a computation moves the instance to an output it
+    has not had among its last 20; pointing back at an earlier output (an Undo,
+    a value set back) records nothing, and that earlier entry becomes ``current``.
+    ``current`` is the output ``instance-result`` shows, never "the newest row".
+    The outputs are artifact references and inline values, so this route takes
+    ``view_artifacts`` as well as ``view_runs``, as ``instance-result`` does.
+    """
+
+    del runs_access, artifacts_access
+    key = InstanceKey(
+        project_id=str(project.id),
+        graph_id=graph_id,
+        call_path=tuple(call_path),
+        node_id=node_id,
+    )
+    try:
+        snapshot, entries = await runs.instance_history(
+            workspace_id=project.workspace_id,
+            project_id=project.id,
+            key=key,
+            limit=limit,
+        )
+    except RunRejectedError as exc:
+        raise _rejected(exc) from exc
+    names = await member_display_names(
+        identity,
+        workspace_id=project.workspace_id,
+        user_ids=(
+            entry.started_by_user_id
+            for entry, _ in entries
+            if entry.started_by_user_id is not None
+        ),
+    )
+    return InstanceHistoryResponse(
+        entries=[
+            InstanceHistoryEntryResponse.from_entry(
+                entry,
+                result,
+                started_by=(
+                    None
+                    if entry.started_by_user_id is None
+                    else RunStarterResponse(
+                        id=entry.started_by_user_id,
+                        display_name=names[entry.started_by_user_id],
+                    )
+                ),
+                current_fingerprint=snapshot.last_result_fingerprint,
+            )
+            for entry, result in entries
+        ]
+    )
 
 
 @router.get("/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream")

@@ -287,10 +287,14 @@ class NodeContractBinder:
         exclusive_connected: dict[str, list[str]] = {}
         for name, port in resolved_contracts.input_contract.ports.items():
             if port.required and connections_by_port.get(name, 0) == 0:
+                # An unconnected engine is a step with no engine; any other
+                # required input is one the author has not given it yet.
                 raise NodeComputationError(
                     f"Node {graph_node.id!r} ({node.operator_id}@"
                     f"{node.operator_version}) required input {name!r} has no "
-                    "incoming connection"
+                    "incoming connection",
+                    code="missing_engine" if port.kind == "service" else "missing_input",
+                    detail={"port": name},
                 )
             if port.exclusive_group is not None and connections_by_port.get(name, 0) > 0:
                 label = (port.title or "").strip() or name.replace("_", " ")
@@ -517,9 +521,7 @@ class NodeContractBinder:
                         if port is not None
                         else ""
                     ) or edge.to_port.replace("_", " ")
-                    raise NodeComputationError(
-                        f"{label} are not produced by {provider}"
-                    )
+                    raise _slot_problem(f"{label} are not produced by {provider}")
                 missing_input = gated_outputs.get(connection.source, {}).get(
                     edge.from_port
                 )
@@ -530,7 +532,7 @@ class NodeContractBinder:
                         if port is not None
                         else ""
                     ) or edge.to_port.replace("_", " ")
-                    raise NodeComputationError(
+                    raise _slot_problem(
                         f"{label} is not produced because {missing_input} is not connected"
                     )
                 raise NodeComputationError(
@@ -663,18 +665,18 @@ class NodeContractBinder:
         plugs: dict[str, str] = {}
         for plug in graph_node.input_plugs:
             if plug.id in plugs:
-                raise NodeComputationError(
+                raise _slot_problem(
                     "This step has two slots with the same identity. "
                     "Remove the extra slot and add it again."
                 )
             target_port = node.input_contract.ports.get(plug.port)
             if target_port is None:
-                raise NodeComputationError(
+                raise _slot_problem(
                     "A slot on this step points at an input that no longer "
                     "exists. Remove the step and add it again."
                 )
             if not target_port.instance_plugs:
-                raise NodeComputationError(
+                raise _slot_problem(
                     "This input cannot take more than one connection."
                 )
             plugs[plug.id] = plug.port
@@ -685,7 +687,11 @@ class NodeContractBinder:
             if any(plug.port == port_name for plug in graph_node.input_plugs):
                 continue
             label = (port.title or "").strip() or port_name.replace("_", " ")
-            raise NodeComputationError(f"Add at least one slot on “{label}”.")
+            raise NodeComputationError(
+                f"Add at least one slot on “{label}”.",
+                code="missing_input",
+                detail={"port": port_name},
+            )
 
         connections_by_plug: dict[str, int] = {}
         for item in incoming:
@@ -694,23 +700,23 @@ class NodeContractBinder:
                 continue
             if not target_port.instance_plugs:
                 if item.to_plug is not None:
-                    raise NodeComputationError(
+                    raise _slot_problem(
                         "That connection was aimed at a slot this input does not have."
                     )
                 continue
             if item.map_driven:
-                raise NodeComputationError(
+                raise _slot_problem(
                     "This input takes slots one by one. It cannot take a mapped list."
                 )
             if item.to_plug is None:
-                raise NodeComputationError("This connection is not aimed at a slot.")
+                raise _slot_problem("This connection is not aimed at a slot.")
             plug_port = plugs.get(item.to_plug)
             if plug_port is None:
-                raise NodeComputationError(
+                raise _slot_problem(
                     "This connection points at a slot that was removed."
                 )
             if plug_port != item.to_port:
-                raise NodeComputationError(
+                raise _slot_problem(
                     "This connection is aimed at a slot on a different input."
                 )
             connections_by_plug[item.to_plug] = (
@@ -723,10 +729,22 @@ class NodeContractBinder:
                 continue
             if connections == 0 and node.input_contract.ports[port_name].spare_plugs:
                 continue
-            raise NodeComputationError(
+            raise _slot_problem(
                 "Each slot needs exactly one connection. An empty extra slot, "
                 "or two connections into one slot, blocks the run."
             )
+
+
+def _slot_problem(sentence: str) -> NodeComputationError:
+    """Something the author arranged on the canvas, in the sentence that says how.
+
+    These sentences are written for the author already, so a client shows them as
+    the step's own words rather than as a problem in Grafy.
+    """
+
+    return NodeComputationError(
+        sentence, code="step_reported", detail={"message": sentence}
+    )
 
 
 def _check_target(

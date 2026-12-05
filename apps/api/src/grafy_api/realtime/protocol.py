@@ -12,6 +12,7 @@ from grafy_core.domain.agent_conversations import (
 from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.collaboration import ProjectCommand
 from grafy_core.domain.identity import WorkspaceCapability
+from grafy_core.domain.run_failures import FailureCode
 
 from grafy_api.project_contracts import ProjectHeadResponse
 
@@ -187,12 +188,19 @@ class InstanceKeyEntry(RoomProtocolModel):
 
 
 class InstanceStateEntry(InstanceKeyEntry):
-    """Derived state addressed by the complete node instance key."""
+    """Derived state addressed by the complete node instance key.
+
+    A failed entry says why with ``error_code`` and a summary of its detail: the
+    per-item list a mapped step's failure can hold stays on the REST routes,
+    because every entry rides in each ``room.ready``.
+    """
 
     state: InstanceStateName
     fingerprint: str
     last_result_fingerprint: str | None = None
     error: str | None = Field(default=None, max_length=2000)
+    error_code: FailureCode | None = None
+    error_detail: dict[str, object] | None = None
 
 
 class RunStartedMessage(RoomProtocolModel):
@@ -211,6 +219,8 @@ class RunFinishedMessage(RoomProtocolModel):
     run_id: UUID
     status: RunLifecycleStatus
     error: str | None = Field(default=None, max_length=2000)
+    error_code: FailureCode | None = None
+    error_detail: dict[str, object] | None = None
 
 
 class NodeProgressMessage(RoomProtocolModel):
@@ -226,6 +236,9 @@ class NodeProgressMessage(RoomProtocolModel):
     current: int | None = Field(default=None, ge=0)
     total: int | None = Field(default=None, ge=0)
     invocation_path: tuple[int, ...] = ()
+    #: What ``current`` and ``total`` count. ``"items"`` with an empty
+    #: ``invocation_path`` is a mapped step's own count of items finished.
+    unit: str | None = Field(default=None, min_length=1, max_length=32)
 
 
 class InstancesChangedMessage(RoomProtocolModel):

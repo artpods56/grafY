@@ -20,6 +20,7 @@ import {
   errorMessage,
   graphLabel,
   isActiveRun,
+  runFailureText,
   runFinishLabel,
   runStartLabel,
   runStarterNames,
@@ -243,6 +244,7 @@ function RunRow({
   starterNames: ReadonlyMap<string, string>;
 }) {
   const finished = runFinishLabel(run);
+  const failure = runFailureText(run);
   return (
     <div role="listitem" {...stylex.props(s.listItem)}>
       <span {...stylex.props(s.listCopy)}>
@@ -260,9 +262,7 @@ function RunRow({
           Started by {starterLabel(run, starterNames)}
           {finished ? ` · ended ${finished}` : ""}
         </span>
-        {run.error ? (
-          <span {...stylex.props(s.runError)}>{run.error}</span>
-        ) : null}
+        {failure ? <span {...stylex.props(s.runError)}>{failure}</span> : null}
         <span title="Run id" {...stylex.props(s.id)}>
           {run.id}
         </span>

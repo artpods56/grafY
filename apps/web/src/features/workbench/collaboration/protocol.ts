@@ -6,6 +6,12 @@ import type {
   WorkspaceCapability,
 } from "@/lib/api";
 
+import {
+  isFailureCode,
+  type FailureCode,
+  type FailureDetail,
+} from "../execution/failure-reasons";
+
 export const ROOM_PROTOCOL_VERSION = 1;
 export const ROOM_COMMAND_QUEUE_CAP = 32;
 
@@ -144,6 +150,13 @@ export interface RoomInstanceState extends RoomInstanceKey {
   readonly fingerprint: string;
   readonly last_result_fingerprint: string | null;
   readonly error: string | null;
+  /**
+   * Why a failed instance failed, as a code the client can phrase. `null` on an
+   * older server and for a failure recorded before codes were.
+   */
+  readonly error_code: FailureCode | null;
+  /** Identifiers the code's fix names: a port, a secret, a provider. */
+  readonly error_detail: FailureDetail | null;
 }
 
 export interface RoomReadyMessage {
@@ -178,6 +191,12 @@ export interface RunFinishedMessage {
   readonly run_id: string;
   readonly status: TerminalRunStatus;
   readonly error: string | null;
+  /**
+   * Why the Run did not succeed, as a code the client can phrase. `null` on an
+   * older server and while the Run is still active.
+   */
+  readonly error_code: FailureCode | null;
+  readonly error_detail: FailureDetail | null;
 }
 
 export interface NodeProgressMessage {
@@ -191,6 +210,12 @@ export interface NodeProgressMessage {
   readonly current: number | null;
   readonly total: number | null;
   readonly invocation_path: readonly number[];
+  /**
+   * What `current` and `total` count, when the frame says: `"items"` for a
+   * mapped step's own count of items finished. `null` on an older server and
+   * for a frame that only fills a bar.
+   */
+  readonly unit: string | null;
 }
 
 /** Instance-state deltas. `removed` names the instances that no longer exist. */
@@ -371,6 +396,26 @@ function optionalString(value: unknown): string | null | undefined {
   return isString(value) ? value : undefined;
 }
 
+/**
+ * The code and detail a failure carries. A code the client does not know — a
+ * newer server — reads as `null`, so the client keeps the message's own words;
+ * the detail is accepted only beside a code, never alone.
+ */
+function parseFailureFields(value: Record<string, unknown>): {
+  error_code: FailureCode | null;
+  error_detail: FailureDetail | null;
+} {
+  if (!isFailureCode(value.error_code)) {
+    return { error_code: null, error_detail: null };
+  }
+  return {
+    error_code: value.error_code,
+    error_detail: isRecord(value.error_detail)
+      ? (value.error_detail as FailureDetail)
+      : null,
+  };
+}
+
 function parseParticipant(value: unknown): PresenceParticipant | null {
   if (!isRecord(value)) return null;
   const actor = parseActor(value.actor);
@@ -543,6 +588,7 @@ function parseInstanceState(value: unknown): RoomInstanceState | null {
     fingerprint: value.fingerprint,
     last_result_fingerprint: lastResult ?? null,
     error: error ?? null,
+    ...parseFailureFields(value),
   };
 }
 
@@ -619,6 +665,7 @@ function parseNodeProgressMessage(value: unknown): NodeProgressMessage | null {
   const current = parseCount(value.current);
   const total = parseCount(value.total);
   const invocationPath = parseInvocationPath(value.invocation_path);
+  const unit = optionalString(value.unit);
   if (
     !instance ||
     !isString(value.fingerprint) ||
@@ -630,7 +677,8 @@ function parseNodeProgressMessage(value: unknown): NodeProgressMessage | null {
     current === undefined ||
     total === undefined ||
     (current !== null && total !== null && current > total) ||
-    invocationPath === null
+    invocationPath === null ||
+    (unit === undefined && value.unit != null)
   ) {
     return null;
   }
@@ -645,6 +693,7 @@ function parseNodeProgressMessage(value: unknown): NodeProgressMessage | null {
     current,
     total,
     invocation_path: invocationPath,
+    unit: unit ?? null,
   };
 }
 
@@ -764,6 +813,7 @@ export function parseServerRoomMessage(raw: unknown): ServerRoomMessage | null {
       run_id: raw.run_id,
       status,
       error: error ?? null,
+      ...parseFailureFields(raw),
     };
   }
 

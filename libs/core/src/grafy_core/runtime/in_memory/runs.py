@@ -1,6 +1,7 @@
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 from uuid import UUID
@@ -8,11 +9,17 @@ from uuid import UUID
 if TYPE_CHECKING:
     from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 
-from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
+from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, JsonObject
 from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.domain.runs import Run, RunStatus
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.results import FailureRecord, InstancePointer, StoredResult
+from grafy_core.kernel.results import (
+    FailureRecord,
+    InstanceHistoryEntry,
+    InstancePointer,
+    StoredItemResult,
+    StoredResult,
+)
 from grafy_core.ports.runs import ResultStoreRepositoryPort, RunRepositoryPort
 
 from grafy_core.runtime.in_memory.store import InMemoryDataStore, newest_first
@@ -57,6 +64,10 @@ class InMemoryRunRepository(RunRepositoryPort):
         stored.status = run.status
         stored.finished_at = run.finished_at
         stored.error = run.error
+        stored.error_code = run.error_code
+        stored.error_detail = (
+            None if run.error_detail is None else dict(run.error_detail)
+        )
 
     @override
     async def list_for_project(
@@ -65,6 +76,8 @@ class InMemoryRunRepository(RunRepositoryPort):
         project_id: UUID,
         *,
         active_only: bool = False,
+        graph_id: str | None = None,
+        before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
         runs = [
@@ -73,6 +86,8 @@ class InMemoryRunRepository(RunRepositoryPort):
             if run.workspace_id == workspace_id
             and run.project_id == project_id
             and (not active_only or run.status is RunStatus.RUNNING)
+            and (graph_id is None or run.graph_id == graph_id)
+            and (before is None or listed_after(run, before))
         ]
         return newest_first(
             runs, stamp=lambda run: run.created_at, ident=lambda run: run.id
@@ -87,7 +102,17 @@ class InMemoryRunRepository(RunRepositoryPort):
             run.status = RunStatus.INTERRUPTED
             run.finished_at = at
             run.error = error
+            run.error_code = "interrupted"
+            run.error_detail = None
         return [replace(run) for run in unfinished]
+
+
+def listed_after(run: Run, cursor: Run) -> bool:
+    """Whether ``run`` comes after ``cursor`` newest first, ids ascending on ties."""
+
+    if run.created_at != cursor.created_at:
+        return run.created_at < cursor.created_at
+    return str(run.id) > str(cursor.id)
 
 
 @final
@@ -205,3 +230,77 @@ class InMemoryResultStoreRepository(ResultStoreRepositoryPort):
             ),
             last_failure=failure,
         )
+
+    @override
+    async def get_item_result(
+        self, workspace_id: UUID, item_fingerprint: str
+    ) -> StoredItemResult | None:
+        row = self._store.map_item_results.get((workspace_id, item_fingerprint))
+        return None if row is None else _item_copy(row)
+
+    @override
+    async def put_item_result_if_absent(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+        *,
+        created_at: datetime,
+    ) -> StoredItemResult:
+        key = (workspace_id, item_fingerprint)
+        row = self._store.map_item_results.get(key)
+        if row is None:
+            row = StoredItemResult(
+                item_fingerprint=item_fingerprint,
+                outputs={
+                    port: value.model_copy(deep=True) for port, value in outputs.items()
+                },
+                output_metadata=deepcopy(output_metadata),
+                created_at=created_at,
+            )
+            self._store.map_item_results[key] = row
+        return _item_copy(row)
+
+    @override
+    async def add_history_entry_if_new(
+        self,
+        workspace_id: UUID,
+        entry: InstanceHistoryEntry,
+        *,
+        keep: int,
+    ) -> InstanceHistoryEntry | None:
+        if (workspace_id, entry.fingerprint) not in self._store.node_results:
+            raise KeyError(f"No stored result for fingerprint {entry.fingerprint!r}")
+        history = self._store.instance_history.setdefault(
+            (workspace_id, entry.instance), []
+        )
+        if any(held.fingerprint == entry.fingerprint for held in history):
+            return None
+        if history and entry.recorded_at <= history[0].recorded_at:
+            entry = replace(
+                entry, recorded_at=history[0].recorded_at + timedelta(microseconds=1)
+            )
+        history.insert(0, deepcopy(entry))
+        del history[keep:]
+        return deepcopy(entry)
+
+    @override
+    async def list_history(
+        self,
+        workspace_id: UUID,
+        instance: InstanceKey,
+        *,
+        limit: int,
+    ) -> list[InstanceHistoryEntry]:
+        history = self._store.instance_history.get((workspace_id, instance), [])
+        return [deepcopy(entry) for entry in history[:limit]]
+
+
+def _item_copy(row: StoredItemResult) -> StoredItemResult:
+    return StoredItemResult(
+        item_fingerprint=row.item_fingerprint,
+        outputs=MappingProxyType(dict(row.outputs)),
+        output_metadata=deepcopy(row.output_metadata),
+        created_at=row.created_at,
+    )

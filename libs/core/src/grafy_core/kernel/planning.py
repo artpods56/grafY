@@ -45,6 +45,7 @@ async def plan_run(
     store: ResultStore,
     service_operators: Collection[tuple[str, int]] = (),
     actor_user_id: UUID | None = None,
+    map_base_fingerprints: Mapping[InstanceKey, str] | None = None,
 ) -> RunPlan:
     """Plan the stale computations a Run needs for ``targets``.
 
@@ -59,6 +60,12 @@ async def plan_run(
     reaches a consumer through that consumer's ``upstream_fingerprints``, and
     the connected instance is recorded on the consumer's ``service_sources``
     so the runner can build the object from that instance.
+
+    ``map_base_fingerprints`` holds the item base of each mapped instance
+    (``map_item_base_fingerprints``); a computation carries its
+    representative's, so its finished items are remembered (ADR 0027). Every
+    instance of one fingerprint has the same base, because the base is derived
+    from the same document.
     """
     deduped_targets: list[InstanceKey] = []
     seen_targets: set[InstanceKey] = set()
@@ -168,6 +175,11 @@ async def plan_run(
             upstream_fingerprints=upstream_fingerprints,
             service_sources=service_sources,
             actor_user_id=actor_user_id,
+            map_base_fingerprint=(
+                None
+                if map_base_fingerprints is None
+                else map_base_fingerprints.get(representative.key)
+            ),
         )
 
     for fingerprint, computation in computations.items():

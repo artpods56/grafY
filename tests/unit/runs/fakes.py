@@ -32,6 +32,7 @@ from grafy_api.runs.service import RunService
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
+    JsonObject,
     NodeConfig,
     NodeInput,
     NodeOutput,
@@ -60,7 +61,9 @@ from grafy_core.kernel.project import (
 )
 from grafy_core.kernel.results import (
     FailureRecord,
+    InstanceHistoryEntry,
     InstancePointer,
+    StoredItemResult,
     StoredResult,
 )
 from grafy_core.kernel.scheduler import ComputationRequest, ComputationRunner
@@ -72,6 +75,8 @@ from grafy_core.plugins import (
     Plugin,
     PluginRegistry,
 )
+from grafy_core.runtime.in_memory.runs import listed_after
+from grafy_core.runtime.in_memory.store import newest_first
 from tests.unit.kernel.builders import make_edge, make_node, make_origin
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000a01")
@@ -531,6 +536,8 @@ class FakeRunRepository:
         project_id: UUID,
         *,
         active_only: bool = False,
+        graph_id: str | None = None,
+        before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
         rows = [
@@ -540,13 +547,21 @@ class FakeRunRepository:
         ]
         if active_only:
             rows = [row for row in rows if row.is_active]
-        rows.sort(key=lambda row: (row.created_at, row.id), reverse=True)
+        if graph_id is not None:
+            rows = [row for row in rows if row.graph_id == graph_id]
+        if before is not None:
+            rows = [row for row in rows if listed_after(row, before)]
+        rows = newest_first(
+            rows, stamp=lambda row: row.created_at, ident=lambda row: row.id
+        )
         return [copy(row) for row in rows[:limit]]
 
     async def interrupt_unfinished(self, *, at: datetime, error: str) -> list[Run]:
         unfinished = [row for row in self.rows if row.is_active]
         for row in unfinished:
-            row.finish(RunStatus.INTERRUPTED, error=error, at=at)
+            row.finish(
+                RunStatus.INTERRUPTED, error=error, error_code="interrupted", at=at
+            )
         return [copy(row) for row in unfinished]
 
 
@@ -561,6 +576,9 @@ class FakeResultStoreRepository:
     def __init__(self) -> None:
         self.results: dict[tuple[UUID, str], StoredResult] = {}
         self.pointers: dict[tuple[UUID, InstanceKey], InstancePointer] = {}
+        self.items: dict[tuple[UUID, str], StoredItemResult] = {}
+        # Newest first, as the port promises.
+        self.history: dict[tuple[UUID, InstanceKey], list[InstanceHistoryEntry]] = {}
 
     async def artifact_is_referenced(
         self, workspace_id: UUID, artifact_id: UUID
@@ -649,6 +667,58 @@ class FakeResultStoreRepository:
             last_failure=failure,
         )
 
+    async def get_item_result(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+    ) -> StoredItemResult | None:
+        return self.items.get((workspace_id, item_fingerprint))
+
+    async def put_item_result_if_absent(
+        self,
+        workspace_id: UUID,
+        item_fingerprint: str,
+        outputs: Mapping[str, ArtifactOutputValue],
+        output_metadata: JsonObject,
+        *,
+        created_at: datetime,
+    ) -> StoredItemResult:
+        key = (workspace_id, item_fingerprint)
+        existing = self.items.get(key)
+        if existing is not None:
+            return existing
+        stored = StoredItemResult(
+            item_fingerprint=item_fingerprint,
+            outputs=dict(outputs),
+            output_metadata=dict(output_metadata),
+            created_at=created_at,
+        )
+        self.items[key] = stored
+        return stored
+
+    async def add_history_entry_if_new(
+        self,
+        workspace_id: UUID,
+        entry: InstanceHistoryEntry,
+        *,
+        keep: int,
+    ) -> InstanceHistoryEntry | None:
+        history = self.history.setdefault((workspace_id, entry.instance), [])
+        if any(held.fingerprint == entry.fingerprint for held in history):
+            return None
+        history.insert(0, entry)
+        del history[keep:]
+        return entry
+
+    async def list_history(
+        self,
+        workspace_id: UUID,
+        instance: InstanceKey,
+        *,
+        limit: int,
+    ) -> list[InstanceHistoryEntry]:
+        return list(self.history.get((workspace_id, instance), [])[:limit])
+
 
 class FakeRunUnitOfWork:
     """A run unit of work whose commit is a counter: the rows are already written."""
@@ -720,7 +790,7 @@ class FakeRunner:
         self.requests: list[ComputationRequest] = []
         self.cancelled: list[str] = []
         self.released: list[str] = []
-        self.failures: dict[str, str] = {}
+        self.failures: dict[str, str | Exception] = {}
         self._started: dict[str, asyncio.Event] = {}
         self._release: dict[str, asyncio.Event] = {}
 
@@ -743,8 +813,9 @@ class FakeRunner:
     def release(self, node_id: str) -> asyncio.Event:
         return self._release.setdefault(node_id, asyncio.Event())
 
-    def fail_with(self, node_id: str, message: str) -> None:
-        self.failures[node_id] = message
+    def fail_with(self, node_id: str, failure: str | Exception) -> None:
+        """Fail ``node_id`` with a plain message, or with exactly this exception."""
+        self.failures[node_id] = failure
 
     async def run(
         self,
@@ -761,6 +832,8 @@ class FakeRunner:
             raise
         self.released.append(node_id)
         failure = self.failures.get(node_id)
+        if isinstance(failure, Exception):
+            raise failure
         if failure is not None:
             raise RuntimeError(failure)
         # The output is addressed by the fingerprint it was computed for, so a

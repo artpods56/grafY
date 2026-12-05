@@ -63,6 +63,7 @@ import type {
   CellSelectionSnapshot,
 } from "../cell-canvas/cell-contracts";
 import { artifactTypeColor } from "../config-ui/nodes.css";
+import { withFailureFix } from "../execution/failure-reasons";
 import { appendixExpandedHeightCells } from "../cell-canvas/cell-operator-adapter";
 import {
   cellGraphFromAuthoredDocument,
@@ -136,6 +137,8 @@ interface CellLiveProgressEntry {
   readonly message: string;
   readonly current: number | null;
   readonly total: number | null;
+  /** What the counters count, when the frame said: `"items"` for a mapped step. */
+  readonly unit: string | null;
   readonly fingerprint: string;
 }
 
@@ -225,11 +228,13 @@ function liveProgressFor(
     latestMessage: latest.message,
     current: latest.current,
     total: latest.total,
+    unit: latest.unit,
     recentMessages: history.entries.map((entry) => ({
       sequence: entry.sequence,
       message: entry.message,
       current: entry.current,
       total: entry.total,
+      unit: entry.unit,
     })),
   };
 }
@@ -573,11 +578,20 @@ export function buildAppendixSpec({
       : 0;
 
   if (resolvedStatus === "error") {
+    // The room's instance carries the failure's code and detail, so the fix
+    // joins the step's own words; the REST paths already composed theirs.
+    const instanceError = instance
+      ? withFailureFix(
+          instance.error,
+          instance.error_code,
+          instance.error_detail,
+        )
+      : null;
     const error =
-      instance?.error || execution.error || run?.error || "Execution failed.";
+      instanceError || execution.error || run?.error || "Execution failed.";
     const completedAtLabel =
       run?.status === "failed" &&
-      (!instance?.error || instance.error === run.error)
+      (!instance?.error || instanceError === run.error)
         ? formatRelativeCompletedAt(run.created_at, currentNow)
         : null;
     return {

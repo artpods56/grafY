@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.conversions import Conversion
 from grafy_core.domain.errors import NotFoundError
+from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.runtime.resolvers import ArtifactContractError
 
 if TYPE_CHECKING:
@@ -22,7 +23,17 @@ if TYPE_CHECKING:
 
 
 class EdgeTransformError(RuntimeError):
-    """A projection or conversion failed. The message is the failure text."""
+    """A projection or conversion failed. The message is the failure text.
+
+    It is always a ``conversion_failed``; ``apply_edge_transform`` names the
+    artifact and the type it was being turned into in ``detail``.
+    """
+
+    code: FailureCode = "conversion_failed"
+
+    def __init__(self, message: str, *, detail: FailureDetail | None = None) -> None:
+        super().__init__(message)
+        self.detail: FailureDetail | None = detail
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,12 +66,22 @@ async def apply_edge_transform(
 
     item_context = "" if item_index is None else f" at sequence item {item_index}"
     try:
-        loaded = await values.resolve(ref, workspace_id)
-    except Exception as exc:
-        raise _load_error(exc, ref, transform, item_context) from exc
-    if transform.projection_path is not None:
-        loaded = _project(loaded, transform.projection_path, ref)
-    return await _convert(loaded, ref, transform, item_context)
+        try:
+            loaded = await values.resolve(ref, workspace_id)
+        except Exception as exc:
+            raise _load_error(exc, ref, transform, item_context) from exc
+        if transform.projection_path is not None:
+            loaded = _project(loaded, transform.projection_path, ref)
+        return await _convert(loaded, ref, transform, item_context)
+    except EdgeTransformError as exc:
+        if exc.detail is None:
+            exc.detail = {
+                "artifact_id": str(ref.artifact_id),
+                "artifact_type": transform.delivered.id,
+                "schema_version": transform.delivered.schema_version,
+                "item_index": item_index,
+            }
+        raise
 
 
 def _load_error(

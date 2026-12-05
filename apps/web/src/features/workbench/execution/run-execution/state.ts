@@ -10,6 +10,7 @@ import type {
   RunPortOutput,
 } from "@/lib/api";
 import type { NodeExecutionStatus } from "../../authoring/types";
+import { withFailureFix } from "../failure-reasons";
 import type { WorkflowNode } from "../execution-plan";
 
 /**
@@ -153,7 +154,11 @@ export function runNodeResultFromInstance(
     node_id: instance.key.node_id,
     status: failed ? "failed" : "succeeded",
     error: failed
-      ? (instance.error ?? "This node failed without error details.")
+      ? (withFailureFix(
+          instance.error,
+          instance.error_code,
+          instance.error_detail,
+        ) ?? "This node failed without error details.")
       : null,
     outputs: runPortOutputs(instanceResult.outputs),
     result_fingerprint: instanceResult.result_fingerprint,
@@ -185,7 +190,11 @@ export function withInstanceStates(
           status,
           error:
             instance.state === "failed"
-              ? (instance.error ?? "This node failed without error details.")
+              ? (withFailureFix(
+                  instance.error,
+                  instance.error_code,
+                  instance.error_detail,
+                ) ?? "This node failed without error details.")
               : undefined,
         },
       },

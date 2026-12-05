@@ -557,6 +557,28 @@ def _sanitize_config_value(value: object) -> object:
     return sanitized
 
 
+# The Corrections steps (ADR 0028) keep, in ``entries``, one entry per corrected
+# artifact they read through an origin. Every transfer that strips origins must clear
+# these entries too, or the step would hold corrections it can no longer read.
+_CORRECTION_OPERATOR_IDS = frozenset(
+    {"sequence.apply_corrections", "value.apply_correction"}
+)
+_CORRECTION_ENTRIES_KEY = "entries"
+
+
+def _without_corrections(node: GraphNode) -> tuple[GraphNode, int]:
+    """``node`` with its corrections cleared, and how many it held."""
+
+    if node.operator_id not in _CORRECTION_OPERATOR_IDS:
+        return node, 0
+    config = node.config_dict()
+    entries = config.get(_CORRECTION_ENTRIES_KEY)
+    if not isinstance(entries, list) or not entries:
+        return node, 0
+    config[_CORRECTION_ENTRIES_KEY] = []
+    return node.model_copy(update={"config": config}), len(entries)
+
+
 PROJECT_EXPORT_FORMAT: Literal["grafy.project"] = "grafy.project"
 PROJECT_EXPORT_FORMAT_VERSION: Literal[1] = 1
 
@@ -585,6 +607,7 @@ class PortableSanitizationSummary:
     stripped_card_context_links: int = 0
     stripped_legacy_config_keys: int = 0
     reset_refresh_generations: int = 0
+    stripped_corrections: int = 0
 
 
 def sanitize_document_for_portable_transfer(
@@ -594,12 +617,17 @@ def sanitize_document_for_portable_transfer(
 
     sanitized_nodes: list[GraphNode] = []
     stripped_legacy_config_keys = 0
+    stripped_corrections = 0
     for node in document.nodes:
         clean_config, removed_keys = _sanitize_config_value_with_count(
             node.config_dict()
         )
         stripped_legacy_config_keys += removed_keys
-        sanitized_nodes.append(node.model_copy(update={"config": clean_config}))
+        clean_node, removed_corrections = _without_corrections(
+            node.model_copy(update={"config": clean_config})
+        )
+        stripped_corrections += removed_corrections
+        sanitized_nodes.append(clean_node)
 
     known_nodes = {node.id for node in sanitized_nodes}
     removed_viewer_ids = {
@@ -657,6 +685,7 @@ def sanitize_document_for_portable_transfer(
         stripped_library_context_links=stripped_library_context_links,
         stripped_card_context_links=stripped_card_context_links,
         stripped_legacy_config_keys=stripped_legacy_config_keys,
+        stripped_corrections=stripped_corrections,
     )
     return sanitized, summary
 
@@ -673,6 +702,7 @@ def sanitize_project_for_portable_transfer(
     stripped_card_context_links = 0
     stripped_legacy_config_keys = 0
     reset_refresh_generations = 0
+    stripped_corrections = 0
 
     for graph in document.graphs:
         clean_graph_doc, graph_summary = sanitize_document_for_portable_transfer(
@@ -683,6 +713,7 @@ def sanitize_project_for_portable_transfer(
         stripped_library_context_links += graph_summary.stripped_library_context_links
         stripped_card_context_links += graph_summary.stripped_card_context_links
         stripped_legacy_config_keys += graph_summary.stripped_legacy_config_keys
+        stripped_corrections += graph_summary.stripped_corrections
         reset_refresh_generations += len(graph.refresh_generations)
         sanitized_graphs.append(
             GraphDefinition(
@@ -702,6 +733,7 @@ def sanitize_project_for_portable_transfer(
             stripped_card_context_links=stripped_card_context_links,
             stripped_legacy_config_keys=stripped_legacy_config_keys,
             reset_refresh_generations=reset_refresh_generations,
+            stripped_corrections=stripped_corrections,
         ),
     )
 
@@ -723,9 +755,17 @@ def sanitize_project_for_portable_export(document: ProjectDocument) -> ProjectDo
 def sanitize_document_for_cross_workspace_copy(
     document: GraphDocument,
 ) -> GraphDocument:
-    """Strip the workspace-scoped references one Graph's copy cannot carry."""
+    """Strip the workspace-scoped references one Graph's copy cannot carry.
+
+    Corrections are cleared without a count: the copy has no channel to report one,
+    and its dialog says up front that corrections stay in their Workspace.
+    """
     sanitized_nodes = tuple(
-        node.model_copy(update={"config": _sanitize_config_value(node.config_dict())})
+        _without_corrections(
+            node.model_copy(
+                update={"config": _sanitize_config_value(node.config_dict())}
+            )
+        )[0]
         for node in document.nodes
     )
     known_nodes = {node.id for node in sanitized_nodes}

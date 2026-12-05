@@ -183,6 +183,44 @@ async def test_the_same_fingerprint_in_two_workspaces_never_shares_a_result(
     assert one.created_at == T1 and two.created_at == T2
 
 
+# --- map_item_results -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_map_item_is_appended_once_per_workspace_with_its_metadata(
+    database: Database,
+) -> None:
+    key = _fingerprint("item-append")
+    async with database.sessions.begin() as session:
+        results = SqlResultStoreRepository(session)
+        assert await results.get_item_result(WORKSPACE_ONE, key) is None
+        first = await results.put_item_result_if_absent(
+            WORKSPACE_ONE,
+            key,
+            {"text": _ref(ARTIFACT_ONE)},
+            {"unsupported_outputs": {"rationale": "engine"}},
+            created_at=T1,
+        )
+        second = await results.put_item_result_if_absent(
+            WORKSPACE_ONE, key, {"text": _ref(ARTIFACT_TWO)}, {}, created_at=T3
+        )
+        other = await results.put_item_result_if_absent(
+            WORKSPACE_TWO, key, {"text": _ref(ARTIFACT_THREE)}, {}, created_at=T2
+        )
+    assert second == first
+    assert first.created_at == T1
+    assert first.output_metadata == {"unsupported_outputs": {"rationale": "engine"}}
+    assert other.outputs["text"].artifact_id == ARTIFACT_THREE  # type: ignore[union-attr]
+    async with database.sessions() as session:
+        stored = await SqlResultStoreRepository(session).get_item_result(
+            WORKSPACE_ONE, key
+        )
+    assert stored is not None
+    assert stored.item_fingerprint == key
+    assert stored.outputs["text"].artifact_id == ARTIFACT_ONE  # type: ignore[union-attr]
+    assert stored.output_metadata == {"unsupported_outputs": {"rationale": "engine"}}
+
+
 # --- instance_pointers ------------------------------------------------------------
 
 
@@ -251,7 +289,13 @@ async def test_failure_preserves_the_last_result_and_success_clears_the_failure(
         await results.set_failure_pointer(
             WORKSPACE_ONE,
             key,
-            FailureRecord(fingerprint=bad, message="boom", failed_at=T2),
+            FailureRecord(
+                fingerprint=bad,
+                message="boom",
+                failed_at=T2,
+                code="missing_key",
+                detail={"secret_name": "api_key", "node_id": "ocr"},
+            ),
         )
     async with database.sessions() as session:
         pointer = await SqlResultStoreRepository(session).get_pointer(
@@ -260,7 +304,11 @@ async def test_failure_preserves_the_last_result_and_success_clears_the_failure(
     assert pointer is not None
     assert pointer.last_result_fingerprint == good
     assert pointer.last_failure == FailureRecord(
-        fingerprint=bad, message="boom", failed_at=T2
+        fingerprint=bad,
+        message="boom",
+        failed_at=T2,
+        code="missing_key",
+        detail={"secret_name": "api_key", "node_id": "ocr"},
     )
     async with database.sessions.begin() as session:
         results = SqlResultStoreRepository(session)
@@ -294,7 +342,13 @@ async def test_runs_list_newest_first_and_active_only_within_one_workspace(
     await _seed_project(database, WORKSPACE_TWO, other_project)
     running_first = _run(created_at=T1, targets=())
     finished = _run(created_at=T2)
-    finished.finish(RunStatus.FAILED, error="node exploded", at=T3)
+    finished.finish(
+        RunStatus.FAILED,
+        error="node exploded",
+        error_code="invalid_setting",
+        error_detail={"field": "dpi", "failed_steps": 1},
+        at=T3,
+    )
     running_last = _run(created_at=T3)
     async with database.sessions.begin() as session:
         runs = SqlRunRepository(session)
@@ -334,6 +388,59 @@ async def test_runs_list_newest_first_and_active_only_within_one_workspace(
     assert loaded_finished.status is RunStatus.FAILED
     assert loaded_finished.finished_at == T3
     assert loaded_finished.error == "node exploded"
+    assert loaded_finished.error_code == "invalid_setting"
+    assert loaded_finished.error_detail == {"field": "dpi", "failed_steps": 1}
+    assert loaded.error_code is None and loaded.error_detail is None
+
+
+@pytest.mark.asyncio
+async def test_runs_list_one_graph_and_page_back_from_a_cursor(
+    database: Database,
+) -> None:
+    await _seed_project(database, WORKSPACE_ONE, PROJECT_ID)
+
+    def run(ident: int, created_at: datetime, graph_id: str = "root") -> Run:
+        made = _run(created_at=created_at)
+        made.id = UUID(int=ident)
+        made.graph_id = graph_id
+        return made
+
+    newest = run(9, T3)
+    # One instant, told apart by id ascending, as the unfiltered list orders them.
+    tied_low = run(2, T2)
+    elsewhere = run(3, T2, graph_id="side")
+    tied_high = run(5, T2)
+    oldest = run(1, T1)
+    async with database.sessions.begin() as session:
+        runs = SqlRunRepository(session)
+        for made in (newest, tied_low, elsewhere, tied_high, oldest):
+            await runs.add(made)
+    async with database.sessions() as session:
+        runs = SqlRunRepository(session)
+
+        async def listed(**query: object) -> list[UUID]:
+            found = await runs.list_for_project(WORKSPACE_ONE, PROJECT_ID, **query)  # type: ignore[arg-type]
+            return [made.id for made in found]
+
+        assert await listed() == [
+            newest.id,
+            tied_low.id,
+            elsewhere.id,
+            tied_high.id,
+            oldest.id,
+        ]
+        assert await listed(graph_id="root") == [
+            newest.id,
+            tied_low.id,
+            tied_high.id,
+            oldest.id,
+        ]
+        assert await listed(graph_id="root", before=tied_low, limit=2) == [
+            tied_high.id,
+            oldest.id,
+        ]
+        assert await listed(before=elsewhere) == [tied_high.id, oldest.id]
+        assert await listed(before=oldest) == []
 
 
 @pytest.mark.asyncio
@@ -401,6 +508,7 @@ async def test_interrupt_unfinished_marks_running_runs_and_leaves_results_untouc
         assert run.status is RunStatus.INTERRUPTED
         assert run.finished_at == T3
         assert run.error == "api restarted"
+        assert run.error_code == "interrupted"
     async with database.sessions() as session:
         runs = SqlRunRepository(session)
         stored_running = await runs.get(WORKSPACE_ONE, PROJECT_ID, running.id)
@@ -408,6 +516,7 @@ async def test_interrupt_unfinished_marks_running_runs_and_leaves_results_untouc
         assert stored_running is not None and stored_running.status is (
             RunStatus.INTERRUPTED
         )
+        assert stored_running.error_code == "interrupted"
         assert stored_finished is not None and stored_finished.status is (
             RunStatus.SUCCEEDED
         )

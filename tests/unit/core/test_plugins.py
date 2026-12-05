@@ -184,6 +184,7 @@ class RecordingProgressReporter:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         self.reports.append((context, message, current, total))
 
@@ -196,6 +197,7 @@ class FailingProgressReporter:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         del context, message, current, total
         raise RuntimeError("progress transport failed")
@@ -248,6 +250,41 @@ def test_node_decorator_records_plugin_metadata_and_docstring() -> None:
     assert registration.key == ("example.default", 2)
     assert registration.secret_inputs == ()
     assert registration.cache_policy is NodeCachePolicy.NEVER
+    assert registration.index_sensitive is False
+
+
+def test_node_decorator_records_an_index_sensitive_operator() -> None:
+    plugin = Plugin(slug="example.indexed", title="Indexed examples")
+
+    plugin.node(
+        operator_id="example.indexed",
+        version=1,
+        title="Indexed example",
+        index_sensitive=True,
+    )(DefaultNode)
+
+    assert plugin.nodes[0].index_sensitive is True
+
+
+def test_operators_that_read_their_item_index_are_index_sensitive() -> None:
+    """An evaluation writes the item's index into its result (ADR 0027)."""
+
+    from grafy_api.services.families import build_application_registry
+
+    registry = build_application_registry()
+    indexed = {
+        registration.key[0]
+        for registration in registry.nodes
+        if registration.index_sensitive
+    }
+
+    assert indexed == {
+        "eval.geo_points",
+        "eval.table",
+        "eval.text",
+        "eval.tiff_ocr",
+        "eval.tiff_regions",
+    }
 
 
 def test_node_decorator_records_exact_cache_policy() -> None:
@@ -367,6 +404,36 @@ async def test_node_context_progress_is_validated_and_survives_replacement() -> 
             "Oversized total",
             total=MAX_NODE_PROGRESS_COUNTER + 1,
         )
+
+
+@pytest.mark.asyncio
+async def test_node_context_progress_names_what_it_counts() -> None:
+    units: list[str | None] = []
+
+    class UnitReporter:
+        async def report_progress(
+            self,
+            context: NodeExecutionContext,
+            message: str,
+            *,
+            current: int | None,
+            total: int | None,
+            unit: str | None = None,
+        ) -> None:
+            del context, message, current, total
+            units.append(unit)
+
+    context = NodeExecutionContext(
+        workspace_id=WORKSPACE_ID, progress_reporter=UnitReporter()
+    )
+
+    await context.progress("items", current=1, total=5, unit="items")
+    await context.progress("Reading")
+
+    assert units == ["items", None]
+    for unit in ("", " items", "x" * 33):
+        with pytest.raises(ValueError, match="unit must be a word"):
+            await context.progress("items", current=1, total=5, unit=unit)
 
 
 def test_node_decorator_records_declared_secret_config_dependencies() -> None:

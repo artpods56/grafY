@@ -298,10 +298,13 @@ def _run_payload(status: str) -> dict[str, object]:
         "graph_id": "main",
         "targets": [{"node_id": "text", "call_path": []}],
         "started_by_user_id": None,
+        "started_by": None,
         "status": status,
         "created_at": "2026-09-01T10:00:00Z",
         "finished_at": None if status == "running" else "2026-09-01T10:00:01Z",
         "error": None,
+        "error_code": None,
+        "error_detail": None,
     }
 
 
@@ -776,6 +779,8 @@ async def test_run_cancel_and_instance_states() -> None:
                         "fingerprint": "abc",
                         "last_result_fingerprint": None,
                         "error": None,
+                        "error_code": None,
+                        "error_detail": None,
                     }
                 ]
             },
@@ -787,6 +792,87 @@ async def test_run_cancel_and_instance_states() -> None:
 
     assert cancelled.status == "cancelled"
     assert [(state.key.node_id, state.state) for state in states] == [("text", "stale")]
+
+
+async def test_failed_runs_and_instances_say_why() -> None:
+    """MCP reads Runs and instances through these models: the codes must parse."""
+
+    base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
+    detail: dict[str, object] = {"secret_name": "api_key", "node_id": "engine"}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"{base}/runs/{RUN_ID}/cancel":
+            return httpx.Response(
+                200,
+                json={
+                    **_run_payload("failed"),
+                    "error": "engine could not resolve its API key",
+                    "error_code": "missing_key",
+                    "error_detail": {**detail, "failed_steps": 1},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "instances": [
+                    {
+                        "key": {
+                            "project_id": str(PROJECT_ID),
+                            "graph_id": "main",
+                            "call_path": [],
+                            "node_id": "text",
+                            "map_index": None,
+                        },
+                        "state": "failed",
+                        "fingerprint": "abc",
+                        "last_result_fingerprint": None,
+                        "error": "engine could not resolve its API key",
+                        "error_code": "missing_key",
+                        "error_detail": detail,
+                    }
+                ]
+            },
+        )
+
+    async with _client(httpx.MockTransport(respond)) as client:
+        run = await client.runs.cancel(WORKSPACE_ID, PROJECT_ID, RUN_ID)
+        (state,) = await client.runs.instances(WORKSPACE_ID, PROJECT_ID, "main")
+
+    assert run.error_code == "missing_key"
+    assert run.error_detail == {**detail, "failed_steps": 1}
+    assert state.error_code == "missing_key"
+    assert state.error_detail == detail
+
+
+async def test_runs_page_back_through_one_graph_and_name_their_starter() -> None:
+    starter = UUID(int=0xA1)
+    seen: list[dict[str, str]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.url.params))
+        return httpx.Response(
+            200,
+            json={
+                "runs": [
+                    {
+                        **_run_payload("succeeded"),
+                        "started_by_user_id": str(starter),
+                        "started_by": {"id": str(starter), "display_name": None},
+                    }
+                ]
+            },
+        )
+
+    async with _client(httpx.MockTransport(respond)) as client:
+        (run,) = await client.runs.list(
+            WORKSPACE_ID, PROJECT_ID, graph_id="main", before=RUN_ID
+        )
+        await client.runs.list(WORKSPACE_ID, PROJECT_ID)
+
+    assert seen == [{"graph_id": "main", "before": str(RUN_ID)}, {}]
+    assert run.started_by is not None
+    assert run.started_by.id == starter
+    assert run.started_by.display_name is None
 
 
 async def test_an_in_process_client_refuses_a_signed_url_it_cannot_reach() -> None:

@@ -21,6 +21,7 @@ def test_builtin_node_cache_policy_inventory_is_fail_closed() -> None:
 
     assert policies == {
         ("value.integer", 1): NodeCachePolicy.EXACT,
+        ("value.apply_correction", 1): NodeCachePolicy.EXACT,
         ("test.arithmetic.integer_sequence", 1): NodeCachePolicy.EXACT,
         ("test.arithmetic.add", 1): NodeCachePolicy.EXACT,
         ("test.arithmetic.subtract", 1): NodeCachePolicy.EXACT,

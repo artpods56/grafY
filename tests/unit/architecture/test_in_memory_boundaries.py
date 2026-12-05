@@ -12,6 +12,7 @@ import grafy_core.runtime.in_memory as in_memory
 import grafy_core.runtime.in_memory.agents as agents_module
 import grafy_core.runtime.in_memory.artifacts as artifacts_module
 import grafy_core.runtime.in_memory.collaboration as collaboration_module
+import grafy_core.runtime.in_memory.output_checks as output_checks_module
 import grafy_core.runtime.in_memory.projects as projects_module
 import grafy_core.runtime.in_memory.runs as runs_module
 import grafy_core.runtime.in_memory.store as store_module
@@ -31,6 +32,7 @@ REPOSITORIES = (
     "agents",
     "artifacts",
     "collaboration",
+    "output_checks",
     "projects",
     "runs",
     "uploads",
@@ -46,6 +48,7 @@ MODULES: dict[str, ModuleType] = {
     "agents": agents_module,
     "artifacts": artifacts_module,
     "collaboration": collaboration_module,
+    "output_checks": output_checks_module,
     "projects": projects_module,
     "runs": runs_module,
     "store": store_module,
@@ -60,6 +63,7 @@ FACADE_CLASSES = (
     "InMemoryCollaborationRepository",
     "InMemoryDataStore",
     "InMemoryLibraryFolderRepository",
+    "InMemoryOutputCheckRepository",
     "InMemoryProjectRepository",
     "InMemoryResultStoreRepository",
     "InMemoryRunRepository",

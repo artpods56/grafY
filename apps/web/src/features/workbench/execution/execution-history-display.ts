@@ -10,6 +10,7 @@ import type {
   WorkspaceMember,
 } from "@/lib/api";
 
+import { withFailureFix } from "./failure-reasons";
 import { executionHistoryDrawerStyles as s } from "./ExecutionHistoryDrawer.styles";
 
 /**
@@ -117,13 +118,26 @@ export function runStarterNames(
 
 /**
  * Who started the Run. Never an id: a Run is a demand one person made of the
- * Project, and an unresolvable person is still a person.
+ * Project, and an unresolvable person is still a person. The server names the
+ * starter even after they left the Workspace's member list this client holds;
+ * the member list is the fallback for a Run that predates the name.
  */
 export function starterLabel(
   run: Run,
   names: ReadonlyMap<string, string>,
 ): string {
+  const named = run.started_by === null ? null : run.started_by.display_name;
+  if (named !== null) return named;
   const userId = run.started_by_user_id;
   if (userId === null) return "an unknown member";
   return names.get(userId) ?? "a Team member";
+}
+
+/**
+ * What a failed Run's row shows: the failing steps' own words, and the fix its
+ * code names on the line after them. A Run without a code keeps its words as
+ * they are.
+ */
+export function runFailureText(run: Run): string | null {
+  return withFailureFix(run.error, run.error_code, run.error_detail);
 }

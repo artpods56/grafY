@@ -27,6 +27,7 @@ from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature, DocumentOc
 from grafy_core.documents import CsvFile, PdfFile, RasterImage
 from grafy_core.node_context import NodeExecutionContext
 from grafy_core.nodes import active_node_context, bind_active_node, emit_node_progress
+from grafy_core.ports.node_secrets import ResolvedNodeSecret
 from grafy_core.prompt_contracts import PromptMessage, PromptMessageRole
 from grafy_core.provider_http import ProviderRequest
 from grafy_core.table_contracts import Table, TableColumn, TableValueType
@@ -79,6 +80,7 @@ class Reporter:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         del context
         self.events.append((message, current, total))
@@ -187,14 +189,20 @@ class ChatProvider:
         /,
         *,
         workspace_id: UUID,
+        base_url: str = "https://api.openai.com/v1",
     ) -> OpenAICompatibleProviderResponse:
-        del messages, json_schema, config, api_key, workspace_id
+        del messages, json_schema, config, api_key, workspace_id, base_url
         return OpenAICompatibleProviderResponse(content="done", model="m")
 
 
 class ChatSecrets:
     async def resolve_secret(self, **_kwargs: object) -> SecretStr:
         return SecretStr("secret-provider-key")
+
+    async def resolve_secret_with_config(
+        self, **_kwargs: object
+    ) -> ResolvedNodeSecret:
+        return ResolvedNodeSecret(value=SecretStr("secret-provider-key"))
 
     async def cache_revision(self, **_kwargs: object) -> str:
         return "0" * 64

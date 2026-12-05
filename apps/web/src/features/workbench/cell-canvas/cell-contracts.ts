@@ -359,6 +359,8 @@ export interface CellNodeProgressFrame {
   message: string;
   current: number | null;
   total: number | null;
+  /** What the counters count, when the frame said: `"items"` for a mapped step. */
+  unit: string | null;
 }
 
 /**
@@ -369,6 +371,8 @@ export interface CellNodeLiveProgress {
   latestMessage: string;
   current: number | null;
   total: number | null;
+  /** What `current` and `total` count, when the newest frame said. */
+  unit: string | null;
   recentMessages: readonly CellNodeProgressFrame[];
 }
 

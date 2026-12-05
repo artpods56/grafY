@@ -64,6 +64,7 @@ class ScanProgress:
         *,
         current: int | None,
         total: int | None,
+        unit: str | None = None,
     ) -> None:
         self.updates.append((message, current, total))
 

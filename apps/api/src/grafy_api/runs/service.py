@@ -39,12 +39,21 @@ from grafy_api.runs.ports import (
     ToolCallFailedError,
     ToolCallResult,
 )
+from grafy_api.runs.public_config import step_settings
 from grafy_api.runs.state import InstanceStateTracker
 from grafy_core.domain.graph_documents import GraphOrigin
+from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.expansion import expand_graph
-from grafy_core.kernel.fingerprints import compute_fingerprints
-from grafy_core.kernel.instances import ExpandedGraph, InstanceKey
+from grafy_core.kernel.fingerprints import (
+    compute_fingerprints,
+    map_item_base_fingerprints,
+)
+from grafy_core.kernel.instances import (
+    ExpandedGraph,
+    ExpandedInstance,
+    InstanceKey,
+)
 from grafy_core.kernel.lifecycle import ComputationState
 from grafy_core.kernel.planning import plan_run
 from grafy_core.kernel.project import (
@@ -52,8 +61,18 @@ from grafy_core.kernel.project import (
     ProjectDocumentError,
     UnknownGraphError,
 )
-from grafy_core.kernel.results import InstancePointer, ResultStore, StoredResult
+from grafy_core.kernel.results import (
+    INSTANCE_HISTORY_LIMIT,
+    FailureRecord,
+    InstanceHistoryEntry,
+    InstancePointer,
+    ResultStore,
+    StoredResult,
+    SuccessContext,
+)
 from grafy_core.kernel.scheduler import (
+    ComputationPlan,
+    RunPlan,
     RunResult,
     Scheduler,
     build_scheduler,
@@ -203,6 +222,9 @@ class RunService:
             document=document,
         )
         fingerprints = compute_fingerprints(expanded, facts)
+        # Only here are the facts at hand: a mapped step's items are remembered
+        # under a base derived from the same facts as its fingerprint.
+        map_bases = map_item_base_fingerprints(expanded, fingerprints, facts)
         keys = _resolve_targets(
             expanded,
             targets,
@@ -216,14 +238,8 @@ class RunService:
             store=runtime.store,
             service_operators=self._service_operators,
             actor_user_id=started_by_user_id,
+            map_base_fingerprints=map_bases,
         )
-        for key in keys:
-            target_fingerprint = fingerprints[key]
-            if target_fingerprint in plan.computations:
-                continue
-            if await runtime.store.get_result(target_fingerprint) is not None:
-                await runtime.store.record_success(key, target_fingerprint)
-
         run = Run(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -231,19 +247,39 @@ class RunService:
             targets=tuple(targets),
             started_by_user_id=started_by_user_id,
         )
+        for key in keys:
+            target_fingerprint = fingerprints[key]
+            if target_fingerprint in plan.computations:
+                continue
+            if await runtime.store.get_result(target_fingerprint) is not None:
+                # A result stored before (by another instance, or before an
+                # Undo): this Run points the target at it, and its history
+                # credits this Run when the result is new to the target.
+                target = expanded.instances[key]
+                await runtime.store.record_success(
+                    key,
+                    target_fingerprint,
+                    context=SuccessContext(
+                        run_id=run.id,
+                        started_by_user_id=started_by_user_id,
+                        settings=step_settings(
+                            target, self._service_sources(expanded, target)
+                        ),
+                    ),
+                )
         await self._record(run)
         if not plan.computations:
             # Nothing was stale: the Run asked for what already held. It is still
             # a Run, still recorded, and still announced.
             await self._events.run_started(run)
-            await self._finish(run, runtime, RunStatus.SUCCEEDED, None)
+            await self._finish(run, runtime, RunStatus.SUCCEEDED)
             return run
 
         await self._scheduler_for(runtime).submit(str(run.id), plan)
         await self._events.run_started(run)
         self._watchers[run.id] = _WatchedRun(
             runtime=runtime,
-            task=asyncio.create_task(self._watch(run.id, runtime, run)),
+            task=asyncio.create_task(self._watch(run.id, runtime, run, plan)),
         )
         return run
 
@@ -389,13 +425,32 @@ class RunService:
         workspace_id: UUID,
         project_id: UUID,
         active_only: bool = False,
+        graph_id: str | None = None,
+        before: UUID | None = None,
         limit: int = 50,
     ) -> list[Run]:
+        """The Project's Runs newest first, optionally of one Graph.
+
+        ``before`` names the last Run of the page a client holds; the page after
+        it starts at the next older Run. A Run this Project does not hold is
+        ``RunNotFoundError``, like reading it.
+        """
+
         async with self._uow_factory() as uow:
+            cursor = None
+            if before is not None:
+                cursor = await uow.runs.get(workspace_id, project_id, before)
+                if cursor is None:
+                    raise RunNotFoundError(
+                        f"Project {project_id} of workspace {workspace_id} has no "
+                        f"run {before}"
+                    )
             return await uow.runs.list_for_project(
                 workspace_id,
                 project_id,
                 active_only=active_only,
+                graph_id=graph_id,
+                before=cursor,
                 limit=limit,
             )
 
@@ -552,6 +607,38 @@ class RunService:
         ).get_result(result_fingerprint)
         return snapshot, result
 
+    async def instance_history(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        key: InstanceKey,
+        limit: int = INSTANCE_HISTORY_LIMIT,
+    ) -> tuple[
+        InstanceStateSnapshot, list[tuple[InstanceHistoryEntry, StoredResult | None]]
+    ]:
+        """An instance's state and its output history, newest first.
+
+        Each entry comes with the result it names; a history row keeps its result
+        stored, so the result is missing only if it was removed by hand.
+        """
+        snapshots = await self._snapshots(
+            workspace_id=workspace_id,
+            project_id=project_id,
+        )
+        snapshot = next((item for item in snapshots if item.key == key), None)
+        if snapshot is None:
+            raise RunRejectedError(
+                "unknown_target",
+                f"{_describe_key(key)} is not an instance of project {project_id}",
+            )
+        store = self._result_store_factory(workspace_id)
+        entries = await store.get_history(key, limit=limit)
+        results = await asyncio.gather(
+            *(store.get_result(entry.fingerprint) for entry in entries)
+        )
+        return snapshot, list(zip(entries, results, strict=True))
+
     async def project_changed(
         self, *, workspace_id: UUID, project_id: UUID, wait: bool = True
     ) -> None:
@@ -615,10 +702,25 @@ class RunService:
                 ),
                 concurrency=self._concurrency,
                 listener=_TransitionsAnnounced(runtime, self._transition_moved),
+                success_context=_success_context,
             )
         return runtime.scheduler
 
-    async def _watch(self, run_id: UUID, runtime: _ProjectRuntime, run: Run) -> None:
+    def _service_sources(
+        self, graph: ExpandedGraph, instance: ExpandedInstance
+    ) -> dict[InstanceKey, ExpandedInstance]:
+        """The engines connected to ``instance``, as the planner finds them."""
+        sources: dict[InstanceKey, ExpandedInstance] = {}
+        for connection in instance.connections:
+            source = graph.instances[connection.source]
+            operator = (source.node.operator_id, source.node.operator_version)
+            if operator in self._service_operators:
+                sources[connection.source] = source
+        return sources
+
+    async def _watch(
+        self, run_id: UUID, runtime: _ProjectRuntime, run: Run, plan: RunPlan
+    ) -> None:
         """Wait this Run out, then be the one that writes its finish.
 
         `close()` asks this task to stop by setting `runtime.stopping`, rather than
@@ -637,8 +739,14 @@ class RunService:
             )
             if waiting in done:
                 result = waiting.result()
+                code, detail = _run_failure(result, plan)
                 await self._finish(
-                    run, runtime, RunStatus(result.status), _run_error(result)
+                    run,
+                    runtime,
+                    RunStatus(result.status),
+                    _run_error(result),
+                    error_code=code,
+                    error_detail=detail,
                 )
         finally:
             for task in (waiting, stopping):
@@ -652,9 +760,14 @@ class RunService:
         run: Run,
         runtime: _ProjectRuntime,
         status: RunStatus,
-        error: str | None,
+        error: str | None = None,
+        *,
+        error_code: FailureCode | None = None,
+        error_detail: FailureDetail | None = None,
     ) -> None:
-        run.finish(status, error=error)
+        run.finish(
+            status, error=error, error_code=error_code, error_detail=error_detail
+        )
         await self._save(run)
         await self._events.run_finished(run)
         await self._publish_now(runtime)
@@ -783,37 +896,86 @@ class RunService:
                     if state is InstanceState.FRESH
                     else (None if pointer is None else pointer.last_result_fingerprint)
                 )
+                failure = _pointer_failure(state, pointer)
                 snapshots.append(
                     InstanceStateSnapshot(
                         key=key,
                         state=state,
                         fingerprint=fingerprint,
                         last_result_fingerprint=last_result_fingerprint,
-                        error=_pointer_error(state, pointer),
+                        error=None if failure is None else failure.message,
+                        error_code=None if failure is None else failure.code,
+                        error_detail=None if failure is None else failure.detail,
                     )
                 )
         return snapshots
 
 
-def _pointer_error(
+def _success_context(plan: ComputationPlan, run_id: str) -> SuccessContext:
+    """Credit a computation to the Run whose demand created it.
+
+    A tool call's demand is not a Run, but its computations record no instance
+    pointer, so they never reach an output history.
+    """
+    try:
+        credited: UUID | None = UUID(run_id)
+    except ValueError:
+        credited = None
+    return SuccessContext(
+        run_id=credited,
+        started_by_user_id=plan.actor_user_id,
+        settings=step_settings(plan.representative, plan.service_sources),
+    )
+
+
+def _pointer_failure(
     state: InstanceState,
     pointer: InstancePointer | None,
-) -> str | None:
-    """The message an instance carries while failed; nothing else has one."""
+) -> FailureRecord | None:
+    """The failure an instance carries while failed; nothing else has one."""
     if (
         state is not InstanceState.FAILED
         or pointer is None
         or pointer.last_failure is None
     ):
         return None
-    return pointer.last_failure.message
+    return pointer.last_failure
+
+
+def _run_failure(
+    result: RunResult, plan: RunPlan
+) -> tuple[FailureCode | None, FailureDetail | None]:
+    """Why a Run did not succeed: its first failed computation, in plan order.
+
+    The detail is that computation's own, plus how many computations failed and
+    which step the first one was, so a client can name it. A Run that failed with
+    no failure of its own (only skipped or cancelled computations) is
+    ``internal``. Succeeded and cancelled Runs carry no code.
+    """
+    if result.status != "failed":
+        return None, None
+    failures = list(result.failures.values())
+    if not failures:
+        return "internal", {"failed_steps": 0}
+    first = failures[0]
+    detail: FailureDetail = dict(first.detail or {})
+    detail["failed_steps"] = len(failures)
+    computation = plan.computations.get(first.fingerprint)
+    if computation is not None:
+        key = computation.representative.key
+        detail["step"] = {
+            "graph_id": key.graph_id,
+            "node_id": key.node_id,
+            "call_path": list(key.call_path),
+        }
+    return first.code or "internal", detail
 
 
 def _run_error(result: RunResult) -> str | None:
     """Why a Run did not succeed, in the computations' own words."""
     if result.status != "failed":
         return None
-    messages = [result.failures[key] for key in sorted(result.failures)]
+    messages = [result.failures[key].message for key in sorted(result.failures)]
     if messages:
         return "; ".join(messages)
     # A Run can also fail by having a computation skipped or cancelled with nobody

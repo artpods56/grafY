@@ -14,10 +14,13 @@ standing at.
 """
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
+from grafy_api.runs.errors import NodeComputationError
 from grafy_api.runs.ports import (
     RunNotFoundError,
     RunRejectedError,
@@ -27,7 +30,7 @@ from grafy_api.runs.service import RunService
 from grafy_core.domain.runs import RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.state import InstanceState
-from tests.unit.kernel.builders import make_key
+from tests.unit.kernel.builders import make_edge, make_key
 from tests.unit.runs.fakes import (
     OTHER_PROJECT_ID,
     OTHER_WORKSPACE_ID,
@@ -526,6 +529,109 @@ async def test_a_failing_computation_fails_the_run_and_the_instance(
     await service.close()
 
 
+async def test_a_failure_says_why_on_the_run_and_on_the_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    service.runner.fail_with(
+        "value",
+        NodeComputationError(
+            "Node 'value' needs the secret 'api_key'",
+            code="missing_key",
+            detail={"secret_name": "api_key", "node_id": "value"},
+        ),
+    )
+
+    await service.start(targets=[target("value")])
+    await service.started()
+    finished = await service.complete("value")
+
+    assert finished.error == "Node 'value' needs the secret 'api_key'"
+    assert finished.error_code == "missing_key"
+    assert finished.error_detail == {
+        "secret_name": "api_key",
+        "node_id": "value",
+        "failed_steps": 1,
+        "step": {"graph_id": GRAPH, "node_id": "value", "call_path": []},
+    }
+    stored = await service.service.get_run(
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, run_id=finished.id
+    )
+    assert stored.error_code == "missing_key"
+    failed = next(
+        snapshot
+        for snapshot in await service.states(GRAPH)
+        if snapshot.key.node_id == "value"
+    )
+    assert failed.error_code == "missing_key"
+    assert failed.error_detail == {"secret_name": "api_key", "node_id": "value"}
+    await service.close()
+
+
+async def test_a_failure_nobody_classified_is_internal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    service.runner.fail_with("value", "the sandbox refused to start")
+
+    await service.start(targets=[target("value")])
+    await service.started()
+    finished = await service.complete("value")
+
+    assert finished.error_code == "internal"
+    assert finished.error_detail is not None
+    assert finished.error_detail["failed_steps"] == 1
+    failed = next(
+        snapshot
+        for snapshot in await service.states(GRAPH)
+        if snapshot.key.node_id == "value"
+    )
+    assert failed.error_code == "internal"
+    assert failed.error_detail is None
+    await service.close()
+
+
+async def test_a_run_with_two_failures_reports_the_first_in_plan_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two = graph(GRAPH, [value_node("zeta", value=1), value_node("alpha", value=2)])
+    service = harness(tmp_path, monkeypatch, project=document(two))
+    service.runner.fail_with(
+        "zeta",
+        NodeComputationError(
+            "Input 'text' is not connected",
+            code="missing_input",
+            detail={"port": "text"},
+        ),
+    )
+    service.runner.fail_with(
+        "alpha",
+        NodeComputationError(
+            "Setting 'dpi' is invalid",
+            code="invalid_setting",
+            detail={"field": "dpi"},
+        ),
+    )
+
+    await service.start()
+    await service.started()
+    await service.running("zeta", "alpha")
+    # ``zeta`` fails first, but the Run names the failure that comes first in the
+    # plan, so two clients reading one Run always tell the same story.
+    mark = service.mark()
+    service.release("zeta")
+    await service.published(after=mark)
+    finished = await service.complete("alpha")
+
+    assert finished.error_code == "invalid_setting"
+    assert finished.error_detail == {
+        "field": "dpi",
+        "failed_steps": 2,
+        "step": {"graph_id": GRAPH, "node_id": "alpha", "call_path": []},
+    }
+    await service.close()
+
+
 async def test_a_run_whose_upstream_failed_reports_the_message_and_ran_nothing_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -936,6 +1042,7 @@ async def test_a_restart_interrupts_the_unfinished_and_keeps_the_results(
     assert [run.id for run in interrupted] == [abandoned.id]
     assert interrupted[0].status is RunStatus.INTERRUPTED
     assert interrupted[0].error
+    assert interrupted[0].error_code == "interrupted"
     stored = await restart.service.get_run(
         workspace_id=WORKSPACE_ID,
         project_id=PROJECT_ID,
@@ -1012,6 +1119,67 @@ async def test_list_runs_narrows_to_the_active_ones_and_respects_the_limit(
         )
         == []
     )
+    await service.close()
+
+
+def _seeded_run(
+    service: RunServiceHarness, *, graph_id: str, at: datetime, ident: int
+) -> UUID:
+    row = run_row(status=RunStatus.SUCCEEDED, graph_id=graph_id)
+    row.id = UUID(int=ident)
+    row.created_at = at
+    service.rows.insert(row)
+    return row.id
+
+
+async def test_list_runs_keeps_one_graph_and_pages_back_from_a_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    noon = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    newest = _seeded_run(
+        service, graph_id="main", at=noon + timedelta(hours=1), ident=9
+    )
+    # Two Runs started in one instant are told apart by id, ascending.
+    tied_low = _seeded_run(service, graph_id="main", at=noon, ident=2)
+    tied_high = _seeded_run(service, graph_id="main", at=noon, ident=5)
+    elsewhere = _seeded_run(service, graph_id="side", at=noon, ident=3)
+    oldest = _seeded_run(
+        service, graph_id="main", at=noon - timedelta(hours=1), ident=1
+    )
+
+    async def listed(**query: object) -> list[UUID]:
+        runs = await service.service.list_runs(
+            workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, **query
+        )
+        return [run.id for run in runs]
+
+    assert await listed() == [newest, tied_low, elsewhere, tied_high, oldest]
+    assert await listed(graph_id="main") == [newest, tied_low, tied_high, oldest]
+    assert await listed(graph_id="main", limit=2) == [newest, tied_low]
+    assert await listed(graph_id="main", before=tied_low, limit=2) == [
+        tied_high,
+        oldest,
+    ]
+    assert await listed(graph_id="main", before=oldest) == []
+    # The cursor may be a Run of another Graph: it marks a place, not a filter.
+    assert await listed(graph_id="main", before=elsewhere) == [tied_high, oldest]
+    assert await listed(graph_id="nowhere") == []
+    await service.close()
+
+
+async def test_paging_from_a_run_the_project_does_not_hold_is_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    foreign = run_row(workspace_id=OTHER_WORKSPACE_ID, project_id=OTHER_PROJECT_ID)
+    service.rows.insert(foreign)
+
+    for cursor in (foreign.id, UUID(int=404)):
+        with pytest.raises(RunNotFoundError):
+            await service.service.list_runs(
+                workspace_id=WORKSPACE_ID, project_id=PROJECT_ID, before=cursor
+            )
     await service.close()
 
 
@@ -1217,3 +1385,131 @@ async def test_toggling_config_back_to_a_cached_value_restores_its_result(
     assert stale_result is not None
     assert stale_result.fingerprint == fp_a
     await service.close()
+
+
+async def test_a_mapped_step_is_handed_the_base_its_items_are_remembered_under(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``start`` derives the item base beside the fingerprints (ADR 0027)."""
+
+    mapped = graph(
+        "main",
+        [value_node("value"), never_node("sink")],
+        [
+            make_edge(
+                "value->sink", "value", "sink", from_port="value", collection_mode="map"
+            )
+        ],
+    )
+    service = harness(tmp_path, monkeypatch, project=document(mapped))
+
+    await service.start()
+    await service.running("value")
+    service.release("value")
+    await service.running("sink")
+    run = await service.complete("sink")
+
+    assert run.status is RunStatus.SUCCEEDED
+    bases = {
+        request.instance.key.node_id: request.map_base_fingerprint
+        for request in service.runner.requests
+    }
+    assert bases["value"] is None
+    assert bases["sink"] is not None
+    assert len(bases["sink"]) == 64
+    assert bases["sink"] != service.runner.requests[-1].fingerprint
+
+
+# --- Output history (spec B7) ------------------------------------------------
+
+
+async def _history(service: RunServiceHarness, node_id: str, graph_id: str = GRAPH):
+    return await service.service.instance_history(
+        workspace_id=WORKSPACE_ID,
+        project_id=PROJECT_ID,
+        key=key_of(node_id, graph_id),
+    )
+
+
+async def test_each_run_that_computes_a_new_output_adds_a_history_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph(value=1)))
+    first = await service.start(targets=[target("value")])
+    await service.running("value")
+    fp_a = _fingerprint_of(service, "value")
+    await service.complete("value", run_id=first.id)
+
+    service.documents.edit(document(main_graph(value=2)))
+    await service.service.project_changed(
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
+    )
+    service.reset_runner()
+    second = await service.start(targets=[target("value")])
+    await service.running("value")
+    fp_b = _fingerprint_of(service, "value")
+    await service.complete("value", run_id=second.id)
+
+    snapshot, entries = await _history(service, "value")
+    assert snapshot.last_result_fingerprint == fp_b
+    [(newest, newest_result), (oldest, oldest_result)] = entries
+    assert (newest.fingerprint, newest.run_id) == (fp_b, second.id)
+    assert (oldest.fingerprint, oldest.run_id) == (fp_a, first.id)
+    assert newest.started_by_user_id == oldest.started_by_user_id == USER_ID
+    assert newest.settings == {
+        "operator_id": VALUE_OPERATOR,
+        "operator_version": 1,
+        "config": {"value": 2},
+        "engines": [],
+    }
+    assert oldest.settings is not None and oldest.settings["config"] == {"value": 1}
+    assert newest_result is not None and newest_result.fingerprint == fp_b
+    assert oldest_result is not None and oldest_result.fingerprint == fp_a
+
+    # Setting the value back makes the older output the one shown, with no Run
+    # and no new entry; a Run asking for it again records nothing either.
+    service.documents.edit(document(main_graph(value=1)))
+    await service.service.project_changed(
+        workspace_id=WORKSPACE_ID, project_id=PROJECT_ID
+    )
+    snapshot, entries = await _history(service, "value")
+    assert snapshot.last_result_fingerprint == fp_a
+    assert [entry.fingerprint for entry, _ in entries] == [fp_b, fp_a]
+    again = await service.start(targets=[target("value")])
+    assert (await service.finished(again.id)).status is RunStatus.SUCCEEDED
+    _, entries = await _history(service, "value")
+    assert [entry.fingerprint for entry, _ in entries] == [fp_b, fp_a]
+
+
+async def test_a_target_pointed_at_a_stored_result_credits_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # ``solo`` computes what ``value`` computes, so its Run finds the result stored.
+    service = harness(
+        tmp_path,
+        monkeypatch,
+        project=document(main_graph(value=7), side_graph("solo", value=7)),
+    )
+    await service.start(targets=[target("value")])
+    await service.running("value")
+    await service.complete("value")
+
+    run = await service.start(graph_id="side", targets=[target("solo")])
+
+    assert service.runner.calls == ["value"]
+    _, [(entry, result)] = await _history(service, "solo", "side")
+    assert entry.run_id == run.id
+    assert entry.started_by_user_id == USER_ID
+    assert entry.settings is not None and entry.settings["config"] == {"value": 7}
+    assert result is not None
+
+
+async def test_the_history_of_an_unknown_instance_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+
+    with pytest.raises(RunRejectedError) as rejected:
+        await _history(service, "nowhere")
+
+    assert rejected.value.code == "unknown_target"

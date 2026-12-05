@@ -1,0 +1,243 @@
+"""The Runs list over HTTP: who started each Run, one Graph's Runs, and paging.
+
+The Runs panel names who started each Run without the members list, which only
+an owner may read, so the names come with the Runs. A former member keeps their
+id and no name. ``graph_id`` keeps one Graph's Runs and ``before`` pages back
+from the last Run a client holds.
+"""
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace, TracebackType
+from typing import Self
+from uuid import UUID
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from grafy_api.http_errors import register_http_error_handlers
+from grafy_api.v1.routes.auth.dependencies import (
+    identity_service,
+    identity_uow_factory,
+    workspace_actor,
+)
+from grafy_api.v1.routes.runs.dependencies import project_in_workspace, run_service
+from grafy_api.v1.routes.runs.views import router
+from grafy_core.domain.identity import (
+    ActorContext,
+    User,
+    WorkspaceAccess,
+    WorkspaceCapability,
+    WorkspaceMembership,
+    WorkspaceRole,
+)
+from grafy_core.domain.runs import RunStatus
+from tests.unit.runs.fakes import (
+    PROJECT_ID,
+    WORKSPACE_ID,
+    RunServiceHarness,
+    document,
+    harness,
+    main_graph,
+    run_row,
+)
+
+MEMBER = UUID(int=0xA1)
+FORMER = UUID(int=0xA2)
+VIEWER = UUID(int=0xA3)
+NOON = datetime(2026, 12, 1, 12, tzinfo=UTC)
+
+
+class Identity:
+    """Authorizes a viewer: anyone who may view Runs may read who started them."""
+
+    async def authorize(
+        self,
+        *,
+        actor: ActorContext,
+        workspace_id: UUID,
+        capability: WorkspaceCapability,
+    ) -> WorkspaceAccess:
+        access = WorkspaceAccess(
+            actor=actor,
+            workspace_id=workspace_id,
+            membership=WorkspaceMembership(
+                workspace_id=workspace_id,
+                user_id=actor.user_id,
+                role=WorkspaceRole.VIEWER,
+            ),
+        )
+        access.require(capability)
+        return access
+
+
+@dataclass
+class People:
+    users: dict[UUID, User] = field(default_factory=dict[UUID, User])
+    memberships: list[WorkspaceMembership] = field(
+        default_factory=list[WorkspaceMembership]
+    )
+    reads: int = 0
+
+    async def get_user(self, user_id: UUID) -> User | None:
+        return self.users.get(user_id)
+
+    async def list_memberships(self, workspace_id: UUID) -> list[WorkspaceMembership]:
+        self.reads += 1
+        return [m for m in self.memberships if m.workspace_id == workspace_id]
+
+
+@dataclass
+class PeopleUnitOfWork:
+    identity: People
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        del exc_type, exc, traceback
+
+
+def _people() -> People:
+    people = People()
+    people.users[MEMBER] = User(
+        id=MEMBER, email="ada@example.test", display_name="Ada Lovelace"
+    )
+    people.users[FORMER] = User(
+        id=FORMER, email="old@example.test", display_name="Gone Away"
+    )
+    people.memberships = [
+        WorkspaceMembership(
+            workspace_id=WORKSPACE_ID, user_id=MEMBER, role=WorkspaceRole.EDITOR
+        ),
+        WorkspaceMembership(
+            workspace_id=WORKSPACE_ID,
+            user_id=FORMER,
+            role=WorkspaceRole.EDITOR,
+            revoked_at=NOON,
+        ),
+    ]
+    return people
+
+
+type RouteSetup = tuple[httpx.AsyncClient, RunServiceHarness, People]
+
+
+@pytest.fixture
+async def setup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[RouteSetup]:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+    people = _people()
+    app = FastAPI()
+    app.include_router(router, prefix="/v1")
+    app.dependency_overrides[run_service] = lambda: service.service
+    app.dependency_overrides[project_in_workspace] = lambda: SimpleNamespace(
+        workspace_id=WORKSPACE_ID, id=PROJECT_ID
+    )
+    app.dependency_overrides[identity_service] = Identity
+    app.dependency_overrides[workspace_actor] = lambda: ActorContext(user_id=VIEWER)
+    app.dependency_overrides[identity_uow_factory] = lambda: (
+        lambda: PeopleUnitOfWork(people)
+    )
+    register_http_error_handlers(app)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        yield client, service, people
+    await service.close()
+
+
+def _seed(
+    service: RunServiceHarness,
+    *,
+    ident: int,
+    at: datetime,
+    started_by: UUID | None,
+    graph_id: str = "main",
+) -> str:
+    row = run_row(status=RunStatus.SUCCEEDED, graph_id=graph_id)
+    row.id = UUID(int=ident)
+    row.created_at = at
+    row.started_by_user_id = started_by
+    service.rows.insert(row)
+    return str(row.id)
+
+
+RUNS = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/runs"
+
+
+async def test_each_run_names_its_starter_and_a_former_member_has_no_name(
+    setup: RouteSetup,
+) -> None:
+    client, service, people = setup
+    by_member = _seed(service, ident=3, at=NOON, started_by=MEMBER)
+    by_former = _seed(service, ident=2, at=NOON - timedelta(hours=1), started_by=FORMER)
+    by_nobody = _seed(service, ident=1, at=NOON - timedelta(hours=2), started_by=None)
+    again = _seed(service, ident=4, at=NOON - timedelta(hours=3), started_by=MEMBER)
+
+    response = await client.get(RUNS)
+
+    assert response.status_code == 200
+    starters = {run["id"]: run["started_by"] for run in response.json()["runs"]}
+    assert starters == {
+        by_member: {"id": str(MEMBER), "display_name": "Ada Lovelace"},
+        by_former: {"id": str(FORMER), "display_name": None},
+        by_nobody: None,
+        again: {"id": str(MEMBER), "display_name": "Ada Lovelace"},
+    }
+    # The whole page is named in one identity read, not one per Run.
+    assert people.reads == 1
+
+    one = await client.get(f"{RUNS}/{by_former}")
+    assert one.status_code == 200
+    assert one.json()["started_by"] == {"id": str(FORMER), "display_name": None}
+
+
+async def test_the_runs_list_keeps_one_graph_and_pages_back(
+    setup: RouteSetup,
+) -> None:
+    client, service, _people_ = setup
+    newest = _seed(service, ident=9, at=NOON, started_by=MEMBER)
+    side = _seed(
+        service,
+        ident=8,
+        at=NOON - timedelta(minutes=30),
+        started_by=MEMBER,
+        graph_id="side",
+    )
+    older = _seed(service, ident=7, at=NOON - timedelta(hours=1), started_by=MEMBER)
+    oldest = _seed(service, ident=6, at=NOON - timedelta(hours=2), started_by=MEMBER)
+
+    def ids(response: httpx.Response) -> list[str]:
+        assert response.status_code == 200, response.text
+        return [run["id"] for run in response.json()["runs"]]
+
+    assert ids(await client.get(RUNS)) == [newest, side, older, oldest]
+    assert ids(await client.get(RUNS, params={"graph_id": "main"})) == [
+        newest,
+        older,
+        oldest,
+    ]
+    assert ids(
+        await client.get(RUNS, params={"graph_id": "main", "before": newest})
+    ) == [older, oldest]
+    assert ids(await client.get(RUNS, params={"before": side})) == [older, oldest]
+
+
+async def test_paging_from_a_run_this_project_does_not_hold_is_404(
+    setup: RouteSetup,
+) -> None:
+    client, _service, _people_ = setup
+
+    response = await client.get(RUNS, params={"before": str(UUID(int=0xDEAD))})
+
+    assert response.status_code == 404
