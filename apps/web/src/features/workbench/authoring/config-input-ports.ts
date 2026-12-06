@@ -5,8 +5,12 @@
  *
  * Those ports wire, validate and attach like any other input, so lookups that
  * resolve a `to_port` go through {@link findInputPort} and walks over what a
- * node accepts go through {@link bindableInputPorts}. A card does not draw
- * them as port rows: the setting's own row carries the socket.
+ * node accepts go through {@link bindableInputPorts}.
+ *
+ * On a card a setting is either inline, its editor in the config band with no
+ * socket, or a port: a row in the top input-port band like any other input.
+ * It is a port while an edge or an origin fills it, or once a person promotes
+ * it (see {@link configPortSectionKey}); its editor leaves the band meanwhile.
  *
  * A config port is optional, takes one value and never maps a run.
  */
@@ -110,4 +114,22 @@ export function boundConfigFieldsInDocument(
     if (origin.to_node === nodeId) ports.push(origin.to_port);
   }
   return boundConfigFields(ports);
+}
+
+/**
+ * The key under a card's config sections that keeps an unwired setting in
+ * the port band. Promotion is a view of the card like an open group: it
+ * never reaches the document, and an edge or an origin into the setting
+ * keeps it a port without one.
+ */
+export function configPortSectionKey(field: string): string {
+  return `port:${field}`;
+}
+
+/** Whether a person promoted `field` to a port on a card with `sections`. */
+export function isConfigFieldPromoted(
+  sections: Readonly<Record<string, boolean>> | undefined,
+  field: string,
+): boolean {
+  return sections?.[configPortSectionKey(field)] === true;
 }

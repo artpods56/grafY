@@ -524,14 +524,6 @@ function primitiveFace(
   return kind === "toggle" ? false : kind === "number" ? 0 : "";
 }
 
-/**
- * Rows a setting takes while an edge or an origin fills it: a toggle keeps its
- * one row, every other control its label row and one row for the source.
- */
-export function boundFieldDenseRows(kind: CellConfigFieldKind): number {
-  return kind === "toggle" ? 1 : LABELLED_CONTROL_ROWS;
-}
-
 function schemaEntry(
   field: SchemaField,
   config: Readonly<Record<string, unknown>>,
@@ -541,21 +533,6 @@ function schemaEntry(
 ): CellConfigFieldSpec {
   const kind = COARSE_KINDS[configControlKind(field)];
   const saved = config[field.name];
-  if (binding?.source) {
-    // The editor gives way to where the value comes from, across the shelf so
-    // the source reads in full; nothing typed here can be wrong meanwhile.
-    return {
-      id: field.name,
-      label: fieldDisplayTitle(field),
-      kind,
-      value: primitiveFace(saved, kind),
-      span: 2,
-      denseRows: boundFieldDenseRows(kind),
-      schemaField: field,
-      rawValue: saved,
-      binding,
-    };
-  }
   return {
     id: field.name,
     label: fieldDisplayTitle(field),
@@ -590,9 +567,8 @@ function schemaEntry(
  * or one with something to fix, is never folded away: it shows under the row
  * while the rest stay hidden.
  *
- * A setting an edge or an origin fills is never folded away either: its row
- * carries the socket the pipe ends on, so it shows even under a closed section
- * or a `visibleWhen`, after the rest when nothing else would draw it.
+ * `fields` are the ones drawn inline: a setting in the card's port band (wired,
+ * or promoted) is left out by the caller, so it is never drawn twice.
  */
 export function buildSchemaConfigEntries({
   fields,
@@ -607,7 +583,7 @@ export function buildSchemaConfigEntries({
   issues?: readonly ConfigValidationIssue[];
   connectedPorts?: ConnectedInputPortMap;
   sections?: Readonly<Record<string, boolean>>;
-  /** Bindable settings by field name, with their source when one is wired. */
+  /** Inline settings an edge or an origin may fill, by field name. */
   bindings?: ReadonlyMap<string, CellConfigBinding>;
 }): CellConfigFieldSpec[] {
   const context: ConfigRowContext = { sections, connectedPorts };
@@ -617,11 +593,6 @@ export function buildSchemaConfigEntries({
     issues,
   );
   const invalidFields = new Set(issues.map((issue) => issue.fieldName));
-  // Fields kept in view: something to fix, or a source wired into them.
-  const pinnedFields = new Set<string | null>(invalidFields);
-  for (const [name, binding] of bindings ?? []) {
-    if (binding.source) pinnedFields.add(name);
-  }
   const issueByField = new Map<string, string>();
   for (const issue of issues) {
     if (issue.fieldName !== null && !issueByField.has(issue.fieldName)) {
@@ -641,7 +612,7 @@ export function buildSchemaConfigEntries({
   // stays with the group instead of being counted here and shown nowhere.
   const foldable = advancedFoldFields(visible);
   const quietFold = foldable.filter((field) =>
-    isQuietAdvanced(field, config[field.name], pinnedFields),
+    isQuietAdvanced(field, config[field.name], invalidFields),
   );
   const quietAdvanced = new Set(quietFold);
   const advancedOpen = sectionOpen(sections, ADVANCED_SECTION_KEY, false);
@@ -662,7 +633,7 @@ export function buildSchemaConfigEntries({
       const open = sectionOpen(
         sections,
         key,
-        groupStartsOpen(segment.fields, pinnedFields),
+        groupStartsOpen(segment.fields, invalidFields),
       );
       entries.push({
         id: key,
@@ -705,14 +676,6 @@ export function buildSchemaConfigEntries({
     for (const field of foldShown) {
       entries.push(entryFor(field));
     }
-  }
-
-  const drawn = new Set(
-    entries.flatMap((entry) => (entry.schemaField ? [entry.id] : [])),
-  );
-  for (const field of fields) {
-    if (drawn.has(field.name) || !bindings?.get(field.name)?.source) continue;
-    entries.push(entryFor(field));
   }
 
   const shownNames = new Set(

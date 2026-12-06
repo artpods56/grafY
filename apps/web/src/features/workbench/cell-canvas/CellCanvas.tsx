@@ -267,7 +267,12 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
    * stands for. Unset, every field stays the plain control its schema names.
    */
   onOperatorListFieldOptions?: CellFieldOptionsLister;
-  /** Drops what fills one setting (`config.<field>`), back to its typed value. */
+  /** Moves one setting up into its card's input-port band (`config.<field>`). */
+  onOperatorPromoteConfigField?: (cardId: string, fieldId: string) => void;
+  /**
+   * Returns one setting from the input-port band to its inline editor,
+   * dropping what fills it, if anything.
+   */
   onOperatorUnbindConfigField?: (cardId: string, fieldId: string) => void;
   onAnnotationColorChange?: (
     cardId: string,
@@ -579,6 +584,7 @@ export function CellCanvas({
   activeServicePort,
   onPickServiceEngine,
   onOperatorListFieldOptions,
+  onOperatorPromoteConfigField,
   onOperatorUnbindConfigField,
   onAnnotationColorChange,
   onArtifactInspect,
@@ -2314,6 +2320,9 @@ export function CellCanvas({
             }
             onListFieldOptions={
               editable ? onOperatorListFieldOptions : undefined
+            }
+            onPromoteConfigField={
+              editable ? onOperatorPromoteConfigField : undefined
             }
             onUnbindConfigField={
               editable ? onOperatorUnbindConfigField : undefined

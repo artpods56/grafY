@@ -249,29 +249,20 @@ export interface CellConfigFieldSpec {
   /** A `group` or `advanced` row's disclosure. */
   section?: CellConfigSectionRow;
   /**
-   * Set on a setting an edge or a Library origin may fill (`config.<field>`).
-   * With a `source`, one does, and the row shows where the value comes from
-   * instead of its editor.
+   * Set on an inline setting an edge or a Library origin may fill
+   * (`config.<field>`). Its label row offers to promote it to a port, and the
+   * row takes a Library drop. A wired or promoted setting is a port-band row
+   * instead, and has no entry here.
    */
   binding?: CellConfigBinding;
 }
 
-/** A setting that takes a value from upstream as well as typed in. */
+/** An inline setting that may take a value from upstream instead. */
 export interface CellConfigBinding {
   /** The input port that feeds it, `config.<field>`. */
   portId: string;
   /** The type the port takes, an `artifactTypeKey` id without its version. */
   artifactTypeId: string;
-  /** What fills it now; absent while the typed value applies. */
-  source?: CellConfigBindingSource;
-}
-
-export interface CellConfigBindingSource {
-  kind: "edge" | "origin";
-  /** The upstream step and output, or the Library value's type. */
-  label: string;
-  /** The longer form for a tooltip, with the full type identity. */
-  title: string;
 }
 
 /** A credential slot declared by a node, with its status. */

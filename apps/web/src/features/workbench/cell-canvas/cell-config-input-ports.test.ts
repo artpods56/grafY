@@ -6,7 +6,9 @@ import {
   bindableInputPorts,
   boundConfigFieldsInDocument,
   configFieldOfPort,
+  configPortSectionKey,
   findInputPort,
+  isConfigFieldPromoted,
 } from "../authoring/config-input-ports";
 import {
   collectionModesForShapes,
@@ -22,11 +24,8 @@ import {
   summarizeSpec,
   textSourceSpec,
 } from "./cell-config-fixtures.test-support";
-import {
-  computeOperatorCardLayout,
-  configShelfPlacements,
-  configSocketRows,
-} from "./cell-card-geometry";
+import { computeOperatorCardLayout } from "./cell-card-geometry";
+import { FIRST_PORT_ROW, PORT_ROW_PITCH } from "./cell-model";
 import {
   buildOperatorCardsAndSurfaces,
   graphCommandsFromConfigUnbind,
@@ -40,15 +39,29 @@ function documentOf(
   return { name: "Fixture", nodes, edges, origins, agents: [] };
 }
 
-function operator(document: AuthoredGraphDocument, id: string) {
+type ConfigSections = Readonly<
+  Record<string, Readonly<Record<string, boolean>>>
+>;
+
+function operator(
+  document: AuthoredGraphDocument,
+  id: string,
+  configSections?: ConfigSections,
+) {
   const { cards, surfaces } = buildOperatorCardsAndSurfaces(
     document,
     bindableRegistry,
+    configSections ? { configSections } : undefined,
   );
   const surface = surfaces.get(id);
   const card = cards.find((candidate) => candidate.id === id);
   assert(surface?.kind === "operator" && card);
   return { surface, card };
+}
+
+/** The card view state a person leaves by promoting `field` on `nodeId`. */
+function promoted(nodeId: string, field: string): ConfigSections {
+  return { [nodeId]: { [configPortSectionKey(field)]: true } };
 }
 
 function withoutConfigPorts(spec: NodeSpec): NodeSpec {
@@ -105,7 +118,7 @@ describe("config input ports: lookups", () => {
 });
 
 describe("config input ports: an operator card", () => {
-  it("keeps open settings in place, each with a quiet socket and no extra rows", () => {
+  it("keeps open settings as plain inline editors, with no sockets or extra rows", () => {
     const plain = operator(
       documentOf([
         fixtureNode("summarize", withoutConfigPorts(summarizeSpec), {
@@ -117,20 +130,21 @@ describe("config input ports: an operator card", () => {
     const { surface, card } = operator(documentOf([summarize]), "summarize");
 
     expect(card.heightCells).toBe(plain.card.heightCells);
-    expect(surface.configFields?.map(({ id, span }) => [id, span])).toEqual(
-      plain.surface.configFields?.map(({ id, span }) => [id, span]),
-    );
-    const sockets = card.ports.filter((port) => port.configField);
-    expect(sockets.map(({ id }) => id)).toEqual([
-      "config.instructions",
-      "config.max_words",
-      "config.bullet_points",
-    ]);
+    expect(card.ports).toEqual(plain.card.ports);
+    expect(card.ports.some((port) => port.configField)).toBe(false);
     expect(
-      sockets.every(
-        (port) => port.direction === "input" && port.shape === "one",
-      ),
-    ).toBe(true);
+      surface.configFields?.map(({ id, span, denseRows }) => [
+        id,
+        span,
+        denseRows,
+      ]),
+    ).toEqual(
+      plain.surface.configFields?.map(({ id, span, denseRows }) => [
+        id,
+        span,
+        denseRows,
+      ]),
+    );
     // Typed in, an empty required setting still says so.
     expect(
       surface.configFields?.find(({ id }) => id === "instructions")?.issue,
@@ -140,68 +154,70 @@ describe("config input ports: an operator card", () => {
     ).toEqual({ portId: "config.max_words", artifactTypeId: "scalar.integer" });
   });
 
-  it("puts each socket on its own setting's row, inside the config band", () => {
-    const { surface, card } = operator(documentOf([summarize]), "summarize");
+  it("moves a promoted setting into the input-port band, after the node's own inputs", () => {
+    const { surface, card } = operator(
+      documentOf([summarize]),
+      "summarize",
+      promoted("summarize", "max_words"),
+    );
+    expect(
+      card.ports.map(({ id, direction, rowOffset }) => [
+        id,
+        direction,
+        rowOffset,
+      ]),
+    ).toEqual([
+      ["text", "input", FIRST_PORT_ROW],
+      ["config.max_words", "input", FIRST_PORT_ROW + PORT_ROW_PITCH],
+      ["summary", "output", FIRST_PORT_ROW],
+    ]);
+    const port = card.ports.find(({ id }) => id === "config.max_words");
+    expect(port).toMatchObject({
+      name: "Max words",
+      artifactTypeId: "scalar.integer",
+      shape: "one",
+      required: false,
+      configField: "max_words",
+    });
+    expect(port?.configSource).toBeUndefined();
+    // Its editor leaves the config band, so it never shows twice.
+    expect(surface.configFields?.map(({ id }) => id)).not.toContain(
+      "max_words",
+    );
     const layout = computeOperatorCardLayout(card, surface);
-    assert(layout.configBand);
-    // The sockets sit in the config band, never stretch the port band.
-    expect(layout.portBand).toEqual({ startRow: 1, heightCells: 1 });
-
-    const fields = surface.configFields ?? [];
-    const { placements } = configShelfPlacements(fields);
-    const rows = configSocketRows(fields);
-    const socketRows = card.ports
-      .filter((port) => port.configField)
-      .map((port) => port.rowOffset);
-    expect(new Set(socketRows).size).toBe(socketRows.length);
-    fields.forEach((field, index) => {
-      const socket = card.ports.find(
-        (port) => port.id === field.binding?.portId,
-      );
-      const row = rows.get(index);
-      if (!socket || row === undefined) return;
-      const placement = placements[index];
-      assert(placement);
-      expect(socket.rowOffset).toBe(layout.configBand!.startRow + row);
-      expect(row).toBeGreaterThanOrEqual(placement.row);
-      expect(row).toBeLessThan(placement.row + placement.rows);
+    expect(layout.portBand).toEqual({
+      startRow: FIRST_PORT_ROW,
+      heightCells: 1 + PORT_ROW_PITCH,
     });
   });
 
-  it("shows the upstream step in place of the editor while an edge fills it", () => {
+  it("treats a setting an edge fills as a port, naming the upstream step", () => {
     const { surface, card } = operator(
       documentOf([notes, summarize], [configEdge("summarize", "instructions")]),
       "summarize",
     );
-    const instructions = surface.configFields?.find(
-      ({ id }) => id === "instructions",
-    );
-    expect(instructions).toMatchObject({
-      span: 2,
-      denseRows: 2,
-      binding: {
-        portId: "config.instructions",
-        source: { kind: "edge", label: "Notes → Text" },
-      },
+    const port = card.ports.find(({ id }) => id === "config.instructions");
+    expect(port?.configField).toBe("instructions");
+    expect(port?.configSource).toMatchObject({
+      kind: "edge",
+      label: "Notes → Text",
     });
+    expect(surface.configFields?.map(({ id }) => id)).not.toContain(
+      "instructions",
+    );
     // What arrives replaces the typed value, so the empty one is no issue.
-    expect(instructions?.issue).toBeUndefined();
     expect(surface.configFields?.some((field) => field.kind === "issues")).toBe(
       false,
     );
-    const socket = card.ports.find(({ id }) => id === "config.instructions");
-    const layout = computeOperatorCardLayout(card, surface);
-    expect(socket?.rowOffset).toBe(layout.configBand?.startRow);
   });
 
   it("names a Library value by its type while an origin fills it", () => {
-    const { surface } = operator(
+    const { card } = operator(
       documentOf([summarize], [], [configOrigin("summarize", "instructions")]),
       "summarize",
     );
     expect(
-      surface.configFields?.find(({ id }) => id === "instructions")?.binding
-        ?.source,
+      card.ports.find(({ id }) => id === "config.instructions")?.configSource,
     ).toEqual({
       kind: "origin",
       label: "Library · Text value",
@@ -209,8 +225,8 @@ describe("config input ports: an operator card", () => {
     });
   });
 
-  it("marks a disabled edge's source as off, and keeps its row", () => {
-    const { surface } = operator(
+  it("marks a disabled edge's source as off, and keeps its port", () => {
+    const { card } = operator(
       documentOf(
         [notes, summarize],
         [configEdge("summarize", "max_words", false)],
@@ -218,49 +234,96 @@ describe("config input ports: an operator card", () => {
       "summarize",
     );
     expect(
-      surface.configFields?.find(({ id }) => id === "max_words")?.binding
-        ?.source?.label,
+      card.ports.find(({ id }) => id === "config.max_words")?.configSource
+        ?.label,
     ).toBe("Notes → Text · off");
   });
 });
 
 describe("config input ports: a service provider card", () => {
-  it("draws an open socket on each prompt setting beside its service output", () => {
+  it("keeps prompt settings inline and only the service output as a port", () => {
     const { surface, card } = operator(documentOf([provider]), "provider");
     expect(card.ports.map(({ id, direction }) => [id, direction])).toEqual([
       ["engine", "output"],
-      ["config.system_instructions", "input"],
-      ["config.user_instructions", "input"],
     ]);
     expect(
-      surface.configFields?.every(
-        (field) => field.binding && !field.binding.source,
-      ),
+      surface.configFields?.every((field) => field.binding !== undefined),
     ).toBe(true);
   });
 
-  it("swaps a wired setting for its source and keeps the other one editable", () => {
+  it("draws a wired and a promoted setting as port rows, the rest inline", () => {
     const open = operator(documentOf([provider]), "provider");
     const wired = operator(
       documentOf(
         [notes, provider],
         [configEdge("provider", "system_instructions")],
-        [configOrigin("provider", "user_instructions")],
       ),
       "provider",
+      promoted("provider", "user_instructions"),
     );
-    const [system, user] = wired.surface.configFields ?? [];
-    expect(system?.binding?.source?.kind).toBe("edge");
-    expect(user?.binding?.source?.kind).toBe("origin");
-    // A textarea's four rows give way to its label and the source.
-    expect(system?.denseRows).toBe(2);
-    expect(wired.card.heightCells).toBeLessThan(open.card.heightCells);
-    const sockets = wired.card.ports.filter((port) => port.configField);
-    expect(sockets.map(({ rowOffset }) => rowOffset)).toEqual([
-      computeOperatorCardLayout(wired.card, wired.surface).configBand!.startRow,
-      computeOperatorCardLayout(wired.card, wired.surface).configBand!
-        .startRow + 2,
+    expect(
+      wired.card.ports.map(({ id, rowOffset, configSource }) => [
+        id,
+        rowOffset,
+        configSource?.kind ?? null,
+      ]),
+    ).toEqual([
+      ["config.system_instructions", FIRST_PORT_ROW, "edge"],
+      ["config.user_instructions", FIRST_PORT_ROW + PORT_ROW_PITCH, null],
+      ["engine", FIRST_PORT_ROW, null],
     ]);
+    expect(wired.surface.configFields ?? []).toEqual([]);
+    // Two textareas' rows give way to two port rows.
+    expect(wired.card.heightCells).toBeLessThan(open.card.heightCells);
+  });
+});
+
+describe("config input ports: promoting and returning inline", () => {
+  it("keys a promotion under the card's config sections", () => {
+    expect(configPortSectionKey("max_words")).toBe("port:max_words");
+    expect(isConfigFieldPromoted({ "port:max_words": true }, "max_words")).toBe(
+      true,
+    );
+    expect(
+      isConfigFieldPromoted({ "port:max_words": false }, "max_words"),
+    ).toBe(false);
+    expect(isConfigFieldPromoted(undefined, "max_words")).toBe(false);
+  });
+
+  it("goes promote → connect → disconnect and demote → back inline with its typed value", () => {
+    const typed = fixtureNode("summarize", summarizeSpec, { max_words: 50 });
+    const inline = operator(documentOf([notes, typed]), "summarize");
+    expect(inline.card.ports.some((port) => port.configField)).toBe(false);
+
+    const sections = promoted("summarize", "max_words");
+    const open = operator(documentOf([notes, typed]), "summarize", sections);
+    expect(
+      open.card.ports.find(({ id }) => id === "config.max_words")?.configSource,
+    ).toBeUndefined();
+
+    const document = documentOf(
+      [notes, typed],
+      [configEdge("summarize", "max_words")],
+    );
+    const wired = operator(document, "summarize", sections);
+    expect(
+      wired.card.ports.find(({ id }) => id === "config.max_words")?.configSource
+        ?.kind,
+    ).toBe("edge");
+
+    // Returning inline drops the edge and the promotion together.
+    expect(
+      graphCommandsFromConfigUnbind(document, "summarize", "max_words"),
+    ).toEqual([
+      { kind: "remove_edges", edge_ids: ["notes-to-summarize-max_words"] },
+    ]);
+    const back = operator(documentOf([notes, typed]), "summarize", {
+      summarize: { [configPortSectionKey("max_words")]: false },
+    });
+    expect(back.card.ports).toEqual(inline.card.ports);
+    expect(
+      back.surface.configFields?.find(({ id }) => id === "max_words")?.rawValue,
+    ).toBe(50);
   });
 });
 

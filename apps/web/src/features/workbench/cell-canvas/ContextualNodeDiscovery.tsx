@@ -20,6 +20,7 @@ import {
   catalogNodeKey,
   groupCatalogNodes,
   filterAndSearchCatalogNodes,
+  rankContextualMatches,
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../authoring/node-catalog";
@@ -48,6 +49,11 @@ import {
   discoverySelection,
 } from "./discovery-selection";
 import { placeOperatorAtPort } from "./cell-operator-adapter";
+import {
+  filterDiscoveryValues,
+  type DiscoveryValueOption,
+  type DiscoveryValues,
+} from "./discovery-values";
 import {
   createCardSettle,
   retargetCardSettle,
@@ -84,6 +90,11 @@ export interface ContextualDiscoverySession {
    */
   enterFrom?: WorldPoint;
   candidates: readonly ContextualCandidate[];
+  /**
+   * What a wire dropped from an input port can take besides a node: a new
+   * scalar value of the port's type, and the Library artifacts it accepts.
+   */
+  values?: DiscoveryValues;
   trigger?: "drag" | "port_prompt";
 }
 
@@ -104,6 +115,8 @@ export interface ContextualNodeDiscoveryProps {
   onPlaceOutputCard?: () => void;
   /** Swapping a placed node: the pick takes its place. */
   onSwap?: (candidate: ContextualCandidate) => void;
+  /** Places a new value or a Library artifact and wires it into the port. */
+  onPickValue?: (option: DiscoveryValueOption) => void;
   onConfirm: (
     candidate: ContextualCandidate,
     choice: ContextualRouteChoice,
@@ -291,6 +304,13 @@ const s = stylex.create({
     textAlign: "left",
   },
   title: { overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" },
+  /** A Library row's type, quiet at the row's end. */
+  meta: {
+    flexShrink: 0,
+    marginInlineStart: 8,
+    color: tokens.colorSubtle,
+    fontSize: tokens.fontSizeXs,
+  },
   empty: {
     padding: 10,
     color: tokens.colorSubtle,
@@ -406,6 +426,7 @@ export function CellContextualNodeDiscovery({
   onConfirm,
   onPlaceOutputCard,
   onSwap,
+  onPickValue,
   sourcePoint,
   sourcePort,
   cards = NO_CARDS,
@@ -439,24 +460,55 @@ export function CellContextualNodeDiscovery({
   const list = React.useRef<HTMLDivElement>(null);
   const previewArea = React.useRef<HTMLDivElement>(null);
   const started = React.useRef(false);
-  const groups = React.useMemo(
-    () =>
-      groupCatalogNodes(
-        filterAndSearchCatalogNodes(
-          session.candidates.map((c) => c.spec),
-          [],
-          state.query,
-          registry,
-        ),
-        buildSourceFilters(registry),
-      ),
-    [session.candidates, state.query, registry],
-  );
   const byKey = React.useMemo(
     () => new Map(session.candidates.map((c) => [catalogNodeKey(c.spec), c])),
     [session.candidates],
   );
-  const keys = groups.flatMap((group) => group.nodes.map(catalogNodeKey));
+  const groups = React.useMemo(
+    () =>
+      groupCatalogNodes(
+        rankContextualMatches(
+          filterAndSearchCatalogNodes(
+            session.candidates.map((c) => c.spec),
+            [],
+            state.query,
+            registry,
+          ),
+          byKey,
+          state.query,
+        ),
+        buildSourceFilters(registry),
+      ),
+    [session.candidates, byKey, state.query, registry],
+  );
+  // A new value and the Library come first: on a scalar port they are what a
+  // person most often wants, ahead of a node that would compute one.
+  const valueOptions = React.useMemo(
+    () =>
+      session.values && onPickValue
+        ? filterDiscoveryValues(session.values, state.query)
+        : [],
+    [session.values, onPickValue, state.query],
+  );
+  const valueByKey = new Map(
+    valueOptions.map((option) => [option.key, option]),
+  );
+  const valueSections = [
+    {
+      key: "values-new",
+      title: "Value",
+      options: valueOptions.filter((option) => option.kind === "new"),
+    },
+    {
+      key: "values-library",
+      title: "Library",
+      options: valueOptions.filter((option) => option.kind === "library"),
+    },
+  ].filter((section) => section.options.length > 0);
+  const keys = [
+    ...valueOptions.map((option) => option.key),
+    ...groups.flatMap((group) => group.nodes.map(catalogNodeKey)),
+  ];
   const routes = state.phase === "routes";
   // Browsing, the arrow keys rest on a row and Enter places it; with none
   // chosen yet that is the top match.
@@ -748,7 +800,7 @@ export function CellContextualNodeDiscovery({
     observer.observe(list.current);
     for (const child of list.current.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [measure, groups, state.phase, viewport]);
+  }, [measure, groups, valueOptions, state.phase, viewport]);
 
   // Placing is one step: the pick is inserted at once, in the nearest space
   // its card fits.
@@ -769,7 +821,15 @@ export function CellContextualNodeDiscovery({
         routeIndex: candidate.choices.indexOf(route),
       });
   };
+  const pickValue = (option: DiscoveryValueOption) => {
+    if (canInsert && !placing) onPickValue?.(option);
+  };
   const pick = (key: string) => {
+    const value = valueByKey.get(key);
+    if (value) {
+      pickValue(value);
+      return;
+    }
     const candidate = byKey.get(key);
     if (!canInsert || placing || !candidate) return;
     if (swapping) {
@@ -1032,7 +1092,51 @@ export function CellContextualNodeDiscovery({
                   </span>
                 </Button>
               ))
-            : groups.map((group) => (
+            : null}
+          {!(routes && selected)
+            ? valueSections.map((section) => (
+                <div
+                  role="group"
+                  aria-label={section.title}
+                  key={section.key}
+                  data-discovery-section={section.key}
+                >
+                  <div {...stylex.props(s.category)}>{section.title}</div>
+                  {section.options.map((option) => {
+                    const active = option.key === activeKey;
+                    return (
+                      <Button
+                        key={option.key}
+                        id={nodeOptionId(option.key)}
+                        role="option"
+                        aria-selected={active}
+                        size="sm"
+                        variant={active ? "soft" : "ghost"}
+                        disabled={!canInsert}
+                        xstyle={s.row}
+                        data-node-key={option.key}
+                        data-discovery-value={option.kind}
+                        title={
+                          option.kind === "new"
+                            ? option.title
+                            : `${option.label} · ${option.typeLabel}`
+                        }
+                        onClick={() => pickValue(option)}
+                      >
+                        <span {...stylex.props(s.title)}>{option.label}</span>
+                        {option.kind === "library" ? (
+                          <span {...stylex.props(s.meta)}>
+                            {option.typeLabel}
+                          </span>
+                        ) : null}
+                      </Button>
+                    );
+                  })}
+                </div>
+              ))
+            : null}
+          {!(routes && selected)
+            ? groups.map((group) => (
                 <div
                   role="group"
                   aria-label={group.title ?? undefined}
@@ -1062,8 +1166,9 @@ export function CellContextualNodeDiscovery({
                     );
                   })}
                 </div>
-              ))}
-          {!groups.length && (
+              ))
+            : null}
+          {!groups.length && !valueOptions.length && (
             <div {...stylex.props(s.empty)}>
               {state.query
                 ? "No compatible nodes match your search."
