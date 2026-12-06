@@ -20,9 +20,13 @@ implements it only by subclassing it. A **service port** carries contract keys,
 not an artifact type.
 
 The planner never plans a service node. Its fingerprint still enters each
-consumer through `upstream_fingerprints`. When a consumer computation runs, the
-runner builds each connected provider in-process, with that node's config and a
-context bound to that node's address, and passes the object in. The object is
+consumer through `upstream_fingerprints`. The planner's walk does pass through a
+service node: a stored output wired into one of its settings (`config.<field>`)
+is planned when stale, and each consumer depends on it and receives its
+fingerprint. When a consumer computation runs, the runner builds each connected
+provider in-process, with that node's config (wired settings laid over the
+typed ones before validation) and a context bound to that node's address, and
+passes the object in. The object is
 never stored, never logged, and never part of metadata. The consumer's metadata
 may record the provider's operator id, version and public config.
 

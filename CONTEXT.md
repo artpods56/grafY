@@ -622,22 +622,39 @@ A node input or output typed as a service contract (or, on an output, a class
 that subclasses one). It carries contract keys, not an artifact type, and on a
 service output carries contract-scoped declared features. Its type identity is
 a service contract key. A service output feeds only a compatible service
-input, and the reverse. A node with a service output has no input ports,
-exactly one service output port, and implements one service contract in v1.
-The planner never plans a service node; the consumer's runner builds the
-connected provider in-process and validates any `RequiresServiceFeature`
-optional outputs generically. An Agent tool never offers a service input to
-the model; it leaves that input to the Graph.
+input, and the reverse. A node with a service output declares no artifact input
+ports, has exactly one service output port, and implements one service contract
+in v1; its scalar settings may still be fed through derived `config.<field>`
+ports. The planner never plans a service node itself, though it walks through
+one to schedule any stale upstream node feeding its `config.<field>` settings;
+the consumer's runner builds the connected provider in-process and validates
+any `RequiresServiceFeature` optional outputs generically. An Agent tool never
+offers a service input to the model; it leaves that input to the Graph.
 _Avoid_: OutPort/InPort for services
 
 ### Provider node
 
-A node with no input ports and a single service output implementing one
-contract in v1. It has no artifact inputs. Its config and node-scoped secrets
-shape the live object the consumer's runner builds in-process. The planner
-never schedules it. Its config and key enter the consumer's fingerprint
-through `upstream_fingerprints`.
+A node with no declared input ports and a single service output implementing one
+contract in v1. Its scalar config fields may be bound as single-value
+`config.<field>` inputs from an upstream node or a Library `Origin`. Its
+resolved config and node-scoped secrets shape the live object the consumer's
+runner builds in-process. The planner never schedules it, but walks through its
+`config.<field>` connections when planning a consumer. Its config, wired
+settings, and key enter the consumer's fingerprint through
+`upstream_fingerprints`.
 _Avoid_: capability node, OCR vendor node as a synonym for every provider
+
+### Config input port
+
+A derived single-value optional input port (`config.<field>`) automatically
+exposed from a node's scalar `NodeConfig` fields (`scalar.text@1`,
+`scalar.integer@1`, `scalar.number@1`, `scalar.boolean@1`), excluding secrets,
+credential dependencies, egress-affecting fields, shape-driving fields, and
+hidden/complex fields. It works identically on operator nodes and provider
+nodes, accepts either an upstream edge or a Library `Origin` (never `MAP`),
+and overlays the materialized scalar onto the saved config before Pydantic
+validation. Config input ports stay separate from declared `input_ports` and
+are never exposed as Agent tool arguments.
 
 ### TIFF text regions
 

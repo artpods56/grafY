@@ -8,6 +8,8 @@ const ARTIFACT_TYPE_COLOR: Record<string, string> = {
   "extraction.document_result": "light-dark(#c35a91, #f472b6)",
   "evaluation.metrics": "light-dark(#c9920f, #fbbf24)",
   "scalar.integer": "light-dark(#4590c7, #57a5ef)",
+  "scalar.number": "light-dark(#3f7fb8, #5b9fe0)",
+  "scalar.boolean": "light-dark(#4f8a3c, #74c25a)",
   "scalar.text": "light-dark(#b46735, #e88a50)",
   "text.markdown": "light-dark(#b46735, #e88a50)",
   "json.schema": "light-dark(#8b5fbf, #b07ce8)",

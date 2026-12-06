@@ -1187,7 +1187,9 @@
               {
                 "enum": [
                   "string",
-                  "integer"
+                  "integer",
+                  "number",
+                  "boolean"
                 ],
                 "type": "string"
               },
@@ -6036,6 +6038,14 @@
             "title": "Catalog Visible",
             "type": "boolean"
           },
+          "config_input_ports": {
+            "description": "Config settings an edge or an origin may set instead of a typed value. Each one is optional, takes a single value, never maps, and is targeted as 'config.<field>'.",
+            "items": {
+              "$ref": "#/components/schemas/PortResponse"
+            },
+            "title": "Config Input Ports",
+            "type": "array"
+          },
           "config_schema": {
             "additionalProperties": true,
             "title": "Config Schema",
@@ -6581,6 +6591,18 @@
               }
             ],
             "title": "Artifact Type Variable"
+          },
+          "config_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The config field this input sets, for a config-backed input ('config.<field>'). A value that arrives replaces the typed setting.",
+            "title": "Config Field"
           },
           "description": {
             "anyOf": [

@@ -25,6 +25,7 @@ import {
   type WorkflowNodeData,
   workflowNodeIsSupported,
 } from "./types";
+import { findInputPort } from "./config-input-ports";
 
 export interface GraphAuthoringNode {
   id: string;
@@ -144,9 +145,7 @@ export function resolveConnectionPortMeta(
   const sourcePort = sourceNode.data.spec.outputs.find(
     (port) => port.name === connection.sourcePort,
   );
-  const targetPort = targetNode.data.spec.inputs.find(
-    (port) => port.name === connection.targetPort,
-  );
+  const targetPort = findInputPort(targetNode.data.spec, connection.targetPort);
   if (!sourcePort || !targetPort) return null;
 
   return {
@@ -195,9 +194,7 @@ export function collectionModesForConnection(
   const sourcePort = sourceNode.data.spec.outputs.find(
     (port) => port.name === connection.sourcePort,
   );
-  const targetPort = targetNode.data.spec.inputs.find(
-    (port) => port.name === connection.targetPort,
-  );
+  const targetPort = findInputPort(targetNode.data.spec, connection.targetPort);
   if (!sourcePort || !targetPort) return [];
 
   const sourceShape = effectiveShapeForPort(
@@ -253,9 +250,7 @@ export function isConnectionAccepted(
   }
 
   const targetNode = nodes.find((node) => node.id === connection.target);
-  const input = targetNode?.data.spec.inputs.find(
-    (port) => port.name === connection.targetPort,
-  );
+  const input = findInputPort(targetNode?.data.spec, connection.targetPort);
   if (!targetNode || !input) return false;
 
   const targetPlug = connection.targetPlug ?? null;

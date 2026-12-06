@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 JsonObject: TypeAlias = dict[str, object]
-MaterializedJsonType: TypeAlias = Literal["string", "integer"]
+MaterializedJsonType: TypeAlias = Literal["string", "integer", "number", "boolean"]
 ArtifactBundleFormat: TypeAlias = Literal[
     "inline-json",
     "table-bundle",

@@ -53,7 +53,11 @@ import {
   type NodeCredentialController,
   type WorkflowNodeSecretStatuses,
 } from "../authoring/node-secrets";
-import { schemaFields, validateConfig } from "../config-ui/config-schema";
+import {
+  fieldDisplayTitle,
+  schemaFields,
+  validateConfig,
+} from "../config-ui/config-schema";
 import { connectedInputPortsForDocumentNode } from "../config-ui/connected-inputs";
 import {
   exclusiveInputLabel,
@@ -73,6 +77,7 @@ import { countConfigShelfCells } from "./cell-card-geometry";
 import { buildSchemaConfigEntries } from "./cell-config-plan";
 import type {
   CellCardSurfaceData,
+  CellConfigBinding,
   CellExecutionAppendixSpec,
   CellInstancePlugGroup,
   CellResizeCommit,
@@ -101,10 +106,20 @@ import {
   PORT_ROW_PITCH,
   STRIP_FIRST_PORT_ROW,
   type CellCardModel,
+  type CellConfigBindingSource,
   type CellPort,
   cellToWorldOrigin,
   collectionHeightCells,
 } from "./cell-model";
+import {
+  boundConfigFieldsInDocument,
+  configFieldOfPort,
+  configInputPorts,
+  findInputPort,
+  isConfigFieldPromoted,
+} from "../authoring/config-input-ports";
+import { formatArtifactTypeLabel } from "../artifacts/artifact-type-label";
+import { artifactTypeKey } from "../artifacts/artifact-type-key";
 
 /** An expanded execution appendix is never shorter than four cells, except single-output cards which use three. */
 const MIN_APPENDIX_CELLS = 4;
@@ -287,9 +302,17 @@ function nodePorts(
   isCollection: boolean,
   effectiveOutputShapes: ReadonlyMap<string, Port["shape"]> | undefined,
   serviceContracts?: readonly ServiceContract[],
+  configPorts: readonly ConfigBandPort[] = [],
 ) {
   const inputs = spec?.inputs ?? [];
-  const fixedInputs = inputs.filter((port) => !port.instance_plugs);
+  const configPortByName = new Map(
+    configPorts.map((entry) => [entry.port.name, entry]),
+  );
+  // A setting in the port band is one more input row, after the node's own.
+  const fixedInputs = [
+    ...inputs.filter((port) => !port.instance_plugs),
+    ...configPorts.map((entry) => entry.port),
+  ];
   const outputs = spec?.outputs ?? [];
   const firstRow = isCollection ? STRIP_FIRST_PORT_ROW : FIRST_PORT_ROW;
   const fixedPort = (port: Port, index: number): CellPort => {
@@ -306,9 +329,11 @@ function nodePorts(
         serviceContractLabel: servicePortContractLabel(port, serviceContracts),
       };
     }
+    const config =
+      port.direction === "input" ? configPortByName.get(port.name) : undefined;
     return {
       id: port.name,
-      name: port.title || port.name,
+      name: config?.label ?? (port.title || port.name),
       direction: port.direction,
       rowOffset: firstRow + index * PORT_ROW_PITCH,
       artifactTypeId: portTypeId(node, port),
@@ -317,6 +342,12 @@ function nodePorts(
           ? (effectiveOutputShapes?.get(port.name) ?? port.shape)
           : port.shape,
       required: port.required,
+      ...(config
+        ? {
+            configField: config.field,
+            ...(config.source ? { configSource: config.source } : {}),
+          }
+        : {}),
     };
   };
   const ports = [...fixedInputs.map(fixedPort), ...outputs.map(fixedPort)];
@@ -430,6 +461,111 @@ function collectionSurface(
   };
 }
 
+/** A setting drawn as a port-band row: wired, or promoted by a person. */
+interface ConfigBandPort {
+  readonly port: Port;
+  readonly field: string;
+  /** The setting's name, as its inline label reads. */
+  readonly label: string;
+  readonly source?: CellConfigBindingSource;
+}
+
+/**
+ * Where each setting of `node` that an edge or a Library origin may fill is
+ * drawn. One something fills, or one a person promoted, is a port-band row,
+ * in the order the node declares them; the rest stay inline editors, each
+ * with the binding its label row and Library drop use.
+ *
+ * An edge names the step and output it reads; an origin names the Library
+ * value's type, since the graph keeps no title for it. A disabled edge leaves
+ * the typed value in force, but while nothing else fills the setting it still
+ * names its source, so its pipe has a row to end on.
+ */
+function configFieldPlacement(
+  node: AuthoredGraphNode,
+  spec: NodeSpec,
+  document: AuthoredGraphDocument,
+  specsByNode: ReadonlyMap<string, NodeSpec | undefined>,
+  catalog: NodeRegistry["artifact_types"],
+  sections: Readonly<Record<string, boolean>> | undefined,
+): {
+  inline: Map<string, CellConfigBinding>;
+  portBand: ConfigBandPort[];
+} {
+  const inline = new Map<string, CellConfigBinding>();
+  const portBand: ConfigBandPort[] = [];
+  const declared = configInputPorts(spec).flatMap((port) => {
+    const field = port.config_field ?? configFieldOfPort(port.name);
+    return field ? [{ port, field }] : [];
+  });
+  if (declared.length === 0) return { inline, portBand };
+
+  const sources = new Map<string, CellConfigBindingSource>();
+  const bind = (portName: string, source: CellConfigBindingSource) => {
+    const field = configFieldOfPort(portName);
+    if (field && !sources.has(field)) sources.set(field, source);
+  };
+  const bindEdge = (edge: AuthoredGraphEdge) => {
+    const sourceSpec = specsByNode.get(edge.from_node);
+    const sourcePort = sourceSpec?.outputs.find(
+      (output) => output.name === edge.from_port,
+    );
+    const step = sourceSpec?.title || "Step";
+    const output = sourcePort?.title || edge.from_port;
+    const off = edge.enabled === false;
+    bind(edge.to_port, {
+      kind: "edge",
+      label: `${step} → ${output}${off ? " · off" : ""}`,
+      title: `From ${step}, output ${output}${
+        off ? " (the connection is off)" : ""
+      }`,
+    });
+  };
+  const edges = document.edges.filter((edge) => edge.to_node === node.id);
+  for (const edge of edges) {
+    if (edge.enabled !== false) bindEdge(edge);
+  }
+  for (const origin of document.origins) {
+    if (origin.to_node !== node.id) continue;
+    const type = {
+      id: origin.value.artifact_type,
+      schema_version: origin.value.schema_version,
+    };
+    bind(origin.to_port, {
+      kind: "origin",
+      label: `Library · ${formatArtifactTypeLabel(type, catalog)}`,
+      title: `From the Library: ${artifactTypeKey(type)}`,
+    });
+  }
+  for (const edge of edges) {
+    if (edge.enabled === false) bindEdge(edge);
+  }
+
+  const schemaByName = new Map(
+    schemaFields(spec.config_schema).map((field) => [field.name, field]),
+  );
+  for (const { port, field } of declared) {
+    const source = sources.get(field);
+    if (source || isConfigFieldPromoted(sections, field)) {
+      const schemaField = schemaByName.get(field);
+      portBand.push({
+        port,
+        field,
+        label: schemaField
+          ? fieldDisplayTitle(schemaField)
+          : port.title || field,
+        ...(source ? { source } : {}),
+      });
+    } else {
+      inline.set(field, {
+        portId: port.name,
+        artifactTypeId: port.artifact_type?.id ?? "artifact",
+      });
+    }
+  }
+  return { inline, portBand };
+}
+
 /**
  * Every node card in the document, operator or collection, with the surface
  * data its card paints and the catalogued spec it was placed from. The specs
@@ -500,6 +636,18 @@ export function buildOperatorCardsAndSurfaces(
       snapPixelsToCell(node.layout?.width ?? defaultWidth),
     );
     const nodeConnections = connections.get(node.id);
+    const configSections = options?.configSections?.[node.id];
+    const configPlacement =
+      spec && !isCollection
+        ? configFieldPlacement(
+            node,
+            spec,
+            document,
+            specsByNode,
+            registry.artifact_types,
+            configSections,
+          )
+        : undefined;
     const built = nodePorts(
       node,
       spec,
@@ -507,6 +655,7 @@ export function buildOperatorCardsAndSurfaces(
       isCollection,
       isCollection ? undefined : nodeSemantics?.effectiveOutputShapes,
       registry.service_contracts,
+      configPlacement?.portBand,
     );
     const inputReasons = spec
       ? notProducedInputReasons(
@@ -550,7 +699,6 @@ export function buildOperatorCardsAndSurfaces(
         )
       : null;
 
-    const configSections = options?.configSections?.[node.id];
     const connectedInputPorts =
       spec && !isCollection
         ? connectedInputPortsForDocumentNode({
@@ -564,14 +712,29 @@ export function buildOperatorCardsAndSurfaces(
           })
         : undefined;
     const config = node.config ?? {};
+    // A setting in the port band leaves the config band, so it never shows
+    // twice and the band's shelves stay exactly as they are without it.
+    const portBandFields = new Set(
+      configPlacement?.portBand.map((entry) => entry.field),
+    );
     const configFields = isCollection
       ? []
       : buildSchemaConfigEntries({
-          fields: schemaFields(spec?.config_schema),
+          fields: schemaFields(spec?.config_schema).filter(
+            (field) => !portBandFields.has(field.name),
+          ),
           config,
-          issues: validateConfig(spec?.config_schema, config),
+          // A wired setting takes the value that arrives, not the typed one.
+          issues: validateConfig(
+            spec?.config_schema,
+            config,
+            boundConfigFieldsInDocument(node.id, document),
+          ),
           connectedPorts: connectedInputPorts,
           sections: configSections,
+          ...(configPlacement?.inline.size
+            ? { bindings: configPlacement.inline }
+            : {}),
         });
     // Keys live behind the header's key button, so they cost the band nothing.
     const secretInputs =
@@ -866,9 +1029,7 @@ function mutedPortCaption(
     (reason) => reason.portName === port.id,
   )?.message;
   if (upstreamReason) return upstreamReason;
-  const targetPort = spec.inputs.find(
-    (candidate) => candidate.name === port.id,
-  );
+  const targetPort = findInputPort(spec, port.id);
   if (!targetPort) return undefined;
   const blocked = exclusiveInputReason(targetPort, currentNode, edges, origins);
   return blocked ? exclusiveInputLabel(blocked) : undefined;
@@ -960,6 +1121,31 @@ export function graphCommandsFromCellConfigChange(
       value,
     },
   ];
+}
+
+/**
+ * Hand a setting back to its typed value: drop every edge and origin that
+ * fills `config.<fieldId>` on the node.
+ */
+export function graphCommandsFromConfigUnbind(
+  document: Pick<AuthoredGraphDocument, "edges" | "origins">,
+  cardId: string,
+  fieldId: string,
+): GraphCommand[] {
+  const isTarget = (connection: { to_node: string; to_port: string }) =>
+    connection.to_node === cardId &&
+    configFieldOfPort(connection.to_port) === fieldId;
+  const edgeIds = document.edges.filter(isTarget).map((edge) => edge.id);
+  const originIds = document.origins
+    .filter(isTarget)
+    .map((origin) => origin.id);
+  const commands: GraphCommand[] = [];
+  if (edgeIds.length > 0)
+    commands.push({ kind: "remove_edges", edge_ids: edgeIds });
+  if (originIds.length > 0) {
+    commands.push({ kind: "remove_origins", origin_ids: originIds });
+  }
+  return commands;
 }
 
 export function graphCommandsFromCellAddPlug(

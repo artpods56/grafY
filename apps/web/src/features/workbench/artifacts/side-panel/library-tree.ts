@@ -70,6 +70,8 @@ const ICON_BY_ARTIFACT_TYPE: Readonly<Record<string, LibraryFileIcon>> = {
 
   "text.txt": "text",
   "scalar.text": "text",
+  "scalar.number": "text",
+  "scalar.boolean": "text",
   "document.page": "text",
 
   "model.artifact": "model",

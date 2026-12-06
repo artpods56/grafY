@@ -2447,7 +2447,7 @@ export interface components {
             readonly field_projections: readonly components["schemas"]["FieldProjectionResponse"][];
             readonly key: components["schemas"]["ArtifactTypeKeyResponse"];
             /** Materialized Json Type */
-            readonly materialized_json_type?: ("string" | "integer") | null;
+            readonly materialized_json_type?: ("string" | "integer" | "number" | "boolean") | null;
             /** Payload Schema */
             readonly payload_schema: {
                 readonly [key: string]: unknown;
@@ -4163,6 +4163,11 @@ export interface components {
              * @default true
              */
             readonly catalog_visible: boolean;
+            /**
+             * Config Input Ports
+             * @description Config settings an edge or an origin may set instead of a typed value. Each one is optional, takes a single value, never maps, and is targeted as 'config.<field>'.
+             */
+            readonly config_input_ports?: readonly components["schemas"]["PortResponse"][];
             /** Config Schema */
             readonly config_schema: {
                 readonly [key: string]: unknown;
@@ -4399,6 +4404,11 @@ export interface components {
             readonly artifact_type?: components["schemas"]["ArtifactTypeKeyResponse"] | null;
             /** Artifact Type Variable */
             readonly artifact_type_variable?: string | null;
+            /**
+             * Config Field
+             * @description The config field this input sets, for a config-backed input ('config.<field>'). A value that arrives replaces the typed setting.
+             */
+            readonly config_field?: string | null;
             /** Description */
             readonly description?: string | null;
             /**

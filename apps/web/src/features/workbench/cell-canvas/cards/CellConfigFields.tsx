@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { AlertTriangle, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronRight, Plug, Plus, Trash2 } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -177,6 +177,38 @@ const s = stylex.create({
     marginBlock: "-4px",
   },
   labelInvalid: { color: tokens.colorDanger },
+  /**
+   * A label row that carries a control at its right end, for a control whose
+   * label is not a kit `Field`'s: the label truncates, the control keeps its
+   * width.
+   */
+  labelActionRow: {
+    minWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "3px",
+  },
+  /** A toggle's one row: its promote control rides the far end. */
+  toggleAction: {
+    flexShrink: 0,
+    marginInlineStart: "auto",
+    display: "flex",
+    alignItems: "center",
+  },
+  /**
+   * A control that draws its own label row (a slider, a colour, a listed
+   * choice): the promote control sits over that row's right end, held to the
+   * row's height the way `labelAside` is.
+   */
+  labelActionHost: { position: "relative", minWidth: 0, display: "grid" },
+  labelActionFloat: {
+    position: "absolute",
+    insetBlockStart: "-4px",
+    insetInlineEnd: 0,
+    display: "flex",
+    alignItems: "center",
+  },
   required: { flexShrink: 0, color: tokens.colorSubtle },
   /**
    * A control that shares its row with the next one's: 3px short of the row
@@ -621,6 +653,7 @@ function ScalarControl({
   readOnly,
   issue,
   fieldOptions,
+  labelAction,
 }: {
   field: ScalarSchemaField;
   value: unknown;
@@ -628,7 +661,19 @@ function ScalarControl({
   readOnly: boolean;
   issue?: string;
   fieldOptions?: CellFieldOptionsSource;
+  /** A control for the right end of the label row (promote to a port). */
+  labelAction?: React.ReactNode;
 }) {
+  // A control that draws its own label row takes the action over its end.
+  const floatAction = (control: React.ReactElement) =>
+    labelAction ? (
+      <div {...stylex.props(s.labelActionHost)}>
+        {control}
+        <span {...stylex.props(s.labelActionFloat)}>{labelAction}</span>
+      </div>
+    ) : (
+      control
+    );
   // An unset value draws as the schema default the run would use.
   const effective = value === undefined ? field.defaultValue : value;
   const kind = configControlKind(field);
@@ -640,7 +685,7 @@ function ScalarControl({
     !readOnly
   ) {
     const source = fieldOptions;
-    return (
+    return floatAction(
       <DynamicOptionsField
         field={field}
         label={<FieldLabel field={field} issue={issue} />}
@@ -651,7 +696,7 @@ function ScalarControl({
         listOptions={() => source.list(field.name)}
         xstyle={s.labelled}
         onChange={onChange}
-      />
+      />,
     );
   }
 
@@ -667,6 +712,9 @@ function ScalarControl({
     return (
       <div {...stylex.props(s.toggleRow)}>
         {kind === "switch" ? <Switch {...props} /> : <Checkbox {...props} />}
+        {labelAction ? (
+          <span {...stylex.props(s.toggleAction)}>{labelAction}</span>
+        ) : null}
       </div>
     );
   }
@@ -683,7 +731,14 @@ function ScalarControl({
   ) {
     return (
       <div {...stylex.props(s.cell, s.labelled)}>
-        <FieldLabel field={field} issue={issue} />
+        {labelAction ? (
+          <span {...stylex.props(s.labelActionRow)}>
+            <FieldLabel field={field} issue={issue} />
+            <span {...stylex.props(s.labelAside)}>{labelAction}</span>
+          </span>
+        ) : (
+          <FieldLabel field={field} issue={issue} />
+        )}
         <SegmentedControl
           size="dense"
           aria-label={fieldDisplayTitle(field)}
@@ -707,7 +762,7 @@ function ScalarControl({
   ) {
     const min = field.minimum;
     const max = field.maximum;
-    return (
+    return floatAction(
       <Slider
         size="dense"
         label={<FieldLabel field={field} issue={issue} />}
@@ -722,19 +777,19 @@ function ScalarControl({
         }
         xstyle={s.labelled}
         onValueChange={(next) => onChange(next)}
-      />
+      />,
     );
   }
 
   if (kind === "color" && !enumValues) {
-    return (
+    return floatAction(
       <ColorControl
         field={field}
         value={value}
         onChange={onChange}
         readOnly={readOnly}
         issue={issue}
-      />
+      />,
     );
   }
 
@@ -803,6 +858,7 @@ function ScalarControl({
     // is read and written.
     labelAside = (
       <span {...stylex.props(s.labelAside)}>
+        {labelAction}
         <TextareaFieldModal
           field={field}
           value={text}
@@ -864,6 +920,9 @@ function ScalarControl({
     );
   }
 
+  if (!labelAside && labelAction) {
+    labelAside = <span {...stylex.props(s.labelAside)}>{labelAction}</span>;
+  }
   return (
     <Field
       size="dense"
@@ -1711,6 +1770,7 @@ function SchemaFieldControl({
   context,
   onChange,
   issue,
+  labelAction,
 }: {
   field: SchemaField;
   value: unknown;
@@ -1718,6 +1778,8 @@ function SchemaFieldControl({
   context: FieldContext;
   onChange: (value: unknown) => void;
   issue?: string;
+  /** A scalar's label-row control; composites carry none. */
+  labelAction?: React.ReactNode;
 }) {
   const shared = { value, onChange, issue, readOnly: context.readOnly };
   switch (field.type) {
@@ -1761,6 +1823,7 @@ function SchemaFieldControl({
         <ScalarControl
           field={field}
           fieldOptions={context.fieldOptions}
+          labelAction={labelAction}
           {...shared}
         />
       );
@@ -1843,6 +1906,36 @@ function PlainFieldControl({
         </Field>
       );
   }
+}
+
+/**
+ * The control that moves an inline setting up into the card's input-port
+ * band, where a wire or a Library value can fill it like any other input.
+ */
+function PromoteToPortButton({
+  label,
+  fieldId,
+  onPromote,
+}: {
+  label: string;
+  fieldId: string;
+  onPromote: () => void;
+}) {
+  return (
+    <IconButton
+      type="button"
+      size="2xs"
+      variant="ghost"
+      className="nodrag nopan"
+      label={`Use ${label} as an input port`}
+      title={`Use ${label} as an input port, so a connection or a Library value can set it`}
+      data-config-promote={fieldId}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={onPromote}
+    >
+      <Plug size={10} />
+    </IconButton>
+  );
 }
 
 /** A group header or the advanced fold: chevron, name, and what it holds. */
@@ -1933,6 +2026,16 @@ export interface CellConfigBandProps {
   /** Stops a press on a control from starting a card drag. */
   onPointerDown?: (event: React.PointerEvent) => void;
   className?: string;
+  /**
+   * The card the band belongs to. A bindable setting names it on its row, so
+   * a Library value dropped on the setting attaches to `config.<field>`.
+   */
+  cardId?: string;
+  /**
+   * Moves a bindable setting up into the card's input-port band. Unset when
+   * the card is not editable, and the setting offers no way to.
+   */
+  onPromote?: (fieldId: string) => void;
 }
 
 /**
@@ -1955,6 +2058,8 @@ export function CellConfigBand({
   onToggleSection,
   onPointerDown,
   className,
+  cardId,
+  onPromote,
 }: CellConfigBandProps) {
   const { placements } = configShelfPlacements(fields);
   const context: FieldContext = {
@@ -1987,6 +2092,14 @@ export function CellConfigBand({
     const placement = placements[index];
     if (!field || !placement) return null;
     let control: React.ReactNode;
+    const promote =
+      field.binding && onPromote ? (
+        <PromoteToPortButton
+          label={field.label}
+          fieldId={field.id}
+          onPromote={() => onPromote(field.id)}
+        />
+      ) : undefined;
     if (field.kind === "group" || field.kind === "advanced") {
       control = <SectionRow field={field} onToggleSection={onToggleSection} />;
     } else if (field.kind === "issues") {
@@ -2006,6 +2119,7 @@ export function CellConfigBand({
           path={field.id}
           context={context}
           issue={field.issue}
+          labelAction={promote}
           onChange={(next) => onChange?.(field.id, next)}
         />
       );
@@ -2023,6 +2137,13 @@ export function CellConfigBand({
         key={field.id}
         data-config-field={field.id}
         data-config-rows={fieldDenseRows(field)}
+        {...(field.binding && cardId
+          ? {
+              "data-config-port": field.binding.portId,
+              "data-input-node-id": cardId,
+              "data-input-port-name": field.binding.portId,
+            }
+          : {})}
         {...stylex.props(s.cell, spareRows > 0 ? s.cellOnShelfBottom : null)}
         style={placementStyle(placement, firstRow, spareRows)}
       >

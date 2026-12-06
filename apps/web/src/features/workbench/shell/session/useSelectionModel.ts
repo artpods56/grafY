@@ -116,8 +116,8 @@ export function useSelectionModel({
 
   const selectedNodeCount = selectedNodeIds.length;
   const selectedNodesAreRunnable = React.useMemo(
-    () => allSelectedNodesRunnable(nodes),
-    [nodes],
+    () => allSelectedNodesRunnable(nodes, authoredDocument),
+    [authoredDocument, nodes],
   );
   const selectedWorkflowCount = React.useMemo(
     () => countSelected(nodes),

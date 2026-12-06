@@ -8,16 +8,27 @@ when it loads the value. A port typed as a ref, and an edge that crosses a
 Graph boundary, still write the converted artifact. Ports collect their slots
 the way their contract says: one value, a list per incoming connection, or a
 list in the node's own input-plug order.
+
+A slot aimed at a setting (``config.<field>``) is not handed to the operator as an
+input. It is loaded here, through the same projection and conversion, and its
+single value is laid over a copy of the typed config, so the config model
+validates a connected value exactly as it validates a typed one.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from uuid import UUID
 
-from grafy_core.artifacts import ArtifactTypeKey
+from grafy_core.artifacts import ArtifactRefSequence, ArtifactTypeKey, JsonObject
+from grafy_core.config_ports import parse_config_port_name
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.nodes import NodeExecutionContext
 from grafy_core.runtime.artifact_values import ArtifactValues
-from grafy_core.runtime.edge_transform import EdgeTransform
+from grafy_core.runtime.edge_transform import (
+    EdgeTransform,
+    EdgeTransformError,
+    apply_edge_transform,
+)
 from grafy_core.runtime.materialization import write_transformed_output
 
 from grafy_api.runs.contract import InputPortPlan, InputSlot
@@ -62,6 +73,46 @@ class EdgeValueResolver:
             context,
             port_name=port_name,
         )
+
+    async def resolve_config(
+        self,
+        *,
+        config: Mapping[str, object],
+        slots: Sequence[InputSlot],
+        workspace_id: UUID,
+    ) -> JsonObject:
+        """``config`` with each setting a slot feeds replaced by the value it carries.
+
+        The result is not validated here: the caller validates it with the node's
+        config model, so a connected value meets the same field constraints and the
+        same ``invalid_setting`` failure as a typed one.
+        """
+
+        resolved: JsonObject = dict(config)
+        for slot in slots:
+            field = parse_config_port_name(slot.to_port)
+            if field is None:
+                raise NodeComputationError(
+                    f"{slot.label} targets {slot.to_port!r}, which is not a setting"
+                )
+            value, transform = self.describe(slot)
+            if isinstance(value, ArtifactRefSequence):
+                raise NodeComputationError(
+                    f"{slot.label} carries a list into setting {field!r}, which "
+                    "takes one value"
+                )
+            try:
+                loaded = await apply_edge_transform(
+                    self._values,
+                    value,
+                    transform,
+                    workspace_id,
+                    item_index=None,
+                )
+            except EdgeTransformError as exc:
+                raise NodeComputationError.caused_by(str(exc), exc) from exc
+            resolved[field] = _setting_value(loaded, slot, field)
+        return resolved
 
     async def assemble_inputs(
         self,
@@ -129,6 +180,17 @@ def _transform(slot: InputSlot) -> EdgeTransform:
         conversions=slot.conversion_path,
         delivered=delivered,
         label=slot.label,
+    )
+
+
+def _setting_value(loaded: object, slot: InputSlot, field: str) -> object:
+    """The JSON scalar a loaded value sets; anything else is no setting value."""
+
+    if isinstance(loaded, (str, bool, int, float)):
+        return loaded
+    raise NodeComputationError(
+        f"{slot.label} carries {type(loaded).__name__}, not a single value, into "
+        f"setting {field!r}"
     )
 
 
