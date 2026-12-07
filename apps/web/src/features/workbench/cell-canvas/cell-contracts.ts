@@ -248,6 +248,21 @@ export interface CellConfigFieldSpec {
   issue?: string;
   /** A `group` or `advanced` row's disclosure. */
   section?: CellConfigSectionRow;
+  /**
+   * Set on an inline setting an edge or a Library origin may fill
+   * (`config.<field>`). Its label row offers to promote it to a port, and the
+   * row takes a Library drop. A wired or promoted setting is a port-band row
+   * instead, and has no entry here.
+   */
+  binding?: CellConfigBinding;
+}
+
+/** An inline setting that may take a value from upstream instead. */
+export interface CellConfigBinding {
+  /** The input port that feeds it, `config.<field>`. */
+  portId: string;
+  /** The type the port takes, an `artifactTypeKey` id without its version. */
+  artifactTypeId: string;
 }
 
 /** A credential slot declared by a node, with its status. */

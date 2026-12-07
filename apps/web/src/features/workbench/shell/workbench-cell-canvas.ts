@@ -97,6 +97,7 @@ import {
 } from "../collaboration/protocol";
 import { actorColor } from "../collaboration/remote-selection";
 import type { CanvasSelection } from "../authoring/workbench-canvas-selection";
+import { bindableInputPorts } from "../authoring/config-input-ports";
 
 function cellNodeStatus(
   node: WorkflowNode,
@@ -1122,7 +1123,9 @@ export function resolveCellPortEndpoint(
   const portName = separator < 0 ? portId : portId.slice(0, separator);
   const plugId = separator < 0 ? undefined : portId.slice(separator + 2);
   const ports =
-    direction === "input" ? node.data.spec.inputs : node.data.spec.outputs;
+    direction === "input"
+      ? bindableInputPorts(node.data.spec)
+      : node.data.spec.outputs;
   const port = ports.find((candidate) => candidate.name === portName);
   if (!port || port.direction !== direction) return null;
   const meta = portMetaForPort(

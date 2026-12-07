@@ -424,10 +424,19 @@ function configValueIssues(
 export function validateConfig(
   rawSchema: unknown,
   config: unknown,
+  /**
+   * Fields an edge or a Library origin sets (`config.<field>`). The value that
+   * arrives replaces the typed one, so nothing typed there can be wrong.
+   */
+  boundFields?: ReadonlySet<string>,
 ): ConfigValidationIssue[] {
   const schema = record(rawSchema);
   if (!schema) return [];
-  return configValueIssues(schema, config, schema, null);
+  const issues = configValueIssues(schema, config, schema, null);
+  if (!boundFields?.size) return issues;
+  return issues.filter(
+    (issue) => issue.fieldName === null || !boundFields.has(issue.fieldName),
+  );
 }
 
 function editableSchema(

@@ -31,7 +31,7 @@ export interface LinkableDocument {
 export type AgentToolLink = SavedGraphAgent["tools"][number];
 export type AgentContextLink = SavedGraphAgent["context"][number];
 
-/** Artifact types a model can write as a bare value: text and integers. */
+/** Artifact types a model can write as a bare value: text, numbers and yes/no. */
 export function writableArtifactTypes(
   registry: NodeRegistry,
 ): ReadonlySet<string> {

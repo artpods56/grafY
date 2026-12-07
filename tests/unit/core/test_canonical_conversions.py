@@ -6,15 +6,20 @@ from PIL import Image
 import pytest
 
 from grafy_core.artifact_contracts import (
+    BOOLEAN_VALUE,
     INTEGER_VALUE,
+    NUMBER_VALUE,
     TEXT_VALUE,
     IntegerValuePayload,
     TextValuePayload,
 )
 from grafy_core.canonical_conversions import (
+    BOOLEAN_TO_TEXT,
     CANONICAL_ARTIFACT_CONVERSIONS,
     CANONICAL_ARTIFACT_CONVERSIONS_BY_KEY,
+    INTEGER_TO_NUMBER,
     INTEGER_TO_TEXT,
+    NUMBER_TO_TEXT,
     PNG_FILE_TO_RASTER,
     JPEG_FILE_TO_RASTER,
     WEBP_FILE_TO_RASTER,
@@ -39,6 +44,9 @@ from grafy_core.runtime.artifact_values import scalar_artifact
 def test_integer_to_text_is_an_exact_deployment_owned_conversion() -> None:
     assert CANONICAL_ARTIFACT_CONVERSIONS == (
         INTEGER_TO_TEXT,
+        INTEGER_TO_NUMBER,
+        NUMBER_TO_TEXT,
+        BOOLEAN_TO_TEXT,
         TEXT_FILE_TO_TEXT,
         PNG_FILE_TO_RASTER,
         JPEG_FILE_TO_RASTER,
@@ -70,6 +78,37 @@ async def test_integer_to_text_converts_the_declared_scalar() -> None:
     assert INTEGER_TO_TEXT.target.value_type is str
     assert INTEGER_TO_TEXT.title == "As text"
     assert await INTEGER_TO_TEXT.convert(42) == "42"
+
+
+@pytest.mark.asyncio
+async def test_integer_to_number_widens_to_a_float() -> None:
+    assert INTEGER_TO_NUMBER.id == "builtin.scalar.integer_to_number"
+    assert INTEGER_TO_NUMBER.source.spec.key == INTEGER_VALUE.key
+    assert INTEGER_TO_NUMBER.target.spec.key == NUMBER_VALUE.key
+    assert INTEGER_TO_NUMBER.target.value_type is float
+    converted = await INTEGER_TO_NUMBER.convert(7)
+    assert converted == 7.0
+    assert type(converted) is float
+
+
+@pytest.mark.asyncio
+async def test_number_to_text_keeps_a_whole_number_whole() -> None:
+    assert NUMBER_TO_TEXT.id == "builtin.scalar.number_to_text"
+    assert NUMBER_TO_TEXT.source.spec.key == NUMBER_VALUE.key
+    assert NUMBER_TO_TEXT.target.spec.key == TEXT_VALUE.key
+    assert await NUMBER_TO_TEXT.convert(3.0) == "3"
+    assert await NUMBER_TO_TEXT.convert(0.25) == "0.25"
+    assert await NUMBER_TO_TEXT.convert(-1.5) == "-1.5"
+
+
+@pytest.mark.asyncio
+async def test_boolean_to_text_writes_json_words() -> None:
+    assert BOOLEAN_TO_TEXT.id == "builtin.scalar.boolean_to_text"
+    assert BOOLEAN_TO_TEXT.source.spec.key == BOOLEAN_VALUE.key
+    assert BOOLEAN_TO_TEXT.target.spec.key == TEXT_VALUE.key
+    assert BOOLEAN_TO_TEXT.source.value_type is bool
+    assert await BOOLEAN_TO_TEXT.convert(True) == "true"
+    assert await BOOLEAN_TO_TEXT.convert(False) == "false"
 
 
 @pytest.mark.asyncio

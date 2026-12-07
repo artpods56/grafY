@@ -67,6 +67,8 @@ export const UNSUPPORTED_CREATE_TYPES: ReadonlySet<string> = new Set([
 const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
   "scalar.text@1": TEXT_EDITOR.createDefaultPayload,
   "scalar.integer@1": () => ({ value: 0 }),
+  "scalar.number@1": () => ({ value: 0 }),
+  "scalar.boolean@1": () => ({ value: false }),
   "table.data@1": TABLE_EDITOR.createDefaultPayload,
   "json.schema@1": () => ({ value: JSON_SCHEMA_STARTER }),
   "geo.feature_collection@1": () => ({

@@ -55,11 +55,14 @@ async def plan_run(
     once per distinct fingerprint. A fully fresh target set yields a plan with
     no computations.
 
-    A service operator is not a computation. The walk stops when it reaches
-    one: no store lookup, no upstream, no plan entry. Its fingerprint still
-    reaches a consumer through that consumer's ``upstream_fingerprints``, and
-    the connected instance is recorded on the consumer's ``service_sources``
-    so the runner can build the object from that instance.
+    A service operator is not a computation: it gets no store lookup and no
+    plan entry. Its fingerprint still reaches a consumer through that
+    consumer's ``upstream_fingerprints``, and the connected instance is
+    recorded on the consumer's ``service_sources`` so the runner can build the
+    object from that instance. The walk does continue through it, because a
+    stored output may feed one of its settings (``config.<field>``): that
+    upstream is planned when stale, and every consumer of the service waits on
+    it and is handed its fingerprint.
 
     ``map_base_fingerprints`` holds the item base of each mapped instance
     (``map_item_base_fingerprints``); a computation carries its
@@ -101,17 +104,21 @@ async def plan_run(
                 "fingerprint: every reachable instance must be fingerprinted"
             )
         reached = graph.instances[key].node
-        if (reached.operator_id, reached.operator_version) in service_operator_keys:
-            # A service node has no stored result and nothing of its own to run.
-            continue
-        if fingerprint in fresh:
-            continue
-        if fingerprint not in stale:
-            if await store.get_result(fingerprint) is not None:
-                # Fresh: not planned, and nothing above it is reached.
-                fresh.add(fingerprint)
+        reached_service = (
+            reached.operator_id,
+            reached.operator_version,
+        ) in service_operator_keys
+        # A service node has no stored result and nothing of its own to run, but
+        # what feeds its settings is built before the consumer runs.
+        if not reached_service:
+            if fingerprint in fresh:
                 continue
-            stale.add(fingerprint)
+            if fingerprint not in stale:
+                if await store.get_result(fingerprint) is not None:
+                    # Fresh: not planned, and nothing above it is reached.
+                    fresh.add(fingerprint)
+                    continue
+                stale.add(fingerprint)
         for connection in graph.instances[key].connections:
             source = connection.source
             if source not in graph.instances:
@@ -145,28 +152,41 @@ async def plan_run(
             )
         return fingerprint
 
+    def is_service(key: InstanceKey) -> bool:
+        node = graph.instances[key].node
+        return (node.operator_id, node.operator_version) in service_operator_keys
+
+    def read_sources(key: InstanceKey) -> list[InstanceKey]:
+        """What ``key`` reads: its own sources, and those its services read."""
+        sources: list[InstanceKey] = []
+        for connection in graph.instances[key].connections:
+            sources.append(connection.source)
+            if not is_service(connection.source):
+                continue
+            for service_connection in graph.instances[connection.source].connections:
+                sources.append(service_connection.source)
+        return sources
+
     computations: dict[str, ComputationPlan] = {}
     for fingerprint, group in members.items():
         representative = graph.instances[group[0]]
         upstream_fingerprints = {
-            connection.source: fingerprint_of(connection.source)
-            for connection in representative.connections
+            source: fingerprint_of(source)
+            for source in read_sources(representative.key)
         }
         depends_on: set[str] = set()
         for member_key in group:
-            for connection in graph.instances[member_key].connections:
-                source_fingerprint = fingerprint_of(connection.source)
+            for source in read_sources(member_key):
+                source_fingerprint = fingerprint_of(source)
                 if source_fingerprint == fingerprint:
                     continue
                 if source_fingerprint in stale:
                     depends_on.add(source_fingerprint)
         service_sources: dict[InstanceKey, ExpandedInstance] = {}
         for connection in representative.connections:
-            source = graph.instances[connection.source]
-            operator_key = (source.node.operator_id, source.node.operator_version)
-            if operator_key not in service_operator_keys:
+            if not is_service(connection.source):
                 continue
-            service_sources[connection.source] = source
+            service_sources[connection.source] = graph.instances[connection.source]
         computations[fingerprint] = ComputationPlan(
             fingerprint=fingerprint,
             representative=representative,
