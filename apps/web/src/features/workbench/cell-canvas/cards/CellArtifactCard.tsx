@@ -26,7 +26,6 @@ import { IconButton } from "@/components/ui/button";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
 import {
-  artifactInlineContentUrl,
   createArtifact,
   createdArtifactToRef,
   type ArtifactRef,
@@ -44,6 +43,7 @@ import {
   formatCardText,
 } from "../../artifacts/artifact-renderers/card-text";
 import { CardTextBody } from "../../artifacts/artifact-renderers/card-text-body";
+import { isInlineEditableTableArtifact } from "../../artifacts/artifact-renderers/inline-table-edit-session";
 import {
   INITIAL_INLINE_TEXT_EDIT_SESSION,
   isInlineEditableTextArtifact,
@@ -57,7 +57,6 @@ import {
   ImageCardPreview,
   type FocusedImagePage,
 } from "../../artifacts/artifact-renderers/image-card-preview";
-import { TableArtifactRenderer } from "../../artifacts/artifact-renderers/table-renderer";
 import { TiffTextArtifact } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
 import {
@@ -99,6 +98,7 @@ import {
   type CellCardBaseProps,
   type CellCardMenuItem,
 } from "./CellOperatorCard";
+import { InlineTableArtifact } from "./InlineTableArtifact";
 
 /**
  * Artifact and collection cards on the cell canvas. Both are whole-cell
@@ -1979,24 +1979,33 @@ function ArtifactPreview({
       const { workspaceId, artifact } = surface;
       if (workspaceId && artifact) {
         return (
-          <div
-            onPointerDown={interactive ? stopCardDrag : undefined}
-            style={{ width: "100%", height: "100%" }}
-          >
-            <TableArtifactRenderer
-              artifact={{
-                artifact_id: artifact.artifact_id,
-                content_url: artifactInlineContentUrl(
-                  workspaceId,
-                  artifact.artifact_id,
-                ),
-              }}
-              mode="table"
-              presentation="canvas"
-              availableHeight={height}
-              interaction={interaction}
-            />
-          </div>
+          <InlineTableArtifact
+            workspaceId={workspaceId}
+            artifact={artifact}
+            plateHeight={height}
+            selected={selected}
+            focused={focused}
+            interactive={interactive}
+            interaction={interaction}
+            canEditInline={Boolean(
+              interactive &&
+              surface.authorable &&
+              !surface.producerLinked &&
+              (surface.itemCount ?? 1) === 1 &&
+              isInlineEditableTableArtifact(artifact) &&
+              onSetInlineEditingCardId &&
+              onInlineArtifactSaved,
+            )}
+            editing={interactive && inlineEditingCardId === card.id}
+            onEditingChange={(next) => {
+              if (next || inlineEditingCardId === card.id) {
+                onSetInlineEditingCardId?.(next ? card.id : null);
+              }
+            }}
+            onSaveArtifact={(nextRef) =>
+              onInlineArtifactSaved?.(card.id, nextRef)
+            }
+          />
         );
       }
       const headers = surface.tableHeaders ?? [];
