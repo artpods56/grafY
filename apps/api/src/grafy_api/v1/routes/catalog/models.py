@@ -442,6 +442,7 @@ class NodeSecretInputResponse(ApiResponse):
     config_dependencies: list[str]
     provider_kind: str
     supports_verification: bool
+    curatable_fields: list[str] = Field(default_factory=list)
     title: str
     description: str | None = None
 
@@ -452,6 +453,7 @@ class NodeSecretInputResponse(ApiResponse):
             config_dependencies=list(spec.config_dependencies),
             provider_kind=spec.provider_kind,
             supports_verification=spec.verifier is not None,
+            curatable_fields=list(spec.curatable_fields),
             title=spec.title,
             description=spec.description,
         )

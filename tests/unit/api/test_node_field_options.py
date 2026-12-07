@@ -1,5 +1,7 @@
+import base64
 import json
 from copy import deepcopy
+from datetime import datetime
 from uuid import UUID
 
 import httpx
@@ -10,7 +12,10 @@ from grafy_api.credentials import CredentialService
 from grafy_api.field_options import NodeFieldOptionsService, unsupported_field_options
 from grafy_api.node_secrets import NodeSecretService
 from grafy_core.domain.collaboration import ProjectHead
-from grafy_core.domain.credentials import SharedCredentialBindingMode
+from grafy_core.domain.credentials import (
+    EncryptedCredential,
+    SharedCredentialBindingMode,
+)
 from grafy_core.domain.errors import NotFoundError
 from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
 from grafy_core.field_options import (
@@ -38,6 +43,7 @@ class FieldOptionsUow:
         self.node_credential_selections = self
         self.credentials = self
         self.records: dict[tuple[object, ...], object] = {}
+        self.saved_credentials: dict[UUID, EncryptedCredential] = {}
         self.head = ProjectHead(
             workspace_id=WORKSPACE,
             project_id=PROJECT,
@@ -102,6 +108,20 @@ class FieldOptionsUow:
 
     async def list_shared(self, workspace_id):
         return []
+
+    async def insert(self, record: EncryptedCredential) -> None:
+        self.saved_credentials[record.id] = record
+
+    async def get_by_id(self, credential_id: UUID) -> EncryptedCredential | None:
+        return self.saved_credentials.get(credential_id)
+
+    async def update(
+        self, record: EncryptedCredential, *, expected_updated_at: datetime
+    ) -> bool:
+        if self.saved_credentials[record.id].updated_at != expected_updated_at:
+            return False
+        self.saved_credentials[record.id] = record
+        return True
 
 
 def models_response(payload: object) -> httpx.Response:
@@ -197,6 +217,79 @@ async def test_options_are_unconfigured_when_nothing_is_bound() -> None:
 
     assert result.status == FieldOptionsStatus.UNCONFIGURED
     assert result.message == "Configure an API key to list provider models."
+
+
+async def test_bound_shared_credential_options_can_be_bypassed_and_cleared() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return models_response({"data": [{"id": "live-model"}]})
+
+    uow = FieldOptionsUow()
+    registry = PluginRegistry()
+    registry.install(LLM)
+    credentials = CredentialService(
+        unit_of_work_factory=lambda: uow,
+        plugin_registry=registry,
+        encryption_key=SecretStr(base64.b64encode(bytes(range(32))).decode()),
+        http_client_factory=lambda: httpx.AsyncClient(
+            transport=httpx.MockTransport(handler)
+        ),
+        verify_limit=2,
+    )
+    node_secrets = NodeSecretService(
+        unit_of_work_factory=lambda: uow,
+        plugin_registry=registry,
+        credentials=credentials,
+    )
+    service = NodeFieldOptionsService(
+        node_secrets=node_secrets, credentials=credentials
+    )
+    saved = await credentials.create_shared(
+        workspace_id=WORKSPACE,
+        created_by_user_id=ACTOR,
+        provider_kind="openai_compatible",
+        label="Models",
+        value=SecretStr("test-model-key"),
+        verify=False,
+        field_option_filters={"model": ["custom-model", "curated-model"]},
+    )
+    await node_secrets.set_shared_binding(
+        workspace_id=WORKSPACE,
+        project_id=PROJECT,
+        **NODE_ADDRESS,
+        name="api_key",
+        mode=SharedCredentialBindingMode.CREDENTIAL,
+        credential_id=saved.id,
+        actor_user_id=ACTOR,
+        expected_head_sequence=2,
+    )
+    for _ in range(3):
+        curated = await service.resolve_field_options(
+            workspace_id=WORKSPACE, project_id=PROJECT, **ask()
+        )
+        assert curated.curated
+        assert curated.options == (
+            FieldOption("custom-model"),
+            FieldOption("curated-model"),
+        )
+    assert seen == []
+
+    full = await service.resolve_field_options(
+        workspace_id=WORKSPACE, project_id=PROJECT, include_all=True, **ask()
+    )
+    assert not full.curated
+    assert full.options == (FieldOption("live-model"),)
+
+    await credentials.update_shared(
+        workspace_id=WORKSPACE, credential_id=saved.id, field_option_filters={}
+    )
+    default = await service.resolve_field_options(
+        workspace_id=WORKSPACE, project_id=PROJECT, **ask()
+    )
+    assert default == full
+    assert len(seen) == 2
 
 
 async def test_a_field_without_declared_options_says_so() -> None:

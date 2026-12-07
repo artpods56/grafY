@@ -284,13 +284,15 @@ _Avoid_: execution, workflow run
 ### Provider credential
 
 A Provider credential belongs to exactly one Workspace. Workspace members with
-`manage_secrets` can create, rotate, verify, and delete credentials; members
-with `view_project` can list them. A node secret binding selects a Workspace
+`manage_secrets` can create, rotate, verify, and delete credentials and curate
+field suggestions for supported providers. Members with `view_project` can
+list credentials. A node secret binding selects a Workspace
 credential or an explicitly selected deployment default. An unbound slot has
 no usable key. Members with `edit_project` can change the binding, and members
 with `start_run` can run using it. There are
 no personal credential scopes or per-user node overrides. A Personal Workspace
-keeps its credentials private through Workspace membership.
+keeps its credentials private through Workspace membership. Curated suggestions
+are optional. A Graph editor can still ask for all live provider options.
 
 ### Library artifact
 

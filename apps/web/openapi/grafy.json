@@ -1699,6 +1699,16 @@
       "CreateCredentialRequest": {
         "additionalProperties": false,
         "properties": {
+          "field_option_filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldOptionFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "label": {
             "maxLength": 160,
             "minLength": 1,
@@ -1901,6 +1911,23 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "curatable_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Curatable Fields",
+            "type": "array"
+          },
+          "field_option_filters": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Field Option Filters",
+            "type": "object"
           },
           "id": {
             "format": "uuid",
@@ -2643,6 +2670,16 @@
           "name"
         ],
         "title": "FeedbackWorkspaceResponse",
+        "type": "object"
+      },
+      "FieldOptionFilters": {
+        "additionalProperties": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
         "type": "object"
       },
       "FieldOptionsStatus": {
@@ -5731,6 +5768,11 @@
       "NodeFieldOptionsResponse": {
         "additionalProperties": false,
         "properties": {
+          "curated": {
+            "default": false,
+            "title": "Curated",
+            "type": "boolean"
+          },
           "message": {
             "anyOf": [
               {
@@ -5833,6 +5875,13 @@
               "type": "string"
             },
             "title": "Config Dependencies",
+            "type": "array"
+          },
+          "curatable_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Curatable Fields",
             "type": "array"
           },
           "description": {
@@ -9223,6 +9272,16 @@
       "UpdateCredentialRequest": {
         "additionalProperties": false,
         "properties": {
+          "field_option_filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldOptionFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "label": {
             "anyOf": [
               {
@@ -13288,6 +13347,77 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/credentials/field-options/{field_name}": {
+      "post": {
+        "description": "List live options using an unsaved candidate credential.",
+        "operationId": "list_candidate_credential_field_options_v1_workspaces__workspace_id__credentials_field_options__field_name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyCandidateCredentialRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeFieldOptionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Candidate Credential Field Options",
+        "tags": [
+          "credentials"
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/credentials/verify": {
       "post": {
         "operationId": "verify_shared_candidate_v1_workspaces__workspace_id__credentials_verify_post",
@@ -13467,6 +13597,77 @@
           }
         ],
         "summary": "Update Shared Credential",
+        "tags": [
+          "credentials"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/credentials/{credential_id}/field-options/{field_name}": {
+      "get": {
+        "description": "List live options using the credential's saved provider settings.",
+        "operationId": "list_saved_credential_field_options_v1_workspaces__workspace_id__credentials__credential_id__field_options__field_name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "credential_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Credential Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeFieldOptionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Saved Credential Field Options",
         "tags": [
           "credentials"
         ]
@@ -17253,7 +17454,7 @@
     },
     "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options": {
       "get": {
-        "description": "Choices one field of the node could hold, read from the live head.\n\nListing costs an outbound call, so it asks for the same right as editing the\nnode rather than for merely viewing the Project.",
+        "description": "Choices one field of the node could hold, read from the live head.\n\nListing requires permission to edit the node because it can call a provider.\nSet include_all to request the live catalog when the credential curates it.",
         "operationId": "list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get",
         "parameters": [
           {
@@ -17301,6 +17502,16 @@
               "format": "uuid",
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include All",
+              "type": "boolean"
             }
           }
         ],

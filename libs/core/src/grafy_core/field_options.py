@@ -51,6 +51,7 @@ class FieldOptionsResult:
     total_count: int = 0
     truncated: bool = False
     message: str | None = None
+    curated: bool = False
 
     def __post_init__(self) -> None:
         if self.total_count < len(self.options):

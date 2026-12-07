@@ -720,6 +720,26 @@ export interface paths {
         readonly patch: operations["update_shared_credential_v1_workspaces__workspace_id__credentials__credential_id__patch"];
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/credentials/{credential_id}/field-options/{field_name}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List Saved Credential Field Options
+         * @description List live options using the credential's saved provider settings.
+         */
+        readonly get: operations["list_saved_credential_field_options_v1_workspaces__workspace_id__credentials__credential_id__field_options__field_name__get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/credentials/{credential_id}/verify": {
         readonly parameters: {
             readonly query?: never;
@@ -731,6 +751,26 @@ export interface paths {
         readonly put?: never;
         /** Verify Saved Shared Credential */
         readonly post: operations["verify_saved_shared_credential_v1_workspaces__workspace_id__credentials__credential_id__verify_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/credentials/field-options/{field_name}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * List Candidate Credential Field Options
+         * @description List live options using an unsaved candidate credential.
+         */
+        readonly post: operations["list_candidate_credential_field_options_v1_workspaces__workspace_id__credentials_field_options__field_name__post"];
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1563,8 +1603,8 @@ export interface paths {
          * List Node Field Options
          * @description Choices one field of the node could hold, read from the live head.
          *
-         *     Listing costs an outbound call, so it asks for the same right as editing the
-         *     node rather than for merely viewing the Project.
+         *     Listing requires permission to edit the node because it can call a provider.
+         *     Set include_all to request the live catalog when the credential curates it.
          */
         readonly get: operations["list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get"];
         readonly put?: never;
@@ -2672,6 +2712,7 @@ export interface components {
         };
         /** CreateCredentialRequest */
         readonly CreateCredentialRequest: {
+            readonly field_option_filters?: components["schemas"]["FieldOptionFilters"] | null;
             /** Label */
             readonly label: string;
             /** Provider Kind */
@@ -2752,6 +2793,12 @@ export interface components {
              * Format: date-time
              */
             readonly created_at: string;
+            /** Curatable Fields */
+            readonly curatable_fields?: readonly string[];
+            /** Field Option Filters */
+            readonly field_option_filters?: {
+                readonly [key: string]: readonly string[];
+            };
             /**
              * Id
              * Format: uuid
@@ -3004,6 +3051,9 @@ export interface components {
             readonly name: string;
             /** Slug */
             readonly slug: string;
+        };
+        readonly FieldOptionFilters: {
+            readonly [key: string]: readonly string[];
         };
         /**
          * FieldOptionsStatus
@@ -4053,6 +4103,11 @@ export interface components {
         };
         /** NodeFieldOptionsResponse */
         readonly NodeFieldOptionsResponse: {
+            /**
+             * Curated
+             * @default false
+             */
+            readonly curated: boolean;
             /** Message */
             readonly message?: string | null;
             /** Options */
@@ -4082,6 +4137,8 @@ export interface components {
         readonly NodeSecretInputResponse: {
             /** Config Dependencies */
             readonly config_dependencies: readonly string[];
+            /** Curatable Fields */
+            readonly curatable_fields?: readonly string[];
             /** Description */
             readonly description?: string | null;
             /** Name */
@@ -5491,6 +5548,7 @@ export interface components {
         };
         /** UpdateCredentialRequest */
         readonly UpdateCredentialRequest: {
+            readonly field_option_filters?: components["schemas"]["FieldOptionFilters"] | null;
             /** Label */
             readonly label?: string | null;
             /**
@@ -8005,6 +8063,39 @@ export interface operations {
             };
         };
     };
+    readonly list_saved_credential_field_options_v1_workspaces__workspace_id__credentials__credential_id__field_options__field_name__get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly credential_id: string;
+                readonly field_name: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["NodeFieldOptionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly verify_saved_shared_credential_v1_workspaces__workspace_id__credentials__credential_id__verify_post: {
         readonly parameters: {
             readonly query?: never;
@@ -8028,6 +8119,42 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["CredentialResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly list_candidate_credential_field_options_v1_workspaces__workspace_id__credentials_field_options__field_name__post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly field_name: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["VerifyCandidateCredentialRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["NodeFieldOptionsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9873,7 +10000,9 @@ export interface operations {
     };
     readonly list_node_field_options_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__fields__field_name__options_get: {
         readonly parameters: {
-            readonly query?: never;
+            readonly query?: {
+                readonly include_all?: boolean;
+            };
             readonly header?: never;
             readonly path: {
                 readonly field_name: string;

@@ -1831,7 +1831,7 @@ export function useCanvasController({
   // A card's dynamic field asks the family that owns the node it stands for,
   // and only a saved node has a config and a bound key to answer from.
   const listCellFieldOptions = React.useCallback(
-    async (cardId: string, fieldName: string) => {
+    async (cardId: string, fieldName: string, includeAll: boolean) => {
       if (!projectId || !openGraphId)
         throw new Error("Save this Graph before listing field options.");
       return listNodeFieldOptions({
@@ -1840,6 +1840,7 @@ export function useCanvasController({
         graphId: openGraphId,
         nodeId: cardId,
         fieldName,
+        includeAll,
       });
     },
     [openGraphId, projectId, workspaceId],

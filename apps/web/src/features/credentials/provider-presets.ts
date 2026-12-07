@@ -14,6 +14,7 @@ export interface CredentialProvider {
   defaults?: Readonly<Record<string, string>>;
   /** Whether the provider can check a key; one that cannot is saved unchecked. */
   supportsVerification?: boolean;
+  curatableFields?: readonly string[];
 }
 
 export type ProviderIconName =

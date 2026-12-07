@@ -21,6 +21,7 @@ const MODEL_FIELD: ScalarSchemaField = {
 };
 
 const LISTING: NodeFieldOptions = {
+  curated: false,
   status: "ok",
   options: [{ value: "model-alpha" }, { value: "model-beta", label: "Beta" }],
   total_count: 2,
@@ -44,6 +45,21 @@ function triggerIn(container: HTMLElement): HTMLButtonElement {
   return trigger;
 }
 
+function filterInputInBody(): HTMLInputElement | null {
+  return document.body.querySelector<HTMLInputElement>(
+    'input[aria-label="Filter models"]',
+  );
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  const writeValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set;
+  writeValue?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -65,9 +81,10 @@ afterEach(() => {
 });
 
 function mount(
-  listOptions: () => Promise<NodeFieldOptions>,
+  listOptions: (includeAll: boolean) => Promise<NodeFieldOptions>,
   cacheKey = KEY_BOUND,
   onChange = vi.fn(),
+  refreshOnOpen = false,
 ) {
   act(() => {
     root.render(
@@ -77,6 +94,7 @@ function mount(
         value="gpt-4.1-mini"
         readOnly={false}
         cacheKey={cacheKey}
+        refreshOnOpen={refreshOnOpen}
         listOptions={listOptions}
         onChange={onChange}
       />,
@@ -155,5 +173,139 @@ describe("DynamicOptionsField", () => {
       triggerIn(container).click();
     });
     expect(listOptions).toHaveBeenCalledTimes(2);
+  });
+
+  it("switches between a credential's curated models and the provider catalog", async () => {
+    let curatedModel = "model-alpha";
+    const listOptions = vi.fn(async (includeAll: boolean) =>
+      includeAll
+        ? LISTING
+        : {
+            ...LISTING,
+            curated: true,
+            options: [{ value: curatedModel }],
+            total_count: 1,
+          },
+    );
+    mount(listOptions, KEY_BOUND, vi.fn(), true);
+    async function clickMode(text: string) {
+      const button = Array.from(document.body.querySelectorAll("button")).find(
+        (button) => button.textContent === text,
+      );
+      expect(button).toBeDefined();
+      await act(async () => button?.click());
+    }
+
+    await act(async () => triggerIn(container).click());
+    expect(optionRows().map((row) => row.textContent)).toEqual(["model-alpha"]);
+    await clickMode("Show all");
+    expect(listOptions).toHaveBeenLastCalledWith(true);
+    expect(optionRows().map((row) => row.textContent)).toEqual([
+      "model-alpha",
+      "Beta",
+    ]);
+    await clickMode("Curated only");
+    expect(listOptions).toHaveBeenLastCalledWith(false);
+    expect(optionRows()).toHaveLength(1);
+
+    await act(async () => triggerIn(container).click());
+    curatedModel = "model-changed";
+    await act(async () => triggerIn(container).click());
+    expect(optionRows().map((row) => row.textContent)).toEqual([
+      "model-changed",
+    ]);
+  });
+
+  it("focuses the popover filter input on trigger click and filters without mutating the field value", async () => {
+    const manyOptions = Array.from({ length: 12 }, (_unused, index) => ({
+      value:
+        index === 11
+          ? "vendor/target-model"
+          : `vendor/model-${String(index + 1).padStart(2, "0")}`,
+    }));
+    const listOptions = vi.fn(async () => ({
+      curated: false,
+      status: "ok" as const,
+      options: manyOptions,
+      total_count: manyOptions.length,
+      truncated: false,
+      message: null,
+    }));
+    const onChange = mount(listOptions);
+
+    await act(async () => {
+      triggerIn(container).click();
+    });
+
+    const filterInput = filterInputInBody();
+    expect(filterInput).not.toBeNull();
+    expect(document.activeElement).toBe(filterInput);
+    expect(optionRows()).toHaveLength(8);
+    expect(document.body.textContent).toContain("Showing 8 of 12");
+
+    await act(async () => {
+      setInputValue(filterInput!, "target");
+    });
+
+    // Filtering narrows the list without overwriting the card's current value.
+    expect(onChange).not.toHaveBeenCalled();
+    expect(optionRows().map((row) => row.textContent)).toEqual([
+      "vendor/target-model",
+    ]);
+
+    // Clearing restores the full list.
+    const clearButton = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Clear filter"]',
+    );
+    expect(clearButton).not.toBeNull();
+    await act(async () => {
+      clearButton!.click();
+    });
+    expect(optionRows()).toHaveLength(8);
+    expect(document.activeElement).toBe(filterInput);
+
+    // Filter again and commit the highlighted option with Enter.
+    await act(async () => {
+      setInputValue(filterInput!, "target");
+    });
+    await act(async () => {
+      filterInput!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(onChange).toHaveBeenCalledWith("vendor/target-model");
+    expect(filterInputInBody()).toBeNull();
+  });
+
+  it("keeps the popover open on Enter with no filter match and closes cleanly on Escape", async () => {
+    const listOptions = vi.fn(async () => LISTING);
+    const onChange = mount(listOptions);
+
+    await act(async () => {
+      triggerIn(container).click();
+    });
+
+    const filterInput = filterInputInBody()!;
+    await act(async () => {
+      setInputValue(filterInput, "nonexistent-model");
+    });
+    expect(optionRows()).toHaveLength(0);
+    expect(document.body.textContent).toContain("No match.");
+
+    await act(async () => {
+      filterInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(filterInputInBody()).not.toBeNull();
+
+    await act(async () => {
+      filterInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(filterInputInBody()).toBeNull();
   });
 });
