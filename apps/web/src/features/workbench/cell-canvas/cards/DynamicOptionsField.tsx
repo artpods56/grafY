@@ -30,8 +30,34 @@ import {
 
 const s = stylex.create({
   anchor: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
     minWidth: 0,
     width: "100%",
+  },
+  input: {
+    paddingInlineStart: "6px",
+    paddingInlineEnd: "22px",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: {
+      default: tokens.colorBorder,
+      ":hover:not(:disabled)": tokens.colorBorderStrong,
+    },
+    cursor: {
+      default: "pointer",
+      ":focus": "text",
+      ":disabled": "not-allowed",
+    },
+    transitionProperty: "background-color, border-color",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  inputInvalid: {
+    borderColor: tokens.colorDanger,
   },
   positioner: {
     zIndex: 60,
@@ -169,15 +195,30 @@ const s = stylex.create({
     lineHeight: 1.3,
   },
   trigger: {
-    width: "16px",
-    height: "14px",
+    position: "absolute",
+    insetInlineEnd: "2px",
+    width: "19px",
+    height: "19px",
     borderRadius: tokens.radiusSm,
+    color: tokens.colorMuted,
+  },
+  chevron: {
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  chevronOpen: {
+    transform: "rotate(180deg)",
   },
 });
 
 export interface DynamicOptionsFieldProps {
   field: ScalarSchemaField;
   label: React.ReactNode;
+  /** Optional control at the right end of the label row (e.g. promote to port). */
+  labelAside?: React.ReactNode;
   value: unknown;
   issue?: string;
   readOnly: boolean;
@@ -203,6 +244,7 @@ function optionText(option: NodeFieldOption): string {
 export function DynamicOptionsField({
   field,
   label,
+  labelAside,
   value,
   issue,
   readOnly,
@@ -227,6 +269,7 @@ export function DynamicOptionsField({
   const listingKey = JSON.stringify([cacheKey, includeAll, refreshOnOpen]);
 
   const anchorRef = React.useRef<HTMLDivElement>(null);
+  const popupRef = React.useRef<HTMLDivElement>(null);
   const filterInputRef = React.useRef<HTMLInputElement>(null);
   const focusFilterOnOpenRef = React.useRef(false);
   const listboxId = React.useId();
@@ -366,26 +409,6 @@ export function DynamicOptionsField({
     }
   };
 
-  const labelAside = (
-    <IconButton
-      size="xs"
-      label={`Choose ${field.title}`}
-      xstyle={s.trigger}
-      aria-expanded={open}
-      onClick={(event) => {
-        event.stopPropagation();
-        if (open) {
-          closePicker();
-        } else {
-          focusFilterOnOpenRef.current = true;
-          openPicker();
-        }
-      }}
-    >
-      <ChevronDown size={10} />
-    </IconButton>
-  );
-
   const popupStyled = stylex.props(overlay.popup, s.popup);
   const statusMessage =
     loadState.kind === "loaded" ? loadState.result.message : null;
@@ -397,16 +420,34 @@ export function DynamicOptionsField({
 
   return (
     <Field size="dense" label={label} aside={labelAside} xstyle={xstyle}>
-      <div ref={anchorRef} {...stylex.props(s.anchor)}>
+      <div
+        ref={anchorRef}
+        {...stylex.props(s.anchor)}
+        onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (
+            open &&
+            next instanceof Node &&
+            !anchorRef.current?.contains(next) &&
+            !popupRef.current?.contains(next)
+          ) {
+            closePicker();
+          }
+        }}
+      >
         <TextInput
           size="dense"
           type="text"
+          role="combobox"
           value={textValue}
           placeholder={placeholder}
           minLength={field.minLength}
           maxLength={field.maxLength}
           disabled={readOnly}
           aria-invalid={issue ? true : undefined}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-autocomplete="list"
           aria-controls={
             open && filtered.visible.length > 0 ? listboxId : undefined
           }
@@ -415,7 +456,9 @@ export function DynamicOptionsField({
               ? `${listboxId}-opt-${activeIndex}`
               : undefined
           }
+          xstyle={[s.input, issue ? s.inputInvalid : null]}
           onFocus={() => openPicker()}
+          onClick={() => openPicker()}
           onKeyDown={handleKeyDown}
           onChange={(event) => {
             setFilterQuery("");
@@ -425,11 +468,53 @@ export function DynamicOptionsField({
             onChange(event.currentTarget.value);
           }}
         />
+        <IconButton
+          size="xs"
+          label={`Choose ${field.title}`}
+          xstyle={s.trigger}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          disabled={readOnly}
+          tabIndex={-1}
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (open) {
+              closePicker();
+            } else {
+              focusFilterOnOpenRef.current = true;
+              openPicker();
+            }
+          }}
+        >
+          <ChevronDown
+            size={11}
+            aria-hidden="true"
+            {...stylex.props(s.chevron, open ? s.chevronOpen : null)}
+          />
+        </IconButton>
         <BasePopover.Root
           open={open}
-          onOpenChange={(nextOpen) => {
-            if (nextOpen) openPicker();
-            else closePicker();
+          onOpenChange={(nextOpen, eventDetails) => {
+            if (nextOpen) {
+              openPicker();
+              return;
+            }
+            // Clicking the input focuses it on mousedown (opening the popup)
+            // before the click event bubbles to Base UI's outside-press
+            // dismiss listener; treat presses inside the anchor control as
+            // part of the combobox rather than an outside dismissal.
+            if (
+              eventDetails.reason === "outside-press" &&
+              eventDetails.event?.target instanceof Node &&
+              anchorRef.current?.contains(eventDetails.event.target)
+            ) {
+              eventDetails.cancel();
+              return;
+            }
+            closePicker();
           }}
         >
           <BasePopover.Portal>
@@ -442,6 +527,7 @@ export function DynamicOptionsField({
               {...stylex.props(s.positioner)}
             >
               <BasePopover.Popup
+                ref={popupRef}
                 initialFocus={false}
                 finalFocus={false}
                 className={`nodrag nopan nowheel ${popupStyled.className ?? ""}`}
