@@ -526,6 +526,8 @@ export function useCanvasScene({
     cellImageNaturalSizes,
     onCellArtifactImageLoad,
     cellScene,
+    /** The Library's cached items, which a wire dropped off an input offers. */
+    libraryItemsByArtifactId,
   };
 }
 

@@ -241,7 +241,12 @@ const SCALAR_WIDTH_PX = 10 * CELL_SIZE;
 const SCALAR_HEIGHT_PX = 5 * CELL_SIZE;
 const FILE_WIDTH_PX = 8 * CELL_SIZE;
 const FILE_HEIGHT_PX = 4 * CELL_SIZE;
-const SCALAR_INTEGER_TYPE = "scalar.integer";
+/** Short scalars a compact card holds whole. */
+const COMPACT_SCALAR_TYPES: ReadonlySet<string> = new Set([
+  "scalar.integer",
+  "scalar.number",
+  "scalar.boolean",
+]);
 
 export const DEFAULT_CELL_CLEANUP_PARAMS: CellCleanupParams = {
   resizeCards: true,
@@ -592,7 +597,7 @@ function canonicalViewerLayout(
     case "html-page":
       return { width: profile.proseWidthPx, bodyHeight: profile.proseHeightPx };
     case "text":
-      return artifactTypeId === SCALAR_INTEGER_TYPE
+      return COMPACT_SCALAR_TYPES.has(artifactTypeId)
         ? { width: profile.scalarWidthPx, bodyHeight: profile.scalarHeightPx }
         : { width: profile.proseWidthPx, bodyHeight: profile.proseHeightPx };
     case "file":

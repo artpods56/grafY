@@ -1047,3 +1047,26 @@ def test_project_browser_item_carries_head_counts_and_archived_state() -> None:
     assert item.draft.head_sequence == item.draft.checkpoint_sequence + 1
 
     assert replace(item, archived_at=AFTERNOON).is_archived is True
+
+
+def test_presentation_viewer_title_normalizes_whitespace_and_bounds() -> None:
+    named = GraphPresentationViewer(
+        id="artifact-viewer-prompt",
+        position=GraphPoint(x=0.0, y=0.0),
+        title="  Reusable Prompt  ",
+    )
+    assert named.title == "Reusable Prompt"
+
+    blank = GraphPresentationViewer(
+        id="artifact-viewer-blank",
+        position=GraphPoint(x=0.0, y=0.0),
+        title="   ",
+    )
+    assert blank.title is None
+
+    with pytest.raises(ValidationError):
+        GraphPresentationViewer(
+            id="artifact-viewer-long",
+            position=GraphPoint(x=0.0, y=0.0),
+            title="x" * 161,
+        )

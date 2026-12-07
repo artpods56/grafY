@@ -32,6 +32,8 @@ export const ARTIFACT_VIEWER_INPUT_HANDLE = "artifact-viewer-input";
 export interface ArtifactViewerNodeData {
   layout: WorkflowNodeLayout | null;
   mode: string | null;
+  /** Optional user-friendly card title; falls back to the artifact type label. */
+  title?: string | null;
   /** A node-less card: the artifacts it presents, in the order it passes them. */
   artifactRef?: ArtifactCardValue | null;
 }
@@ -99,6 +101,7 @@ export function presentationFromArtifactViewers(
         ARTIFACT_CARD_LAYOUT_BOUNDS,
       ),
       mode: node.data.mode,
+      ...(node.data.title?.trim() ? { title: node.data.title.trim() } : {}),
       artifact_ref: node.data.artifactRef,
     })),
     links: state.edges.map((edge) => ({
@@ -159,6 +162,7 @@ export function artifactViewersFromPresentation(
           ARTIFACT_CARD_LAYOUT_BOUNDS,
         ),
         mode: viewer.mode ?? null,
+        title: viewer.title ?? null,
         artifactRef: viewer.artifact_ref,
       },
     });

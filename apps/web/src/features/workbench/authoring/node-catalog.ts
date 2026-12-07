@@ -319,6 +319,55 @@ export function catalogSearchRank(spec: NodeSpec, query: string): number {
   return 7;
 }
 
+/**
+ * How directly a candidate's best connection meets the dropped port; lower is
+ * better. A node that produces (or takes) the exact type outranks one that
+ * reaches it through a field projection, and both outrank one that only gets
+ * there through a canonical conversion, so `Count items` (integer → text)
+ * never tops a text port's list.
+ */
+export function contextualCandidateRank(
+  candidate: ContextualCandidate,
+): number {
+  let best = 2;
+  for (const { route } of candidate.choices) {
+    const rank =
+      route.conversionPath.length > 0 ? 2 : route.kind === "exact" ? 0 : 1;
+    if (rank < best) best = rank;
+  }
+  return best;
+}
+
+/**
+ * Discovery's list order: the search's own order first (title order, or how
+ * well each title answers the query), then direct matches ahead of converted
+ * ones among nodes the query ranks the same.
+ */
+export function rankContextualMatches(
+  found: readonly NodeSpec[],
+  candidates: ReadonlyMap<string, ContextualCandidate>,
+  query: string,
+): NodeSpec[] {
+  const searching = searchTerms(query).length > 0;
+  return found
+    .map((spec, index) => {
+      const candidate = candidates.get(catalogNodeKey(spec));
+      return {
+        spec,
+        index,
+        search: searching ? catalogSearchRank(spec, query) : 0,
+        route: candidate ? contextualCandidateRank(candidate) : 2,
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.search - right.search ||
+        left.route - right.route ||
+        left.index - right.index,
+    )
+    .map(({ spec }) => spec);
+}
+
 export function filterAndSearchCatalogNodes(
   nodes: readonly NodeSpec[],
   filters: readonly CatalogFilter[],

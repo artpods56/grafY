@@ -268,3 +268,140 @@ export function answerFormatEdge(
     enabled,
   };
 }
+
+// --- Settings an edge or an origin may fill (`config.<field>`) ----------------
+
+const integerType = { id: "scalar.integer", schema_version: 1 };
+const booleanType = { id: "scalar.boolean", schema_version: 1 };
+
+function configPort(
+  field: string,
+  title: string,
+  artifactType: { id: string; schema_version: number },
+): Port {
+  return fixturePort(`config.${field}`, {
+    title,
+    required: false,
+    config_field: field,
+    artifact_type: artifactType,
+    agent_default: "hidden",
+  });
+}
+
+/** An operator whose three scalar settings each take a wired value. */
+export const summarizeSpec = spec({
+  operator_id: "text.summarize",
+  title: "Summarize",
+  inputs: [fixturePort("text", { title: "Text" })],
+  outputs: [fixturePort("summary", { direction: "output", title: "Summary" })],
+  config_schema: {
+    type: "object",
+    properties: {
+      instructions: { type: "string", title: "Instructions", minLength: 1 },
+      max_words: { type: "integer", title: "Max words", default: 100 },
+      bullet_points: {
+        type: "boolean",
+        title: "Bullet points",
+        default: false,
+      },
+    },
+    required: ["instructions"],
+  },
+  config_input_ports: [
+    configPort("instructions", "Instructions", textType),
+    configPort("max_words", "Max words", integerType),
+    configPort("bullet_points", "Bullet points", booleanType),
+  ],
+});
+
+/** A service provider: two prompt settings and one service output. */
+export const instructionsProviderSpec = spec({
+  operator_id: "llm.instructions_provider",
+  role: "provider",
+  title: "Model engine",
+  outputs: [
+    fixturePort("engine", {
+      direction: "output",
+      title: "Engine",
+      kind: "service",
+      artifact_type: null,
+      service_contracts: [{ id: "llm.chat", version: 1 }],
+    }),
+  ],
+  config_schema: {
+    type: "object",
+    properties: {
+      system_instructions: {
+        type: "string",
+        title: "System instructions",
+        format: "textarea",
+      },
+      user_instructions: {
+        type: "string",
+        title: "User instructions",
+        format: "textarea",
+      },
+    },
+  },
+  config_input_ports: [
+    configPort("system_instructions", "System instructions", textType),
+    configPort("user_instructions", "User instructions", textType),
+  ],
+});
+
+/** Sends text, for wiring a setting. */
+export const textSourceSpec = spec({
+  operator_id: "text.source",
+  title: "Notes",
+  outputs: [fixturePort("text", { direction: "output", title: "Text" })],
+});
+
+export const bindableRegistry: NodeRegistry = {
+  packs: [],
+  nodes: [summarizeSpec, instructionsProviderSpec, textSourceSpec],
+  artifact_types: [
+    {
+      key: textType,
+      title: "Text value",
+    } as NodeRegistry["artifact_types"][number],
+  ],
+  artifact_conversions: [],
+  plugins: [],
+};
+
+/** `Notes` → `config.<field>` on `to`. */
+export function configEdge(
+  to: string,
+  field: string,
+  enabled = true,
+): AuthoredGraphDocument["edges"][number] {
+  return {
+    id: `notes-to-${to}-${field}`,
+    from_node: "notes",
+    from_port: "text",
+    to_node: to,
+    to_port: `config.${field}`,
+    collection_mode: "direct",
+    conversion_path: [],
+    enabled,
+  };
+}
+
+/** A Library text value on `config.<field>` of `to`. */
+export function configOrigin(
+  to: string,
+  field: string,
+): AuthoredGraphDocument["origins"][number] {
+  return {
+    id: `library-to-${to}-${field}`,
+    to_node: to,
+    to_port: `config.${field}`,
+    collection_mode: "direct",
+    conversion_path: [],
+    value: {
+      artifact_id: "00000000-0000-4000-8000-0000000000aa",
+      artifact_type: "scalar.text",
+      schema_version: 1,
+    },
+  };
+}

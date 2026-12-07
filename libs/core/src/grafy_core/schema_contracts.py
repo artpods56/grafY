@@ -22,6 +22,20 @@ class JsonSchemaPayload(BaseModel):
     value: StrictStr
 
 
+class JsonData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: JsonObject
+
+
+JSON_DATA = ArtifactTypeSpec(
+    key=ArtifactTypeKey("json.data", 1),
+    title="Structured data",
+    payload_schema={"type": "object", "additionalProperties": True},
+    preview_kind=ArtifactPreviewKind.TEXT,
+)
+
+
 JSON_SCHEMA = ArtifactTypeSpec(
     key=ArtifactTypeKey("json.schema", 1),
     title="Answer format",
@@ -78,7 +92,9 @@ def validate_json_schema_value(schema: str, value: JsonObject) -> JsonObject:
 
 
 __all__ = [
+    "JSON_DATA",
     "JSON_SCHEMA",
+    "JsonData",
     "JsonSchemaPayload",
     "parse_json_schema",
     "validate_json_schema_value",

@@ -2,6 +2,7 @@ import type { ArtifactTypeSpec } from "@/lib/api";
 
 import { artifactTypeKey } from "../artifact-type-key";
 import { JsonArtifactEditor } from "./JsonArtifactEditor";
+import { SchemaArtifactEditor } from "./SchemaArtifactEditor";
 import { TableArtifactEditor } from "./TableArtifactEditor";
 import { DEFAULT_TABLE_PAYLOAD } from "./table-editor-reducer";
 import { TextArtifactEditor } from "./TextArtifactEditor";
@@ -37,6 +38,14 @@ export const TABLE_EDITOR: ArtifactEditorRegistration = {
   Component: TableArtifactEditor,
 };
 
+export const SCHEMA_EDITOR: ArtifactEditorRegistration = {
+  typeKey: "json.schema@1",
+  label: "Fields",
+  ownsViewToggle: true,
+  createDefaultPayload: () => ({ value: JSON_SCHEMA_STARTER }),
+  Component: SchemaArtifactEditor,
+};
+
 /**
  * Specialized editors keyed by `id@version`.
  */
@@ -44,6 +53,7 @@ export const SPECIALIZED_EDITORS: readonly ArtifactEditorRegistration[] = [
   TEXT_EDITOR,
   MARKDOWN_EDITOR,
   TABLE_EDITOR,
+  SCHEMA_EDITOR,
 ];
 
 const editorsByKey = new Map(
@@ -67,8 +77,9 @@ export const UNSUPPORTED_CREATE_TYPES: ReadonlySet<string> = new Set([
 const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
   "scalar.text@1": TEXT_EDITOR.createDefaultPayload,
   "scalar.integer@1": () => ({ value: 0 }),
+  "scalar.number@1": () => ({ value: 0 }),
+  "scalar.boolean@1": () => ({ value: false }),
   "table.data@1": TABLE_EDITOR.createDefaultPayload,
-  "json.schema@1": () => ({ value: JSON_SCHEMA_STARTER }),
   "geo.feature_collection@1": () => ({
     type: "FeatureCollection",
     crs: "EPSG:4326",
@@ -80,13 +91,7 @@ const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
     pages: [{ index: 0, width: 1000, height: 1000 }],
     regions: [],
   }),
-  "prompt.message@2": () => ({ role: "user", text: "", image_refs: [] }),
-  "llm.completion@1": () => ({
-    content: "",
-    model: "manual",
-    base_url: "manual",
-    message_count: 1,
-  }),
+  "json.data@1": () => ({}),
   "eval.item_result@1": () => ({
     evaluator: "manual",
     scorer: "manual",

@@ -2584,6 +2584,7 @@ function WorkbenchBody({
         artifactEditor={canvas.artifactEditor.session}
         onArtifactEditorSaved={canvas.artifactEditor.onSaved}
         onCloseArtifactEditor={canvas.artifactEditor.close}
+        schemaBuilderConversion={canvas.schemaBuilderConversion}
         selectionLinks={selectionLinks}
         livePreviewTarget={canvas.livePreview.target}
         onCloseLivePreview={canvas.livePreview.close}

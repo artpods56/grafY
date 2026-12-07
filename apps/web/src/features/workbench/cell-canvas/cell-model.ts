@@ -107,6 +107,15 @@ export interface CellRect {
   heightCells: number;
 }
 
+/** What fills a setting's port: an upstream step, or a Library value. */
+export interface CellConfigBindingSource {
+  kind: "edge" | "origin";
+  /** The upstream step and output, or the Library value's type. */
+  label: string;
+  /** The longer form for a tooltip, with the full type identity. */
+  title: string;
+}
+
 export interface CellPort {
   id: string;
   name: string;
@@ -120,6 +129,13 @@ export interface CellPort {
   serviceContractLabel?: string;
   /** Why this port cannot carry a result yet, shown before a run. */
   mutedCaption?: string;
+  /**
+   * The config field this input sets (`config.<field>`). It is a port-band row
+   * like any other input, with a way back to the inline editor at its end.
+   */
+  configField?: string;
+  /** What fills a config input now; absent while it is promoted but open. */
+  configSource?: CellConfigBindingSource;
 }
 
 export interface CellCardModel {

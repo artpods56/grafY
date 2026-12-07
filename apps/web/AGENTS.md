@@ -9,6 +9,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # CellCanvas checks
 
+- Inline editors must stop all key propagation because the canvas Delete/`F` guard does not cover kit controls (`Checkbox`, `Button`, `SegmentedControl`, `IconButton`).
+
 - Artifact presentation uses direct canvas cards from Library drops or
   materialized output-port drops. There is no standalone Artifact Viewer; do not
   add viewer creation actions. `presentation.viewers` and

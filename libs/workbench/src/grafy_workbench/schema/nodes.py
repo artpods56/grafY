@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Annotated, Self, final, override
+from typing import Annotated, Self, cast, final, override
 
 from jsonschema import Draft202012Validator
 from pydantic import (
@@ -23,11 +23,13 @@ from grafy_workbench.schema.declaration import SCHEMAS
 from grafy_workbench.schema.values import (
     JsonSchemaText,
     canonical_schema_text,
+    json_data_artifact,
     json_schema_artifact,
 )
 
 
 SCHEMAS.register(json_schema_artifact())
+SCHEMAS.register(json_data_artifact())
 
 
 class SchemaFieldKind(StrEnum):
@@ -216,9 +218,10 @@ class JsonSchemaBuilderNode(
                     child_index += 1
                 definition = {"type": "array", "items": items}
 
+            described = cast(dict[str, object], definition)
             if field.description:
-                definition["description"] = field.description
-            properties[field.name] = definition
+                described["description"] = field.description
+            properties[field.name] = described
             if field.required:
                 required.append(field.name)
 

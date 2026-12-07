@@ -162,6 +162,9 @@ function NoticeViewport({ bannerShown }: { bannerShown: boolean }) {
                   ) : null}
                 </span>
                 <span {...stylex.props(s.actions)}>
+                  {toast.actionProps ? (
+                    <Toast.Action {...stylex.props(s.action)} />
+                  ) : null}
                   {actions.map((action) => (
                     <button
                       key={action.label}

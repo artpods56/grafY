@@ -13,6 +13,7 @@ from typing import Final
 from uuid import UUID
 
 import pypdfium2 as pdfium  # pyright: ignore[reportMissingTypeStubs]
+from PIL import Image
 from grafy_core.artifacts import ArtifactObject
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
@@ -62,7 +63,7 @@ class PdfSource:
         return '"' + hashlib.sha256(fingerprint.encode()).hexdigest() + '"'
 
 
-def _pdf_source(artifact: ArtifactObject) -> PdfSource:
+def pdf_source(artifact: ArtifactObject) -> PdfSource:
     if artifact.content_type.partition(";")[0].strip().lower() != PDF_MEDIA_TYPE:
         raise ImageProxyError(415, "PDF previews require a PDF artifact")
     if (
@@ -94,18 +95,23 @@ def _page_count(content: bytes) -> int:
     return count
 
 
-def _render_page(content: bytes, page: int) -> bytes:
+def render_page_image(content: bytes, page: int, *, max_edge: int) -> Image.Image:
+    """Rasterize one page, at most ``RENDER_SCALE`` and no wider than ``max_edge``."""
     document = pdfium.PdfDocument(content)
     try:
         if page >= len(document):
             raise ImageProxyError(404, "PDF has no such page")
         pdf_page = document[page]
         width, height = pdf_page.get_size()
-        scale = min(RENDER_SCALE, MAX_RENDER_EDGE / max(width, height))
+        scale = min(RENDER_SCALE, max_edge / max(width, height))
         bitmap = pdf_page.render(scale=scale)  # pyright: ignore[reportUnknownMemberType, reportArgumentType, reportUnknownVariableType]
-        image = bitmap.to_pil()  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+        return bitmap.to_pil()  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
     finally:
         document.close()
+
+
+def _render_page(content: bytes, page: int) -> bytes:
+    image = render_page_image(content, page, max_edge=MAX_RENDER_EDGE)
     buffer = BytesIO()
     image.save(buffer, format="PNG")  # pyright: ignore[reportUnknownMemberType]
     return buffer.getvalue()
@@ -126,7 +132,7 @@ class ArtifactPdfService:
         if_none_match: str | None,
     ) -> ImageRead:
         artifact = await self._artifact(workspace_id, artifact_id)
-        etag = _pdf_source(artifact).get_etag(operation="info", page=None)
+        etag = pdf_source(artifact).get_etag(operation="info", page=None)
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
         content = await self._read(artifact)
@@ -148,7 +154,7 @@ class ArtifactPdfService:
         if page >= MAX_PAGE_COUNT:
             raise ImageProxyError(404, "PDF has no such page")
         artifact = await self._artifact(workspace_id, artifact_id)
-        etag = _pdf_source(artifact).get_etag(operation="page", page=page)
+        etag = pdf_source(artifact).get_etag(operation="page", page=page)
         if matches_current_etag(if_none_match, etag):
             return ImageRead(b"", "", etag, not_modified=True)
         content = await self._read(artifact)
@@ -182,4 +188,6 @@ __all__ = [
     "ArtifactPdfService",
     "PDF_PREVIEW_RENDERER_VERSION",
     "PdfSource",
+    "pdf_source",
+    "render_page_image",
 ]

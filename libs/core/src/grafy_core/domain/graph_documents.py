@@ -318,12 +318,21 @@ class GraphPresentationViewer(GraphValue):
     position: GraphPoint
     layout: GraphPresentationViewerLayout | None = None
     mode: str | None = Field(default=None, max_length=255)
+    title: str | None = Field(default=None, max_length=160)
     # A node-less card: it presents persisted artifacts and executes nothing.
     # One reference shows one artifact; a sequence shows them in the order the
     # card passes them on. The reference is kept even when the artifact is gone,
     # so the card can show a missing state until the user removes it. It is
     # never a link target.
     artifact_ref: ArtifactRef | ArtifactRefSequence | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def normalize_title(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
     @field_validator("id")
     @classmethod

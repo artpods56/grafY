@@ -36,7 +36,7 @@ from grafy_plugin_llm.ocr import (
     VisionLlmOcrReader,
 )
 from grafy_plugin_llm.ocr_sdk import VisionLlmOcrSdkProvider
-from grafy_plugin_llm.openai_compatible import (
+from grafy_plugin_llm.openai_client import (
     validate_openai_base_url,
     verify_openai_compatible_api_key,
 )
@@ -70,7 +70,9 @@ def _encoded_image(image_format: str) -> bytes:
     return buffer.getvalue()
 
 
-def _image(content: bytes, content_type: str, filename: str = "page.png") -> RasterImage:
+def _image(
+    content: bytes, content_type: str, filename: str = "page.png"
+) -> RasterImage:
     return RasterImage.from_content(
         content, content_type=content_type, filename=filename
     )
@@ -337,8 +339,7 @@ def test_config_defaults_and_prompt_fields_use_textareas() -> None:
 
 def test_config_accepts_https_and_loopback_http() -> None:
     assert (
-        validate_openai_base_url("https://Example.COM/v1/")
-        == "https://example.com/v1"
+        validate_openai_base_url("https://Example.COM/v1/") == "https://example.com/v1"
     )
     assert (
         validate_openai_base_url("http://localhost:4000/v1/")
@@ -395,14 +396,16 @@ def test_provider_node_is_markdown_only_and_reuses_the_openai_verifier() -> None
     chat = next(
         item
         for item in LLM.nodes
-        if item.key == ("llm.openai_compatible.chat_completion", 1)
+        if item.key == ("llm.structured_extractor.provider", 1)
     )
     assert registration.secret_inputs[0].verifier is chat.secret_inputs[0].verifier
 
 
 async def test_ocr_node_returns_markdown_without_blocks_or_regions() -> None:
     secret = SecretStr(API_KEY)
-    secrets = FakeNodeSecrets(secret, config={"base_url": "https://gateway.example/v1/"})
+    secrets = FakeNodeSecrets(
+        secret, config={"base_url": "https://gateway.example/v1/"}
+    )
     provider = FakeProvider("# Invoice")
     node = VisionLlmOcrProviderNode(provider=provider, node_secrets=secrets)
     config = VisionLlmOcrConfig.model_validate(
@@ -445,9 +448,7 @@ async def test_bound_secret_is_read_with_require() -> None:
         config,
     )
     assert context.secrets.workspace_id == WORKSPACE_ID
-    node = VisionLlmOcrProviderNode(
-        provider=FakeProvider("ok"), node_secrets=secrets
-    )
+    node = VisionLlmOcrProviderNode(provider=FakeProvider("ok"), node_secrets=secrets)
     await node.run(context, config, VisionLlmOcrProviderInput())
     assert secrets.dependencies == {}
 
@@ -627,7 +628,9 @@ async def test_pdf_is_rejected_before_a_request(
     assert recorder.requests == []
 
 
-async def test_unknown_content_type_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_unknown_content_type_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     recorder = RequestRecorder(completion_response())
     provider = _provider(monkeypatch, recorder)
     with pytest.raises(
@@ -654,7 +657,9 @@ async def test_oversized_image_names_the_limit(monkeypatch: pytest.MonkeyPatch) 
         bucket=None,
         object_key=None,
     )
-    with pytest.raises(VisionLlmOcrProviderError, match="huge.png exceeds the 20000000-byte limit"):
+    with pytest.raises(
+        VisionLlmOcrProviderError, match="huge.png exceeds the 20000000-byte limit"
+    ):
         await provider.process(
             document=image,
             config=VisionLlmOcrConfig(),
@@ -676,7 +681,9 @@ async def test_read_failure_hides_the_storage_error(
         raise OSError(f"disk included {API_KEY}")
 
     monkeypatch.setattr(image, "read", fail_read)
-    with pytest.raises(VisionLlmOcrProviderError, match="Failed to read page.png") as captured:
+    with pytest.raises(
+        VisionLlmOcrProviderError, match="Failed to read page.png"
+    ) as captured:
         await provider.process(
             document=image,
             config=VisionLlmOcrConfig(),
@@ -747,7 +754,9 @@ async def test_invalid_completion_does_not_echo_the_body(
 ) -> None:
     recorder = RequestRecorder(httpx.Response(200, json={"unexpected": API_KEY}))
     provider = _provider(monkeypatch, recorder)
-    with pytest.raises(VisionLlmOcrProviderError, match="did not match the SDK response model") as captured:
+    with pytest.raises(
+        VisionLlmOcrProviderError, match="did not match the SDK response model"
+    ) as captured:
         await provider.process(
             document=_image(b"png", "image/png"),
             config=VisionLlmOcrConfig(),
@@ -821,7 +830,9 @@ async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
         assert _as_object_dict(messages[0])["role"] == "system"
         assert "image_url" in request.body.decode("utf-8")
 
-        with pytest.raises(VisionLlmOcrProviderError, match="may not be dialed") as raised:
+        with pytest.raises(
+            VisionLlmOcrProviderError, match="may not be dialed"
+        ) as raised:
             await read(no_grants())
         assert "127.0.0.1" in str(raised.value)
         assert API_KEY not in str(raised.value)
@@ -856,13 +867,13 @@ def _deployment_default(
     )
 
 
-def test_deployment_default_treats_vision_ocr_like_chat_completion() -> None:
+def test_deployment_default_treats_vision_ocr_like_structured_extractor() -> None:
     endpoint = "https://llm.example/v1"
     service = _deployment_service("default-key", endpoint)
     dependencies: dict[str, JsonValue] = {}
     ocr_key = _deployment_default(service, "llm.ocr.provider", dependencies)
     chat_key = _deployment_default(
-        service, "llm.openai_compatible.chat_completion", dependencies
+        service, "llm.structured_extractor.provider", dependencies
     )
     assert ocr_key is not None
     assert chat_key is not None
@@ -870,14 +881,21 @@ def test_deployment_default_treats_vision_ocr_like_chat_completion() -> None:
     assert ocr_key.config == {"base_url": endpoint}
     assert chat_key.value.get_secret_value() == ocr_key.value.get_secret_value()
     assert chat_key.config == {"base_url": endpoint}
-    assert _deployment_default(service, "llm.ocr.provider", dependencies, name="other") is None
+    assert (
+        _deployment_default(service, "llm.ocr.provider", dependencies, name="other")
+        is None
+    )
     assert _deployment_default(service, "mistral.ocr.provider", dependencies) is None
     assert (
-        _deployment_default(_deployment_service("   ", endpoint), "llm.ocr.provider", dependencies)
+        _deployment_default(
+            _deployment_service("   ", endpoint), "llm.ocr.provider", dependencies
+        )
         is None
     )
     assert (
-        _deployment_default(_deployment_service(None, endpoint), "llm.ocr.provider", dependencies)
+        _deployment_default(
+            _deployment_service(None, endpoint), "llm.ocr.provider", dependencies
+        )
         is None
     )
 
@@ -893,4 +911,4 @@ def test_document_ocr_pack_includes_the_vision_provider() -> None:
         item for item in policy.packs if item.definition.slug == "document_ocr"
     )
     assert described.provider_count == 3
-    assert described.operator_count == 2
+    assert described.operator_count == 3

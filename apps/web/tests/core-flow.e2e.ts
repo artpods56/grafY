@@ -8,12 +8,14 @@ test("sign in, create a Graph, and run after a live edit", async ({
 }) => {
   await app.open("/");
   await screen.getByRole("button", { name: "Continue with SSO" }).click();
-  await expect(
-    browser.locator(".grafy-workspace-rail__account-email"),
-  ).toContainText("dev@grafy.local", { timeout: 120_000 });
+  const account = screen.getByRole("button", { name: "Account menu" });
+  await expect(account).toBeVisible({ timeout: 120_000 });
+  await account.click();
+  const accountMenu = screen.getByRole("menu", { name: "Account menu" });
+  await expect(accountMenu).toContainText("dev@grafy.local");
+  await accountMenu.press("Escape");
 
-  // The Projects page header button (first in DOM order; the empty-list
-  // button is second). The rail has no New project row (§15.3 pin 5).
+  // The header and the empty state both offer New project.
   await screen.getByRole("button", { name: "New project" }).first().click();
   await expect(browser).toHaveURL(/\/workspaces\/[^/]+\/projects\/new$/, {
     timeout: 120_000,

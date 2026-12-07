@@ -69,6 +69,7 @@ class CatalogPort(ClientModel):
     required: bool = True
     shape_field: str | None = None
     agent_default: Literal["hidden"] | None = None
+    config_field: str | None = None
 
     @model_validator(mode="after")
     def require_port_contract(self) -> Self:
@@ -114,6 +115,7 @@ class CatalogNode(ClientModel):
     output_schema: dict[str, object]
     inputs: tuple[CatalogPort, ...]
     outputs: tuple[CatalogPort, ...]
+    config_input_ports: tuple[CatalogPort, ...] = ()
     secret_inputs: tuple[dict[str, object], ...] = ()
     catalog_visible: bool = True
     runnable: bool = True

@@ -32,6 +32,7 @@ import {
 import {
   artifactContentUrl,
   artifactDownloadUrl,
+  artifactThumbnailUrl,
   type PlacedLibraryItem,
 } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -55,6 +56,7 @@ import {
 import {
   flattenLibraryRows,
   isBrowserRenderableImage,
+  isThumbnailableImage,
   libraryFileBadge,
   libraryFileDisplayName,
   libraryFileRowMeta,
@@ -583,6 +585,10 @@ function FileRow({ file }: { file: LibraryFileNode }) {
     tree.workspaceId,
     item.artifact.content_url,
   );
+  // The row's picture is a few dozen pixels wide.
+  const thumbnailUrl = isThumbnailableImage(item)
+    ? artifactThumbnailUrl(tree.workspaceId, artifactId, 128)
+    : contentUrl;
   const selected = tree.selectedIds.has(artifactId);
   const blob = isBlobArtifact(item.artifact);
   // A drop on an artifact files into the folder the artifact sits in. At the
@@ -629,7 +635,7 @@ function FileRow({ file }: { file: LibraryFileNode }) {
         stylex.defaultMarker(),
       )}
     >
-      <FileThumbnail file={file} contentUrl={contentUrl} />
+      <FileThumbnail file={file} imageUrl={thumbnailUrl} />
       <span {...stylex.props(s.fileCopy)}>
         {renaming ? (
           <FolderNameInput
@@ -777,17 +783,17 @@ function badgeToneStyle(kind: LibraryFileBadgeKind) {
 
 function FileThumbnail({
   file,
-  contentUrl,
+  imageUrl,
 }: {
   file: LibraryFileNode;
-  contentUrl: string | null;
+  imageUrl: string | null;
 }) {
   const [loaded, setLoaded] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const badge = libraryFileBadge(file.item);
   const BadgeIcon = BADGE_ICONS[badge.kind];
   const showImage =
-    isBrowserRenderableImage(file.item) && contentUrl !== null && !failed;
+    isBrowserRenderableImage(file.item) && imageUrl !== null && !failed;
 
   return (
     <span {...stylex.props(s.fileThumb, badgeToneStyle(badge.kind))}>
@@ -804,7 +810,7 @@ function FileThumbnail({
       {showImage ? (
         /* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */
         <img
-          src={contentUrl}
+          src={imageUrl}
           alt=""
           loading="lazy"
           decoding="async"

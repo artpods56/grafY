@@ -1,7 +1,8 @@
 import type { NodeSpec, Port } from "@/lib/api";
 
 import { serviceContractKey } from "./service-contract-key";
-import { portIsService } from "./types";
+import { portArtifactType, portIsService } from "./types";
+import { findInputPort } from "./config-input-ports";
 
 export interface UnsupportedProviderOutput {
   portName: string;
@@ -19,6 +20,22 @@ export interface ExclusiveBlockedInput {
   activeInputTitle: string;
 }
 
+export interface UnsupportedServiceInput {
+  portName: string;
+  providerTitle: string;
+  reason: string;
+}
+
+const EXTRACT_STRUCTURED = "extract.structured@1";
+
+const IMAGE_FILE_TYPES = new Set([
+  "file.png",
+  "file.jpeg",
+  "file.webp",
+  "file.tiff",
+  "file.bmp",
+]);
+
 /** The slice of a node this check reads. A workflow node satisfies it. */
 export interface ProviderOutputNode {
   readonly id: string;
@@ -31,13 +48,22 @@ export interface ProviderOutputEdge {
   readonly target: string;
   readonly sourcePort: string;
   readonly targetPort: string;
-  readonly data?: { readonly enabled?: boolean };
+  readonly data?: {
+    readonly enabled?: boolean;
+    /** Artifact type id arriving at the target after any conversion. */
+    readonly artifactTypeId?: string;
+  };
 }
 
-/** The slice of an origin this check reads. */
+/**
+ * The slice of an origin this check reads. `SavedGraphOrigin` satisfies it via
+ * `value.artifact_type`; callers may also pass a slim `artifact` stand-in.
+ */
 export interface ProviderOutputOrigin {
   readonly to_node: string;
   readonly to_port: string;
+  readonly value?: { readonly artifact_type: string };
+  readonly artifact?: { readonly artifact_type: string };
 }
 
 function portWords(port: Port): string {
@@ -168,6 +194,169 @@ export function exclusiveInputLabel(blocked: ExclusiveBlockedInput): string {
 }
 
 /**
+ * An input modality the connected `extract.structured@1` provider cannot take.
+ * Returns a caption for the wired `text` / `document` port on the consumer.
+ */
+export function unsupportedServiceInputForPort(
+  port: Port,
+  consumer: ProviderOutputNode,
+  nodes: readonly ProviderOutputNode[],
+  edges: readonly ProviderOutputEdge[],
+  origins: readonly ProviderOutputOrigin[] = [],
+): UnsupportedServiceInput | null {
+  if (port.direction !== "input" || portIsService(port)) return null;
+  if (port.name !== "text" && port.name !== "document") return null;
+
+  const binding = connectedExtractStructuredProvider(consumer, nodes, edges);
+  if (!binding) return null;
+
+  const feedingType = artifactTypeFeedingPort(
+    consumer.id,
+    port.name,
+    nodes,
+    edges,
+    origins,
+  );
+  if (!feedingType) return null;
+
+  const { providerTitle, features } = binding;
+  const textWired = inputPortConnected(consumer.id, "text", edges, origins);
+  const documentWired = inputPortConnected(
+    consumer.id,
+    "document",
+    edges,
+    origins,
+  );
+
+  if (
+    port.name === "document" &&
+    textWired &&
+    documentWired &&
+    !features.includes("multimodal")
+  ) {
+    return {
+      portName: port.name,
+      providerTitle,
+      reason: `Combined text + document not supported by ${providerTitle}`,
+    };
+  }
+
+  if (port.name === "text" && !features.includes("text")) {
+    return {
+      portName: port.name,
+      providerTitle,
+      reason: `Text not supported by ${providerTitle}`,
+    };
+  }
+
+  if (port.name === "document") {
+    if (feedingType === "file.pdf" && !features.includes("pdf")) {
+      return {
+        portName: port.name,
+        providerTitle,
+        reason: `PDF not supported by ${providerTitle}`,
+      };
+    }
+    if (isImageModality(feedingType) && !features.includes("image")) {
+      return {
+        portName: port.name,
+        providerTitle,
+        reason: `Images not supported by ${providerTitle}`,
+      };
+    }
+  }
+
+  return null;
+}
+
+function connectedExtractStructuredProvider(
+  consumer: ProviderOutputNode,
+  nodes: readonly ProviderOutputNode[],
+  edges: readonly ProviderOutputEdge[],
+): { providerTitle: string; features: readonly string[] } | null {
+  for (const input of consumer.data.spec.inputs) {
+    if (!portIsService(input)) continue;
+    const acceptsExtract = (input.service_contracts ?? []).some(
+      (contract) => serviceContractKey(contract) === EXTRACT_STRUCTURED,
+    );
+    if (!acceptsExtract) continue;
+
+    const edge = edges.find(
+      (candidate) =>
+        candidate.data?.enabled !== false &&
+        candidate.target === consumer.id &&
+        candidate.targetPort === input.name,
+    );
+    if (!edge) continue;
+    const provider = nodes.find((candidate) => candidate.id === edge.source);
+    if (!provider) continue;
+    const output = provider.data.spec.outputs.find(
+      (candidate) => candidate.name === edge.sourcePort,
+    );
+    if (!output || !portIsService(output)) continue;
+
+    const declaration = output.service_features?.find(
+      (entry) => serviceContractKey(entry.contract) === EXTRACT_STRUCTURED,
+    );
+    if (!declaration) continue;
+    return {
+      providerTitle: provider.data.spec.title,
+      features: declaration.features,
+    };
+  }
+  return null;
+}
+
+function artifactTypeFeedingPort(
+  nodeId: string,
+  portName: string,
+  nodes: readonly ProviderOutputNode[],
+  edges: readonly ProviderOutputEdge[],
+  origins: readonly ProviderOutputOrigin[],
+): string | null {
+  for (const origin of origins) {
+    if (origin.to_node !== nodeId || origin.to_port !== portName) continue;
+    const fromValue = origin.value?.artifact_type;
+    if (fromValue) return stripSchemaVersion(fromValue);
+    const fromArtifact = origin.artifact?.artifact_type;
+    if (fromArtifact) return stripSchemaVersion(fromArtifact);
+  }
+
+  const edge = edges.find(
+    (candidate) =>
+      candidate.data?.enabled !== false &&
+      candidate.target === nodeId &&
+      candidate.targetPort === portName,
+  );
+  if (!edge) return null;
+  if (edge.data?.artifactTypeId) {
+    return stripSchemaVersion(edge.data.artifactTypeId);
+  }
+
+  const source = nodes.find((candidate) => candidate.id === edge.source);
+  if (!source) return null;
+  const sourcePort = source.data.spec.outputs.find(
+    (candidate) => candidate.name === edge.sourcePort,
+  );
+  if (!sourcePort) return null;
+  return portArtifactType(sourcePort)?.id ?? null;
+}
+
+function stripSchemaVersion(artifactType: string): string {
+  const at = artifactType.lastIndexOf("@");
+  if (at <= 0) return artifactType;
+  const version = artifactType.slice(at + 1);
+  if (/^\d+$/.test(version)) return artifactType.slice(0, at);
+  return artifactType;
+}
+
+function isImageModality(artifactTypeId: string): boolean {
+  return (
+    artifactTypeId === "image.raster" || IMAGE_FILE_TYPES.has(artifactTypeId)
+  );
+}
+
+/**
  * Why an input on `nodeId` cannot receive a result: the upstream provider or
  * unconnected input does not produce the wired output. Matches the run binder's
  * wording.
@@ -192,9 +381,7 @@ export function notProducedInputReasons(
     );
     if (!sourcePort) continue;
 
-    const targetPort = node.data.spec.inputs.find(
-      (port) => port.name === edge.targetPort,
-    );
+    const targetPort = findInputPort(node.data.spec, edge.targetPort);
     const label = targetPort ? portWords(targetPort) : edge.targetPort;
 
     const unsupported = unsupportedOutputForPort(

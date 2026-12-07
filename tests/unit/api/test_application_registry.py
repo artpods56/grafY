@@ -32,10 +32,7 @@ def test_static_registry_supplies_the_catalog(
     raster_layer = nodes["gis.map.raster_layer"]
     assert raster_layer.pack_slugs == ["maps"]
     assert raster_layer.catalog_visible is False
-    assert (
-        nodes["llm.openai_compatible.chat_completion"].secret_inputs[0].name
-        == "api_key"
-    )
+    assert nodes["llm.structured_extractor.provider"].secret_inputs[0].name == "api_key"
     assert not any(key.startswith(("sql.", "python.")) for key in nodes)
     assert {"geo.feature_collection", "geo.map_layer", "geo.map_document"} <= {
         artifact.key.id for artifact in catalog.artifact_types

@@ -248,6 +248,21 @@ export interface CellConfigFieldSpec {
   issue?: string;
   /** A `group` or `advanced` row's disclosure. */
   section?: CellConfigSectionRow;
+  /**
+   * Set on an inline setting an edge or a Library origin may fill
+   * (`config.<field>`). Its label row offers to promote it to a port, and the
+   * row takes a Library drop. A wired or promoted setting is a port-band row
+   * instead, and has no entry here.
+   */
+  binding?: CellConfigBinding;
+}
+
+/** An inline setting that may take a value from upstream instead. */
+export interface CellConfigBinding {
+  /** The input port that feeds it, `config.<field>`. */
+  portId: string;
+  /** The type the port takes, an `artifactTypeKey` id without its version. */
+  artifactTypeId: string;
 }
 
 /** A credential slot declared by a node, with its status. */
@@ -300,13 +315,15 @@ export interface CellSecretInputSpec {
  */
 export interface CellFieldOptionsSource {
   scope: string;
-  list: (fieldName: string) => Promise<NodeFieldOptions>;
+  refreshOnOpen?: boolean;
+  list: (fieldName: string, includeAll: boolean) => Promise<NodeFieldOptions>;
 }
 
 /** Lists one card's field choices, for the card that holds them. */
 export type CellFieldOptionsLister = (
   cardId: string,
   fieldName: string,
+  includeAll: boolean,
 ) => Promise<NodeFieldOptions>;
 
 export interface CellInstancePlugItem {
@@ -419,7 +436,10 @@ export interface ArtifactStackItem {
   artifactId: string;
   /** The item's artifact ref so spread slots can render its artifact view. */
   artifact?: ArtifactRef;
+  /** The stored picture, for the focus view that zooms into it. */
   imageUrl?: string | null;
+  /** A smaller picture for a spread slot; falls back to `imageUrl`. */
+  thumbnailUrl?: string | null;
   label: string;
   byteSizeLabel?: string;
 }
@@ -430,11 +450,22 @@ export interface InlineArtifactEditingProps {
   onInlineArtifactSaved?: (cardId: string, nextRef: ArtifactRef) => void;
 }
 
+export interface NumericRange {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly label: string;
+  readonly source: "config-port" | "local";
+}
+
 export interface ArtifactCardSurfaceData {
+  numericRange?: NumericRange;
   kind: "artifact";
   previewKind: ArtifactPreviewKind;
   artifactTypeId: string;
   typeLabel: string;
+  /** User-chosen card title when set; `card.title` displays this over `typeLabel`. */
+  customTitle?: string;
   filename?: string;
   dimensionsLabel?: string;
   imageUrl?: string | null;

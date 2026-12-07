@@ -5,7 +5,7 @@ from dataclasses import replace
 from io import BytesIO
 from typing import ClassVar, cast
 from unittest.mock import MagicMock
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from mistralai.client.models.ocrresponse import OCRResponse
@@ -20,14 +20,11 @@ from grafy_core.artifact_contracts import (
     ImageRegion,
     ImageRegionSet,
     MarkdownValue,
-    RASTER_IMAGE,
 )
-from grafy_core.artifacts import ArtifactRef
 from grafy_core.contracts.ocr import DocumentOcr, DocumentOcrFeature, DocumentOcrResult
 from grafy_core.documents import CsvFile, PdfFile, RasterImage
 from grafy_core.node_context import NodeExecutionContext
 from grafy_core.nodes import active_node_context, bind_active_node, emit_node_progress
-from grafy_core.prompt_contracts import PromptMessage, PromptMessageRole
 from grafy_core.provider_http import ProviderRequest
 from grafy_core.table_contracts import Table, TableColumn, TableValueType
 from grafy_plugin_image.nodes import (
@@ -39,12 +36,6 @@ from grafy_plugin_litellm_ocr.craft import CRAFT_MODEL, CraftDetector
 from grafy_plugin_litellm_ocr.paddle_recognizer import (
     PADDLE_MODEL,
     PaddleCyrillicRecognizer,
-)
-from grafy_plugin_llm.openai_compatible import (
-    OpenAICompatibleConfig,
-    OpenAICompatibleInput,
-    OpenAICompatibleNode,
-    OpenAICompatibleProviderResponse,
 )
 from grafy_plugin_mistral.ocr import MistralOcrConfig, assemble_ocr_output
 from grafy_plugin_table.nodes import (
@@ -178,36 +169,6 @@ class SyncProgress:
         self.messages.append(message)
 
 
-class ChatProvider:
-    async def complete(
-        self,
-        messages: list[PromptMessage],
-        json_schema: str | None,
-        config: OpenAICompatibleConfig,
-        api_key: SecretStr,
-        /,
-        *,
-        workspace_id: UUID,
-    ) -> OpenAICompatibleProviderResponse:
-        del messages, json_schema, config, api_key, workspace_id
-        return OpenAICompatibleProviderResponse(content="done", model="m")
-
-
-class ChatSecrets:
-    async def resolve_secret(self, **_kwargs: object) -> SecretStr:
-        return SecretStr("secret-provider-key")
-
-    async def cache_revision(self, **_kwargs: object) -> str:
-        return "0" * 64
-
-
-def chat_node() -> OpenAICompatibleNode:
-    return OpenAICompatibleNode(
-        provider=ChatProvider(),
-        node_secrets=ChatSecrets(),
-    )
-
-
 async def test_emit_is_a_no_op_without_a_reporter() -> None:
     await emit_node_progress(None, "Calling LLM…")
     await emit_node_progress(object(), "Calling LLM…")
@@ -254,46 +215,6 @@ async def test_mistral_assembly_counts_pages() -> None:
     ]
     assert reporter.events[1][1:] == (1, 2)
     assert reporter.events[2][1:] == (2, 2)
-
-
-async def test_chat_completion_reports_the_call_and_image_preparation() -> None:
-    reporter = Reporter()
-    context = context_for(reporter)
-    node = chat_node()
-    await node.run(
-        context,
-        OpenAICompatibleConfig(),
-        OpenAICompatibleInput(
-            messages=[
-                PromptMessage(role=PromptMessageRole.USER, text="Hello"),
-            ]
-        ),
-    )
-    assert messages_of(reporter) == ["Calling LLM…", "Parsing response…"]
-
-    with_images = Reporter()
-    await node.run(
-        context_for(with_images),
-        OpenAICompatibleConfig(),
-        OpenAICompatibleInput(
-            messages=[
-                PromptMessage(
-                    role=PromptMessageRole.USER,
-                    text="Look",
-                    image_refs=[
-                        ArtifactRef.from_key(artifact_id=uuid4(), key=RASTER_IMAGE.key),
-                        ArtifactRef.from_key(artifact_id=uuid4(), key=RASTER_IMAGE.key),
-                    ],
-                )
-            ]
-        ),
-    )
-    assert messages_of(with_images) == [
-        "Preparing images…",
-        "Calling LLM…",
-        "Parsing response…",
-    ]
-    assert with_images.events[0][1:] == (0, 2)
 
 
 async def test_extract_and_stack_count_each_table() -> None:

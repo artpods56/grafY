@@ -9,6 +9,7 @@ from grafy_core.artifacts import (
     ConfirmationRule,
     MaterializedJsonType,
 )
+from grafy_core.config_ports import ConfigInputPort
 from grafy_core.conversions import ArtifactConversionKey, Conversion
 from grafy_core.nodes import (
     ArtifactTypeVariable,
@@ -269,6 +270,13 @@ class PortResponse(ApiResponse):
             "A service input is always hidden."
         ),
     )
+    config_field: str | None = Field(
+        default=None,
+        description=(
+            "The config field this input sets, for a config-backed input "
+            "('config.<field>'). A value that arrives replaces the typed setting."
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_port_contract(self) -> Self:
@@ -356,6 +364,11 @@ class PortResponse(ApiResponse):
         )
 
     @classmethod
+    def from_config_input_port(cls, port: ConfigInputPort) -> Self:
+        response = cls.from_input_port(port.port)
+        return response.model_copy(update={"config_field": port.config_field})
+
+    @classmethod
     def from_output_port(cls, port: OutputPortSpec) -> Self:
         if port.kind == "service":
             return cls(
@@ -429,6 +442,7 @@ class NodeSecretInputResponse(ApiResponse):
     config_dependencies: list[str]
     provider_kind: str
     supports_verification: bool
+    curatable_fields: list[str] = Field(default_factory=list)
     title: str
     description: str | None = None
 
@@ -439,6 +453,7 @@ class NodeSecretInputResponse(ApiResponse):
             config_dependencies=list(spec.config_dependencies),
             provider_kind=spec.provider_kind,
             supports_verification=spec.verifier is not None,
+            curatable_fields=list(spec.curatable_fields),
             title=spec.title,
             description=spec.description,
         )
@@ -493,6 +508,14 @@ class NodeSpecResponse(ApiResponse):
     output_schema: dict[str, object]
     inputs: list[PortResponse]
     outputs: list[PortResponse]
+    config_input_ports: list[PortResponse] = Field(
+        default_factory=lambda: list[PortResponse](),
+        description=(
+            "Config settings an edge or an origin may set instead of a typed value. "
+            "Each one is optional, takes a single value, never maps, and is targeted "
+            "as 'config.<field>'."
+        ),
+    )
     secret_inputs: list[NodeSecretInputResponse] = Field(default_factory=list)
     catalog_visible: bool = True
     runnable: bool = True
@@ -526,6 +549,10 @@ class NodeSpecResponse(ApiResponse):
             outputs=[
                 PortResponse.from_output_port(port)
                 for port in node_class.output_contract.ports.values()
+            ],
+            config_input_ports=[
+                PortResponse.from_config_input_port(port)
+                for port in registration.config_input_ports
             ],
             secret_inputs=[
                 NodeSecretInputResponse.from_spec(spec)

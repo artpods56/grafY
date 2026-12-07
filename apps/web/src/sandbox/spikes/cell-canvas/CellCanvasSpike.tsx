@@ -29,8 +29,8 @@ import { cellGraphFromAuthoredDocument } from "@/features/workbench/cell-canvas/
 import { cellPortKey } from "@/features/workbench/cell-canvas/cell-model";
 
 import {
-  ASK_A_MODEL_CARD_ID,
-  ASK_A_MODEL_FIXTURE,
+  EXTRACT_STRUCTURED_CARD_ID,
+  EXTRACT_STRUCTURED_FIXTURE,
 } from "../../fixtures/graphs/ask-a-model";
 import {
   canvasNodesDocument,
@@ -120,8 +120,8 @@ function setOption(key: string, value: string | null) {
 function CardLab() {
   const params = useSearchParams();
   const { settings, routing } = useCanvasLab();
-  const fixture = params.get("fixture") ?? ASK_A_MODEL_FIXTURE;
-  const available = fixture === ASK_A_MODEL_FIXTURE;
+  const fixture = params.get("fixture") ?? EXTRACT_STRUCTURED_FIXTURE;
+  const available = fixture === EXTRACT_STRUCTURED_FIXTURE;
   const nodeQuery = params.get("nodes");
   const scene = React.useMemo(
     () =>
@@ -284,10 +284,12 @@ function CardLab() {
         help={
           <p>
             <code>
-              fixture={ASK_A_MODEL_FIXTURE} ·
-              nodes=ask-model,schema-builder,text-input · tab=nodes · sel=
-              {ASK_A_MODEL_CARD_ID} · hot=port:ask-model/input:messages ·
-              zoom=0.15–2 · freeze=1 · inspect=1 · theme=light|dark
+              fixture={EXTRACT_STRUCTURED_FIXTURE} ·
+              nodes=extract-structured,schema-builder,text-input · tab=nodes ·
+              sel=
+              {EXTRACT_STRUCTURED_CARD_ID} ·
+              hot=port:extract-structured/input:text · zoom=0.15–2 · freeze=1 ·
+              inspect=1 · theme=light|dark
             </code>
           </p>
         }
@@ -399,7 +401,7 @@ function CardLab() {
             <span>
               Unknown fixture.{" "}
               <Link href="/sandbox/cell-canvas" {...stylex.props(s.noticeLink)}>
-                Load Ask a model
+                Load Extract structured data
               </Link>
             </span>
           </p>

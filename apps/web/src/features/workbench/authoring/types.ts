@@ -12,6 +12,7 @@ import type {
   SavedGraphNode,
   ServiceContractKey,
 } from "@/lib/api";
+import { isConfigInputPort } from "./config-input-ports";
 import { initialInputPlugs, type WorkflowInputPlug } from "./input-plugs";
 import type { WorkflowNodeLayout } from "./node-layout";
 import type { CollectionMember } from "./collection-member";
@@ -486,6 +487,7 @@ export function originCollectionModes(
     shape === "many" &&
     !port.variadic &&
     !portHasInstancePlugs(port) &&
+    !isConfigInputPort(port) &&
     (port.shape === "many" || !accepted.includes("many"))
   )
     modes.push("map");
@@ -514,6 +516,7 @@ export function collectionModesForShapes(
   if (
     sourceShape === "many" &&
     !instancePlugs &&
+    !isConfigInputPort(targetPort) &&
     ((targetShape === "one" &&
       !acceptedPortShapes(targetPort).includes("many")) ||
       (targetPort.shape === "many" && !targetPort.variadic))

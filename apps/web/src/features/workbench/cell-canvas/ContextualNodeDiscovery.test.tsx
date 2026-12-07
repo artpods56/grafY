@@ -4,7 +4,13 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
+import type {
+  ArtifactConversionSpec,
+  NodeRegistry,
+  NodeSpec,
+  PlacedLibraryItem,
+  Port,
+} from "@/lib/api";
 import {
   artifactPortFixture,
   nodeSpecFixture,
@@ -26,6 +32,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 import { DEFAULT_CELL_GLASS_LOOK } from "./cell-look";
 import { skeletonFitsOnCanvas } from "./discovery-slot";
+import { discoveryValuesForPort, newValueForPort } from "./discovery-values";
 import {
   CellContextualNodeDiscovery,
   discoveryPopupPosition,
@@ -730,5 +737,215 @@ describe("CellContextualNodeDiscovery", () => {
     expect(
       parseFloat(dialog.style.maxHeight.replace("min(", "")),
     ).toBeLessThanOrEqual(150);
+  });
+});
+
+// --- Values a wire off an input can take: a new scalar, a Library artifact ---
+
+function libraryItem(
+  id: string,
+  name: string,
+  artifactType: string,
+): PlacedLibraryItem {
+  return {
+    artifact: {
+      artifact_id: id,
+      artifact_type: artifactType,
+      schema_version: 1,
+      content_type: "text/plain",
+      byte_size: 12,
+      sha256: `hash-${id}`,
+      content_url: `/v1/artifacts/${id}/content`,
+      download_formats: [],
+      metadata: {},
+    },
+    name,
+    provenance: {
+      source: "upload",
+      call_path: [],
+      saved_at: "2026-09-11T12:00:00Z",
+      original_filename: name,
+    },
+    folder_id: null,
+  };
+}
+
+function conversion(source: string, target: string): ArtifactConversionSpec {
+  return {
+    key: { id: `${source}-to-${target}`, version: 1 },
+    source_artifact_type: { id: source, schema_version: 1 },
+    target_artifact_type: { id: target, schema_version: 1 },
+    title: `${source} → ${target}`,
+  };
+}
+
+/** A text input fed by a text writer, or by an integer counter converted. */
+function scalarRegistry(): NodeRegistry {
+  const base = registry();
+  return {
+    ...base,
+    artifact_types: [
+      ...base.artifact_types,
+      {
+        key: { id: "scalar.integer", schema_version: 1 },
+        title: "Number",
+        preview_kind: "text",
+        bundle: { format: "inline-json", version: 1 },
+        payload_schema: {},
+        field_projections: [],
+      },
+    ],
+    artifact_conversions: [
+      conversion("scalar.integer", "scalar.text"),
+      conversion("file.txt", "scalar.text"),
+    ],
+    nodes: [
+      node(
+        "text.count",
+        "Count items",
+        [],
+        [port("count", "output", "scalar.integer")],
+      ),
+      node("text.write", "Write text", [], [port("text", "output")]),
+    ],
+  };
+}
+
+function valueSession(catalog: NodeRegistry): ContextualDiscoverySession {
+  const target = port("instructions", "input");
+  return {
+    ...upstreamSessionFor(catalog),
+    sourcePortTitle: "Instructions",
+    values: discoveryValuesForPort({
+      port: target,
+      libraryItems: [
+        libraryItem("notes", "notes.txt", "scalar.text"),
+        libraryItem("readme", "readme.txt", "file.txt"),
+        libraryItem("sheet", "sheet.csv", "file.csv"),
+      ],
+      bindings: {},
+      conversions: catalog.artifact_conversions,
+      catalog: catalog.artifact_types,
+    }),
+  };
+}
+
+function optionLabels(container: Element) {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>('[role="option"]'),
+  ).map((option) => option.textContent);
+}
+
+describe("CellContextualNodeDiscovery: values for an input", () => {
+  it("offers a new value of the port's scalar type first, by its catalog name", async () => {
+    const catalog = scalarRegistry();
+    const onPickValue = vi.fn();
+    const { container } = await renderDiscovery({
+      registry: catalog,
+      session: valueSession(catalog),
+      onPickValue,
+    });
+    const create = container.querySelector<HTMLButtonElement>(
+      '[data-discovery-value="new"]',
+    );
+    expect(create?.textContent).toBe("New Text");
+    expect(
+      create?.closest("[data-discovery-section]")?.getAttribute("aria-label"),
+    ).toBe("Value");
+    expect(optionLabels(container)[0]).toBe("New Text");
+
+    await React.act(async () => create?.click());
+    expect(onPickValue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "new",
+        artifactType: { id: "scalar.text", schema_version: 1 },
+      }),
+    );
+  });
+
+  it("never offers a new value for a type a person cannot type in", () => {
+    const catalog = scalarRegistry();
+    expect(
+      newValueForPort(
+        port("rows", "input", "table.data"),
+        catalog.artifact_types,
+      ),
+    ).toBeNull();
+    expect(
+      newValueForPort(
+        port("count", "input", "scalar.integer"),
+        catalog.artifact_types,
+      )?.label,
+    ).toBe("New Number");
+  });
+
+  it("lists the Library artifacts the port takes, exact ones before converted, and filters them", async () => {
+    const catalog = scalarRegistry();
+    const onPickValue = vi.fn();
+    const { container } = await renderDiscovery({
+      registry: catalog,
+      session: valueSession(catalog),
+      onPickValue,
+    });
+    const library = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        '[data-discovery-value="library"]',
+      ),
+    );
+    // The CSV converts to nothing the port takes, so it is not offered.
+    expect(library.map((row) => row.textContent)).toEqual([
+      "notes.txtText",
+      "readme.txtfile.txt@1",
+    ]);
+    expect(
+      library[0]
+        ?.closest("[data-discovery-section]")
+        ?.getAttribute("aria-label"),
+    ).toBe("Library");
+
+    await React.act(async () => library[1]?.click());
+    expect(onPickValue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "library",
+        artifactId: "readme",
+        converted: true,
+      }),
+    );
+
+    const search =
+      container.querySelector<HTMLInputElement>('[role="combobox"]');
+    await React.act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(search, "notes");
+      search?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(
+      Array.from(container.querySelectorAll("[data-discovery-value]")).map(
+        (row) => row.textContent,
+      ),
+    ).toEqual(["notes.txtText"]);
+  });
+
+  it("ranks nodes that produce the port's type ahead of ones that only convert to it", async () => {
+    const catalog = scalarRegistry();
+    const { container } = await renderDiscovery({
+      registry: catalog,
+      session: upstreamSessionFor(catalog),
+    });
+    // Alphabetically Count items would come first; it only reaches text
+    // through integer → text.
+    expect(optionLabels(container)).toEqual(["Write text", "Count items"]);
+  });
+
+  it("draws no value rows without a handler to place them", async () => {
+    const catalog = scalarRegistry();
+    const { container } = await renderDiscovery({
+      registry: catalog,
+      session: valueSession(catalog),
+    });
+    expect(container.querySelector("[data-discovery-value]")).toBeNull();
   });
 });

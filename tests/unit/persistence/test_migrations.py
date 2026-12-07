@@ -115,12 +115,14 @@ def test_revisions_form_one_chain() -> None:
         "0007_failure_details_and_library_names.py",
         "0008_map_item_results.py",
         "0009_output_checks_and_history.py",
+        "0010_credential_preferences.py",
     ]
 
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0009_output_checks_and_history"]
+    assert script.get_heads() == ["0010_credential_preferences"]
     revisions = list(script.walk_revisions())
     assert [revision.revision for revision in revisions] == [
+        "0010_credential_preferences",
         "0009_output_checks_and_history",
         "0008_map_item_results",
         "0007_failure_details_lib_names",
@@ -363,13 +365,20 @@ def test_workspace_credential_migration_preserves_shared_rows_and_reverses_schem
         command.upgrade(config, "head")
         with engine.connect() as connection:
             assert connection.execute(
-                text("SELECT id, ciphertext FROM credentials")
-            ).all() == [("1" * 32, b"ciphertext")]
+                text("SELECT id, ciphertext, preferences FROM credentials")
+            ).all() == [("1" * 32, b"ciphertext", "{}")]
             assert connection.execute(
                 text(
                     "SELECT node_id, credential_id FROM node_shared_credential_bindings"
                 )
             ).all() == [("shared", "1" * 32)]
+        command.downgrade(config, "0009_output_checks_and_history")
+        with engine.connect() as connection:
+            credential_columns = inspect(connection).get_columns("credentials")
+            assert all(column["name"] != "preferences" for column in credential_columns)
+            assert connection.execute(
+                text("SELECT id, ciphertext FROM credentials")
+            ).all() == [("1" * 32, b"ciphertext")]
         command.downgrade(config, "0004_feedback_reports")
         with engine.connect() as connection:
             assert connection.execute(

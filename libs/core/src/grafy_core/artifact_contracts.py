@@ -6,6 +6,8 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
+    StrictFloat,
     StrictInt,
     StrictStr,
     model_validator,
@@ -112,6 +114,38 @@ INTEGER_VALUE = ArtifactTypeSpec(
 )
 
 
+class NumberValuePayload(BaseModel):
+    """A JSON number. A whole number is read as a float, so one value type holds."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: StrictFloat = Field(allow_inf_nan=False)
+
+
+NUMBER_VALUE = ArtifactTypeSpec(
+    key=ArtifactTypeKey("scalar.number", 1),
+    title="Decimal number",
+    payload_schema=cast(JsonObject, NumberValuePayload.model_json_schema()),
+    materialized_json_type="number",
+    preview_kind=ArtifactPreviewKind.TEXT,
+)
+
+
+class BooleanValuePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: StrictBool
+
+
+BOOLEAN_VALUE = ArtifactTypeSpec(
+    key=ArtifactTypeKey("scalar.boolean", 1),
+    title="Yes or no",
+    payload_schema=cast(JsonObject, BooleanValuePayload.model_json_schema()),
+    materialized_json_type="boolean",
+    preview_kind=ArtifactPreviewKind.TEXT,
+)
+
+
 class TextValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -213,12 +247,16 @@ HTML_PAGE = ArtifactTypeSpec(
 
 
 __all__ = [
+    "BOOLEAN_VALUE",
+    "BooleanValuePayload",
     "HTML_PAGE",
     "HTML_PAGE_SOURCE_NAME",
     "IMAGE_REGIONS",
     "INTEGER_VALUE",
     "MARKDOWN",
     "MAX_HTML_PAGE_SOURCES",
+    "NUMBER_VALUE",
+    "NumberValuePayload",
     "HtmlPage",
     "HtmlPageSource",
     "MarkdownValue",

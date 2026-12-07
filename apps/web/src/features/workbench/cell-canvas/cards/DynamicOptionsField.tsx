@@ -3,11 +3,19 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover as BasePopover } from "@base-ui/react/popover";
-import { Check, ChevronDown, LoaderCircle, RefreshCw } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  LoaderCircle,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
 
-import { IconButton } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
 import type { NodeFieldOption, NodeFieldOptions } from "@/lib/api";
+import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -15,14 +23,41 @@ import type { ScalarSchemaField } from "../../config-ui/config-schema";
 import {
   MAX_VISIBLE_FIELD_OPTIONS,
   cachedFieldOptions,
+  fieldOptionsListingReducer,
   filterFieldOptions,
   rememberFieldOptions,
 } from "./dynamic-field-options";
 
 const s = stylex.create({
   anchor: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
     minWidth: 0,
     width: "100%",
+  },
+  input: {
+    paddingInlineStart: "6px",
+    paddingInlineEnd: "22px",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: {
+      default: tokens.colorBorder,
+      ":hover:not(:disabled)": tokens.colorBorderStrong,
+    },
+    cursor: {
+      default: "pointer",
+      ":focus": "text",
+      ":disabled": "not-allowed",
+    },
+    transitionProperty: "background-color, border-color",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  inputInvalid: {
+    borderColor: tokens.colorDanger,
   },
   positioner: {
     zIndex: 60,
@@ -45,6 +80,47 @@ const s = stylex.create({
     color: tokens.colorMuted,
     fontSize: "10px",
     fontWeight: 500,
+  },
+  searchRow: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    paddingInline: "2px",
+    paddingBottom: "2px",
+  },
+  searchIcon: {
+    position: "absolute",
+    left: "8px",
+    color: tokens.colorSubtle,
+    pointerEvents: "none",
+  },
+  searchInput: {
+    width: "100%",
+    minWidth: 0,
+    height: "24px",
+    boxSizing: "border-box",
+    margin: 0,
+    paddingLeft: "22px",
+    paddingRight: "22px",
+    borderWidth: 0,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: tokens.colorSurfaceRaised,
+    color: tokens.colorText,
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeXs,
+    outline: {
+      default: "none",
+      ":focus": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-2px",
+    "::placeholder": { color: tokens.colorSubtle },
+  },
+  searchClear: {
+    position: "absolute",
+    right: "5px",
+    width: "16px",
+    height: "16px",
+    borderRadius: tokens.radiusSm,
   },
   list: {
     display: "flex",
@@ -119,27 +195,37 @@ const s = stylex.create({
     lineHeight: 1.3,
   },
   trigger: {
-    width: "16px",
-    height: "14px",
+    position: "absolute",
+    insetInlineEnd: "2px",
+    width: "19px",
+    height: "19px",
     borderRadius: tokens.radiusSm,
+    color: tokens.colorMuted,
+  },
+  chevron: {
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  chevronOpen: {
+    transform: "rotate(180deg)",
   },
 });
-
-type LoadState =
-  | { readonly kind: "idle" }
-  | { readonly kind: "loading" }
-  | { readonly kind: "loaded"; readonly result: NodeFieldOptions }
-  | { readonly kind: "error"; readonly message: string };
 
 export interface DynamicOptionsFieldProps {
   field: ScalarSchemaField;
   label: React.ReactNode;
+  /** Optional control at the right end of the label row (e.g. promote to port). */
+  labelAside?: React.ReactNode;
   value: unknown;
   issue?: string;
   readOnly: boolean;
   /** One card field's listing, and what it was listed against. */
   cacheKey: string;
-  listOptions: () => Promise<NodeFieldOptions>;
+  refreshOnOpen?: boolean;
+  listOptions: (includeAll: boolean) => Promise<NodeFieldOptions>;
   xstyle?: stylex.StyleXStyles;
   onChange: (value: unknown) => void;
 }
@@ -158,10 +244,12 @@ function optionText(option: NodeFieldOption): string {
 export function DynamicOptionsField({
   field,
   label,
+  labelAside,
   value,
   issue,
   readOnly,
   cacheKey,
+  refreshOnOpen = false,
   listOptions,
   xstyle,
   onChange,
@@ -171,111 +259,110 @@ export function DynamicOptionsField({
     typeof field.defaultValue === "string" ? field.defaultValue : undefined;
 
   const [open, setOpen] = React.useState(false);
+  const [filterQuery, setFilterQuery] = React.useState("");
   const [filterDirty, setFilterDirty] = React.useState(false);
   const [highlightedIndex, setHighlightedIndex] = React.useState(0);
-  const [scopedLoad, setScopedLoad] = React.useState<{
-    readonly cacheKey: string;
-    readonly state: LoadState;
-  }>({ cacheKey, state: { kind: "idle" } });
+  const [allOptionsScope, setAllOptionsScope] = React.useState<string | null>(
+    null,
+  );
+  const includeAll = allOptionsScope === cacheKey;
+  const listingKey = JSON.stringify([cacheKey, includeAll, refreshOnOpen]);
 
   const anchorRef = React.useRef<HTMLDivElement>(null);
-  const requestIdRef = React.useRef(0);
+  const popupRef = React.useRef<HTMLDivElement>(null);
+  const filterInputRef = React.useRef<HTMLInputElement>(null);
+  const focusFilterOnOpenRef = React.useRef(false);
   const listboxId = React.useId();
 
-  const loadState: LoadState = React.useMemo(() => {
-    if (scopedLoad.cacheKey === cacheKey && scopedLoad.state.kind !== "idle") {
-      return scopedLoad.state;
-    }
-    const cached = cachedFieldOptions(cacheKey);
-    return cached ? { kind: "loaded", result: cached } : { kind: "idle" };
-  }, [cacheKey, scopedLoad]);
-
-  const errorMessageFor = React.useCallback(
-    (error: unknown): string => {
-      if (error instanceof Error && error.message.startsWith("Save this ")) {
-        return error.message;
+  const [listing, dispatchListing] = useEffectReducer(
+    fieldOptionsListingReducer,
+    { kind: "idle" },
+    ({ request }, dispatch) => {
+      const cached =
+        request.useCache && !request.refresh
+          ? cachedFieldOptions(request.key)
+          : undefined;
+      if (cached) {
+        dispatch({ kind: "loaded", request, result: cached });
+        return;
       }
-      return `Could not load ${field.title.toLowerCase()}s. Type any value.`;
-    },
-    [field.title],
-  );
-
-  const loadOptions = React.useCallback(
-    async (force: boolean) => {
-      if (!force) {
-        const cached = cachedFieldOptions(cacheKey);
-        if (cached) {
-          setScopedLoad({
-            cacheKey,
-            state: { kind: "loaded", result: cached },
-          });
-          return;
-        }
-      }
-      const id = ++requestIdRef.current;
-      setScopedLoad({ cacheKey, state: { kind: "loading" } });
-      try {
-        const result = await listOptions();
-        if (requestIdRef.current !== id) return;
-        rememberFieldOptions(cacheKey, result);
-        setScopedLoad({ cacheKey, state: { kind: "loaded", result } });
-      } catch (error) {
-        if (requestIdRef.current !== id) return;
-        setScopedLoad({
-          cacheKey,
-          state: {
+      void listOptions(request.includeAll).then(
+        (result) => {
+          if (request.useCache) rememberFieldOptions(request.key, result);
+          dispatch({ kind: "loaded", request, result });
+        },
+        (error: unknown) =>
+          dispatch({
             kind: "error",
-            message: errorMessageFor(error),
-          },
-        });
-      }
+            request,
+            message:
+              error instanceof Error && error.message.startsWith("Save this ")
+                ? error.message
+                : `Could not load ${field.title.toLowerCase()}s. Type any value.`,
+          }),
+      );
     },
-    [cacheKey, errorMessageFor, listOptions],
+  );
+  const loadState =
+    listing.kind !== "idle" && listing.request.key === listingKey
+      ? listing
+      : ({ kind: "idle" } as const);
+  const loadOptions = React.useCallback(
+    (refresh: boolean) =>
+      dispatchListing({
+        kind: "load",
+        request: {
+          key: listingKey,
+          includeAll,
+          useCache: !refreshOnOpen,
+          refresh,
+        },
+      }),
+    [dispatchListing, includeAll, listingKey, refreshOnOpen],
   );
 
-  // If a credential rebinds while the popover is already open, refetch for the
-  // new cacheKey without calling setState synchronously inside the effect.
   React.useEffect(() => {
-    if (!open || loadState.kind !== "idle") return;
-    let cancelled = false;
-    const id = ++requestIdRef.current;
-    void listOptions().then(
-      (result) => {
-        if (cancelled || requestIdRef.current !== id) return;
-        rememberFieldOptions(cacheKey, result);
-        setScopedLoad({ cacheKey, state: { kind: "loaded", result } });
-      },
-      (error: unknown) => {
-        if (cancelled || requestIdRef.current !== id) return;
-        setScopedLoad({
-          cacheKey,
-          state: { kind: "error", message: errorMessageFor(error) },
-        });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [cacheKey, errorMessageFor, listOptions, loadState.kind, open]);
+    if (open && loadState.kind === "idle") loadOptions(false);
+  }, [loadOptions, loadState.kind, open]);
+
+  const setFilterInputRef = React.useCallback(
+    (node: HTMLInputElement | null) => {
+      filterInputRef.current = node;
+      if (node && focusFilterOnOpenRef.current) {
+        focusFilterOnOpenRef.current = false;
+        node.focus();
+      }
+    },
+    [],
+  );
 
   const openPicker = React.useCallback(() => {
+    if (open) return;
     setOpen(true);
+    setFilterQuery("");
     setFilterDirty(false);
     setHighlightedIndex(0);
-    if (loadState.kind === "idle" || loadState.kind === "error") {
-      void loadOptions(false);
-    }
-  }, [loadOptions, loadState.kind]);
+  }, [open]);
+  const closePicker = React.useCallback(() => {
+    setOpen(false);
+    setAllOptionsScope(null);
+    setFilterQuery("");
+    setFilterDirty(false);
+    dispatchListing({ kind: "reset" });
+  }, [dispatchListing]);
 
   const options =
     loadState.kind === "loaded" && loadState.result.status === "ok"
       ? loadState.result.options
       : [];
+  const hasPopoverFilter = filterQuery.trim().length > 0;
+  const effectiveQuery = hasPopoverFilter ? filterQuery : textValue;
+  const isFiltering = hasPopoverFilter || filterDirty;
   const filtered = filterFieldOptions(
     options,
-    textValue,
+    effectiveQuery,
     MAX_VISIBLE_FIELD_OPTIONS,
-    filterDirty,
+    isFiltering,
   );
   const activeIndex =
     filtered.visible.length === 0
@@ -285,13 +372,15 @@ export function DynamicOptionsField({
   const selectOption = React.useCallback(
     (option: NodeFieldOption) => {
       onChange(option.value);
-      setFilterDirty(false);
-      setOpen(false);
+      closePicker();
     },
-    [onChange],
+    [closePicker, onChange],
   );
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (
+    event: React.KeyboardEvent<HTMLInputElement>,
+    closeOnEmptyEnter = true,
+  ) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) {
@@ -311,50 +400,54 @@ export function DynamicOptionsField({
       const highlighted = filtered.visible[activeIndex];
       if (highlighted) {
         selectOption(highlighted);
-      } else {
-        setOpen(false);
+      } else if (closeOnEmptyEnter) {
+        closePicker();
       }
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
-      setOpen(false);
+      closePicker();
     }
   };
-
-  const labelAside = (
-    <IconButton
-      size="xs"
-      label={`Choose ${field.title}`}
-      xstyle={s.trigger}
-      aria-expanded={open}
-      onClick={(event) => {
-        event.stopPropagation();
-        if (open) {
-          setOpen(false);
-        } else {
-          openPicker();
-        }
-      }}
-    >
-      <ChevronDown size={10} />
-    </IconButton>
-  );
 
   const popupStyled = stylex.props(overlay.popup, s.popup);
   const statusMessage =
     loadState.kind === "loaded" ? loadState.result.message : null;
+  const showFilterInput =
+    loadState.kind === "loading" ||
+    (loadState.kind === "loaded" &&
+      loadState.result.status === "ok" &&
+      options.length > 0);
 
   return (
     <Field size="dense" label={label} aside={labelAside} xstyle={xstyle}>
-      <div ref={anchorRef} {...stylex.props(s.anchor)}>
+      <div
+        ref={anchorRef}
+        {...stylex.props(s.anchor)}
+        onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (
+            open &&
+            next instanceof Node &&
+            !anchorRef.current?.contains(next) &&
+            !popupRef.current?.contains(next)
+          ) {
+            closePicker();
+          }
+        }}
+      >
         <TextInput
           size="dense"
           type="text"
+          role="combobox"
           value={textValue}
           placeholder={placeholder}
           minLength={field.minLength}
           maxLength={field.maxLength}
           disabled={readOnly}
           aria-invalid={issue ? true : undefined}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-autocomplete="list"
           aria-controls={
             open && filtered.visible.length > 0 ? listboxId : undefined
           }
@@ -363,23 +456,65 @@ export function DynamicOptionsField({
               ? `${listboxId}-opt-${activeIndex}`
               : undefined
           }
+          xstyle={[s.input, issue ? s.inputInvalid : null]}
           onFocus={() => openPicker()}
+          onClick={() => openPicker()}
           onKeyDown={handleKeyDown}
           onChange={(event) => {
+            setFilterQuery("");
             setFilterDirty(true);
             setHighlightedIndex(0);
-            if (!open) {
-              setOpen(true);
-              if (loadState.kind === "idle") void loadOptions(false);
-            }
+            if (!open) setOpen(true);
             onChange(event.currentTarget.value);
           }}
         />
+        <IconButton
+          size="xs"
+          label={`Choose ${field.title}`}
+          xstyle={s.trigger}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          disabled={readOnly}
+          tabIndex={-1}
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (open) {
+              closePicker();
+            } else {
+              focusFilterOnOpenRef.current = true;
+              openPicker();
+            }
+          }}
+        >
+          <ChevronDown
+            size={11}
+            aria-hidden="true"
+            {...stylex.props(s.chevron, open ? s.chevronOpen : null)}
+          />
+        </IconButton>
         <BasePopover.Root
           open={open}
-          onOpenChange={(nextOpen) => {
-            setOpen(nextOpen);
-            if (!nextOpen) setFilterDirty(false);
+          onOpenChange={(nextOpen, eventDetails) => {
+            if (nextOpen) {
+              openPicker();
+              return;
+            }
+            // Clicking the input focuses it on mousedown (opening the popup)
+            // before the click event bubbles to Base UI's outside-press
+            // dismiss listener; treat presses inside the anchor control as
+            // part of the combobox rather than an outside dismissal.
+            if (
+              eventDetails.reason === "outside-press" &&
+              eventDetails.event?.target instanceof Node &&
+              anchorRef.current?.contains(eventDetails.event.target)
+            ) {
+              eventDetails.cancel();
+              return;
+            }
+            closePicker();
           }}
         >
           <BasePopover.Portal>
@@ -392,6 +527,7 @@ export function DynamicOptionsField({
               {...stylex.props(s.positioner)}
             >
               <BasePopover.Popup
+                ref={popupRef}
                 initialFocus={false}
                 finalFocus={false}
                 className={`nodrag nopan nowheel ${popupStyled.className ?? ""}`}
@@ -399,15 +535,78 @@ export function DynamicOptionsField({
               >
                 <div {...stylex.props(s.header)}>
                   <span>{field.title}</span>
+                  {(includeAll ||
+                    (loadState.kind === "loaded" &&
+                      loadState.result.curated)) && (
+                    <Button
+                      type="button"
+                      size="text"
+                      variant="ghost"
+                      onClick={() => {
+                        setAllOptionsScope(includeAll ? null : cacheKey);
+                        setHighlightedIndex(0);
+                      }}
+                    >
+                      {includeAll ? "Curated only" : "Show all"}
+                    </Button>
+                  )}
                   <IconButton
                     size="xs"
                     label={`Refresh ${field.title.toLowerCase()}s`}
                     disabled={loadState.kind === "loading"}
-                    onClick={() => void loadOptions(true)}
+                    onClick={() => loadOptions(true)}
                   >
                     <RefreshCw size={10} />
                   </IconButton>
                 </div>
+
+                {showFilterInput ? (
+                  <div {...stylex.props(s.searchRow)}>
+                    <Search
+                      size={11}
+                      aria-hidden="true"
+                      {...stylex.props(s.searchIcon)}
+                    />
+                    <input
+                      ref={setFilterInputRef}
+                      type="text"
+                      value={filterQuery}
+                      placeholder={`Filter ${field.title.toLowerCase()}s…`}
+                      aria-label={`Filter ${field.title.toLowerCase()}s`}
+                      aria-controls={
+                        filtered.visible.length > 0 ? listboxId : undefined
+                      }
+                      aria-activedescendant={
+                        filtered.visible[activeIndex]
+                          ? `${listboxId}-opt-${activeIndex}`
+                          : undefined
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      onKeyDown={(event) => handleKeyDown(event, false)}
+                      onChange={(event) => {
+                        setFilterQuery(event.currentTarget.value);
+                        setHighlightedIndex(0);
+                      }}
+                      {...stylex.props(s.searchInput)}
+                    />
+                    {filterQuery.length > 0 ? (
+                      <IconButton
+                        size="xs"
+                        label="Clear filter"
+                        xstyle={s.searchClear}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          setFilterQuery("");
+                          setHighlightedIndex(0);
+                          filterInputRef.current?.focus();
+                        }}
+                      >
+                        <X size={10} />
+                      </IconButton>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {loadState.kind === "loading" ? (
                   <div {...stylex.props(s.status)}>
@@ -430,7 +629,9 @@ export function DynamicOptionsField({
                   <div {...stylex.props(s.status)}>
                     {options.length === 0
                       ? "Nothing to offer. Type any value."
-                      : "No match. Press Enter or keep typing to use your own value."}
+                      : hasPopoverFilter
+                        ? "No match. Try another filter or type any value in the field above."
+                        : "No match. Press Enter or keep typing to use your own value."}
                   </div>
                 ) : (
                   <>
@@ -482,10 +683,10 @@ export function DynamicOptionsField({
                       loadState.result.truncated) ? (
                       <div {...stylex.props(s.footer)}>
                         {`Showing ${filtered.visible.length} of ${
-                          loadState.kind === "loaded" && !filterDirty
+                          loadState.kind === "loaded" && !isFiltering
                             ? loadState.result.total_count
                             : filtered.matchCount
-                        } — type to filter`}
+                        } — filter above to narrow`}
                       </div>
                     ) : null}
                   </>

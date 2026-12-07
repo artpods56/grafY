@@ -25,7 +25,7 @@ from pydantic import Field, SecretStr, StrictStr, model_validator
 from grafy_plugin_llm.crop_sheet import SHEET_FORMAT_VERSION
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.ocr import OCR_API_KEY
-from grafy_plugin_llm.openai_compatible import (
+from grafy_plugin_llm.openai_client import (
     DEFAULT_OPENAI_BASE_URL,
     drop_legacy_base_url,
     list_openai_compatible_vision_models,
