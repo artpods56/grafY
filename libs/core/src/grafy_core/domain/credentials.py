@@ -1,9 +1,11 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from hashlib import sha256
 from uuid import UUID
+
+from grafy_core.domain.node_secrets import JsonValue
 
 PROVIDER_KIND_PATTERN = r"^[a-z][a-z0-9_]{0,127}$"
 
@@ -48,6 +50,7 @@ class EncryptedCredential:
     created_by_user_id: UUID
     created_at: datetime
     updated_at: datetime
+    preferences: dict[str, JsonValue] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if re.fullmatch(PROVIDER_KIND_PATTERN, self.provider_kind) is None:

@@ -492,6 +492,7 @@ async def verify_openai_compatible_api_key(
             ),
             provider_kind="openai_compatible",
             verifier=verify_openai_compatible_api_key,
+            curatable_fields=("model",),
         ),
     ),
     http_egress=NodeHttpEgressContract(dynamic_destinations=True),

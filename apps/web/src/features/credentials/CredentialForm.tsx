@@ -9,12 +9,17 @@ import { Field, TextInput } from "@/components/ui/field";
 import {
   createCredential,
   credentialVerificationFailure,
+  listCandidateCredentialFieldOptions,
   type Credential,
 } from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { CredentialCallout } from "./CredentialBadge";
+import {
+  CredentialFieldOptions,
+  readFieldOptionFilters,
+} from "./CredentialFieldOptions";
 import {
   credentialFormReducer,
   type CredentialFormState,
@@ -197,8 +202,7 @@ function defaultLabel(choice: ProviderChoice, baseUrl: string | undefined) {
 }
 
 /** The key the form holds now, or nothing while it is incomplete. */
-function readCandidate(form: HTMLFormElement, choice: ProviderChoice) {
-  const data = new FormData(form);
+function readCandidate(data: FormData, choice: ProviderChoice) {
   const label = data.get("label");
   const value = data.get("value");
   if (typeof value !== "string" || !value) return null;
@@ -378,12 +382,15 @@ export function CredentialForm({
   const [choiceId, setChoiceId] = React.useState<string>();
   /** The host of a typed-in endpoint: what an unnamed key will be called. */
   const [typedHost, setTypedHost] = React.useState<string | null>(null);
+  const [hasCandidateKey, setHasCandidateKey] = React.useState(false);
+  const formRef = React.useRef<HTMLFormElement>(null);
   const choice =
     choices.find((item) => item.id === choiceId) ?? choices[0] ?? null;
   if (!choice) return null;
 
   const bare = layout === "stack" && startOpen;
   const close = () => {
+    setHasCandidateKey(false);
     dispatch({ kind: "close" });
     onCancel?.();
   };
@@ -425,6 +432,7 @@ export function CredentialForm({
         onChoose={(next) => {
           setChoiceId(next.id);
           setTypedHost(null);
+          setHasCandidateKey(false);
           dispatch({ kind: "choose" });
         }}
       />
@@ -460,25 +468,32 @@ export function CredentialForm({
 
   return (
     <form
+      ref={formRef}
       aria-label="Add credential"
       data-credential-form={state.kind}
       data-provider-preset={preset.id}
       {...stylex.props(styles.form, bare && styles.formBare)}
       onChange={(event) => {
         const target = event.target;
-        if (
-          target instanceof HTMLInputElement &&
-          target.name === BASE_URL_FIELD
-        ) {
-          setTypedHost(credentialHost(target.value.trim()));
+        if (target instanceof HTMLInputElement) {
+          if (target.name === BASE_URL_FIELD) {
+            setTypedHost(credentialHost(target.value.trim()));
+          } else if (target.name === "value") {
+            setHasCandidateKey(target.value.trim().length > 0);
+          }
         }
         dispatch({ kind: "edit" });
       }}
       onSubmit={(event) => {
         event.preventDefault();
         if (saving) return;
-        const candidate = readCandidate(event.currentTarget, choice);
+        const data = new FormData(event.currentTarget);
+        const candidate = readCandidate(data, choice);
         if (!candidate) return;
+        const fieldOptionFilters = readFieldOptionFilters(
+          data,
+          provider.curatableFields ?? [],
+        );
         const save_if_unverified =
           event.nativeEvent instanceof SubmitEvent &&
           event.nativeEvent.submitter?.getAttribute("value") === "save-anyway";
@@ -492,6 +507,9 @@ export function CredentialForm({
             verify: canVerify,
             verify_config: candidate.config,
             save_if_unverified,
+            ...(fieldOptionFilters && {
+              field_option_filters: fieldOptionFilters,
+            }),
           },
         });
       }}
@@ -575,6 +593,25 @@ export function CredentialForm({
           />
         </Field>
       </div>
+      {provider.curatableFields?.map((fieldName) => (
+        <CredentialFieldOptions
+          key={`${choice.id}:${fieldName}`}
+          fieldName={fieldName}
+          disabled={saving}
+          canLoadCatalog={hasCandidateKey}
+          onLoadCatalog={async () => {
+            const form = formRef.current;
+            if (!form) throw new Error("Missing credential form");
+            const candidate = readCandidate(new FormData(form), choice);
+            if (!candidate) throw new Error("Enter an API key first.");
+            return listCandidateCredentialFieldOptions(workspaceId, fieldName, {
+              provider_kind: provider.kind,
+              value: candidate.value,
+              config: candidate.config,
+            });
+          }}
+        />
+      ))}
       {state.kind === "failed" && (
         <CredentialCallout
           tone={state.canSave ? "warning" : "danger"}

@@ -21,6 +21,7 @@ const MODEL_FIELD: ScalarSchemaField = {
 };
 
 const LISTING: NodeFieldOptions = {
+  curated: false,
   status: "ok",
   options: [{ value: "model-alpha" }, { value: "model-beta", label: "Beta" }],
   total_count: 2,
@@ -80,9 +81,10 @@ afterEach(() => {
 });
 
 function mount(
-  listOptions: () => Promise<NodeFieldOptions>,
+  listOptions: (includeAll: boolean) => Promise<NodeFieldOptions>,
   cacheKey = KEY_BOUND,
   onChange = vi.fn(),
+  refreshOnOpen = false,
 ) {
   act(() => {
     root.render(
@@ -92,6 +94,7 @@ function mount(
         value="gpt-4.1-mini"
         readOnly={false}
         cacheKey={cacheKey}
+        refreshOnOpen={refreshOnOpen}
         listOptions={listOptions}
         onChange={onChange}
       />,
@@ -172,6 +175,47 @@ describe("DynamicOptionsField", () => {
     expect(listOptions).toHaveBeenCalledTimes(2);
   });
 
+  it("switches between a credential's curated models and the provider catalog", async () => {
+    let curatedModel = "model-alpha";
+    const listOptions = vi.fn(async (includeAll: boolean) =>
+      includeAll
+        ? LISTING
+        : {
+            ...LISTING,
+            curated: true,
+            options: [{ value: curatedModel }],
+            total_count: 1,
+          },
+    );
+    mount(listOptions, KEY_BOUND, vi.fn(), true);
+    async function clickMode(text: string) {
+      const button = Array.from(document.body.querySelectorAll("button")).find(
+        (button) => button.textContent === text,
+      );
+      expect(button).toBeDefined();
+      await act(async () => button?.click());
+    }
+
+    await act(async () => triggerIn(container).click());
+    expect(optionRows().map((row) => row.textContent)).toEqual(["model-alpha"]);
+    await clickMode("Show all");
+    expect(listOptions).toHaveBeenLastCalledWith(true);
+    expect(optionRows().map((row) => row.textContent)).toEqual([
+      "model-alpha",
+      "Beta",
+    ]);
+    await clickMode("Curated only");
+    expect(listOptions).toHaveBeenLastCalledWith(false);
+    expect(optionRows()).toHaveLength(1);
+
+    await act(async () => triggerIn(container).click());
+    curatedModel = "model-changed";
+    await act(async () => triggerIn(container).click());
+    expect(optionRows().map((row) => row.textContent)).toEqual([
+      "model-changed",
+    ]);
+  });
+
   it("focuses the popover filter input on trigger click and filters without mutating the field value", async () => {
     const manyOptions = Array.from({ length: 12 }, (_unused, index) => ({
       value:
@@ -180,6 +224,7 @@ describe("DynamicOptionsField", () => {
           : `vendor/model-${String(index + 1).padStart(2, "0")}`,
     }));
     const listOptions = vi.fn(async () => ({
+      curated: false,
       status: "ok" as const,
       options: manyOptions,
       total_count: manyOptions.length,

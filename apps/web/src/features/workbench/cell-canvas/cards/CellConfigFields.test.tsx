@@ -18,6 +18,7 @@ import type { NodeFieldOptions } from "@/lib/api";
 import { CellConfigBand } from "./CellConfigFields";
 
 const listing: NodeFieldOptions = {
+  curated: false,
   status: "ok",
   options: [{ value: "gpt-4.1-mini" }],
   total_count: 1,

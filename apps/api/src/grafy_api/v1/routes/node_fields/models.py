@@ -25,6 +25,7 @@ class NodeFieldOptionsResponse(NodeFieldApiModel):
     total_count: int
     truncated: bool
     message: str | None = None
+    curated: bool = False
 
     @classmethod
     def from_result(cls, result: "FieldOptionsResult") -> "NodeFieldOptionsResponse":
@@ -37,4 +38,5 @@ class NodeFieldOptionsResponse(NodeFieldApiModel):
             total_count=result.total_count,
             truncated=result.truncated,
             message=result.message,
+            curated=result.curated,
         )

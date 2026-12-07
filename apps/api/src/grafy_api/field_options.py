@@ -8,20 +8,16 @@ comes back.
 
 from uuid import UUID
 
-from grafy_core.egress import EgressRejectedError
 from grafy_core.field_options import (
-    FieldOptionsContext,
+    FieldOption,
     FieldOptionsResult,
     FieldOptionsStatus,
-    redact_secrets,
 )
 
 from grafy_api.credentials import CredentialService
 from grafy_api.node_secrets import NodeSecretService
 
 UNSUPPORTED_MESSAGE = "This field does not provide dynamic options."
-UNREACHABLE_MESSAGE = "Could not reach the provider for this field."
-EGRESS_BLOCKED_MESSAGE = "Endpoint is blocked by deployment egress policy."
 
 
 def unsupported_field_options() -> FieldOptionsResult:
@@ -51,6 +47,7 @@ class NodeFieldOptionsService:
         node_id: str,
         field_name: str,
         actor_user_id: UUID,
+        include_all: bool = False,
     ) -> FieldOptionsResult:
         bundle = await self._node_secrets.resolve_node_secrets(
             workspace_id=workspace_id,
@@ -65,30 +62,27 @@ class NodeFieldOptionsService:
         if provider is None:
             return unsupported_field_options()
 
-        # Charge the verify budget only once we know a provider will be invoked.
-        self._credentials.check_verify_rate(actor_user_id)
-
-        raw_secrets = [
-            resolved.value.get_secret_value() for resolved in bundle.secrets.values()
-        ]
-        try:
-            async with self._credentials.create_egress_http_client() as client:
-                result = await provider(
-                    FieldOptionsContext(
-                        config=bundle.config,
-                        secrets=bundle.secrets,
-                        http_client=client,
+        if not include_all:
+            filters = [
+                values
+                for credential in bundle.shared_credentials.values()
+                if (
+                    values := self._credentials.field_option_filters(credential).get(
+                        field_name
                     )
                 )
-        except EgressRejectedError:
-            return FieldOptionsResult(
-                status=FieldOptionsStatus.EGRESS_BLOCKED,
-                message=EGRESS_BLOCKED_MESSAGE,
-            )
-        except Exception:
-            # Provider clients embed the request, and the credentials in it, in
-            # what they raise.
-            return FieldOptionsResult(
-                status=FieldOptionsStatus.UNREACHABLE, message=UNREACHABLE_MESSAGE
-            )
-        return redact_secrets(result, raw_secrets)
+            ]
+            if len(filters) == 1:
+                options = tuple(FieldOption(value) for value in filters[0])
+                return FieldOptionsResult(
+                    status=FieldOptionsStatus.OK,
+                    options=options,
+                    total_count=len(options),
+                    curated=True,
+                )
+        return await self._credentials.list_provider_field_options(
+            provider=provider,
+            config=bundle.config,
+            secrets=bundle.secrets,
+            actor_user_id=actor_user_id,
+        )

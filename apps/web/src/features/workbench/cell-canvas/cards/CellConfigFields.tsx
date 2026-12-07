@@ -693,7 +693,8 @@ function ScalarControl({
         issue={issue}
         readOnly={readOnly}
         cacheKey={`${source.scope}:${field.name}`}
-        listOptions={() => source.list(field.name)}
+        refreshOnOpen={source.refreshOnOpen}
+        listOptions={(includeAll) => source.list(field.name, includeAll)}
         xstyle={s.labelled}
         onChange={onChange}
       />,

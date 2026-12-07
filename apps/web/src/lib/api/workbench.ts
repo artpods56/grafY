@@ -264,6 +264,7 @@ export interface NodeFieldAddress {
   graphId: string;
   nodeId: string;
   fieldName: string;
+  includeAll?: boolean;
 }
 
 /**
@@ -276,10 +277,12 @@ export function listNodeFieldOptions(
   address: NodeFieldAddress,
   signal?: AbortSignal,
 ) {
-  const { workspaceId, projectId, graphId, nodeId, fieldName } = address;
+  const { workspaceId, projectId, graphId, nodeId, fieldName, includeAll } =
+    address;
+  const query = includeAll ? "?include_all=true" : "";
   return request<NodeFieldOptions>(
     "GET",
-    `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/fields/${encodeURIComponent(fieldName)}/options`,
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/fields/${encodeURIComponent(fieldName)}/options${query}`,
     { signal },
   );
 }

@@ -110,6 +110,7 @@ class NodeSecretInput:
     description: str | None = None
     provider_kind: str = "generic"
     verifier: CredentialVerifier | None = field(default=None, repr=False, compare=False)
+    curatable_fields: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if re.fullmatch(PROVIDER_KIND_PATTERN, self.provider_kind) is None:
@@ -411,6 +412,12 @@ class Plugin:
                     f"Plugin {self.slug!r} node {operator_id!r} field options "
                     f"reference missing config fields: {rendered}"
                 )
+            for secret in secret_inputs:
+                if set(secret.curatable_fields) - declared_field_options.keys():
+                    raise PluginRegistrationError(
+                        f"Plugin {self.slug!r} node {operator_id!r} declares "
+                        "credential curation without a matching field options callback"
+                    )
             normalized_capabilities = tuple(
                 sorted(
                     {

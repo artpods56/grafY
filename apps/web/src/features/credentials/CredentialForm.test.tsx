@@ -58,6 +58,103 @@ function type(input: HTMLInputElement | null, value: string) {
 }
 
 describe("CredentialForm", () => {
+  it("only offers curation for a provider that advertises the field", () => {
+    const container = mount([
+      { kind: "label_studio", fields: ["base_url"] },
+      { kind: "openai_compatible", fields: [], curatableFields: ["model"] },
+    ]);
+    click(button(container, "Add credential"));
+    click(
+      container.querySelector(
+        '[data-provider-choice="label_studio:label_studio"]',
+      ),
+    );
+    expect(container.textContent).not.toContain("Curated models");
+    click(button(container, "Providers"));
+    click(
+      container.querySelector(
+        '[data-provider-choice="openai_compatible:openai"]',
+      ),
+    );
+    expect(container.textContent).toContain("Curated models");
+    expect(container.textContent).toContain("All models");
+    expect(button(container, "Load provider catalog")?.disabled).toBe(true);
+  });
+
+  it("selects, clears, and submits models loaded from the candidate provider catalog", async () => {
+    const container = mount([
+      {
+        kind: "openai_compatible",
+        fields: ["base_url"],
+        curatableFields: ["model"],
+      },
+    ]);
+    click(button(container, "Add credential"));
+    click(
+      container.querySelector(
+        '[data-provider-choice="openai_compatible:openrouter"]',
+      ),
+    );
+
+    const loadButton = button(container, "Load provider catalog");
+    expect(loadButton).not.toBeUndefined();
+    expect(loadButton?.disabled).toBe(true);
+    expect(
+      container.querySelector('input[aria-label="Custom model ID"]'),
+    ).toBeNull();
+
+    type(
+      container.querySelector<HTMLInputElement>('input[name="value"]'),
+      "sk-or-test-key",
+    );
+    expect(button(container, "Load provider catalog")?.disabled).toBe(false);
+
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "ok",
+          options: [
+            { value: "anthropic/claude-3.7-sonnet", label: null },
+            { value: "google/gemini-2.5-flash", label: null },
+          ],
+          total_count: 2,
+          truncated: false,
+          curated: false,
+          message: null,
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }));
+    vi.stubGlobal("fetch", fetcher);
+
+    await React.act(async () =>
+      button(container, "Load provider catalog")?.click(),
+    );
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain(
+      "/credentials/field-options/model",
+    );
+    const catalogReq = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+    expect(catalogReq).toEqual({
+      provider_kind: "openai_compatible",
+      value: "sk-or-test-key",
+      config: { base_url: "https://openrouter.ai/api/v1" },
+    });
+    expect(container.textContent).toContain("anthropic/claude-3.7-sonnet");
+
+    const checkboxes = container.querySelectorAll('[role="checkbox"]');
+    click(checkboxes[0] ?? null);
+    expect(container.textContent).toContain("1 selected");
+    click(button(container, "Use all models"));
+    expect(container.textContent).toContain("All models");
+
+    click(checkboxes[1] ?? null);
+    await React.act(async () => button(container, "Verify & save")?.click());
+    const createReq = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
+    expect(createReq.field_option_filters).toEqual({
+      model: ["google/gemini-2.5-flash"],
+    });
+  });
+
   it("goes straight to the key for a provider with no presets", () => {
     const container = mount([{ kind: "mistral", fields: [] }]);
     click(button(container, "Add credential"));

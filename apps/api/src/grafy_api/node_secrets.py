@@ -137,6 +137,7 @@ class NodeSecretBundle:
     registration: NodeRegistration | None
     config: dict[str, JsonValue] = field(default_factory=dict)
     secrets: dict[str, ResolvedNodeSecret] = field(default_factory=dict)
+    shared_credentials: dict[str, EncryptedCredential] = field(default_factory=dict)
 
 
 class NodeSecretService(NodeSecretResolverPort):
@@ -346,6 +347,7 @@ class NodeSecretService(NodeSecretResolverPort):
             if contract is None:
                 return NodeSecretBundle(registration=registration)
             secrets: dict[str, ResolvedNodeSecret] = {}
+            shared_credentials: dict[str, EncryptedCredential] = {}
             for declaration in contract.secret_inputs:
                 binding = _NodeSecretBinding(
                     head.workspace_id,
@@ -357,15 +359,20 @@ class NodeSecretService(NodeSecretResolverPort):
                     self._declared_dependencies(declaration, contract.config),
                 )
                 try:
-                    secrets[declaration.name] = await self._resolve_binding(
-                        uow, binding
+                    shared, records = await self._load_selection(uow, binding)
+                    selected = self._selected_record(binding, shared, records)
+                    secrets[declaration.name] = self._resolve_selected(
+                        binding, selected
                     )
+                    if isinstance(selected, EncryptedCredential):
+                        shared_credentials[declaration.name] = selected
                 except (NodeSecretUnavailableError, CredentialValueError):
                     continue
             return NodeSecretBundle(
                 registration=registration,
                 config=dict(contract.config),
                 secrets=secrets,
+                shared_credentials=shared_credentials,
             )
 
     async def _validate_selection(
@@ -489,6 +496,13 @@ class NodeSecretService(NodeSecretResolverPort):
     ) -> ResolvedNodeSecret:
         shared, records = await self._load_selection(uow, binding)
         selected = self._selected_record(binding, shared, records)
+        return self._resolve_selected(binding, selected)
+
+    def _resolve_selected(
+        self,
+        binding: _NodeSecretBinding,
+        selected: EncryptedCredential | Literal["deployment_default"] | None,
+    ) -> ResolvedNodeSecret:
         if isinstance(selected, EncryptedCredential):
             value, saved_config = self._credential_service().unseal_record_with_config(
                 selected, dependencies=binding.dependencies

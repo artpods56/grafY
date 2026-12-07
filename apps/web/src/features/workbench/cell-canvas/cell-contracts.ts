@@ -315,13 +315,15 @@ export interface CellSecretInputSpec {
  */
 export interface CellFieldOptionsSource {
   scope: string;
-  list: (fieldName: string) => Promise<NodeFieldOptions>;
+  refreshOnOpen?: boolean;
+  list: (fieldName: string, includeAll: boolean) => Promise<NodeFieldOptions>;
 }
 
 /** Lists one card's field choices, for the card that holds them. */
 export type CellFieldOptionsLister = (
   cardId: string,
   fieldName: string,
+  includeAll: boolean,
 ) => Promise<NodeFieldOptions>;
 
 export interface CellInstancePlugItem {
