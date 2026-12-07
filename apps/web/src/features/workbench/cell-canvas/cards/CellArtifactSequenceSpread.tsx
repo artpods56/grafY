@@ -419,7 +419,7 @@ function itemSurfaceFor(
     typeLabel: surface.typeLabel,
     filename: item?.label,
     byteSizeLabel: item?.byteSizeLabel,
-    imageUrl: item?.imageUrl ?? null,
+    imageUrl: item?.thumbnailUrl ?? item?.imageUrl ?? null,
     itemCount: surface.itemCount,
     workspaceId,
     ...(useLiveArtifact ? { artifact } : {}),

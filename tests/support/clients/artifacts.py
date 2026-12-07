@@ -111,6 +111,27 @@ class ArtifactsApi:
             headers=headers,
         )
 
+    def thumbnail(
+        self,
+        artifact_id: UUID,
+        *,
+        edge: int | None = None,
+        page: int | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Response:
+        """Fetch a small WebP of an image or PDF page; the body is not JSON."""
+
+        params = {
+            name: value
+            for name, value in (("edge", edge), ("page", page))
+            if value is not None
+        }
+        return self._client.get(
+            f"/v1/workspaces/{self._workspace_id}/artifacts/{artifact_id}/thumbnail",
+            params=params,
+            headers=headers,
+        )
+
     def download(
         self,
         artifact_id: UUID,

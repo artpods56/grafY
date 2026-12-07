@@ -33,6 +33,7 @@ from grafy_api.artifacts.content import ArtifactContentService
 from grafy_api.artifacts.authoring import ArtifactAuthoringService
 from grafy_api.artifacts.images import ArtifactImageService
 from grafy_api.artifacts.pdfs import ArtifactPdfService
+from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
 from grafy_api.artifacts.tiler_client import HttpTiler
 from grafy_shared.config.tiler import TilerConfig
 from grafy_api.artifacts.geo import ArtifactGeoService
@@ -55,6 +56,7 @@ class WorkbenchComponents:
     artifact_authoring: ArtifactAuthoringService
     artifact_images: ArtifactImageService
     artifact_pdfs: ArtifactPdfService
+    artifact_thumbnails: ArtifactThumbnailService
     artifact_tables: ArtifactTableService
     artifact_geo: ArtifactGeoService
     artifact_geo_tiles: ArtifactGeoTileService
@@ -227,6 +229,9 @@ def build_workbench_components(
         ),
         artifact_images=artifact_images,
         artifact_pdfs=ArtifactPdfService(uow, resolved_storage),
+        artifact_thumbnails=ArtifactThumbnailService(
+            uow, resolved_storage, artifact_images
+        ),
         artifact_tables=artifact_tables,
         artifact_geo=artifact_geo,
         artifact_geo_tiles=artifact_geo_tiles,

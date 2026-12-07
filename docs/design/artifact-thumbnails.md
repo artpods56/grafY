@@ -1,0 +1,62 @@
+# Artifact thumbnails
+
+Anything that shows a picture smaller than the stored file asks for a
+thumbnail: a card plate, the fanned backs of a sequence, a spread slot, a
+Library row and the Library preview tile. The route is
+`GET /v1/workspaces/{ws}/artifacts/{id}/thumbnail?edge=128|256|512|1024&page=N`
+and it answers a WebP whose longest side is at most `edge`.
+
+## What renders what
+
+One route, three renderers, chosen by the stored content type:
+
+- PNG, JPEG, WebP, GIF and BMP are decoded and resized in the API process
+  (`grafy_api/artifacts/thumbnails.py`). SVG is deliberately absent: the browser
+  already scales it, and the web client keeps painting its stored bytes.
+- A PDF page is rasterized by the same pdfium call as the PDF previews, at the
+  scale that fits `edge`, then encoded.
+- A TIFF is handed to the tiler, which already reads it window by window. The
+  old `/image/thumbnail` route stays for the TIFF viewer.
+
+Anything else is 415. A raster image has only page 0.
+
+## Cost control
+
+- The ETag derives from the stored sha256, byte size, page, edge and
+  `THUMBNAIL_RENDERER_VERSION`. A matching `If-None-Match` answers 304 before
+  the source is read. Bump the renderer version when the output changes for the
+  same source.
+- Responses are `private, max-age=300`, not `immutable`. An inline editor
+  rewrites an artifact's `sha256` under the same id, so a long max-age would
+  show a stale picture; revalidation by ETag is cheap and always right.
+- A process-local LRU holds rendered bytes up to a fixed budget, keyed by ETag.
+  It is keyed by digest rather than workspace, which leaks nothing: the artifact
+  is looked up in the caller's own workspace first, so only someone who may read
+  those bytes can hit the entry. It assumes one API process
+  (`require_single_api_owner`); a second process would only have a cold cache.
+- Concurrent requests for one picture share one render, and the render finishes
+  even if the request that started it disconnects. At most two sources decode at
+  once.
+- Sources over 64 MiB or 89 million pixels are refused with 413 rather than
+  decoded.
+
+## What stays full size
+
+The focus view zooms and pans, so it loads the stored picture:
+`plateImageUrl` in `CellArtifactCard.tsx` swaps the thumbnail for the content
+URL (or the PDF page raster) for a single artifact. A sequence's focused pages
+use `ArtifactStackItem.imageUrl`, the stored picture, while its spread slots use
+`thumbnailUrl`. A card's size is derived from the image's aspect ratio only, so
+sizing does not depend on which of the two it measured.
+
+`GET .../content` now answers with the stored digest as an ETag and
+`Cache-Control: private, no-cache`, so a repeat load is a 304. It only does so
+when the response is the stored bytes; table and GeoJSON-collection content is
+derived from them and carries no validator.
+
+## Not here
+
+Thumbnails are not persisted. If decode cost shows up, the next step is to write
+the rendered WebP next to the source in object storage, keyed by the same
+digest; that adds a lifecycle (deletion, export, backfill) the in-process cache
+avoids.

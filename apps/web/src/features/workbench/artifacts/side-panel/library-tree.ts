@@ -135,6 +135,20 @@ export function isBrowserRenderableImage(item: PlacedLibraryItem): boolean {
   return BROWSER_IMAGE_TYPES.has(mime);
 }
 
+/** Image formats the thumbnail route resizes. Other browser images show their stored bytes. */
+const THUMBNAIL_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "image/bmp",
+]);
+
+export function isThumbnailableImage(item: PlacedLibraryItem): boolean {
+  const mime = contentTypeOf(item).split(";")[0]?.trim() ?? "";
+  return THUMBNAIL_IMAGE_TYPES.has(mime);
+}
+
 /** Bytes a browser can show as text: the preview reads the head of these. */
 export function isItemText(item: PlacedLibraryItem): boolean {
   const contentType = contentTypeOf(item);
