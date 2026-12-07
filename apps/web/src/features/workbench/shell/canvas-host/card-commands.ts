@@ -23,6 +23,10 @@ import type {
   CellCardSurfaceData,
 } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
+import {
+  isInlineJsonArtifact,
+  isInlineScalarArtifact,
+} from "../../artifacts/artifact-renderers/inline-scalar-edit-session";
 import { isInlineEditableTextArtifact } from "../../artifacts/artifact-renderers/inline-text-edit-session";
 import { isInlineEditableTiffRegions } from "./PresenceAwareCellCanvas";
 
@@ -218,7 +222,9 @@ export function useCardCommands({
       if (!sourceRef) return;
       if (
         isInlineEditableTiffRegions(sourceRef) ||
-        isInlineEditableTextArtifact(sourceRef)
+        isInlineEditableTextArtifact(sourceRef) ||
+        isInlineScalarArtifact(sourceRef) ||
+        isInlineJsonArtifact(sourceRef)
       ) {
         setInlineEditingCardId(cardId);
       } else {
@@ -240,7 +246,9 @@ export function useCardCommands({
       if (!sourceRef) return;
       if (
         isInlineEditableTiffRegions(sourceRef) ||
-        isInlineEditableTextArtifact(sourceRef)
+        isInlineEditableTextArtifact(sourceRef) ||
+        isInlineScalarArtifact(sourceRef) ||
+        isInlineJsonArtifact(sourceRef)
       ) {
         const newCardId = duplicateArtifactCard(cardId, sourceRef);
         if (newCardId) setInlineEditingCardId(newCardId);

@@ -23,8 +23,15 @@ import {
   DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
   DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
   artifactTypeFor,
+  originBelongsToCard,
 } from "../artifacts/artifact-card";
+import {
+  niceStep,
+  roundToStep,
+} from "../artifacts/artifact-renderers/inline-scalar-edit-session";
+import { configFieldOfPort } from "../authoring/config-input-ports";
 import type { AuthoredGraphDocument } from "../authoring/graph-document";
+import { numericConfigProperty } from "../config-ui/config-schema";
 
 import type {
   AnnotationColorToken,
@@ -32,6 +39,7 @@ import type {
   ArtifactPreviewKind,
   ArtifactStackItem,
   CellCardSurfaceData,
+  NumericRange,
 } from "./cell-contracts";
 import {
   DEFAULT_ARTIFACT_HEIGHT_CELLS,
@@ -340,6 +348,67 @@ export function buildAgentCardsAndSurfaces(document: AuthoredGraphDocument): {
   return { cards, surfaces };
 }
 
+function inferNumericRange(
+  viewer: PresentationViewers[number],
+  origins: AuthoredGraphDocument["origins"],
+  specsByNode: ReadonlyMap<string, NodeSpec | undefined>,
+  isInteger: boolean,
+): NumericRange | undefined {
+  let range: NumericRange | undefined;
+  for (const origin of origins) {
+    if (!originBelongsToCard(origin, viewer.id, viewer.artifact_ref)) continue;
+    const field = configFieldOfPort(origin.to_port);
+    if (field === null) continue;
+    const schema = numericConfigProperty(
+      specsByNode.get(origin.to_node)?.config_schema,
+      field,
+    );
+    if (!schema) continue;
+
+    const lower = schema.minimum ?? schema.exclusiveMinimum;
+    const upper = schema.maximum ?? schema.exclusiveMaximum;
+    if (
+      lower === undefined ||
+      upper === undefined ||
+      !Number.isFinite(lower) ||
+      !Number.isFinite(upper) ||
+      lower >= upper
+    )
+      continue;
+
+    const stepUnit =
+      schema.multipleOf ??
+      (isInteger ? 1 : niceStep(upper / 100 - lower / 100));
+    if (!Number.isFinite(stepUnit) || stepUnit <= 0) continue;
+    const step = isInteger ? Math.ceil(stepUnit) : stepUnit;
+    let min = schema.minimum ?? roundToStep(lower + step, step, lower);
+    let max = schema.maximum ?? roundToStep(upper - step, step, upper);
+    if (
+      (schema.minimum === undefined && min <= lower) ||
+      (schema.maximum === undefined && max >= upper)
+    )
+      return undefined;
+    if (isInteger) {
+      min = Math.ceil(min);
+      max = Math.floor(max);
+    }
+    if (range) {
+      min = Math.max(range.min, min);
+      max = Math.min(range.max, max);
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max)
+      return undefined;
+    range = {
+      min,
+      max,
+      step: Math.max(range?.step ?? step, step),
+      label: range?.label ?? schema.title ?? field,
+      source: "config-port",
+    };
+  }
+  return range;
+}
+
 /**
  * Artifact cards: what each following card shows, sized by the picture it
  * paints or the layout its author left it at.
@@ -503,10 +572,20 @@ export function buildViewerCardsAndSurfaces(
         maxHeightCells: MAX_ARTIFACT_HEIGHT_CELLS,
       },
     });
+    const numericRange =
+      artifactTypeId === "scalar.integer" || artifactTypeId === "scalar.number"
+        ? inferNumericRange(
+            viewer,
+            document.origins,
+            specsByNode,
+            artifactTypeId === "scalar.integer",
+          )
+        : undefined;
     surfaces.set(viewer.id, {
       kind: "artifact",
       previewKind,
       artifactTypeId,
+      ...(numericRange ? { numericRange } : {}),
       typeLabel,
       ...(customTitle ? { customTitle } : {}),
       ...(itemCountLabel ? { dimensionsLabel: itemCountLabel } : {}),

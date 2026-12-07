@@ -385,7 +385,7 @@ describe("module architecture", () => {
   it("keeps extracted reducers free of the UI framework", () => {
     const reducers = allSourceFiles(SRC_ROOT)
       .map((file) => relative(file))
-      .filter((name) => name.endsWith("-reducer.ts"))
+      .filter((name) => /-(reducer|edit-session)\.ts$/.test(name))
       .filter((name) => !name.endsWith(".test.ts"))
       .filter((name) => name !== REDUCER_REACT_HOST);
     expect(reducers.length).toBeGreaterThan(0);

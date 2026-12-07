@@ -42,6 +42,10 @@ import {
   fetchCardText,
   formatCardText,
 } from "../../artifacts/artifact-renderers/card-text";
+import {
+  isInlineJsonArtifact,
+  isInlineScalarArtifact,
+} from "../../artifacts/artifact-renderers/inline-scalar-edit-session";
 import { CardTextBody } from "../../artifacts/artifact-renderers/card-text-body";
 import {
   INITIAL_INLINE_TEXT_EDIT_SESSION,
@@ -98,6 +102,8 @@ import {
   type CellCardBaseProps,
   type CellCardMenuItem,
 } from "./CellOperatorCard";
+import { InlineJsonArtifact } from "./InlineJsonArtifact";
+import { InlineScalarArtifact } from "./InlineScalarArtifact";
 
 /**
  * Artifact and collection cards on the cell canvas. Both are whole-cell
@@ -1748,6 +1754,7 @@ export function ArtifactPlatePreview({
           height={plateHeight}
           selected={interactive && selected}
           focused={interactive && focused}
+          punched={punched}
           interactive={interactive}
           interaction={interaction}
           onImageLoad={onImageLoad}
@@ -1773,6 +1780,7 @@ function ArtifactPreview({
   height,
   selected,
   focused = false,
+  punched = false,
   interactive = true,
   interaction,
   onImageLoad,
@@ -1786,6 +1794,7 @@ function ArtifactPreview({
   height: number;
   selected: boolean;
   focused?: boolean;
+  punched?: boolean;
   interactive?: boolean;
   interaction?: ArtifactViewerInteractionContext;
   onImageLoad?: (
@@ -1807,6 +1816,14 @@ function ArtifactPreview({
     }
     return pages.length > 1 ? pages : undefined;
   }, [focused, surface.stackItems]);
+  const onEditingChange = React.useCallback(
+    (next: boolean) => onSetInlineEditingCardId?.(next ? card.id : null),
+    [card.id, onSetInlineEditingCardId],
+  );
+  const onSaveArtifact = React.useCallback(
+    (nextRef: ArtifactRef) => onInlineArtifactSaved?.(card.id, nextRef),
+    [card.id, onInlineArtifactSaved],
+  );
   const alt = surface.filename ?? card.title;
   switch (surface.previewKind) {
     case "image":
@@ -2069,24 +2086,39 @@ function ArtifactPreview({
           surface.authorable &&
           !surface.producerLinked &&
           (surface.itemCount ?? 1) === 1 &&
-          isInlineEditableTextArtifact(artifact) &&
           onInlineArtifactSaved,
         );
+        const editorProps = {
+          cardTitle: card.title,
+          workspaceId,
+          artifact,
+          plateHeight: height,
+          selected,
+          canEditInline,
+          editing: interactive && inlineEditingCardId === card.id,
+          onEditingChange,
+          onSaveArtifact,
+        };
+        if (isInlineScalarArtifact(artifact)) {
+          return (
+            <InlineScalarArtifact
+              {...editorProps}
+              focused={focused}
+              numericRange={surface.numericRange ?? null}
+              punched={punched}
+              producerLinked={surface.producerLinked}
+            />
+          );
+        }
+        if (isInlineJsonArtifact(artifact)) {
+          return <InlineJsonArtifact {...editorProps} punched={punched} />;
+        }
         return (
           <LiveCardText
-            cardTitle={card.title}
-            workspaceId={workspaceId}
-            artifact={artifact}
-            plateHeight={height}
-            selected={selected}
+            {...editorProps}
             rendered={surface.previewKind === "markdown"}
-            canEditInline={canEditInline}
-            editing={interactive && inlineEditingCardId === card.id}
-            onEditingChange={(next) =>
-              onSetInlineEditingCardId?.(next ? card.id : null)
-            }
-            onSaveArtifact={(nextRef) =>
-              onInlineArtifactSaved?.(card.id, nextRef)
+            canEditInline={
+              canEditInline && isInlineEditableTextArtifact(artifact)
             }
           />
         );
