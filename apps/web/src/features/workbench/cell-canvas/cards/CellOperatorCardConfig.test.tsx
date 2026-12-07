@@ -229,6 +229,7 @@ describe("CellOperatorCard config interactions", () => {
 
   it("asks the family of a card's own field for its choices", async () => {
     const listOptions = vi.fn(async () => ({
+      curated: false,
       status: "ok" as const,
       options: [{ value: "vision-pro", label: null }],
       total_count: 1,
@@ -249,7 +250,7 @@ describe("CellOperatorCard config interactions", () => {
         .querySelector<HTMLButtonElement>('button[aria-label="Choose Model"]')
         ?.click();
     });
-    expect(listOptions).toHaveBeenCalledWith("node", "model");
+    expect(listOptions).toHaveBeenCalledWith("node", "model", false);
 
     const option = document.querySelector<HTMLElement>('[role="option"]');
     expect(option?.textContent).toBe("vision-pro");
@@ -261,6 +262,7 @@ describe("CellOperatorCard config interactions", () => {
 
   it("asks nothing of a field whose family offers no choices", () => {
     const listOptions = vi.fn(async () => ({
+      curated: false,
       status: "ok" as const,
       options: [],
       total_count: 0,

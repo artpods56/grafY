@@ -8,8 +8,7 @@ describe("artifactTypeColor", () => {
 
     expect(artifactTypeColor("table.data", fallback)).not.toBe(fallback);
     expect(artifactTypeColor("json.schema", fallback)).not.toBe(fallback);
-    expect(artifactTypeColor("prompt.message", fallback)).not.toBe(fallback);
-    expect(artifactTypeColor("llm.completion", fallback)).not.toBe(fallback);
+    expect(artifactTypeColor("json.data", fallback)).not.toBe(fallback);
     expect(artifactTypeColor("geo.map_document", fallback)).not.toBe(fallback);
   });
 

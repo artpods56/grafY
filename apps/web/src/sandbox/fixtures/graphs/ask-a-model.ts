@@ -1,23 +1,30 @@
 import type { AuthoredGraphDocument } from "@/features/workbench/authoring/graph-document";
 import { defaultNodeConfig } from "@/features/workbench/authoring/types";
 import {
-  ASK_A_MODEL_OPERATOR_ID,
+  EXTRACT_STRUCTURED_OPERATOR_ID,
   askAModelRegistry,
 } from "../ask-a-model-registry";
 
 const spec = askAModelRegistry.nodes.find(
-  (node) => node.operator_id === ASK_A_MODEL_OPERATOR_ID,
+  (node) => node.operator_id === EXTRACT_STRUCTURED_OPERATOR_ID,
 );
-if (!spec) throw new Error("The recorded registry is missing Ask a model");
+if (!spec) {
+  throw new Error("The recorded registry is missing Extract structured data");
+}
 
-export const ASK_A_MODEL_FIXTURE = "ask-a-model@1";
-export const ASK_A_MODEL_CARD_ID = "ask-model";
+export const EXTRACT_STRUCTURED_FIXTURE = "extract-structured@1";
+export const EXTRACT_STRUCTURED_CARD_ID = "extract-structured";
+
+/** @deprecated Use {@link EXTRACT_STRUCTURED_FIXTURE}. */
+export const ASK_A_MODEL_FIXTURE = EXTRACT_STRUCTURED_FIXTURE;
+/** @deprecated Use {@link EXTRACT_STRUCTURED_CARD_ID}. */
+export const ASK_A_MODEL_CARD_ID = EXTRACT_STRUCTURED_CARD_ID;
 
 export const askAModelDocument: AuthoredGraphDocument = {
-  name: "Ask a model",
+  name: "Extract structured data",
   nodes: [
     {
-      id: ASK_A_MODEL_CARD_ID,
+      id: EXTRACT_STRUCTURED_CARD_ID,
       kind: "builtin",
       operator_id: spec.operator_id,
       operator_version: spec.operator_version,
@@ -32,3 +39,5 @@ export const askAModelDocument: AuthoredGraphDocument = {
   origins: [],
   agents: [],
 };
+
+export const extractStructuredDocument = askAModelDocument;

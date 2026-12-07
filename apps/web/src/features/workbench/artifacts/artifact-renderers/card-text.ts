@@ -56,7 +56,8 @@ export function cardTextLimit(ref: ArtifactRef): number {
     ref.artifact_type === "scalar.boolean" ||
     ref.artifact_type === "scalar.integer" ||
     ref.artifact_type === "scalar.number" ||
-    ref.artifact_type === "json.raw"
+    ref.artifact_type === "json.raw" ||
+    ref.artifact_type === "json.data"
     ? CARD_TEXT_VALUE_BYTES
     : CARD_TEXT_BYTES;
 }

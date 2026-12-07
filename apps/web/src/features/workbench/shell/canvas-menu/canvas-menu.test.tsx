@@ -185,6 +185,58 @@ describe("useCanvasMenuTrigger", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it("prevents a trailing contextmenu fired after pointerup on a body portal", () => {
+    const { onOpen } = renderTrigger();
+
+    // Windows and Linux browsers fire contextmenu after pointerup, by which
+    // time the opened menu's portal backdrop sits under the cursor outside the
+    // canvas section.
+    pointer(el(".viewport"), "pointerdown", { x: 100, y: 80 });
+    pointer(document.body, "pointerup", { x: 100, y: 80 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    const lateContextMenu = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      el(".outside").dispatchEvent(lateContextMenu);
+    });
+    expect(lateContextMenu.defaultPrevented).toBe(true);
+
+    // A later right-click in a text field still gets the native menu.
+    pointer(el("input"), "pointerdown", { x: 10, y: 10 });
+    const nativeInField = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      el("input").dispatchEvent(nativeInField);
+    });
+    expect(nativeInField.defaultPrevented).toBe(false);
+  });
+
+  it("cancels the trailing suppressor when the next press starts in a text field", () => {
+    renderTrigger();
+
+    pointer(el(".viewport"), "pointerdown", { x: 100, y: 80 });
+    pointer(document.body, "pointerup", { x: 100, y: 80 });
+
+    // No trailing contextmenu arrived; the next right-press is in an input.
+    pointer(el("input"), "pointerdown", { x: 10, y: 10 });
+    const nativeInField = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      el("input").dispatchEvent(nativeInField);
+    });
+    expect(nativeInField.defaultPrevented).toBe(false);
+  });
+
   it("keeps the browser's menu in text fields and on chrome over the canvas", () => {
     const { onOpen } = renderTrigger();
 
@@ -432,6 +484,62 @@ describe("CanvasContextMenu cleanup actions", () => {
       tidy?.click();
     });
     expect(actions.tidy).toHaveBeenCalledTimes(1);
+  });
+
+  it("prevents the browser context menu on the open popup and its modal backdrop", async () => {
+    const actions = stubActions();
+    const selection: CanvasMenuSelection = {
+      count: 0,
+      workflowCount: 0,
+      canRun: false,
+      canDuplicate: false,
+      canDelete: false,
+      collect: null,
+      canTidy: false,
+      canCleanUpCanvas: false,
+      settings: null,
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await React.act(async () => {
+      root.render(
+        <CanvasContextMenu
+          request={{ point: { x: 120, y: 120 }, target: { kind: "pane" } }}
+          registry={null}
+          activeGraphId="g1"
+          canEdit={true}
+          selection={selection}
+          actions={actions}
+          onClose={() => undefined}
+        />,
+      );
+    });
+
+    const popup = document.querySelector('[role="menu"]');
+    expect(popup).not.toBeNull();
+    const onPopup = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      popup!.dispatchEvent(onPopup);
+    });
+    expect(onPopup.defaultPrevented).toBe(true);
+
+    const backdrop = document.querySelector("[data-base-ui-inert]");
+    expect(backdrop).not.toBeNull();
+    const onBackdrop = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      backdrop!.dispatchEvent(onBackdrop);
+    });
+    expect(onBackdrop.defaultPrevented).toBe(true);
   });
 });
 

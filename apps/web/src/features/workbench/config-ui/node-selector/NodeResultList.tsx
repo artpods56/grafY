@@ -11,6 +11,7 @@ import {
   catalogNodeKey,
   type CatalogNodeGroup,
 } from "../../authoring/node-catalog";
+import { providerCapabilityLabels } from "../../authoring/service-features";
 
 export const RESULTS_ID = "node-selector-results";
 
@@ -133,6 +134,8 @@ export function NodeResultList({
   function renderRow(spec: NodeSpec) {
     const key = catalogNodeKey(spec);
     const selected = key === activeKey;
+    const capabilities =
+      spec.role === "provider" ? providerCapabilityLabels(spec) : [];
     return (
       <div
         key={key}
@@ -153,9 +156,20 @@ export function NodeResultList({
         {...stylex.props(s.row, selected && s.rowSelected)}
       >
         <span {...stylex.props(s.rowTitle)}>{spec.title}</span>
-        {spec.description ? (
-          <span {...stylex.props(s.rowDescription)}>{spec.description}</span>
-        ) : null}
+        <span {...stylex.props(s.rowMeta)}>
+          {spec.description ? (
+            <span {...stylex.props(s.rowDescription)}>{spec.description}</span>
+          ) : null}
+          {capabilities.length > 0 ? (
+            <span {...stylex.props(s.capabilityRow)} aria-label="Supports">
+              {capabilities.map((label) => (
+                <span key={label} {...stylex.props(s.capabilityChip)}>
+                  {label}
+                </span>
+              ))}
+            </span>
+          ) : null}
+        </span>
       </div>
     );
   }
@@ -258,12 +272,36 @@ const s = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  rowMeta: {
+    minWidth: 0,
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+    gap: "4px",
+  },
   rowDescription: {
     minWidth: 0,
     overflow: "hidden",
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,
     textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  capabilityRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "4px",
+  },
+  capabilityChip: {
+    display: "inline-flex",
+    alignItems: "center",
+    height: "18px",
+    paddingInline: "6px",
+    borderRadius: "99px",
+    backgroundColor: tokens.colorSurfaceSunken,
+    color: tokens.colorMuted,
+    fontSize: "10px",
+    fontWeight: 600,
     whiteSpace: "nowrap",
   },
   empty: {

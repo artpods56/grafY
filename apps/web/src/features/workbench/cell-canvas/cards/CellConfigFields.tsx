@@ -685,18 +685,24 @@ function ScalarControl({
     !readOnly
   ) {
     const source = fieldOptions;
-    return floatAction(
+    return (
       <DynamicOptionsField
         field={field}
         label={<FieldLabel field={field} issue={issue} />}
+        labelAside={
+          labelAction ? (
+            <span {...stylex.props(s.labelAside)}>{labelAction}</span>
+          ) : undefined
+        }
         value={effective}
         issue={issue}
         readOnly={readOnly}
         cacheKey={`${source.scope}:${field.name}`}
-        listOptions={() => source.list(field.name)}
+        refreshOnOpen={source.refreshOnOpen}
+        listOptions={(includeAll) => source.list(field.name, includeAll)}
         xstyle={s.labelled}
         onChange={onChange}
-      />,
+      />
     );
   }
 

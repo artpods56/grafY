@@ -67,6 +67,7 @@ import {
   notProducedInputReasons,
   unsupportedOutputForPort,
   unsupportedOutputLabel,
+  unsupportedServiceInputForPort,
   type ProviderOutputEdge,
   type ProviderOutputNode,
   type ProviderOutputOrigin,
@@ -1032,7 +1033,15 @@ function mutedPortCaption(
   const targetPort = findInputPort(spec, port.id);
   if (!targetPort) return undefined;
   const blocked = exclusiveInputReason(targetPort, currentNode, edges, origins);
-  return blocked ? exclusiveInputLabel(blocked) : undefined;
+  if (blocked) return exclusiveInputLabel(blocked);
+  const unsupportedInput = unsupportedServiceInputForPort(
+    targetPort,
+    currentNode,
+    nodes,
+    edges,
+    origins,
+  );
+  return unsupportedInput?.reason;
 }
 
 export function graphCommandsFromCellMoves(

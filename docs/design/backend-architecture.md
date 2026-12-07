@@ -282,6 +282,15 @@ Workspace credential without being able to redirect it. Verification callbacks
 receive a pinned HTTP client that enforces deployment egress policy and refuses
 redirects.
 
+A node family can opt a provider kind into credential-level curation by naming
+which of its registered field-options callbacks can list choices using only
+the saved credential and its bound configuration. Workspace members who can
+manage secrets can load that catalog. Curated suggestions are stored separately
+from the sealed payload and verification state. A node bound to the credential
+offers the curated values by default and can request the live catalog through
+its own callback. Clearing a curated field restores the live catalog as its
+default.
+
 The node secret resolver follows the Graph's binding to a Workspace credential
 or an explicitly selected deployment default. An unbound slot cannot resolve a
 key. Bindings stay outside the collaborative document. Deleting a credential

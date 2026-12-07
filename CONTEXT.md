@@ -284,13 +284,15 @@ _Avoid_: execution, workflow run
 ### Provider credential
 
 A Provider credential belongs to exactly one Workspace. Workspace members with
-`manage_secrets` can create, rotate, verify, and delete credentials; members
-with `view_project` can list them. A node secret binding selects a Workspace
+`manage_secrets` can create, rotate, verify, and delete credentials and curate
+field suggestions for supported providers. Members with `view_project` can
+list credentials. A node secret binding selects a Workspace
 credential or an explicitly selected deployment default. An unbound slot has
 no usable key. Members with `edit_project` can change the binding, and members
 with `start_run` can run using it. There are
 no personal credential scopes or per-user node overrides. A Personal Workspace
-keeps its credentials private through Workspace membership.
+keeps its credentials private through Workspace membership. Curated suggestions
+are optional. A Graph editor can still ask for all live provider options.
 
 ### Library artifact
 
@@ -471,12 +473,6 @@ secrets, arbitrary proxy targets, redirects, and browser-forwarded credentials
 are outside this contract. Attribution remains attached to the source and is
 carried into the renderer.
 
-### Prompt message
-
-A provider-neutral conversation message containing a `system` or `identity.py` role,
-text, and optional ordered image artifact references. It never embeds or copies
-image bytes. System messages cannot carry images.
-
 ### JSON Schema
 
 A provider-neutral Draft 2020-12 object schema stored as serialized JSON text in
@@ -488,6 +484,21 @@ the parent, so canvas composition occurs at reusable object boundaries rather
 than exposing every JSON Schema token as a node. A runtime schema does not create
 a new artifact type or dynamic output ports; provider results remain fixed typed
 envelopes containing schema-governed JSON objects.
+
+### Structured data
+
+`json.data@1` is one JSON object stored directly as the artifact's inline payload.
+There is no `value` wrapper. The type declares no export format of its own; the
+artifact HTTP adapter already offers `json` for every inline payload.
+
+### Structured extractor
+
+`extract.structured@1` reads text, an image, a PDF, or text together with a
+document and returns one JSON object checked against a JSON Schema. A `None`
+cache revision bypasses ProviderCache. The builtin `extract.structured` node
+calls one extractor once. `extract.from_table` calls it once per source row,
+with a concurrency limit and an optional provider cache. Provider engines stay
+in the `external.llm` Plugin.
 
 ### Node
 
@@ -597,7 +608,7 @@ subscriptions (`catalog_visible: false`), so existing saved Projects hydrate
 and run cleanly. An operator id absent from the deployment registry is a
 compile error.
 
-Grafy's builtin families contain broadly reusable, dependency-light, vendor-neutral operations: Image, Sequence, Value, Text, Schema, Table, File, and OCR. A builtin artifact type must have precise, producer-neutral meaning and be independently reusable. A builtin node must be broadly reusable, deterministic, dependency-light, and must not duplicate projection, conversion, mapping, or other edge/runtime behavior.
+Grafy's builtin families contain broadly reusable, dependency-light, vendor-neutral operations: Image, Sequence, Value, Text, Schema, Extract, Table, File, and OCR. A builtin artifact type must have precise, producer-neutral meaning and be independently reusable. A builtin node must be broadly reusable, deterministic, dependency-light, and must not duplicate projection, conversion, mapping, or other edge/runtime behavior.
 Image owns the producer-neutral `image.raster@1` artifact, its storage writer, and the deterministic decode that turns a `file.png@1` or `file.tiff@1` artifact into a raster. Table owns
 the producer-neutral `table.data@1` artifact: stable ordered columns with
 duplicate-friendly display titles, declared value types, and rectangular rows
@@ -605,15 +616,15 @@ keyed by column id, plus generic Markdown table extraction (`table.extract_from_
 
 Sequence provides `Collect<T>`, Count, Slice, and Pick item; image- and
 text-specific collectors are not separate builtin nodes. Schema provides one
-recursive JSON Schema Builder, and the LLM Plugin provides deterministic
-prompt-message construction; provider-backed execution stays in the
+recursive JSON Schema Builder. Extract turns text, images, PDFs, and table
+rows into schema-checked JSON; provider-backed execution stays in the
 `external.llm` Plugin. Plugin families provide vendor/gateway providers, heavy
 native-dependency domains, and experimental project-specific vertical pipelines
 through the same registry as the builtin families.
 
 ### Service contract
 
-A nominal protocol under `grafy_core.contracts` registered with an id, version and title (such as `DocumentOcr` / `ocr.document@1`, `TextBoxDetector` / `ocr.box_detector@1`, and `CropTextReader` / `ocr.crop_reader@1`). A class implements the contract only by subclassing it; a matching method name is not enough. The object that satisfies it is built while a consumer runs and is gone when that computation ends. It is never an artifact: it is never stored, never logged, and never part of metadata. Contracts whose consumers cache per-tile or per-crop calls expose `cache_identity()` returning deployment, optional immutable revision, and request options; a `None` revision bypasses the provider cache.
+A nominal protocol under `grafy_core.contracts` registered with an id, version and title (such as `DocumentOcr` / `ocr.document@1`, `TextBoxDetector` / `ocr.box_detector@1`, `CropTextReader` / `ocr.crop_reader@1`, and `StructuredExtractor` / `extract.structured@1`). A class implements the contract only by subclassing it; a matching method name is not enough. The object that satisfies it is built while a consumer runs and is gone when that computation ends. It is never an artifact: it is never stored, never logged, and never part of metadata. Contracts whose consumers cache per-tile or per-crop calls expose `cache_identity()` returning deployment, optional immutable revision, and request options; a `None` revision bypasses the provider cache.
 _Avoid_: DI service, capability provider object
 
 ### Service port
@@ -736,9 +747,9 @@ the contract.
 
 Ordered sequence consumers that need cross-item context receive a `direct` MANY
 input and execute once. `map` is reserved for invocations whose items are
-independent; it never assembles items into one value, so mapping prompt messages
-into a completion runs one single-message conversation per message rather than
-building one conversation. Node results are whole-node entries in the result
+independent; it never assembles items into one value. Mapping a sequence of
+pages into one reader runs one read per page rather than handing the reader
+the whole sequence at once. Node results are whole-node entries in the result
 store; each finished item is also remembered on its own (see Result store), so a
 mapped step that stopped or failed part way reads only its unfinished items when
 it runs again.

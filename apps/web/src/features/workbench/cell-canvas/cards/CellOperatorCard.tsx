@@ -2642,18 +2642,23 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const groups = surface.instancePlugGroups ?? [];
   const configFields = surface.configFields ?? [];
   const secretInputs = surface.secretInputs ?? [];
-  // A field's choices were listed against the keys this card held, so the
-  // listing goes stale with that binding and with nothing else.
   const fieldOptionsScope = fieldOptionCacheScope(card.id, secretInputs);
+  // Preferences can change without a binding change or a new Graph head.
+  const refreshFieldOptions = secretInputs.some(
+    ({ vault }) =>
+      vault === undefined || vault.status.shared_binding_mode === "credential",
+  );
   const fieldOptions: CellFieldOptionsSource | undefined = React.useMemo(
     () =>
       onListFieldOptions
         ? {
             scope: fieldOptionsScope,
-            list: (fieldName: string) => onListFieldOptions(card.id, fieldName),
+            refreshOnOpen: refreshFieldOptions,
+            list: (fieldName, includeAll) =>
+              onListFieldOptions(card.id, fieldName, includeAll),
           }
         : undefined,
-    [card.id, fieldOptionsScope, onListFieldOptions],
+    [card.id, fieldOptionsScope, refreshFieldOptions, onListFieldOptions],
   );
   const appendix = surface.appendix ?? null;
 

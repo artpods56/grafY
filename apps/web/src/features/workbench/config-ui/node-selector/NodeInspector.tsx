@@ -40,6 +40,7 @@ import {
   fieldTypeLabel,
   portKey,
 } from "../CatalogNodePreview";
+import { providerCapabilityLabels } from "../../authoring/service-features";
 import {
   compatibleNodesForPort,
   type CompatibleNode,
@@ -272,6 +273,7 @@ function PortChips({
   spec: NodeSpec;
   registry: NodeRegistry;
 }) {
+  const capabilities = providerCapabilityLabels(spec);
   return (
     <div {...stylex.props(s.flow)}>
       <PortChipGroup
@@ -286,6 +288,18 @@ function PortChips({
         registry={registry}
         none="Nothing. This step ends the work."
       />
+      {capabilities.length > 0 ? (
+        <div {...stylex.props(s.flowRow)}>
+          <span {...stylex.props(s.flowLabel)}>Supports</span>
+          <span {...stylex.props(s.chips)}>
+            {capabilities.map((label) => (
+              <span key={label} {...stylex.props(s.chip)}>
+                {label}
+              </span>
+            ))}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -704,7 +718,7 @@ const s = stylex.create({
     fontSize: tokens.fontSizeSm,
   },
   flowLabel: {
-    width: "44px",
+    width: "58px",
     flexShrink: 0,
     color: tokens.colorSubtle,
     fontSize: tokens.fontSizeXs,

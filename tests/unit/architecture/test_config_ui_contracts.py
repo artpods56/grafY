@@ -2,7 +2,8 @@ import pytest
 from grafy_api.services.families import build_application_registry
 from grafy_core.config_ui import validate_config_ui_schema
 from grafy_plugin_gis.nodes import VectorLayerConfig
-from grafy_plugin_llm.openai_compatible import OpenAICompatibleConfig
+from grafy_plugin_llm.structured_extractor import LlmStructuredExtractorConfig
+from grafy_workbench.extract.nodes import ExtractFromTableConfig
 from grafy_plugin_table.nodes import TableImportConfig
 from grafy_plugin_map_toponyms.label_studio import ExportLabelStudioConfig
 from grafy_plugin_map_toponyms.text_regions import DetectTextConfig, TiffTextRegions
@@ -72,7 +73,7 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
             },
         ),
         (
-            OpenAICompatibleConfig,
+            LlmStructuredExtractorConfig,
             {
                 "temperature": {"x-grafy-advanced": True, "x-grafy-widget": "slider"},
                 "reasoning_effort": {
@@ -85,12 +86,25 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                         "high": "High",
                     },
                 },
-                "schema_name": {
-                    "x-grafy-visible-when": {"portConnected": "json_schema"}
-                },
-                "strict": {
+                "strict_schema": {
+                    "x-grafy-advanced": True,
                     "x-grafy-widget": "switch",
-                    "x-grafy-visible-when": {"portConnected": "json_schema"},
+                },
+                "system_prompt": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-widget": "textarea",
+                },
+            },
+        ),
+        (
+            ExtractFromTableConfig,
+            {
+                "keep_empty_rows": {
+                    "x-grafy-widget": "switch",
+                    "x-grafy-visible-when": {
+                        "field": "explode_field",
+                        "truthy": True,
+                    },
                 },
             },
         ),
