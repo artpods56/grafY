@@ -7,6 +7,7 @@ from grafy_api.v1.routes.artifacts.dependencies import (
     artifact_geo_service,
     artifact_geo_tile_service,
     artifact_table_service,
+    artifact_thumbnail_service,
 )
 from grafy_api.v1.routes.auth.dependencies import browser_actor, workspace_actor
 from grafy_api.v1.routes.catalog.dependencies import plugin_registry
@@ -32,6 +33,7 @@ def workbench_dependency_overrides(
         artifact_content_service: lambda: components.artifact_content,
         artifact_image_service: lambda: components.artifact_images,
         artifact_table_service: lambda: components.artifact_tables,
+        artifact_thumbnail_service: lambda: components.artifact_thumbnails,
         artifact_geo_service: lambda: components.artifact_geo,
         artifact_geo_tile_service: lambda: components.artifact_geo_tiles,
         library_service: lambda: components.library,

@@ -31,14 +31,20 @@ async def list_nodes(
         str | None,
         Field(description="Case-insensitive filter on id, title, or description"),
     ] = None,
+    task: Annotated[
+        str | None,
+        Field(description="Only the nodes of this task slug (see list_tasks)"),
+    ] = None,
 ) -> list[dict[str, Any]]:
-    """The node catalog: operator ids, versions, titles and port types."""
+    """The node catalog: operator ids, versions, titles, tasks and port types."""
     async with grafy() as (client, workspace_id):
         catalog = await client.catalog.get(workspace_id)
     needle = None if query is None else query.lower()
     listed: list[dict[str, Any]] = []
     for node in catalog.nodes:
         if not node.catalog_visible:
+            continue
+        if task is not None and task not in node.task_slugs:
             continue
         text = f"{node.operator_id} {node.title} {node.description}".lower()
         if needle is not None and needle not in text:
@@ -49,6 +55,7 @@ async def list_nodes(
                 "operator_version": node.operator_version,
                 "plugin_slug": node.plugin_slug,
                 "title": node.title,
+                "tasks": list(node.task_slugs),
                 "description": node.description[:300],
                 "inputs": [_port_summary(port) for port in node.inputs],
                 "outputs": [_port_summary(port) for port in node.outputs],
@@ -93,9 +100,34 @@ async def list_packs() -> list[dict[str, Any]]:
     return [dump(pack) for pack in catalog.packs]
 
 
+async def list_tasks() -> list[dict[str, Any]]:
+    """What a user can set out to do here, grouped by area.
+
+    Each task names its nodes in the order a graph usually uses them, and the
+    service contracts whose providers are its engines. Pass a task slug to
+    `list_nodes` to see only its nodes. Tasks of unsubscribed packs are left out.
+    """
+    async with grafy() as (client, workspace_id):
+        catalog = await client.catalog.get(workspace_id)
+    titles = {area.slug: area.title for area in catalog.areas}
+    return [
+        {
+            "slug": task.slug,
+            "title": task.title,
+            "area": titles.get(task.area, task.area),
+            "description": task.description,
+            "operator_ids": list(task.operator_ids),
+            "engines": [f"{key.id}@{key.version}" for key in task.engine_contracts],
+        }
+        for task in catalog.tasks
+        if task.catalog_visible
+    ]
+
+
 TOOLS: Final = (
     tool(get_workspace, READ, tags={"discovery"}),
     tool(list_nodes, READ, tags={"discovery"}),
     tool(describe_node, READ, tags={"discovery"}),
     tool(list_packs, READ, tags={"discovery"}),
+    tool(list_tasks, READ, tags={"discovery"}),
 )

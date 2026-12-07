@@ -5,11 +5,14 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    JSON,
     LargeBinary,
     String,
     Table,
     Uuid,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 
 from grafy_persistence.column_types import UTCDateTime
 
@@ -32,6 +35,12 @@ credentials = Table(
     Column("aad_version", Integer, nullable=False),
     Column("nonce", LargeBinary(12), nullable=False),
     Column("ciphertext", LargeBinary(), nullable=False),
+    Column(
+        "preferences",
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        server_default=text("'{}'"),
+    ),
     Column(
         "verification_status", String(32), nullable=False, server_default="unverified"
     ),

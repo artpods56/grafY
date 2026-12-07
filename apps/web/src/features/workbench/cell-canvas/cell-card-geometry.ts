@@ -8,6 +8,9 @@ import type {
 } from "./cell-contracts";
 import { placeShelves, type ShelfPlacement } from "./cell-config-plan";
 import {
+  CARD_PLATE_BOTTOM_INSET,
+  CARD_PLATE_INSET_X,
+  CARD_PLATE_TOP,
   CELL_SIZE,
   FIRST_PORT_ROW,
   PORT_ROW_PITCH,
@@ -235,4 +238,13 @@ export function annotationColorVars(color: AnnotationColorToken): {
     fill: `light-dark(color-mix(in oklab, ${hue} 9%, transparent), color-mix(in oklab, ${hue} 14%, transparent))`,
     text: `light-dark(color-mix(in oklab, ${hue} 70%, ${tokens.colorText}), color-mix(in oklab, ${hue} 55%, ${tokens.colorText}))`,
   };
+}
+
+export function schemaInlineFits(
+  card: Pick<CellCardModel, "widthCells" | "heightCells">,
+): boolean {
+  const width = card.widthCells * CELL_SIZE - CARD_PLATE_INSET_X * 2;
+  const height =
+    card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
+  return width >= 200 && height >= 126;
 }

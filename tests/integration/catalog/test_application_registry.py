@@ -51,7 +51,7 @@ def test_same_catalog_in_every_environment_without_releases(
         assert nodes["gis.map.raster_layer"]["origin"] == "builtin"
         assert nodes["image.draw_regions"]["origin"] == "builtin"
         assert (
-            nodes["llm.openai_compatible.chat_completion"]["secret_inputs"][0]["name"]
+            nodes["llm.structured_extractor.provider"]["secret_inputs"][0]["name"]
             == "api_key"
         )
         assert not any(operator.startswith(("python.", "sql.")) for operator in nodes)

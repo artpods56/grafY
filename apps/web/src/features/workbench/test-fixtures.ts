@@ -1,5 +1,6 @@
 import type {
   CatalogPack,
+  CatalogTask,
   NodeSpec,
   Port,
   ServiceContractKey,
@@ -78,6 +79,21 @@ export function packFixture(overrides: Partial<CatalogPack> = {}): CatalogPack {
   };
 }
 
+export function taskFixture(overrides: Partial<CatalogTask> = {}): CatalogTask {
+  return {
+    slug: "work_with_text",
+    title: "Work with text",
+    description: "Enter and change text.",
+    area: "documents",
+    operator_ids: [],
+    engine_contracts: [],
+    pack_slugs: ["essentials"],
+    includes_project_graphs: false,
+    catalog_visible: true,
+    ...overrides,
+  };
+}
+
 export function nodeSpecFixture(
   options: Pick<NodeSpec, "operator_id"> & Partial<NodeSpec>,
 ): NodeSpec {
@@ -91,6 +107,7 @@ export function nodeSpecFixture(
     description: "",
     operator_version: 1,
     pack_slugs: [],
+    task_slugs: [],
     plugin_slug: "test",
     origin: "builtin",
     config_schema: {},

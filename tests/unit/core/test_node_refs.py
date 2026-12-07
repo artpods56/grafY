@@ -48,7 +48,7 @@ def test_plugin_node_kind_is_rejected() -> None:
     with pytest.raises(ValidationError, match="kind"):
         _node(
             kind="plugin",
-            operator_id="llm.openai_compatible.chat_completion",
+            operator_id="llm.structured_extractor.provider",
         )
 
 

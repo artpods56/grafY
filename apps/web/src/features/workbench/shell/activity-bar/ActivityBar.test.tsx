@@ -64,16 +64,27 @@ function item(container: HTMLElement, name: string): HTMLButtonElement {
 }
 
 describe("ActivityBar", () => {
-  it("lists Files, Steps, Runs, then Help, Settings and Account", () => {
+  it("lists Files, Nodes, Steps, Runs, then Help, Settings and Account", () => {
     const { container } = renderBar();
     const nav = container.querySelector('nav[aria-label="Project panels"]');
     expect(
       [...nav!.querySelectorAll("button")].map((button) =>
         button.getAttribute("aria-label"),
       ),
-    ).toEqual(["Files", "Steps", "Runs", "Help", "Settings", "Account menu"]);
-    expect(item(container, "Steps").getAttribute("aria-keyshortcuts")).toBe(
+    ).toEqual([
+      "Files",
+      "Nodes",
+      "Steps",
+      "Runs",
+      "Help",
+      "Settings",
+      "Account menu",
+    ]);
+    expect(item(container, "Nodes").getAttribute("aria-keyshortcuts")).toBe(
       "Alt+2",
+    );
+    expect(item(container, "Steps").getAttribute("aria-keyshortcuts")).toBe(
+      "Alt+3",
     );
   });
 

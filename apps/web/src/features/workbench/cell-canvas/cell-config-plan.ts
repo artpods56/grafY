@@ -30,6 +30,7 @@ import {
 } from "../config-ui/field-footprints";
 
 import type {
+  CellConfigBinding,
   CellConfigFieldKind,
   CellConfigFieldSpec,
 } from "./cell-contracts";
@@ -528,6 +529,7 @@ function schemaEntry(
   config: Readonly<Record<string, unknown>>,
   context: ConfigRowContext,
   issue: string | undefined,
+  binding: CellConfigBinding | undefined,
 ): CellConfigFieldSpec {
   const kind = COARSE_KINDS[configControlKind(field)];
   const saved = config[field.name];
@@ -549,6 +551,7 @@ function schemaEntry(
     schemaField: field,
     rawValue: saved,
     ...(issue ? { issue } : {}),
+    ...(binding ? { binding } : {}),
   };
 }
 
@@ -563,6 +566,9 @@ function schemaEntry(
  * below the fields the click revealed. An advanced field the person changed,
  * or one with something to fix, is never folded away: it shows under the row
  * while the rest stay hidden.
+ *
+ * `fields` are the ones drawn inline: a setting in the card's port band (wired,
+ * or promoted) is left out by the caller, so it is never drawn twice.
  */
 export function buildSchemaConfigEntries({
   fields,
@@ -570,12 +576,15 @@ export function buildSchemaConfigEntries({
   issues = [],
   connectedPorts,
   sections,
+  bindings,
 }: {
   fields: readonly SchemaField[];
   config: Readonly<Record<string, unknown>>;
   issues?: readonly ConfigValidationIssue[];
   connectedPorts?: ConnectedInputPortMap;
   sections?: Readonly<Record<string, boolean>>;
+  /** Inline settings an edge or an origin may fill, by field name. */
+  bindings?: ReadonlyMap<string, CellConfigBinding>;
 }): CellConfigFieldSpec[] {
   const context: ConfigRowContext = { sections, connectedPorts };
   const visible = visibleSchemaFields(
@@ -590,6 +599,14 @@ export function buildSchemaConfigEntries({
       issueByField.set(issue.fieldName, issue.message);
     }
   }
+  const entryFor = (field: SchemaField) =>
+    schemaEntry(
+      field,
+      config,
+      context,
+      issueByField.get(field.name),
+      bindings?.get(field.name),
+    );
   // The row counts the loose advanced fields, which are exactly the ones its
   // fold holds. A named group is a container of its own, so a field it carries
   // stays with the group instead of being counted here and shown nowhere.
@@ -637,9 +654,7 @@ export function buildSchemaConfigEntries({
       if (!open) continue;
     }
     for (const field of segment.fields) {
-      entries.push(
-        schemaEntry(field, config, context, issueByField.get(field.name)),
-      );
+      entries.push(entryFor(field));
     }
   }
 
@@ -659,9 +674,7 @@ export function buildSchemaConfigEntries({
       },
     });
     for (const field of foldShown) {
-      entries.push(
-        schemaEntry(field, config, context, issueByField.get(field.name)),
-      );
+      entries.push(entryFor(field));
     }
   }
 

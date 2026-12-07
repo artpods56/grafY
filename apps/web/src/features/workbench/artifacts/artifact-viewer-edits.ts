@@ -41,6 +41,22 @@ export function withViewerMode(
   };
 }
 
+export function withViewerTitle(
+  state: ArtifactViewerCanvasState,
+  nodeId: string,
+  title: string | null,
+): ArtifactViewerCanvasState {
+  const normalized = title?.trim() || null;
+  return {
+    ...state,
+    nodes: state.nodes.map((node) =>
+      node.id === nodeId
+        ? { ...node, data: { ...node.data, title: normalized } }
+        : node,
+    ),
+  };
+}
+
 export function withViewerEdge(
   state: ArtifactViewerCanvasState,
   edgeId: string,
@@ -256,6 +272,7 @@ export function duplicateArtifactViewers(
             data: {
               layout: node.data.layout,
               mode: node.data.mode,
+              ...(node.data.title ? { title: node.data.title } : {}),
               artifactRef: node.data.artifactRef,
             },
           },

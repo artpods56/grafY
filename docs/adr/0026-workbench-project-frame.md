@@ -8,12 +8,13 @@ Inside a Project (`/workspaces/{slug}/projects/{id}`, `/new` included) the
 Workspace rail is not drawn. The Project brings its own frame: a 48px project
 bar across the top (◆ All projects, the Workspace crumb, the Project name and
 menu, Graph ▾, sync status, presence), a 64px activity bar down the start edge
-(Files · Steps · Runs, then Help, Settings and Account), one panel host beside
+(Files · Nodes · Steps · Runs, then Help, Settings and Account), one panel host beside
 it, and the canvas in what is left. `WorkspaceLayout` sets
 `:root[data-frame="project"]`, which makes `--grafy-rail-width` 64 (0 on the
 compact tier). On compact (≤ 720 wide or ≤ 500 tall) the frame is a 52px bar
 (‹ · title block · Run), a tab bar (Files · Steps · ＋ · Runs) that a selection
-swaps for the selection action bar, and panels as non-modal bottom sheets.
+swaps for the selection action bar, and panels as non-modal bottom sheets. The
+compact tab bar has no Nodes tab: its ＋ opens the Add sheet (ADR 0029).
 
 ## Decisions
 
@@ -29,8 +30,9 @@ swaps for the selection action bar, and panels as non-modal bottom sheets.
   a non-modal overlay over the canvas edge, with no scrim. The panel never
   opens by itself: the 1280px first-visit rule is deleted, and
   `--grafy-side-panel-width` is set only by `:root[data-side-panel="open"]`.
-- **Fixed panel views.** The views are the union `"files" | "steps" | "runs"`,
-  one module each under `shell/panels/{files,steps,runs}/`, each exporting
+- **Fixed panel views.** The views are the union
+  `"files" | "nodes" | "steps" | "runs"`, one module each under
+  `shell/panels/{files,nodes,steps,runs}/`, each exporting
   `{ titleKey, icon, Body, badge? }`. A slice that rebuilds a panel changes
   only its own module; the activity bar reads badges from the modules. An
   unknown stored view reads as Files.

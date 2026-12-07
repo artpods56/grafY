@@ -77,7 +77,10 @@ There is no first-visit rule: the panel starts closed at every width. From
 least 480 of the canvas shows beside it (`shell/layout/frame-layout.ts`). At 721–860 it is a non-modal overlay over
 the canvas edge, with no scrim, and Escape closes it. On the compact tier it is
 a full-width overlay until the compact frame's sheets replace it. The views are
-Files, Steps and Runs, one module each under `shell/panels/`.
+Files, Nodes, Steps and Runs, one module each under `shell/panels/`. Nodes is
+the catalog by Area and Task (ADR 0029): a row opens in place to say what the
+node takes, gives and runs on, Add places it where new nodes go, and a drag
+places it under the pointer (`authoring/node-drag.ts`).
 
 ## 3. Anatomy
 

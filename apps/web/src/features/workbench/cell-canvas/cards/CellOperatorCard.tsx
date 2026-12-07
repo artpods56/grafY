@@ -16,6 +16,8 @@ import {
   Plus,
   Square,
   Trash2,
+  Undo2,
+  Unlink,
   X,
 } from "lucide-react";
 
@@ -277,6 +279,27 @@ const s = stylex.create({
   // A selected node's title opens the swap list on a click.
   titleSwappable: { cursor: "pointer" },
   titleHidden: { visibility: "hidden" },
+  titleInput: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: "48px",
+    maxWidth: "100%",
+    boxSizing: "border-box",
+    height: "18px",
+    margin: 0,
+    paddingInline: "8px",
+    borderRadius: tokens.radiusMd,
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: tokens.colorAccentBorder,
+    backgroundColor: tokens.colorSurface,
+    color: tokens.colorText,
+    fontFamily: "inherit",
+    fontSize: "12px",
+    fontWeight: 500,
+    lineHeight: "16px",
+    outline: "none",
+  },
   // At rest only the title floats above the plate. Selected and at rest, or
   // while the "⋯" menu is open, the header's actions (run, status, sizes,
   // counts, then the "⋯") fade in together beside the title.
@@ -665,6 +688,16 @@ const s = stylex.create({
   },
   portSlotInputDrop: { pointerEvents: "auto" },
   portSlotOutput: { justifyContent: "flex-end", marginInlineStart: "auto" },
+  /** Where a config port's value comes from, beside its tab. */
+  configPortSource: {
+    minWidth: 0,
+    flexShrink: 1,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+  },
   portAffordanceRow: {
     minWidth: 0,
     display: "flex",
@@ -1146,11 +1179,27 @@ export function statusDotStyle(
   }
 }
 
+export interface CellCardTitleEditor {
+  value: string;
+  placeholder: string;
+  ariaLabel: string;
+  maxLength?: number;
+  onChange: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
 export interface CellCardShellProps extends CellCardBaseProps {
   kind: CellCardKind;
   state: CellCardState;
   /** Defaults to `card.ports`; the operator adds its instance plugs. */
   ports?: readonly CellPort[];
+  /** Override whether the title pill refuses to shrink; defaults to `kind === "artifact"`. */
+  titleFixed?: boolean;
+  /** Double-clicking the title pill itself (does not trigger header focus). */
+  onTitleDoubleClick?: (cardId: string) => void;
+  /** Inline title editor rendered in place of the title pill while renaming. */
+  titleEditor?: CellCardTitleEditor | null;
   /** Marks after the title in the floating header, shown while selected. */
   headerExtra?: React.ReactNode;
   /** Quiet facts after the title in the floating header, always shown. */
@@ -1205,6 +1254,9 @@ export function CellCardShell({
   onConnectPorts,
   onFocusCard,
   onTitleClick,
+  onTitleDoubleClick,
+  titleEditor = null,
+  titleFixed,
   titleHidden = false,
   focused = false,
   headerExtra,
@@ -1294,6 +1346,21 @@ export function CellCardShell({
         }
       : undefined;
 
+  const titleInputRef = React.useRef<HTMLInputElement | null>(null);
+  const titleCancelRef = React.useRef(false);
+  const titleEditing = titleEditor !== null;
+  React.useEffect(() => {
+    if (!titleEditing) {
+      titleCancelRef.current = false;
+      return;
+    }
+    const input = titleInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [titleEditing]);
+  const keepTitleFixed = titleFixed ?? kind === "artifact";
+
   return (
     <div
       data-cell-card="true"
@@ -1334,21 +1401,66 @@ export function CellCardShell({
           focused && s.focusedTouch,
         )}
       >
-        <span
-          data-card-title={active ? "selected" : "rest"}
-          title={card.title}
-          {...titleClick}
-          {...stylex.props(
-            s.title,
-            kind === "artifact" && s.titleFixed,
-            active && s.titleSelected,
-            shareTitle && s.titleShare,
-            onTitleClick && !focused && selected && s.titleSwappable,
-            titleHidden && s.titleHidden,
-          )}
-        >
-          {card.title}
-        </span>
+        {titleEditor ? (
+          <input
+            ref={titleInputRef}
+            type="text"
+            data-card-title-input="true"
+            aria-label={titleEditor.ariaLabel}
+            value={titleEditor.value}
+            placeholder={titleEditor.placeholder}
+            maxLength={titleEditor.maxLength}
+            onPointerDown={stopCardDrag}
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onChange={(event) => titleEditor.onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.stopPropagation();
+                titleCancelRef.current = true;
+                titleEditor.onCommit();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                titleCancelRef.current = true;
+                titleEditor.onCancel();
+              }
+            }}
+            onBlur={() => {
+              if (titleCancelRef.current) {
+                titleCancelRef.current = false;
+                return;
+              }
+              titleEditor.onCommit();
+            }}
+            {...stylex.props(s.titleInput)}
+          />
+        ) : (
+          <span
+            data-card-title={active ? "selected" : "rest"}
+            title={card.title}
+            {...titleClick}
+            onDoubleClick={
+              onTitleDoubleClick
+                ? (event) => {
+                    event.stopPropagation();
+                    onTitleDoubleClick(card.id);
+                  }
+                : undefined
+            }
+            {...stylex.props(
+              s.title,
+              keepTitleFixed && s.titleFixed,
+              active && s.titleSelected,
+              shareTitle && s.titleShare,
+              onTitleClick && !focused && selected && s.titleSwappable,
+              titleHidden && s.titleHidden,
+            )}
+          >
+            {card.title}
+          </span>
+        )}
         {headerMeta}
         {headerLive ? (
           <span
@@ -1695,6 +1807,7 @@ function CellCardPort({
         data-port-well={punched ? "punched" : undefined}
         data-port-kind={port.kind ?? "artifact"}
         data-port-muted={port.mutedCaption ? "true" : undefined}
+        data-port-config-field={port.configField}
         title={port.mutedCaption}
         data-port-connected={connected ? "true" : "false"}
         data-port-card-id={card.id}
@@ -1779,6 +1892,16 @@ export interface CellOperatorCardProps extends CellCardBaseProps {
   openServicePortId?: string;
   /** Opens the engine picker for an empty required service input. */
   onPickServiceEngine?: (cardId: string, portName: string) => void;
+  /**
+   * Moves a setting up into the input-port band (`config.<field>`), where a
+   * wire or a Library value can fill it.
+   */
+  onPromoteConfigField?: (cardId: string, fieldId: string) => void;
+  /**
+   * Returns a setting from the input-port band to its inline editor, dropping
+   * the edge or the Library value that fills it, if any.
+   */
+  onUnbindConfigField?: (cardId: string, fieldId: string) => void;
   /**
    * The choices one of this card's fields could hold, read from the saved node.
    * Unset where the node has no family to ask, and its fields stay plain text.
@@ -1902,6 +2025,59 @@ function InputPortContents({
       {required}
       <span aria-hidden="true">· Pick {pickerOpen ? "▴" : "▾"}</span>
     </Button>
+  );
+}
+
+/**
+ * A setting in the input-port band: the standard tab, then what fills it, if
+ * anything, and the one control that returns it to its inline editor. With a
+ * source that control drops the edge or the Library value too, and the typed
+ * value the node kept applies again.
+ */
+function ConfigPortContents({
+  port,
+  punched,
+  onReturnInline,
+}: {
+  port: CellPort;
+  punched: boolean;
+  onReturnInline?: () => void;
+}) {
+  const source = port.configSource;
+  return (
+    <span {...stylex.props(s.portAffordanceRow)} data-config-port-row={port.id}>
+      <CellPortTab port={port} punched={punched} />
+      {source ? (
+        <span
+          data-config-port-source={source.kind}
+          title={source.title}
+          {...stylex.props(s.configPortSource)}
+        >
+          {source.label}
+        </span>
+      ) : null}
+      {onReturnInline ? (
+        <IconButton
+          size="2xs"
+          variant="ghost"
+          label={
+            source
+              ? `Disconnect ${port.name} and type it again`
+              : `Type ${port.name} on the card again`
+          }
+          title={
+            source
+              ? `Disconnect, and type ${port.name} again`
+              : `Back to typing ${port.name} on the card`
+          }
+          data-config-port-return={port.configField}
+          onPointerDown={stopCardDrag}
+          onClick={onReturnInline}
+        >
+          {source ? <Unlink size={10} /> : <Undo2 size={10} />}
+        </IconButton>
+      ) : null}
+    </span>
   );
 }
 
@@ -2455,6 +2631,8 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
     openServicePortId,
     onPickServiceEngine,
     onListFieldOptions,
+    onPromoteConfigField,
+    onUnbindConfigField,
   } = props;
   const state = useResolvedCardState(card.id, props);
   const punched = props.well === "punched";
@@ -2464,18 +2642,23 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
   const groups = surface.instancePlugGroups ?? [];
   const configFields = surface.configFields ?? [];
   const secretInputs = surface.secretInputs ?? [];
-  // A field's choices were listed against the keys this card held, so the
-  // listing goes stale with that binding and with nothing else.
   const fieldOptionsScope = fieldOptionCacheScope(card.id, secretInputs);
+  // Preferences can change without a binding change or a new Graph head.
+  const refreshFieldOptions = secretInputs.some(
+    ({ vault }) =>
+      vault === undefined || vault.status.shared_binding_mode === "credential",
+  );
   const fieldOptions: CellFieldOptionsSource | undefined = React.useMemo(
     () =>
       onListFieldOptions
         ? {
             scope: fieldOptionsScope,
-            list: (fieldName: string) => onListFieldOptions(card.id, fieldName),
+            refreshOnOpen: refreshFieldOptions,
+            list: (fieldName, includeAll) =>
+              onListFieldOptions(card.id, fieldName, includeAll),
           }
         : undefined,
-    [card.id, fieldOptionsScope, onListFieldOptions],
+    [card.id, fieldOptionsScope, refreshFieldOptions, onListFieldOptions],
   );
   const appendix = surface.appendix ?? null;
 
@@ -2666,15 +2849,27 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
                 input.kind !== "service" && s.portSlotInputDrop,
               )}
             >
-              <InputPortContents
-                cardId={card.id}
-                port={input}
-                punched={punched}
-                connected={isPortConnected(connected, input)}
-                prompt={surface.servicePortPrompts?.[input.id]}
-                onPick={onPickServiceEngine}
-                pickerOpen={openServicePortId === input.id}
-              />
+              {input.configField ? (
+                <ConfigPortContents
+                  port={input}
+                  punched={punched}
+                  onReturnInline={
+                    onUnbindConfigField
+                      ? () => onUnbindConfigField(card.id, input.configField!)
+                      : undefined
+                  }
+                />
+              ) : (
+                <InputPortContents
+                  cardId={card.id}
+                  port={input}
+                  punched={punched}
+                  connected={isPortConnected(connected, input)}
+                  prompt={surface.servicePortPrompts?.[input.id]}
+                  onPick={onPickServiceEngine}
+                  pickerOpen={openServicePortId === input.id}
+                />
+              )}
             </span>
           ) : null}
           {output ? (
@@ -2769,6 +2964,12 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}
           fieldOptions={fieldOptions}
+          cardId={card.id}
+          onPromote={
+            onPromoteConfigField
+              ? (fieldId) => onPromoteConfigField(card.id, fieldId)
+              : undefined
+          }
           style={bandStyle(
             layout.configBand.startRow,
             layout.configBand.heightCells,

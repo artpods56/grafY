@@ -5,6 +5,8 @@ import type { Toast } from "@base-ui/react/toast";
 import type { useSWRConfig } from "swr";
 
 import {
+  createArtifact,
+  createdArtifactToRef,
   listNodeFieldOptions,
   saveUploadedArtifactToLibrary,
   uploadFile,
@@ -108,6 +110,8 @@ import {
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../../authoring/node-catalog";
+import { isNodeDrag, readNodeDrag } from "../../authoring/node-drag";
+import { SCHEMA_BUILDER_OPERATOR_ID } from "../../authoring/schema-builder";
 import { swapCandidates, type SwapLink } from "../../authoring/node-swap";
 import {
   GRAPH_INPUT_OPERATOR_ID,
@@ -140,12 +144,18 @@ import type {
   ContextualDiscoverySession,
   DiscoveryPlacement,
 } from "../../cell-canvas/ContextualNodeDiscovery";
+import {
+  discoveryValuesForPort,
+  type DiscoveryValueOption,
+} from "../../cell-canvas/discovery-values";
+import { getDefaultPayloadForType } from "../../artifacts/editors/registry";
 import type {
   CellInspectedPipe,
   CellPipeInspectorProps,
 } from "../../cell-canvas/CellPipeInspector";
 import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
 import { isUnderCardsFrame } from "../../cell-canvas/cell-canvas-interaction-reducer";
+import { graphCommandsFromConfigUnbind } from "../../cell-canvas/cell-operator-adapter";
 import {
   annotationHexFromToken,
   graphCommandsFromCellResizeForDocument,
@@ -216,6 +226,7 @@ import {
 } from "./placement";
 import { planUseInStep } from "./use-in-step-commands";
 import type { PresenceAwareCellCanvasProps } from "./PresenceAwareCellCanvas";
+import { useSchemaBuilderConversion } from "./useSchemaBuilderConversion";
 import { useCardCommands } from "./card-commands";
 import { t } from "@/lib/i18n";
 import {
@@ -228,6 +239,10 @@ import { useOutputPortClick } from "./output-port-click";
 import { useFocusRoute } from "./use-focus-route";
 import type { CanvasScene } from "./useCanvasScene";
 import type { ShellUi } from "../session/useShellUi";
+import {
+  configPortSectionKey,
+  findInputPort,
+} from "../../authoring/config-input-ports";
 
 type Authoring = ReturnType<typeof useWorkbenchAuthoringReducer>;
 type CanvasShellUi = ShellUi<ContextualDiscoverySession, CanvasMenuRequest>;
@@ -442,6 +457,7 @@ export function useCanvasController({
     updateAnnotationLayout,
     updateArtifactViewerEdge,
     updateArtifactViewerLayout,
+    updateArtifactViewerTitle,
   } = viewerCommands;
   const {
     addArtifactCard,
@@ -473,6 +489,7 @@ export function useCanvasController({
     cellImageNaturalSizes,
     onCellArtifactImageLoad,
     cellScene,
+    libraryItemsByArtifactId,
   } = scene;
   /**
    * The artifact-card layer is replaced whole whenever the active graph
@@ -812,9 +829,7 @@ export function useCanvasController({
         (candidate) => candidate.id === target.nodeId,
       );
       if (!node || !workflowNodeIsSupported(node.data)) return;
-      const port = node.data.spec.inputs.find(
-        (candidate) => candidate.name === target.portName,
-      );
+      const port = findInputPort(node.data.spec, target.portName);
       if (!port || !artifactDropTargetFitsNode(target, node.data, port)) return;
       const commands = artifactDropCommands(
         payload,
@@ -965,9 +980,7 @@ export function useCanvasController({
             ? node?.data.spec.outputs.find(
                 (candidate) => candidate.name === portName,
               )
-            : node?.data.spec.inputs.find(
-                (candidate) => candidate.name === portName,
-              );
+            : findInputPort(node?.data.spec, portName);
         const existingBinding =
           node?.data.artifactTypeBindings[binding.variable];
         if (
@@ -1168,8 +1181,9 @@ export function useCanvasController({
       const sourcePort = sourceNode.data.spec.outputs.find(
         (port) => port.name === endpoints.source.portName,
       );
-      const targetPort = targetNode.data.spec.inputs.find(
-        (port) => port.name === endpoints.target.portName,
+      const targetPort = findInputPort(
+        targetNode.data.spec,
+        endpoints.target.portName,
       );
       setPendingConnectionRoute({
         connection,
@@ -1572,6 +1586,36 @@ export function useCanvasController({
     ],
   );
 
+  // A node dragged from the Nodes tab lands where it is dropped. The listeners
+  // sit on the document, as the artifact drop's do, so a drop anywhere over
+  // the canvas is seen whichever layer is under the pointer.
+  React.useEffect(() => {
+    const overCanvas = (event: DragEvent) =>
+      event.dataTransfer !== null &&
+      isNodeDrag(event.dataTransfer) &&
+      localAuthoringEnabled &&
+      canvasAtPoint(event.clientX, event.clientY);
+    const onDragOver = (event: DragEvent) => {
+      if (!overCanvas(event)) return;
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = "copy";
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!overCanvas(event)) return;
+      const spec = readNodeDrag(event.dataTransfer!, registry?.nodes ?? []);
+      const point = screenToCanvasPoint({ x: event.clientX, y: event.clientY });
+      if (!spec || !point) return;
+      event.preventDefault();
+      addCatalogNode(spec, point);
+    };
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [addCatalogNode, localAuthoringEnabled, registry, screenToCanvasPoint]);
+
   /** Places an output card fed by one port; its id once committed, else null. */
   const placeOutputCard = React.useCallback(
     (
@@ -1675,6 +1719,18 @@ export function useCanvasController({
               registry,
               nodes: catalogNodes,
             });
+      // An input also takes a value: a new one of its scalar type, or one
+      // from the Library, either placed as a card and wired in as an origin.
+      const values =
+        port.direction === "input" && !isServicePortMeta(meta)
+          ? discoveryValuesForPort({
+              port,
+              libraryItems: libraryItemsByArtifactId.values(),
+              bindings: fromNode.data.artifactTypeBindings,
+              conversions: registry.artifact_conversions,
+              catalog: registry.artifact_types,
+            })
+          : undefined;
       openContextualDiscovery({
         graphId: openGraphId,
         sourceNodeId: fromNode.id,
@@ -1690,9 +1746,123 @@ export function useCanvasController({
         slot,
         enterFrom,
         candidates,
+        ...(values ? { values } : {}),
       });
     },
-    [openGraphId, openContextualDiscovery, registry],
+    [libraryItemsByArtifactId, openGraphId, openContextualDiscovery, registry],
+  );
+
+  /**
+   * A value picked from a wire dropped off an input: its card lands in the
+   * drop slot, its right edge where the slot's is so it stays clear of the
+   * node, and an origin from that card fills the input. A new value is
+   * created first, from the starter its type's editor gives.
+   */
+  const pickDiscoveryValue = React.useCallback(
+    (option: DiscoveryValueOption) => {
+      const session = contextualDiscovery;
+      if (!session || !registry || !localAuthoringEnabled || running) return;
+      const endpoint = session.sourceEndpoint;
+      if (endpoint.kind !== "port" || endpoint.direction !== "input") return;
+      const target = {
+        nodeId: session.sourceNodeId,
+        portName: endpoint.portName,
+        plugId: endpoint.plugId ?? null,
+      };
+      const slotOrigin = cellToWorldOrigin(session.slot.col, session.slot.row);
+      const position = {
+        x:
+          slotOrigin.x +
+          session.slot.widthCells * CELL_SIZE -
+          DEFAULT_ARTIFACT_CARD_WIDTH,
+        y: slotOrigin.y,
+      };
+      closeContextualDiscovery();
+      const place = (value: Parameters<typeof artifactDropPayload>[0]) => {
+        const node = nodesRef.current.find(
+          (candidate) => candidate.id === target.nodeId,
+        );
+        if (!node || !workflowNodeIsSupported(node.data)) return;
+        const port = findInputPort(node.data.spec, target.portName);
+        const payload = artifactDropPayload(value);
+        const fits =
+          port &&
+          resolveArtifactDrop(
+            payload,
+            port,
+            node.data.artifactTypeBindings,
+            registry.artifact_conversions,
+          );
+        if (!port || !fits) {
+          setRunError(
+            "That input no longer takes this value: the port refuses the type, or two conversions tie.",
+          );
+          return;
+        }
+        const cardId = addArtifactCard(value, position);
+        if (!cardId) return;
+        const commands = artifactDropCommands(
+          payload,
+          target,
+          port,
+          node.data.artifactTypeBindings,
+          {
+            edges: edgesRef.current,
+            origins: authoredDocumentRef.current.origins,
+            conversions: registry.artifact_conversions,
+          },
+          cardId,
+        );
+        if (commands?.length) applyAuthoringCommands(commands);
+        clearRunError();
+      };
+      if (option.kind === "library") {
+        place(option.value);
+        return;
+      }
+      const initiating = canvasTargetRef.current;
+      const { id, schema_version } = option.artifactType;
+      void createArtifact(workspaceId, {
+        artifact_type: id,
+        schema_version,
+        payload: getDefaultPayloadForType(id, schema_version),
+      })
+        .then((created) => {
+          if (
+            !mayPlaceOnInitiatingCanvas({
+              authoringEnabled: localAuthoringEnabledRef.current,
+              active: canvasTargetRef.current,
+              initiating,
+            })
+          )
+            return;
+          place(createdArtifactToRef(created));
+        })
+        .catch((error: unknown) =>
+          setRunError(
+            error instanceof Error
+              ? error.message
+              : "The new value could not be created.",
+          ),
+        );
+    },
+    [
+      addArtifactCard,
+      applyAuthoringCommands,
+      authoredDocumentRef,
+      canvasTargetRef,
+      clearRunError,
+      closeContextualDiscovery,
+      contextualDiscovery,
+      edgesRef,
+      localAuthoringEnabled,
+      localAuthoringEnabledRef,
+      nodesRef,
+      registry,
+      running,
+      setRunError,
+      workspaceId,
+    ],
   );
 
   const handleArtifactCardConnectionDrop = React.useCallback(
@@ -2235,7 +2405,7 @@ export function useCanvasController({
   // A card's dynamic field asks the family that owns the node it stands for,
   // and only a saved node has a config and a bound key to answer from.
   const listCellFieldOptions = React.useCallback(
-    async (cardId: string, fieldName: string) => {
+    async (cardId: string, fieldName: string, includeAll: boolean) => {
       if (!projectId || !openGraphId)
         throw new Error("Save this Graph before listing field options.");
       return listNodeFieldOptions({
@@ -2244,6 +2414,7 @@ export function useCanvasController({
         graphId: openGraphId,
         nodeId: cardId,
         fieldName,
+        includeAll,
       });
     },
     [openGraphId, projectId, workspaceId],
@@ -2883,9 +3054,7 @@ export function useCanvasController({
     const sourceNode = nodes.find((node) => node.id === edge.source);
     const targetNode = nodes.find((node) => node.id === edge.target);
     if (!sourceNode || !targetNode) return null;
-    const targetPort = targetNode.data.spec.inputs.find(
-      (port) => port.name === edge.targetPort,
-    );
+    const targetPort = findInputPort(targetNode.data.spec, edge.targetPort);
     if (targetPort?.kind !== "service") return null;
     return {
       providerTitle: sourceNode.data.spec.title,
@@ -2919,6 +3088,29 @@ export function useCanvasController({
 
   const focusRoute = useFocusRoute();
   const { focusedCardIds, setFocusedCardIds } = focusRoute;
+  const schemaBuilderConversion = useSchemaBuilderConversion({
+    workspaceId,
+    spec: registry?.nodes.find(
+      (node) => node.operator_id === SCHEMA_BUILDER_OPERATOR_ID,
+    ),
+    document: authoredDocument,
+    authoredDocumentRef,
+    artifactViewers,
+    artifactViewersRef,
+    canvasTargetRef,
+    localAuthoringEnabled,
+    localAuthoringEnabledRef,
+    applyAuthoringCommands,
+    commitArtifactViewers,
+    selectOnly: canvasSelection.selectOnly,
+    onConverted: (cardId) => {
+      if (focusedCardIds.includes(cardId)) setFocusedCardIds([]);
+      setInlineEditingCardId((current) =>
+        current === cardId ? null : current,
+      );
+    },
+    toastManager,
+  });
   const sceneCards = cellScene?.graph.cards ?? null;
   // A row clicked while focus is open is the focused copy's: focus closes
   // (one Back over its entry) and the card it reveals is on the canvas.
@@ -3010,6 +3202,21 @@ export function useCanvasController({
         },
         onOperatorConfigChange: updateConfig,
         onOperatorListFieldOptions: listCellFieldOptions,
+        onOperatorPromoteConfigField: (cardId, fieldId) => {
+          if (!localAuthoringEnabled) return;
+          setConfigSection(cardId, configPortSectionKey(fieldId), true);
+        },
+        onOperatorUnbindConfigField: (cardId, fieldId) => {
+          if (!localAuthoringEnabled) return;
+          // Back inline: drop what fills it, and its promotion with it.
+          setConfigSection(cardId, configPortSectionKey(fieldId), false);
+          const commands = graphCommandsFromConfigUnbind(
+            authoredDocumentRef.current,
+            cardId,
+            fieldId,
+          );
+          if (commands.length > 0) applyAuthoringCommands(commands);
+        },
         onOperatorToggleConfigSection: setConfigSection,
         onOperatorAddPlug: addNodeInputPlug,
         onOperatorRemovePlug: (cardId, portName, plugId) =>
@@ -3040,6 +3247,10 @@ export function useCanvasController({
         onRemoveArtifactCardItem: removeArtifactCardItem,
         onUngroupArtifactCard: ungroupArtifacts,
         ...cardVerbs,
+        onConvertToSchemaBuilder: localAuthoringEnabled
+          ? schemaBuilderConversion.open
+          : undefined,
+        onArtifactRename: updateArtifactViewerTitle,
         inlineEditingCardId,
         onSetInlineEditingCardId: setInlineEditingCardId,
         onInlineArtifactSaved: handleInlineArtifactSaved,
@@ -3071,6 +3282,7 @@ export function useCanvasController({
             },
             onConfirm: confirmContextualDiscovery,
             onSwap: swapNode,
+            onPickValue: pickDiscoveryValue,
             onPlaceOutputCard:
               activeContextualDiscovery.sourceEndpoint.kind === "node"
                 ? undefined
@@ -3143,6 +3355,7 @@ export function useCanvasController({
       onSaved: handleArtifactEditorSaved,
       close: () => setArtifactEditor(null),
     },
+    schemaBuilderConversion: schemaBuilderConversion.dialog,
     livePreview: {
       target: livePreviewTarget,
       close: () => setLivePreviewTarget(null),

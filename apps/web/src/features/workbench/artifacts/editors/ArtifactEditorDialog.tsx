@@ -325,9 +325,11 @@ function ArtifactEditorDialogSession({
       ? getArtifactEditor(state.artifactType, state.schemaVersion, spec)
       : null;
   const specialized = editor && editor !== JSON_EDITOR ? editor : null;
+  const rawMode =
+    state.status === "ready" && !specialized?.ownsViewToggle && state.rawMode;
   const Editor =
     state.status === "ready"
-      ? state.rawMode || !specialized
+      ? rawMode || !specialized
         ? JSON_EDITOR.Component
         : specialized.Component
       : null;
@@ -399,11 +401,11 @@ function ArtifactEditorDialogSession({
                   )}
                 </span>
               </div>
-              {specialized ? (
+              {specialized && !specialized.ownsViewToggle ? (
                 <SegmentedControl
                   aria-label="Editor mode"
                   size="sm"
-                  value={state.rawMode ? "raw" : "editor"}
+                  value={rawMode ? "raw" : "editor"}
                   onValueChange={(value) =>
                     dispatch({
                       type: "set-raw-mode",
@@ -418,7 +420,7 @@ function ArtifactEditorDialogSession({
               ) : null}
             </div>
             <Editor
-              key={`${state.artifactType}@${state.schemaVersion}:${state.rawMode ? "raw" : "editor"}`}
+              key={`${state.artifactType}@${state.schemaVersion}:${rawMode ? "raw" : "editor"}`}
               workspaceId={workspaceId}
               artifactType={state.artifactType}
               schemaVersion={state.schemaVersion}

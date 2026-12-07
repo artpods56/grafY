@@ -2,7 +2,14 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from grafy_core.artifact_contracts import INTEGER_VALUE, IntegerValuePayload
+from grafy_core.artifact_contracts import (
+    BOOLEAN_VALUE,
+    INTEGER_VALUE,
+    NUMBER_VALUE,
+    BooleanValuePayload,
+    IntegerValuePayload,
+    NumberValuePayload,
+)
 from grafy_core.artifacts import (
     NodeConfig,
     NodeInput,
@@ -17,6 +24,8 @@ from grafy_workbench.value.declaration import VALUE
 
 
 VALUE.register(scalar_artifact(INTEGER_VALUE, int, IntegerValuePayload))
+VALUE.register(scalar_artifact(NUMBER_VALUE, float, NumberValuePayload))
+VALUE.register(scalar_artifact(BOOLEAN_VALUE, bool, BooleanValuePayload))
 
 
 class IntegerConfig(NodeConfig):

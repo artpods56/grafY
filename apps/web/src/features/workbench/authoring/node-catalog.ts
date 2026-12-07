@@ -1,6 +1,8 @@
 import type {
   ArtifactTypeKey,
   ArtifactTypeSpec,
+  CatalogArea,
+  CatalogTask,
   NodeRegistry,
   NodeSpec,
   Port,
@@ -30,7 +32,7 @@ export type CatalogFilterKind =
   | "single"
   | "sequence"
   | "any-artifact"
-  | "pack"
+  | "area"
   | "input-nodes";
 
 export type CatalogFilterId =
@@ -40,14 +42,15 @@ export type CatalogFilterId =
   | "any-artifact"
   | "input-nodes"
   | `artifact:${string}@${number}`
-  | `pack:${string}`;
+  | `area:${string}`;
 
 export interface CatalogFilter {
   id: CatalogFilterId;
   kind: CatalogFilterKind;
   title: string;
   artifactKey?: ArtifactTypeKey;
-  packSlug?: string;
+  /** An area tab matches the nodes of these Tasks. */
+  taskSlugs?: readonly string[];
 }
 
 export interface ContextualRouteChoice {
@@ -72,8 +75,8 @@ export function artifactFilterId(key: ArtifactTypeKey): CatalogFilterId {
   return `artifact:${artifactTypeKey(key)}`;
 }
 
-export function packFilterId(slug: string): CatalogFilterId {
-  return `pack:${slug}`;
+export function areaFilterId(slug: string): CatalogFilterId {
+  return `area:${slug}`;
 }
 
 /** Restricts results to nodes that take no inputs because they are inputs themselves. */
@@ -134,21 +137,31 @@ function artifactTitle(registry: NodeRegistry, key: ArtifactTypeKey): string {
   );
 }
 
-/** Pack tabs follow the deployment's curated order. */
+/** The Tasks this Workspace sees, in the deployment's curated order. */
+export function visibleCatalogTasks(registry: NodeRegistry): CatalogTask[] {
+  return registry.tasks.filter((task) => task.catalog_visible);
+}
+
+/** Area tabs, in the fixed area order, for areas with a Task to show. */
 export function buildSourceFilters(
   registry: NodeRegistry,
 ): readonly [CatalogFilter, ...CatalogFilter[]] {
-  return [
-    { id: "all", kind: "all", title: "All" },
-    ...registry.packs
-      .filter((pack) => pack.subscribed)
-      .map((pack): CatalogFilter => ({
-        id: packFilterId(pack.slug),
-        kind: "pack",
-        title: pack.title,
-        packSlug: pack.slug,
-      })),
-  ];
+  const tasks = visibleCatalogTasks(registry);
+  const areaTabs = registry.areas.flatMap((area): CatalogFilter[] => {
+    const taskSlugs = tasks
+      .filter((task) => task.area === area.slug)
+      .map((task) => task.slug);
+    if (taskSlugs.length === 0) return [];
+    return [
+      {
+        id: areaFilterId(area.slug),
+        kind: "area",
+        title: area.title,
+        taskSlugs,
+      },
+    ];
+  });
+  return [{ id: "all", kind: "all", title: "All" }, ...areaTabs];
 }
 
 /** Build browse filters from registered artifact types plus fixed shape filters. */
@@ -209,9 +222,11 @@ export function catalogNodesForFilter(
       return nodes.filter((spec) => nodeMatchesShapeFilter(spec, "many"));
     case "any-artifact":
       return nodes.filter(nodeMatchesAnyArtifact);
-    case "pack": {
-      const slug = filter.packSlug;
-      return slug ? nodes.filter((spec) => spec.pack_slugs.includes(slug)) : [];
+    case "area": {
+      const slugs = new Set(filter.taskSlugs ?? []);
+      return nodes.filter((spec) =>
+        spec.task_slugs.some((slug) => slugs.has(slug)),
+      );
     }
     case "input-nodes":
       return nodes.filter((spec) => spec.inputs.length === 0);
@@ -319,6 +334,55 @@ export function catalogSearchRank(spec: NodeSpec, query: string): number {
   return 7;
 }
 
+/**
+ * How directly a candidate's best connection meets the dropped port; lower is
+ * better. A node that produces (or takes) the exact type outranks one that
+ * reaches it through a field projection, and both outrank one that only gets
+ * there through a canonical conversion, so `Count items` (integer → text)
+ * never tops a text port's list.
+ */
+export function contextualCandidateRank(
+  candidate: ContextualCandidate,
+): number {
+  let best = 2;
+  for (const { route } of candidate.choices) {
+    const rank =
+      route.conversionPath.length > 0 ? 2 : route.kind === "exact" ? 0 : 1;
+    if (rank < best) best = rank;
+  }
+  return best;
+}
+
+/**
+ * Discovery's list order: the search's own order first (title order, or how
+ * well each title answers the query), then direct matches ahead of converted
+ * ones among nodes the query ranks the same.
+ */
+export function rankContextualMatches(
+  found: readonly NodeSpec[],
+  candidates: ReadonlyMap<string, ContextualCandidate>,
+  query: string,
+): NodeSpec[] {
+  const searching = searchTerms(query).length > 0;
+  return found
+    .map((spec, index) => {
+      const candidate = candidates.get(catalogNodeKey(spec));
+      return {
+        spec,
+        index,
+        search: searching ? catalogSearchRank(spec, query) : 0,
+        route: candidate ? contextualCandidateRank(candidate) : 2,
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.search - right.search ||
+        left.route - right.route ||
+        left.index - right.index,
+    )
+    .map(({ spec }) => spec);
+}
+
 export function filterAndSearchCatalogNodes(
   nodes: readonly NodeSpec[],
   filters: readonly CatalogFilter[],
@@ -358,10 +422,37 @@ export interface CatalogNodeGroup {
   nodes: readonly NodeSpec[];
 }
 
-/** Shared display order for the full picker and the canvas menu. */
+/**
+ * A Task's members in the Task's own order: its listed nodes as it lists
+ * them, then anything else filed under it (a sibling Graph's call), then its
+ * engines by title.
+ */
+function taskMembers(
+  task: CatalogTask,
+  nodes: readonly NodeSpec[],
+): { operators: NodeSpec[]; engines: NodeSpec[] } {
+  const members = nodes.filter((spec) => spec.task_slugs.includes(task.slug));
+  const rank = (spec: NodeSpec) => {
+    const index = task.operator_ids.indexOf(spec.operator_id);
+    return index === -1 ? task.operator_ids.length : index;
+  };
+  const operators = members
+    .filter((spec) => spec.role !== "provider")
+    .sort((left, right) => rank(left) - rank(right));
+  const engines = sortCatalogNodes(
+    members.filter((spec) => spec.role === "provider"),
+  );
+  return { operators, engines };
+}
+
+/**
+ * Shared display order for the full picker and the canvas menu: one group per
+ * Task, its engines in a group of their own after it. A node two Tasks share
+ * is listed under the first, so a keyboard list never holds it twice.
+ */
 export function groupCatalogNodes(
   nodes: readonly NodeSpec[],
-  packs: readonly CatalogFilter[],
+  tasks: readonly CatalogTask[],
 ): CatalogNodeGroup[] {
   const groups: CatalogNodeGroup[] = [];
   const calls = nodes.filter(isProjectGraphCallSpec);
@@ -370,10 +461,9 @@ export function groupCatalogNodes(
   function addGroup(
     key: string,
     title: string | null,
-    members: readonly NodeSpec[],
+    operators: readonly NodeSpec[],
+    engines: readonly NodeSpec[],
   ) {
-    const operators = members.filter((spec) => spec.role !== "provider");
-    const engines = members.filter((spec) => spec.role === "provider");
     if (operators.length) groups.push({ key, title, nodes: operators });
     if (engines.length) {
       groups.push({
@@ -384,14 +474,18 @@ export function groupCatalogNodes(
     }
   }
 
-  for (const pack of packs) {
-    if (pack.kind !== "pack") continue;
-    const members = catalogNodesForFilter(remaining, pack);
-    addGroup(pack.id, pack.title, members);
-    const keys = new Set(members.map(catalogNodeKey));
-    remaining = remaining.filter((spec) => !keys.has(catalogNodeKey(spec)));
+  for (const task of tasks) {
+    const { operators, engines } = taskMembers(task, remaining);
+    addGroup(`task:${task.slug}`, task.title, operators, engines);
+    const placed = new Set([...operators, ...engines].map(catalogNodeKey));
+    remaining = remaining.filter((spec) => !placed.has(catalogNodeKey(spec)));
   }
-  addGroup("results", null, remaining);
+  addGroup(
+    "results",
+    null,
+    remaining.filter((spec) => spec.role !== "provider"),
+    remaining.filter((spec) => spec.role === "provider"),
+  );
   if (calls.length) {
     groups.push({
       key: "project-graphs",
@@ -400,6 +494,36 @@ export function groupCatalogNodes(
     });
   }
   return groups;
+}
+
+export interface CatalogTaskGroup {
+  readonly task: CatalogTask;
+  readonly operators: readonly NodeSpec[];
+  readonly engines: readonly NodeSpec[];
+}
+
+export interface CatalogAreaGroup {
+  readonly area: CatalogArea;
+  readonly tasks: readonly CatalogTaskGroup[];
+}
+
+/**
+ * The Nodes tab's tree: area, then Task, then the Task's nodes and engines.
+ * Unlike the picker's flat list, a node two Tasks share shows under both,
+ * because each Task is read on its own. Empty Tasks and areas are left out.
+ */
+export function catalogTaskTree(
+  registry: NodeRegistry,
+  nodes: readonly NodeSpec[],
+): CatalogAreaGroup[] {
+  const tasks = visibleCatalogTasks(registry);
+  return registry.areas.flatMap((area): CatalogAreaGroup[] => {
+    const groups = tasks
+      .filter((task) => task.area === area.slug)
+      .map((task) => ({ task, ...taskMembers(task, nodes) }))
+      .filter((group) => group.operators.length + group.engines.length > 0);
+    return groups.length ? [{ area, tasks: groups }] : [];
+  });
 }
 
 /** Compact purpose-oriented port summary for result rows. */

@@ -108,6 +108,7 @@ export const shell = {
   "history.failed": "The version couldn't be restored. Try again.",
 
   "panel.files": "Files",
+  "panel.nodes": "Nodes",
   "panel.steps": "Steps",
   "panel.runs": "Runs",
   "panel.hide": "Hide panel",
@@ -246,6 +247,24 @@ export const shell = {
   "picker.engines": "Engines (used by other steps)",
   "picker.managePacks": "Manage tool packs",
 
+  "nodes.summary": {
+    one: "{count} node",
+    other: "{count} nodes",
+  },
+  "nodes.summaryFiltered": "{shown} of {total}",
+  "nodes.search.placeholder": "Search nodes or what you want to do",
+  "nodes.search.field": "Search nodes",
+  "nodes.loading": "Loading nodes…",
+  "nodes.empty": "No nodes are switched on in this workspace.",
+  "nodes.noMatch": "Nothing matches “{query}”.",
+  "nodes.takes": "Takes",
+  "nodes.gives": "Gives",
+  "nodes.runsOn": "Runs on",
+  "nodes.add": "Add to canvas",
+  "nodes.dragHint": "or drag it",
+  "nodes.engines": "Engines",
+  "nodes.footer": "Tool packs decide what shows here",
+
   "notice.deleted": {
     one: "Deleted {count} card.",
     other: "Deleted {count} cards.",
@@ -270,4 +289,25 @@ export const shell = {
   "notice.tidied": "Tidied up.",
   "notice.savedToLibrary": "Saved to Library",
   "notice.saveToLibraryFailed": "Couldn't save to Library",
+  "canvas.convertSchema.title": "Convert to Schema Builder",
+  "canvas.convertSchema.description":
+    "Replace this Answer format card with a Schema Builder at the same position.",
+  "canvas.convertSchema.loading": "Loading schema…",
+  "canvas.convertSchema.resolve": "Resolve these before converting.",
+  "canvas.convertSchema.fields": "Fields",
+  "canvas.convertSchema.required": "(required)",
+  "canvas.convertSchema.noFields": "No fields",
+  "canvas.convertSchema.children": "Child schema cards",
+  "canvas.convertSchema.connections": "Connections to rewire",
+  "canvas.convertSchema.noConnections": "No outgoing connections",
+  "canvas.convertSchema.cancel": "Cancel",
+  "canvas.convertSchema.converting": "Converting…",
+  "canvas.convertSchema.convert": "Convert",
+  "canvas.convertSchema.warn.nullable":
+    "Optional fields will also accept null: {fields}.",
+  "canvas.convertSchema.warn.additional":
+    "The builder will explicitly allow extra fields.",
+  "canvas.convertSchema.warn.dialect":
+    "The builder will omit the schema dialect ($schema).",
+  "canvas.convertSchema.warn.titles": "Field titles will be omitted: {fields}.",
 } as const satisfies Catalog;

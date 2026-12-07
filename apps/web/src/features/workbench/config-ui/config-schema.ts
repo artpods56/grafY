@@ -1,5 +1,15 @@
 import { createUuid } from "../authoring/uuid";
 
+/** Numeric constraints from a raw property in an operator config schema. */
+export interface ConfigSchema {
+  readonly title?: string;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly exclusiveMinimum?: number;
+  readonly exclusiveMaximum?: number;
+  readonly multipleOf?: number;
+}
+
 export type ConfigWidgetKind =
   | "textarea"
   | "slider"
@@ -137,6 +147,36 @@ function record(value: unknown): Record<string, unknown> | null {
     return null;
   }
   return value as Record<string, unknown>;
+}
+
+export function numericConfigProperty(
+  rawSchema: unknown,
+  field: string,
+): ConfigSchema | null {
+  const root = record(rawSchema);
+  if (!root) return null;
+  const property = record(
+    record(resolveSchema(root, root).properties)?.[field],
+  );
+  if (!property) return null;
+  const {
+    title,
+    minimum,
+    maximum,
+    exclusiveMinimum,
+    exclusiveMaximum,
+    multipleOf,
+  } = resolveSchema(property, root);
+  return {
+    title: typeof title === "string" ? title : undefined,
+    minimum: typeof minimum === "number" ? minimum : undefined,
+    maximum: typeof maximum === "number" ? maximum : undefined,
+    exclusiveMinimum:
+      typeof exclusiveMinimum === "number" ? exclusiveMinimum : undefined,
+    exclusiveMaximum:
+      typeof exclusiveMaximum === "number" ? exclusiveMaximum : undefined,
+    multipleOf: typeof multipleOf === "number" ? multipleOf : undefined,
+  };
 }
 
 function resolveSchema(
@@ -424,10 +464,19 @@ function configValueIssues(
 export function validateConfig(
   rawSchema: unknown,
   config: unknown,
+  /**
+   * Fields an edge or a Library origin sets (`config.<field>`). The value that
+   * arrives replaces the typed one, so nothing typed there can be wrong.
+   */
+  boundFields?: ReadonlySet<string>,
 ): ConfigValidationIssue[] {
   const schema = record(rawSchema);
   if (!schema) return [];
-  return configValueIssues(schema, config, schema, null);
+  const issues = configValueIssues(schema, config, schema, null);
+  if (!boundFields?.size) return issues;
+  return issues.filter(
+    (issue) => issue.fieldName === null || !boundFields.has(issue.fieldName),
+  );
 }
 
 function editableSchema(

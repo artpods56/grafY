@@ -7,7 +7,10 @@ upstream outputs are already stored, so the same work narrows to one node: build
 its operator, resolve its artifact type bindings and contracts, decide ONCE or
 MAP from the collection modes that arrive, and turn each incoming connection and
 origin into an ``InputSlot`` saying what value feeds which input and how that
-value is projected and converted on the way in.
+value is projected and converted on the way in. A connection or origin aimed at
+``config.<field>`` sets one of the node's settings instead: it becomes a config
+slot the runner resolves and lays over the typed config before validation, for an
+operator here and for a service provider when its consumer builds it.
 
 Because the upstream node does not run here, its artifact type and shape are read
 from the reference its stored result holds rather than from its compiled output
@@ -29,6 +32,11 @@ from grafy_core.artifacts import (
     JsonObject,
 )
 from grafy_core.canonical_conversions import CANONICAL_ARTIFACT_CONVERSIONS_BY_KEY
+from grafy_core.config_ports import (
+    ConfigInputPort,
+    config_input_port_map,
+    is_config_port_name,
+)
 from grafy_core.conversions import (
     MAX_ARTIFACT_CONVERSION_HOPS,
     ArtifactConversionKey,
@@ -148,6 +156,8 @@ class BoundNode:
     ports: tuple[InputPortPlan, ...]
     slots: tuple[InputSlot, ...]
     service_feeds: tuple[ServiceFeed, ...] = ()
+    #: Values that set config fields (``config.<field>``), one slot per field.
+    config_slots: tuple[InputSlot, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "config", dict(self.config))
@@ -237,7 +247,9 @@ class NodeContractBinder:
                 f"bindings: {exc}"
             ) from exc
         view = ResolvedNodeContractView.of(node.operator_id, resolved_contracts)
-        providers = {} if service_sources is None else service_sources
+        providers: Mapping[InstanceKey, ExpandedInstance] = (
+            {} if service_sources is None else service_sources
+        )
         self._reject_service_origins(instance, resolved_contracts)
         self._reject_stored_service_feeds(instance, resolved_contracts, providers)
         artifact_instance = replace(
@@ -248,12 +260,20 @@ class NodeContractBinder:
                 if connection.source not in providers
             ),
         )
-        incoming = self._incoming(
+        all_incoming = self._incoming(
             artifact_instance,
             upstream,
             {} if unsupported_outputs is None else unsupported_outputs,
             {} if gated_outputs is None else gated_outputs,
             resolved_contracts.input_contract.ports,
+        )
+        config_slots = self._config_slots(
+            graph_node.id,
+            tuple(item for item in all_incoming if is_config_port_name(item.to_port)),
+            config_input_port_map(registration.config_input_ports),
+        )
+        incoming = tuple(
+            item for item in all_incoming if not is_config_port_name(item.to_port)
         )
         invocation = _derive_invocation(view, graph_node.id, incoming)
         self._validate_input_plugs(node, graph_node, incoming)
@@ -331,7 +351,72 @@ class NodeContractBinder:
             ),
             slots=tuple(slots),
             service_feeds=service_feeds,
+            config_slots=config_slots,
         )
+
+    def bind_service_config(
+        self,
+        instance: ExpandedInstance,
+        registration: NodeRegistration,
+        upstream: Mapping[InstanceKey, Mapping[str, ArtifactOutputValue]],
+    ) -> tuple[InputSlot, ...]:
+        """Resolve the settings a service provider's connections and origins set.
+
+        A provider declares no inputs, so everything aimed at it must name one of
+        its config settings; ``upstream`` holds the stored outputs it reads.
+        """
+
+        incoming = self._incoming(instance, upstream, {}, {}, {})
+        for item in incoming:
+            if is_config_port_name(item.to_port):
+                continue
+            raise NodeComputationError(
+                f"{item.label} references unknown input port {item.to_port!r} on "
+                f"service node {instance.key.node_id!r}, which takes no inputs"
+            )
+        return self._config_slots(
+            instance.key.node_id,
+            incoming,
+            config_input_port_map(registration.config_input_ports),
+        )
+
+    def _config_slots(
+        self,
+        node_id: str,
+        incoming: Sequence[_Incoming],
+        ports: Mapping[str, ConfigInputPort],
+    ) -> tuple[InputSlot, ...]:
+        """Check each value aimed at a setting: one, unmapped, of the right type."""
+
+        slots: list[InputSlot] = []
+        fed: set[str] = set()
+        for item in incoming:
+            port = ports.get(item.to_port)
+            if port is None:
+                raise NodeComputationError(
+                    f"{item.label} targets {item.to_port!r} on node {node_id!r}, "
+                    "which is not a setting a connection can set"
+                )
+            label = (port.port.title or "").strip() or port.config_field
+            if item.map_driven:
+                raise _slot_problem(
+                    f"“{label}” is a setting and takes one value. "
+                    "It cannot take a mapped list."
+                )
+            if item.to_plug is not None:
+                raise _slot_problem(
+                    "That connection was aimed at a slot this setting does not have."
+                )
+            if item.to_port in fed:
+                raise NodeComputationError(
+                    f"Node {node_id!r} setting {port.config_field!r} accepts one "
+                    "connection or value, got more than one"
+                )
+            fed.add(item.to_port)
+            slot = self._slot(item)
+            _check_config_target(slot, port)
+            slots.append(slot)
+        return tuple(slots)
 
     def build_node(
         self,
@@ -795,6 +880,27 @@ def _check_target(
             f"{slot.label} has incompatible shapes: source is "
             f"{source_shape.value!r}, node {slot.target_node_id!r} input "
             f"{slot.to_port!r} accepts one of {expected}"
+        )
+
+
+def _check_config_target(slot: InputSlot, port: ConfigInputPort) -> None:
+    """A setting takes exactly one value of its own scalar type."""
+
+    delivered = _value_key(slot.value)
+    if slot.conversion_path:
+        delivered = slot.conversion_path[-1].target.spec.key
+    elif slot.projection is not None:
+        delivered = slot.projection.target
+    if delivered != port.accepts:
+        raise NodeComputationError(
+            f"{slot.label} delivers {delivered.id}@{delivered.schema_version} to "
+            f"node {slot.target_node_id!r} setting {port.config_field!r}, which "
+            f"accepts {port.accepts.id}@{port.accepts.schema_version}"
+        )
+    if _value_shape(slot.value) is not PortShape.ONE:
+        raise NodeComputationError(
+            f"{slot.label} carries a list into node {slot.target_node_id!r} "
+            f"setting {port.config_field!r}, which takes one value"
         )
 
 

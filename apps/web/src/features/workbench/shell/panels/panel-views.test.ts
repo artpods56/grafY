@@ -8,8 +8,8 @@ import {
 } from "./panel-views";
 
 describe("panel views", () => {
-  it("is the fixed union Files, Steps, Runs", () => {
-    expect(PANEL_VIEWS).toEqual(["files", "steps", "runs"]);
+  it("is the fixed union Files, Nodes, Steps, Runs", () => {
+    expect(PANEL_VIEWS).toEqual(["files", "nodes", "steps", "runs"]);
     expect(DEFAULT_PANEL_VIEW).toBe("files");
   });
 

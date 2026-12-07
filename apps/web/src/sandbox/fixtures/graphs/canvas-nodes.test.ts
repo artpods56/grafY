@@ -6,27 +6,29 @@ import {
   readNodeIds,
 } from "./canvas-nodes";
 
-it("defaults to Ask a model and accepts an explicitly empty canvas", () => {
-  expect(readNodeIds(null)).toEqual(["ask-model"]);
+it("defaults to Extract structured data and accepts an explicitly empty canvas", () => {
+  expect(readNodeIds(null)).toEqual(["extract-structured"]);
   expect(readNodeIds("")).toEqual([]);
 });
 
 it("renders the requested catalog nodes and connects their schema ports", () => {
-  const ids = readNodeIds("schema-builder,ask-model,schema-builder,unknown");
+  const ids = readNodeIds(
+    "schema-builder,extract-structured,schema-builder,unknown",
+  );
   const { graph, surfaceById } = cellGraphFromAuthoredDocument(
     canvasNodesDocument(ids),
     nodeFixtureRegistry,
   );
   expect(graph.cards.map(({ id }) => id)).toEqual([
     "schema-builder",
-    "ask-model",
+    "extract-structured",
   ]);
   expect(Object.keys(surfaceById).sort()).toEqual([
-    "ask-model",
+    "extract-structured",
     "schema-builder",
   ]);
   expect(graph.pipes).toMatchObject([
-    { sourceCardId: "schema-builder", targetCardId: "ask-model" },
+    { sourceCardId: "schema-builder", targetCardId: "extract-structured" },
   ]);
   expect(canvasNodesDocument(["schema-builder"]).edges).toEqual([]);
 });

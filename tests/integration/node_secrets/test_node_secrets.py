@@ -869,7 +869,7 @@ async def test_deployment_default_requires_binding(
     registry.freeze()
     project_id = await _secret_project(
         database,
-        document=_secret_document(operator_id="llm.openai_compatible.chat_completion"),
+        document=_secret_document(operator_id="llm.structured_extractor.provider"),
     )
 
     def service(

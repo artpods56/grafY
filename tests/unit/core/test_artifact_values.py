@@ -39,12 +39,11 @@ from grafy_core.nodes import NodeExecutionContext
 from grafy_core.plugins import Plugin, PluginRegistry
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
-from grafy_core.prompt_contracts import PROMPT_MESSAGE, PromptMessage, PromptMessageRole
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_core.runtime.materialization import MaterializationProvenance
 from grafy_core.runtime.persistence import ArtifactWriteContext
 from grafy_core.runtime.resolvers import ArtifactContractError
-from grafy_core.schema_contracts import JSON_SCHEMA
+from grafy_core.schema_contracts import JSON_DATA, JSON_SCHEMA, JsonData
 from grafy_core.spatial_contracts import (
     GeoMapDocument,
     GeoMapLayer,
@@ -58,7 +57,6 @@ from grafy_plugin_gis.artifacts import (
 )
 from grafy_plugin_gis.declaration import GIS
 from grafy_plugin_image.declaration import IMAGES
-from grafy_plugin_llm.artifacts import COMPLETION, CompletionPayload
 from grafy_plugin_llm.declaration import LLM
 from grafy_workbench.schema import SCHEMAS
 from grafy_workbench.schema.values import JsonSchemaText
@@ -232,19 +230,7 @@ async def test_inline_and_scalar_declarations_round_trip() -> None:
                 regions=[],
             ),
         ),
-        (
-            PROMPT_MESSAGE.key,
-            PromptMessage(role=PromptMessageRole.USER, text="hi"),
-        ),
-        (
-            COMPLETION.key,
-            CompletionPayload(
-                content="ok",
-                model="m",
-                base_url="https://example.com",
-                message_count=1,
-            ),
-        ),
+        (JSON_DATA.key, JsonData(value={"name": "Ada"})),
         (GEO_MAP_LAYER.key, layer),
         (
             GEO_MAP_DOCUMENT.key,

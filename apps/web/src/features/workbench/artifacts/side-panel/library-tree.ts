@@ -70,6 +70,8 @@ const ICON_BY_ARTIFACT_TYPE: Readonly<Record<string, LibraryFileIcon>> = {
 
   "text.txt": "text",
   "scalar.text": "text",
+  "scalar.number": "text",
+  "scalar.boolean": "text",
   "document.page": "text",
 
   "model.artifact": "model",
@@ -131,6 +133,20 @@ const BROWSER_IMAGE_TYPES = new Set([
 export function isBrowserRenderableImage(item: PlacedLibraryItem): boolean {
   const mime = contentTypeOf(item).split(";")[0]?.trim() ?? "";
   return BROWSER_IMAGE_TYPES.has(mime);
+}
+
+/** Image formats the thumbnail route resizes. Other browser images show their stored bytes. */
+const THUMBNAIL_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "image/bmp",
+]);
+
+export function isThumbnailableImage(item: PlacedLibraryItem): boolean {
+  const mime = contentTypeOf(item).split(";")[0]?.trim() ?? "";
+  return THUMBNAIL_IMAGE_TYPES.has(mime);
 }
 
 /** Bytes a browser can show as text: the preview reads the head of these. */

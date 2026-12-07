@@ -30,6 +30,11 @@ import {
   type WorkflowCompatibilityEndpoint,
   type WorkflowNodeCompatibility,
 } from "./types";
+import {
+  bindableInputPorts,
+  findInputPort,
+  hasInputPort,
+} from "./config-input-ports";
 
 /**
  * The resolved semantic interface of one node in a graph.
@@ -157,7 +162,7 @@ function staleCallPorts(
   node: Pick<AuthoredGraphNode, "id">,
   spec: NodeSpec,
 ): string[] {
-  const inputs = new Set(spec.inputs.map((port) => port.name));
+  const inputs = new Set(bindableInputPorts(spec).map((port) => port.name));
   const outputs = new Set(spec.outputs.map((port) => port.name));
   const issues: string[] = [];
   const note = (direction: "input" | "output", port: string) => {
@@ -186,7 +191,7 @@ function validateInputPlugs(
 ): string | null {
   const plugIds = new Set<string>();
   for (const plug of node.input_plugs) {
-    const port = spec.inputs.find((candidate) => candidate.name === plug.port);
+    const port = findInputPort(spec, plug.port);
     if (!port || !portHasInstancePlugs(port)) {
       return "A step has a slot the input does not allow.";
     }
@@ -400,7 +405,7 @@ export function resolveGraphSemantics(
     if (
       target.compatibility.status === "supported" &&
       target.spec &&
-      !target.spec.inputs.some((port) => port.name === edge.to_port)
+      !hasInputPort(target.spec, edge.to_port)
     ) {
       target.compatibility = {
         status: "invalid",
@@ -419,7 +424,7 @@ export function resolveGraphSemantics(
       return null;
     }
     return {
-      inputs: draft.spec.inputs,
+      inputs: bindableInputPorts(draft.spec),
       outputs: draft.spec.outputs,
     };
   };
@@ -520,8 +525,7 @@ export function resolveGraphSemantics(
         null)
       : null;
     const targetPort = targetSupported
-      ? (targetNode.spec.inputs.find((port) => port.name === edge.to_port) ??
-        null)
+      ? (findInputPort(targetNode.spec, edge.to_port) ?? null)
       : null;
 
     const sourceShape: Port["shape"] = sourcePort
@@ -568,8 +572,7 @@ export function resolveGraphSemantics(
       targetNode?.compatibility.status === "supported" &&
       targetNode.spec !== null;
     const targetPort = targetSupported
-      ? (targetNode.spec.inputs.find((port) => port.name === origin.to_port) ??
-        null)
+      ? (findInputPort(targetNode.spec, origin.to_port) ?? null)
       : null;
     const valueShape: Port["shape"] =
       "item_refs" in origin.value ? "many" : "one";

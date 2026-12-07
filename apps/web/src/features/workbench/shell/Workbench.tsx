@@ -1426,6 +1426,7 @@ function WorkbenchBody({
       }),
     "project.copyLink": () => copyViewLink?.(),
     "panel.files": () => togglePanelView("files"),
+    "panel.nodes": () => togglePanelView("nodes"),
     "panel.steps": () => togglePanelView("steps"),
     "panel.runs": () => togglePanelView("runs"),
     "panel.toggle": () => {
@@ -1884,6 +1885,14 @@ function WorkbenchBody({
         // one landed; that push is the panel's cue to read the list again.
         refreshToken: projectRoom.instancesRevision,
         files: filesPanel,
+        nodes: {
+          canInsert: localAuthoringEnabled,
+          insertDisabledReason: localAuthoringBlockedMessage,
+          onAddNode: (spec) => addCatalogNode(spec),
+          onManagePacks: canManagePacks
+            ? () => settingsRoute.open("packs")
+            : undefined,
+        },
         steps: stepsPanel,
         runs: {
           revision: projectRoom.runsRevision,
@@ -2586,6 +2595,7 @@ function WorkbenchBody({
         artifactEditor={canvas.artifactEditor.session}
         onArtifactEditorSaved={canvas.artifactEditor.onSaved}
         onCloseArtifactEditor={canvas.artifactEditor.close}
+        schemaBuilderConversion={canvas.schemaBuilderConversion}
         selectionLinks={selectionLinks}
         livePreviewTarget={canvas.livePreview.target}
         onCloseLivePreview={canvas.livePreview.close}

@@ -25,6 +25,10 @@ import {
   type CredentialProvider,
 } from "@/features/credentials/CredentialForm";
 import {
+  CredentialFieldOptions,
+  readFieldOptionFilters,
+} from "@/features/credentials/CredentialFieldOptions";
+import {
   credentialHost,
   inferPreset,
 } from "@/features/credentials/provider-presets";
@@ -209,10 +213,12 @@ function Spinner({ size }: { size: number }) {
 }
 
 function EditCredentialForm({
+  workspaceId,
   row,
   state,
   dispatch,
 }: {
+  workspaceId: string;
   row: Credential;
   state: CredentialListState;
   dispatch: (action: Parameters<typeof credentialListReducer>[1]) => void;
@@ -230,7 +236,12 @@ function EditCredentialForm({
         const label = String(data.get("label") ?? "").trim();
         const value = String(data.get("value") ?? "");
         const renamed = label && label !== row.label ? label : null;
-        if (!renamed && !value) {
+        const fieldOptionFilters = readFieldOptionFilters(
+          data,
+          row.curatable_fields ?? [],
+          row.field_option_filters,
+        );
+        if (!renamed && !value && !fieldOptionFilters) {
           dispatch({ kind: "cancel" });
           return;
         }
@@ -245,6 +256,9 @@ function EditCredentialForm({
             value: value || null,
             verify: true,
             save_if_unverified,
+            ...(fieldOptionFilters && {
+              field_option_filters: fieldOptionFilters,
+            }),
           },
         });
       }}
@@ -278,6 +292,15 @@ function EditCredentialForm({
           />
         </Field>
       </div>
+      {row.curatable_fields?.map((fieldName) => (
+        <CredentialFieldOptions
+          key={fieldName}
+          fieldName={fieldName}
+          initialOptions={row.field_option_filters?.[fieldName]}
+          saved={{ workspaceId, credentialId: row.id, usable: row.usable }}
+          disabled={saving}
+        />
+      ))}
       {failure && (
         <CredentialCallout
           tone={failure.canSave ? "warning" : "danger"}
@@ -317,11 +340,13 @@ function EditCredentialForm({
 }
 
 function CredentialRow({
+  workspaceId,
   row,
   canManage,
   state,
   dispatch,
 }: {
+  workspaceId: string;
   row: Credential;
   canManage: boolean;
   state: CredentialListState;
@@ -431,7 +456,7 @@ function CredentialRow({
               </IconButton>
               <IconButton
                 label={`Edit ${row.label}`}
-                title="Rename or rotate the key"
+                title="Edit credential settings"
                 size="sm"
                 variant="ghost"
                 disabled={busy || editing}
@@ -453,7 +478,12 @@ function CredentialRow({
           ))}
       </div>
       {editing && (
-        <EditCredentialForm row={row} state={state} dispatch={dispatch} />
+        <EditCredentialForm
+          workspaceId={workspaceId}
+          row={row}
+          state={state}
+          dispatch={dispatch}
+        />
       )}
       {notice && (
         <CredentialCallout
@@ -517,7 +547,9 @@ function CredentialList({
           message: rotated
             ? (updated.verification_message ??
               credentialStatusLabel[updated.verification_status])
-            : `Renamed to “${updated.label}”.`,
+            : effect.body.label
+              ? `Renamed to “${updated.label}”.`
+              : "Curated options saved.",
         });
       }, fail);
     },
@@ -545,6 +577,7 @@ function CredentialList({
           {data.map((row) => (
             <CredentialRow
               key={row.id}
+              workspaceId={workspaceId}
               row={row}
               canManage={canManage}
               state={state}
@@ -599,6 +632,12 @@ export function WorkspaceCredentials({
       byKind.set(input.provider_kind, {
         kind: input.provider_kind,
         fields: [...fields],
+        curatableFields: [
+          ...new Set([
+            ...(known?.curatableFields ?? []),
+            ...(input.curatable_fields ?? []),
+          ]),
+        ],
         supportsVerification:
           (known?.supportsVerification ?? false) || input.supports_verification,
       });

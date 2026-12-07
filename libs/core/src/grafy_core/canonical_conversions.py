@@ -2,7 +2,7 @@
 
 Canonical conversions are not plugin assets. The id and version name one
 deployment implementation. A change to that implementation takes a new version.
-These seven stay at version 1.
+Every conversion here is at version 1.
 """
 
 from collections.abc import Mapping
@@ -13,9 +13,13 @@ from typing import Any, Final, cast
 from PIL import Image
 
 from grafy_core.artifact_contracts import (
+    BOOLEAN_VALUE,
     INTEGER_VALUE,
+    NUMBER_VALUE,
     TEXT_VALUE,
+    BooleanValuePayload,
     IntegerValuePayload,
+    NumberValuePayload,
     TextValuePayload,
 )
 from grafy_core.conversions import ArtifactConversionKey, Conversion
@@ -43,6 +47,8 @@ _READ_LIMIT = 256 * 1024 * 1024
 
 _INTEGER = scalar_artifact(INTEGER_VALUE, int, IntegerValuePayload)
 _TEXT = scalar_artifact(TEXT_VALUE, str, TextValuePayload)
+_NUMBER = scalar_artifact(NUMBER_VALUE, float, NumberValuePayload)
+_BOOLEAN = scalar_artifact(BOOLEAN_VALUE, bool, BooleanValuePayload)
 
 
 def _file_declaration[T: File](value_type: type[T]) -> Artifact[T]:
@@ -68,6 +74,51 @@ INTEGER_TO_TEXT: Final = Conversion(
     source=_INTEGER,
     target=_TEXT,
     convert=_integer_to_text,
+)
+
+
+async def _integer_to_number(value: int) -> float:
+    return float(value)
+
+
+INTEGER_TO_NUMBER: Final = Conversion(
+    id="builtin.scalar.integer_to_number",
+    version=1,
+    title="As decimal number",
+    source=_INTEGER,
+    target=_NUMBER,
+    convert=_integer_to_number,
+)
+
+
+async def _number_to_text(value: float) -> str:
+    # A whole number reads as one ("3", not "3.0"), the way it was typed.
+    if value.is_integer():
+        return str(int(value))
+    return repr(value)
+
+
+NUMBER_TO_TEXT: Final = Conversion(
+    id="builtin.scalar.number_to_text",
+    version=1,
+    title="As text",
+    source=_NUMBER,
+    target=_TEXT,
+    convert=_number_to_text,
+)
+
+
+async def _boolean_to_text(value: bool) -> str:
+    return "true" if value else "false"
+
+
+BOOLEAN_TO_TEXT: Final = Conversion(
+    id="builtin.scalar.boolean_to_text",
+    version=1,
+    title="As text",
+    source=_BOOLEAN,
+    target=_TEXT,
+    convert=_boolean_to_text,
 )
 
 
@@ -171,6 +222,9 @@ BMP_FILE_TO_RASTER: Final = Conversion(
 
 CANONICAL_ARTIFACT_CONVERSIONS: Final = (
     INTEGER_TO_TEXT,
+    INTEGER_TO_NUMBER,
+    NUMBER_TO_TEXT,
+    BOOLEAN_TO_TEXT,
     TEXT_FILE_TO_TEXT,
     PNG_FILE_TO_RASTER,
     JPEG_FILE_TO_RASTER,
@@ -204,6 +258,9 @@ __all__ = [
     "WEBP_FILE_TO_RASTER",
     "TIFF_FILE_TO_RASTER",
     "BMP_FILE_TO_RASTER",
+    "BOOLEAN_TO_TEXT",
+    "INTEGER_TO_NUMBER",
     "INTEGER_TO_TEXT",
+    "NUMBER_TO_TEXT",
     "TEXT_FILE_TO_TEXT",
 ]

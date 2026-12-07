@@ -29,6 +29,7 @@ import { newNodeKind } from "../../authoring/project-graphs";
 import { workflowNodeIsSupported } from "../../authoring/types";
 import { validateConfig } from "../../config-ui/config-schema";
 import type { WorkflowNode } from "../../execution/execution-plan";
+import { boundConfigFieldsInDocument } from "../../authoring/config-input-ports";
 
 /**
  * What is held on the canvas and what that permits, as plain functions of the
@@ -131,13 +132,20 @@ export function settingsMenuOf({
 /** True when every selected node is supported and its settings validate. */
 export function selectedNodesAreRunnable(
   nodes: readonly WorkflowNode[],
+  /** Edges and origins; a setting one of them fills needs no typed value. */
+  connections?: Parameters<typeof boundConfigFieldsInDocument>[1],
 ): boolean {
   return nodes.every(
     (node) =>
       !node.selected ||
       (workflowNodeIsSupported(node.data) &&
-        validateConfig(node.data.spec.config_schema, node.data.config)
-          .length === 0),
+        validateConfig(
+          node.data.spec.config_schema,
+          node.data.config,
+          connections
+            ? boundConfigFieldsInDocument(node.id, connections)
+            : undefined,
+        ).length === 0),
   );
 }
 

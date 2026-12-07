@@ -9,6 +9,7 @@ from grafy_core.artifacts import (
     ConfirmationRule,
     MaterializedJsonType,
 )
+from grafy_core.config_ports import ConfigInputPort
 from grafy_core.conversions import ArtifactConversionKey, Conversion
 from grafy_core.nodes import (
     ArtifactTypeVariable,
@@ -27,7 +28,13 @@ from grafy_api.catalog import (
     artifact_payload_schema,
     is_artifact_authorable,
 )
-from grafy_api.catalog_packs import CatalogPack, CatalogPolicy
+from grafy_api.catalog_packs import (
+    AREAS,
+    CatalogArea,
+    CatalogPack,
+    CatalogPolicy,
+    CatalogTask,
+)
 from grafy_api.v1.models import (
     ApiResponse,
     ArtifactTypeKeyResponse,
@@ -269,6 +276,13 @@ class PortResponse(ApiResponse):
             "A service input is always hidden."
         ),
     )
+    config_field: str | None = Field(
+        default=None,
+        description=(
+            "The config field this input sets, for a config-backed input "
+            "('config.<field>'). A value that arrives replaces the typed setting."
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_port_contract(self) -> Self:
@@ -356,6 +370,11 @@ class PortResponse(ApiResponse):
         )
 
     @classmethod
+    def from_config_input_port(cls, port: ConfigInputPort) -> Self:
+        response = cls.from_input_port(port.port)
+        return response.model_copy(update={"config_field": port.config_field})
+
+    @classmethod
     def from_output_port(cls, port: OutputPortSpec) -> Self:
         if port.kind == "service":
             return cls(
@@ -429,6 +448,7 @@ class NodeSecretInputResponse(ApiResponse):
     config_dependencies: list[str]
     provider_kind: str
     supports_verification: bool
+    curatable_fields: list[str] = Field(default_factory=list)
     title: str
     description: str | None = None
 
@@ -439,6 +459,7 @@ class NodeSecretInputResponse(ApiResponse):
             config_dependencies=list(spec.config_dependencies),
             provider_kind=spec.provider_kind,
             supports_verification=spec.verifier is not None,
+            curatable_fields=list(spec.curatable_fields),
             title=spec.title,
             description=spec.description,
         )
@@ -467,7 +488,47 @@ class CatalogPackResponse(ApiResponse):
             subscribed=subscribed,
             operator_count=pack.operator_count,
             provider_count=pack.provider_count,
+            includes_project_graphs=pack.includes_project_graphs,
+        )
+
+
+class CatalogAreaResponse(ApiResponse):
+    model_config = ConfigDict(extra="forbid")
+
+    slug: CatalogArea
+    title: str
+
+
+class CatalogTaskResponse(ApiResponse):
+    """Something a user sets out to do: its nodes, in order, and its engines."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str
+    title: str
+    description: str
+    area: CatalogArea
+    operator_ids: list[str]
+    engine_contracts: list[ServiceContractKeyResponse]
+    pack_slugs: list[str]
+    includes_project_graphs: bool
+    catalog_visible: bool
+
+    @classmethod
+    def from_task(cls, task: CatalogTask, *, catalog_visible: bool) -> Self:
+        definition = task.definition
+        return cls(
+            slug=definition.slug,
+            title=definition.title,
+            description=definition.description,
+            area=definition.area,
+            operator_ids=list(definition.operators),
+            engine_contracts=[
+                ServiceContractKeyResponse.from_key(key) for key in definition.engines
+            ],
+            pack_slugs=list(task.pack_slugs),
             includes_project_graphs=definition.includes_project_graphs,
+            catalog_visible=catalog_visible,
         )
 
 
@@ -486,6 +547,7 @@ class NodeSpecResponse(ApiResponse):
     operator_version: int
     plugin_slug: str
     pack_slugs: list[str]
+    task_slugs: list[str]
     title: str
     description: str
     config_schema: dict[str, object]
@@ -493,6 +555,14 @@ class NodeSpecResponse(ApiResponse):
     output_schema: dict[str, object]
     inputs: list[PortResponse]
     outputs: list[PortResponse]
+    config_input_ports: list[PortResponse] = Field(
+        default_factory=lambda: list[PortResponse](),
+        description=(
+            "Config settings an edge or an origin may set instead of a typed value. "
+            "Each one is optional, takes a single value, never maps, and is targeted "
+            "as 'config.<field>'."
+        ),
+    )
     secret_inputs: list[NodeSecretInputResponse] = Field(default_factory=list)
     catalog_visible: bool = True
     runnable: bool = True
@@ -504,6 +574,7 @@ class NodeSpecResponse(ApiResponse):
         *,
         origin: CatalogOrigin = "builtin",
         pack_slugs: tuple[str, ...],
+        task_slugs: tuple[str, ...] = (),
         catalog_visible: bool,
     ) -> Self:
         node_class = registration.node_class
@@ -514,6 +585,7 @@ class NodeSpecResponse(ApiResponse):
             operator_version=node_class.operator_version,
             plugin_slug=registration.plugin_slug,
             pack_slugs=list(pack_slugs),
+            task_slugs=list(task_slugs),
             title=registration.title,
             description=registration.description,
             config_schema=_model_json_schema(node_class.config_contract.model),
@@ -527,6 +599,10 @@ class NodeSpecResponse(ApiResponse):
                 PortResponse.from_output_port(port)
                 for port in node_class.output_contract.ports.values()
             ],
+            config_input_ports=[
+                PortResponse.from_config_input_port(port)
+                for port in registration.config_input_ports
+            ],
             secret_inputs=[
                 NodeSecretInputResponse.from_spec(spec)
                 for spec in registration.secret_inputs
@@ -539,6 +615,8 @@ class NodeRegistryResponse(ApiResponse):
     model_config = ConfigDict(extra="forbid")
 
     packs: list[CatalogPackResponse]
+    areas: list[CatalogAreaResponse]
+    tasks: list[CatalogTaskResponse]
     plugins: list[PluginSpecResponse]
     artifact_types: list[ArtifactTypeSpecResponse]
     artifact_conversions: list[ArtifactConversionSpecResponse]
@@ -556,6 +634,15 @@ class NodeRegistryResponse(ApiResponse):
             packs=[
                 CatalogPackResponse.from_pack(pack, pack.definition.slug in subscribed)
                 for pack in policy.packs
+            ],
+            areas=[
+                CatalogAreaResponse(slug=slug, title=title) for slug, title in AREAS
+            ],
+            tasks=[
+                CatalogTaskResponse.from_task(
+                    task, catalog_visible=policy.is_task_visible(task, subscribed)
+                )
+                for task in policy.tasks
             ],
             plugins=[
                 PluginSpecResponse.from_builtin(plugin.slug, plugin.title)
@@ -577,6 +664,7 @@ class NodeRegistryResponse(ApiResponse):
                 NodeSpecResponse.from_registration(
                     registration,
                     pack_slugs=policy.pack_slugs_for(registration),
+                    task_slugs=policy.task_slugs_for(registration),
                     catalog_visible=policy.is_visible(registration, subscribed),
                 )
                 for registration in snapshot.builtin_nodes
@@ -590,8 +678,10 @@ __all__ = [
     "ArtifactConversionSpecResponse",
     "ArtifactExportFormatResponse",
     "ArtifactTypeSpecResponse",
+    "CatalogAreaResponse",
     "CatalogEntryKind",
     "CatalogOrigin",
+    "CatalogTaskResponse",
     "ConfirmationRuleResponse",
     "FieldProjectionResponse",
     "MagicSegmentResponse",

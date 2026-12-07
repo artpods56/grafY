@@ -1,7 +1,7 @@
 from typing import Annotated, get_args
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, Header, HTTPException, Path, Query
 from fastapi.responses import Response, StreamingResponse
 
 from grafy_api.artifacts.authoring import InvalidArtifactPayloadError
@@ -35,7 +35,7 @@ from grafy_api.artifacts.errors import (
     GeoRasterUnavailableError,
     GeoRenderArtifactNotFoundError,
 )
-from grafy_api.artifacts.images import ImageProxyError
+from grafy_api.artifacts.images import ImageProxyError, matches_current_etag
 from .dependencies import (
     ArtifactAuthoringDependency,
     ArtifactContentDependency,
@@ -618,6 +618,7 @@ async def create_table_text_artifacts(
 @router.get(
     "/artifacts/{artifact_id}/content",
     responses={
+        304: {"description": "Content has not changed"},
         404: {"model": WorkbenchErrorResponse, "description": "Artifact not found"},
         413: {"model": WorkbenchErrorResponse, "description": "Response too large"},
         500: {
@@ -630,15 +631,24 @@ async def get_artifact_content(
     artifact_id: UUID,
     service: ArtifactContentDependency,
     access: ViewArtifacts,
-) -> StreamingResponse:
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
+) -> Response:
     artifact = await service.get(access.workspace_id, artifact_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
+    headers: dict[str, str] = {}
+    etag = service.content_etag(artifact)
+    if etag is not None:
+        # An inline editor can rewrite the stored bytes under the same id, so
+        # the browser revalidates every time instead of trusting a max-age.
+        headers["ETag"] = etag
+        headers["Cache-Control"] = "private, no-cache"
+        if matches_current_etag(if_none_match, etag):
+            return Response(status_code=304, headers=headers)
     try:
         content = await service.open_content(artifact)
     except ArtifactResponseTooLargeError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
-    headers: dict[str, str] = {}
     download_name = artifact.metadata.get("download_name")
     if isinstance(download_name, str) and download_name != "":
         headers["Content-Disposition"] = f'attachment; filename="{download_name}"'

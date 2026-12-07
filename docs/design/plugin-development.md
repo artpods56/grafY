@@ -103,8 +103,10 @@ Adding a new plugin family touches four places:
 1. Root `pyproject.toml` (dependencies, uv workspace members/sources, pyright paths) + `uv lock`.
 2. `apps/api/src/grafy_api/services/families.py` (`APPLICATION_FAMILIES`).
 3. `tests/unit/architecture/test_import_boundaries.py` (`PUBLISHED_PLUGIN_FAMILIES`).
-4. Pack assignment (either automatic via `include_providers_for` on an existing
-   Pack, or an explicit Pack entry in `apps/api/src/grafy_api/catalog_packs.py`).
+4. Task assignment in `apps/api/src/grafy_api/catalog_packs.py`: a provider
+   joins automatically when an existing Task lists its Service contract in
+   `engines`; an operator goes into a Task's `operators`, or a new Task in a
+   Pack. Composition fails while a listed node is in no Task.
 
 An artifact type has one owner. Consumers declare an exact dependency on its
 contract rather than defining a second type id for the same payload. Differing

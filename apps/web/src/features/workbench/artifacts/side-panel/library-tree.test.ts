@@ -8,6 +8,7 @@ import {
   flattenLibraryRows,
   formatLibraryByteSize,
   isBrowserRenderableImage,
+  isThumbnailableImage,
   libraryArtifactCategory,
   libraryFileBadge,
   libraryFileDisplayName,
@@ -427,6 +428,28 @@ describe("the rows keep the Library's file naming", () => {
 });
 
 describe("file-type badges, renderable images, and category filtering", () => {
+  it("resizes only the image formats the thumbnail route reads", () => {
+    for (const contentType of [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "image/bmp",
+      "image/png; charset=binary",
+    ]) {
+      expect(
+        isThumbnailableImage(item("a", { content_type: contentType })),
+      ).toBe(true);
+    }
+    // A browser paints these, but the route does not resize them, so the row
+    // keeps showing the stored bytes.
+    for (const contentType of ["image/svg+xml", "image/avif", "image/tiff"]) {
+      expect(
+        isThumbnailableImage(item("a", { content_type: contentType })),
+      ).toBe(false);
+    }
+  });
+
   it("distinguishes browser-renderable images from archival TIFF/JP2 scans", () => {
     expect(
       isBrowserRenderableImage(

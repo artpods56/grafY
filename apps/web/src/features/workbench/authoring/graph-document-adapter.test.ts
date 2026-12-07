@@ -80,6 +80,7 @@ describe("Workbench authored document adapter", () => {
   it("authors a deployed family at the requested insertion position", () => {
     const data = createWorkflowNodeData({
       pack_slugs: [],
+      task_slugs: [],
       role: "operator",
       operator_id: "reports.render",
       operator_version: 7,

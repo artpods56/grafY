@@ -1,5 +1,7 @@
 import {
   artifactInlineContentUrl,
+  artifactThumbnailUrl,
+  type ThumbnailEdge,
   type ActiveRunSummary,
   type ArtifactRef,
   type NodeRegistry,
@@ -102,6 +104,7 @@ import type { FailureContext } from "./run/failure-copy";
 import { itemsProgressOfFrame } from "./run/item-progress";
 import { readFailureCopy } from "./run/read-failure";
 import type { CanvasSelection } from "../authoring/workbench-canvas-selection";
+import { bindableInputPorts } from "../authoring/config-input-ports";
 
 function cellNodeStatus(
   node: WorkflowNode,
@@ -400,6 +403,26 @@ function paintsInline(ref: ArtifactRef, registry: NodeRegistry): boolean {
   return isImageArtifact(ref, contentType);
 }
 
+/**
+ * A small picture of one artifact: a card plate, a card back or a spread slot
+ * shows it far below the stored size. The focus view asks for the stored
+ * picture itself. `null` when the browser cannot paint the artifact.
+ */
+function thumbnailUrlFor(
+  ref: ArtifactRef,
+  workspaceId: string,
+  registry: NodeRegistry,
+  edge: ThumbnailEdge,
+): string | null {
+  if (isTiffRef(ref, registry)) {
+    return tiffThumbnailUrl(workspaceId, ref.artifact_id);
+  }
+  if (isPdfRef(ref, registry) || paintsInline(ref, registry)) {
+    return artifactThumbnailUrl(workspaceId, ref.artifact_id, edge);
+  }
+  return null;
+}
+
 function stackImageUrl(
   ref: ArtifactRef,
   workspaceId: string,
@@ -433,8 +456,7 @@ function viewerImagesFor(
         naturalSize: null,
       };
     }
-    const path = pdfPath(workspaceId, lead.artifact_id);
-    const imageUrl = pdfPageUrl(path, 0);
+    const imageUrl = artifactThumbnailUrl(workspaceId, lead.artifact_id, 1024);
     const pageCount = pdfInfo?.status === "ready" ? pdfInfo.pageCount : 1;
     const stackImageUrls: string[] = [];
     for (
@@ -442,7 +464,9 @@ function viewerImagesFor(
       page < Math.min(pageCount, STACK_PEEK_LIMIT + 1);
       page += 1
     ) {
-      stackImageUrls.push(pdfPageUrl(path, page));
+      stackImageUrls.push(
+        artifactThumbnailUrl(workspaceId, lead.artifact_id, 256, page),
+      );
     }
     return {
       imageUrl,
@@ -453,16 +477,11 @@ function viewerImagesFor(
   }
   const urls: string[] = [];
   for (const ref of refs.slice(0, STACK_PEEK_LIMIT + 1)) {
-    if (isTiffRef(ref, registry)) {
-      urls.push(tiffThumbnailUrl(workspaceId, ref.artifact_id));
-      continue;
-    }
-    if (isPdfRef(ref, registry)) {
-      urls.push(pdfPageUrl(pdfPath(workspaceId, ref.artifact_id), 0));
-      continue;
-    }
-    if (!paintsInline(ref, registry)) break;
-    urls.push(artifactInlineContentUrl(workspaceId, ref.artifact_id));
+    // The lead fills the card plate; the rest peek out from behind it.
+    const edge = urls.length === 0 ? 1024 : 256;
+    const url = thumbnailUrlFor(ref, workspaceId, registry, edge);
+    if (url === null) break;
+    urls.push(url);
   }
   const imageUrl = urls[0] ?? null;
   const lead = refs[0];
@@ -1022,6 +1041,9 @@ export function buildWorkbenchCellScene({
               imageUrl: workspaceId
                 ? stackImageUrl(ref, workspaceId, registry)
                 : null,
+              thumbnailUrl: workspaceId
+                ? thumbnailUrlFor(ref, workspaceId, registry, 512)
+                : null,
               label: item ? libraryFileDisplayName(item) : `#${index + 1}`,
               ...(byteSizeLabel ? { byteSizeLabel } : {}),
             };
@@ -1215,7 +1237,9 @@ export function resolveCellPortEndpoint(
   const portName = separator < 0 ? portId : portId.slice(0, separator);
   const plugId = separator < 0 ? undefined : portId.slice(separator + 2);
   const ports =
-    direction === "input" ? node.data.spec.inputs : node.data.spec.outputs;
+    direction === "input"
+      ? bindableInputPorts(node.data.spec)
+      : node.data.spec.outputs;
   const port = ports.find((candidate) => candidate.name === portName);
   if (!port || port.direction !== direction) return null;
   const meta = portMetaForPort(

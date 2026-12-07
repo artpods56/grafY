@@ -1,4 +1,4 @@
-import { FolderOpen, History, ListTree, PanelLeft } from "lucide-react";
+import { Blocks, FolderOpen, History, ListTree, PanelLeft } from "lucide-react";
 
 import type { CommandSpec } from "../types";
 
@@ -16,10 +16,18 @@ export const panelCommands = [
     group: "panels",
   },
   {
+    id: "panel.nodes",
+    labelKey: "panel.nodes",
+    icon: Blocks,
+    shortcut: { code: "Digit2", alt: true },
+    surfaces: ["kbd"],
+    group: "panels",
+  },
+  {
     id: "panel.steps",
     labelKey: "panel.steps",
     icon: ListTree,
-    shortcut: { code: "Digit2", alt: true },
+    shortcut: { code: "Digit3", alt: true },
     surfaces: ["kbd"],
     group: "panels",
   },
@@ -27,7 +35,7 @@ export const panelCommands = [
     id: "panel.runs",
     labelKey: "panel.runs",
     icon: History,
-    shortcut: { code: "Digit3", alt: true },
+    shortcut: { code: "Digit4", alt: true },
     surfaces: ["kbd"],
     group: "panels",
   },

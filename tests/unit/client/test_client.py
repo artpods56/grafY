@@ -31,6 +31,20 @@ def _catalog_payload() -> dict[str, object]:
     """
     document_ocr = {"id": "ocr.document", "version": 1}
     return {
+        "areas": [{"slug": "documents", "title": "Documents"}],
+        "tasks": [
+            {
+                "slug": "read_document",
+                "title": "Read text from a document",
+                "description": "Turn scanned pages and PDFs into text.",
+                "area": "documents",
+                "operator_ids": ["ocr.read_document"],
+                "engine_contracts": [document_ocr],
+                "pack_slugs": ["document_ocr"],
+                "includes_project_graphs": False,
+                "catalog_visible": False,
+            }
+        ],
         "packs": [
             {
                 "slug": "essentials",
@@ -64,6 +78,7 @@ def _catalog_payload() -> dict[str, object]:
                 "operator_version": 1,
                 "plugin_slug": "text",
                 "pack_slugs": ["essentials"],
+                "task_slugs": ["work_with_tables"],
                 "title": "Text",
                 "description": "Produces text.",
                 "config_schema": {},
@@ -91,6 +106,7 @@ def _catalog_payload() -> dict[str, object]:
                 "operator_version": 1,
                 "plugin_slug": "ocr",
                 "pack_slugs": ["document_ocr"],
+                "task_slugs": ["read_document"],
                 "title": "Read document",
                 "description": "Reads a scan or PDF with the connected engine.",
                 "config_schema": {},
@@ -144,6 +160,7 @@ def _catalog_payload() -> dict[str, object]:
                 "operator_version": 1,
                 "plugin_slug": "external.reducto",
                 "pack_slugs": ["document_ocr"],
+                "task_slugs": ["read_document"],
                 "title": "Reducto",
                 "description": "Supplies a Reducto OCR reader.",
                 "config_schema": {},
@@ -249,6 +266,8 @@ async def test_catalog_uses_bearer_pat_and_returns_typed_snapshot() -> None:
     reader = catalog.nodes[1]
     assert reader.role == "operator"
     assert reader.pack_slugs == ("document_ocr",)
+    assert reader.task_slugs == ("read_document",)
+    assert catalog.tasks[0].engine_contracts[0].id == "ocr.document"
     engine = next(port for port in reader.inputs if port.name == "engine")
     assert [(key.id, key.version) for key in engine.service_contracts] == [
         ("ocr.document", 1)
