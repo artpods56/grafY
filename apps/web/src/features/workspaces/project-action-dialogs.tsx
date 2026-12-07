@@ -75,7 +75,13 @@ export interface UseProjectActionsOptions {
   readonly notify: (notice: ProjectNotice) => void;
   /** Open a Project (in this or another Workspace). */
   readonly onOpen: (workspaceSlug: string, projectId: string) => void;
-  /** After a delete: the open Project leaves for the Projects list (R7). */
+  /**
+   * The Project open on screen, when the actions run inside one: only it
+   * renames through `onRename` and leaves through `onDeleted`. Any other
+   * Project (a row of the Project crumb) renames and deletes like a Projects row.
+   */
+  readonly openProjectId?: string | null;
+  /** After the open Project is deleted: it leaves for the Projects list (R7). */
   readonly onDeleted?: (project: ProjectActionTarget) => void;
   /** The open Project renames through its room instead of a fresh head. */
   readonly onRename?: (name: string) => void;
@@ -122,6 +128,7 @@ export function useProjectActions({
   onChanged,
   notify,
   onOpen,
+  openProjectId = null,
   onDeleted,
   onRename,
 }: UseProjectActionsOptions) {
@@ -233,7 +240,7 @@ export function useProjectActions({
                 onSubmit={(name) => {
                   close();
                   if (name === project.name) return;
-                  if (onRename) {
+                  if (onRename && project.id === openProjectId) {
                     onRename(name);
                     return;
                   }
@@ -368,7 +375,7 @@ export function useProjectActions({
                         tone: "success",
                         message: t("projects.deleted", { name: target.name }),
                       });
-                      onDeleted?.(target);
+                      if (target.id === openProjectId) onDeleted?.(target);
                     });
                   }}
                 >

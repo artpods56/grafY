@@ -2,8 +2,10 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, ChevronLeft, Diamond } from "lucide-react";
+import { ChevronDown, ChevronLeft } from "lucide-react";
 
+import { BrandIcon } from "@/components/brand";
+import { NEW_PROJECT_ROUTE_ID, workbenchProjectPath } from "../../routes";
 import { t } from "@/lib/i18n";
 
 import type { ProjectRoomPresenceStore } from "../../collaboration";
@@ -11,8 +13,8 @@ import { RenameDialog } from "../dialogs/RenameDialog";
 
 import { GraphMenu } from "./GraphMenu";
 import { PresenceAvatars } from "./PresenceAvatars";
-import { ProjectMenu, type OpenProjectActions } from "./ProjectMenu";
-import { ProjectNameField } from "./ProjectNameField";
+import type { OpenProjectActions } from "./ProjectActionItems";
+import { ProjectSwitcherMenu } from "./ProjectSwitcherMenu";
 import { projectBarStyles as s } from "./project-bar.styles";
 import { SyncStatus } from "./SyncStatus";
 import type { SyncStatus as SyncStatusValue } from "./sync-status-model";
@@ -23,7 +25,7 @@ import {
 } from "./WorkspaceCrumbMenu";
 
 export interface ProjectBarProps {
-  /** The Projects page, behind ◆. */
+  /** The Projects page, behind the grafy Y. */
   readonly homeHref: string;
   readonly crumb: Omit<WorkspaceCrumbMenuProps, "onNavigate">;
   readonly projectName: string;
@@ -66,8 +68,9 @@ function plainClick(event: React.MouseEvent): boolean {
 }
 
 /**
- * The Project frame's top bar (§4 F1, §3.4): ◆ All projects · Workspace ▾ ·
- * Project name ▾ · Graph ▾ · Canvas | Review · sync word · avatars · Run.
+ * The Project frame's top bar (§4 F1, §3.4): Y All projects › Workspace ›
+ * Project › Graph, each crumb a menu whose chevron turns down while open;
+ * each Project and Graph row has its own actions behind a ⋯ · Canvas | Review · sync word · avatars · Run.
  */
 export function ProjectBar({
   homeHref,
@@ -162,15 +165,18 @@ export function ProjectBar({
           onNavigate(homeHref);
         }}
       >
-        <Diamond size={16} aria-hidden="true" />
+        <BrandIcon size={20} alt="" />
       </a>
       <WorkspaceCrumbMenu {...crumb} onNavigate={onNavigate} />
-      <ProjectNameField
-        name={projectName}
-        canRename={canRename}
-        onRename={onRename}
-      />
-      <ProjectMenu
+      <ProjectSwitcherMenu
+        projectName={projectName}
+        recent={crumb.recent}
+        newProjectHref={workbenchProjectPath(
+          crumb.workspace.slug,
+          NEW_PROJECT_ROUTE_ID,
+        )}
+        allProjectsHref={homeHref}
+        onNavigate={onNavigate}
         canRename={canRename}
         onRename={() => setRenaming(true)}
         onCopyLink={onCopyLink}

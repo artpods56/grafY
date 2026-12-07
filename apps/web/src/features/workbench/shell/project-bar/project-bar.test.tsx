@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 
-import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectRoomPresenceStore } from "../../collaboration";
 import type { PresenceParticipant } from "../../collaboration";
-import { cleanup, click, render, typeInto } from "../dialogs/test-render";
+import { cleanup, click, render } from "../dialogs/test-render";
 import { presencePeople } from "./PresenceAvatars";
 import { ProjectBar, type ProjectBarProps } from "./ProjectBar";
 import { syncStatus } from "./sync-status-model";
@@ -59,22 +58,6 @@ function nameButton(name: string): HTMLButtonElement {
   return found;
 }
 
-function nameInput(): HTMLInputElement {
-  const input = document.querySelector<HTMLInputElement>(
-    'input[aria-label="Project name"]',
-  );
-  if (!input) throw new Error("No name field");
-  return input;
-}
-
-function key(target: HTMLElement, value: string) {
-  React.act(() => {
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", { key: value, bubbles: true }),
-    );
-  });
-}
-
 describe("ProjectBar", () => {
   it("says a draft is not saved yet, in the Sync status", () => {
     mount();
@@ -83,32 +66,59 @@ describe("ProjectBar", () => {
     expect(status?.textContent).toBe("Not saved yet");
   });
 
-  it("renames in place: Enter commits", () => {
-    const props = mount();
-    click(nameButton("Untitled project"));
-    typeInto(nameInput(), "Parish register 1843");
-    key(nameInput(), "Enter");
-    expect(props.onRename).toHaveBeenCalledWith("Parish register 1843");
-    expect(
-      document.querySelector('input[aria-label="Project name"]'),
-    ).toBeNull();
+  it("draws each crumb with its chevron on the left, no ⋯ in the bar", () => {
+    mount();
+    const workspace = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Workspace: Personal"]',
+    );
+    const project = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Project: Untitled project"]',
+    );
+    expect(workspace?.textContent).toBe("Personal");
+    expect(project?.textContent).toBe("Untitled project");
+    expect(workspace?.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(project?.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(document.querySelector('[aria-label="Project menu"]')).toBeNull();
   });
 
-  it("renames in place: Esc cancels", () => {
-    const props = mount({ projectName: "Parish register" });
-    click(nameButton("Parish register"));
-    typeInto(nameInput(), "Something else");
-    key(nameInput(), "Escape");
-    expect(props.onRename).not.toHaveBeenCalled();
-    expect(nameButton("Parish register")).toBeTruthy();
+  it("acts on another Project from its row's ⋯ without opening it", () => {
+    const actOn = vi.fn();
+    const props = mount({
+      crumb: {
+        workspace: WORKSPACE,
+        workspaces: [WORKSPACE],
+        recent: [{ id: "p2", name: "Land survey", href: "/p2" }],
+        projectsHref: (slug) => `/workspaces/${slug}/projects`,
+        onOpenTeams: () => {},
+      },
+      projectActions: {
+        act: vi.fn(),
+        actOn,
+        archivedOf: () => false,
+        permissions: { canEdit: true, canDuplicate: true, canDelete: true },
+        archived: false,
+        onVersionHistory: vi.fn(),
+      },
+    });
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Project: Untitled project"]',
+      ) as HTMLElement,
+    );
+    click(
+      document.querySelector<HTMLElement>(
+        '[aria-label="Actions for Land survey"]',
+      ) as HTMLElement,
+    );
+    const remove = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ).find((candidate) => candidate.textContent === "Delete project…");
+    click(remove as HTMLElement);
+    expect(actOn).toHaveBeenCalledWith("delete", "p2");
+    expect(props.onNavigate).not.toHaveBeenCalled();
   });
 
-  it("keeps a viewer from renaming", () => {
-    mount({ canRename: false, projectName: "Shared" });
-    expect(nameButton("Shared").disabled).toBe(true);
-  });
-
-  it("leaves through the guard from ◆ All projects", () => {
+  it("leaves through the guard from the Y (All projects)", () => {
     const props = mount();
     const home = document.querySelector<HTMLAnchorElement>(
       'a[aria-label="All projects"]',

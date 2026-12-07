@@ -97,6 +97,15 @@ function item(text: string): HTMLElement {
   return found;
 }
 
+/** Opens the ⋯ at the end of a Graph's row. */
+function openRowActions(name: string) {
+  const trigger = document.querySelector<HTMLElement>(
+    `[aria-label="Actions for ${name}"]`,
+  );
+  if (!trigger) throw new Error(`No row actions for "${name}"`);
+  click(trigger);
+}
+
 function hasItem(text: string): boolean {
   return Array.from(
     document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'),
@@ -132,38 +141,40 @@ describe("GraphMenu", () => {
     expect(fns.openGraph).not.toHaveBeenCalled();
   });
 
-  it("adds and duplicates, and disables every Graph action without edit rights", () => {
+  it("adds, duplicates a row's Graph, and disables every Graph action without edit rights", () => {
     const fns = mount();
     click(item("Add graph"));
     expect(fns.addGraph).toHaveBeenCalledTimes(1);
     cleanup();
     const again = mount();
+    openRowActions("Clean pages");
     click(item("Duplicate graph"));
-    expect(again.duplicateGraph).toHaveBeenCalledWith("main");
+    expect(again.duplicateGraph).toHaveBeenCalledWith("clean");
+    expect(again.openGraph).not.toHaveBeenCalled();
     cleanup();
     mount({ canEdit: false });
-    for (const label of [
-      "Add graph",
-      "Rename graph…",
-      "Duplicate graph",
-      "Delete graph…",
-    ]) {
+    expect(item("Add graph").getAttribute("aria-disabled")).toBe("true");
+    openRowActions("Main");
+    for (const label of ["Rename graph…", "Duplicate graph", "Delete graph…"]) {
       expect(item(label).getAttribute("aria-disabled")).toBe("true");
     }
   });
 
-  it("renames through the kit dialog", () => {
+  it("renames a Graph that is not open, through the kit dialog", () => {
     const fns = mount();
+    openRowActions("Clean pages");
     click(item("Rename graph…"));
     const input = document.querySelector("input");
-    expect(input?.value).toBe("Main");
+    expect(input?.value).toBe("Clean pages");
     typeInto(input as HTMLInputElement, "Read the register");
     click(button("Rename"));
-    expect(fns.renameGraph).toHaveBeenCalledWith("main", "Read the register");
+    expect(fns.renameGraph).toHaveBeenCalledWith("clean", "Read the register");
+    expect(fns.openGraph).not.toHaveBeenCalled();
   });
 
   it("asks in a kit dialog before deleting an uncalled Graph", () => {
-    const fns = mount({ openGraphId: "clean" });
+    const fns = mount();
+    openRowActions("Clean pages");
     click(item("Delete graph…"));
     expect(document.body.textContent).toContain(
       "Delete “Clean pages”? You can bring it back from Version history.",
@@ -180,6 +191,7 @@ describe("GraphMenu", () => {
       ],
       openGraphId: "clean",
     });
+    openRowActions("Clean pages");
     click(item("Delete graph…"));
     expect(document.body.textContent).toContain(
       "“Clean pages” is used by “Main”. Remove those steps first.",

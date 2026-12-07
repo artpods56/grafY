@@ -4,10 +4,12 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Search, Settings, WifiOff } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { BrandIcon } from "@/components/brand";
 import { IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { WorkspaceCrumbMenu } from "@/features/workbench/shell/project-bar/WorkspaceCrumbMenu";
 import { useMyWorkspaceInvitations } from "@/hooks/use-api";
 import type { Session, Workspace } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -28,8 +30,13 @@ import {
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 
 const s = stylex.create({
+  /*
+   * The Workspace pages' bar at every size, the Project bar's twin: on wide
+   * screens `Y › Workspace › Page` at the Project bar's height, on compact the
+   * phone header under the notch.
+   */
   header: {
-    display: { default: "none", [breakpoints.compact]: "flex" },
+    display: "flex",
     position: "fixed",
     // Above page content and app toasts, under kit dialogs (layers.modal, 60).
     zIndex: 57,
@@ -38,19 +45,39 @@ const s = stylex.create({
     left: 0,
     alignItems: "center",
     gap: "4px",
-    minHeight:
-      "calc(var(--grafy-mobile-header-height) + env(safe-area-inset-top))",
-    padding:
-      "env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left))",
+    boxSizing: "border-box",
+    height: {
+      default: "var(--grafy-project-bar-height)",
+      [breakpoints.compact]: "auto",
+    },
+    minHeight: {
+      default: "unset",
+      [breakpoints.compact]:
+        "calc(var(--grafy-mobile-header-height) + env(safe-area-inset-top))",
+    },
+    padding: {
+      default: "0 8px",
+      [breakpoints.compact]:
+        "env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left))",
+    },
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
     backgroundColor: tokens.colorSurface,
   },
+  wideOnly: {
+    display: { default: "flex", [breakpoints.compact]: "none" },
+    alignItems: "center",
+    minWidth: 0,
+  },
+  compactOnly: {
+    display: { default: "none", [breakpoints.compact]: "flex" },
+  },
+  spacer: { flex: 1, minWidth: "8px" },
   brand: {
     flexShrink: 0,
-    width: "44px",
-    height: "44px",
+    width: { default: "40px", [breakpoints.compact]: "44px" },
+    height: { default: "32px", [breakpoints.compact]: "44px" },
     display: "grid",
     placeItems: "center",
     borderRadius: tokens.radiusMd,
@@ -59,7 +86,11 @@ const s = stylex.create({
       ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
     },
   },
-  switcher: { flex: 1, minWidth: 0, display: "flex" },
+  switcher: {
+    flex: 1,
+    minWidth: 0,
+    display: { default: "none", [breakpoints.compact]: "flex" },
+  },
   offline: {
     flexShrink: 0,
     display: "inline-flex",
@@ -128,10 +159,11 @@ function pageSearchField(): HTMLInputElement | null {
 }
 
 /**
- * The compact Workspace frame's header (W1, on compact: ≤ 720px wide or ≤ 500px
- * tall, the Project frame's own compact query): ◆ (Projects), the Workspace switcher, ⌕ on list pages, ⚙
- * with the invitations badge, and the avatar's account menu. A "No connection"
- * pill shows while offline.
+ * The Workspace frame's bar (W1), the Project bar's twin. Wide: the grafy Y
+ * (Projects) › Workspace; Help, Settings and the account sit in the activity
+ * bar below it. Compact (≤ 720px wide or ≤ 500px tall): the Y,
+ * the Workspace switcher, ⌕ on list pages, ⚙ and the avatar. A "No
+ * connection" pill shows while offline.
  */
 export function AppHeader({
   workspaces,
@@ -146,6 +178,7 @@ export function AppHeader({
   onLogout: () => Promise<void>;
   onOpenSettings: (section: SettingsSectionId) => void;
 }) {
+  const router = useRouter();
   const online = useOnlineStatus();
   const { data: invitations } = useMyWorkspaceInvitations(session.user_id);
   const invitationCount = invitations?.length ?? 0;
@@ -169,8 +202,21 @@ export function AppHeader({
         aria-label={t("projects.title")}
         {...stylex.props(s.brand)}
       >
-        <BrandIcon size={24} alt="" />
+        <BrandIcon size={20} alt="" />
       </Link>
+      {selected ? (
+        <div {...stylex.props(s.wideOnly)}>
+          <WorkspaceCrumbMenu
+            alwaysShown
+            workspace={selected}
+            workspaces={workspaces}
+            recent={[]}
+            projectsHref={workspaceProjectsPath}
+            onOpenTeams={() => onOpenSettings("teams")}
+            onNavigate={(href) => router.push(href)}
+          />
+        </div>
+      ) : null}
       <div {...stylex.props(s.switcher)}>
         <WorkspaceSwitcher
           variant="header"
@@ -179,6 +225,7 @@ export function AppHeader({
           onOpenSettings={onOpenSettings}
         />
       </div>
+      <span {...stylex.props(s.spacer, s.wideOnly)} />
       {online ? null : (
         <span role="status" {...stylex.props(s.offline)}>
           <WifiOff size={12} aria-hidden="true" />
@@ -186,17 +233,19 @@ export function AppHeader({
         </span>
       )}
       {hasSearch ? (
-        <IconButton
-          label={t("projects.search")}
-          variant="ghost"
-          size="md"
-          xstyle={phoneTouch.square}
-          onClick={() => pageSearchField()?.focus()}
-        >
-          <Search size={18} aria-hidden="true" />
-        </IconButton>
+        <span {...stylex.props(s.compactOnly)}>
+          <IconButton
+            label={t("projects.search")}
+            variant="ghost"
+            size="md"
+            xstyle={phoneTouch.square}
+            onClick={() => pageSearchField()?.focus()}
+          >
+            <Search size={18} aria-hidden="true" />
+          </IconButton>
+        </span>
       ) : null}
-      <span {...stylex.props(s.settings)}>
+      <span {...stylex.props(s.settings, s.compactOnly)}>
         <IconButton
           label={
             invitationCount > 0
@@ -220,24 +269,26 @@ export function AppHeader({
           </span>
         ) : null}
       </span>
-      <AccountMenu
-        name={displayName}
-        email={session.email?.trim() || null}
-        onLogout={() => void onLogout()}
-        side="bottom"
-        align="end"
-        trigger={
-          <button
-            type="button"
-            aria-label={t("account.menu")}
-            {...stylex.props(s.avatarButton)}
-          >
-            <span aria-hidden="true" {...stylex.props(s.avatar)}>
-              {sessionInitials(session)}
-            </span>
-          </button>
-        }
-      />
+      <span {...stylex.props(s.compactOnly)}>
+        <AccountMenu
+          name={displayName}
+          email={session.email?.trim() || null}
+          onLogout={() => void onLogout()}
+          side="bottom"
+          align="end"
+          trigger={
+            <button
+              type="button"
+              aria-label={t("account.menu")}
+              {...stylex.props(s.avatarButton)}
+            >
+              <span aria-hidden="true" {...stylex.props(s.avatar)}>
+                {sessionInitials(session)}
+              </span>
+            </button>
+          }
+        />
+      </span>
     </header>
   );
 }

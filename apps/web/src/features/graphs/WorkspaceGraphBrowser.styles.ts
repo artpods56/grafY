@@ -3,37 +3,31 @@ import * as stylex from "@stylexjs/stylex";
 import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-/** The phone tab bar's height above the safe area (W1, `AppTabBar`). */
-const TAB_BAR = "calc(56px + env(safe-area-inset-bottom))";
+/** The home indicator's inset on a phone (0 elsewhere). */
+const SAFE_BOTTOM = "env(safe-area-inset-bottom)";
 
 /**
- * The Projects page (W3, §3.3): content max 960 centred beside the rail,
+ * The Projects page (W3, §3.3): content max 960 centred under the bar,
  * a 72px header, a 40px tab row and 56px rows; on compact the app header sits
- * above, the tab bar below, and New project is pinned 8px above the tab bar.
+ * above and New project pinned 8px above the bottom edge.
  */
 export const browserStyles = stylex.create({
   root: {
     height: {
-      default: "100svh",
+      default: "calc(100svh - var(--grafy-project-bar-height))",
       [breakpoints.compact]:
         "calc(100svh - var(--grafy-mobile-header-height) - env(safe-area-inset-top))",
     },
     marginTop: {
-      default: "0",
+      default: "var(--grafy-project-bar-height)",
       [breakpoints.compact]:
         "calc(var(--grafy-mobile-header-height) + env(safe-area-inset-top))",
     },
     overflow: "auto",
     backgroundColor: tokens.colorBg,
     color: tokens.colorText,
-    paddingLeft: {
-      default: "var(--grafy-rail-width, 220px)",
-      "@media (max-width: 860px)": "var(--grafy-rail-width, 64px)",
-      [breakpoints.compact]: "0",
-    },
-    transitionProperty: "padding-left",
-    transitionDuration: "var(--grafy-rail-transition, 180ms)",
-    transitionTimingFunction: "ease",
+    // Beside the activity bar; 0 on compact, which has none.
+    paddingLeft: "var(--grafy-rail-width)",
   },
   content: {
     boxSizing: "border-box",
@@ -47,7 +41,7 @@ export const browserStyles = stylex.create({
     },
     paddingBottom: {
       default: "48px",
-      [breakpoints.compact]: `calc(${TAB_BAR} + 80px)`,
+      [breakpoints.compact]: `calc(${SAFE_BOTTOM} + 80px)`,
     },
   },
   header: {
@@ -105,7 +99,7 @@ export const browserStyles = stylex.create({
     right: { default: null, [breakpoints.compact]: "16px" },
     bottom: {
       default: null,
-      [breakpoints.compact]: `calc(${TAB_BAR} + 8px)`,
+      [breakpoints.compact]: `calc(${SAFE_BOTTOM} + 8px)`,
     },
     zIndex: { default: null, [breakpoints.compact]: 20 },
     minHeight: { default: null, [breakpoints.compact]: "48px" },

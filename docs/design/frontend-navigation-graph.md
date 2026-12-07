@@ -25,7 +25,7 @@ route accepts a real Project UUID **or** the reserved literal `new`.
 | `/workspaces/[slug]`                   | redirect                                           | `replace` → `/workspaces/[slug]/projects`                                            |
 | `/workspaces/[slug]/settings[#id]`     | redirect                                           | `replace` → `…/projects?settings={section}` (client side, reads the fragment)        |
 | `/workspaces/[slug]/projects`          | `WorkspaceGraphBrowser` (`graphs/`)                | The Projects page: Recent, Starred, All, Archived, folders, row menu                 |
-| `/workspaces/[slug]/library`           | `WorkspaceLibraryPage` (`workbench/shell/library-page/`) | The Workspace Library outside any Project                                      |
+| `/workspaces/[slug]/library`           | redirect                                           | Old bookmarks; `replace` → `/workspaces/[slug]/projects` (the Library is the Files panel) |
 | `/workspaces/[slug]/projects/[projectId]` | `Workbench`                                     | The canvas of one Project; `projectId` is a UUID or `new`                            |
 | `(login)`                              | `AuthSessionBoundary`                              | SSO threshold rendered over any route                                                |
 
@@ -106,7 +106,7 @@ uses matters for back-button / history semantics.
 
 | Mechanism                     | Where                                                                          | History semantics                                  |
 | ----------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------- |
-| `<Link>` (`next/link`)        | Projects rows, rail and tab bar destinations                                   | Normal push; browser back returns                  |
+| `<Link>` (`next/link`)        | Projects rows and the bar's grafy Y                                             | Normal push; browser back returns                  |
 | `router.push(...)`            | Programmatic flows (create workspace, open graph, new graph, switch workspace) | Normal push                                        |
 | `router.replace(...)`         | Post-save / post-delete / room-terminal redirects                              | **Replaces** current history entry (back skips it) |
 | `window.location.assign(...)` | SSO login                                                                      | Full navigation                                    |
@@ -121,13 +121,10 @@ flowchart TD
 
     ROOT["/ — Opening your projects…"]
     PROJECTS["/workspaces/[slug]/projects — Projects"]
-    LIBRARY["/workspaces/[slug]/library — Library"]
     WB_NEW["/workspaces/[slug]/projects/new — blank canvas"]
     WB_G["/workspaces/[slug]/projects/[projectId] — canvas"]
 
     ROOT -. replace .-> PROJECTS
-    PROJECTS --> LIBRARY
-    LIBRARY --> PROJECTS
     PROJECTS --> WB_NEW
     PROJECTS --> WB_G
     WB_G --> PROJECTS
@@ -148,16 +145,15 @@ edge: it never changes the address (see below)._
 Each edge below names the file that owns it, the trigger, and the mechanism.
 Dotted edges replace history; plain edges push.
 
-### From the Workspace frame (Projects and Library pages)
+### From the Workspace frame (the Projects page)
 
 | Trigger                                   | Destination                              | Mechanism        | Owner                                         |
 | ----------------------------------------- | ---------------------------------------- | ---------------- | --------------------------------------------- |
 | Click a Project row, Enter, row ⋯ › Open  | `/workspaces/[slug]/projects/[id]`       | `<Link>` / push  | `graphs/WorkspaceGraphBrowser.tsx`            |
 | **New project**                           | `/workspaces/[slug]/projects/new`        | `router.push`    | `graphs/WorkspaceGraphBrowser.tsx`            |
 | Duplicate / Copy to another workspace › Open | the copy's Project route              | `router.push`    | `workspaces/project-action-dialogs.tsx`       |
-| Rail ◆ / Projects, tab bar Projects       | `/workspaces/[slug]/projects`            | `<Link>`         | `WorkspaceRail.tsx`, `AppTabBar.tsx`          |
-| Rail Library, tab bar Library             | `/workspaces/[slug]/library`             | `<Link>`         | `WorkspaceRail.tsx`, `AppTabBar.tsx`          |
-| Workspace switcher                        | `/workspaces/[other]/projects`           | `router.push`    | `WorkspaceSwitcher.tsx`                       |
+| The grafy Y in the bar                    | `/workspaces/[slug]/projects`            | `<Link>`         | `AppHeader.tsx`                               |
+| Workspace crumb (switcher on compact)     | `/workspaces/[other]/projects`           | `router.push`    | `AppHeader.tsx`, `WorkspaceSwitcher.tsx`      |
 | ⚙ Settings, ⌘,                            | same page + `?settings=general`          | history push     | `settings-overlay/use-settings-route.ts`      |
 
 ### In the workbench canvas
@@ -167,10 +163,10 @@ route segment so the canvas can confirm unsaved changes before swapping.
 
 | Trigger                                   | Destination                              | Mechanism        | Owner                                               |
 | ----------------------------------------- | ---------------------------------------- | ---------------- | --------------------------------------------------- |
-| ◆ All projects, ‹ (phone)                 | `/workspaces/[slug]/projects`            | push (leave guard) | `shell/project-bar/ProjectBar.tsx`                |
+| The grafy Y (All projects), ‹ (phone)     | `/workspaces/[slug]/projects`            | push (leave guard) | `shell/project-bar/ProjectBar.tsx`                |
 | Workspace crumb, project sheet rows       | another Project or Workspace             | push (leave guard) | `shell/project-bar/WorkspaceCrumbMenu.tsx`        |
 | Draft autosave (first save)               | `…/projects/new` → `…/projects/[id]`     | `router.replace` | `workbench/collaboration/useGraphAutosave.ts`       |
-| Name ▾ › Delete project… (the open one)   | `/workspaces/[slug]/projects`            | `router.replace` | `shell/Workbench.tsx` (R7: Back never returns to it) |
+| Project crumb › Delete project… (the open one) | `/workspaces/[slug]/projects`            | `router.replace` | `shell/Workbench.tsx` (R7: Back never returns to it) |
 | Room terminal close: access revoked       | `/workspaces/[slug]/projects?notice=revoked` | `router.replace` | `shell/Workbench.tsx`                           |
 | Version history › Restore                 | _(no nav)_ the room's epoch reset rehydrates every tab | —     | `shell/project-bar/VersionHistoryDialog.tsx`        |
 | Settings (⚙, ⌘,, card key links)          | same Project + `?settings=…`             | history push     | `shell/canvas-host/CanvasHost.tsx`                  |

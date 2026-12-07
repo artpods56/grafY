@@ -105,4 +105,14 @@ describe("ActivityBar", () => {
     expect(props.onOpenSettings).toHaveBeenCalledOnce();
     expect(item(container, "Settings").textContent).toContain("2");
   });
+
+  it("offers no panels on a Workspace page, only Help, Settings and Account", () => {
+    const { container } = renderBar({ views: [] });
+    const nav = container.querySelector('nav[aria-label="Project panels"]');
+    expect(
+      [...nav!.querySelectorAll("button")].map((button) =>
+        button.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Help", "Settings", "Account menu"]);
+  });
 });

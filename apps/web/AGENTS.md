@@ -63,8 +63,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
   Workspace opens an unsaved Project. `/graphs/{id}` stays as a redirect entry so
   an old bookmark lands on the Project that holds it.
 - `src/app/page.tsx` (`/`) shows "Opening your projects…" and `replace`s to the
-  chosen Workspace's Projects page (`/workspaces/{slug}/projects`); the Library
-  page is `/workspaces/{slug}/library` (`workspaceLibraryPath`). Settings is an
+  chosen Workspace's Projects page (`/workspaces/{slug}/projects`). There is no
+  Library page: the Workspace Library lives in a Project's Files panel, and
+  `/workspaces/{slug}/library` redirects to Projects. Settings is an
   overlay over the mounted page, opened by `?settings={section}`
   (`features/workspaces/settings-overlay/`); `/workspaces`,
   `/workspaces/{slug}` and `/workspaces/{slug}/settings[#id]` redirect into it.
@@ -125,14 +126,16 @@ cannot resolve, which `tsc` and Vitest both pass.
   `min-height`, and never apply it to a control inside a canvas card, which keeps its
   pixel size at every viewport. Whether the app should have three families is open
   (issue #211); collapsing one into another silently removes a target, so don't.
-- `WorkspaceRail` is used by the workspace layout (`[workspaceSlug]/layout.tsx`),
-  which every `/workspaces/[slug]` Workspace page (Projects, Library) mounts, and
-  by `/workspaces` and `/admin/feedback` outside it (no Settings overlay there,
-  so ⚙ is a link). On compact the layout shows `AppHeader` and `AppTabBar`
-  (Projects · Library) instead.
-  It shows above compact; on compact (`breakpoints.compact`, ≤ 720 wide or ≤ 500
-  tall) the app header replaces it and `--grafy-rail-width` is 0.
-  Any prop added outside the core interface must be optional.
+- The workspace layout (`[workspaceSlug]/layout.tsx`) draws the Projects page
+  in the Project frame's chrome: `AppHeader` is the breadcrumb bar (`Y › Workspace`,
+  the Y leads back to Projects) and `WorkspaceActivityBar` is the Project's
+  `ActivityBar` with no panels (Help, Settings, account). `<html data-frame>`
+  is `workspace` there and `project` in a Project; both set `--grafy-rail-width`
+  to 64, and 0 on compact (`breakpoints.compact`, ≤ 720 wide or ≤ 500 tall),
+  where the header carries ⚙ and the avatar and there is no tab bar.
+- `WorkspaceRail` is left only on `/workspaces` and `/admin/feedback`, outside
+  the workspace layout (no Settings overlay there, so ⚙ is a link). Any prop
+  added outside its core interface must be optional.
 - `graphAgeLabel`, `sortGraphsByRecency`, and `filterGraphsByQuery` live in
   `WorkspaceGraphPanel.tsx` (the panel component itself is gone) and should
   remain importable. Project row actions live in `workspaces/project-actions.ts`

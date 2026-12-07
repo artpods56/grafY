@@ -32,7 +32,7 @@ import { t } from "@/lib/i18n";
 import type { ProjectRoomPresenceStore } from "../../collaboration";
 import { RenameDialog } from "../dialogs/RenameDialog";
 import { usePresencePeople } from "../project-bar/PresenceAvatars";
-import type { OpenProjectActions } from "../project-bar/ProjectMenu";
+import type { OpenProjectActions } from "../project-bar/ProjectActionItems";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import {
   workspaceCrumbLabel,

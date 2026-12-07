@@ -1,6 +1,6 @@
 "use client";
 
-import { useOptionalWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
+import { useOptionalWorkspaceContext } from "@/features/workspaces/workspace-context";
 import { useNodeRegistry } from "@/hooks/use-api";
 import type { ArtifactTypeSpec } from "@/lib/api";
 

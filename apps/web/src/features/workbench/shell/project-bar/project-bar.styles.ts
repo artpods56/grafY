@@ -142,6 +142,9 @@ export const projectBarStyles = stylex.create({
     alignItems: "center",
     gap: tokens.space1,
   },
+  crumbAlways: { display: "inline-flex" },
+  /** The row's item fills a `MenuRow`, leaving the ⋯ its end. */
+  rowItem: { flex: 1, minWidth: 0 },
   trigger: {
     display: "inline-flex",
     alignItems: "center",
@@ -176,13 +179,23 @@ export const projectBarStyles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
-  nameField: {
-    width: "min(320px, 40vw)",
-  },
   truncate: {
     overflow: "hidden",
     textOverflow: "ellipsis",
     maxWidth: "200px",
+  },
+  crumbChevron: {
+    flexShrink: 0,
+    color: tokens.colorSubtle,
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  crumbChevronOpen: {
+    transform: "rotate(90deg)",
+    color: tokens.colorText,
   },
   menuCaret: {
     flexShrink: 0,

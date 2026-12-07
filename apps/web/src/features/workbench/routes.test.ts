@@ -8,7 +8,6 @@ import {
   settingsSectionOfLink,
   withSettingsParam,
   workbenchProjectPath,
-  workspaceLibraryPath,
   workspaceProjectsPath,
 } from "./routes";
 
@@ -43,9 +42,6 @@ describe("workbench routes", () => {
   it("builds Workspace and Project paths with the slug encoded", () => {
     expect(workspaceProjectsPath("my team")).toBe(
       "/workspaces/my%20team/projects",
-    );
-    expect(workspaceLibraryPath("my team")).toBe(
-      "/workspaces/my%20team/library",
     );
     expect(
       workbenchProjectPath("my team", "7b0c3c8e-6f59-4b1e-9a51-2f3c1d1e0a11"),

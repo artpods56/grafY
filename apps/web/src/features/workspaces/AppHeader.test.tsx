@@ -9,7 +9,10 @@ import type { Session, Workspace } from "@/lib/api";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => "/workspaces/me/projects",
+}));
 vi.mock("next/link", () => ({
   default: ({ children, ...props }: React.ComponentProps<"a">) => (
     <a {...props}>{children}</a>
@@ -21,6 +24,7 @@ vi.mock("@/components/theme", () => ({
 }));
 vi.mock("@/hooks/use-api", () => ({
   useMyWorkspaceInvitations: () => ({ data: [{ id: "a" }, { id: "b" }] }),
+  useOperatorStatus: () => ({ data: undefined }),
 }));
 
 import { AppHeader } from "./AppHeader";
@@ -62,7 +66,7 @@ async function render(onOpenSettings = vi.fn()) {
   return { container, root, onOpenSettings };
 }
 
-it("draws ◆, the switcher, ⚙ with the invitation count and the avatar", async () => {
+it("draws the grafy Y, the switcher, ⚙ with the invitation count and the avatar", async () => {
   const { container, root, onOpenSettings } = await render();
   expect(
     container.querySelector("a[href='/workspaces/me/projects']"),

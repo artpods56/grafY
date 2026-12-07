@@ -502,7 +502,7 @@ function WorkbenchBody({
           (left, right) =>
             Date.parse(right.updated_at) - Date.parse(left.updated_at),
         )
-        .slice(0, 5)
+        .slice(0, 8)
         .map((project) => ({
           id: project.id,
           name: project.name,
@@ -1753,6 +1753,7 @@ function WorkbenchBody({
             : {}),
         }),
       onOpen: (slug, id) => navigateAway(workbenchProjectPath(slug, id)),
+      openProjectId: projectId,
       onDeleted: () => router.replace(workspaceProjectsPath(workspaceSlug)),
       onRename: renameProject,
     });
@@ -1768,6 +1769,24 @@ function WorkbenchBody({
               archived: openProjectEntry?.archived ?? false,
               folderId: openProjectEntry?.folder?.id ?? null,
             }),
+          actOn: (action: Parameters<typeof actOnProject>[0], id: string) => {
+            const entry = myProjects?.projects.find(
+              (candidate) => candidate.id === id,
+            );
+            const summary = workspaceProjects?.projects.find(
+              (candidate) => candidate.id === id,
+            );
+            actOnProject(action, {
+              id,
+              name: entry?.name ?? summary?.name ?? "",
+              starred: entry?.starred ?? false,
+              archived: entry?.archived ?? false,
+              folderId: entry?.folder?.id ?? null,
+            });
+          },
+          archivedOf: (id: string) =>
+            myProjects?.projects.find((candidate) => candidate.id === id)
+              ?.archived ?? false,
           permissions: projectActionPermissions(workspace.capabilities),
           archived: openProjectEntry?.archived ?? false,
           onVersionHistory: () => setVersionHistoryOpen(true),

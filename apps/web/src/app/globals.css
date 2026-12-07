@@ -344,6 +344,18 @@ body.grafy-side-panel-resizing {
   --grafy-rail-width: calc(64px + env(safe-area-inset-left, 0px));
 }
 
+/* The Workspace pages wear the same 64px activity bar, 0 on compact, where
+ * the app header and tab bar take its place. */
+:root[data-frame="workspace"] {
+  --grafy-rail-width: calc(64px + env(safe-area-inset-left, 0px));
+}
+
+@media (max-width: 720px), (max-height: 500px) {
+  :root[data-frame="workspace"] {
+    --grafy-rail-width: 0px;
+  }
+}
+
 @media (max-width: 720px), (max-height: 500px) {
   :root[data-frame="project"] {
     --grafy-rail-width: 0px;
