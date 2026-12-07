@@ -3,7 +3,14 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover as BasePopover } from "@base-ui/react/popover";
-import { Check, ChevronDown, LoaderCircle, RefreshCw } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  LoaderCircle,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
 
 import { IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
@@ -45,6 +52,47 @@ const s = stylex.create({
     color: tokens.colorMuted,
     fontSize: "10px",
     fontWeight: 500,
+  },
+  searchRow: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    paddingInline: "2px",
+    paddingBottom: "2px",
+  },
+  searchIcon: {
+    position: "absolute",
+    left: "8px",
+    color: tokens.colorSubtle,
+    pointerEvents: "none",
+  },
+  searchInput: {
+    width: "100%",
+    minWidth: 0,
+    height: "24px",
+    boxSizing: "border-box",
+    margin: 0,
+    paddingLeft: "22px",
+    paddingRight: "22px",
+    borderWidth: 0,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: tokens.colorSurfaceRaised,
+    color: tokens.colorText,
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeXs,
+    outline: {
+      default: "none",
+      ":focus": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-2px",
+    "::placeholder": { color: tokens.colorSubtle },
+  },
+  searchClear: {
+    position: "absolute",
+    right: "5px",
+    width: "16px",
+    height: "16px",
+    borderRadius: tokens.radiusSm,
   },
   list: {
     display: "flex",
@@ -171,6 +219,7 @@ export function DynamicOptionsField({
     typeof field.defaultValue === "string" ? field.defaultValue : undefined;
 
   const [open, setOpen] = React.useState(false);
+  const [filterQuery, setFilterQuery] = React.useState("");
   const [filterDirty, setFilterDirty] = React.useState(false);
   const [highlightedIndex, setHighlightedIndex] = React.useState(0);
   const [scopedLoad, setScopedLoad] = React.useState<{
@@ -179,6 +228,8 @@ export function DynamicOptionsField({
   }>({ cacheKey, state: { kind: "idle" } });
 
   const anchorRef = React.useRef<HTMLDivElement>(null);
+  const filterInputRef = React.useRef<HTMLInputElement>(null);
+  const focusFilterOnOpenRef = React.useRef(false);
   const requestIdRef = React.useRef(0);
   const listboxId = React.useId();
 
@@ -258,8 +309,20 @@ export function DynamicOptionsField({
     };
   }, [cacheKey, errorMessageFor, listOptions, loadState.kind, open]);
 
+  const setFilterInputRef = React.useCallback(
+    (node: HTMLInputElement | null) => {
+      filterInputRef.current = node;
+      if (node && focusFilterOnOpenRef.current) {
+        focusFilterOnOpenRef.current = false;
+        node.focus();
+      }
+    },
+    [],
+  );
+
   const openPicker = React.useCallback(() => {
     setOpen(true);
+    setFilterQuery("");
     setFilterDirty(false);
     setHighlightedIndex(0);
     if (loadState.kind === "idle" || loadState.kind === "error") {
@@ -271,11 +334,14 @@ export function DynamicOptionsField({
     loadState.kind === "loaded" && loadState.result.status === "ok"
       ? loadState.result.options
       : [];
+  const hasPopoverFilter = filterQuery.trim().length > 0;
+  const effectiveQuery = hasPopoverFilter ? filterQuery : textValue;
+  const isFiltering = hasPopoverFilter || filterDirty;
   const filtered = filterFieldOptions(
     options,
-    textValue,
+    effectiveQuery,
     MAX_VISIBLE_FIELD_OPTIONS,
-    filterDirty,
+    isFiltering,
   );
   const activeIndex =
     filtered.visible.length === 0
@@ -285,13 +351,17 @@ export function DynamicOptionsField({
   const selectOption = React.useCallback(
     (option: NodeFieldOption) => {
       onChange(option.value);
+      setFilterQuery("");
       setFilterDirty(false);
       setOpen(false);
     },
     [onChange],
   );
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (
+    event: React.KeyboardEvent<HTMLInputElement>,
+    closeOnEmptyEnter = true,
+  ) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) {
@@ -311,11 +381,13 @@ export function DynamicOptionsField({
       const highlighted = filtered.visible[activeIndex];
       if (highlighted) {
         selectOption(highlighted);
-      } else {
+      } else if (closeOnEmptyEnter) {
         setOpen(false);
       }
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
+      setFilterQuery("");
+      setFilterDirty(false);
       setOpen(false);
     }
   };
@@ -331,6 +403,7 @@ export function DynamicOptionsField({
         if (open) {
           setOpen(false);
         } else {
+          focusFilterOnOpenRef.current = true;
           openPicker();
         }
       }}
@@ -342,6 +415,11 @@ export function DynamicOptionsField({
   const popupStyled = stylex.props(overlay.popup, s.popup);
   const statusMessage =
     loadState.kind === "loaded" ? loadState.result.message : null;
+  const showFilterInput =
+    loadState.kind === "loading" ||
+    (loadState.kind === "loaded" &&
+      loadState.result.status === "ok" &&
+      options.length > 0);
 
   return (
     <Field size="dense" label={label} aside={labelAside} xstyle={xstyle}>
@@ -366,6 +444,7 @@ export function DynamicOptionsField({
           onFocus={() => openPicker()}
           onKeyDown={handleKeyDown}
           onChange={(event) => {
+            setFilterQuery("");
             setFilterDirty(true);
             setHighlightedIndex(0);
             if (!open) {
@@ -379,7 +458,10 @@ export function DynamicOptionsField({
           open={open}
           onOpenChange={(nextOpen) => {
             setOpen(nextOpen);
-            if (!nextOpen) setFilterDirty(false);
+            if (!nextOpen) {
+              setFilterQuery("");
+              setFilterDirty(false);
+            }
           }}
         >
           <BasePopover.Portal>
@@ -409,6 +491,54 @@ export function DynamicOptionsField({
                   </IconButton>
                 </div>
 
+                {showFilterInput ? (
+                  <div {...stylex.props(s.searchRow)}>
+                    <Search
+                      size={11}
+                      aria-hidden="true"
+                      {...stylex.props(s.searchIcon)}
+                    />
+                    <input
+                      ref={setFilterInputRef}
+                      type="text"
+                      value={filterQuery}
+                      placeholder={`Filter ${field.title.toLowerCase()}s…`}
+                      aria-label={`Filter ${field.title.toLowerCase()}s`}
+                      aria-controls={
+                        filtered.visible.length > 0 ? listboxId : undefined
+                      }
+                      aria-activedescendant={
+                        filtered.visible[activeIndex]
+                          ? `${listboxId}-opt-${activeIndex}`
+                          : undefined
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      onKeyDown={(event) => handleKeyDown(event, false)}
+                      onChange={(event) => {
+                        setFilterQuery(event.currentTarget.value);
+                        setHighlightedIndex(0);
+                      }}
+                      {...stylex.props(s.searchInput)}
+                    />
+                    {filterQuery.length > 0 ? (
+                      <IconButton
+                        size="xs"
+                        label="Clear filter"
+                        xstyle={s.searchClear}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          setFilterQuery("");
+                          setHighlightedIndex(0);
+                          filterInputRef.current?.focus();
+                        }}
+                      >
+                        <X size={10} />
+                      </IconButton>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {loadState.kind === "loading" ? (
                   <div {...stylex.props(s.status)}>
                     <LoaderCircle size={12} aria-hidden="true" />
@@ -430,7 +560,9 @@ export function DynamicOptionsField({
                   <div {...stylex.props(s.status)}>
                     {options.length === 0
                       ? "Nothing to offer. Type any value."
-                      : "No match. Press Enter or keep typing to use your own value."}
+                      : hasPopoverFilter
+                        ? "No match. Try another filter or type any value in the field above."
+                        : "No match. Press Enter or keep typing to use your own value."}
                   </div>
                 ) : (
                   <>
@@ -482,10 +614,10 @@ export function DynamicOptionsField({
                       loadState.result.truncated) ? (
                       <div {...stylex.props(s.footer)}>
                         {`Showing ${filtered.visible.length} of ${
-                          loadState.kind === "loaded" && !filterDirty
+                          loadState.kind === "loaded" && !isFiltering
                             ? loadState.result.total_count
                             : filtered.matchCount
-                        } — type to filter`}
+                        } — filter above to narrow`}
                       </div>
                     ) : null}
                   </>
