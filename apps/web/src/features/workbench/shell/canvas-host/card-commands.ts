@@ -23,6 +23,8 @@ import type {
   CellCardSurfaceData,
 } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
+import { schemaInlineFits } from "../../cell-canvas/cell-card-geometry";
+import { isInlineEditableSchemaArtifact } from "../../artifacts/artifact-renderers/inline-schema-edit-session";
 import { isInlineEditableTextArtifact } from "../../artifacts/artifact-renderers/inline-text-edit-session";
 import { isInlineEditableTiffRegions } from "./PresenceAwareCellCanvas";
 
@@ -211,21 +213,32 @@ export function useCardCommands({
   );
 
   const onArtifactEdit = React.useCallback(
-    (cardId: string) => {
+    (cardId: string, options?: { dialog?: boolean; focused?: boolean }) => {
       const card = artifactViewers.nodes.find((node) => node.id === cardId);
       const refs = cardArtifactRefs(card?.data.artifactRef);
       const sourceRef = refs.length === 1 ? refs[0] : undefined;
       if (!sourceRef) return;
+      const cells = cellScene?.graph.cards.find(
+        (candidate) => candidate.id === cardId,
+      );
       if (
-        isInlineEditableTiffRegions(sourceRef) ||
-        isInlineEditableTextArtifact(sourceRef)
+        !options?.dialog &&
+        (isInlineEditableTiffRegions(sourceRef) ||
+          isInlineEditableTextArtifact(sourceRef) ||
+          (isInlineEditableSchemaArtifact(sourceRef) &&
+            (options?.focused || (cells && schemaInlineFits(cells)))))
       ) {
         setInlineEditingCardId(cardId);
       } else {
         setArtifactEditor({ kind: "edit", cardId, sourceRef });
       }
     },
-    [artifactViewers.nodes, setArtifactEditor, setInlineEditingCardId],
+    [
+      artifactViewers.nodes,
+      cellScene,
+      setArtifactEditor,
+      setInlineEditingCardId,
+    ],
   );
 
   const onArtifactDuplicateAndEdit = React.useCallback(
@@ -238,9 +251,15 @@ export function useCardCommands({
       const refs = cardArtifactRefs(value);
       const sourceRef = refs.length === 1 ? refs[0] : undefined;
       if (!sourceRef) return;
+      const cells = cellScene?.graph.cards.find(
+        (candidate) => candidate.id === cardId,
+      );
       if (
         isInlineEditableTiffRegions(sourceRef) ||
-        isInlineEditableTextArtifact(sourceRef)
+        isInlineEditableTextArtifact(sourceRef) ||
+        (isInlineEditableSchemaArtifact(sourceRef) &&
+          cells &&
+          schemaInlineFits(cells))
       ) {
         const newCardId = duplicateArtifactCard(cardId, sourceRef);
         if (newCardId) setInlineEditingCardId(newCardId);
@@ -255,6 +274,7 @@ export function useCardCommands({
     [
       artifactViewers.edges,
       artifactViewers.nodes,
+      cellScene,
       duplicateArtifactCard,
       nodes,
       setArtifactEditor,

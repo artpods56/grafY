@@ -154,6 +154,46 @@ describe("ArtifactEditorDialog type picker", () => {
     ).not.toBeNull();
   });
 
+  it("opens Answer format in Fields and gives the schema editor the only mode toggle", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        <ArtifactEditorDialog
+          session={{ kind: "create", position: { x: 0, y: 0 } }}
+          workspaceId="ws"
+          artifactTypes={[artifactType("json.schema", "Answer format", true)]}
+          onSaved={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+    });
+
+    await act(async () => optionNamed("Answer format")?.click());
+    const modes = document.body.querySelector(
+      '[aria-label="Schema editor mode"]',
+    );
+    expect(
+      modes?.querySelector('[role="radio"][aria-checked="true"]')?.textContent,
+    ).toBe("Fields");
+    expect(
+      document.body.querySelector('[aria-label="Editor mode"]'),
+    ).toBeNull();
+    expect(document.body.textContent).not.toContain("Raw JSON");
+    expect(
+      document.body.querySelector('input[aria-label="Schema title"]'),
+    ).not.toBeNull();
+    const jsonMode = Array.from(
+      modes?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [],
+    ).find((radio) => radio.textContent === "JSON");
+    await act(async () => jsonMode?.click());
+    expect(
+      document.body.querySelector('textarea[aria-label="Schema JSON"]'),
+    ).not.toBeNull();
+  });
+
   it("shows a type that cannot be started from nothing as not supported", async () => {
     const container = document.createElement("div");
     document.body.append(container);

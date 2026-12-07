@@ -245,6 +245,66 @@ describe("useCardCommands", () => {
     ]);
   });
 
+  it.each([
+    { widthCells: 10, heightCells: 7, expected: "inline" },
+    { widthCells: 8, heightCells: 7, expected: "dialog" },
+    { widthCells: 10, heightCells: 4, expected: "dialog" },
+  ])(
+    "routes schema edits using the $widthCells by $heightCells card size",
+    ({ widthCells, heightCells, expected }) => {
+      const artifact = {
+        artifact_id: "schema",
+        artifact_type: "json.schema",
+        schema_version: 1,
+      };
+      const setArtifactEditor = vi.fn();
+      const setInlineEditingCardId = vi.fn();
+      const duplicateArtifactCard = vi.fn().mockReturnValue("duplicate");
+      const { props } = mount({
+        cellScene: {
+          graph: { cards: [{ ...STEP, id: "card", widthCells, heightCells }] },
+          surfaceById: {},
+        },
+        artifactViewers: {
+          nodes: [
+            {
+              id: "card",
+              position: { x: 0, y: 0 },
+              data: { artifactRef: artifact, layout: null, mode: null },
+            },
+          ],
+          edges: [],
+          annotations: [],
+          bindings: [],
+        },
+        duplicateArtifactCard,
+        setInlineEditingCardId,
+        setArtifactEditor,
+      });
+      props().onArtifactEdit?.("card");
+      props().onArtifactDuplicateAndEdit?.("card");
+      if (expected === "inline") {
+        expect(setInlineEditingCardId.mock.calls).toEqual([
+          ["card"],
+          ["duplicate"],
+        ]);
+        expect(setArtifactEditor).not.toHaveBeenCalled();
+      } else {
+        expect(duplicateArtifactCard).not.toHaveBeenCalled();
+        expect(setArtifactEditor.mock.calls).toEqual([
+          [{ kind: "edit", cardId: "card", sourceRef: artifact }],
+          [{ kind: "duplicate", sourceCardId: "card", sourceRef: artifact }],
+        ]);
+      }
+      props().onArtifactEdit?.("card", { dialog: true });
+      expect(setArtifactEditor).toHaveBeenLastCalledWith({
+        kind: "edit",
+        cardId: "card",
+        sourceRef: artifact,
+      });
+    },
+  );
+
   it("offers no verb a person may not use", () => {
     const { props } = mount({
       canEditProject: false,

@@ -51,7 +51,8 @@ export function fetchCardText([
 /** How much of this artifact a card reads: a text value whole, anything else a head. */
 export function cardTextLimit(ref: ArtifactRef): number {
   return ref.artifact_type === "scalar.text" ||
-    ref.artifact_type === "text.markdown"
+    ref.artifact_type === "text.markdown" ||
+    ref.artifact_type === "json.schema"
     ? CARD_TEXT_VALUE_BYTES
     : CARD_TEXT_BYTES;
 }

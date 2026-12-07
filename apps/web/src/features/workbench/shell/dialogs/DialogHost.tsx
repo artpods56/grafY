@@ -25,6 +25,10 @@ import type {
   GraphConnection,
   WorkflowEdgeUpdate,
 } from "../../authoring/types";
+import {
+  ConvertSchemaBuilderDialog,
+  type ConvertSchemaBuilderDialogProps,
+} from "./ConvertSchemaBuilderDialog";
 import { NodeSelector } from "../../config-ui/NodeSelector";
 
 type NodeSelectorRegistry = React.ComponentProps<
@@ -52,6 +56,7 @@ export interface DialogHostProps {
   artifactEditor: ArtifactEditorSession | null;
   onArtifactEditorSaved: ArtifactEditorDialogProps["onSaved"];
   onCloseArtifactEditor: () => void;
+  schemaBuilderConversion?: ConvertSchemaBuilderDialogProps;
 
   selectionLinks: React.ComponentProps<typeof SelectionLinkDialog>;
 
@@ -87,6 +92,7 @@ export function DialogHost({
   artifactEditor,
   onArtifactEditorSaved,
   onCloseArtifactEditor,
+  schemaBuilderConversion,
   selectionLinks,
   livePreviewTarget,
   onCloseLivePreview,
@@ -146,6 +152,10 @@ export function DialogHost({
         onSaved={onArtifactEditorSaved}
         onClose={onCloseArtifactEditor}
       />
+
+      {schemaBuilderConversion ? (
+        <ConvertSchemaBuilderDialog {...schemaBuilderConversion} />
+      ) : null}
 
       <SelectionLinkDialog
         editor={selectionLinks.editor}

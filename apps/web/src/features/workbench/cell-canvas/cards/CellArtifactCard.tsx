@@ -17,6 +17,7 @@ import {
   ScanSearch,
   Type,
   Ungroup,
+  Workflow,
   X,
 } from "lucide-react";
 import useSWR from "swr";
@@ -85,6 +86,8 @@ import {
   collectionRowOffset,
   punchedPortCardCentre,
 } from "../cell-model";
+import { schemaInlineFits } from "../cell-card-geometry";
+import { InlineSchemaArtifact } from "./InlineSchemaArtifact";
 import { shouldAnimateMotion } from "../cell-transitions";
 import { PUNCHED_LABEL_INSET } from "../punched-port";
 import {
@@ -724,7 +727,11 @@ export interface CellArtifactCardProps
   onDownload?: (cardId: string, format: string | null) => void;
   onSaveToLibrary?: (cardId: string) => void;
   /** Opens the editor for a standalone authorable artifact. */
-  onEdit?: (cardId: string) => void;
+  onEdit?: (
+    cardId: string,
+    options?: { dialog?: boolean; focused?: boolean },
+  ) => void;
+  onConvertToSchemaBuilder?: (cardId: string) => void;
   /** Opens duplicate-and-edit for a producer-linked authorable artifact. */
   onDuplicateAndEdit?: (cardId: string) => void;
   /** Sets or clears the card's user-friendly title (`null` restores the type label). */
@@ -822,7 +829,9 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
     onInspect,
     onDownload: props.onDownload,
     onSaveToLibrary: props.onSaveToLibrary,
-    onEdit,
+    onEdit: onEdit ? (id) => onEdit(id, { focused: props.focused }) : undefined,
+    onConvertToSchemaBuilder: props.onConvertToSchemaBuilder,
+    convertingDisabled: props.inlineEditingCardId === card.id,
     onDuplicateAndEdit,
     onRename: onRename ? startRename : undefined,
     onExpandSequence,
@@ -931,6 +940,14 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         interaction={
           (surface.itemCount ?? 1) <= 1
             ? selectionLinks?.interactionFor(card.id)
+            : undefined
+        }
+        onRequestDialogEdit={
+          onEdit ? () => onEdit(card.id, { dialog: true }) : undefined
+        }
+        onConvertToSchemaBuilder={
+          props.onConvertToSchemaBuilder
+            ? () => props.onConvertToSchemaBuilder?.(card.id)
             : undefined
         }
         onImageLoad={props.onImageLoad}
@@ -1083,6 +1100,8 @@ export function artifactMenuItems({
   onDownload,
   onSaveToLibrary,
   onEdit,
+  onConvertToSchemaBuilder,
+  convertingDisabled,
   onDuplicateAndEdit,
   onRename,
   onExpandSequence,
@@ -1099,6 +1118,8 @@ export function artifactMenuItems({
   onDownload?: (cardId: string, format: string | null) => void;
   onSaveToLibrary?: (cardId: string) => void;
   onEdit?: (cardId: string) => void;
+  onConvertToSchemaBuilder?: (cardId: string) => void;
+  convertingDisabled?: boolean;
   onDuplicateAndEdit?: (cardId: string) => void;
   onRename?: () => void;
   onExpandSequence?: (cardId: string) => void;
@@ -1111,6 +1132,19 @@ export function artifactMenuItems({
       label: "Edit",
       icon: <Pencil size={13} />,
       onSelect: () => onEdit(cardId),
+    });
+  }
+  if (
+    authoringAction === "edit" &&
+    surface.artifactTypeId === "json.schema" &&
+    onConvertToSchemaBuilder
+  ) {
+    items.push({
+      id: "convert-schema-builder",
+      label: "Convert to Schema Builder…",
+      icon: <Workflow size={13} />,
+      disabled: convertingDisabled,
+      onSelect: () => onConvertToSchemaBuilder(cardId),
     });
   }
   if (authoringAction === "duplicate" && onDuplicateAndEdit) {
@@ -1694,6 +1728,8 @@ export function ArtifactPlatePreview({
   inlineEditingCardId,
   onSetInlineEditingCardId,
   onInlineArtifactSaved,
+  onRequestDialogEdit,
+  onConvertToSchemaBuilder,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
@@ -1712,6 +1748,8 @@ export function ArtifactPlatePreview({
    */
   interactive?: boolean;
   interaction?: ArtifactViewerInteractionContext;
+  onRequestDialogEdit?: () => void;
+  onConvertToSchemaBuilder?: () => void;
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
@@ -1754,6 +1792,8 @@ export function ArtifactPlatePreview({
           inlineEditingCardId={inlineEditingCardId}
           onSetInlineEditingCardId={onSetInlineEditingCardId}
           onInlineArtifactSaved={onInlineArtifactSaved}
+          onRequestDialogEdit={onRequestDialogEdit}
+          onConvertToSchemaBuilder={onConvertToSchemaBuilder}
         />
       </div>
       {(image || surface.previewKind === "pdf") && surface.imageUrl ? (
@@ -1779,6 +1819,8 @@ function ArtifactPreview({
   inlineEditingCardId,
   onSetInlineEditingCardId,
   onInlineArtifactSaved,
+  onRequestDialogEdit,
+  onConvertToSchemaBuilder,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
@@ -1788,6 +1830,8 @@ function ArtifactPreview({
   focused?: boolean;
   interactive?: boolean;
   interaction?: ArtifactViewerInteractionContext;
+  onRequestDialogEdit?: () => void;
+  onConvertToSchemaBuilder?: () => void;
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
@@ -2063,6 +2107,43 @@ function ArtifactPreview({
     case "markdown":
     case "text": {
       const { workspaceId, artifact, previewText } = surface;
+      if (
+        workspaceId &&
+        artifact &&
+        previewText == null &&
+        surface.artifactTypeId === "json.schema" &&
+        artifact.schema_version === 1
+      ) {
+        const canEdit = Boolean(
+          interactive &&
+          surface.authorable &&
+          !surface.producerLinked &&
+          (surface.itemCount ?? 1) === 1 &&
+          onInlineArtifactSaved,
+        );
+        return (
+          <InlineSchemaArtifact
+            artifact={artifact}
+            workspaceId={workspaceId}
+            plateHeight={height}
+            contentWidth={card.widthCells * CELL_SIZE - CARD_PLATE_INSET_X * 2}
+            selected={selected}
+            focused={focused}
+            hasOutputPort={card.ports.some(
+              (port) => port.direction === "output",
+            )}
+            fits={focused || schemaInlineFits(card)}
+            canEdit={canEdit}
+            editing={interactive && inlineEditingCardId === card.id}
+            onEditingChange={(next) =>
+              onSetInlineEditingCardId?.(next ? card.id : null)
+            }
+            onSaveArtifact={(ref) => onInlineArtifactSaved?.(card.id, ref)}
+            onRequestDialogEdit={onRequestDialogEdit}
+            onConvertToSchemaBuilder={onConvertToSchemaBuilder}
+          />
+        );
+      }
       if (workspaceId && artifact && previewText == null) {
         const canEditInline = Boolean(
           interactive &&

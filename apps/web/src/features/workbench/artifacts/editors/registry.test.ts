@@ -11,6 +11,7 @@ import {
   getDefaultPayloadForType,
   JSON_EDITOR,
   MARKDOWN_EDITOR,
+  SCHEMA_EDITOR,
   TABLE_EDITOR,
   TEXT_EDITOR,
 } from "./registry";
@@ -28,11 +29,16 @@ describe("getArtifactEditor", () => {
     );
   });
 
+  it("registers Answer format with its own view toggle", () => {
+    expect(getArtifactEditor("json.schema", 1)).toBe(SCHEMA_EDITOR);
+    expect(SCHEMA_EDITOR.ownsViewToggle).toBe(true);
+    expect(getArtifactEditor("json.schema", 2)).toBe(JSON_EDITOR);
+  });
+
   it("falls back to raw JSON for an authorable type without a specialized editor", () => {
     expect(getArtifactEditor("scalar.integer", 1, { authorable: true })).toBe(
       JSON_EDITOR,
     );
-    expect(getArtifactEditor("json.schema", 1)).toBe(JSON_EDITOR);
     expect(getArtifactEditor("ocr.tiff_text_regions", 1)).toBe(JSON_EDITOR);
     expect(getArtifactEditor("ocr.tiff_recognized_text", 1)).toBe(JSON_EDITOR);
   });

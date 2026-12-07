@@ -281,7 +281,11 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   onArtifactInspect?: (cardId: string) => void;
   onArtifactDownload?: (cardId: string, format: string | null) => void;
   onArtifactSaveToLibrary?: (cardId: string) => void;
-  onArtifactEdit?: (cardId: string) => void;
+  onArtifactEdit?: (
+    cardId: string,
+    options?: { dialog?: boolean; focused?: boolean },
+  ) => void;
+  onConvertToSchemaBuilder?: (cardId: string) => void;
   onArtifactDuplicateAndEdit?: (cardId: string) => void;
   onArtifactRename?: (cardId: string, title: string | null) => void;
   /** Whether one artifact card's items may join another's sequence. */
@@ -592,6 +596,7 @@ export function CellCanvas({
   onArtifactDownload,
   onArtifactSaveToLibrary,
   onArtifactEdit,
+  onConvertToSchemaBuilder,
   onArtifactDuplicateAndEdit,
   onArtifactRename,
   canMergeArtifactCards,
@@ -2213,7 +2218,8 @@ export function CellCanvas({
     focusCells?: { widthCells: number; heightCells: number },
   ) => {
     const focused = focusCells !== undefined;
-    if (!focused && focusedCardIds.includes(card.id)) return null;
+    const hiddenByFocus = !focused && focusedCardIds.includes(card.id);
+    if (hiddenByFocus) return null;
     const isMoving = !focused && movingCardIds.has(card.id);
     const remotePosition = focused
       ? undefined
@@ -2352,6 +2358,9 @@ export function CellCanvas({
             onDownload={onArtifactDownload}
             onSaveToLibrary={onArtifactSaveToLibrary}
             onEdit={editable ? onArtifactEdit : undefined}
+            onConvertToSchemaBuilder={
+              editable ? onConvertToSchemaBuilder : undefined
+            }
             onDuplicateAndEdit={
               editable ? onArtifactDuplicateAndEdit : undefined
             }
@@ -2361,7 +2370,9 @@ export function CellCanvas({
             onUngroup={editable ? onUngroupArtifactCard : undefined}
             onImageLoad={onArtifactImageLoad}
             inlineEditingCardId={
-              editable && inlineEditingCardId === card.id ? card.id : null
+              editable && !hiddenByFocus && inlineEditingCardId === card.id
+                ? card.id
+                : null
             }
             onSetInlineEditingCardId={
               editable ? onSetInlineEditingCardId : undefined
