@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { ContextMenu } from "@base-ui/react/context-menu";
 import { ScrollArea } from "@base-ui/react/scroll-area";
 import useSWR from "swr";
 import {
@@ -38,6 +39,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button, IconButton } from "@/components/ui/button";
+import { MenuContent, MenuItem } from "@/components/ui/menu";
 import { Sheet } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { COMPACT_QUERY } from "@/lib/breakpoints";
@@ -170,8 +172,8 @@ export function LibraryPanel({
   headerStart?: React.ReactNode;
   headerEnd?: React.ReactNode;
   /**
-   * Inside the Files panel, whose header names it: no header row of its own,
-   * and New folder and Upload sit beside the filter.
+   * Inside the Files panel: no header row of its own, and New folder and
+   * Upload are in the list's right-click menu.
    */
   embedded?: boolean;
   /**
@@ -624,19 +626,21 @@ export function LibraryPanel({
           <Upload size={14} />
         )}
       </IconButton>
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        hidden
-        tabIndex={-1}
-        onChange={(event) => {
-          const picked = Array.from(event.target.files ?? []);
-          event.target.value = "";
-          void uploadFiles(picked, null);
-        }}
-      />
     </>
+  ) : null;
+  const fileInput = canEdit ? (
+    <input
+      ref={fileInputRef}
+      type="file"
+      multiple
+      hidden
+      tabIndex={-1}
+      onChange={(event) => {
+        const picked = Array.from(event.target.files ?? []);
+        event.target.value = "";
+        void uploadFiles(picked, null);
+      }}
+    />
   ) : null;
   const selectedItems = itemsFor(
     orderedLibrarySelection(selection, visibleArtifactIds),
@@ -727,8 +731,8 @@ export function LibraryPanel({
                   t("library.empty")
                 ) : (
                   <>
-                    The Library is empty. Drop a file anywhere in this panel,
-                    use Upload, or make a folder to file things in.
+                    The Library is empty. Drop a file anywhere in this panel, or
+                    right-click it for a new folder.
                   </>
                 )}
               </p>
@@ -788,6 +792,7 @@ export function LibraryPanel({
           </div>
           <div {...stylex.props(s.headerActions)}>
             {libraryActions}
+            {fileInput}
             {headerEnd ? (
               <>
                 <span aria-hidden="true" {...stylex.props(s.headerDivider)} />
@@ -851,7 +856,6 @@ export function LibraryPanel({
               </>
             )}
           </button>
-          {embedded ? libraryActions : null}
         </div>
 
         {availableCategories.length >= 2 ? (
@@ -909,7 +913,33 @@ export function LibraryPanel({
         </div>
       ) : (
         <>
-          {dropRegion}
+          {embedded && canEdit ? (
+            // Embedded, the Library's own New folder and Upload live in its
+            // right-click menu: the Files panel's rail already adds files.
+            <ContextMenu.Root>
+              <ContextMenu.Trigger {...stylex.props(s.contextArea)}>
+                {dropRegion}
+              </ContextMenu.Trigger>
+              <MenuContent>
+                <MenuItem
+                  icon={<FolderPlus size={13} />}
+                  onClick={() => void createFolder(null)}
+                >
+                  New folder
+                </MenuItem>
+                <MenuItem
+                  icon={<Upload size={13} />}
+                  disabled={upload !== null}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Upload files to the Library
+                </MenuItem>
+              </MenuContent>
+            </ContextMenu.Root>
+          ) : (
+            dropRegion
+          )}
+          {embedded ? fileInput : null}
           {tileElement}
         </>
       )}
@@ -1248,6 +1278,12 @@ const s = stylex.create({
     boxShadow: `0 1px 2px light-dark(rgba(15, 23, 42, 0.04), rgba(0, 0, 0, 0.25))`,
   },
   /** The drop area: the positioned parent of the drop hint. */
+  contextArea: {
+    minHeight: 0,
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+  },
   dropRegion: {
     position: "relative",
     minHeight: 0,

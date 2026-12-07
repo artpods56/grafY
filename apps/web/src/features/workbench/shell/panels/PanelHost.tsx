@@ -14,6 +14,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 import { fitClearanceProps } from "../canvas-host/canvas-dom-contract";
 import { dockedPanelWidth } from "../layout/frame-layout";
 import { KeyBoundary } from "../layout/KeyBoundary";
+import { PanelHeaderSlotContext } from "./panel-header";
 import type { PanelContext } from "./panel-module";
 import { PanelSheetContext } from "./panel-sheet";
 import {
@@ -29,11 +30,12 @@ import { PANEL_MODULES } from "./panel-views";
 const RESIZE_STEP = 16;
 
 const s = stylex.create({
-  /* Docked (wide): beside the activity bar, one sidebar unit with it on
-   * colorSurface, a hairline at its end and no shadow (§10.1 L1). */
+  /* Docked (wide): out from behind the activity bar and over the canvas
+   * edge, on colorSurface with a hairline and a shadow at its end. The canvas
+   * stays whole beneath it, so only the panel moves. */
   dock: {
     position: "fixed",
-    zIndex: layers.frame,
+    zIndex: layers.dockedPanel,
     top: "var(--grafy-project-bar-height, 48px)",
     bottom: "var(--grafy-bottom-bar-height, 0px)",
     insetInlineStart: "var(--grafy-rail-width, 0px)",
@@ -55,31 +57,36 @@ const s = stylex.create({
       "var(--grafy-side-panel-duration, 0ms), var(--grafy-side-panel-duration, 0ms)",
     transitionTimingFunction: "var(--grafy-side-panel-ease, ease), linear",
   },
-  dockOpen: { transform: "none", visibility: "visible" },
+  dockOpen: {
+    transform: "none",
+    visibility: "visible",
+    boxShadow: tokens.shadowNodeRaised,
+  },
+  /* Docked and overlaid: one top row. The open view portals its own row
+   * (tabs, actions) into the slot; Hide closes the row. */
   header: {
     flexShrink: 0,
-    height: "44px",
+    height: "40px",
     display: "flex",
     alignItems: "center",
     gap: tokens.space1,
-    paddingInline: "12px 6px",
+    paddingInlineEnd: "6px",
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
   },
-  title: {
+  headerSlot: {
     flex: 1,
     minWidth: 0,
-    margin: 0,
-    overflow: "hidden",
-    color: tokens.colorTextEmphasis,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 600,
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+    alignSelf: "stretch",
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    paddingInlineStart: tokens.space3,
   },
   body: {
     flex: 1,
+    minWidth: 0,
     minHeight: 0,
     display: "flex",
     flexDirection: "column",
@@ -140,7 +147,10 @@ const s = stylex.create({
  * bar on the wide tier (resizable 240–420), an overlay over the canvas edge on
  * the medium tier, and a non-modal bottom sheet on compact (snaps half and
  * full, swiped by its handle band and header only, a fit obstacle so Fit and
- * Show on canvas keep clear of it). Its body is the open view's module, inside
+ * Show on canvas keep clear of it). The activity bar already names the view,
+ * so there is no title: docked and overlaid, the top row is the view's own
+ * (its `PanelHeader`, portalled in) with Hide at its end. In the sheet the
+ * view's row stays where the view put it. Its body is the open view's module, inside
  * a `KeyBoundary`, so a key pressed in a panel never deletes a card.
  */
 export function PanelHost({
@@ -168,24 +178,13 @@ export function PanelHost({
   }
 
   const contents = (
-    <>
-      <header {...stylex.props(s.header)} data-cell-canvas-chrome="true">
-        <h2 {...stylex.props(s.title)}>{title}</h2>
-        <IconButton
-          label={t("panel.hide")}
-          size="md"
-          tooltip="kit"
-          onClick={close}
-        >
-          <ChevronsLeft size={16} />
-        </IconButton>
-      </header>
+    <PanelHeaderFrame onHide={close}>
       <KeyBoundary onEscape={panel.docked ? undefined : close}>
         <div {...stylex.props(s.body)}>
           <Body {...context} />
         </div>
       </KeyBoundary>
-    </>
+    </PanelHeaderFrame>
   );
 
   if (!panel.docked) {
@@ -226,6 +225,38 @@ export function PanelHost({
   );
 }
 
+/**
+ * The top row over the body. Its slot is handed to the body through context
+ * once it mounts, so the view's `PanelHeader` portals into it.
+ */
+function PanelHeaderFrame({
+  onHide,
+  children,
+}: {
+  onHide: () => void;
+  children: React.ReactNode;
+}) {
+  const [slot, setSlot] = React.useState<HTMLElement | null>(null);
+  return (
+    <>
+      <header {...stylex.props(s.header)} data-cell-canvas-chrome="true">
+        <div ref={setSlot} {...stylex.props(s.headerSlot)} />
+        <IconButton
+          label={t("panel.hide")}
+          size="md"
+          tooltip="kit"
+          onClick={onHide}
+        >
+          <ChevronsLeft size={16} />
+        </IconButton>
+      </header>
+      <PanelHeaderSlotContext.Provider value={slot}>
+        {children}
+      </PanelHeaderSlotContext.Provider>
+    </>
+  );
+}
+
 /** The compact sheet's rests: half and all of the area between the bars. */
 export const PANEL_SHEET_SNAPS: readonly SheetSnapPoint[] = [0.5, 1];
 
@@ -258,6 +289,7 @@ function CompactPanelSheet({
       onOpenChange={(next) => panel.setOpen(next)}
       modal={false}
       title={title}
+      hideTitle
       closeLabel={t("panel.hide")}
       id={SIDE_PANEL_ELEMENT_ID}
       snapPoints={PANEL_SHEET_SNAPS}

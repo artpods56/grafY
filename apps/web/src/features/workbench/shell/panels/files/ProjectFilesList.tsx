@@ -8,6 +8,7 @@ import type { PlacedLibraryItem } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { ColumnHeader } from "../flow/ColumnHeader";
 import { FileRow } from "./FileRow";
 import {
   sectionIsEmpty,
@@ -23,20 +24,28 @@ const s = stylex.create({
     overflowY: "auto",
     display: "grid",
     alignContent: "start",
-    gap: "2px",
-    paddingInline: tokens.space2,
+    gap: 0,
     paddingBottom: tokens.space4,
   },
   group: {
     margin: 0,
     paddingTop: tokens.space3,
     paddingBottom: tokens.space1,
-    paddingInline: "8px",
-    fontSize: tokens.fontSizeXs,
+    paddingInline: tokens.space3,
+    fontSize: "10px",
     fontWeight: 600,
-    color: tokens.colorMuted,
+    color: tokens.colorSubtle,
     textTransform: "uppercase",
-    letterSpacing: "0.04em",
+    letterSpacing: "0.05em",
+  },
+  graphHeading: {
+    margin: 0,
+    paddingTop: tokens.space2,
+    paddingBottom: "2px",
+    paddingInline: tokens.space3,
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 600,
+    color: tokens.colorTextEmphasis,
   },
   graphToggle: {
     display: "flex",
@@ -45,9 +54,8 @@ const s = stylex.create({
     width: "100%",
     marginTop: tokens.space2,
     paddingBlock: "6px",
-    paddingInline: "6px",
+    paddingInline: tokens.space3,
     borderWidth: 0,
-    borderRadius: tokens.radiusSm,
     backgroundColor: {
       default: "transparent",
       ":hover": tokens.colorHover,
@@ -58,6 +66,22 @@ const s = stylex.create({
     fontWeight: 600,
     textAlign: "start",
     cursor: "pointer",
+  },
+  graphCount: {
+    marginInlineStart: "auto",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 400,
+    color: tokens.colorMuted,
+    fontVariantNumeric: "tabular-nums",
+  },
+  nestedGraph: {
+    display: "grid",
+    gap: "2px",
+    marginInlineStart: "11px",
+    paddingInlineStart: "6px",
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: tokens.colorDivider,
   },
   chevron: { transitionProperty: "transform", transitionDuration: "120ms" },
   chevronOpen: { transform: "rotate(90deg)" },
@@ -89,10 +113,19 @@ export interface ProjectFilesListProps {
   readonly onRename: (item: PlacedLibraryItem) => void;
 }
 
+/** Distinct file count inside one graph section (same unit as the tab count). */
+function sectionFileCount(section: FilesSection): number {
+  const ids = new Set<string>();
+  for (const entry of [...section.lists, ...section.files, ...section.unused]) {
+    for (const id of entry.artifactIds) ids.add(id);
+  }
+  return ids.size;
+}
+
 /**
  * Files › In this project (§9.1): the open Graph's lists, single files and
- * the files on the canvas no step reads yet; the other Graphs below as
- * sections that open on a click.
+ * unconnected canvas files; other Graphs sit below as clearly indented
+ * collapsible sections.
  */
 export function ProjectFilesList(props: ProjectFilesListProps) {
   const { sections } = props;
@@ -100,6 +133,10 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
   const [openGraphs, setOpenGraphs] = React.useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const visibleSections = sections.filter(
+    (section) => !sectionIsEmpty(section),
+  );
+  const multiGraph = visibleSections.length > 1;
   return (
     <div
       ref={listRef}
@@ -112,12 +149,18 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
           event.preventDefault();
       }}
     >
-      {sections.map((section) => {
-        if (sectionIsEmpty(section)) return null;
-        if (section.open)
+      <ColumnHeader left={t("files.col.file")} right={t("files.col.size")} />
+      {visibleSections.map((section) => {
+        if (section.open) {
           return (
-            <SectionRows key={section.graphId} section={section} {...props} />
+            <React.Fragment key={section.graphId}>
+              {multiGraph && section.graphName ? (
+                <div {...stylex.props(s.graphHeading)}>{section.graphName}</div>
+              ) : null}
+              <SectionRows section={section} {...props} />
+            </React.Fragment>
           );
+        }
         const expanded = openGraphs.has(section.graphId);
         return (
           <React.Fragment key={section.graphId}>
@@ -143,9 +186,16 @@ export function ProjectFilesList(props: ProjectFilesListProps) {
                 aria-hidden="true"
                 {...stylex.props(s.chevron, expanded ? s.chevronOpen : null)}
               />
-              {section.graphName}
+              <span>{section.graphName}</span>
+              <span {...stylex.props(s.graphCount)}>
+                {sectionFileCount(section)}
+              </span>
             </button>
-            {expanded ? <SectionRows section={section} {...props} /> : null}
+            {expanded ? (
+              <div {...stylex.props(s.nestedGraph)}>
+                <SectionRows section={section} {...props} />
+              </div>
+            ) : null}
           </React.Fragment>
         );
       })}
@@ -177,16 +227,28 @@ function SectionRows({
           nodeId: entry.cardId ? null : (entry.chips[0]?.nodeId ?? null),
         })
       }
+      onShowStep={(nodeId) =>
+        onShowUse({
+          graphId: entry.graphId,
+          cardId: null,
+          nodeId,
+        })
+      }
       onPlace={onPlace}
       onUseInStep={(items) => onUseInStep(items, entry.cardId)}
       onRename={onRename}
     />
   );
+  const hasUsed = section.lists.length > 0 || section.files.length > 0;
+  const hasUnused = section.unused.length > 0;
   return (
     <>
+      {hasUsed && hasUnused ? (
+        <h3 {...stylex.props(s.group)}>{t("files.section.used")}</h3>
+      ) : null}
       {section.lists.map(row)}
       {section.files.map(row)}
-      {section.unused.length > 0 ? (
+      {hasUnused ? (
         <>
           <h3 {...stylex.props(s.group)}>{t("files.section.unused")}</h3>
           {section.unused.map(row)}

@@ -22,10 +22,11 @@ import {
 /**
  * Where the Project frame's panel is and what it shows (§4 F5, F6).
  *
- * Docked (wide), the panel sits beside the activity bar and the canvas gives
- * up its width through `--grafy-side-panel-width`, which this mirrors onto
- * `<html>` before paint. Over the canvas edge (medium, and compact until slice
- * 07's sheets), it covers the canvas and is never remembered as open.
+ * Docked (wide), the panel slides out from behind the activity bar over the
+ * canvas edge; the canvas keeps its size, and a fit keeps clear of the panel.
+ * Its width is mirrored onto `<html>` as `--grafy-side-panel-width` before
+ * paint, for what stays beside it (Review, the room banner, toasts). Over the
+ * canvas edge on the medium tier it is never remembered as open.
  *
  * The panel starts closed, also on a first visit to a wide screen (§3.1): there
  * is no auto-open rule any more.
@@ -35,8 +36,8 @@ import {
 export const SIDE_PANEL_ELEMENT_ID = "grafy-side-panel";
 
 /**
- * How long the panel takes to slide open or shut. The canvas edge follows on
- * the same clock through `--grafy-side-panel-duration` (see globals.css).
+ * How long the panel takes to slide open or shut. Review's edge follows on the
+ * same clock through `--grafy-side-panel-duration` (see globals.css).
  */
 export const SIDE_PANEL_MOTION_MS = 200;
 
@@ -105,7 +106,7 @@ function readStoredWidth(): number | null {
   return Number.isFinite(stored) && stored > 0 ? stored : null;
 }
 
-/** Mirrors the docked state onto `<html>` so the canvas can give up its width. */
+/** Mirrors the docked state onto `<html>` so what sits beside the panel can clear it. */
 function publishToDocument(dockedAndOpen: boolean, width: number): void {
   const root = document.documentElement;
   root.dataset.sidePanel = dockedAndOpen ? "open" : "closed";

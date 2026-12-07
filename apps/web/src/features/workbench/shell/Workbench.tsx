@@ -1281,6 +1281,7 @@ function WorkbenchBody({
   const filesPanel = useFilesPanel({
     workspaceId,
     projectId,
+    projectName,
     openGraphId,
     graphs: projectRoom.head?.document.graphs ?? NO_GRAPHS,
     openNodes: nodes,
@@ -2459,6 +2460,7 @@ function WorkbenchBody({
         target={addKeyTarget}
         workspaceId={workspaceId}
         workspaceName={workspaceCrumbLabel(workspace)}
+        credentials={credentials}
         canManage={canManageSecrets}
         onSaved={async (target, saved) => {
           await refreshCredentialRows();

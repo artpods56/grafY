@@ -130,14 +130,53 @@ describe("StepsPanel", () => {
     );
     expect(html).toContain("Retry failed pages");
     expect(html).toContain("Remove from the list");
-    expect(html).toContain("1 step · 1 failed");
+    expect(html).toContain("1 step");
+    expect(html).toContain("1 failed");
     expect(html).toContain("Transcription");
-    expect(html).toContain(" · Text");
+    expect(html).toContain("Text");
     expect(html).toContain("200 pages");
     expect(html).toContain("From an earlier version of this step");
     expect(html).toContain("Place on canvas");
+    expect(html).toContain('data-flow-mark="step:failed"');
+    expect(html).toContain("data-steps-footer");
     // A type label, never the raw type key.
     expect(html).not.toContain("scalar.text@1");
+  });
+
+  it("draws the DAG spine between connected steps and hides filter tabs when healthy", () => {
+    const model = stepsModel({
+      nodes: [
+        {
+          id: "first",
+          title: "Read document",
+          operatorId: "mistral.ocr",
+          kind: "step",
+          position: { x: 0, y: 0 },
+        },
+        {
+          id: "second",
+          title: "Draw boxes",
+          operatorId: "image.draw",
+          kind: "step",
+          position: { x: 200, y: 0 },
+        },
+      ],
+      edges: [{ source: "first", target: "second", enabled: true }],
+      states: {
+        first: { state: "fresh", lastResultFingerprint: "a" },
+        second: { state: "fresh", lastResultFingerprint: "b" },
+      },
+      keys: {},
+      blocked: [],
+    });
+    const html = renderToStaticMarkup(
+      <StepsPanel {...context(stepsContext(model))} />,
+    );
+    expect(html).not.toContain('role="tablist"');
+    expect(html).toContain('data-flow-mark="step:upToDate"');
+    expect(html).toContain("below");
+    expect(html).toContain("above");
+    expect(html).toContain("2 steps");
   });
 });
 

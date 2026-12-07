@@ -81,6 +81,66 @@ describe("projectFilesModel", () => {
     ]);
   });
 
+  it("does not name a file list after the auto-created project folder", () => {
+    const autoLibrary = new Map<string, FilesLibraryFacts>([
+      ["p1", { name: "7.jpg", folderName: "Untitled project", byteSize: 1024 }],
+      ["p2", { name: "8.jpg", folderName: "Untitled project", byteSize: 1024 }],
+    ]);
+    const [section] = model({
+      projectName: "Untitled project",
+      library: autoLibrary,
+      graphs: [
+        graph({
+          cards: [
+            {
+              id: "card-list",
+              artifactIds: ["p1", "p2"],
+              artifactType: "file.jpeg",
+              isList: true,
+            },
+          ],
+          origins: [
+            {
+              toNode: "read",
+              sourceCardIds: ["card-list"],
+              artifactIds: ["p1", "p2"],
+              artifactType: "file.jpeg",
+              isList: true,
+            },
+          ],
+        }),
+      ],
+    }).sections;
+    expect(section?.lists[0]?.name).toBe("7.jpg and 1 more");
+
+    const [renamed] = model({
+      projectName: "Renamed project",
+      library: autoLibrary,
+      graphs: [
+        graph({
+          cards: [
+            {
+              id: "card-list",
+              artifactIds: ["p1", "p2"],
+              artifactType: "file.jpeg",
+              isList: true,
+            },
+          ],
+          origins: [
+            {
+              toNode: "read",
+              sourceCardIds: ["card-list"],
+              artifactIds: ["p1", "p2"],
+              artifactType: "file.jpeg",
+              isList: true,
+            },
+          ],
+        }),
+      ],
+    }).sections;
+    expect(renamed?.lists[0]?.name).toBe("7.jpg and 1 more");
+  });
+
   it("puts a card no step reads under not used yet", () => {
     const [section] = model().sections;
     expect(section?.unused.map((entry) => entry.name)).toEqual([

@@ -23,9 +23,10 @@
    * inset (0 everywhere else) and pads its column clear of it. */
   --grafy-rail-width: calc(220px + env(safe-area-inset-left, 0px));
   --grafy-rail-transition: 180ms;
-  /* The Project frame's docked panel: the canvas gives up this width and the
-   * panel paints it. Only :root[data-side-panel="open"] sets it, so a closed or
-   * overlaid panel (and a first visit) leaves the canvas whole. */
+  /* The Project frame's docked panel's width while open. The canvas stays whole
+   * under the panel; Review, the room banner and toasts clear it. Only
+   * :root[data-side-panel="open"] sets it, so a closed or overlaid panel (and a
+   * first visit) is 0. */
   --grafy-side-panel-width: 0px;
   --grafy-side-panel-expanded-width: 360px;
   --grafy-mobile-header-height: 56px;
@@ -79,7 +80,7 @@ body.grafy-side-panel-resizing {
   user-select: none;
 }
 
-/* The panel and the canvas edge beside it move on one clock. Motion is off until
+/* The panel and Review's edge beside it move on one clock. Motion is off until
  * the workbench has painted once, off during a resize drag, and off for anyone
  * who asked for less of it. SIDE_PANEL_MOTION_MS mirrors the duration. */
 :root {

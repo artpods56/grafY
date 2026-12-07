@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import {
   Boxes,
+  Check,
   ChevronRight,
   Crosshair,
   Download,
@@ -373,14 +374,72 @@ function rowLabel(node: LibraryTreeNode): string {
   return node.kind === "folder" ? node.name : libraryFileDisplayName(node.item);
 }
 
-function LibraryRows({ nodes }: { nodes: readonly LibraryTreeNode[] }) {
-  return nodes.map((node) =>
-    node.kind === "folder" ? (
-      <FolderRow key={node.key} folder={node} />
-    ) : (
-      <FileRow key={node.key} file={node} />
-    ),
+function TreePipeGutter({
+  last,
+  anchor = "center",
+}: {
+  readonly last: boolean;
+  /** Folders anchor their elbow to the header line; files center vertically. */
+  readonly anchor?: "folder" | "center";
+}) {
+  const folder = anchor === "folder";
+  return (
+    <span aria-hidden="true" {...stylex.props(s.pipeGutter)}>
+      <span
+        {...stylex.props(
+          s.pipeTrunk,
+          last
+            ? folder
+              ? s.pipeTrunkFolderHalf
+              : s.pipeTrunkCenterHalf
+            : s.pipeTrunkFull,
+        )}
+      />
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 10 6"
+        {...stylex.props(
+          s.pipeElbow,
+          folder ? s.pipeElbowFolder : s.pipeElbowCenter,
+        )}
+      >
+        <path
+          d="M 0.5 0 V 2 Q 0.5 5.5 4 5.5 H 10"
+          strokeWidth="1"
+          vectorEffect="non-scaling-stroke"
+          {...stylex.props(s.pipeElbowStroke)}
+        />
+      </svg>
+    </span>
   );
+}
+
+function LibraryRows({
+  nodes,
+  nested = false,
+}: {
+  nodes: readonly LibraryTreeNode[];
+  nested?: boolean;
+}) {
+  return nodes.map((node, index) => {
+    const last = index === nodes.length - 1;
+    const item =
+      node.kind === "folder" ? (
+        <FolderRow key={node.key} folder={node} />
+      ) : (
+        <FileRow key={node.key} file={node} />
+      );
+    if (!nested) return item;
+    return (
+      <div key={node.key} role="presentation" {...stylex.props(s.pipeItem)}>
+        <TreePipeGutter
+          last={last}
+          anchor={node.kind === "folder" ? "folder" : "center"}
+        />
+        <div {...stylex.props(s.pipeBody)}>{item}</div>
+      </div>
+    );
+  });
 }
 
 /** Accepts drags into one folder, or into the root when `folderId` is null. */
@@ -513,7 +572,7 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
           aria-label={`${folder.name} contents`}
           {...stylex.props(s.group)}
         >
-          <LibraryRows nodes={folder.nodes} />
+          <LibraryRows nodes={folder.nodes} nested />
         </div>
       ) : null}
     </>
@@ -655,10 +714,13 @@ function FileRow({ file }: { file: LibraryFileNode }) {
           </span>
         )}
         <span {...stylex.props(s.fileMeta)}>
-          {libraryFileRowMeta(item)}
+          {libraryFileRowMeta(item).map((fact) => (
+            <span key={fact}>{fact}</span>
+          ))}
           {used ? (
             <span data-in-project="" {...stylex.props(s.inProject)}>
-              {t("files.scope.project")}
+              <Check size={10} strokeWidth={2.5} aria-hidden="true" />
+              {t("files.tag.inProject")}
             </span>
           ) : null}
         </span>
@@ -1024,24 +1086,65 @@ const s = stylex.create({
   count: {
     marginLeft: "auto",
     flexShrink: 0,
-    padding: "1px 6px",
-    borderRadius: "9999px",
-    backgroundColor: tokens.colorSubrailHover,
+    paddingInline: "4px",
     color: tokens.colorMuted,
-    fontSize: "10px",
-    fontWeight: 600,
-    lineHeight: 1.4,
+    fontSize: tokens.fontSizeXs,
     fontVariantNumeric: "tabular-nums",
   },
-  /** A folder's contents, hung from a guide under the folder's chevron. */
+  /** A folder's contents, hung from curved pipes directly under the folder's chevron. */
   group: {
     display: "grid",
-    gap: "2px",
-    marginInlineStart: "12px",
-    paddingInlineStart: "6px",
-    borderInlineStartWidth: 1,
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: tokens.colorSubrailBorder,
+    gap: 0,
+    marginInlineStart: "11.5px",
+  },
+  pipeItem: {
+    display: "grid",
+    gridTemplateColumns: "12px minmax(0, 1fr)",
+    alignItems: "stretch",
+  },
+  pipeBody: {
+    minWidth: 0,
+    display: "grid",
+  },
+  pipeGutter: {
+    position: "relative",
+    width: "12px",
+    alignSelf: "stretch",
+    flexShrink: 0,
+    pointerEvents: "none",
+  },
+  pipeTrunk: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: "1px",
+    backgroundColor: tokens.colorBorderStrong,
+  },
+  pipeTrunkFull: {
+    bottom: 0,
+  },
+  pipeTrunkCenterHalf: {
+    height: "calc(round(down, 50%, 1px) - 4px)",
+  },
+  pipeTrunkFolderHalf: {
+    height: "9px",
+  },
+  pipeElbow: {
+    position: "absolute",
+    left: 0,
+    width: "10px",
+    height: "6px",
+    overflow: "visible",
+  },
+  pipeElbowCenter: {
+    top: "calc(round(down, 50%, 1px) - 5px)",
+  },
+  pipeElbowFolder: {
+    top: "8px",
+  },
+  pipeElbowStroke: {
+    fill: "none",
+    stroke: tokens.colorBorderStrong,
   },
   fileThumb: {
     position: "relative",
@@ -1133,6 +1236,8 @@ const s = stylex.create({
     fontWeight: 600,
   },
   fileMeta: {
+    display: "flex",
+    gap: "8px",
     overflow: "hidden",
     color: tokens.colorMuted,
     fontSize: "10.5px",
@@ -1176,12 +1281,10 @@ const s = stylex.create({
   },
   rowMenu: { display: "flex", flexShrink: 0 },
   inProject: {
-    marginInlineStart: "6px",
-    paddingInline: "5px",
-    borderRadius: "999px",
-    backgroundColor: tokens.colorAccentSoft,
-    color: tokens.colorTextEmphasis,
-    fontSize: "10px",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "3px",
+    color: tokens.colorSuccess,
     fontWeight: 560,
   },
   /**

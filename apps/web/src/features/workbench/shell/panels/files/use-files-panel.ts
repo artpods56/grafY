@@ -42,6 +42,7 @@ import {
 export interface FilesPanelInput {
   readonly workspaceId: string;
   readonly projectId: string | null;
+  readonly projectName?: string | null;
   readonly openGraphId: string | null;
   /** Every Graph of the head document. */
   readonly graphs: readonly GraphDefinition[];
@@ -322,12 +323,13 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelContext {
     () => ({
       graphs: graphInputs,
       openGraphId,
+      projectName: input.projectName ?? null,
       library: facts,
       fallbackName: (type) =>
         registry?.artifact_types.find((spec) => spec.key.id === type)?.title ??
         type,
     }),
-    [facts, graphInputs, openGraphId, registry],
+    [facts, graphInputs, input.projectName, openGraphId, registry],
   );
   const model = React.useMemo(
     () => projectFilesModel(modelInput),

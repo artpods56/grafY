@@ -165,7 +165,7 @@ export function ProjectBar({
           onNavigate(homeHref);
         }}
       >
-        <BrandIcon size={20} alt="" />
+        <BrandIcon size={24} alt="" />
       </a>
       <WorkspaceCrumbMenu {...crumb} onNavigate={onNavigate} />
       <ProjectSwitcherMenu

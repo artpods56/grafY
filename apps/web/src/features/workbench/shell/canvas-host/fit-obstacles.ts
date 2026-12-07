@@ -1,4 +1,5 @@
 import type { ScreenBox } from "../../cell-canvas/cell-fit-clearance";
+import { SIDE_PANEL_ELEMENT_ID } from "../panels/panel-state";
 import { CANVAS_FIT_CLEARANCE_SELECTOR } from "./canvas-dom-contract";
 
 /** The phone layouts, matching the chrome's own breakpoints. */
@@ -34,15 +35,24 @@ export function fitObstacleBoxes(
   return boxes;
 }
 
+/** The Project frame's side panel while it is open over the canvas. */
+const OPEN_SIDE_PANEL_SELECTOR = `#${SIDE_PANEL_ELEMENT_ID}:not([data-state="closed"])`;
+
 /**
- * What floats over the canvas on a phone, as it is laid out now: everything
- * tagged `data-canvas-fit-clearance`, plus the app's fixed mobile header. There
- * the chrome covers a third of the canvas, so a fit must keep clear of it; on a
- * larger screen the fit's padding already does, and this returns null.
+ * What floats over the canvas, as it is laid out now. On a phone that is
+ * everything tagged `data-canvas-fit-clearance`, plus the app's fixed mobile
+ * header: the chrome covers a third of the canvas. On a larger screen the
+ * fit's padding clears the small chrome, and only the open side panel, which
+ * slides over the canvas's start edge, is in the way. Null when nothing is.
  */
 export function fitObstacles(): ScreenBox[] | null {
-  if (!window.matchMedia(COMPACT_CANVAS_QUERY).matches) return null;
-  return fitObstacleBoxes(document.querySelectorAll(FIT_OBSTACLE_SELECTOR));
+  if (window.matchMedia(COMPACT_CANVAS_QUERY).matches) {
+    return fitObstacleBoxes(document.querySelectorAll(FIT_OBSTACLE_SELECTOR));
+  }
+  const panel = fitObstacleBoxes(
+    document.querySelectorAll(OPEN_SIDE_PANEL_SELECTOR),
+  );
+  return panel.length > 0 ? panel : null;
 }
 
 /**

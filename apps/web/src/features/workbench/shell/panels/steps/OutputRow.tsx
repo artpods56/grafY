@@ -1,7 +1,14 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import { FileText, MoreHorizontal } from "lucide-react";
+import {
+  FileText,
+  Image as ImageIcon,
+  Layers,
+  Map as MapIcon,
+  MoreHorizontal,
+  Table2,
+} from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
@@ -11,48 +18,113 @@ import {
   artifactInlineContentUrl,
   type NodeRegistry,
 } from "@/lib/api";
-import { formatRelative, t } from "@/lib/i18n";
+import { formatCompactAge, t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { triggerArtifactDownload } from "../../../artifacts/artifact-download";
 import { writeArtifactDrop } from "../../../artifacts/artifact-drop";
 import { formatArtifactTypeLabel } from "../../../artifacts/artifact-type-label";
 import type { StoredOutput } from "../../../artifacts/use-graph-outputs";
+import { ChildRailGutter } from "../flow/RailGutter";
 
 const s = stylex.create({
   row: {
     display: "grid",
-    gridTemplateColumns: "auto 1fr auto",
+    gridTemplateColumns: "20px minmax(0, 1fr) auto auto",
     alignItems: "center",
-    columnGap: tokens.space2,
-    rowGap: "2px",
-    marginInlineStart: "14px",
-    paddingBlock: "6px",
-    paddingInline: "10px 6px",
-    borderRadius: tokens.radiusSm,
+    columnGap: "6px",
+    minHeight: "28px",
+    paddingInlineEnd: "6px",
     cursor: "grab",
     ":hover": { backgroundColor: tokens.colorHover },
   },
   earlier: { opacity: 0.62 },
-  icon: { color: tokens.colorSubtle, display: "inline-flex" },
+  main: {
+    minWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    paddingBlock: "4px",
+  },
+  icon: {
+    flexShrink: 0,
+    color: tokens.colorMuted,
+    display: "inline-flex",
+  },
   title: {
     minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    fontSize: tokens.fontSizeSm,
+    fontSize: tokens.fontSizeXs,
     fontWeight: 500,
     color: tokens.colorText,
   },
-  meta: { fontWeight: 400, color: tokens.colorSubtle },
-  actions: { display: "flex", alignItems: "center", gap: "2px" },
-  sub: {
-    gridColumn: "2 / span 2",
+  meta: {
+    flexShrink: 0,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "6px",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
     fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+  },
+  age: {
+    color: tokens.colorSubtle,
+  },
+  actions: {
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+  },
+  srOnly: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    padding: 0,
+    margin: "-1px",
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+    borderWidth: 0,
   },
 });
+
+/** Unframed icon matched to the output's artifact type family. */
+function OutputIcon({
+  artifactType,
+  isList,
+}: {
+  readonly artifactType: string;
+  readonly isList: boolean;
+}) {
+  const lowered = artifactType.toLowerCase();
+  if (
+    lowered.includes("image") ||
+    lowered.includes("jpeg") ||
+    lowered.includes("png") ||
+    lowered.includes("webp")
+  ) {
+    return <ImageIcon size={13} />;
+  }
+  if (
+    lowered.includes("table") ||
+    lowered.includes("csv") ||
+    lowered.includes("sheet")
+  ) {
+    return <Table2 size={13} />;
+  }
+  if (
+    lowered.includes("geo") ||
+    lowered.includes("map") ||
+    lowered.includes("feature")
+  ) {
+    return <MapIcon size={13} />;
+  }
+  if (isList) return <Layers size={13} />;
+  return <FileText size={13} />;
+}
 
 /** The first format the type downloads as, if it names any. */
 function downloadFormat(
@@ -68,11 +140,9 @@ function downloadFormat(
 }
 
 /**
- * One stored output of a step (§7.5): "Transcription · Text · 3 h ago", its
- * size, dimmed with "From an earlier version of this step" when the step has
- * changed since. **Review** is the primary action for an output Review reads
- * (§7.5); others keep **Place on canvas**. The row drags onto the canvas with
- * the Library's payload (S8).
+ * One stored output of a step, attached directly to the step's spine rail:
+ * unframed type icon, title, right-aligned tabular count & short age, and a
+ * quiet Review / Place action. Drags onto the canvas with the Library payload.
  */
 export function OutputRow({
   workspaceId,
@@ -83,6 +153,9 @@ export function OutputRow({
   registry,
   canEdit,
   canSave,
+  last = true,
+  spineThrough = false,
+  busThrough = false,
   onShow,
   onPlace,
   onReview,
@@ -96,6 +169,9 @@ export function OutputRow({
   readonly registry: NodeRegistry | null;
   readonly canEdit: boolean;
   readonly canSave: boolean;
+  readonly last?: boolean;
+  readonly spineThrough?: boolean;
+  readonly busThrough?: boolean;
   readonly onShow: () => void;
   readonly onPlace: () => void;
   /** Opens Review of this output; absent when Review does not read it. */
@@ -116,37 +192,50 @@ export function OutputRow({
             : artifactInlineContentUrl(workspaceId, single.artifact_id),
         )
     : null;
-  const sub = [
-    output.isList ? t("steps.output.size", { count: output.count }) : null,
+  const age = createdAt ? formatCompactAge(createdAt) : null;
+  const tooltipParts = [
+    `${title} (${typeLabel})`,
     earlier ? t("steps.output.earlier") : null,
   ].filter((part): part is string => part !== null);
-  const meta = [typeLabel, createdAt ? formatRelative(createdAt) : null]
-    .filter((part): part is string => part !== null)
-    .join(" · ");
 
   return (
     <div
       draggable
       data-step-output={output.port}
+      title={tooltipParts.join(" — ")}
       onDragStart={(event) =>
         writeArtifactDrop(event.dataTransfer, output.value)
       }
       {...stylex.props(s.row, earlier ? s.earlier : null)}
     >
-      <span aria-hidden="true" {...stylex.props(s.icon)}>
-        <FileText size={14} />
-      </span>
-      <span {...stylex.props(s.title)}>
-        {title}
-        <span {...stylex.props(s.meta)}>
-          {" · "}
-          {meta}
+      <ChildRailGutter
+        last={last}
+        spineThrough={spineThrough}
+        busThrough={busThrough}
+      />
+      <span {...stylex.props(s.main)}>
+        <span aria-hidden="true" {...stylex.props(s.icon)}>
+          <OutputIcon
+            artifactType={output.artifactType}
+            isList={output.isList}
+          />
         </span>
+        <span {...stylex.props(s.title)}>{title}</span>
+        <span {...stylex.props(s.srOnly)}>
+          {typeLabel}
+          {earlier ? ` ${t("steps.output.earlier")}` : ""}
+        </span>
+      </span>
+      <span {...stylex.props(s.meta)}>
+        {output.isList ? (
+          <span>{t("steps.output.size", { count: output.count })}</span>
+        ) : null}
+        {age ? <span {...stylex.props(s.age)}>{age}</span> : null}
       </span>
       <span {...stylex.props(s.actions)}>
         {onReview ? (
           <Button
-            variant="secondary"
+            variant="ghost"
             size="xs"
             xstyle={phoneTouch.on}
             onClick={onReview}
@@ -155,7 +244,7 @@ export function OutputRow({
           </Button>
         ) : canEdit ? (
           <Button
-            variant="secondary"
+            variant="ghost"
             size="xs"
             xstyle={phoneTouch.on}
             onClick={onPlace}
@@ -173,7 +262,7 @@ export function OutputRow({
               />
             }
           >
-            <MoreHorizontal size={14} />
+            <MoreHorizontal size={13} />
           </MenuTrigger>
           <MenuContent align="end">
             <MenuItem onClick={onShow}>{t("canvas.showOnCanvas")}</MenuItem>
@@ -197,9 +286,6 @@ export function OutputRow({
           </MenuContent>
         </Menu>
       </span>
-      {sub.length > 0 ? (
-        <span {...stylex.props(s.sub)}>{sub.join(" · ")}</span>
-      ) : null}
     </div>
   );
 }
