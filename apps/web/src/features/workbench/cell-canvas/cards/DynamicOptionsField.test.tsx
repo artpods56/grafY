@@ -308,4 +308,93 @@ describe("DynamicOptionsField", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(filterInputInBody()).toBeNull();
   });
+
+  it("stays open when clicking the combobox input (mousedown/focus followed by click)", async () => {
+    const listOptions = vi.fn(async () => LISTING);
+    mount(listOptions);
+
+    const input = container.querySelector<HTMLInputElement>(
+      'input[role="combobox"]',
+    );
+    expect(input).not.toBeNull();
+    expect(input!.getAttribute("aria-expanded")).toBe("false");
+
+    // Simulate a real pointer click on an unfocused input: mousedown focuses
+    // the input (opening the popover) before mouseup + click fire on it.
+    await act(async () => {
+      input!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      input!.focus();
+    });
+    expect(optionRows()).toHaveLength(2);
+
+    await act(async () => {
+      input!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      input!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(input!.getAttribute("aria-expanded")).toBe("true");
+    expect(optionRows().map((row) => row.textContent)).toEqual([
+      "model-alpha",
+      "Beta",
+    ]);
+
+    // Dismissing with Escape and clicking the already-focused input re-opens it.
+    await act(async () => {
+      input!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(optionRows()).toHaveLength(0);
+    expect(input!.getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => {
+      input!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(optionRows()).toHaveLength(2);
+    expect(input!.getAttribute("aria-expanded")).toBe("true");
+
+    // Clicking outside closes the popover.
+    await act(async () => {
+      document.body.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true }),
+      );
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(optionRows()).toHaveLength(0);
+    expect(input!.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("places the dropdown trigger inside the input wrapper rather than the label aside", () => {
+    const listOptions = vi.fn(async () => LISTING);
+    act(() => {
+      root.render(
+        <DynamicOptionsField
+          field={MODEL_FIELD}
+          label="Model"
+          labelAside={
+            <button type="button" aria-label="Use as input">
+              plug
+            </button>
+          }
+          value="gpt-4.1-mini"
+          readOnly={false}
+          cacheKey={KEY_BOUND}
+          listOptions={listOptions}
+          onChange={vi.fn()}
+        />,
+      );
+    });
+
+    const input = container.querySelector<HTMLInputElement>(
+      'input[role="combobox"]',
+    )!;
+    const trigger = triggerIn(container);
+    const asideButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Use as input"]',
+    )!;
+
+    expect(asideButton).not.toBeNull();
+    // Trigger shares the input's wrapper; the label aside stays separate.
+    expect(trigger.parentElement).toBe(input.parentElement);
+    expect(asideButton.parentElement).not.toBe(trigger.parentElement);
+  });
 });
