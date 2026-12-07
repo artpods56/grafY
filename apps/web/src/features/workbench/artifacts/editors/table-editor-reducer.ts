@@ -73,9 +73,7 @@ function cloneSnapshot(snapshot: TableEditorSnapshot): TableEditorSnapshot {
 function emptyRow(
   columns: readonly TableEditorColumn[],
 ): Record<string, TableEditorCell> {
-  const row: Record<string, TableEditorCell> = {};
-  for (const column of columns) row[column.id] = null;
-  return row;
+  return Object.fromEntries(columns.map((column) => [column.id, null]));
 }
 
 function nextColumnId(columns: readonly TableEditorColumn[]): string {
@@ -111,11 +109,9 @@ function parseCell(value: unknown): TableEditorCell {
     return value.map(parseCell);
   }
   if (typeof value === "object") {
-    const record: Record<string, TableEditorCell> = {};
-    for (const [key, nested] of Object.entries(value)) {
-      record[key] = parseCell(nested);
-    }
-    return record;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, nested]) => [key, parseCell(nested)]),
+    );
   }
   return null;
 }
@@ -151,12 +147,12 @@ export function parseTablePayload(
       typeof raw === "object" && raw !== null && !Array.isArray(raw)
         ? (raw as Record<string, unknown>)
         : {};
-    const row: Record<string, TableEditorCell> = {};
-    for (const column of effectiveColumns) {
-      row[column.id] =
-        column.id in source ? parseCell(source[column.id]) : null;
-    }
-    return row;
+    return Object.fromEntries(
+      effectiveColumns.map(({ id }) => [
+        id,
+        Object.hasOwn(source, id) ? parseCell(source[id]) : null,
+      ]),
+    );
   });
   return { columns: effectiveColumns, rows };
 }
@@ -181,13 +177,9 @@ export function tableEditorPayload(
       title: column.title,
       value_type: column.value_type,
     })),
-    rows: state.rows.map((row) => {
-      const next: Record<string, TableEditorCell> = {};
-      for (const column of state.columns) {
-        next[column.id] = row[column.id] ?? null;
-      }
-      return next;
-    }),
+    rows: state.rows.map((row) =>
+      Object.fromEntries(state.columns.map(({ id }) => [id, row[id] ?? null])),
+    ),
   };
 }
 

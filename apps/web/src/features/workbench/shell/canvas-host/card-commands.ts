@@ -24,6 +24,7 @@ import type {
 } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
 import { isInlineEditableTextArtifact } from "../../artifacts/artifact-renderers/inline-text-edit-session";
+import { isInlineEditableTableArtifact } from "../../artifacts/artifact-renderers/inline-table-edit-session";
 import { isInlineEditableTiffRegions } from "./PresenceAwareCellCanvas";
 
 /** The longest name the Library takes. */
@@ -218,7 +219,8 @@ export function useCardCommands({
       if (!sourceRef) return;
       if (
         isInlineEditableTiffRegions(sourceRef) ||
-        isInlineEditableTextArtifact(sourceRef)
+        isInlineEditableTextArtifact(sourceRef) ||
+        isInlineEditableTableArtifact(sourceRef)
       ) {
         setInlineEditingCardId(cardId);
       } else {
@@ -240,7 +242,8 @@ export function useCardCommands({
       if (!sourceRef) return;
       if (
         isInlineEditableTiffRegions(sourceRef) ||
-        isInlineEditableTextArtifact(sourceRef)
+        isInlineEditableTextArtifact(sourceRef) ||
+        isInlineEditableTableArtifact(sourceRef)
       ) {
         const newCardId = duplicateArtifactCard(cardId, sourceRef);
         if (newCardId) setInlineEditingCardId(newCardId);

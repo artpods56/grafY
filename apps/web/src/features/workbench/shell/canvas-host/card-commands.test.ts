@@ -288,6 +288,46 @@ describe("useCardCommands", () => {
     expect(setArtifactEditor).not.toHaveBeenCalled();
   });
 
+  it("routes table.data@1 edit and duplicate-and-edit to their inline cards", () => {
+    const setInlineEditingCardId = vi.fn();
+    const setArtifactEditor = vi.fn();
+    const duplicateArtifactCard = vi.fn().mockReturnValue("table-copy");
+    const table = {
+      artifact_id: "table-art-1",
+      artifact_type: "table.data",
+      schema_version: 1,
+    };
+    const { props } = mount({
+      setInlineEditingCardId,
+      setArtifactEditor,
+      duplicateArtifactCard,
+      artifactViewers: {
+        nodes: [
+          {
+            id: "table-card",
+            position: { x: 0, y: 0 },
+            data: { layout: null, mode: null, artifactRef: table },
+          },
+        ],
+        edges: [],
+        bindings: [],
+        annotations: [],
+      },
+    });
+
+    props().onArtifactEdit?.("table-card");
+    props().onArtifactDuplicateAndEdit?.("table-card");
+    expect(setInlineEditingCardId.mock.calls).toEqual([
+      ["table-card"],
+      ["table-copy"],
+    ]);
+    expect(duplicateArtifactCard).toHaveBeenCalledExactlyOnceWith(
+      "table-card",
+      table,
+    );
+    expect(setArtifactEditor).not.toHaveBeenCalled();
+  });
+
   it("prefers a card's custom title when saving to the Library", () => {
     const name = libraryNameForCard({
       cardId: "text-card",
