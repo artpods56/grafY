@@ -46,6 +46,7 @@ const savedBaseUrl = "https://api.openai.com/v1";
 function secretNodeSpec(): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: "llm.openai.completion",
     operator_version: 1,

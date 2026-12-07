@@ -2568,6 +2568,14 @@ export interface components {
             /** Turn Id */
             readonly turn_id?: string | null;
         };
+        /** @enum {string} */
+        readonly CatalogArea: "documents" | "ai" | "maps" | "tables" | "images" | "quality" | "graph";
+        /** CatalogAreaResponse */
+        readonly CatalogAreaResponse: {
+            readonly slug: components["schemas"]["CatalogArea"];
+            /** Title */
+            readonly title: string;
+        };
         /** CatalogPackResponse */
         readonly CatalogPackResponse: {
             /** Always On */
@@ -2584,6 +2592,29 @@ export interface components {
             readonly slug: string;
             /** Subscribed */
             readonly subscribed: boolean;
+            /** Title */
+            readonly title: string;
+        };
+        /**
+         * CatalogTaskResponse
+         * @description Something a user sets out to do: its nodes, in order, and its engines.
+         */
+        readonly CatalogTaskResponse: {
+            readonly area: components["schemas"]["CatalogArea"];
+            /** Catalog Visible */
+            readonly catalog_visible: boolean;
+            /** Description */
+            readonly description: string;
+            /** Engine Contracts */
+            readonly engine_contracts: readonly components["schemas"]["ServiceContractKeyResponse"][];
+            /** Includes Project Graphs */
+            readonly includes_project_graphs: boolean;
+            /** Operator Ids */
+            readonly operator_ids: readonly string[];
+            /** Pack Slugs */
+            readonly pack_slugs: readonly string[];
+            /** Slug */
+            readonly slug: string;
             /** Title */
             readonly title: string;
         };
@@ -4143,6 +4174,8 @@ export interface components {
         };
         /** NodeRegistryResponse */
         readonly NodeRegistryResponse: {
+            /** Areas */
+            readonly areas: readonly components["schemas"]["CatalogAreaResponse"][];
             /** Artifact Conversions */
             readonly artifact_conversions: readonly components["schemas"]["ArtifactConversionSpecResponse"][];
             /** Artifact Types */
@@ -4155,6 +4188,8 @@ export interface components {
             readonly plugins: readonly components["schemas"]["PluginSpecResponse"][];
             /** Service Contracts */
             readonly service_contracts?: readonly components["schemas"]["ServiceContractResponse"][];
+            /** Tasks */
+            readonly tasks: readonly components["schemas"]["CatalogTaskResponse"][];
         };
         /** NodeSecretInputResponse */
         readonly NodeSecretInputResponse: {
@@ -4293,6 +4328,8 @@ export interface components {
             readonly runnable: boolean;
             /** Secret Inputs */
             readonly secret_inputs?: readonly components["schemas"]["NodeSecretInputResponse"][];
+            /** Task Slugs */
+            readonly task_slugs: readonly string[];
             /** Title */
             readonly title: string;
         };

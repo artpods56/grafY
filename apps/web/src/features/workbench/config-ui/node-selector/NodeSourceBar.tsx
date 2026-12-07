@@ -69,7 +69,7 @@ export function NodeSourceBar({
     <div {...stylex.props(s.bar)}>
       <div
         role="toolbar"
-        aria-label="Tool packs"
+        aria-label="Areas"
         aria-orientation="horizontal"
         {...stylex.props(s.chips)}
       >

@@ -133,6 +133,8 @@ const hidden = providerSpec("hidden.ocr", "Hidden OCR", ["blocks", "regions"], {
 
 function registryOf(nodes: readonly NodeSpec[]): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [
       {

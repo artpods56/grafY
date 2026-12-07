@@ -11,7 +11,10 @@ import { SIDE_PANEL_ELEMENT_ID } from "../panels/panel-state";
 import { PANEL_MODULES, type PanelView } from "../panels/panel-views";
 import { compactStyles as s } from "./compact.styles";
 
-/** The tab bar's order: Files · Steps · ＋ · Review · Runs (§4 F5). */
+/**
+ * The tab bar's order: Files, Steps, ＋, Review, Runs (§4 F5). The phone's ＋
+ * opens the Add sheet, which is where it finds nodes, so it has no Nodes tab.
+ */
 const BEFORE_ADD: readonly PanelView[] = ["files", "steps"];
 const AFTER_ADD: readonly PanelView[] = ["runs"];
 

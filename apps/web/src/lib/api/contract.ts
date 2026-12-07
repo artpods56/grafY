@@ -265,6 +265,8 @@ export type ProjectNodeSecrets = Schemas["ProjectNodeSecretsResponse"];
 // --- Catalog ---------------------------------------------------------------
 
 export type CatalogPack = Schemas["CatalogPackResponse"];
+export type CatalogTask = Schemas["CatalogTaskResponse"];
+export type CatalogArea = Schemas["CatalogAreaResponse"];
 export type SetPackSubscriptionRequest = Schemas["SetPackSubscriptionRequest"];
 
 export type NodeRegistry =

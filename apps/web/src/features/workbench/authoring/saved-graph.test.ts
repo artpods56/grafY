@@ -66,6 +66,8 @@ function registry(
   targetAcceptedShapes: readonly ("one" | "many")[] = [targetShape],
 ): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [],
     artifact_types: ["x", "y", "z"].map((id) => ({
@@ -733,6 +735,8 @@ function stepSpec(
 /** Pages, an OCR step that reads them, and the step that paints boxes on them. */
 function mappedStepRegistry(): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [],
     artifact_types: ["page", "markdown", "boxes"].map((id) => ({
@@ -850,6 +854,8 @@ function collectRegistry(): NodeRegistry {
     ],
   });
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [],
     artifact_types: [
@@ -1024,6 +1030,8 @@ function genericCollectRegistry(): NodeRegistry {
     ],
   });
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [],
     artifact_types: [
@@ -1267,6 +1275,8 @@ describe("saved Module nodes", () => {
 
   function moduleRegistry(spec: NodeSpec | null): NodeRegistry {
     return {
+      areas: [],
+      tasks: [],
       packs: [],
       plugins: [
         {

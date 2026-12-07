@@ -23,6 +23,7 @@ import {
   INPUT_NODES_FILTER,
   nodesCompatibleWithPort,
   groupCatalogNodes,
+  visibleCatalogTasks,
   type CatalogFilter,
 } from "../authoring/node-catalog";
 import {
@@ -226,7 +227,7 @@ function NodeBrowser({
     () =>
       groupCatalogNodes(
         foundNodes,
-        activeSource.kind === "all" && !searching ? sourceFilters : [],
+        searching ? [] : visibleCatalogTasks(registry),
       ).map((group) =>
         // The picker says what an engine is for; the canvas's discovery list
         // keeps the short heading.
@@ -234,7 +235,7 @@ function NodeBrowser({
           ? { ...group, title: t("picker.engines") }
           : group,
       ),
-    [activeSource.kind, foundNodes, searching, sourceFilters],
+    [foundNodes, registry, searching],
   );
   const orderedNodes = React.useMemo(
     () => groups.flatMap((group) => group.nodes),

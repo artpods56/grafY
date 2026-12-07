@@ -22,8 +22,9 @@ import {
 
 const SHORTCUTS: Readonly<Record<PanelView, string>> = {
   files: "Alt+1",
-  steps: "Alt+2",
-  runs: "Alt+3",
+  nodes: "Alt+2",
+  steps: "Alt+3",
+  runs: "Alt+4",
 };
 
 const s = stylex.create({

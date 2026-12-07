@@ -110,6 +110,7 @@ import {
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../../authoring/node-catalog";
+import { isNodeDrag, readNodeDrag } from "../../authoring/node-drag";
 import { SCHEMA_BUILDER_OPERATOR_ID } from "../../authoring/schema-builder";
 import { swapCandidates, type SwapLink } from "../../authoring/node-swap";
 import {
@@ -1584,6 +1585,36 @@ export function useCanvasController({
       setLibraryOpen,
     ],
   );
+
+  // A node dragged from the Nodes tab lands where it is dropped. The listeners
+  // sit on the document, as the artifact drop's do, so a drop anywhere over
+  // the canvas is seen whichever layer is under the pointer.
+  React.useEffect(() => {
+    const overCanvas = (event: DragEvent) =>
+      event.dataTransfer !== null &&
+      isNodeDrag(event.dataTransfer) &&
+      localAuthoringEnabled &&
+      canvasAtPoint(event.clientX, event.clientY);
+    const onDragOver = (event: DragEvent) => {
+      if (!overCanvas(event)) return;
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = "copy";
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!overCanvas(event)) return;
+      const spec = readNodeDrag(event.dataTransfer!, registry?.nodes ?? []);
+      const point = screenToCanvasPoint({ x: event.clientX, y: event.clientY });
+      if (!spec || !point) return;
+      event.preventDefault();
+      addCatalogNode(spec, point);
+    };
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [addCatalogNode, localAuthoringEnabled, registry, screenToCanvasPoint]);
 
   /** Places an output card fed by one port; its id once committed, else null. */
   const placeOutputCard = React.useCallback(

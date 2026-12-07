@@ -1,153 +1,291 @@
 """Curated discovery groups and deployment-wide catalog policy."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 from grafy_core.nodes import ServiceContractKey
 from grafy_core.plugins import NodeRegistration, PluginRegistry
 from grafy_shared.config.catalog import CatalogOverrides
 
 
+type CatalogArea = Literal[
+    "documents", "ai", "maps", "tables", "images", "quality", "graph"
+]
+
+AREAS: tuple[tuple[CatalogArea, str], ...] = (
+    ("documents", "Documents"),
+    ("ai", "AI"),
+    ("maps", "Maps & GIS"),
+    ("tables", "Tables"),
+    ("images", "Images"),
+    ("quality", "Quality"),
+    ("graph", "Graph building"),
+)
+"""The fixed areas Tasks sit in, in browsing order. Only app code adds one."""
+
+
 @dataclass(frozen=True, slots=True)
-class PackDefinition:
+class TaskDefinition:
+    """Something a user sets out to do, and the nodes and engines that do it.
+
+    ``operators`` are ordered, the node a user usually starts from first.
+    ``engines`` name Service contracts: every Provider node implementing one is
+    an engine of this Task, so a new engine Plugin joins it without an edit.
+    """
+
     slug: str
     title: str
     description: str
-    always_on: bool = False
-    default_enabled: bool = False
+    area: CatalogArea
     operators: tuple[str, ...] = ()
-    include_providers_for: tuple[ServiceContractKey, ...] = ()
+    engines: tuple[ServiceContractKey, ...] = ()
     includes_project_graphs: bool = False
 
 
-PACKS = (
-    PackDefinition(
-        "essentials",
-        "Essentials",
-        "Import tables, work with images, and handle sequences.",
-        always_on=True,
-        default_enabled=True,
-        operators=(
-            "table.import",
-            "table.concat",
-            "image.crop_regions",
-            "image.draw_regions",
-            "sequence.collect",
-            "sequence.count",
-            "sequence.item_at",
-            "sequence.slice",
-        ),
-    ),
-    PackDefinition(
-        "document_ocr",
-        "Document OCR",
-        "Read scanned documents and extract tables from Markdown.",
-        default_enabled=True,
+TASKS = (
+    TaskDefinition(
+        "read_document",
+        "Read text from a document",
+        "Turn scanned pages and PDFs into text, then pull out tables.",
+        "documents",
         operators=(
             "ocr.read_document",
-            "text.transliterate_cyrillic",
             "table.extract_from_markdown",
+            "text.transliterate_cyrillic",
         ),
-        include_providers_for=(ServiceContractKey("ocr.document", 1),),
+        engines=(ServiceContractKey("ocr.document", 1),),
     ),
-    PackDefinition(
+    TaskDefinition(
+        "extract_structured",
+        "Extract structured data",
+        "Describe the fields you want and fill them from text, images, or tables.",
         "ai",
-        "Structured Extraction",
-        "Define schemas and extract structured JSON from text, images, and tables.",
-        default_enabled=True,
         operators=(
             "extract.structured",
-            "extract.from_table",
             "schema.builder",
+            "extract.from_table",
             "text.input",
         ),
-        include_providers_for=(ServiceContractKey("extract.structured", 1),),
+        engines=(ServiceContractKey("extract.structured", 1),),
     ),
-    PackDefinition(
+    TaskDefinition(
+        "import_geo_data",
+        "Bring in geographic data",
+        "Load features from GeoJSON or a web service, and move between features and tables.",
         "maps",
-        "Maps & GIS",
-        "Import geographic data and assemble map layers.",
         operators=(
-            "gis.features.to_table",
-            "gis.table.to_features",
-            "gis.geojson.parse",
             "gis.wfs.import",
+            "gis.geojson.parse",
+            "gis.table.to_features",
+            "gis.features.to_table",
+        ),
+    ),
+    TaskDefinition(
+        "compose_map",
+        "Compose a map",
+        "Stack vector, raster, and WMS layers into one map.",
+        "maps",
+        operators=(
+            "gis.map.compose",
             "gis.map.vector_layer",
             "gis.map.raster_layer",
             "gis.map.raster_mosaic",
             "gis.map.wms_layer",
-            "gis.map.compose",
         ),
     ),
-    PackDefinition(
-        "map_toponyms",
-        "Historical Map Toponyms",
-        "Read, match, and georeference place names on historical maps.",
+    TaskDefinition(
+        "find_map_text",
+        "Find text on map sheets",
+        "Detect where the labels are on large TIFF map sheets.",
+        "maps",
         operators=(
             "ocr.detect_tiff_text",
             "ocr.detect_tiff_text_in_windows",
             "ocr.prepare_tiff_labels",
             "ocr.postprocess_tiff_regions",
+            "ocr.filter_tiff_jev",
+        ),
+        engines=(ServiceContractKey("ocr.box_detector", 1),),
+    ),
+    TaskDefinition(
+        "read_map_labels",
+        "Read map labels",
+        "Read the detected labels and keep the ones that look like names.",
+        "maps",
+        operators=(
             "ocr.recognize_tiff_text",
             "ocr.filter_tiff_readings",
+            "text.transliterate_cyrillic",
+            "table.transliterate_cyrillic",
+        ),
+        engines=(ServiceContractKey("ocr.crop_reader", 1),),
+    ),
+    TaskDefinition(
+        "georeference_places",
+        "Put place names on the map",
+        "Gather the readings into a places table, match them, and georeference them.",
+        "maps",
+        operators=(
             "ocr.places_table",
             "ocr.collect_map_places",
-            "ocr.georeference_places",
-            "ocr.filter_tiff_jev",
             "table.match_places",
-            "table.transliterate_cyrillic",
-            "text.transliterate_cyrillic",
-        ),
-        include_providers_for=(
-            ServiceContractKey("ocr.box_detector", 1),
-            ServiceContractKey("ocr.crop_reader", 1),
+            "ocr.georeference_places",
         ),
     ),
-    PackDefinition(
-        "label_studio",
-        "Label Studio",
-        "Exchange map text annotations with Label Studio.",
-        operators=("ocr.export_label_studio", "ocr.import_label_studio"),
+    TaskDefinition(
+        "work_with_tables",
+        "Work with tables",
+        "Read spreadsheets and join tables together.",
+        "tables",
+        operators=("table.import", "table.concat"),
     ),
-    PackDefinition(
-        "subgraphs",
-        "Sub-graphs & Constants",
-        "Define graph inputs and outputs, call sibling graphs, and insert constants.",
-        operators=("text.input", "value.integer"),
-        includes_project_graphs=True,
+    TaskDefinition(
+        "mark_up_images",
+        "Crop and mark images",
+        "Cut regions out of an image, or draw them on it.",
+        "images",
+        operators=("image.crop_regions", "image.draw_regions"),
     ),
-    PackDefinition(
-        "evaluation",
-        "Evaluation",
-        "Score predictions against reference data, aggregate metrics, and compare models.",
+    TaskDefinition(
+        "score_results",
+        "Score results against references",
+        "Measure text, tables, regions, and places against reference data.",
+        "quality",
         operators=(
             "eval.text",
             "eval.table",
             "eval.tiff_regions",
             "eval.tiff_ocr",
             "eval.geo_points",
-            "eval.aggregate",
-            "eval.compare",
         ),
-        include_providers_for=(
+        engines=(
             ServiceContractKey("eval.text_scorer", 1),
             ServiceContractKey("eval.table_scorer", 1),
             ServiceContractKey("eval.region_scorer", 1),
             ServiceContractKey("eval.geo_point_scorer", 1),
         ),
     ),
+    TaskDefinition(
+        "compare_evaluations",
+        "Compare evaluations",
+        "Roll scores up and compare models side by side.",
+        "quality",
+        operators=("eval.aggregate", "eval.compare"),
+    ),
+    TaskDefinition(
+        "label_studio",
+        "Annotate in Label Studio",
+        "Send map text regions to Label Studio and bring the annotations back.",
+        "quality",
+        operators=("ocr.export_label_studio", "ocr.import_label_studio"),
+    ),
+    TaskDefinition(
+        "work_with_lists",
+        "Work with lists",
+        "Group items into a list, count them, or take some of them.",
+        "graph",
+        operators=(
+            "sequence.collect",
+            "sequence.count",
+            "sequence.slice",
+            "sequence.item_at",
+        ),
+    ),
+    TaskDefinition(
+        "reuse_graphs",
+        "Reuse graphs and values",
+        "Give a graph inputs and outputs, call it from another, and insert constants.",
+        "graph",
+        operators=("text.input", "value.integer"),
+        includes_project_graphs=True,
+    ),
 )
 
 
-def _contains(pack: PackDefinition, node: NodeRegistration) -> bool:
-    if node.key[0] in pack.operators:
+@dataclass(frozen=True, slots=True)
+class PackDefinition:
+    """A Workspace's switch for a bundle of Tasks; it groups nothing itself."""
+
+    slug: str
+    title: str
+    description: str
+    tasks: tuple[str, ...]
+    always_on: bool = False
+    default_enabled: bool = False
+
+
+PACKS = (
+    PackDefinition(
+        "essentials",
+        "Essentials",
+        "Import tables, work with images, and handle lists.",
+        tasks=("work_with_tables", "mark_up_images", "work_with_lists"),
+        always_on=True,
+        default_enabled=True,
+    ),
+    PackDefinition(
+        "document_ocr",
+        "Document OCR",
+        "Read scanned documents and extract tables from Markdown.",
+        tasks=("read_document",),
+        default_enabled=True,
+    ),
+    PackDefinition(
+        "ai",
+        "Structured Extraction",
+        "Define schemas and extract structured JSON from text, images, and tables.",
+        tasks=("extract_structured",),
+        default_enabled=True,
+    ),
+    PackDefinition(
+        "maps",
+        "Maps & GIS",
+        "Import geographic data and assemble map layers.",
+        tasks=("import_geo_data", "compose_map"),
+    ),
+    PackDefinition(
+        "map_toponyms",
+        "Historical Map Toponyms",
+        "Read, match, and georeference place names on historical maps.",
+        tasks=("find_map_text", "read_map_labels", "georeference_places"),
+    ),
+    PackDefinition(
+        "label_studio",
+        "Label Studio",
+        "Exchange map text annotations with Label Studio.",
+        tasks=("label_studio",),
+    ),
+    PackDefinition(
+        "subgraphs",
+        "Sub-graphs & Constants",
+        "Define graph inputs and outputs, call sibling graphs, and insert constants.",
+        tasks=("reuse_graphs",),
+    ),
+    PackDefinition(
+        "evaluation",
+        "Evaluation",
+        "Score predictions against reference data, aggregate metrics, and compare models.",
+        tasks=("score_results", "compare_evaluations"),
+    ),
+)
+
+
+def _in_task(task: TaskDefinition, node: NodeRegistration) -> bool:
+    if node.key[0] in task.operators:
         return True
     if node.role != "provider":
         return False
     return any(
-        key in pack.include_providers_for
+        key in task.engines
         for output in node.node_class.output_contract.ports.values()
         for key in output.service_contracts
     )
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogTask:
+    definition: TaskDefinition
+    pack_slugs: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +293,7 @@ class CatalogPack:
     definition: PackDefinition
     operator_count: int
     provider_count: int
+    includes_project_graphs: bool
 
 
 class CatalogPolicy:
@@ -165,31 +304,61 @@ class CatalogPolicy:
         registry: PluginRegistry,
         overrides: CatalogOverrides,
         definitions: tuple[PackDefinition, ...] = PACKS,
+        tasks: tuple[TaskDefinition, ...] = TASKS,
     ) -> None:
         operator_ids = {node.key[0] for node in registry.nodes}
         contract_keys = {contract.key for contract in registry.service_contracts}
+        task_slugs = {task.slug for task in tasks}
+        if len(task_slugs) != len(tasks):
+            raise ValueError("Duplicate catalog task slug")
+        for task in tasks:
+            unknown_ids = set(task.operators) - operator_ids
+            if unknown_ids:
+                raise ValueError(
+                    f"Task {task.slug!r} has unknown operators: {sorted(unknown_ids)}"
+                )
+            for key in task.engines:
+                if key not in contract_keys:
+                    raise ValueError(
+                        f"Task {task.slug!r} has an unknown service contract: {key}"
+                    )
         slugs = {pack.slug for pack in definitions}
         if len(slugs) != len(definitions):
             raise ValueError("Duplicate catalog pack slug")
         for pack in definitions:
-            unknown_ids = set(pack.operators) - operator_ids
-            if unknown_ids:
+            unknown_tasks = set(pack.tasks) - task_slugs
+            if unknown_tasks:
                 raise ValueError(
-                    f"Pack {pack.slug!r} has unknown operators: {sorted(unknown_ids)}"
+                    f"Pack {pack.slug!r} has unknown tasks: {sorted(unknown_tasks)}"
                 )
-            for key in pack.include_providers_for:
-                if key not in contract_keys:
-                    raise ValueError(
-                        f"Pack {pack.slug!r} has an unknown service contract: {key}"
-                    )
+        packs_of_task = {
+            task.slug: tuple(
+                pack.slug for pack in definitions if task.slug in pack.tasks
+            )
+            for task in tasks
+        }
+        for task in tasks:
+            if not packs_of_task[task.slug]:
+                raise ValueError(f"Task {task.slug!r} is in no catalog pack")
 
-        self._pack_slugs = {
-            node.key: tuple(pack.slug for pack in definitions if _contains(pack, node))
+        self._task_slugs = {
+            node.key: tuple(task.slug for task in tasks if _in_task(task, node))
             for node in registry.nodes
         }
         for node in registry.nodes:
-            if node.listed and not self._pack_slugs[node.key]:
-                raise ValueError(f"Listed operator {node.key} has no catalog pack")
+            if node.listed and not self._task_slugs[node.key]:
+                raise ValueError(f"Listed operator {node.key} has no catalog task")
+        self._pack_slugs = {
+            node.key: tuple(
+                pack.slug
+                for pack in definitions
+                if set(pack.tasks) & set(self._task_slugs[node.key])
+            )
+            for node in registry.nodes
+        }
+        self._project_graph_tasks = frozenset(
+            task.slug for task in tasks if task.includes_project_graphs
+        )
 
         defaults = overrides.defaults.workspace_packs
         unknown_packs = (set(overrides.packs) | set(defaults or ())) - slugs
@@ -233,6 +402,17 @@ class CatalogPolicy:
             for pack in definitions
             if self.is_pack_enabled(pack.slug)
         )
+        enabled_packs = {pack.definition.slug for pack in self.packs}
+        self.tasks = tuple(
+            CatalogTask(
+                definition=task,
+                pack_slugs=tuple(
+                    slug for slug in packs_of_task[task.slug] if slug in enabled_packs
+                ),
+            )
+            for task in tasks
+            if set(packs_of_task[task.slug]) & enabled_packs
+        )
 
     def _describe(self, pack: PackDefinition, registry: PluginRegistry) -> CatalogPack:
         members = {
@@ -246,10 +426,17 @@ class CatalogPolicy:
             definition=pack,
             operator_count=sum(role == "operator" for _, role in members),
             provider_count=sum(role == "provider" for _, role in members),
+            includes_project_graphs=bool(self._project_graph_tasks & set(pack.tasks)),
         )
 
     def pack_slugs_for(self, registration: NodeRegistration) -> tuple[str, ...]:
         return self._pack_slugs[registration.key]
+
+    def task_slugs_for(self, registration: NodeRegistration) -> tuple[str, ...]:
+        return self._task_slugs[registration.key]
+
+    def is_task_visible(self, task: CatalogTask, subscribed: frozenset[str]) -> bool:
+        return any(slug in subscribed for slug in task.pack_slugs)
 
     def is_pack_enabled(self, slug: str) -> bool:
         return slug not in self._disabled_packs

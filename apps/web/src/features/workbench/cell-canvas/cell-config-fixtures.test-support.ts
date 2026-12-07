@@ -36,6 +36,7 @@ export function fixturePort(name: string, overrides: Partial<Port> = {}): Port {
 function spec(overrides: Partial<NodeSpec>): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: "test.op",
     operator_version: 1,
@@ -221,6 +222,8 @@ export const schemaSourceSpec = spec({
 });
 
 export const richRegistry: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [],
   nodes: [vectorLayerSpec, askModelSpec, schemaSourceSpec],
   artifact_types: [],
@@ -357,6 +360,8 @@ export const textSourceSpec = spec({
 });
 
 export const bindableRegistry: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [],
   nodes: [summarizeSpec, instructionsProviderSpec, textSourceSpec],
   artifact_types: [

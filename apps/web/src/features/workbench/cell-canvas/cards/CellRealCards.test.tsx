@@ -3001,6 +3001,8 @@ const drawBoxesSpec = nodeSpecFixture({
 
 function ocrRegistry(nodes: readonly NodeSpec[]): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [
       {

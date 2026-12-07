@@ -39,7 +39,9 @@ const PRESET_HOSTS: readonly {
 });
 
 /** Picks a bare provider mark from an engine's service host or title. */
-function providerIconForEngine(engine: EngineLine): ProviderIconName {
+export function providerIconForEngine(
+  engine: Pick<EngineLine, "title"> & { readonly host?: string | null },
+): ProviderIconName {
   const host = engine.host?.toLowerCase() ?? "";
   if (host) {
     const matched = PRESET_HOSTS.find(

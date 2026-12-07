@@ -34,6 +34,7 @@ function artifactType(
 
 const extractStructured: NodeSpec = {
   pack_slugs: ["ai"],
+  task_slugs: [],
   role: "operator",
   origin: "builtin",
   operator_id: EXTRACT_STRUCTURED_OPERATOR_ID,
@@ -173,6 +174,7 @@ const extractStructured: NodeSpec = {
 
 const llmStructuredExtractor: NodeSpec = {
   pack_slugs: ["ai"],
+  task_slugs: [],
   role: "provider",
   origin: "builtin",
   operator_id: LLM_STRUCTURED_EXTRACTOR_OPERATOR_ID,
@@ -255,6 +257,8 @@ const llmStructuredExtractor: NodeSpec = {
 };
 
 export const askAModelRegistry: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [
     {
       slug: "ai",

@@ -108,6 +108,7 @@ class CatalogNode(ClientModel):
     operator_version: int
     plugin_slug: str
     pack_slugs: tuple[str, ...]
+    task_slugs: tuple[str, ...]
     title: str
     description: str
     config_schema: dict[str, object]
@@ -152,8 +153,29 @@ class CatalogPack(ClientModel):
     includes_project_graphs: bool
 
 
+class CatalogArea(ClientModel):
+    slug: str
+    title: str
+
+
+class CatalogTask(ClientModel):
+    """Something a user sets out to do: its nodes, in order, and its engines."""
+
+    slug: str
+    title: str
+    description: str
+    area: str
+    operator_ids: tuple[str, ...]
+    engine_contracts: tuple[ServiceContractKey, ...]
+    pack_slugs: tuple[str, ...]
+    includes_project_graphs: bool
+    catalog_visible: bool
+
+
 class NodeCatalog(ClientModel):
     packs: tuple[CatalogPack, ...]
+    areas: tuple[CatalogArea, ...]
+    tasks: tuple[CatalogTask, ...]
     plugins: tuple[dict[str, object], ...]
     artifact_types: tuple[dict[str, object], ...]
     service_contracts: tuple[ServiceContract, ...] = ()

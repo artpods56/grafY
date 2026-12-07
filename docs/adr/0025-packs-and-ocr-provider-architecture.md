@@ -1,6 +1,6 @@
 # ADR 0025: Packs, three-kind plugin boundaries, and greenfield OCR service contracts
 
-- **Status:** Proposed
+- **Status:** Proposed; section 3 amended by [ADR 0029](0029-tasks-are-the-catalog-primitive.md)
 - **Amends:** [ADR 0011](0011-shared-configuration-is-a-leaf-package.md) (adds `CatalogConfig` as the eleventh config section), [ADR 0017](0017-plugins-are-application-code-in-process.md) (separates code packaging under `plugins/` from UI discovery through Packs), [ADR 0023 (service outputs)](0023-service-outputs-are-execution-local.md) (scopes service features per contract, enforces single-contract providers in v1, and moves feature-output validation into `NodeRuntime.run_node`)
 - **Related:** `CONTEXT.md` (Pack, Plugin, Builtin family, Service contract, Provider node, OCR node), `docs/design/plugin-development.md`, `docs/design/provider-operation-cache.md`, ADR 0010, ADR 0016
 
@@ -47,7 +47,7 @@ Service provider registration is validated in `Plugin.node` and `validate_servic
 
 ### 3. Curated Packs, deployment `catalog.toml`, and Workspace subscriptions (discovery only)
 
-A **Pack** is a code-defined, task-oriented discovery bundle that groups explicit operator ids plus contract-matched providers (`include_providers_for=(ServiceContractKey(...),)`), so new provider plugins automatically join the right Pack.
+A **Pack** is a code-defined bundle of Tasks (ADR 0029). Each Task lists explicit operator ids plus the Service contracts whose providers are its engines, so new provider plugins automatically join the right Task, and through it the right Pack.
 
 Visibility in `/v1/workspaces/{workspace_id}/nodes` is governed by two layers:
 

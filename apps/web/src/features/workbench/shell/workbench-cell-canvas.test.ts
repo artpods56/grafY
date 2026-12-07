@@ -72,6 +72,7 @@ const input: Port = {
 };
 const spec: NodeSpec = {
   pack_slugs: [],
+  task_slugs: [],
   role: "operator",
   operator_id: "test.text",
   operator_version: 1,
@@ -102,6 +103,8 @@ const pictureType = (
 });
 
 const registry: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [],
   nodes: [spec],
   artifact_types: [

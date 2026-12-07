@@ -1336,6 +1336,36 @@
         "title": "CancelAgentTurnRequest",
         "type": "object"
       },
+      "CatalogArea": {
+        "enum": [
+          "documents",
+          "ai",
+          "maps",
+          "tables",
+          "images",
+          "quality",
+          "graph"
+        ],
+        "type": "string"
+      },
+      "CatalogAreaResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "slug": {
+            "$ref": "#/components/schemas/CatalogArea"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title"
+        ],
+        "title": "CatalogAreaResponse",
+        "type": "object"
+      },
       "CatalogPackResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1383,6 +1413,69 @@
           "includes_project_graphs"
         ],
         "title": "CatalogPackResponse",
+        "type": "object"
+      },
+      "CatalogTaskResponse": {
+        "additionalProperties": false,
+        "description": "Something a user sets out to do: its nodes, in order, and its engines.",
+        "properties": {
+          "area": {
+            "$ref": "#/components/schemas/CatalogArea"
+          },
+          "catalog_visible": {
+            "title": "Catalog Visible",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "engine_contracts": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceContractKeyResponse"
+            },
+            "title": "Engine Contracts",
+            "type": "array"
+          },
+          "includes_project_graphs": {
+            "title": "Includes Project Graphs",
+            "type": "boolean"
+          },
+          "operator_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operator Ids",
+            "type": "array"
+          },
+          "pack_slugs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pack Slugs",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "description",
+          "area",
+          "operator_ids",
+          "engine_contracts",
+          "pack_slugs",
+          "includes_project_graphs",
+          "catalog_visible"
+        ],
+        "title": "CatalogTaskResponse",
         "type": "object"
       },
       "CheckpointProjectRequest": {
@@ -5827,6 +5920,13 @@
       "NodeRegistryResponse": {
         "additionalProperties": false,
         "properties": {
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogAreaResponse"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
           "artifact_conversions": {
             "items": {
               "$ref": "#/components/schemas/ArtifactConversionSpecResponse"
@@ -5868,10 +5968,19 @@
             },
             "title": "Service Contracts",
             "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogTaskResponse"
+            },
+            "title": "Tasks",
+            "type": "array"
           }
         },
         "required": [
           "packs",
+          "areas",
+          "tasks",
           "plugins",
           "artifact_types",
           "artifact_conversions",
@@ -6186,6 +6295,13 @@
             "title": "Secret Inputs",
             "type": "array"
           },
+          "task_slugs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Task Slugs",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -6196,6 +6312,7 @@
           "operator_version",
           "plugin_slug",
           "pack_slugs",
+          "task_slugs",
           "title",
           "description",
           "config_schema",

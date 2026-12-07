@@ -578,32 +578,51 @@ unreachable from a graph. A trusted private destination comes from operator
 configuration only; a node, a graph and a Workspace can never widen it.
 _Avoid_: egress broker, network policy, sandbox network
 
+### Task
+
+Something a person sets out to do, named the way they would say it: `Read
+text from a document`, `Extract structured data`, `Put place names on the
+map`. A Task lists the nodes that do it, in the order a Graph usually uses
+them, and the Service contracts whose Provider nodes are its engines, so a new
+engine Plugin joins its Task without an edit. Tasks are code-defined in
+`apps/api/src/grafy_api/catalog_packs.py`; a Plugin never declares one. A node
+may belong to several Tasks, and every listed node belongs to at least one.
+The Nodes tab and Add node browse by Task. Tasks govern discovery only: they
+never enter a Graph document, a fingerprint or a result.
+_Avoid_: job, recipe, use case, workflow
+
+### Area
+
+One of a short fixed list that Tasks sit in for browsing: Documents, AI, Maps
+& GIS, Tables, Images, Quality, Graph building. An Area is a field on a Task,
+not a grouping of its own; only app code adds one.
+_Avoid_: category, domain, section
+
 ### Pack
 
-A code-defined, task-oriented discovery bundle, shown in the Workbench as a
-Tool pack: a curated set of steps and engines managed per Workspace (for
-example `Essentials`, `Document OCR`, `Maps & GIS`, or `Historical Map
-Toponyms`). A Pack groups explicit node operator ids across one or more
-builtin families and Plugins and may automatically include every enabled
-Provider node satisfying declared Service contracts. Deployment configuration
-(`GRAFY_CATALOG_CONFIG`) sets the default subscriptions for new Workspaces and
-deployment-wide Pack or operator-id disablement. Only Workspace owners
-subscribe or unsubscribe Packs through `manage_packs`, except `always_on`
-Packs (`Essentials` is always on). Packs govern discovery only: hiding a node
-or unsubscribing a Pack sets `catalog_visible: false` without removing the
-node from the registry. Subscriptions change the picker and leave stored
-Graphs, execution, and result identity intact; they never break existing saved
-Projects and never enter node fingerprints.
+A code-defined bundle of Tasks, shown in the Workbench as a Tool pack: the
+switch a Workspace turns on to see them (for example `Essentials`, `Document
+OCR`, `Maps & GIS`, or `Historical Map Toponyms`). A Pack groups nothing by
+itself; its nodes are its Tasks' nodes and engines, from any builtin families
+and Plugins. Deployment configuration (`GRAFY_CATALOG_CONFIG`) sets the
+default subscriptions for new Workspaces and deployment-wide Pack or
+operator-id disablement. Only Workspace owners subscribe or unsubscribe Packs
+through `manage_packs`, except `always_on` Packs (`Essentials` is always on).
+Packs govern discovery only: hiding a node or unsubscribing a Pack sets
+`catalog_visible: false` without removing the node from the registry, and a
+Task whose Packs are all off is not offered. Subscriptions change the picker
+and leave stored Graphs, execution, and result identity intact; they never
+break existing saved Projects and never enter node fingerprints.
 _Avoid_: plugin bundle, plugin marketplace, artifact bundle contract
 
 ### Node catalog / Add node
 
 The node registry describes every installed operator by id and version. The
 catalog lists every registered node from the builtin families and Plugins
-installed in this deployment, grouped for browsing into the Workspace's
-subscribed Packs, plus client-synthesized sibling Graph call nodes and Graph
-boundary nodes (`Graph input` / `Graph output`, gated by the `subgraphs`
-Pack). Saved Graphs resolve their nodes against that registry, including steps
+installed in this deployment, grouped for browsing by Area and Task over the
+Workspace's subscribed Packs, plus client-synthesized sibling Graph call nodes
+and Graph boundary nodes (`Graph input` / `Graph output`, gated by the
+`subgraphs` Pack and filed under the Task that offers reusing Graphs). Saved Graphs resolve their nodes against that registry, including steps
 hidden from Add node. Every registered node remains present in the Workspace
 catalog response even when hidden by deployment configuration or Pack
 subscriptions (`catalog_visible: false`), so existing saved Projects hydrate

@@ -79,7 +79,7 @@ Workbench never authorizes MCP.
 
 | Area | Examples |
 | --- | --- |
-| discovery | `get_workspace`, `list_nodes`, `describe_node`, `list_packs` |
+| discovery | `get_workspace`, `list_nodes`, `describe_node`, `list_packs`, `list_tasks` |
 | projects | `list_projects`, `create_project`, `add_graph`, `archive_project`, `restore_checkpoint` |
 | authoring | `author_graph`, `apply_project_commands`, `checkpoint_project` |
 | canvas | `get_canvas`, `add_nodes`, `connect`, `configure_node`, `move_items`, `arrange_graph` |

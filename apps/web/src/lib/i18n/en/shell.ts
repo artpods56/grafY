@@ -108,6 +108,7 @@ export const shell = {
   "history.failed": "The version couldn't be restored. Try again.",
 
   "panel.files": "Files",
+  "panel.nodes": "Nodes",
   "panel.steps": "Steps",
   "panel.runs": "Runs",
   "panel.hide": "Hide panel",
@@ -245,6 +246,24 @@ export const shell = {
   "picker.search": "Search steps",
   "picker.engines": "Engines (used by other steps)",
   "picker.managePacks": "Manage tool packs",
+
+  "nodes.summary": {
+    one: "{count} node",
+    other: "{count} nodes",
+  },
+  "nodes.summaryFiltered": "{shown} of {total}",
+  "nodes.search.placeholder": "Search nodes or what you want to do",
+  "nodes.search.field": "Search nodes",
+  "nodes.loading": "Loading nodes…",
+  "nodes.empty": "No nodes are switched on in this workspace.",
+  "nodes.noMatch": "Nothing matches “{query}”.",
+  "nodes.takes": "Takes",
+  "nodes.gives": "Gives",
+  "nodes.runsOn": "Runs on",
+  "nodes.add": "Add to canvas",
+  "nodes.dragHint": "or drag it",
+  "nodes.engines": "Engines",
+  "nodes.footer": "Tool packs decide what shows here",
 
   "notice.deleted": {
     one: "Deleted {count} card.",

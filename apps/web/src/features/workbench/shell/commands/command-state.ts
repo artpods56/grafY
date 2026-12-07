@@ -154,6 +154,7 @@ const IN_REVIEW = new Set<string>([
   "graph.switch",
   "graph.back",
   "panel.files",
+  "panel.nodes",
   "panel.steps",
   "panel.runs",
   "panel.toggle",
@@ -376,6 +377,7 @@ function canvasCommandStates(
 
     "graph.switch": ctx.projectSaved ? SHOWN : HIDDEN,
     "panel.files": SHOWN,
+    "panel.nodes": SHOWN,
     "panel.steps": SHOWN,
     "panel.runs": SHOWN,
     "panel.toggle": SHOWN,

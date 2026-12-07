@@ -39,6 +39,7 @@ function spec(
 ): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: outputs.every((p) => p.kind === "service") ? "provider" : "operator",
     operator_id: id,
     operator_version: 1,

@@ -16,7 +16,7 @@ import {
 } from "../authoring/types";
 import { connectionRouteTitle } from "../authoring/graph-authoring";
 import {
-  buildSourceFilters,
+  visibleCatalogTasks,
   catalogNodeKey,
   groupCatalogNodes,
   filterAndSearchCatalogNodes,
@@ -477,7 +477,7 @@ export function CellContextualNodeDiscovery({
           byKey,
           state.query,
         ),
-        buildSourceFilters(registry),
+        visibleCatalogTasks(registry),
       ),
     [session.candidates, byKey, state.query, registry],
   );

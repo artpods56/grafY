@@ -9,6 +9,7 @@ import {
   artifactPortFixture,
   nodeSpecFixture,
   packFixture,
+  taskFixture,
   servicePortFixture,
 } from "../test-fixtures";
 
@@ -44,6 +45,7 @@ function node(
     operator_id: operatorId,
     plugin_slug: pluginSlug,
     pack_slugs: pluginSlug === "builtin" ? ["essentials"] : ["document_ocr"],
+    task_slugs: pluginSlug === "builtin" ? ["everyday"] : ["read_document"],
     title,
     description: `${title} description`,
     inputs,
@@ -61,6 +63,22 @@ function registry(): NodeRegistry {
   const mapOutput = port("map", "output", "geo.map_document");
 
   return {
+    areas: [
+      { slug: "documents", title: "Documents" },
+      { slug: "tables", title: "Tables" },
+    ],
+    tasks: [
+      taskFixture({
+        slug: "read_document",
+        title: "Read text from a document",
+        pack_slugs: ["document_ocr"],
+      }),
+      taskFixture({
+        slug: "everyday",
+        title: "Everyday steps",
+        area: "tables",
+      }),
+    ],
     packs: [
       packFixture(),
       packFixture({
@@ -284,7 +302,7 @@ afterEach(async () => {
 });
 
 describe("NodeSelector", () => {
-  it("scopes the list by Pack, with type and input-node filters", async () => {
+  it("scopes the list by area, with type and input-node filters", async () => {
     await renderSelector();
 
     expect(
@@ -299,14 +317,14 @@ describe("NodeSelector", () => {
     ];
     expect(filters.map((filter) => filter.getAttribute("aria-label"))).toEqual([
       "All, 5 nodes",
-      "Essentials, 4 nodes",
-      "Document OCR, 1 node",
+      "Documents, 1 node",
+      "Tables, 4 nodes",
     ]);
 
-    // The Pack tab scopes the list to its members.
-    await React.act(async () => buttonNamed("Essentials, 4 nodes").click());
+    // The area tab scopes the list to its Tasks' members.
+    await React.act(async () => buttonNamed("Tables, 4 nodes").click());
     expect(
-      dialog().querySelector('section[aria-label="Essentials nodes"]'),
+      dialog().querySelector('section[aria-label="Tables nodes"]'),
     ).not.toBeNull();
     expect(options().map((option) => option.textContent)).toEqual([
       expect.stringContaining("Compose map"),
@@ -341,10 +359,11 @@ describe("NodeSelector", () => {
     ]);
   });
 
-  it("lists a Pack's steps before searchable engines and links to Settings for owners", async () => {
+  it("lists a Task's steps before its searchable engines and links to Settings for owners", async () => {
     const base = registry();
     const ocr = node("ocr.read_document", "Read document", "builtin", [], [], {
       pack_slugs: ["document_ocr"],
+      task_slugs: ["read_document"],
     });
     const onManagePacks = vi.fn();
     await renderSelector({
@@ -359,14 +378,19 @@ describe("NodeSelector", () => {
     ).toBe(false);
     await React.act(async () => buttonNamed("Manage tool packs").click());
     expect(onManagePacks).toHaveBeenCalledTimes(1);
-    await React.act(async () => buttonNamed("Document OCR, 2 nodes").click());
+    await React.act(async () => buttonNamed("Documents, 2 nodes").click());
     expect(options().map((option) => option.textContent)).toEqual([
       expect.stringContaining("Read document"),
       expect.stringContaining("Mistral OCR"),
     ]);
     expect(
-      dialog().querySelector('[role="listbox"] [role="group"]')?.textContent,
-    ).toContain("Engines");
+      [...dialog().querySelectorAll('[role="listbox"] [role="group"]')].map(
+        (group) => group.textContent,
+      ),
+    ).toEqual([
+      expect.stringMatching(/^Read text from a document/),
+      expect.stringContaining("Engines"),
+    ]);
     await enterSearch("Mistral");
     expect(options()).toHaveLength(1);
     expect(options()[0]?.textContent).toContain("Mistral OCR");
@@ -412,6 +436,7 @@ describe("NodeSelector", () => {
       {
         role: "provider",
         pack_slugs: ["essentials"],
+        task_slugs: [],
         description: "Extracts structured JSON from text or images.",
       },
     );
@@ -665,7 +690,7 @@ describe("NodeSelector", () => {
     expect(onAddNode.mock.calls[0]?.[0].operator_id).toBe("text.transform");
   });
 
-  it("groups everything by Pack until a search asks for relevance", async () => {
+  it("groups everything by Task until a search asks for relevance", async () => {
     await renderSelector();
 
     const headings = () =>
@@ -673,8 +698,8 @@ describe("NodeSelector", () => {
         (group) => group.getAttribute("aria-labelledby"),
       );
     expect(headings()).toEqual([
-      "node-selector-group-pack:essentials",
-      "node-selector-group-pack:document_ocr-engines",
+      "node-selector-group-task:read_document-engines",
+      "node-selector-group-task:everyday",
     ]);
 
     await enterSearch("text");

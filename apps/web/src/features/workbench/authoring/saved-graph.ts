@@ -91,6 +91,7 @@ function unavailableNodeSpec(savedNode: SavedGraphNode): NodeSpec {
   );
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: savedNode.operator_id,
     operator_version: savedNode.operator_version,

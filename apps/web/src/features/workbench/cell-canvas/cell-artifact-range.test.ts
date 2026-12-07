@@ -39,6 +39,8 @@ describe("numeric ranges for artifact cards", () => {
         },
       ],
       artifact_conversions: [],
+      areas: [],
+      tasks: [],
       packs: [],
       plugins: [],
     };

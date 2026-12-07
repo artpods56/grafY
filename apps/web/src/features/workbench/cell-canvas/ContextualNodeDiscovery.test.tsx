@@ -15,6 +15,7 @@ import {
   artifactPortFixture,
   nodeSpecFixture,
   packFixture,
+  taskFixture,
   servicePortFixture,
 } from "../test-fixtures";
 import { artifactCardOutputPort } from "../artifacts/artifact-connections";
@@ -82,6 +83,8 @@ function registry(): NodeRegistry {
   const textOut = port("text", "output");
   const altIn = port("body", "input");
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [
       {
@@ -529,14 +532,17 @@ describe("CellContextualNodeDiscovery", () => {
     expect(onConfirm.mock.calls[0]?.[1].candidatePort.name).toBe("body");
   });
 
-  it("groups compatible nodes by pack and filters them from the search box", async () => {
+  it("groups compatible nodes by Task and filters them from the search box", async () => {
     const base = registry();
     const reg = {
       ...base,
+      areas: [{ slug: "documents" as const, title: "Documents" }],
+      tasks: [taskFixture()],
       packs: [packFixture()],
       nodes: base.nodes.map((n) => ({
         ...n,
         pack_slugs: n.title === "Transform text" ? ["essentials"] : [],
+        task_slugs: n.title === "Transform text" ? ["work_with_text"] : [],
       })),
     };
     const { container } = await renderDiscovery({
@@ -544,9 +550,9 @@ describe("CellContextualNodeDiscovery", () => {
       session: sessionFor(reg),
     });
     expect(
-      container.querySelector('[role="group"][aria-label="Essentials"]')
+      container.querySelector('[role="group"][aria-label="Work with text"]')
         ?.textContent,
-    ).toBe("EssentialsTransform text");
+    ).toBe("Work with textTransform text");
     const input = container.querySelector("input")!;
     await React.act(async () => {
       Object.getOwnPropertyDescriptor(

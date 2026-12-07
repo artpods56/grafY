@@ -52,6 +52,7 @@ function nodeSpec(
 ): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role:
       outputs.length && outputs.every((port) => port.kind === "service")
         ? "provider"
