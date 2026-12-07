@@ -138,6 +138,30 @@ export function CanvasContextMenu({
   // The last request stays on screen while the menu animates out.
   const [shown, setShown] = React.useState(request);
   if (request !== null && request !== shown) setShown(request);
+  const [backdropMounted, setBackdropMounted] = React.useState(
+    request !== null,
+  );
+  if (request !== null && !backdropMounted) setBackdropMounted(true);
+
+  // Base UI's modal Menu mounts a full-viewport inert backdrop in a body portal
+  // while open and during its exit transition. Prevent the browser's own menu
+  // when a right-click lands on that backdrop.
+  React.useEffect(() => {
+    if (!backdropMounted) return;
+    const onDocumentContextMenu = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.hasAttribute("data-base-ui-inert")
+      ) {
+        event.preventDefault();
+      }
+    };
+    document.addEventListener("contextmenu", onDocumentContextMenu, true);
+    return () => {
+      document.removeEventListener("contextmenu", onDocumentContextMenu, true);
+    };
+  }, [backdropMounted]);
+
   const target = shown?.target ?? null;
   const point = shown?.point ?? null;
   const anchor = React.useMemo(
@@ -156,6 +180,9 @@ export function CanvasContextMenu({
       open={request !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) setBackdropMounted(false);
       }}
     >
       {/*
@@ -176,6 +203,7 @@ export function CanvasContextMenu({
         align="start"
         sideOffset={2}
         aria-label="Canvas menu"
+        onContextMenu={(event) => event.preventDefault()}
         finalFocus={() => {
           const back = shown?.returnFocus;
           return back?.isConnected ? back : false;

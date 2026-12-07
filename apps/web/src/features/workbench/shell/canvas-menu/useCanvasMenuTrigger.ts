@@ -19,6 +19,15 @@ import {
 /** A right button that moves further than this was a pan, not a click. */
 const CLICK_SLOP_PX = 5;
 
+/**
+ * Window after `pointerup` in which a trailing `contextmenu` event belongs to
+ * the canvas right-press that just finished. Browsers on Windows and Linux fire
+ * `contextmenu` after `pointerup`, by which time the canvas menu's modal
+ * backdrop sits over the viewport in a `document.body` portal outside the
+ * canvas section.
+ */
+const POST_POINTERUP_CONTEXTMENU_MS = 250;
+
 type Point = { x: number; y: number };
 
 function distance(from: Point, to: Point): number {
@@ -94,17 +103,52 @@ export function useCanvasMenuTrigger(
     const menuTarget = canvasMenuTarget(target);
     if (!menuTarget) return;
     const start = { x: event.clientX, y: event.clientY };
+    let sawContextMenu = false;
+
+    const suppressLateContextMenu = () => {
+      let timer = 0;
+      const stopLate = () => {
+        window.clearTimeout(timer);
+        stopWatchingLate();
+        if (pending.current === stopLate) pending.current = null;
+      };
+      const stopWatchingLate = watch([
+        [
+          "contextmenu",
+          ((cm: MouseEvent) => {
+            cm.preventDefault();
+            stopLate();
+          }) as EventListener,
+        ],
+        ["pointerdown", () => stopLate()],
+        ["keydown", () => stopLate()],
+      ]);
+      timer = window.setTimeout(stopLate, POST_POINTERUP_CONTEXTMENU_MS);
+      pending.current = stopLate;
+    };
+
     const stop = watch([
+      [
+        "contextmenu",
+        ((cm: MouseEvent) => {
+          sawContextMenu = true;
+          cm.preventDefault();
+        }) as EventListener,
+      ],
       [
         "pointerup",
         ((up: PointerEvent) => {
           if (up.button !== 2) return;
           stop();
+          if (!sawContextMenu) {
+            suppressLateContextMenu();
+          }
           const end = { x: up.clientX, y: up.clientY };
           if (distance(start, end) > CLICK_SLOP_PX) return;
           onOpenRef.current({ point: end, target: menuTarget });
         }) as EventListener,
       ],
+      ["pointercancel", () => stop()],
     ]);
   }
 
