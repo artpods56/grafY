@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
 import {
   BookmarkPlus,
@@ -509,21 +510,16 @@ const s = stylex.create({
     outline: "none",
     overflow: "auto",
   },
-  inlineTextFooter: {
-    flexShrink: 0,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "6px",
-    paddingTop: "4px",
-    borderTopWidth: "1px",
-    borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
+  inlineTextHeader: {
+    display: "contents",
+  },
+  inlineTextStatus: {
     fontSize: "9.5px",
     color: tokens.colorSubtle,
   },
   inlineTextError: {
     color: tokens.colorDanger,
+    fontSize: "9.5px",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -533,7 +529,6 @@ const s = stylex.create({
     alignItems: "center",
     gap: "4px",
     flexShrink: 0,
-    marginLeft: "auto",
   },
   inlineTextButton: {
     height: "18px",
@@ -768,6 +763,8 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   } = props;
   const [renaming, setRenaming] = React.useState(false);
   const [renameDraft, setRenameDraft] = React.useState("");
+  const [textEditHeader, setTextEditHeader] =
+    React.useState<HTMLSpanElement | null>(null);
   const startRename = React.useCallback(() => {
     if (!onRename) return;
     setRenameDraft(surface.customTitle ?? "");
@@ -791,6 +788,8 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const state = useResolvedCardState(card.id, props);
   const selectionLinks = useSelectionLinksContext();
   const image = surface.previewKind === "image";
+  const textPreview =
+    surface.previewKind === "text" || surface.previewKind === "markdown";
   const stackable =
     image || surface.previewKind === "tiff" || surface.previewKind === "pdf";
   const itemCount = surface.itemCount ?? 1;
@@ -874,7 +873,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
       kind="artifact"
       state={state}
       resizable={card.resizable ?? true}
-      titleFixed={!surface.customTitle}
+      titleFixed={!surface.customTitle && !textPreview}
       onTitleClick={onRename ? startRename : props.onTitleClick}
       onTitleDoubleClick={onRename ? startRename : undefined}
       titleEditor={
@@ -890,7 +889,17 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
             }
           : null
       }
-      headerMeta={headerMeta}
+      headerMeta={
+        <>
+          {headerMeta}
+          {textPreview ? (
+            <span
+              ref={setTextEditHeader}
+              {...stylex.props(s.inlineTextHeader)}
+            />
+          ) : null}
+        </>
+      }
       plateStyle={plateLift(card, stackStyle, props.mergeHover, props.merging)}
       plateXstyle={[s.plateMotion, rebounding && s.plateRebound]}
       rootData={{
@@ -937,6 +946,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         inlineEditingCardId={props.inlineEditingCardId}
         onSetInlineEditingCardId={props.onSetInlineEditingCardId}
         onInlineArtifactSaved={props.onInlineArtifactSaved}
+        textEditHeader={textEditHeader}
       />
     </CellCardShell>
   );
@@ -1424,6 +1434,7 @@ function LiveCardText({
   editing = false,
   onEditingChange,
   onSaveArtifact,
+  textEditHeader,
 }: {
   cardTitle: string;
   workspaceId: string;
@@ -1435,6 +1446,7 @@ function LiveCardText({
   editing?: boolean;
   onEditingChange?: (editing: boolean) => void;
   onSaveArtifact?: (nextRef: ArtifactRef) => void;
+  textEditHeader: HTMLSpanElement | null;
 }) {
   const { data } = useSWR(
     cardTextKey(workspaceId, artifact.artifact_id, cardTextLimit(artifact)),
@@ -1523,18 +1535,45 @@ function LiveCardText({
       }
     };
     const cancel = () => {
-      skipNextBlurRef.current = true;
       dispatch({ type: "cancel" });
       onEditingChange?.(false);
-      textareaRef.current?.blur();
+      const textarea = textareaRef.current;
+      if (textarea && document.activeElement === textarea) {
+        skipNextBlurRef.current = true;
+        textarea.blur();
+      }
     };
-    const showFooter = dirty || saving || error !== null;
     const areaProps = stylex.props(s.inlineTextArea);
     return (
       <div
         data-inline-text-editor="true"
         onPointerDown={stopCardDrag}
         onDoubleClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            commit();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }
+        }}
+        onBlur={(event) => {
+          if (skipNextBlurRef.current) {
+            skipNextBlurRef.current = false;
+            return;
+          }
+          const next = event.relatedTarget;
+          if (
+            event.currentTarget.contains(next) ||
+            textEditHeader?.contains(next)
+          ) {
+            return;
+          }
+          commit();
+        }}
         {...stylex.props(s.inlineTextShell)}
       >
         <textarea
@@ -1562,62 +1601,49 @@ function LiveCardText({
               text: event.target.value,
             })
           }
-          onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-              event.preventDefault();
-              event.stopPropagation();
-              commit();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              cancel();
-            }
-          }}
-          onBlur={() => {
-            if (skipNextBlurRef.current) {
-              skipNextBlurRef.current = false;
-              return;
-            }
-            commit();
-          }}
         />
-        {showFooter ? (
-          <div {...stylex.props(s.inlineTextFooter)}>
-            {error ? (
-              <span
-                role="alert"
-                title={error}
-                {...stylex.props(s.inlineTextError)}
-              >
-                {error}
-              </span>
-            ) : saving ? (
-              <span role="status">Saving…</span>
-            ) : (
-              <span>Unsaved</span>
-            )}
-            <span {...stylex.props(s.inlineTextActions)}>
-              <button
-                type="button"
-                disabled={saving}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={cancel}
-                {...stylex.props(s.inlineTextButton)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={saving || !dirty}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={commit}
-                {...stylex.props(s.inlineTextButton, s.inlineTextButtonPrimary)}
-              >
-                {saving ? "Saving…" : "Save"}
-              </button>
-            </span>
-          </div>
+        {error ? (
+          <span role="alert" title={error} {...stylex.props(s.inlineTextError)}>
+            {error}
+          </span>
         ) : null}
+        {textEditHeader && (dirty || saving || error !== null)
+          ? createPortal(
+              <>
+                <span
+                  role={saving ? "status" : undefined}
+                  {...stylex.props(m.ellipsis, s.inlineTextStatus)}
+                >
+                  {saving ? "Saving…" : "Unsaved"}
+                </span>
+                <span
+                  onPointerDown={(event) => event.preventDefault()}
+                  {...stylex.props(s.inlineTextActions)}
+                >
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={cancel}
+                    {...stylex.props(s.inlineTextButton)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving || !dirty}
+                    onClick={commit}
+                    {...stylex.props(
+                      s.inlineTextButton,
+                      s.inlineTextButtonPrimary,
+                    )}
+                  >
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                </span>
+              </>,
+              textEditHeader,
+            )
+          : null}
       </div>
     );
   }
@@ -1694,6 +1720,7 @@ export function ArtifactPlatePreview({
   inlineEditingCardId,
   onSetInlineEditingCardId,
   onInlineArtifactSaved,
+  textEditHeader = null,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
@@ -1716,6 +1743,7 @@ export function ArtifactPlatePreview({
     imageUrl: string,
     size: { width: number; height: number },
   ) => void;
+  textEditHeader?: HTMLSpanElement | null;
 } & InlineArtifactEditingProps) {
   const image = surface.previewKind === "image";
   const plateHeight =
@@ -1754,6 +1782,7 @@ export function ArtifactPlatePreview({
           inlineEditingCardId={inlineEditingCardId}
           onSetInlineEditingCardId={onSetInlineEditingCardId}
           onInlineArtifactSaved={onInlineArtifactSaved}
+          textEditHeader={textEditHeader}
         />
       </div>
       {(image || surface.previewKind === "pdf") && surface.imageUrl ? (
@@ -1779,6 +1808,7 @@ function ArtifactPreview({
   inlineEditingCardId,
   onSetInlineEditingCardId,
   onInlineArtifactSaved,
+  textEditHeader,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
@@ -1792,6 +1822,7 @@ function ArtifactPreview({
     imageUrl: string,
     size: { width: number; height: number },
   ) => void;
+  textEditHeader: HTMLSpanElement | null;
 } & InlineArtifactEditingProps) {
   const focusedPages = React.useMemo<
     readonly FocusedImagePage[] | undefined
@@ -2075,6 +2106,7 @@ function ArtifactPreview({
         return (
           <LiveCardText
             cardTitle={card.title}
+            textEditHeader={textEditHeader}
             workspaceId={workspaceId}
             artifact={artifact}
             plateHeight={height}
