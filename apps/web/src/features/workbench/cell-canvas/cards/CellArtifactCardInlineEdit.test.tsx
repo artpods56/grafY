@@ -123,7 +123,49 @@ describe("CellArtifactCard inline text editing and renaming", () => {
     host.remove();
   });
 
-  it("edits a selected standalone text card inline and saves on blur", async () => {
+  it.each([
+    {
+      type: "scalar.integer",
+      text: '{"value":2}',
+      control: "input[type=text]",
+      value: "2",
+    },
+    {
+      type: "json.raw",
+      text: '{"value":2}',
+      control: "textarea",
+      value: '{\n  "value": 2\n}',
+    },
+  ])(
+    "opens the inline $type editor through the card preview",
+    async ({ type, text, control, value }) => {
+      apiMocks.fetchCardText.mockResolvedValue({ text, truncated: false });
+      await React.act(async () => {
+        root.render(
+          <SWRConfig value={{ provider: () => new Map() }}>
+            <CellArtifactCard
+              card={textCard()}
+              surface={textSurface({
+                artifactTypeId: type,
+                artifact: { ...TEXT_ARTIFACT, artifact_type: type },
+              })}
+              selected={false}
+              dragging={false}
+              inlineEditingCardId={textCard().id}
+              onInlineArtifactSaved={vi.fn()}
+            />
+          </SWRConfig>,
+        );
+      });
+      const field = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        control,
+      );
+      expect(field?.value).toBe(value);
+      expect(document.activeElement).toBe(field);
+    },
+  );
+
+  it.each(["blur", "Save"])("saves via %s", async (action) => {
     apiMocks.createArtifact.mockResolvedValue({
       artifact_id: "art-text-2",
       artifact_type: "scalar.text",
@@ -145,20 +187,31 @@ describe("CellArtifactCard inline text editing and renaming", () => {
       );
     });
 
-    const textarea = host.querySelector("textarea");
+    const textarea = host.querySelector("textarea")!;
     expect(textarea).not.toBeNull();
-    expect(textarea?.value).toBe("Initial instructions");
+    expect(textarea.value).toBe("Initial instructions");
 
     await React.act(async () => {
-      textarea!.focus();
-      setInputValue(textarea!, "Updated instructions");
+      textarea.focus();
+      setInputValue(textarea, "Updated instructions");
     });
-    expect(textarea?.value).toBe("Updated instructions");
+    expect(textarea.value).toBe("Updated instructions");
 
-    await React.act(async () => {
-      textarea!.blur();
-    });
+    const header = host.querySelector("[data-card-header]");
+    const save = [...(header?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === "Save",
+    )!;
+    expect(save).toBeDefined();
+    if (action === "Save") {
+      await React.act(async () => save.focus());
+      expect(document.activeElement).toBe(save);
+      expect(apiMocks.createArtifact).not.toHaveBeenCalled();
+      await React.act(async () => save.click());
+    } else {
+      await React.act(async () => textarea.blur());
+    }
 
+    expect(apiMocks.createArtifact).toHaveBeenCalledTimes(1);
     expect(apiMocks.createArtifact).toHaveBeenCalledWith("ws-1", {
       artifact_type: "scalar.text",
       schema_version: 1,
@@ -173,7 +226,7 @@ describe("CellArtifactCard inline text editing and renaming", () => {
     });
   });
 
-  it("cancels inline text edits on Escape without saving", async () => {
+  it.each(["Escape", "Cancel"])("cancels via %s", async (action) => {
     const onInlineArtifactSaved = vi.fn();
 
     await React.act(async () => {
@@ -195,11 +248,28 @@ describe("CellArtifactCard inline text editing and renaming", () => {
       textarea.focus();
       setInputValue(textarea, "Temporary draft");
     });
-    await React.act(async () => {
-      textarea.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      );
-    });
+    if (action === "Cancel") {
+      const header = host.querySelector("[data-card-header]");
+      const cancel = [...(header?.querySelectorAll("button") ?? [])].find(
+        (button) => button.textContent === "Cancel",
+      )!;
+      expect(cancel).toBeDefined();
+      const press = new MouseEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+      });
+      cancel.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+      await React.act(async () => cancel.focus());
+      expect(document.activeElement).toBe(cancel);
+      await React.act(async () => cancel.click());
+    } else {
+      await React.act(async () => {
+        textarea.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+      });
+    }
 
     expect(apiMocks.createArtifact).not.toHaveBeenCalled();
     expect(onInlineArtifactSaved).not.toHaveBeenCalled();

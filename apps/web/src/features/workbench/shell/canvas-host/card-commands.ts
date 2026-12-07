@@ -25,7 +25,12 @@ import type {
 import type { CellCardModel } from "../../cell-canvas/cell-model";
 import { schemaInlineFits } from "../../cell-canvas/cell-card-geometry";
 import { isInlineEditableSchemaArtifact } from "../../artifacts/artifact-renderers/inline-schema-edit-session";
+import {
+  isInlineJsonArtifact,
+  isInlineScalarArtifact,
+} from "../../artifacts/artifact-renderers/inline-scalar-edit-session";
 import { isInlineEditableTextArtifact } from "../../artifacts/artifact-renderers/inline-text-edit-session";
+import { isInlineEditableTableArtifact } from "../../artifacts/artifact-renderers/inline-table-edit-session";
 import { isInlineEditableTiffRegions } from "./PresenceAwareCellCanvas";
 
 /** The longest name the Library takes. */
@@ -225,6 +230,9 @@ export function useCardCommands({
         !options?.dialog &&
         (isInlineEditableTiffRegions(sourceRef) ||
           isInlineEditableTextArtifact(sourceRef) ||
+          isInlineScalarArtifact(sourceRef) ||
+          isInlineJsonArtifact(sourceRef) ||
+          isInlineEditableTableArtifact(sourceRef) ||
           (isInlineEditableSchemaArtifact(sourceRef) &&
             (options?.focused || (cells && schemaInlineFits(cells)))))
       ) {
@@ -257,6 +265,9 @@ export function useCardCommands({
       if (
         isInlineEditableTiffRegions(sourceRef) ||
         isInlineEditableTextArtifact(sourceRef) ||
+        isInlineScalarArtifact(sourceRef) ||
+        isInlineJsonArtifact(sourceRef) ||
+        isInlineEditableTableArtifact(sourceRef) ||
         (isInlineEditableSchemaArtifact(sourceRef) &&
           cells &&
           schemaInlineFits(cells))

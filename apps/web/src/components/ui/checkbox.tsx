@@ -25,6 +25,8 @@ export type CheckboxProps = {
   name?: string;
   /** Names the control when `label` is an icon or lives elsewhere. */
   "aria-label"?: string;
+  /** Composite controls such as a grid own their tab order. */
+  tabIndex?: number;
   /** A native tooltip, for a row whose own text is truncated. */
   title?: string;
   /** Pointer intent on the control itself, e.g. a canvas call site stopping propagation. */
@@ -206,6 +208,7 @@ export function Checkbox({
         onCheckedChange={(next) => onCheckedChange(next)}
         disabled={disabled}
         name={name}
+        tabIndex={props.tabIndex}
         aria-label={props["aria-label"]}
         aria-labelledby={labelId}
         className={control.className}

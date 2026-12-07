@@ -20,6 +20,10 @@ export type SliderProps = {
   max: number;
   step: number;
   onValueChange: (value: number) => void;
+  /** Reads the final value when a pointer gesture or keyboard change commits. */
+  onValueCommitted?: (value: number) => void;
+  /** Hide the value column when the caller provides its own readout. */
+  showValue?: boolean;
   /**
    * How the number beside the track is printed. Defaults to two decimals below
    * 1 and whole numbers above it, which is what a style value wants.
@@ -67,6 +71,9 @@ const slider = stylex.create({
     gridTemplateColumns: "minmax(0, 1fr) 34px",
     alignItems: "center",
     gap: "5px",
+  },
+  trackOnly: {
+    gridTemplateColumns: "minmax(0, 1fr)",
   },
   control: {
     width: "100%",
@@ -183,6 +190,8 @@ export function Slider({
   max,
   step,
   onValueChange,
+  onValueCommitted,
+  showValue = true,
   format = formatForStep(step),
   disabled = false,
   size = "md",
@@ -206,13 +215,16 @@ export function Slider({
       onValueChange={(next) =>
         onValueChange(Array.isArray(next) ? next[0] : next)
       }
+      onValueCommitted={(next) =>
+        onValueCommitted?.(Array.isArray(next) ? next[0] : next)
+      }
       className={joinClassNames(root.className, className)}
       style={root.style}
     >
       <BaseSlider.Label {...stylex.props(slider.label)}>
         {label}
       </BaseSlider.Label>
-      <div {...stylex.props(slider.row)}>
+      <div {...stylex.props(slider.row, !showValue && slider.trackOnly)}>
         <BaseSlider.Control {...stylex.props(slider.control)}>
           <BaseSlider.Track
             {...stylex.props(
@@ -236,15 +248,17 @@ export function Slider({
             />
           </BaseSlider.Track>
         </BaseSlider.Control>
-        <BaseSlider.Value
-          {...stylex.props(
-            slider.value,
-            VALUE_BY_SIZE[size],
-            disabled ? slider.valueDisabled : null,
-          )}
-        >
-          {(_formatted, values) => format(values[0] ?? value)}
-        </BaseSlider.Value>
+        {showValue ? (
+          <BaseSlider.Value
+            {...stylex.props(
+              slider.value,
+              VALUE_BY_SIZE[size],
+              disabled ? slider.valueDisabled : null,
+            )}
+          >
+            {(_formatted, values) => format(values[0] ?? value)}
+          </BaseSlider.Value>
+        ) : null}
       </div>
     </BaseSlider.Root>
   );

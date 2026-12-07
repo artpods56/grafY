@@ -14,7 +14,7 @@ const ROW_TINT = "--grafy-table-row-tint";
 const ROW_TINT_LAYER = `linear-gradient(var(${ROW_TINT}, transparent), var(${ROW_TINT}, transparent))`;
 
 /** Separates sticky headers from the rows and columns scrolled beneath them. */
-const STICKY_EDGE_SHADOW_COLOR =
+export const STICKY_EDGE_SHADOW_COLOR =
   "light-dark(rgba(17, 17, 17, 0.12), rgba(0, 0, 0, 0.55))";
 
 /**

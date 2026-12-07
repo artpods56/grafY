@@ -198,3 +198,32 @@ describe("reduceInlineTextEditSession", () => {
     expect(cancelled).toEqual(INITIAL_INLINE_TEXT_EDIT_SESSION);
   });
 });
+
+it("passes an explicit JSON object to the save effect without wrapping it", () => {
+  const effects: InlineTextSaveEffect[] = [];
+  const exec = (effect: InlineTextSaveEffect) => effects.push(effect);
+  const artifact = textRef("json-1", "json.raw");
+  const state = reduceInlineTextEditSession(
+    INITIAL_INLINE_TEXT_EDIT_SESSION,
+    {
+      type: "change",
+      artifactId: artifact.artifact_id,
+      initialText: "{}",
+      text: '{"data":"[1,2]"}',
+    },
+    exec,
+  );
+  reduceInlineTextEditSession(
+    state,
+    {
+      type: "save",
+      workspaceId: "ws",
+      artifact,
+      payload: { data: "[1,2]" },
+    },
+    exec,
+  );
+  expect(effects).toEqual([
+    { artifact, workspaceId: "ws", payload: { data: "[1,2]" } },
+  ]);
+});
