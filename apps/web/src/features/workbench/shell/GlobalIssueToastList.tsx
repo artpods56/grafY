@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Toast } from "@base-ui/react/toast";
 import { Check, CircleAlert, X } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 export type GlobalIssueId = "registry" | "graph" | "run";
@@ -170,6 +171,11 @@ export function GlobalIssueToastList({
               <span {...stylex.props(s.toastCopy)}>
                 <Toast.Title {...stylex.props(s.toastTitle)} />
                 <Toast.Description {...stylex.props(s.toastDescription)} />
+                {toast.actionProps ? (
+                  <Toast.Action
+                    render={<Button size="xs" variant="secondary" />}
+                  />
+                ) : null}
               </span>
               <Toast.Close
                 aria-label="Dismiss workflow notification"

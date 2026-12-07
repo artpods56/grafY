@@ -123,6 +123,48 @@ describe("CellArtifactCard inline text editing and renaming", () => {
     host.remove();
   });
 
+  it.each([
+    {
+      type: "scalar.integer",
+      text: '{"value":2}',
+      control: "input[type=text]",
+      value: "2",
+    },
+    {
+      type: "json.raw",
+      text: '{"value":2}',
+      control: "textarea",
+      value: '{\n  "value": 2\n}',
+    },
+  ])(
+    "opens the inline $type editor through the card preview",
+    async ({ type, text, control, value }) => {
+      apiMocks.fetchCardText.mockResolvedValue({ text, truncated: false });
+      await React.act(async () => {
+        root.render(
+          <SWRConfig value={{ provider: () => new Map() }}>
+            <CellArtifactCard
+              card={textCard()}
+              surface={textSurface({
+                artifactTypeId: type,
+                artifact: { ...TEXT_ARTIFACT, artifact_type: type },
+              })}
+              selected={false}
+              dragging={false}
+              inlineEditingCardId={textCard().id}
+              onInlineArtifactSaved={vi.fn()}
+            />
+          </SWRConfig>,
+        );
+      });
+      const field = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        control,
+      );
+      expect(field?.value).toBe(value);
+      expect(document.activeElement).toBe(field);
+    },
+  );
+
   it.each(["blur", "Save"])("saves via %s", async (action) => {
     apiMocks.createArtifact.mockResolvedValue({
       artifact_id: "art-text-2",

@@ -245,6 +245,66 @@ describe("useCardCommands", () => {
     ]);
   });
 
+  it.each([
+    { widthCells: 10, heightCells: 7, expected: "inline" },
+    { widthCells: 8, heightCells: 7, expected: "dialog" },
+    { widthCells: 10, heightCells: 4, expected: "dialog" },
+  ])(
+    "routes schema edits using the $widthCells by $heightCells card size",
+    ({ widthCells, heightCells, expected }) => {
+      const artifact = {
+        artifact_id: "schema",
+        artifact_type: "json.schema",
+        schema_version: 1,
+      };
+      const setArtifactEditor = vi.fn();
+      const setInlineEditingCardId = vi.fn();
+      const duplicateArtifactCard = vi.fn().mockReturnValue("duplicate");
+      const { props } = mount({
+        cellScene: {
+          graph: { cards: [{ ...STEP, id: "card", widthCells, heightCells }] },
+          surfaceById: {},
+        },
+        artifactViewers: {
+          nodes: [
+            {
+              id: "card",
+              position: { x: 0, y: 0 },
+              data: { artifactRef: artifact, layout: null, mode: null },
+            },
+          ],
+          edges: [],
+          annotations: [],
+          bindings: [],
+        },
+        duplicateArtifactCard,
+        setInlineEditingCardId,
+        setArtifactEditor,
+      });
+      props().onArtifactEdit?.("card");
+      props().onArtifactDuplicateAndEdit?.("card");
+      if (expected === "inline") {
+        expect(setInlineEditingCardId.mock.calls).toEqual([
+          ["card"],
+          ["duplicate"],
+        ]);
+        expect(setArtifactEditor).not.toHaveBeenCalled();
+      } else {
+        expect(duplicateArtifactCard).not.toHaveBeenCalled();
+        expect(setArtifactEditor.mock.calls).toEqual([
+          [{ kind: "edit", cardId: "card", sourceRef: artifact }],
+          [{ kind: "duplicate", sourceCardId: "card", sourceRef: artifact }],
+        ]);
+      }
+      props().onArtifactEdit?.("card", { dialog: true });
+      expect(setArtifactEditor).toHaveBeenLastCalledWith({
+        kind: "edit",
+        cardId: "card",
+        sourceRef: artifact,
+      });
+    },
+  );
+
   it("offers no verb a person may not use", () => {
     const { props } = mount({
       canEditProject: false,
@@ -256,26 +316,71 @@ describe("useCardCommands", () => {
     expect(props().onArtifactDuplicateAndEdit).toBeUndefined();
   });
 
-  it("starts inline editing for standalone text and markdown artifacts", () => {
+  it.each([
+    ["scalar.text", 1],
+    ["text.markdown", 1],
+    ["scalar.boolean", 1],
+    ["scalar.integer", 1],
+    ["scalar.number", 1],
+    ["json.raw", 1],
+  ])(
+    "opens %s@%s inline for Edit and Duplicate & Edit",
+    (artifact_type, schema_version) => {
+      const setInlineEditingCardId = vi.fn();
+      const setArtifactEditor = vi.fn();
+      const duplicateArtifactCard = vi.fn(() => "copy");
+      const artifactRef = {
+        artifact_id: "art-1",
+        artifact_type,
+        schema_version,
+      };
+      const { props } = mount({
+        setInlineEditingCardId,
+        setArtifactEditor,
+        duplicateArtifactCard,
+        artifactViewers: {
+          nodes: [
+            {
+              id: "card",
+              position: { x: 0, y: 0 },
+              data: { layout: null, mode: null, artifactRef },
+            },
+          ],
+          edges: [],
+          bindings: [],
+          annotations: [],
+        },
+      });
+      props().onArtifactEdit?.("card");
+      props().onArtifactDuplicateAndEdit?.("card");
+      expect(duplicateArtifactCard).toHaveBeenCalledExactlyOnceWith(
+        "card",
+        artifactRef,
+      );
+      expect(setInlineEditingCardId.mock.calls).toEqual([["card"], ["copy"]]);
+      expect(setArtifactEditor).not.toHaveBeenCalled();
+    },
+  );
+
+  it("routes table.data@1 edit and duplicate-and-edit to their inline cards", () => {
     const setInlineEditingCardId = vi.fn();
     const setArtifactEditor = vi.fn();
+    const duplicateArtifactCard = vi.fn().mockReturnValue("table-copy");
+    const table = {
+      artifact_id: "table-art-1",
+      artifact_type: "table.data",
+      schema_version: 1,
+    };
     const { props } = mount({
       setInlineEditingCardId,
       setArtifactEditor,
+      duplicateArtifactCard,
       artifactViewers: {
         nodes: [
           {
-            id: "text-card",
+            id: "table-card",
             position: { x: 0, y: 0 },
-            data: {
-              layout: null,
-              mode: null,
-              artifactRef: {
-                artifact_id: "text-art-1",
-                artifact_type: "scalar.text",
-                schema_version: 1,
-              },
-            },
+            data: { layout: null, mode: null, artifactRef: table },
           },
         ],
         edges: [],
@@ -283,8 +388,17 @@ describe("useCardCommands", () => {
         annotations: [],
       },
     });
-    props().onArtifactEdit?.("text-card");
-    expect(setInlineEditingCardId).toHaveBeenCalledWith("text-card");
+
+    props().onArtifactEdit?.("table-card");
+    props().onArtifactDuplicateAndEdit?.("table-card");
+    expect(setInlineEditingCardId.mock.calls).toEqual([
+      ["table-card"],
+      ["table-copy"],
+    ]);
+    expect(duplicateArtifactCard).toHaveBeenCalledExactlyOnceWith(
+      "table-card",
+      table,
+    );
     expect(setArtifactEditor).not.toHaveBeenCalled();
   });
 

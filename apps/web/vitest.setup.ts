@@ -27,7 +27,9 @@ vi.mock("@stylexjs/stylex", () => ({
     Object.fromEntries(
       Object.entries(styles).map(([name, style]) => [
         name,
-        { ...style, __styleName: name },
+        typeof style === "function"
+          ? (...args: unknown[]) => ({ ...style(...args), __styleName: name })
+          : { ...style, __styleName: name },
       ]),
     ) as Styles,
   defineVars: <Variables>(variables: Variables) => variables,

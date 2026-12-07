@@ -447,7 +447,16 @@ export interface InlineArtifactEditingProps {
   onInlineArtifactSaved?: (cardId: string, nextRef: ArtifactRef) => void;
 }
 
+export interface NumericRange {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly label: string;
+  readonly source: "config-port" | "local";
+}
+
 export interface ArtifactCardSurfaceData {
+  numericRange?: NumericRange;
   kind: "artifact";
   previewKind: ArtifactPreviewKind;
   artifactTypeId: string;

@@ -38,13 +38,17 @@ import { TableColumnPicker } from "./table/column-picker";
 import { HtmlView } from "./table/html-view";
 import { DEFAULT_VISIBLE_COLUMN_COUNT } from "./table/constants";
 import { TablePageNavigation } from "./table/page-navigation";
+import type { TableEditTarget } from "./inline-table-edit-session";
 import { s } from "./table/styles";
+
+export type { TableEditTarget } from "./inline-table-edit-session";
 
 const DEFAULT_TABLE_PAGE_SIZE = 50;
 
 const TABLE_CELL_PREVIEW_CHARACTERS = 256;
 
 const TABLE_SELECTION_ACTIVITY_DELAY_MS = 200;
+const TABLE_EDIT_DOUBLE_CLICK_DELAY_MS = 400;
 
 /**
  * The full value is read in a box the reader resizes: the kit's `<TextArea>`
@@ -112,6 +116,7 @@ interface TableArtifactRendererProps {
   availableHeight?: number;
   interaction?: ArtifactViewerInteractionContext;
   presentation?: "inspector" | "canvas";
+  onRequestEdit?: (target: TableEditTarget) => void;
 }
 
 function TableArtifactRendererState({
@@ -120,6 +125,7 @@ function TableArtifactRendererState({
   availableHeight,
   interaction,
   presentation = "inspector",
+  onRequestEdit,
 }: TableArtifactRendererProps) {
   const canvas = presentation === "canvas";
   const { workspace } = useWorkspaceContext();
@@ -140,6 +146,7 @@ function TableArtifactRendererState({
   >(null);
   const selectionRequestRef = React.useRef<AbortController | null>(null);
   const selectionActivityTimerRef = React.useRef<number | null>(null);
+  const previewClickTimer = React.useRef<number | null>(null);
   const activityChangeRef = React.useRef(interaction?.onActivityChange);
   const cellDetailId = React.useId();
   const cellTriggerRef = React.useRef<HTMLButtonElement | null>(null);
@@ -283,6 +290,9 @@ function TableArtifactRendererState({
       const request = selectionRequestRef.current;
       selectionRequestRef.current = null;
       request?.abort();
+      if (previewClickTimer.current !== null) {
+        window.clearTimeout(previewClickTimer.current);
+      }
       if (selectionActivityTimerRef.current !== null) {
         window.clearTimeout(selectionActivityTimerRef.current);
         selectionActivityTimerRef.current = null;
@@ -340,6 +350,36 @@ function TableArtifactRendererState({
     ) ?? [],
   );
   const highlightedSourceIndices = new Set(page.highlighted_row_indices);
+  const cancelPreviewClick = () => {
+    if (previewClickTimer.current === null) return;
+    window.clearTimeout(previewClickTimer.current);
+    previewClickTimer.current = null;
+  };
+  const previewClick = (event: React.MouseEvent, run: () => void) => {
+    if (!onRequestEdit || event.detail === 0) {
+      run();
+      return;
+    }
+    if (event.detail > 1) {
+      cancelPreviewClick();
+      return;
+    }
+    // Opening the full value on the first click would cover the cell and
+    // take away the target of the second click.
+    cancelPreviewClick();
+    previewClickTimer.current = window.setTimeout(() => {
+      previewClickTimer.current = null;
+      run();
+    }, TABLE_EDIT_DOUBLE_CLICK_DELAY_MS);
+  };
+  const editOnDoubleClick = (target: TableEditTarget) =>
+    onRequestEdit
+      ? (event: React.MouseEvent) => {
+          event.stopPropagation();
+          cancelPreviewClick();
+          onRequestEdit(target);
+        }
+      : undefined;
   const selectRow = async (
     rowIndex: number,
     visibleRow: TablePage["rows"][number],
@@ -682,6 +722,10 @@ function TableArtifactRendererState({
                     <th
                       key={column.id}
                       scope="col"
+                      onDoubleClick={editOnDoubleClick({
+                        kind: "header",
+                        columnId: column.id,
+                      })}
                       title={`${column.title || column.id} · ${column.value_type}`}
                       {...stylex.props(
                         s.tableHeader,
@@ -719,7 +763,13 @@ function TableArtifactRendererState({
                             : null,
                         interaction ? s.tableRowInteractive : null,
                       )}
-                      onClick={() => void selectRow(rowIndex, row)}
+                      onClick={(event) => {
+                        if (interaction)
+                          previewClick(
+                            event,
+                            () => void selectRow(rowIndex, row),
+                          );
+                      }}
                       onKeyDown={(event) => {
                         if (
                           interaction &&
@@ -764,6 +814,11 @@ function TableArtifactRendererState({
                         return (
                           <td
                             key={column.id}
+                            onDoubleClick={editOnDoubleClick({
+                              kind: "cell",
+                              rowIndex,
+                              columnId: column.id,
+                            })}
                             title={
                               cell.truncated
                                 ? "Preview truncated; click to inspect"
@@ -791,12 +846,15 @@ function TableArtifactRendererState({
                                 xstyle={cellValueStyles.truncatedCellButton}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  cellTriggerRef.current = event.currentTarget;
-                                  setRequestedCellView("text");
-                                  setSelectedCell({
-                                    rowIndex,
-                                    columnId: column.id,
-                                    columnTitle: column.title || column.id,
+                                  const trigger = event.currentTarget;
+                                  previewClick(event, () => {
+                                    cellTriggerRef.current = trigger;
+                                    setRequestedCellView("text");
+                                    setSelectedCell({
+                                      rowIndex,
+                                      columnId: column.id,
+                                      columnTitle: column.title || column.id,
+                                    });
                                   });
                                 }}
                               >

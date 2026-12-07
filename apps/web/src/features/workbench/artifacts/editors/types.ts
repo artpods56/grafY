@@ -18,6 +18,7 @@ export interface ArtifactEditorProps {
 export interface ArtifactEditorRegistration {
   typeKey: string;
   label: string;
+  ownsViewToggle?: boolean;
   createDefaultPayload: () => Record<string, unknown>;
   Component: ComponentType<ArtifactEditorProps>;
 }

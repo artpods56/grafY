@@ -106,6 +106,7 @@ import {
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../../authoring/node-catalog";
+import { SCHEMA_BUILDER_OPERATOR_ID } from "../../authoring/schema-builder";
 import { swapCandidates, type SwapLink } from "../../authoring/node-swap";
 import {
   GRAPH_INPUT_OPERATOR_ID,
@@ -200,6 +201,7 @@ import {
 import { isOnCanvasPane } from "./canvas-dom-contract";
 import { fitObstacles } from "./fit-obstacles";
 import type { PresenceAwareCellCanvasProps } from "./PresenceAwareCellCanvas";
+import { useSchemaBuilderConversion } from "./useSchemaBuilderConversion";
 import { useCardCommands } from "./card-commands";
 import { useOutputPortClick } from "./output-port-click";
 import { useFocusRoute } from "./use-focus-route";
@@ -2511,6 +2513,29 @@ export function useCanvasController({
 
   const focusRoute = useFocusRoute();
   const { focusedCardIds, setFocusedCardIds } = focusRoute;
+  const schemaBuilderConversion = useSchemaBuilderConversion({
+    workspaceId,
+    spec: registry?.nodes.find(
+      (node) => node.operator_id === SCHEMA_BUILDER_OPERATOR_ID,
+    ),
+    document: authoredDocument,
+    authoredDocumentRef,
+    artifactViewers,
+    artifactViewersRef,
+    canvasTargetRef,
+    localAuthoringEnabled,
+    localAuthoringEnabledRef,
+    applyAuthoringCommands,
+    commitArtifactViewers,
+    selectOnly: canvasSelection.selectOnly,
+    onConverted: (cardId) => {
+      if (focusedCardIds.includes(cardId)) setFocusedCardIds([]);
+      setInlineEditingCardId((current) =>
+        current === cardId ? null : current,
+      );
+    },
+    toastManager,
+  });
   const sceneCards = cellScene?.graph.cards ?? null;
   // A row clicked while focus is open is the focused copy's: focus closes
   // (one Back over its entry) and the card it reveals is on the canvas.
@@ -2644,6 +2669,9 @@ export function useCanvasController({
         onRemoveArtifactCardItem: removeArtifactCardItem,
         onUngroupArtifactCard: ungroupArtifacts,
         ...cardVerbs,
+        onConvertToSchemaBuilder: localAuthoringEnabled
+          ? schemaBuilderConversion.open
+          : undefined,
         onArtifactRename: updateArtifactViewerTitle,
         inlineEditingCardId,
         onSetInlineEditingCardId: setInlineEditingCardId,
@@ -2737,6 +2765,7 @@ export function useCanvasController({
       onSaved: handleArtifactEditorSaved,
       close: () => setArtifactEditor(null),
     },
+    schemaBuilderConversion: schemaBuilderConversion.dialog,
     livePreview: {
       target: livePreviewTarget,
       close: () => setLivePreviewTarget(null),
