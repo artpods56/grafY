@@ -48,6 +48,7 @@ export type InlineTextEditAction =
       readonly type: "save";
       readonly workspaceId: string;
       readonly artifact: ArtifactRef;
+      readonly payload?: Record<string, unknown>;
     }
   | {
       readonly type: "saved";
@@ -133,7 +134,7 @@ export function reduceInlineTextEditSession(
       const effect: InlineTextSaveEffect = {
         workspaceId: action.workspaceId,
         artifact: action.artifact,
-        payload: { [field]: state.draftText },
+        payload: action.payload ?? { [field]: state.draftText },
       };
       exec(effect);
       return {
@@ -185,4 +186,17 @@ export function reduceInlineTextEditSession(
       }
       return state;
   }
+}
+
+/** Object key order and whitespace do not change the stored JSON value. */
+export function jsonValueKey(payload: Record<string, unknown>): string {
+  return JSON.stringify(payload, (_key, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : value,
+  );
 }

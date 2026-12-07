@@ -256,37 +256,51 @@ describe("useCardCommands", () => {
     expect(props().onArtifactDuplicateAndEdit).toBeUndefined();
   });
 
-  it("starts inline editing for standalone text and markdown artifacts", () => {
-    const setInlineEditingCardId = vi.fn();
-    const setArtifactEditor = vi.fn();
-    const { props } = mount({
-      setInlineEditingCardId,
-      setArtifactEditor,
-      artifactViewers: {
-        nodes: [
-          {
-            id: "text-card",
-            position: { x: 0, y: 0 },
-            data: {
-              layout: null,
-              mode: null,
-              artifactRef: {
-                artifact_id: "text-art-1",
-                artifact_type: "scalar.text",
-                schema_version: 1,
-              },
+  it.each([
+    ["scalar.text", 1],
+    ["text.markdown", 1],
+    ["scalar.boolean", 1],
+    ["scalar.integer", 1],
+    ["scalar.number", 1],
+    ["json.raw", 1],
+  ])(
+    "opens %s@%s inline for Edit and Duplicate & Edit",
+    (artifact_type, schema_version) => {
+      const setInlineEditingCardId = vi.fn();
+      const setArtifactEditor = vi.fn();
+      const duplicateArtifactCard = vi.fn(() => "copy");
+      const artifactRef = {
+        artifact_id: "art-1",
+        artifact_type,
+        schema_version,
+      };
+      const { props } = mount({
+        setInlineEditingCardId,
+        setArtifactEditor,
+        duplicateArtifactCard,
+        artifactViewers: {
+          nodes: [
+            {
+              id: "card",
+              position: { x: 0, y: 0 },
+              data: { layout: null, mode: null, artifactRef },
             },
-          },
-        ],
-        edges: [],
-        bindings: [],
-        annotations: [],
-      },
-    });
-    props().onArtifactEdit?.("text-card");
-    expect(setInlineEditingCardId).toHaveBeenCalledWith("text-card");
-    expect(setArtifactEditor).not.toHaveBeenCalled();
-  });
+          ],
+          edges: [],
+          bindings: [],
+          annotations: [],
+        },
+      });
+      props().onArtifactEdit?.("card");
+      props().onArtifactDuplicateAndEdit?.("card");
+      expect(duplicateArtifactCard).toHaveBeenCalledExactlyOnceWith(
+        "card",
+        artifactRef,
+      );
+      expect(setInlineEditingCardId.mock.calls).toEqual([["card"], ["copy"]]);
+      expect(setArtifactEditor).not.toHaveBeenCalled();
+    },
+  );
 
   it("routes table.data@1 edit and duplicate-and-edit to their inline cards", () => {
     const setInlineEditingCardId = vi.fn();

@@ -8,11 +8,13 @@ from grafy_api.artifacts.authoring import (
     ArtifactAuthoringService,
     InvalidArtifactPayloadError,
 )
+from grafy_api.catalog import CatalogSnapshot
 from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.artifacts import ArtifactObject, ArtifactTypeKey, ArtifactTypeSpec
 from grafy_core.runtime.artifact_values import ArtifactValues
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
 from grafy_storage import LocalFileObjectStore
+from grafy_workbench.catalog import build_builtin_registry
 
 
 async def test_schema_only_artifacts_are_validated_and_appended(tmp_path: Path) -> None:
@@ -85,3 +87,53 @@ async def test_schema_only_artifacts_are_validated_and_appended(tmp_path: Path) 
     assert stored.metadata["authored_by"] == "user"
     assert stored.metadata["authored_by_user_id"] == str(author)
     assert stored.metadata["title"] == "Draft"
+
+
+async def test_raw_json_is_authorable_from_the_builtin_catalog(tmp_path: Path) -> None:
+    catalog = CatalogSnapshot.from_registry(build_builtin_registry())
+    artifact_types = {
+        (spec.key.id, spec.key.schema_version): spec for spec in catalog.artifact_types
+    }
+    uow = InMemoryUnitOfWork()
+    storage = LocalFileObjectStore(tmp_path)
+    values = ArtifactValues(
+        (), uow=uow, storage=storage, bucket="artifacts", storage_backend="local"
+    )
+    service = ArtifactAuthoringService(
+        uow,
+        storage,
+        artifact_types,
+        values,
+        bucket="artifacts",
+        storage_backend="local",
+    )
+    workspace_id = UUID(int=1)
+    source, _ = await service.create(
+        workspace_id,
+        artifact_type="json.raw",
+        schema_version=1,
+        payload={"value": [1, False, None], "embedded": '{"keep":"string"}'},
+        author_id=UUID(int=2),
+        authored_by="user",
+    )
+    revised, _ = await service.create(
+        workspace_id,
+        artifact_type="json.raw",
+        schema_version=1,
+        payload={"value": [2, False, None], "embedded": '{"keep":"string"}'},
+        author_id=UUID(int=2),
+        authored_by="user",
+        derived_from_artifact_id=source.id,
+    )
+    assert revised.id != source.id
+    assert revised.inline_payload == {
+        "value": [2, False, None],
+        "embedded": '{"keep":"string"}',
+    }
+    async with uow as uow:
+        stored_source = await uow.artifacts.get(workspace_id, source.id)
+    assert stored_source is not None
+    assert stored_source.inline_payload == {
+        "value": [1, False, None],
+        "embedded": '{"keep":"string"}',
+    }
