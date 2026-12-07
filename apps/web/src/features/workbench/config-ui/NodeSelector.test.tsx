@@ -386,6 +386,75 @@ describe("NodeSelector", () => {
     expect(onAddNode).not.toHaveBeenCalled();
   });
 
+  it("shows capability badges for providers with service_features", async () => {
+    const base = registry();
+    const extractor = node(
+      "llm.structured_extractor.provider",
+      "LLM Structured Extractor",
+      "external.llm",
+      [],
+      [
+        servicePortFixture({
+          name: "extractor",
+          direction: "output",
+          service_contracts: [{ id: "extract.structured", version: 1 }],
+          service_features: [
+            {
+              contract: { id: "extract.structured", version: 1 },
+              features: ["text", "image", "multimodal"],
+            },
+          ],
+        }),
+      ],
+      {
+        role: "provider",
+        pack_slugs: ["essentials"],
+        description: "Extracts structured JSON from text or images.",
+      },
+    );
+    await renderSelector({
+      registry: {
+        ...base,
+        plugins: [
+          ...base.plugins,
+          {
+            slug: "external.llm",
+            title: "Language model",
+            origin: "builtin",
+            entry_kind: "plugin",
+          },
+        ],
+        nodes: [...base.nodes, extractor],
+      },
+    });
+
+    await enterSearch("Mistral OCR");
+    expect(options()).toHaveLength(1);
+    expect(options()[0]?.textContent).toContain("Blocks");
+    expect(options()[0]?.textContent).toContain("Regions");
+    expect(
+      options()[0]?.querySelector('[aria-label="Supports"]'),
+    ).not.toBeNull();
+
+    await React.act(async () => options()[0]?.click());
+    expect(dialog().querySelector("aside")?.textContent).toContain("Supports");
+    expect(dialog().querySelector("aside")?.textContent).toContain("Blocks");
+    expect(dialog().querySelector("aside")?.textContent).toContain("Regions");
+
+    await enterSearch("LLM Structured Extractor");
+    expect(options()).toHaveLength(1);
+    expect(options()[0]?.textContent).toContain("Text");
+    expect(options()[0]?.textContent).toContain("Images");
+    expect(options()[0]?.textContent).not.toContain("Multimodal");
+
+    await React.act(async () => options()[0]?.click());
+    const inspector = dialog().querySelector("aside")?.textContent ?? "";
+    expect(inspector).toContain("Supports");
+    expect(inspector).toContain("Text");
+    expect(inspector).toContain("Images");
+    expect(inspector).not.toContain("Multimodal");
+  });
+
   it("focuses search when a fine pointer opens the controlled dialog", async () => {
     vi.stubGlobal(
       "matchMedia",

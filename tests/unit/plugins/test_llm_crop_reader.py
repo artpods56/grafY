@@ -43,7 +43,7 @@ from grafy_plugin_llm.crop_sheet import (
 )
 from grafy_plugin_llm.declaration import LLM
 from grafy_plugin_llm.ocr import OCR_API_KEY
-from grafy_plugin_llm.openai_compatible import (
+from grafy_plugin_llm.openai_client import (
     validate_openai_base_url,
     verify_openai_compatible_api_key,
 )
@@ -501,7 +501,9 @@ def test_a_named_reasoning_level_busts_the_crop_reading_cache() -> None:
 
     # Readings cached before the level existed stay reusable, so only a named
     # level joins the identity, and a changed level never reads the old answer.
-    assert "reasoning_effort" not in reader("default").cache_identity().options_payload()
+    assert (
+        "reasoning_effort" not in reader("default").cache_identity().options_payload()
+    )
     assert reader("low").cache_identity().options_payload()["reasoning_effort"] == "low"
     assert reader("default").cache_identity() != reader("low").cache_identity()
     assert reader("low").cache_identity() != reader("high").cache_identity()
@@ -510,7 +512,9 @@ def test_a_named_reasoning_level_busts_the_crop_reading_cache() -> None:
 
 async def test_node_resolves_secret_and_supports_bound_context() -> None:
     secret = SecretStr(API_KEY)
-    secrets = FakeNodeSecrets(secret, config={"base_url": "https://gateway.example/v1/"})
+    secrets = FakeNodeSecrets(
+        secret, config={"base_url": "https://gateway.example/v1/"}
+    )
     provider = FakeCropProvider(["Минск"])
     config = VisionLlmCropReaderConfig.model_validate(
         {
@@ -967,14 +971,15 @@ async def test_read_tiff_text_node_caches_and_busts_on_prompt_change(
             count = int(count_text)
         else:
             count = 1
-        system_content = cast(str, _as_object_dict(_as_object_list(payload["messages"])[0])["content"])
+        system_content = cast(
+            str, _as_object_dict(_as_object_list(payload["messages"])[0])["content"]
+        )
         prefix = "v2" if "Prompt V2" in system_content else "v1"
         return completion_response(
             content=json.dumps(
                 {
                     "readings": [
-                        {"id": i, "text": f"{prefix}-{i}"}
-                        for i in range(1, count + 1)
+                        {"id": i, "text": f"{prefix}-{i}"} for i in range(1, count + 1)
                     ]
                 }
             ),
@@ -1071,7 +1076,10 @@ async def test_sdk_accepts_openrouter_gemini_response_extensions(
                         {"type": "reasoning.text", "text": "Inspecting crop 1..."}
                     ],
                     "annotations": [
-                        {"type": "url_citation", "url_citation": {"url": "https://example.com"}}
+                        {
+                            "type": "url_citation",
+                            "url_citation": {"url": "https://example.com"},
+                        }
                     ],
                 },
             }

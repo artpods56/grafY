@@ -13,7 +13,7 @@ from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoi
 from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.node_secrets import NodeSecretUnavailableError
-from grafy_plugin_llm.openai_compatible import LLM
+from grafy_plugin_llm import LLM
 from grafy_shared.config import ProviderSecretsConfig
 
 WORKSPACE = UUID(int=301)
@@ -45,7 +45,7 @@ class SecretUow:
                                 GraphNode(
                                     id="llm",
                                     kind="builtin",
-                                    operator_id="llm.openai_compatible.chat_completion",
+                                    operator_id="llm.structured_extractor.provider",
                                     operator_version=1,
                                     position=GraphPoint(x=0, y=0),
                                     config=DEPENDENCIES,

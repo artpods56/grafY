@@ -51,14 +51,16 @@ PACKS = (
     ),
     PackDefinition(
         "ai",
-        "AI & Prompts",
-        "Build prompts and schemas for chat completions.",
+        "Structured Extraction",
+        "Define schemas and extract structured JSON from text, images, and tables.",
+        default_enabled=True,
         operators=(
-            "llm.openai_compatible.chat_completion",
-            "prompt.message.create",
+            "extract.structured",
+            "extract.from_table",
             "schema.builder",
             "text.input",
         ),
+        include_providers_for=(ServiceContractKey("extract.structured", 1),),
     ),
     PackDefinition(
         "maps",

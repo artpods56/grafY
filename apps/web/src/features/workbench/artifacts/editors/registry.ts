@@ -82,13 +82,7 @@ const DEFAULT_PAYLOADS: Record<string, () => Record<string, unknown>> = {
     pages: [{ index: 0, width: 1000, height: 1000 }],
     regions: [],
   }),
-  "prompt.message@2": () => ({ role: "user", text: "", image_refs: [] }),
-  "llm.completion@1": () => ({
-    content: "",
-    model: "manual",
-    base_url: "manual",
-    message_count: 1,
-  }),
+  "json.data@1": () => ({}),
   "eval.item_result@1": () => ({
     evaluator: "manual",
     scorer: "manual",
