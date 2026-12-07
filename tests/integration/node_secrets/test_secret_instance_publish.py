@@ -27,7 +27,12 @@ from pydantic import SecretStr
 import pytest
 
 from grafy_core.application.project_creation import MAIN_GRAPH_ID
-from grafy_core.domain.graph_documents import GraphDocument, GraphNode, GraphPoint
+from grafy_core.domain.graph_documents import (
+    GraphDocument,
+    GraphEdge,
+    GraphNode,
+    GraphPoint,
+)
 from grafy_core.plugins import PluginRegistry
 from grafy_workbench import BUILTIN_FAMILIES
 from grafy_persistence.database import create_database
@@ -298,7 +303,7 @@ def _llm_document() -> GraphDocument:
 
     The room tests need the Project's facts to derive, which means a registered operator
     with an implementation digest — and only a real Plugin package has a distribution in
-    `uv.lock`. `llm.openai_compatible.chat_completion` is that operator, and it declares
+    `uv.lock`. `llm.structured_extractor.provider` is that operator, and it declares
     the `api_key` secret this suite rotates.
     """
 
@@ -307,12 +312,29 @@ def _llm_document() -> GraphDocument:
             GraphNode(
                 kind="builtin",
                 id="llm",
-                operator_id="llm.openai_compatible.chat_completion",
+                operator_id="llm.structured_extractor.provider",
                 operator_version=1,
                 config={"base_url": "https://llm.example/v1", "model": "gpt-mini"},
                 position=GraphPoint(x=0, y=0),
             ),
-        )
+            GraphNode(
+                kind="builtin",
+                id="extract",
+                operator_id="extract.structured",
+                operator_version=1,
+                config={},
+                position=GraphPoint(x=320, y=0),
+            ),
+        ),
+        edges=(
+            GraphEdge(
+                id="llm-to-extract",
+                from_node="llm",
+                from_port="extractor",
+                to_node="extract",
+                to_port="extractor",
+            ),
+        ),
     )
 
 
@@ -420,12 +442,12 @@ def test_a_secret_write_announces_the_project_on_the_room(tmp_path: Path) -> Non
 
         configured = stage.bind(stage.credential_id)
         applied = stage.room.until("instances.changed", limit=6, timeout=5)
-        assert [item["node_id"] for item in applied["changed"]] == ["llm"]
+        assert [item["node_id"] for item in applied["changed"]] == ["extract"]
 
         removed = stage.bind(None)
         assert not removed.configured
         after_removal = stage.room.until("instances.changed", limit=6, timeout=5)
-        assert [item["node_id"] for item in after_removal["changed"]] == ["llm"]
+        assert [item["node_id"] for item in after_removal["changed"]] == ["extract"]
 
         # Announcing is not editing: no sequence moved, no room reopened, and every other
         # writer's expected-sequence token still names the state it read.

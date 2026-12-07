@@ -15,10 +15,12 @@ import {
   notProducedInputReasons,
   unsupportedOutputForPort,
   unsupportedOutputLabel,
+  unsupportedServiceInputForPort,
 } from "./provider-outputs";
 import { createWorkflowNodeData, type WorkflowEdge } from "./types";
 
 const documentContract = { id: "ocr.document", version: 1 };
+const extractContract = { id: "extract.structured", version: 1 };
 
 function servicePort(
   name: string,
@@ -309,5 +311,220 @@ describe("provider-dependent outputs", () => {
     expect(
       exclusiveInputLabel(exclusiveInputReason(textIn, translit, [], origins)!),
     ).toBe("Using Recognized text");
+  });
+});
+
+describe("unsupportedServiceInputForPort", () => {
+  function extractPorts() {
+    const extractorIn = servicePortFixture({
+      name: "extractor",
+      title: "Extractor",
+      direction: "input",
+      service_contracts: [extractContract],
+    });
+    const textIn = artifactPortFixture({
+      name: "text",
+      title: "Text",
+      direction: "input",
+      required: false,
+      artifact_type: { id: "scalar.text", schema_version: 1 },
+    });
+    const documentIn = artifactPortFixture({
+      name: "document",
+      title: "Document",
+      direction: "input",
+      required: false,
+      artifact_type: { id: "image.raster", schema_version: 1 },
+      also_accepts: [{ id: "file.pdf", schema_version: 1 }],
+    });
+    return { extractorIn, textIn, documentIn };
+  }
+
+  function providerNode(
+    id: string,
+    title: string,
+    features: readonly string[],
+  ) {
+    const extractorOut = servicePortFixture({
+      name: "extractor",
+      direction: "output",
+      service_contracts: [extractContract],
+      service_features: [
+        { contract: extractContract, features: [...features] },
+      ],
+    });
+    return {
+      id,
+      data: createWorkflowNodeData(
+        spec("llm.structured_extractor.provider", title, [], [extractorOut]),
+      ),
+    };
+  }
+
+  function consumerNode(id: string, ports: ReturnType<typeof extractPorts>) {
+    return {
+      id,
+      data: createWorkflowNodeData(
+        spec(
+          "extract.structured",
+          "Extract structured data",
+          [ports.textIn, ports.documentIn, ports.extractorIn],
+          [],
+        ),
+      ),
+    };
+  }
+
+  function sourceNode(id: string, portName: string, artifactTypeId: string) {
+    const out = artifactPortFixture({
+      name: portName,
+      direction: "output",
+      artifact_type: { id: artifactTypeId, schema_version: 1 },
+    });
+    return {
+      id,
+      data: createWorkflowNodeData(spec(`test.${id}`, id, [], [out])),
+      out,
+    };
+  }
+
+  it("warns when a PDF is wired to an extractor without pdf support", () => {
+    const ports = extractPorts();
+    const provider = providerNode("provider", "LLM Structured Extractor", [
+      "text",
+      "image",
+      "multimodal",
+    ]);
+    const consumer = consumerNode("extract", ports);
+    const pdf = sourceNode("pdf", "file", "file.pdf");
+    const edges = [
+      edge(
+        "e1",
+        provider.id,
+        provider.data.spec.outputs[0]!,
+        consumer.id,
+        ports.extractorIn,
+      ),
+      edge("e2", pdf.id, pdf.out, consumer.id, ports.documentIn),
+    ];
+    const nodes = [provider, consumer, pdf];
+
+    expect(
+      unsupportedServiceInputForPort(ports.documentIn, consumer, nodes, edges),
+    ).toEqual({
+      portName: "document",
+      providerTitle: "LLM Structured Extractor",
+      reason: "PDF not supported by LLM Structured Extractor",
+    });
+  });
+
+  it("warns when a raster image is wired to a text-only extractor", () => {
+    const ports = extractPorts();
+    const provider = providerNode("provider", "Text Extractor", ["text"]);
+    const consumer = consumerNode("extract", ports);
+    const image = sourceNode("image", "raster", "image.raster");
+    const edges = [
+      edge(
+        "e1",
+        provider.id,
+        provider.data.spec.outputs[0]!,
+        consumer.id,
+        ports.extractorIn,
+      ),
+      edge("e2", image.id, image.out, consumer.id, ports.documentIn),
+    ];
+    const nodes = [provider, consumer, image];
+
+    expect(
+      unsupportedServiceInputForPort(ports.documentIn, consumer, nodes, edges),
+    ).toEqual({
+      portName: "document",
+      providerTitle: "Text Extractor",
+      reason: "Images not supported by Text Extractor",
+    });
+  });
+
+  it("warns when text and document are both wired without multimodal", () => {
+    const ports = extractPorts();
+    const provider = providerNode("provider", "Split Extractor", [
+      "text",
+      "image",
+    ]);
+    const consumer = consumerNode("extract", ports);
+    const text = sourceNode("text", "value", "scalar.text");
+    const image = sourceNode("image", "raster", "image.raster");
+    const edges = [
+      edge(
+        "e1",
+        provider.id,
+        provider.data.spec.outputs[0]!,
+        consumer.id,
+        ports.extractorIn,
+      ),
+      edge("e2", text.id, text.out, consumer.id, ports.textIn),
+      edge("e3", image.id, image.out, consumer.id, ports.documentIn),
+    ];
+    const nodes = [provider, consumer, text, image];
+
+    expect(
+      unsupportedServiceInputForPort(ports.documentIn, consumer, nodes, edges),
+    ).toEqual({
+      portName: "document",
+      providerTitle: "Split Extractor",
+      reason: "Combined text + document not supported by Split Extractor",
+    });
+  });
+
+  it("returns null for valid text, image, and multimodal wiring", () => {
+    const ports = extractPorts();
+    const provider = providerNode("provider", "LLM Structured Extractor", [
+      "text",
+      "image",
+      "multimodal",
+    ]);
+    const consumer = consumerNode("extract", ports);
+    const text = sourceNode("text", "value", "scalar.text");
+    const image = sourceNode("image", "raster", "image.raster");
+    const nodes = [provider, consumer, text, image];
+
+    expect(
+      unsupportedServiceInputForPort(ports.textIn, consumer, nodes, [
+        edge(
+          "e1",
+          provider.id,
+          provider.data.spec.outputs[0]!,
+          consumer.id,
+          ports.extractorIn,
+        ),
+        edge("e2", text.id, text.out, consumer.id, ports.textIn),
+      ]),
+    ).toBeNull();
+
+    expect(
+      unsupportedServiceInputForPort(ports.documentIn, consumer, nodes, [
+        edge(
+          "e1",
+          provider.id,
+          provider.data.spec.outputs[0]!,
+          consumer.id,
+          ports.extractorIn,
+        ),
+        edge("e2", image.id, image.out, consumer.id, ports.documentIn),
+      ]),
+    ).toBeNull();
+
+    expect(
+      unsupportedServiceInputForPort(ports.documentIn, consumer, nodes, [
+        edge(
+          "e1",
+          provider.id,
+          provider.data.spec.outputs[0]!,
+          consumer.id,
+          ports.extractorIn,
+        ),
+        edge("e2", text.id, text.out, consumer.id, ports.textIn),
+        edge("e3", image.id, image.out, consumer.id, ports.documentIn),
+      ]),
+    ).toBeNull();
   });
 });

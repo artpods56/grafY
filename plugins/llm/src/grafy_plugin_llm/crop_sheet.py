@@ -65,7 +65,9 @@ def _load_badge_font() -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         return ImageFont.load_default()
 
 
-def _badge_width(max_id: int, font: ImageFont.FreeTypeFont | ImageFont.ImageFont) -> int:
+def _badge_width(
+    max_id: int, font: ImageFont.FreeTypeFont | ImageFont.ImageFont
+) -> int:
     probe = ImageDraw.Draw(Image.new("RGB", (1, 1), _BACKGROUND_COLOR))
     left, _, right, _ = probe.textbbox((0, 0), str(max_id), font=font)
     text_width = int(right - left)
@@ -82,9 +84,13 @@ def _cell_dimensions(
     return cell_width, cell_height
 
 
-def _decode_crop(raw: bytes, *, index: int, max_crop_width: int, max_crop_height: int) -> Image.Image:
+def _decode_crop(
+    raw: bytes, *, index: int, max_crop_width: int, max_crop_height: int
+) -> Image.Image:
     if len(raw) > MAX_CROP_BYTES:
-        raise CropSheetError(f"Text crop {index + 1} exceeds the {MAX_CROP_BYTES}-byte limit")
+        raise CropSheetError(
+            f"Text crop {index + 1} exceeds the {MAX_CROP_BYTES}-byte limit"
+        )
     try:
         with Image.open(BytesIO(raw)) as opened:
             if "A" in opened.getbands():
@@ -94,7 +100,9 @@ def _decode_crop(raw: bytes, *, index: int, max_crop_width: int, max_crop_height
             else:
                 image = opened.convert("RGB")
     except Exception as exc:
-        raise CropSheetError(f"Could not decode text crop {index + 1} as an image") from exc
+        raise CropSheetError(
+            f"Could not decode text crop {index + 1} as an image"
+        ) from exc
 
     width, height = image.size
     if width < 1 or height < 1:
@@ -102,7 +110,9 @@ def _decode_crop(raw: bytes, *, index: int, max_crop_width: int, max_crop_height
 
     # Upscale very small crops slightly so labels stay legible, without overflowing the sheet.
     if height < _MIN_CROP_HEIGHT:
-        scale = min(_MIN_CROP_HEIGHT / height, max_crop_width / width, max_crop_height / height)
+        scale = min(
+            _MIN_CROP_HEIGHT / height, max_crop_width / width, max_crop_height / height
+        )
         if scale > 1.0:
             new_width = max(1, round(width * scale))
             new_height = max(1, round(height * scale))
@@ -134,7 +144,12 @@ def _render_sheet(
         y0 = cell.y
         x1 = x0 + cell.width - 1
         y1 = y0 + cell.height - 1
-        draw.rectangle((x0, y0, x1, y1), fill=_BACKGROUND_COLOR, outline=_BORDER_COLOR, width=_BORDER_WIDTH)
+        draw.rectangle(
+            (x0, y0, x1, y1),
+            fill=_BACKGROUND_COLOR,
+            outline=_BORDER_COLOR,
+            width=_BORDER_WIDTH,
+        )
 
         inner_x = x0 + _BORDER_WIDTH + _CELL_PADDING
         inner_y = y0 + _BORDER_WIDTH + _CELL_PADDING
