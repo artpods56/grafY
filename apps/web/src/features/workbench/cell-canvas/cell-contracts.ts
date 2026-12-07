@@ -450,6 +450,8 @@ export interface ArtifactCardSurfaceData {
   previewKind: ArtifactPreviewKind;
   artifactTypeId: string;
   typeLabel: string;
+  /** User-chosen card title when set; `card.title` displays this over `typeLabel`. */
+  customTitle?: string;
   filename?: string;
   dimensionsLabel?: string;
   imageUrl?: string | null;

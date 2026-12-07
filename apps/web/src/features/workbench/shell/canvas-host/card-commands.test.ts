@@ -255,4 +255,51 @@ describe("useCardCommands", () => {
     expect(props().onArtifactEdit).toBeUndefined();
     expect(props().onArtifactDuplicateAndEdit).toBeUndefined();
   });
+
+  it("starts inline editing for standalone text and markdown artifacts", () => {
+    const setInlineEditingCardId = vi.fn();
+    const setArtifactEditor = vi.fn();
+    const { props } = mount({
+      setInlineEditingCardId,
+      setArtifactEditor,
+      artifactViewers: {
+        nodes: [
+          {
+            id: "text-card",
+            position: { x: 0, y: 0 },
+            data: {
+              layout: null,
+              mode: null,
+              artifactRef: {
+                artifact_id: "text-art-1",
+                artifact_type: "scalar.text",
+                schema_version: 1,
+              },
+            },
+          },
+        ],
+        edges: [],
+        bindings: [],
+        annotations: [],
+      },
+    });
+    props().onArtifactEdit?.("text-card");
+    expect(setInlineEditingCardId).toHaveBeenCalledWith("text-card");
+    expect(setArtifactEditor).not.toHaveBeenCalled();
+  });
+
+  it("prefers a card's custom title when saving to the Library", () => {
+    const name = libraryNameForCard({
+      cardId: "text-card",
+      surface: {
+        customTitle: "System Prompt",
+        typeLabel: "Text",
+      },
+      artifactId: "0123456789abcdef",
+      viewerEdges: [],
+      cards: [],
+      now: new Date("2026-04-12T00:00:00Z"),
+    });
+    expect(name).toBe("System Prompt");
+  });
 });

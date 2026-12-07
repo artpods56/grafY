@@ -279,6 +279,27 @@ const s = stylex.create({
   // A selected node's title opens the swap list on a click.
   titleSwappable: { cursor: "pointer" },
   titleHidden: { visibility: "hidden" },
+  titleInput: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: "48px",
+    maxWidth: "100%",
+    boxSizing: "border-box",
+    height: "18px",
+    margin: 0,
+    paddingInline: "8px",
+    borderRadius: tokens.radiusMd,
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: tokens.colorAccentBorder,
+    backgroundColor: tokens.colorSurface,
+    color: tokens.colorText,
+    fontFamily: "inherit",
+    fontSize: "12px",
+    fontWeight: 500,
+    lineHeight: "16px",
+    outline: "none",
+  },
   // At rest only the title floats above the plate. Selected and at rest, or
   // while the "⋯" menu is open, the header's actions (run, status, sizes,
   // counts, then the "⋯") fade in together beside the title.
@@ -1158,11 +1179,27 @@ export function statusDotStyle(
   }
 }
 
+export interface CellCardTitleEditor {
+  value: string;
+  placeholder: string;
+  ariaLabel: string;
+  maxLength?: number;
+  onChange: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
 export interface CellCardShellProps extends CellCardBaseProps {
   kind: CellCardKind;
   state: CellCardState;
   /** Defaults to `card.ports`; the operator adds its instance plugs. */
   ports?: readonly CellPort[];
+  /** Override whether the title pill refuses to shrink; defaults to `kind === "artifact"`. */
+  titleFixed?: boolean;
+  /** Double-clicking the title pill itself (does not trigger header focus). */
+  onTitleDoubleClick?: (cardId: string) => void;
+  /** Inline title editor rendered in place of the title pill while renaming. */
+  titleEditor?: CellCardTitleEditor | null;
   /** Marks after the title in the floating header, shown while selected. */
   headerExtra?: React.ReactNode;
   /** Quiet facts after the title in the floating header, always shown. */
@@ -1217,6 +1254,9 @@ export function CellCardShell({
   onConnectPorts,
   onFocusCard,
   onTitleClick,
+  onTitleDoubleClick,
+  titleEditor = null,
+  titleFixed,
   titleHidden = false,
   focused = false,
   headerExtra,
@@ -1306,6 +1346,21 @@ export function CellCardShell({
         }
       : undefined;
 
+  const titleInputRef = React.useRef<HTMLInputElement | null>(null);
+  const titleCancelRef = React.useRef(false);
+  const titleEditing = titleEditor !== null;
+  React.useEffect(() => {
+    if (!titleEditing) {
+      titleCancelRef.current = false;
+      return;
+    }
+    const input = titleInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [titleEditing]);
+  const keepTitleFixed = titleFixed ?? kind === "artifact";
+
   return (
     <div
       data-cell-card="true"
@@ -1346,21 +1401,66 @@ export function CellCardShell({
           focused && s.focusedTouch,
         )}
       >
-        <span
-          data-card-title={active ? "selected" : "rest"}
-          title={card.title}
-          {...titleClick}
-          {...stylex.props(
-            s.title,
-            kind === "artifact" && s.titleFixed,
-            active && s.titleSelected,
-            shareTitle && s.titleShare,
-            onTitleClick && !focused && selected && s.titleSwappable,
-            titleHidden && s.titleHidden,
-          )}
-        >
-          {card.title}
-        </span>
+        {titleEditor ? (
+          <input
+            ref={titleInputRef}
+            type="text"
+            data-card-title-input="true"
+            aria-label={titleEditor.ariaLabel}
+            value={titleEditor.value}
+            placeholder={titleEditor.placeholder}
+            maxLength={titleEditor.maxLength}
+            onPointerDown={stopCardDrag}
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onChange={(event) => titleEditor.onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.stopPropagation();
+                titleCancelRef.current = true;
+                titleEditor.onCommit();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                titleCancelRef.current = true;
+                titleEditor.onCancel();
+              }
+            }}
+            onBlur={() => {
+              if (titleCancelRef.current) {
+                titleCancelRef.current = false;
+                return;
+              }
+              titleEditor.onCommit();
+            }}
+            {...stylex.props(s.titleInput)}
+          />
+        ) : (
+          <span
+            data-card-title={active ? "selected" : "rest"}
+            title={card.title}
+            {...titleClick}
+            onDoubleClick={
+              onTitleDoubleClick
+                ? (event) => {
+                    event.stopPropagation();
+                    onTitleDoubleClick(card.id);
+                  }
+                : undefined
+            }
+            {...stylex.props(
+              s.title,
+              keepTitleFixed && s.titleFixed,
+              active && s.titleSelected,
+              shareTitle && s.titleShare,
+              onTitleClick && !focused && selected && s.titleSwappable,
+              titleHidden && s.titleHidden,
+            )}
+          >
+            {card.title}
+          </span>
+        )}
         {headerMeta}
         {headerLive ? (
           <span

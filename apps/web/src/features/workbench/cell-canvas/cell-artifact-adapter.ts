@@ -478,6 +478,7 @@ export function buildViewerCardsAndSurfaces(
     const artifact = options.viewerArtifacts?.get(viewer.id);
     const tiffWindow = options.viewerTiffWindows?.get(viewer.id);
     const tiffText = options.viewerTiffTexts?.get(viewer.id);
+    const customTitle = viewer.title?.trim() || undefined;
     const filename = metadata?.filename ?? feedLink?.source_port_name;
     const itemCount =
       ref && "item_refs" in ref ? ref.item_refs.length : images?.itemCount;
@@ -488,7 +489,7 @@ export function buildViewerCardsAndSurfaces(
     cards.push({
       id: viewer.id,
       kind: "artifact",
-      title: typeLabel,
+      title: customTitle ?? typeLabel,
       subtitle: itemCountLabel ?? (feedLink ? "From output" : typeLabel),
       ...cellOriginFromWorld(viewer.position),
       widthCells,
@@ -507,6 +508,7 @@ export function buildViewerCardsAndSurfaces(
       previewKind,
       artifactTypeId,
       typeLabel,
+      ...(customTitle ? { customTitle } : {}),
       ...(itemCountLabel ? { dimensionsLabel: itemCountLabel } : {}),
       ...(itemCount !== undefined && itemCount > 1 ? { itemCount } : {}),
       ...(metadata?.stackItems && metadata.stackItems.length > 1

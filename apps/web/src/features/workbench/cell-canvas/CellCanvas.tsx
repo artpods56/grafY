@@ -283,6 +283,7 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   onArtifactSaveToLibrary?: (cardId: string) => void;
   onArtifactEdit?: (cardId: string) => void;
   onArtifactDuplicateAndEdit?: (cardId: string) => void;
+  onArtifactRename?: (cardId: string, title: string | null) => void;
   /** Whether one artifact card's items may join another's sequence. */
   canMergeArtifactCards?: (
     sourceCardId: string,
@@ -592,6 +593,7 @@ export function CellCanvas({
   onArtifactSaveToLibrary,
   onArtifactEdit,
   onArtifactDuplicateAndEdit,
+  onArtifactRename,
   canMergeArtifactCards,
   onMergeArtifactCards,
   onReorderArtifactCardItem,
@@ -2353,6 +2355,7 @@ export function CellCanvas({
             onDuplicateAndEdit={
               editable ? onArtifactDuplicateAndEdit : undefined
             }
+            onRename={editable ? onArtifactRename : undefined}
             // A sequence spreads on the canvas, behind the focus view.
             onExpandSequence={focused ? undefined : toggleSequence}
             onUngroup={editable ? onUngroupArtifactCard : undefined}

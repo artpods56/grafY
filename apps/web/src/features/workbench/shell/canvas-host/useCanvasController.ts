@@ -391,6 +391,7 @@ export function useCanvasController({
     updateAnnotationLayout,
     updateArtifactViewerEdge,
     updateArtifactViewerLayout,
+    updateArtifactViewerTitle,
   } = viewerCommands;
   const {
     addArtifactCard,
@@ -2642,6 +2643,7 @@ export function useCanvasController({
         onRemoveArtifactCardItem: removeArtifactCardItem,
         onUngroupArtifactCard: ungroupArtifacts,
         ...cardVerbs,
+        onArtifactRename: updateArtifactViewerTitle,
         inlineEditingCardId,
         onSetInlineEditingCardId: setInlineEditingCardId,
         onInlineArtifactSaved: handleInlineArtifactSaved,
