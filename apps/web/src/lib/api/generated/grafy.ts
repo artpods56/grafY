@@ -3696,6 +3696,8 @@ export interface components {
             /** Mode */
             readonly mode?: string | null;
             readonly position: components["schemas"]["GraphPoint"];
+            /** Title */
+            readonly title?: string | null;
         };
         /**
          * GraphPresentationViewerLayout

@@ -24,6 +24,7 @@ import {
   withViewerEdgeRoute,
   withViewerLayout,
   withViewerMode,
+  withViewerTitle,
   withoutAnnotation,
   withoutViewer,
   withoutViewerBinding,
@@ -123,6 +124,30 @@ describe("artifact viewer presentation edits", () => {
       "image",
       "table",
     ]);
+  });
+
+  it("sets, trims, clears, and round-trips a card title", () => {
+    const initial = state({
+      nodes: [viewer("artifact-viewer-a"), viewer("artifact-viewer-b")],
+    });
+    const named = withViewerTitle(
+      initial,
+      "artifact-viewer-a",
+      "  Custom Prompt  ",
+    );
+    expect(named.nodes[0]?.data?.title).toBe("Custom Prompt");
+    expect(named.nodes[1]?.data?.title).toBeUndefined();
+
+    const serialized = presentationFromArtifactViewers(named);
+    expect(serialized.viewers[0]?.title).toBe("Custom Prompt");
+    expect(serialized.viewers[1]?.title).toBeUndefined();
+
+    const hydrated = artifactViewersFromPresentation(serialized);
+    expect(hydrated.nodes[0]?.data?.title).toBe("Custom Prompt");
+    expect(hydrated.nodes[1]?.data?.title).toBeNull();
+
+    const cleared = withViewerTitle(named, "artifact-viewer-a", "   ");
+    expect(cleared.nodes[0]?.data?.title).toBeNull();
   });
 
   it("treats an omitted projection as keep and a null projection as clear", () => {

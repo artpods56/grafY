@@ -4486,6 +4486,18 @@
           },
           "position": {
             "$ref": "#/components/schemas/GraphPoint"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           }
         },
         "required": [

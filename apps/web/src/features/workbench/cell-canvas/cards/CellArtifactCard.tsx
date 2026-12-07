@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import * as stylex from "@stylexjs/stylex";
 import {
   BookmarkPlus,
@@ -15,6 +16,7 @@ import {
   Plus,
   RotateCw,
   ScanSearch,
+  Type,
   Ungroup,
   X,
 } from "lucide-react";
@@ -23,8 +25,14 @@ import useSWR from "swr";
 import { IconButton } from "@/components/ui/button";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
-import { artifactInlineContentUrl, type ArtifactRef } from "@/lib/api";
+import {
+  artifactInlineContentUrl,
+  createArtifact,
+  createdArtifactToRef,
+  type ArtifactRef,
+} from "@/lib/api";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
+import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { GeoMapArtifactRenderer } from "../../artifacts/geo-map-artifact-renderer";
 import { SafeMarkdown } from "../../artifacts/safe-markdown";
@@ -36,6 +44,12 @@ import {
   formatCardText,
 } from "../../artifacts/artifact-renderers/card-text";
 import { CardTextBody } from "../../artifacts/artifact-renderers/card-text-body";
+import {
+  INITIAL_INLINE_TEXT_EDIT_SESSION,
+  isInlineEditableTextArtifact,
+  isInlineTextDirty,
+  reduceInlineTextEditSession,
+} from "../../artifacts/artifact-renderers/inline-text-edit-session";
 import { EvalArtifactRenderer } from "../../artifacts/artifact-renderers/eval/eval-artifact-renderer";
 import { HtmlPageFill } from "../../artifacts/artifact-renderers/html-page-fill";
 import { useHtmlPage } from "../../artifacts/artifact-renderers/html-page";
@@ -470,6 +484,88 @@ const s = stylex.create({
   readingLine: { margin: 0, minHeight: "1em" },
   readingHeading: { fontWeight: 600, fontSize: "11.5px" },
   readingBullet: { paddingLeft: "10px" },
+  inlineTextShell: {
+    boxSizing: "border-box",
+    width: "100%",
+    height: "100%",
+    paddingBlock: "8px",
+    paddingInline: "10px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "4px",
+  },
+  inlineTextArea: {
+    flexGrow: 1,
+    minHeight: 0,
+    width: "100%",
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: tokens.colorText,
+    fontFamily: MONO_FONT,
+    fontSize: "10px",
+    lineHeight: 1.5,
+    resize: "none",
+    outline: "none",
+    overflow: "auto",
+  },
+  inlineTextHeader: {
+    display: "contents",
+  },
+  inlineTextStatus: {
+    fontSize: "9.5px",
+    color: tokens.colorSubtle,
+  },
+  inlineTextError: {
+    color: tokens.colorDanger,
+    fontSize: "9.5px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  inlineTextActions: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    flexShrink: 0,
+  },
+  inlineTextButton: {
+    height: "18px",
+    paddingInline: "6px",
+    borderRadius: tokens.radiusSm,
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: tokens.colorBorder,
+    backgroundColor: {
+      default: tokens.colorSurfaceRaised,
+      ":hover:not(:disabled)": tokens.colorHover,
+    },
+    color: tokens.colorText,
+    fontFamily: "inherit",
+    fontSize: "9.5px",
+    fontWeight: 500,
+    lineHeight: 1,
+    cursor: {
+      default: "pointer",
+      ":disabled": "not-allowed",
+    },
+    opacity: {
+      default: 1,
+      ":disabled": 0.5,
+    },
+  },
+  inlineTextButtonPrimary: {
+    borderColor: tokens.colorAccentBorder,
+    backgroundColor: {
+      default: tokens.colorAccent,
+      ":hover:not(:disabled)": tokens.colorAccent,
+    },
+    color: tokens.colorChrome,
+  },
+  inlineMarkdownTrigger: {
+    cursor: "text",
+  },
   fileBody: {
     boxSizing: "border-box",
     height: "100%",
@@ -626,6 +722,8 @@ export interface CellArtifactCardProps
   onEdit?: (cardId: string) => void;
   /** Opens duplicate-and-edit for a producer-linked authorable artifact. */
   onDuplicateAndEdit?: (cardId: string) => void;
+  /** Sets or clears the card's user-friendly title (`null` restores the type label). */
+  onRename?: (cardId: string, title: string | null) => void;
   /** Lays a sequence open in place, from its count or its menu. */
   onExpandSequence?: (cardId: string) => void;
   /** Adds "Ungroup" to a sequence's menu: each item onto its own card. */
@@ -659,14 +757,39 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
     onInspect,
     onEdit,
     onDuplicateAndEdit,
+    onRename,
     onExpandSequence,
     onUngroup,
   } = props;
+  const [renaming, setRenaming] = React.useState(false);
+  const [renameDraft, setRenameDraft] = React.useState("");
+  const [textEditHeader, setTextEditHeader] =
+    React.useState<HTMLSpanElement | null>(null);
+  const startRename = React.useCallback(() => {
+    if (!onRename) return;
+    setRenameDraft(surface.customTitle ?? "");
+    setRenaming(true);
+  }, [onRename, surface.customTitle]);
+  const commitRename = React.useCallback(() => {
+    setRenaming(false);
+    if (!onRename) return;
+    const trimmed = renameDraft.trim();
+    const nextTitle = trimmed.length > 0 ? trimmed : null;
+    const currentTitle = surface.customTitle ?? null;
+    if (nextTitle !== currentTitle) {
+      onRename(card.id, nextTitle);
+    }
+  }, [card.id, onRename, renameDraft, surface.customTitle]);
+  const cancelRename = React.useCallback(() => {
+    setRenaming(false);
+  }, []);
   const sequenceExpanded = props.sequenceExpanded ?? false;
   const canExpandSequence = props.canExpandSequence ?? true;
   const state = useResolvedCardState(card.id, props);
   const selectionLinks = useSelectionLinksContext();
   const image = surface.previewKind === "image";
+  const textPreview =
+    surface.previewKind === "text" || surface.previewKind === "markdown";
   const stackable =
     image || surface.previewKind === "tiff" || surface.previewKind === "pdf";
   const itemCount = surface.itemCount ?? 1;
@@ -700,6 +823,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
     onSaveToLibrary: props.onSaveToLibrary,
     onEdit,
     onDuplicateAndEdit,
+    onRename: onRename ? startRename : undefined,
     onExpandSequence,
     onUngroup,
   });
@@ -749,7 +873,33 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
       kind="artifact"
       state={state}
       resizable={card.resizable ?? true}
-      headerMeta={headerMeta}
+      titleFixed={!surface.customTitle && !textPreview}
+      onTitleClick={onRename ? startRename : props.onTitleClick}
+      onTitleDoubleClick={onRename ? startRename : undefined}
+      titleEditor={
+        renaming && onRename
+          ? {
+              value: renameDraft,
+              placeholder: surface.typeLabel,
+              ariaLabel: `Rename ${surface.typeLabel}`,
+              maxLength: 160,
+              onChange: setRenameDraft,
+              onCommit: commitRename,
+              onCancel: cancelRename,
+            }
+          : null
+      }
+      headerMeta={
+        <>
+          {headerMeta}
+          {textPreview ? (
+            <span
+              ref={setTextEditHeader}
+              {...stylex.props(s.inlineTextHeader)}
+            />
+          ) : null}
+        </>
+      }
       plateStyle={plateLift(card, stackStyle, props.mergeHover, props.merging)}
       plateXstyle={[s.plateMotion, rebounding && s.plateRebound]}
       rootData={{
@@ -796,6 +946,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         inlineEditingCardId={props.inlineEditingCardId}
         onSetInlineEditingCardId={props.onSetInlineEditingCardId}
         onInlineArtifactSaved={props.onInlineArtifactSaved}
+        textEditHeader={textEditHeader}
       />
     </CellCardShell>
   );
@@ -943,6 +1094,7 @@ export function artifactMenuItems({
   onSaveToLibrary,
   onEdit,
   onDuplicateAndEdit,
+  onRename,
   onExpandSequence,
   onUngroup,
 }: {
@@ -958,6 +1110,7 @@ export function artifactMenuItems({
   onSaveToLibrary?: (cardId: string) => void;
   onEdit?: (cardId: string) => void;
   onDuplicateAndEdit?: (cardId: string) => void;
+  onRename?: () => void;
   onExpandSequence?: (cardId: string) => void;
   onUngroup?: (cardId: string) => void;
 }): CellCardMenuItem[] | undefined {
@@ -976,6 +1129,14 @@ export function artifactMenuItems({
       label: "Duplicate & Edit",
       icon: <CopyPlus size={13} />,
       onSelect: () => onDuplicateAndEdit(cardId),
+    });
+  }
+  if (onRename) {
+    items.push({
+      id: "rename",
+      label: "Rename",
+      icon: <Type size={13} />,
+      onSelect: onRename,
     });
   }
   if (onInspect) {
@@ -1263,40 +1424,280 @@ function LiveHtmlPage({
 }
 
 function LiveCardText({
+  cardTitle,
   workspaceId,
   artifact,
   plateHeight,
   selected,
   rendered,
+  canEditInline = false,
+  editing = false,
+  onEditingChange,
+  onSaveArtifact,
+  textEditHeader,
 }: {
+  cardTitle: string;
   workspaceId: string;
   artifact: ArtifactRef;
   plateHeight: number;
   selected: boolean;
   rendered: boolean;
+  canEditInline?: boolean;
+  editing?: boolean;
+  onEditingChange?: (editing: boolean) => void;
+  onSaveArtifact?: (nextRef: ArtifactRef) => void;
+  textEditHeader: HTMLSpanElement | null;
 }) {
   const { data } = useSWR(
     cardTextKey(workspaceId, artifact.artifact_id, cardTextLimit(artifact)),
     fetchCardText,
+    { keepPreviousData: true },
   );
   const shownText = data ? formatCardText(data, artifact.artifact_type) : "";
-  if (!shownText) return <ReadingPreview text="" />;
+  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const skipNextBlurRef = React.useRef(false);
+  const [session, dispatch] = useEffectReducer(
+    reduceInlineTextEditSession,
+    INITIAL_INLINE_TEXT_EDIT_SESSION,
+    (effect, send) => {
+      void createArtifact(effect.workspaceId, {
+        artifact_type: effect.artifact.artifact_type,
+        schema_version: effect.artifact.schema_version,
+        payload: effect.payload,
+        derived_from_artifact_id: effect.artifact.artifact_id,
+      }).then(
+        (created) => {
+          const nextRef = createdArtifactToRef(created);
+          send({ type: "saved", effect, nextArtifactId: nextRef.artifact_id });
+          onSaveArtifact?.(nextRef);
+        },
+        (failure: unknown) =>
+          send({
+            type: "save_failed",
+            effect,
+            message:
+              failure instanceof Error
+                ? failure.message
+                : "Could not save text.",
+          }),
+      );
+    },
+  );
+
+  React.useEffect(() => {
+    if (data !== undefined) {
+      dispatch({ type: "synced", artifactId: artifact.artifact_id });
+    }
+  }, [artifact.artifact_id, data, dispatch]);
+
+  const baseText =
+    session.kind === "idle" &&
+    session.lastSaved?.artifactId === artifact.artifact_id
+      ? session.lastSaved.text
+      : shownText;
+
+  React.useEffect(() => {
+    if (!editing || !canEditInline) return;
+    dispatch({
+      type: "start",
+      artifactId: artifact.artifact_id,
+      text: baseText,
+    });
+    const element = textareaRef.current;
+    if (element && document.activeElement !== element) {
+      element.focus();
+      const end = element.value.length;
+      element.setSelectionRange(end, end);
+    }
+  }, [artifact.artifact_id, baseText, canEditInline, dispatch, editing]);
+
+  const displayedText =
+    session.kind === "editing" || session.kind === "saving"
+      ? session.draftText
+      : baseText;
+  const dirty = isInlineTextDirty(session);
+  const saving = session.kind === "saving";
+  const error = session.kind === "editing" ? session.error : null;
+  const showEditor =
+    canEditInline &&
+    (editing ||
+      session.kind === "editing" ||
+      session.kind === "saving" ||
+      (!rendered && selected));
+
+  if (showEditor) {
+    const commit = () => {
+      if (dirty) {
+        dispatch({ type: "save", workspaceId, artifact });
+      } else {
+        dispatch({ type: "cancel" });
+        onEditingChange?.(false);
+      }
+    };
+    const cancel = () => {
+      dispatch({ type: "cancel" });
+      onEditingChange?.(false);
+      const textarea = textareaRef.current;
+      if (textarea && document.activeElement === textarea) {
+        skipNextBlurRef.current = true;
+        textarea.blur();
+      }
+    };
+    const areaProps = stylex.props(s.inlineTextArea);
+    return (
+      <div
+        data-inline-text-editor="true"
+        onPointerDown={stopCardDrag}
+        onDoubleClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            commit();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }
+        }}
+        onBlur={(event) => {
+          if (skipNextBlurRef.current) {
+            skipNextBlurRef.current = false;
+            return;
+          }
+          const next = event.relatedTarget;
+          if (
+            event.currentTarget.contains(next) ||
+            textEditHeader?.contains(next)
+          ) {
+            return;
+          }
+          commit();
+        }}
+        {...stylex.props(s.inlineTextShell)}
+      >
+        <textarea
+          ref={textareaRef}
+          aria-label={`Edit ${cardTitle}`}
+          value={displayedText}
+          readOnly={saving}
+          placeholder="Enter text…"
+          {...areaProps}
+          className={`nodrag nowheel ${areaProps.className ?? ""}`}
+          onFocus={() => {
+            if (session.kind === "idle") {
+              dispatch({
+                type: "start",
+                artifactId: artifact.artifact_id,
+                text: baseText,
+              });
+            }
+          }}
+          onChange={(event) =>
+            dispatch({
+              type: "change",
+              artifactId: artifact.artifact_id,
+              initialText: baseText,
+              text: event.target.value,
+            })
+          }
+        />
+        {error ? (
+          <span role="alert" title={error} {...stylex.props(s.inlineTextError)}>
+            {error}
+          </span>
+        ) : null}
+        {textEditHeader && (dirty || saving || error !== null)
+          ? createPortal(
+              <>
+                <span
+                  role={saving ? "status" : undefined}
+                  {...stylex.props(m.ellipsis, s.inlineTextStatus)}
+                >
+                  {saving ? "Saving…" : "Unsaved"}
+                </span>
+                <span
+                  onPointerDown={(event) => event.preventDefault()}
+                  {...stylex.props(s.inlineTextActions)}
+                >
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={cancel}
+                    {...stylex.props(s.inlineTextButton)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving || !dirty}
+                    onClick={commit}
+                    {...stylex.props(
+                      s.inlineTextButton,
+                      s.inlineTextButtonPrimary,
+                    )}
+                  >
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                </span>
+              </>,
+              textEditHeader,
+            )
+          : null}
+      </div>
+    );
+  }
+
+  if (!displayedText) {
+    if (canEditInline && rendered && selected) {
+      return (
+        <div
+          onPointerDown={stopCardDrag}
+          onClick={() => onEditingChange?.(true)}
+          {...stylex.props(s.inlineTextShell, s.inlineMarkdownTrigger)}
+        >
+          <ReadingPreview text="" />
+        </div>
+      );
+    }
+    return <ReadingPreview text="" />;
+  }
   return (
     <div
       onPointerDown={selected ? stopCardDrag : undefined}
-      style={{
-        width: "100%",
-        height: "100%",
-        padding: "8px 10px",
-        boxSizing: "border-box",
-      }}
+      onClick={
+        canEditInline && rendered && selected
+          ? () => onEditingChange?.(true)
+          : undefined
+      }
+      onDoubleClick={
+        canEditInline && rendered
+          ? (event) => {
+              event.stopPropagation();
+              onEditingChange?.(true);
+            }
+          : undefined
+      }
+      {...styled(
+        {
+          width: "100%",
+          height: "100%",
+          padding: "8px 10px",
+          boxSizing: "border-box",
+        },
+        canEditInline && rendered && selected && s.inlineMarkdownTrigger,
+      )}
     >
       <CardTextBody
         height={Math.max(40, plateHeight - 16)}
         rendered={rendered}
         interactive={selected}
       >
-        {rendered ? <SafeMarkdown>{shownText}</SafeMarkdown> : shownText}
+        {rendered ? (
+          <SafeMarkdown>{displayedText}</SafeMarkdown>
+        ) : (
+          displayedText
+        )}
       </CardTextBody>
     </div>
   );
@@ -1319,6 +1720,7 @@ export function ArtifactPlatePreview({
   inlineEditingCardId,
   onSetInlineEditingCardId,
   onInlineArtifactSaved,
+  textEditHeader = null,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
@@ -1341,6 +1743,7 @@ export function ArtifactPlatePreview({
     imageUrl: string,
     size: { width: number; height: number },
   ) => void;
+  textEditHeader?: HTMLSpanElement | null;
 } & InlineArtifactEditingProps) {
   const image = surface.previewKind === "image";
   const plateHeight =
@@ -1379,6 +1782,7 @@ export function ArtifactPlatePreview({
           inlineEditingCardId={inlineEditingCardId}
           onSetInlineEditingCardId={onSetInlineEditingCardId}
           onInlineArtifactSaved={onInlineArtifactSaved}
+          textEditHeader={textEditHeader}
         />
       </div>
       {(image || surface.previewKind === "pdf") && surface.imageUrl ? (
@@ -1404,6 +1808,7 @@ function ArtifactPreview({
   inlineEditingCardId,
   onSetInlineEditingCardId,
   onInlineArtifactSaved,
+  textEditHeader,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
@@ -1417,6 +1822,7 @@ function ArtifactPreview({
     imageUrl: string,
     size: { width: number; height: number },
   ) => void;
+  textEditHeader: HTMLSpanElement | null;
 } & InlineArtifactEditingProps) {
   const focusedPages = React.useMemo<
     readonly FocusedImagePage[] | undefined
@@ -1689,13 +2095,31 @@ function ArtifactPreview({
     case "text": {
       const { workspaceId, artifact, previewText } = surface;
       if (workspaceId && artifact && previewText == null) {
+        const canEditInline = Boolean(
+          interactive &&
+          surface.authorable &&
+          !surface.producerLinked &&
+          (surface.itemCount ?? 1) === 1 &&
+          isInlineEditableTextArtifact(artifact) &&
+          onInlineArtifactSaved,
+        );
         return (
           <LiveCardText
+            cardTitle={card.title}
+            textEditHeader={textEditHeader}
             workspaceId={workspaceId}
             artifact={artifact}
             plateHeight={height}
             selected={selected}
             rendered={surface.previewKind === "markdown"}
+            canEditInline={canEditInline}
+            editing={interactive && inlineEditingCardId === card.id}
+            onEditingChange={(next) =>
+              onSetInlineEditingCardId?.(next ? card.id : null)
+            }
+            onSaveArtifact={(nextRef) =>
+              onInlineArtifactSaved?.(card.id, nextRef)
+            }
           />
         );
       }
