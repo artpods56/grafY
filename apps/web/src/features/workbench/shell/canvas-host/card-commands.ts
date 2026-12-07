@@ -28,6 +28,7 @@ import {
   isInlineScalarArtifact,
 } from "../../artifacts/artifact-renderers/inline-scalar-edit-session";
 import { isInlineEditableTextArtifact } from "../../artifacts/artifact-renderers/inline-text-edit-session";
+import { isInlineEditableTableArtifact } from "../../artifacts/artifact-renderers/inline-table-edit-session";
 import { isInlineEditableTiffRegions } from "./PresenceAwareCellCanvas";
 
 /** The longest name the Library takes. */
@@ -224,7 +225,8 @@ export function useCardCommands({
         isInlineEditableTiffRegions(sourceRef) ||
         isInlineEditableTextArtifact(sourceRef) ||
         isInlineScalarArtifact(sourceRef) ||
-        isInlineJsonArtifact(sourceRef)
+        isInlineJsonArtifact(sourceRef) ||
+        isInlineEditableTableArtifact(sourceRef)
       ) {
         setInlineEditingCardId(cardId);
       } else {
@@ -248,7 +250,8 @@ export function useCardCommands({
         isInlineEditableTiffRegions(sourceRef) ||
         isInlineEditableTextArtifact(sourceRef) ||
         isInlineScalarArtifact(sourceRef) ||
-        isInlineJsonArtifact(sourceRef)
+        isInlineJsonArtifact(sourceRef) ||
+        isInlineEditableTableArtifact(sourceRef)
       ) {
         const newCardId = duplicateArtifactCard(cardId, sourceRef);
         if (newCardId) setInlineEditingCardId(newCardId);
