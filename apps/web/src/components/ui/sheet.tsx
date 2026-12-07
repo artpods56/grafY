@@ -34,6 +34,11 @@ export type SheetProps = {
   extent?: "frame" | "screen";
   /** The heading, and the sheet's accessible name. */
   title: React.ReactNode;
+  /**
+   * Keep `title` as the accessible name and do not show it. The activity bar
+   * already names the Files, Steps and Runs sheets.
+   */
+  hideTitle?: boolean;
   /** More of the header after the title: a view switcher, an action. */
   header?: React.ReactNode;
   /** The close button's label. Default "Close". */
@@ -188,6 +193,20 @@ const s = stylex.create({
     fontWeight: 600,
     lineHeight: "24px",
   },
+  titleHidden: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    padding: 0,
+    margin: "-1px",
+    overflow: "hidden",
+    borderWidth: 0,
+    clip: "rect(0, 0, 0, 0)",
+    whiteSpace: "nowrap",
+  },
+  headerTitleHidden: {
+    justifyContent: "flex-end",
+  },
   headerExtra: {
     display: "flex",
     alignItems: "center",
@@ -235,6 +254,7 @@ export function Sheet({
   modal = true,
   extent = "frame",
   title,
+  hideTitle = false,
   header,
   closeLabel = "Close",
   snapPoints,
@@ -293,8 +313,15 @@ export function Sheet({
             {bottom ? (
               <span aria-hidden="true" {...stylex.props(s.handle)} />
             ) : null}
-            <div data-cell-canvas-chrome="" {...stylex.props(s.header)}>
-              <Drawer.Title {...stylex.props(s.title)}>{title}</Drawer.Title>
+            <div
+              data-cell-canvas-chrome=""
+              {...stylex.props(s.header, hideTitle && s.headerTitleHidden)}
+            >
+              <Drawer.Title
+                {...stylex.props(hideTitle ? s.titleHidden : s.title)}
+              >
+                {title}
+              </Drawer.Title>
               {header ? (
                 <div {...stylex.props(s.headerExtra)}>{header}</div>
               ) : null}

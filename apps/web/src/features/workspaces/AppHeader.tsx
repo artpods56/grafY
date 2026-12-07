@@ -76,8 +76,10 @@ const s = stylex.create({
   spacer: { flex: 1, minWidth: "8px" },
   brand: {
     flexShrink: 0,
-    width: { default: "40px", [breakpoints.compact]: "44px" },
+    // Wide: the Project bar's Y box, so the first chevron lands the same way.
+    width: { default: "auto", [breakpoints.compact]: "44px" },
     height: { default: "32px", [breakpoints.compact]: "44px" },
+    paddingInline: { default: "4px 2px", [breakpoints.compact]: 0 },
     display: "grid",
     placeItems: "center",
     borderRadius: tokens.radiusMd,
@@ -202,7 +204,7 @@ export function AppHeader({
         aria-label={t("projects.title")}
         {...stylex.props(s.brand)}
       >
-        <BrandIcon size={20} alt="" />
+        <BrandIcon size={24} alt="" />
       </Link>
       {selected ? (
         <div {...stylex.props(s.wideOnly)}>

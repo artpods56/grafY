@@ -414,7 +414,7 @@ describe("the rows keep the Library's file naming", () => {
     // or a Run: the Run retired once the result was stored, and the artifact
     // outlives both.
     expect(libraryProvenanceLine(runItem)).toBe(
-      "Field ops · Site survey · GeoTIFF scan",
+      "Field ops › Site survey › GeoTIFF scan",
     );
   });
 
@@ -458,7 +458,7 @@ describe("file-type badges, renderable images, and category filtering", () => {
       ext: "TIF",
       typeLabel: "TIFF",
     });
-    expect(libraryFileRowMeta(tiff)).toBe("52 MB · TIFF");
+    expect(libraryFileRowMeta(tiff)).toEqual(["TIFF", "52 MB"]);
 
     const geo = item("map", {
       artifact_type: "geo.feature_collection@1",

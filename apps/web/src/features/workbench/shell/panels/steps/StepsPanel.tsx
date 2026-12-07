@@ -2,15 +2,24 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { CircleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { ConfirmDialog } from "../../dialogs/ConfirmDialog";
+import { ColumnHeader } from "../flow/ColumnHeader";
+import { FlowMark } from "../flow/FlowMark";
+import { PanelFooter } from "../flow/PanelFooter";
+import { EMPTY_SPINE_LANE } from "../flow/RailGutter";
+import {
+  PanelHeader,
+  PanelHeaderTab,
+  PanelHeaderTabs,
+  PanelHeaderTitle,
+} from "../panel-header";
 import type { PanelContext } from "../panel-module";
 import { PanelMessage } from "../PanelMessage";
 import { usePanelSheet } from "../panel-sheet";
@@ -22,6 +31,8 @@ import {
   type StepsFilter,
 } from "./steps-model";
 
+const AUTO_EXPAND_LIMIT = 5;
+
 const s = stylex.create({
   root: {
     flex: 1,
@@ -30,50 +41,41 @@ const s = stylex.create({
     flexDirection: "column",
     color: tokens.colorText,
   },
-  toolbar: {
+  body: {
+    flex: 1,
+    minHeight: 0,
+    overflowY: "auto",
+    display: "flex",
+    flexDirection: "column",
+    paddingBottom: tokens.space4,
+  },
+  attentionWrap: {
     display: "grid",
-    gap: tokens.space2,
+    gap: tokens.space1,
     paddingBlock: tokens.space2,
-    paddingInline: tokens.space3,
+    paddingInline: tokens.space2,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
   },
-  summary: {
-    margin: 0,
-    fontSize: tokens.fontSizeXs,
-    color: tokens.colorMuted,
-    fontVariantNumeric: "tabular-nums",
-  },
-  list: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    display: "grid",
-    alignContent: "start",
-    gap: "2px",
-    paddingInline: tokens.space2,
-    paddingBottom: tokens.space4,
-  },
   group: {
     margin: 0,
-    paddingTop: tokens.space3,
-    paddingBottom: tokens.space1,
-    paddingInline: "10px",
-    fontSize: tokens.fontSizeXs,
+    paddingBottom: "2px",
+    paddingInline: "6px",
+    fontSize: "10px",
     fontWeight: 600,
     color: tokens.colorMuted,
     textTransform: "uppercase",
-    letterSpacing: "0.04em",
+    letterSpacing: "0.05em",
   },
   attention: {
     display: "grid",
     gridTemplateColumns: "auto 1fr",
     gap: tokens.space2,
-    padding: "10px",
+    padding: "8px 10px",
     borderRadius: tokens.radiusSm,
     backgroundColor: tokens.colorDangerHover,
-    fontSize: tokens.fontSizeSm,
+    fontSize: tokens.fontSizeXs,
     lineHeight: 1.4,
   },
   attentionIcon: { color: tokens.colorDanger, paddingTop: "2px" },
@@ -85,6 +87,12 @@ const s = stylex.create({
     gap: tokens.space1,
     marginTop: "2px",
   },
+  railList: {
+    display: "grid",
+    alignContent: "start",
+    gap: 0,
+    paddingInlineStart: tokens.space2,
+  },
   empty: {
     display: "grid",
     justifyItems: "start",
@@ -92,6 +100,39 @@ const s = stylex.create({
     padding: tokens.space4,
   },
   emptyActions: { display: "flex", gap: tokens.space2 },
+  footerCount: {
+    color: tokens.colorText,
+    fontWeight: 500,
+  },
+  footerWarn: {
+    color: tokens.colorWarning,
+    fontWeight: 500,
+  },
+  footerDanger: {
+    color: tokens.colorDanger,
+    fontWeight: 500,
+  },
+  footerLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "2px",
+    paddingBlock: "1px",
+    paddingInline: "4px",
+    borderWidth: 0,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": tokens.colorHover,
+    },
+    color: {
+      default: tokens.colorMuted,
+      ":hover": tokens.colorTextEmphasis,
+    },
+    font: "inherit",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 500,
+    cursor: "pointer",
+  },
 });
 
 /** The rows' own buttons, for ↑/↓ between them. */
@@ -108,14 +149,17 @@ function moveFocus(list: HTMLElement | null, delta: number): boolean {
 }
 
 /**
- * The Steps panel (§7.5): the open Graph's steps in the order they run, Needs
- * attention first with one action per failure, and each step's stored
- * outputs. It replaces the interim Outputs list (the old Generated drawer).
+ * The Steps panel (§7.5): a live DAG flow spine in topological order,
+ * Needs attention above it, collapsible step outputs hanging off the spine,
+ * and a quiet status footer linked to Runs.
  */
 export function StepsPanel(panel: PanelContext) {
   const steps = panel.steps;
   const sheet = usePanelSheet();
   const [filter, setFilter] = React.useState<StepsFilter>("all");
+  const [toggledOutputs, setToggledOutputs] = React.useState<
+    ReadonlySet<string>
+  >(() => new Set());
   const [removing, setRemoving] = React.useState<{
     readonly nodeId: string;
     readonly itemIndex: number;
@@ -163,6 +207,21 @@ export function StepsPanel(panel: PanelContext) {
   }
 
   const rows = filterRows(model.rows, filter);
+  const hasFilterable =
+    model.attention.length > 0 ||
+    model.counts.outOfDate > 0 ||
+    filter !== "all";
+  const defaultExpanded = model.rows.length <= AUTO_EXPAND_LIMIT;
+  const workingRow = model.rows.find((row) => row.chip === "working") ?? null;
+
+  const toggleOutputs = (nodeId: string) => {
+    setToggledOutputs((current) => {
+      const next = new Set(current);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+  };
 
   const askRemove = (item: AttentionItem) => {
     if (item.removeItemIndex === null) return;
@@ -177,33 +236,40 @@ export function StepsPanel(panel: PanelContext) {
 
   return (
     <div {...stylex.props(s.root)}>
-      <div {...stylex.props(s.toolbar)}>
-        <p {...stylex.props(s.summary)}>{model.summary}</p>
-        <SegmentedControl<StepsFilter>
-          aria-label={t("steps.filter.label")}
-          size="sm"
-          value={filter}
-          onValueChange={setFilter}
-          options={[
-            { value: "all", label: t("steps.filter.all") },
-            { value: "attention", label: t("steps.filter.attention") },
-            { value: "outOfDate", label: t("steps.filter.outOfDate") },
-          ]}
-        />
-      </div>
-      <div
-        ref={listRef}
-        role="group"
-        aria-label={t("steps.list")}
-        {...stylex.props(s.list)}
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-          if (moveFocus(listRef.current, event.key === "ArrowDown" ? 1 : -1))
-            event.preventDefault();
-        }}
-      >
+      <PanelHeader>
+        {hasFilterable ? (
+          <PanelHeaderTabs label={t("steps.filter.label")}>
+            <PanelHeaderTab
+              selected={filter === "all"}
+              onSelect={() => setFilter("all")}
+              label={t("steps.filter.all")}
+              count={model.counts.steps}
+            />
+            {model.attention.length > 0 || filter === "attention" ? (
+              <PanelHeaderTab
+                selected={filter === "attention"}
+                onSelect={() => setFilter("attention")}
+                label={t("steps.filter.attention")}
+                count={model.attention.length}
+              />
+            ) : null}
+            {model.counts.outOfDate > 0 || filter === "outOfDate" ? (
+              <PanelHeaderTab
+                selected={filter === "outOfDate"}
+                onSelect={() => setFilter("outOfDate")}
+                label={t("steps.filter.outOfDate")}
+                count={model.counts.outOfDate}
+              />
+            ) : null}
+          </PanelHeaderTabs>
+        ) : (
+          <PanelHeaderTitle>{model.summary}</PanelHeaderTitle>
+        )}
+      </PanelHeader>
+
+      <div {...stylex.props(s.body)}>
         {model.attention.length > 0 && filter !== "outOfDate" ? (
-          <>
+          <div {...stylex.props(s.attentionWrap)}>
             <h3 {...stylex.props(s.group)}>{t("steps.attention")}</h3>
             {model.attention.map((item) => (
               <div
@@ -274,23 +340,95 @@ export function StepsPanel(panel: PanelContext) {
                 </span>
               </div>
             ))}
-            <h3 {...stylex.props(s.group)}>{t("steps.all")}</h3>
-          </>
+          </div>
         ) : null}
-        {rows.length === 0 ? (
-          <PanelMessage>{t("steps.filter.none")}</PanelMessage>
-        ) : (
-          rows.map((row) => (
-            <StepRow
-              key={row.id}
-              row={row}
-              panel={panel}
-              steps={steps}
-              onShow={() => show(row.id)}
-            />
-          ))
-        )}
+
+        <ColumnHeader
+          left={t("steps.col.step")}
+          right={t("steps.col.status")}
+        />
+
+        <div
+          ref={listRef}
+          role="group"
+          aria-label={t("steps.list")}
+          {...stylex.props(s.railList)}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            if (moveFocus(listRef.current, event.key === "ArrowDown" ? 1 : -1))
+              event.preventDefault();
+          }}
+        >
+          {rows.length === 0 ? (
+            <PanelMessage>{t("steps.filter.none")}</PanelMessage>
+          ) : (
+            rows.map((row, index) => {
+              const outputsExpanded = toggledOutputs.has(row.id)
+                ? !defaultExpanded
+                : defaultExpanded;
+              return (
+                <StepRow
+                  key={row.id}
+                  row={row}
+                  spine={filter === "all" ? row.spine : EMPTY_SPINE_LANE}
+                  outputsExpanded={outputsExpanded}
+                  onToggleOutputs={() => toggleOutputs(row.id)}
+                  isLast={index === rows.length - 1}
+                  panel={panel}
+                  steps={steps}
+                  onShow={() => show(row.id)}
+                />
+              );
+            })
+          )}
+        </div>
       </div>
+
+      <PanelFooter
+        dataAttr="data-steps-footer"
+        left={
+          workingRow ? (
+            <>
+              <FlowMark state="working" />
+              <span>
+                {t("steps.footer.working", { step: workingRow.title })}
+              </span>
+            </>
+          ) : (
+            <>
+              <span {...stylex.props(s.footerCount)}>
+                {t("steps.count", { count: model.counts.steps })}
+              </span>
+              {model.counts.failed > 0 ? (
+                <span {...stylex.props(s.footerDanger)}>
+                  {t("steps.failedCount", { count: model.counts.failed })}
+                </span>
+              ) : model.counts.outOfDate > 0 ? (
+                <span {...stylex.props(s.footerWarn)}>
+                  {t("steps.outOfDateCount", {
+                    count: model.counts.outOfDate,
+                  })}
+                </span>
+              ) : null}
+            </>
+          )
+        }
+        right={
+          workingRow?.progress ? (
+            <span>{workingRow.progress}</span>
+          ) : (
+            <button
+              type="button"
+              onClick={steps.onShowRuns}
+              {...stylex.props(s.footerLink)}
+            >
+              <ChevronRight size={12} aria-hidden="true" />
+              <span>{t("steps.footer.runs")}</span>
+            </button>
+          )
+        }
+      />
+
       <ConfirmDialog
         open={removing !== null}
         title={removing?.title ?? ""}

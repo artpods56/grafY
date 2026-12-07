@@ -843,7 +843,7 @@ describe("LibraryPanel", () => {
     );
     expect(tile).not.toBeNull();
     expect(tile!.textContent).toContain("Library / Fieldwork / September");
-    expect(tile!.textContent).toContain("Sales · Resize");
+    expect(tile!.textContent).toContain("Sales › Resize");
     expect(tile!.querySelector("pre")?.textContent).toContain("plot(x),y(x)");
   });
 
@@ -882,7 +882,7 @@ describe("LibraryPanel", () => {
     expect(
       fileRow("artifact-upload").querySelector("[data-in-project]")
         ?.textContent,
-    ).toBe("In this project");
+    ).toBe("In project");
     expect(
       fileRow("artifact-run").querySelector("[data-in-project]"),
     ).toBeNull();
@@ -1184,7 +1184,7 @@ describe("LibraryPanel", () => {
     const row = fileRow("artifact-tiff");
     expect(row.querySelector("img")).toBeNull();
     expect(row.textContent).toContain("TIF");
-    expect(row.textContent).toContain("52 MB · TIFF");
+    expect(row.textContent).toContain("TIFF52 MB");
   });
 
   it("shows quick type filter chips when multiple categories exist and filters rows", async () => {

@@ -129,4 +129,6 @@ export const tokens = stylex.defineVars({
   lineHeightTight: "1.25",
   /** Running text: rows with a sub-line, notices, dialog bodies. */
   lineHeightBody: "1.45",
+  /** Monospace stack for technical IDs, hosts, and tabular timing. */
+  fontMono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
 });

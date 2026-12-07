@@ -5,6 +5,7 @@ import type { PreflightBlock } from "../../run/run-preflight";
 import {
   engineHost,
   filterRows,
+  spineLanes,
   stepChip,
   stepsModel,
   topologicalOrder,
@@ -64,6 +65,80 @@ describe("topologicalOrder", () => {
     const nodes = [node("a", 0, 0), node("b", 0, 10)];
     const order = topologicalOrder(nodes, [edge("a", "b"), edge("b", "a")]);
     expect(order.map((n) => n.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("spineLanes", () => {
+  it("links adjacent rows on the main spine and breaks between independent branches", () => {
+    const lanes = spineLanes(
+      [{ id: "a" }, { id: "b" }, { id: "c" }],
+      [edge("a", "b")],
+    );
+    expect(lanes).toEqual([
+      {
+        above: false,
+        below: true,
+        busIn: false,
+        busOut: false,
+        busThrough: false,
+      },
+      {
+        above: true,
+        below: false,
+        busIn: false,
+        busOut: false,
+        busThrough: false,
+      },
+      {
+        above: false,
+        below: false,
+        busIn: false,
+        busOut: false,
+        busThrough: false,
+      },
+    ]);
+  });
+
+  it("routes skip-edges through the bus lane and ignores disabled or unknown edges", () => {
+    const lanes = spineLanes(
+      [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }],
+      [
+        edge("a", "b"),
+        edge("a", "d"),
+        { source: "b", target: "c", enabled: false },
+        edge("engine-1", "a"),
+      ],
+    );
+    expect(lanes).toEqual([
+      {
+        above: false,
+        below: true,
+        busIn: false,
+        busOut: true,
+        busThrough: false,
+      },
+      {
+        above: true,
+        below: false,
+        busIn: false,
+        busOut: false,
+        busThrough: true,
+      },
+      {
+        above: false,
+        below: false,
+        busIn: false,
+        busOut: false,
+        busThrough: true,
+      },
+      {
+        above: false,
+        below: false,
+        busIn: true,
+        busOut: false,
+        busThrough: false,
+      },
+    ]);
   });
 });
 

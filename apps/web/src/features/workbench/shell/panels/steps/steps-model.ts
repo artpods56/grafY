@@ -78,7 +78,23 @@ export type StepChip =
 
 export interface EngineLine {
   readonly id: string;
+  readonly title: string;
+  readonly host: string | null;
+  readonly key: EngineKeyState["kind"] | null;
   readonly text: string;
+}
+
+export interface SpineLane {
+  /** Direct edge from the immediately previous row on the main spine. */
+  readonly above: boolean;
+  /** Direct edge to the immediately next row on the main spine. */
+  readonly below: boolean;
+  /** Skip-edge arriving from an earlier non-adjacent row via the bus lane. */
+  readonly busIn: boolean;
+  /** Skip-edge leaving to a later non-adjacent row via the bus lane. */
+  readonly busOut: boolean;
+  /** A skip-edge from above passes through this row on the bus lane. */
+  readonly busThrough: boolean;
 }
 
 export interface StepRowModel {
@@ -89,6 +105,8 @@ export interface StepRowModel {
   readonly engines: readonly EngineLine[];
   /** "57 of 200 pages", or with failures "198 of 200 pages · 2 failed". */
   readonly progress: string | null;
+  /** Active mapped-step item count (null unless working with known items). */
+  readonly items: { readonly done: number; readonly total: number } | null;
   readonly reason: string | null;
   readonly calleeGraphId: string | null;
   readonly calleeName: string | null;
@@ -103,6 +121,8 @@ export interface StepRowModel {
   readonly engineMissingKey: string | null;
   /** The step has an empty engine input. */
   readonly needsEngine: boolean;
+  /** DAG spine connector geometry for this row in unfiltered topological order. */
+  readonly spine: SpineLane;
 }
 
 /** The command an attention row's button runs. */
@@ -212,6 +232,48 @@ export function topologicalOrder(
   return [...out, ...rest];
 }
 
+/**
+ * Computes two-lane DAG spine geometry over topologically ordered rows:
+ * - Main lane: connects adjacent rows (i → i+1) when a direct enabled edge joins them.
+ * - Bus lane: carries skip-edges (i → j where j > i+1) via out-elbow / through / in-elbow.
+ * Edges involving engines or nodes outside `rows` are ignored.
+ */
+export function spineLanes(
+  rows: readonly { readonly id: string }[],
+  edges: readonly StepsModelEdge[],
+): SpineLane[] {
+  const indexById = new Map(rows.map((row, index) => [row.id, index]));
+  const lanes = rows.map(() => ({
+    above: false,
+    below: false,
+    busIn: false,
+    busOut: false,
+    busThrough: false,
+  }));
+  for (const edge of edges) {
+    if (!edge.enabled) continue;
+    const from = indexById.get(edge.source);
+    const to = indexById.get(edge.target);
+    if (from === undefined || to === undefined || from >= to) continue;
+    if (to === from + 1) {
+      const sourceLane = lanes[from];
+      const targetLane = lanes[to];
+      if (sourceLane) sourceLane.below = true;
+      if (targetLane) targetLane.above = true;
+    } else {
+      const sourceLane = lanes[from];
+      const targetLane = lanes[to];
+      if (sourceLane) sourceLane.busOut = true;
+      if (targetLane) targetLane.busIn = true;
+      for (let k = from + 1; k < to; k += 1) {
+        const throughLane = lanes[k];
+        if (throughLane) throughLane.busThrough = true;
+      }
+    }
+  }
+  return lanes;
+}
+
 function keyWord(key: EngineKeyState | undefined): string | null {
   if (!key) return null;
   if (key.kind === "configured") return t("steps.key.ok");
@@ -271,14 +333,18 @@ export function stepsModel(input: StepsModelInput): StepsModel {
     blocksOf.set(block.nodeId, [...(blocksOf.get(block.nodeId) ?? []), block]);
   }
 
+  const lanes = spineLanes(ordered, edges);
   const rows: StepRowModel[] = [];
   const attention: AttentionItem[] = [];
-  for (const node of ordered) {
+  for (const [rowIdx, node] of ordered.entries()) {
     const state = states?.[node.id];
     const chip = stepChip(state, loaded);
     const engines = enginesOf(node.id);
     const engineLines = engines.map((engine) => ({
       id: engine.id,
+      title: engine.title,
+      host: engine.host ?? null,
+      key: keys[engine.id]?.kind ?? null,
       text: [engine.title, keyWord(keys[engine.id]), engine.host ?? null]
         .filter((part): part is string => Boolean(part))
         .join(" · "),
@@ -289,7 +355,8 @@ export function stepsModel(input: StepsModelInput): StepsModel {
     const kind = node.kind === "engine" ? "step" : node.kind;
 
     let progress: string | null = null;
-    const items = chip === "working" ? input.itemsOf?.(node.id) : null;
+    const items =
+      chip === "working" ? (input.itemsOf?.(node.id) ?? null) : null;
     if (items) progress = t("steps.progress", items);
 
     let reason: string | null = null;
@@ -391,6 +458,7 @@ export function stepsModel(input: StepsModelInput): StepsModel {
       chip,
       engines: engineLines,
       progress,
+      items,
       reason,
       calleeGraphId: node.calleeGraphId ?? null,
       calleeName: node.calleeName ?? null,
@@ -400,6 +468,13 @@ export function stepsModel(input: StepsModelInput): StepsModel {
       itemsFailed,
       engineMissingKey,
       needsEngine: own.some((block) => block.kind === "missing_engine"),
+      spine: lanes[rowIdx] ?? {
+        above: false,
+        below: false,
+        busIn: false,
+        busOut: false,
+        busThrough: false,
+      },
     });
   }
 

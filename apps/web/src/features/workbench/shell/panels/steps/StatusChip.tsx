@@ -3,63 +3,24 @@ import * as stylex from "@stylexjs/stylex";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { FlowMark } from "../flow/FlowMark";
 import type { StepChip } from "./steps-model";
-
-const spin = stylex.keyframes({
-  from: { transform: "rotate(0deg)" },
-  to: { transform: "rotate(360deg)" },
-});
 
 const s = stylex.create({
   chip: {
     flexShrink: 0,
-    height: "20px",
     display: "inline-flex",
     alignItems: "center",
-    gap: "5px",
-    paddingInline: "7px",
-    borderRadius: "999px",
+    gap: "4px",
     fontSize: tokens.fontSizeXs,
     fontWeight: 500,
-    lineHeight: 1,
+    lineHeight: 1.2,
     whiteSpace: "nowrap",
     color: tokens.colorText,
+    fontVariantNumeric: "tabular-nums",
   },
-  dot: {
-    width: "6px",
-    height: "6px",
-    borderRadius: "50%",
-    boxSizing: "border-box",
-  },
-  upToDate: { backgroundColor: tokens.colorSuccessSoft },
-  upToDateDot: { backgroundColor: tokens.colorSuccess },
-  outOfDate: { backgroundColor: tokens.colorWarningSoft },
-  outOfDateDot: { backgroundColor: tokens.colorWarning },
-  notRun: { color: tokens.colorMuted },
-  notRunDot: {
-    borderWidth: "1.5px",
-    borderStyle: "solid",
-    borderColor: tokens.colorSubtle,
-  },
-  waiting: { backgroundColor: tokens.colorInfoSoft },
-  waitingDot: { backgroundColor: tokens.colorInfo },
-  working: { backgroundColor: tokens.colorInfoSoft },
-  workingDot: {
-    width: "8px",
-    height: "8px",
-    borderWidth: "1.5px",
-    borderStyle: "solid",
-    borderColor: tokens.colorInfo,
-    borderTopColor: "transparent",
-    animationName: spin,
-    animationDuration: "900ms",
-    animationIterationCount: "infinite",
-    animationTimingFunction: "linear",
-    "@media (prefers-reduced-motion: reduce)": { animationName: "none" },
-  },
-  failed: { backgroundColor: tokens.colorDangerHover },
-  failedDot: { backgroundColor: tokens.colorDanger },
-  loading: { color: tokens.colorSubtle },
+  muted: { color: tokens.colorMuted },
+  subtle: { color: tokens.colorSubtle },
 });
 
 const LABEL = {
@@ -72,32 +33,26 @@ const LABEL = {
   loading: () => t("steps.chip.loading"),
 } as const satisfies Record<StepChip, () => string>;
 
-const CHIP = {
-  upToDate: [s.upToDate, s.upToDateDot],
-  outOfDate: [s.outOfDate, s.outOfDateDot],
-  notRun: [s.notRun, s.notRunDot],
-  waiting: [s.waiting, s.waitingDot],
-  working: [s.working, s.workingDot],
-  failed: [s.failed, s.failedDot],
-  loading: [s.loading, null],
-} as const;
-
 /**
- * A step's state as a 20px pill (§10.5): a 6px dot and a word, so colour is
- * never the only signal.
+ * Pill-free step status readout: optional `FlowMark` plus plain high-contrast
+ * text. When the row's spine gutter already renders the `FlowMark`, pass
+ * `showMark={false}` so the status column aligns cleanly without doubling marks.
  */
 export function StatusChip({
   chip,
   label,
+  showMark = true,
 }: {
   readonly chip: StepChip;
   /** Other words for the same state ("Processed" in the Files panel). */
   readonly label?: string;
+  readonly showMark?: boolean;
 }) {
-  const [fill, dot] = CHIP[chip];
+  const toneStyle =
+    chip === "notRun" ? s.muted : chip === "loading" ? s.subtle : null;
   return (
-    <span data-status-chip={chip} {...stylex.props(s.chip, fill)}>
-      {dot ? <span aria-hidden="true" {...stylex.props(s.dot, dot)} /> : null}
+    <span data-status-chip={chip} {...stylex.props(s.chip, toneStyle)}>
+      {showMark ? <FlowMark state={chip} /> : null}
       {label ?? LABEL[chip]()}
     </span>
   );

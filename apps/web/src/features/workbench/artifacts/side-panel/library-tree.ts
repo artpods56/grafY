@@ -498,8 +498,8 @@ export function libraryProvenanceLine(item: PlacedLibraryItem): string {
   if (provenance.source === "authored") return "Saved from canvas";
   if (provenance.source === "upload") {
     return provenance.original_filename
-      ? `uploaded · ${provenance.original_filename}`
-      : "uploaded";
+      ? `Uploaded as ${provenance.original_filename}`
+      : "Uploaded";
   }
   // The item names the node it came from. It does not name a Run: the Run was
   // the demand that made that result fresh and is retired, while the result and
@@ -509,7 +509,7 @@ export function libraryProvenanceLine(item: PlacedLibraryItem): string {
     provenance.graph_title,
     provenance.node_title,
   ].filter((part): part is string => Boolean(part));
-  return parts.join(" · ");
+  return parts.join(" › ");
 }
 
 export function formatLibraryByteSize(
@@ -588,11 +588,14 @@ const LIBRARY_SOURCE_LABELS = {
   authored: "saved from canvas",
 } satisfies Record<PlacedLibraryItem["provenance"]["source"], string>;
 
-/** Compact 2-line row metadata for the subsidebar: size and format (e.g. `791 KB · JPEG`). */
-export function libraryFileRowMeta(item: PlacedLibraryItem): string {
+/**
+ * A file row's second line, format then size (`JPEG`, `791 KB`): the row sets
+ * them apart with space, not a separator.
+ */
+export function libraryFileRowMeta(item: PlacedLibraryItem): readonly string[] {
   const size = formatLibraryByteSize(item.artifact.byte_size);
   const { typeLabel } = libraryFileBadge(item);
-  return size ? `${size} · ${typeLabel}` : typeLabel;
+  return size ? [typeLabel, size] : [typeLabel];
 }
 
 /** "New folder", or the first "New folder N" no sibling already uses. */
