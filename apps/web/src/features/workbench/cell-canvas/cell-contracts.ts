@@ -436,7 +436,10 @@ export interface ArtifactStackItem {
   artifactId: string;
   /** The item's artifact ref so spread slots can render its artifact view. */
   artifact?: ArtifactRef;
+  /** The stored picture, for the focus view that zooms into it. */
   imageUrl?: string | null;
+  /** A smaller picture for a spread slot; falls back to `imageUrl`. */
+  thumbnailUrl?: string | null;
   label: string;
   byteSizeLabel?: string;
 }

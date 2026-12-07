@@ -145,3 +145,47 @@ async def test_small_inline_content_without_size_metadata_remains_available() ->
     assert await _consume(await service.open_content(artifact)) == (
         b'{\n  "value": "legacy"\n}\n'
     )
+
+
+def _content_service() -> ArtifactContentService:
+    return ArtifactContentService(
+        InMemoryUnitOfWork(), cast(FileStoragePort, TrackingStorage(b""))
+    )
+
+
+def _stored(
+    *,
+    artifact_type: str = "image.raster",
+    schema_version: int = 1,
+    sha256: str | None = "c" * 64,
+    inline_payload: dict[str, object] | None = None,
+) -> ArtifactObject:
+    return ArtifactObject(
+        workspace_id=UUID("00000000-0000-0000-0000-000000000007"),
+        artifact_type=artifact_type,
+        schema_version=schema_version,
+        content_type="image/png",
+        bucket="artifacts",
+        object_key="images/a.png",
+        sha256=sha256,
+        inline_payload=inline_payload,
+    )
+
+
+def test_stored_bytes_are_validated_by_their_digest() -> None:
+    assert _content_service().content_etag(_stored()) == '"' + "c" * 64 + '"'
+
+
+def test_content_without_a_digest_has_no_validator() -> None:
+    assert _content_service().content_etag(_stored(sha256=None)) is None
+
+
+def test_derived_content_has_no_validator() -> None:
+    service = _content_service()
+    table = _stored(
+        artifact_type=TABLE_DATA.key.id,
+        schema_version=TABLE_DATA.key.schema_version,
+    )
+    assert service.content_etag(table) is None
+    inline = _stored(inline_payload={"a": 1})
+    assert service.content_etag(inline) is None

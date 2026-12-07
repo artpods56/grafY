@@ -20,6 +20,7 @@ import {
 import { Button, ButtonLink, IconButton } from "@/components/ui/button";
 import {
   artifactContentUrl,
+  artifactThumbnailUrl,
   type LibraryFolder,
   type PlacedLibraryItem,
 } from "@/lib/api";
@@ -32,6 +33,7 @@ import { useArtifactTypeCatalog } from "../use-artifact-type-catalog";
 import {
   formatLibraryByteSize,
   isBrowserRenderableImage,
+  isThumbnailableImage,
   isItemText,
   libraryFileBadge,
   libraryFileDisplayName,
@@ -76,6 +78,9 @@ export function LibraryArtifactTile({
 }) {
   const name = libraryFileDisplayName(item);
   const contentUrl = artifactContentUrl(workspaceId, item.artifact.content_url);
+  const previewUrl = isThumbnailableImage(item)
+    ? artifactThumbnailUrl(workspaceId, item.artifact.artifact_id, 512)
+    : contentUrl;
   // An item remembers the node instance it was saved from, not the Run that
   // happened to make that result fresh: the Run is gone, the instance is not.
   const { provenance } = item;
@@ -126,12 +131,12 @@ export function LibraryArtifactTile({
         </span>
 
         {isBrowserRenderableImage(item) &&
-        contentUrl !== null &&
+        previewUrl !== null &&
         !imageFailed ? (
           <span {...stylex.props(s.imageFrame)}>
             {/* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */}
             <img
-              src={contentUrl}
+              src={previewUrl}
               alt={`Preview of ${name}`}
               decoding="async"
               onError={() => setImageFailed(true)}

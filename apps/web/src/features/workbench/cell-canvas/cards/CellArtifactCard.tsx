@@ -27,11 +27,13 @@ import { IconButton } from "@/components/ui/button";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
 import {
+  artifactInlineContentUrl,
   createArtifact,
   createdArtifactToRef,
   type ArtifactRef,
 } from "@/lib/api";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
+import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { GeoMapArtifactRenderer } from "../../artifacts/geo-map-artifact-renderer";
@@ -1744,6 +1746,28 @@ function LiveCardText({
 }
 
 /**
+ * The picture a plate paints. The card shows a thumbnail, but the focus view
+ * zooms and pans, so it asks for the stored picture of a single artifact.
+ * Surfaces without a workspace (sandbox, mock graphs) keep what they were given.
+ */
+export function plateImageUrl(
+  surface: ArtifactCardSurfaceData,
+  focused: boolean,
+): string | null | undefined {
+  const { workspaceId, artifact } = surface;
+  if (!focused || !workspaceId || !artifact || (surface.itemCount ?? 1) > 1) {
+    return surface.imageUrl;
+  }
+  if (surface.previewKind === "pdf") {
+    return pdfPageUrl(pdfPath(workspaceId, artifact.artifact_id), 0);
+  }
+  if (surface.previewKind === "image") {
+    return artifactInlineContentUrl(workspaceId, artifact.artifact_id);
+  }
+  return surface.imageUrl;
+}
+
+/**
  * Shared artifact plate body for both `CellArtifactCard` and open items in
  * `CellArtifactSequenceSpread`. Every `ArtifactPreviewKind` resolves here so
  * expanded sequence items use the same renderers as single cards.
@@ -1904,7 +1928,7 @@ function ArtifactPreview({
     case "image":
       return (
         <ImageCardPreview
-          imageUrl={surface.imageUrl}
+          imageUrl={plateImageUrl(surface, focused)}
           alt={alt}
           dimensionsLabel={surface.dimensionsLabel}
           showDimensions={(surface.itemCount ?? 1) <= 1}
@@ -1972,7 +1996,7 @@ function ArtifactPreview({
       if (surface.imageUrl) {
         return (
           <ImageCardPreview
-            imageUrl={surface.imageUrl}
+            imageUrl={plateImageUrl(surface, focused)}
             alt={alt}
             dimensionsLabel={surface.dimensionsLabel}
             showDimensions={(surface.itemCount ?? 1) <= 1}

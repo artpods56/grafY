@@ -4,6 +4,7 @@ import {
   artifactContentUrl,
   artifactDownloadUrl,
   artifactInlineContentUrl,
+  artifactThumbnailUrl,
   getArtifactGeoRender,
   getArtifactTableCell,
   getArtifactTablePage,
@@ -245,6 +246,17 @@ describe("artifact download URLs", () => {
     );
     expect(artifactDownloadUrl(WORKSPACE_ID, "artifact-1", "txt")).toBe(
       "/api/v1/workspaces/workspace%2F1/artifacts/artifact-1/download?format=txt",
+    );
+  });
+});
+
+describe("artifact thumbnail URLs", () => {
+  it("names the edge and page under the workspace-scoped API base", () => {
+    expect(artifactThumbnailUrl(WORKSPACE_ID, "artifact-1", 256)).toBe(
+      "/api/v1/workspaces/workspace%2F1/artifacts/artifact-1/thumbnail?edge=256&page=0",
+    );
+    expect(artifactThumbnailUrl(WORKSPACE_ID, "artifact 2", 128, 3)).toBe(
+      "/api/v1/workspaces/workspace%2F1/artifacts/artifact%202/thumbnail?edge=128&page=3",
     );
   });
 });

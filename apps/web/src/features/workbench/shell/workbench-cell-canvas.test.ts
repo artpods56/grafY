@@ -2,6 +2,7 @@ import { assert, describe, expect, it } from "vitest";
 
 import {
   artifactInlineContentUrl,
+  artifactThumbnailUrl,
   type ArtifactTypeSpec,
   type NodeRegistry,
   type NodeSpec,
@@ -1514,16 +1515,23 @@ describe("artifact card pictures", () => {
       artifactViewerEdges: pictureViewers.edges,
       artifactViewerNodes: pictureViewers.nodes,
     });
+  /** The stored picture, which the focus view and a spread's pages show. */
   const url = (id: string) => artifactInlineContentUrl("ws", id);
+  /** What a card plate paints: a thumbnail, not the stored file. */
+  const plate = (id: string) => artifactThumbnailUrl("ws", id, 1024);
+  /** A card back peeking out from behind the plate. */
+  const peek = (id: string) => artifactThumbnailUrl("ws", id, 256);
 
-  it("names each PNG and JPEG card's bytes through the workspace", () => {
+  it("shows each PNG and JPEG card through a thumbnail from the workspace", () => {
     const { surfaceById } = build("ws");
     expect(surfaceById.png).toMatchObject({
       previewKind: "image",
-      imageUrl: url("p 1"),
+      imageUrl: plate("p 1"),
+      workspaceId: "ws",
+      artifact: { artifact_id: "p 1" },
     });
     expect(surfaceById.jpeg).toMatchObject({
-      imageUrl: url("j"),
+      imageUrl: plate("j"),
     });
   });
 
@@ -1531,7 +1539,7 @@ describe("artifact card pictures", () => {
     const { graph: fitted } = build(
       "ws",
       undefined,
-      new Map([[url("p 1"), { width: 1200, height: 1600 }]]),
+      new Map([[plate("p 1"), { width: 1200, height: 1600 }]]),
     );
     const pngCard = fitted.cards.find((card) => card.id === "png");
     expect(pngCard?.widthCells).toBe(10);
@@ -1833,15 +1841,15 @@ describe("artifact card pictures", () => {
     expect(build("ws").surfaceById.follow).toMatchObject({
       previewKind: "image",
       artifactTypeId: "file.png",
-      imageUrl: url("live"),
+      imageUrl: plate("live"),
     });
   });
 
   it("gives a sequence its first picture and the next two", () => {
     const pages = build("ws").surfaceById.pages;
     expect(pages).toMatchObject({
-      imageUrl: url("s1"),
-      stackImageUrls: [url("s2"), url("s3")],
+      imageUrl: plate("s1"),
+      stackImageUrls: [peek("s2"), peek("s3")],
       itemCount: 4,
     });
   });
@@ -1934,6 +1942,7 @@ describe("artifact card pictures", () => {
             schema_version: 1,
           },
           imageUrl: url("s1"),
+          thumbnailUrl: artifactThumbnailUrl("ws", "s1", 512),
           label: "#1",
         },
         {
@@ -1944,6 +1953,7 @@ describe("artifact card pictures", () => {
             schema_version: 1,
           },
           imageUrl: url("s2"),
+          thumbnailUrl: artifactThumbnailUrl("ws", "s2", 512),
           label: "page-2.png",
           byteSizeLabel: "10 B",
         },
@@ -1955,6 +1965,7 @@ describe("artifact card pictures", () => {
             schema_version: 1,
           },
           imageUrl: url("s3"),
+          thumbnailUrl: artifactThumbnailUrl("ws", "s3", 512),
           label: "#3",
         },
         {
@@ -1965,6 +1976,7 @@ describe("artifact card pictures", () => {
             schema_version: 1,
           },
           imageUrl: url("s4"),
+          thumbnailUrl: artifactThumbnailUrl("ws", "s4", 512),
           label: "#4",
         },
       ],
@@ -1972,7 +1984,7 @@ describe("artifact card pictures", () => {
     // Without a workspace the tiles keep their names and drop the pictures.
     expect(build(null).surfaceById.pages).toMatchObject({
       stackItems: [
-        { artifactId: "s1", imageUrl: null, label: "#1" },
+        { artifactId: "s1", imageUrl: null, thumbnailUrl: null, label: "#1" },
         { artifactId: "s2", imageUrl: null, label: "#2" },
         { artifactId: "s3", imageUrl: null, label: "#3" },
         { artifactId: "s4", imageUrl: null, label: "#4" },
@@ -2045,19 +2057,20 @@ describe("artifact card pictures", () => {
     });
     expect(ready.surfaceById["pdf-card"]).toMatchObject({
       previewKind: "pdf",
-      imageUrl: expect.stringContaining(
-        "/v1/workspaces/ws/artifacts/doc-1/pdf/pages/0",
-      ),
+      imageUrl: artifactThumbnailUrl("ws", "doc-1", 1024, 0),
       stackImageUrls: [
-        expect.stringContaining(
-          "/v1/workspaces/ws/artifacts/doc-1/pdf/pages/1",
-        ),
-        expect.stringContaining(
-          "/v1/workspaces/ws/artifacts/doc-1/pdf/pages/2",
-        ),
+        artifactThumbnailUrl("ws", "doc-1", 256, 1),
+        artifactThumbnailUrl("ws", "doc-1", 256, 2),
       ],
       stackItems: [
-        { artifactId: "doc-1:page-0", label: "Page 1" },
+        {
+          artifactId: "doc-1:page-0",
+          // The focus view pages through the stored rasters, not thumbnails.
+          imageUrl: expect.stringContaining(
+            "/v1/workspaces/ws/artifacts/doc-1/pdf/pages/0",
+          ),
+          label: "Page 1",
+        },
         { artifactId: "doc-1:page-1", label: "Page 2" },
         { artifactId: "doc-1:page-2", label: "Page 3" },
         { artifactId: "doc-1:page-3", label: "Page 4" },
