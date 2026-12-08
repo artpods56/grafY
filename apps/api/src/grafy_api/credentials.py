@@ -192,8 +192,10 @@ class CredentialService:
         filters: dict[str, list[str]] = {}
         for name in self.curatable_fields(record.provider_kind):
             values = stored.get(name)
-            if isinstance(values, list) and values:
-                filters[name] = [value for value in values if isinstance(value, str)]
+            if isinstance(values, list):
+                filters[name] = [
+                    value for value in values if isinstance(value, str)
+                ]
         return filters
 
     def _normalize_filters(
@@ -218,8 +220,7 @@ class CredentialService:
                 if not value.isprintable() or len(value) > MAX_CURATED_OPTION_LENGTH:
                     raise CredentialValueError("Invalid curated option")
                 unique[value] = None
-            if unique:
-                normalized[name] = list(unique)
+            normalized[name] = list(unique)
         return normalized
 
     @staticmethod

@@ -542,6 +542,47 @@ describe("WorkspaceSettings", () => {
     expect(panel.textContent).toContain("Curated options saved.");
   });
 
+  it("saves an unchecked-everything selection as no models, not the catalog", async () => {
+    mocks.listCredentials.mockResolvedValue([
+      credential({
+        curatable_fields: ["model"],
+        field_option_filters: { model: ["custom/legacy"] },
+      }),
+    ]);
+    mocks.updateCredential.mockResolvedValue(credential());
+    const container = await renderSettings();
+    const panel = container.querySelector("#keys")!;
+    await React.act(async () =>
+      panel
+        .querySelector<HTMLButtonElement>('[aria-label="Edit Team key"]')
+        ?.click(),
+    );
+    const form = panel.querySelector<HTMLFormElement>("form");
+    if (!form) throw new Error("Missing credential edit form");
+    expect(form.textContent).toContain("1 selected");
+    const option = form.querySelector<HTMLElement>('[role="checkbox"]');
+    await React.act(async () => option?.click());
+    // Unchecking the last curated row removes the row itself.
+    expect(option?.isConnected).toBe(false);
+    expect(form.textContent).toContain("None selected");
+    expect(form.textContent).toContain("Use all models");
+    await React.act(async () =>
+      form.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(),
+    );
+    expect(mocks.updateCredential).toHaveBeenCalledWith(
+      "workspace-1",
+      "team-key",
+      {
+        label: null,
+        value: null,
+        verify: true,
+        save_if_unverified: false,
+        field_option_filters: { model: [] },
+      },
+    );
+    expect(panel.textContent).toContain("Curated options saved.");
+  });
+
   it("says so when no credential is saved yet", async () => {
     const container = await renderSettings();
     const panel = container.querySelector("#keys");

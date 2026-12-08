@@ -9,7 +9,15 @@ type Catalog =
   | { kind: "loaded"; result: NodeFieldOptions }
   | { kind: "failed" };
 
+/**
+ * What the key offers for this field. `all` leaves the field uncurated, so
+ * nodes fall back to the provider's live catalog; `curated` offers exactly
+ * `selected`, which may be empty: a key can deliberately offer nothing.
+ */
+export type FieldCurationMode = "all" | "curated";
+
 export interface CredentialFieldOptionsState {
+  mode: FieldCurationMode;
   selected: readonly string[];
   query: string;
   catalog: Catalog;
@@ -57,13 +65,17 @@ export function credentialFieldOptionsReducer(
       if (!action.checked) {
         return {
           ...state,
+          mode: "curated",
           selected: state.selected.filter((value) => value !== action.value),
         };
       }
-      return canAddOption(state.selected, action.value)
-        ? { ...state, selected: [...state.selected, action.value] }
-        : state;
+      if (!canAddOption(state.selected, action.value)) return state;
+      return {
+        ...state,
+        mode: "curated",
+        selected: [...state.selected, action.value],
+      };
     case "clear":
-      return { ...state, selected: [] };
+      return { ...state, mode: "all", selected: [] };
   }
 }

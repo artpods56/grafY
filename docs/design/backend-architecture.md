@@ -288,8 +288,8 @@ the saved credential and its bound configuration. Workspace members who can
 manage secrets can load that catalog. Curated suggestions are stored separately
 from the sealed payload and verification state. A node bound to the credential
 offers the curated values by default and can request the live catalog through
-its own callback. Clearing a curated field restores the live catalog as its
-default.
+its own callback. An explicitly empty curated list offers nothing; only
+removing the curation restores the live catalog as its default.
 
 The node secret resolver follows the Graph's binding to a Workspace credential
 or an explicitly selected deployment default. An unbound slot cannot resolve a

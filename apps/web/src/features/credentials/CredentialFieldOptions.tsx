@@ -61,6 +61,11 @@ function optionInputName(fieldName: string) {
   return `curated:${fieldName}`;
 }
 
+/** Marks a field the person explicitly returned to the provider's catalog. */
+function clearInputName(fieldName: string) {
+  return `curated-clear:${fieldName}`;
+}
+
 export function readFieldOptionFilters(
   data: FormData,
   fields: readonly string[],
@@ -70,9 +75,15 @@ export function readFieldOptionFilters(
     const values = data
       .getAll(optionInputName(name))
       .filter((value) => typeof value === "string");
-    return { name, values };
+    return {
+      name,
+      values,
+      cleared: data.getAll(clearInputName(name)).length > 0,
+    };
   });
-  const changed = filters.some(({ name, values }) => {
+  const changed = filters.some(({ name, values, cleared }) => {
+    if (cleared) return name in previous;
+    if (!(name in previous)) return true;
     const saved = previous[name] ?? [];
     return (
       values.length !== saved.length ||
@@ -82,7 +93,7 @@ export function readFieldOptionFilters(
   return changed
     ? Object.fromEntries(
         filters
-          .filter(({ values }) => values.length > 0)
+          .filter(({ cleared }) => !cleared)
           .map(({ name, values }) => [name, values]),
       )
     : undefined;
@@ -93,20 +104,22 @@ export function CredentialFieldOptions({
   saved,
   onLoadCatalog,
   canLoadCatalog = true,
-  initialOptions = [],
+  initialOptions,
   disabled = false,
 }: {
   fieldName: string;
   saved?: { workspaceId: string; credentialId: string; usable: boolean };
   onLoadCatalog?: () => Promise<NodeFieldOptions>;
   canLoadCatalog?: boolean;
+  /** The saved curation: `undefined` leaves the field on the live catalog. */
   initialOptions?: readonly string[];
   disabled?: boolean;
 }) {
   const [state, dispatch] = useEffectReducer(
     credentialFieldOptionsReducer,
     (): CredentialFieldOptionsState => ({
-      selected: initialOptions,
+      mode: initialOptions === undefined ? "all" : "curated",
+      selected: initialOptions ?? [],
       query: "",
       catalog: { kind: "idle" },
     }),
@@ -128,7 +141,7 @@ export function CredentialFieldOptions({
       );
     },
   );
-  const { selected, query, catalog } = state;
+  const { mode, selected, query, catalog } = state;
   const models = fieldName === "model";
   const fieldLabel = credentialFieldLabel(fieldName);
   const optionName = models ? "models" : "options";
@@ -162,6 +175,9 @@ export function CredentialFieldOptions({
       <legend {...stylex.props(styles.title)}>
         {models ? "Curated models" : `Curated options for ${fieldLabel}`}
       </legend>
+      {mode === "all" && (
+        <input type="hidden" name={clearInputName(fieldName)} value="all" />
+      )}
       {selected.map((id) => (
         <input
           key={id}
@@ -172,9 +188,13 @@ export function CredentialFieldOptions({
       ))}
       <div {...stylex.props(styles.row)}>
         <p role="status" {...stylex.props(styles.status)}>
-          {selected.length ? `${selected.length} selected` : allLabel}
+          {mode === "all"
+            ? allLabel
+            : selected.length
+              ? `${selected.length} selected`
+              : "None selected"}
         </p>
-        {selected.length > 0 && (
+        {mode === "curated" && (
           <Button
             type="button"
             variant="ghost"
