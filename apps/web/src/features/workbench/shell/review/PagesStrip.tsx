@@ -106,6 +106,38 @@ const s = stylex.create({
 });
 
 /**
+ * One slot's picture. Having a URL is not the same as getting a picture back:
+ * the thumbnail route answers 404 when the artifact or its page is gone, 415 /
+ * 422 when what is stored is not a renderable image or has no stored source,
+ * and 501 / 503 while TIFF rendering is off or the tiler is busy. A slot whose
+ * request failed shows the entry's number, the same fallback a slot with no
+ * thumbnail at all has, and stays clickable.
+ */
+function SlotPicture({
+  url,
+  number,
+}: {
+  readonly url: string;
+  readonly number: number;
+}): React.ReactElement {
+  // Which request gave up. A new URL is a different request, so it is tried.
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  if (failedUrl === url) {
+    return <>{number}</>;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- proxied thumbnails of stored pages
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      onError={() => setFailedUrl(url)}
+      {...stylex.props(s.thumb)}
+    />
+  );
+}
+
+/**
  * The pages strip (§8.2, 64px): virtualised thumbnails of the current
  * filter's entries, the one on screen marked; clicking one opens it. Each
  * shows ✎ corrected · ✓ checked · ◐ new reading; failed entries are framed.
@@ -160,12 +192,7 @@ export function PagesStrip({ view }: { view: ReviewView }) {
         {...stylex.props(s.slot, failed && s.failed, at === index && s.current)}
         onClick={() => view.dispatch({ type: "goTo", index: at })}
       >
-        {thumb ? (
-          // eslint-disable-next-line @next/next/no-img-element -- proxied thumbnails of stored pages
-          <img src={thumb} alt="" loading="lazy" {...stylex.props(s.thumb)} />
-        ) : (
-          at + 1
-        )}
+        {thumb ? <SlotPicture url={thumb} number={at + 1} /> : at + 1}
         {marks && words.length > 0 ? (
           <span aria-hidden="true" {...stylex.props(s.marks)}>
             {marks.corrected ? (
