@@ -239,7 +239,7 @@ describe("FeedbackProvider with an open modal", () => {
     ).not.toBeNull();
   });
 
-  it("ignores Alt+Shift+F in an editable field and during IME composition", async () => {
+  it("opens from Alt+Shift+F in an editable field, cancelling the keystroke, and still ignores IME composition", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -261,17 +261,33 @@ describe("FeedbackProvider with an open modal", () => {
     ]) {
       const field = document.querySelector(`[data-testid="${id}"]`);
       if (!field) throw new Error(`missing ${id}`);
-      await act(async () => shortcut(field));
+      const keystroke = new KeyboardEvent("keydown", {
+        code: "KeyF",
+        key: "F",
+        altKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        field.dispatchEvent(keystroke);
+      });
+      // The picker opens, and the default insertion (option-key layouts type
+      // a character) is cancelled, so nothing lands in the field.
+      expect(findButtonByText("Whole page")).not.toBeNull();
+      expect(keystroke.defaultPrevented).toBe(true);
+
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+      });
       expect(findButtonByText("Whole page")).toBeNull();
     }
 
+    // A composition in progress still belongs to the field.
     await act(async () => shortcut(window, { isComposing: true }));
     expect(findButtonByText("Whole page")).toBeNull();
-
-    const modalButton = document.querySelector('[data-testid="modal-button"]');
-    if (!modalButton) throw new Error("missing modal button");
-    await act(async () => shortcut(modalButton));
-    expect(findButtonByText("Whole page")).not.toBeNull();
   });
 
   it("focuses Whole page, traps Tab in the toolbar, and opens the report for the whole page", async () => {

@@ -6,9 +6,6 @@ import type {
 
 import type { CellSecretInputSpec } from "../cell-contracts";
 
-/** Maximum option rows shown at once, so a large catalog stays scannable. */
-export const MAX_VISIBLE_FIELD_OPTIONS = 8;
-
 const MAX_CACHED_FIELDS = 32;
 const optionCache = new Map<string, NodeFieldOptions>();
 
@@ -113,12 +110,6 @@ export function fieldOptionCacheScope(
   return `${cardId}{${slots.join(",")}}`;
 }
 
-export interface FilteredFieldOptions {
-  readonly visible: readonly NodeFieldOption[];
-  readonly matchCount: number;
-  readonly hiddenCount: number;
-}
-
 function optionMatches(option: NodeFieldOption, needle: string): boolean {
   return (
     option.value.toLowerCase().includes(needle) ||
@@ -134,34 +125,26 @@ function optionStartsWith(option: NodeFieldOption, needle: string): boolean {
 }
 
 /**
- * Filters and caps one field's choices for the inline picker.
+ * Filters one field's choices for the inline picker.
  *
- * While the box still holds a value the listing offered — right after opening
- * the picker to switch away from it — everything shows, because filtering by
- * what is already chosen would hide exactly what the person came to change.
+ * Every match stays in the list — the popup's listbox scrolls to the rest,
+ * so no row hides behind a "showing X of Y" count. While the box still holds
+ * a value the listing offered — right after opening the picker to switch
+ * away from it — everything shows, because filtering by what is already
+ * chosen would hide exactly what the person came to change.
  */
 export function filterFieldOptions(
   options: readonly NodeFieldOption[],
   query: string,
-  limit: number = MAX_VISIBLE_FIELD_OPTIONS,
   filterActive: boolean = true,
-): FilteredFieldOptions {
+): readonly NodeFieldOption[] {
   const needle = filterActive ? query.trim().toLowerCase() : "";
-  const matches =
-    needle.length === 0
-      ? [...options]
-      : [
-          ...options.filter((option) => optionStartsWith(option, needle)),
-          ...options.filter(
-            (option) =>
-              !optionStartsWith(option, needle) &&
-              optionMatches(option, needle),
-          ),
-        ];
-  const visible = matches.slice(0, Math.max(1, limit));
-  return {
-    visible,
-    matchCount: matches.length,
-    hiddenCount: Math.max(0, matches.length - visible.length),
-  };
+  if (needle.length === 0) return options;
+  return [
+    ...options.filter((option) => optionStartsWith(option, needle)),
+    ...options.filter(
+      (option) =>
+        !optionStartsWith(option, needle) && optionMatches(option, needle),
+    ),
+  ];
 }
