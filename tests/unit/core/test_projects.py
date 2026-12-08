@@ -223,17 +223,49 @@ def test_presentation_annotations_round_trip_and_reject_shape_text() -> None:
     with pytest.raises(ValidationError, match="must start with 'annotation-'"):
         GraphPresentationAnnotation(
             id="bad-id",
-            kind="rectangle",
+            kind="section",
             position=GraphPoint(x=0.0, y=0.0),
             layout=GraphAnnotationLayout(width=80, height=80),
         )
+    section = GraphPresentationAnnotation(
+        id="annotation-section",
+        kind="section",
+        position=GraphPoint(x=0.0, y=0.0),
+        layout=GraphAnnotationLayout(width=400, height=300),
+        title="Page ingestion",
+    )
+    assert (
+        GraphPresentationAnnotation.model_validate(
+            section.model_dump(mode="json")
+        ).title
+        == "Page ingestion"
+    )
     with pytest.raises(ValidationError, match="must not carry text"):
         GraphPresentationAnnotation(
-            id="annotation-shape",
-            kind="ellipse",
+            id="annotation-section-text",
+            kind="section",
             position=GraphPoint(x=0.0, y=0.0),
             layout=GraphAnnotationLayout(width=80, height=80),
-            text="nope",
+            text="a section is named, not written in",
+        )
+    for kind, field in (("section", "text"), ("text", "title")):
+        with pytest.raises(ValidationError, match="must not carry"):
+            GraphPresentationAnnotation.model_validate(
+                {
+                    "id": "annotation-blank",
+                    "kind": kind,
+                    "position": {"x": 0.0, "y": 0.0},
+                    "layout": {"width": 80, "height": 80},
+                    field: "   ",
+                }
+            )
+    with pytest.raises(ValidationError, match="must not carry a title"):
+        GraphPresentationAnnotation(
+            id="annotation-note-title",
+            kind="text",
+            position=GraphPoint(x=0.0, y=0.0),
+            layout=GraphAnnotationLayout(width=80, height=80),
+            title="only a section has one",
         )
     with pytest.raises(ValidationError):
         GraphPresentationAnnotation(

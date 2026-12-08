@@ -269,8 +269,7 @@ function canvasCommandStates(
         : HIDDEN,
     "canvas.addFiles": shown(!edit, edit),
     "canvas.addNote": shown(!edit, edit),
-    "canvas.addRectangle": shown(!edit, edit),
-    "canvas.addEllipse": shown(!edit, edit),
+    "canvas.addSection": shown(!edit, edit),
     "canvas.writeValue": shown(!edit, edit),
     "canvas.tidyUp":
       tidyWhole || sel.cardCount > 1 ? shown(tidyEnabled, tidyReason) : HIDDEN,

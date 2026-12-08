@@ -28,6 +28,12 @@ import type {
 import { detectCellDockedJoins, seamPipePoints } from "./cell-docking";
 import type { StagePipe, StageWell } from "./cell-glass-stage";
 import {
+  isAnnotationCard,
+  isSectionCard,
+  straddlesSectionEdge,
+  withSectionMembers,
+} from "./section-containment";
+import {
   computeCellResize,
   createGroupDragSession,
   partitionSceneForMovingCards,
@@ -231,7 +237,8 @@ interface DraggingCardsPhase {
   readonly pointerReleased: boolean;
   readonly shiftPressed: boolean;
   readonly wasSelectedBefore: boolean;
-  readonly draggingFrame: boolean;
+  /** Only annotations move: nothing to collide with, nothing to wire. */
+  readonly annotationsOnly: boolean;
   readonly originWorld: WorldPoint;
   readonly session: GroupDragSession;
   readonly cellSettle: CardSettleState;
@@ -644,14 +651,6 @@ export function createInitialCellCanvasInteractionState(): CellCanvasInteraction
 interface PortRef {
   card: CellCardModel;
   port: CellPort;
-}
-
-export function isUnderCardsFrame(
-  cardId: string,
-  surfaceById: Readonly<Record<string, CellCardSurfaceData>>,
-): boolean {
-  const surface = surfaceById[cardId];
-  return surface?.kind === "annotation" && surface.variant === "frame";
 }
 
 export function resolvePortColor(
@@ -1211,19 +1210,17 @@ function selectionAfterPress(
   return selected;
 }
 
+/**
+ * Everything a press on `cardId` moves: the selection it joins, and what each
+ * section among them carries.
+ */
 function effectiveMovingIds(
   selected: ReadonlySet<string>,
   cardId: string,
+  cards: readonly CellCardModel[],
   surfaces: Readonly<Record<string, CellCardSurfaceData>>,
-  draggingFrame: boolean,
 ): ReadonlySet<string> {
-  if (draggingFrame) return new Set([cardId]);
-  const next = new Set<string>();
-  for (const id of selected) {
-    if (!isUnderCardsFrame(id, surfaces)) next.add(id);
-  }
-  next.add(cardId);
-  return next;
+  return withSectionMembers(new Set([...selected, cardId]), cards, surfaces);
 }
 
 function obstacleForeground(
@@ -1260,11 +1257,24 @@ function resolveLanding(
   phase: DraggingCardsPhase,
   delta: CellCoord,
 ): CellCoord {
-  if (phase.draggingFrame) return delta;
+  if (phase.annotationsOnly) return delta;
+  // A card lands wholly in a section or wholly out of it. A landing with its
+  // centre inside is fine (the section grows around it); one straddling an edge
+  // from outside is not. A section that moves takes its cards with it, so only
+  // the sections left behind count.
+  const sections = phase.graphAtPickup.cards.filter(
+    (card) =>
+      isSectionCard(card.id, phase.surfacesAtPickup) &&
+      !phase.session.movingCardIds.has(card.id),
+  );
   return resolveNonOverlappingDelta(
     phase.obstacleForegroundAtPickup,
     phase.session.movingCardIds,
     delta,
+    undefined,
+    sections.length
+      ? (shifted) => !straddlesSectionEdge(shifted, sections)
+      : undefined,
   );
 }
 
@@ -1509,7 +1519,6 @@ function onCardPointerDown(
   applyPressSelection(action, exec);
   if (!action.editable) return base;
 
-  const draggingFrame = isUnderCardsFrame(action.cardId, action.surfaces);
   const selected = selectionAfterPress(
     action.selectedCardIds,
     action.cardId,
@@ -1519,11 +1528,14 @@ function onCardPointerDown(
   const movingIds = effectiveMovingIds(
     selected,
     action.cardId,
+    action.graph.cards,
     action.surfaces,
-    draggingFrame,
+  );
+  const annotationsOnly = [...movingIds].every((id) =>
+    isAnnotationCard(id, action.surfaces),
   );
   const foregroundAtPickup = action.graph.cards.filter(
-    (item) => !isUnderCardsFrame(item.id, action.surfaces),
+    (item) => !isAnnotationCard(item.id, action.surfaces),
   );
   const session = createGroupDragSession(
     action.graph.cards,
@@ -1555,7 +1567,7 @@ function onCardPointerDown(
     pointerReleased: false,
     shiftPressed: action.shiftKey,
     wasSelectedBefore: action.wasSelectedBefore,
-    draggingFrame,
+    annotationsOnly,
     originWorld: cellToWorldOrigin(card.col, card.row),
     session,
     cellSettle: createCardSettle(cellToWorldOrigin(card.col, card.row)),
@@ -1706,7 +1718,7 @@ function morphPipesToCell(
         row: initial.row + snappedDelta.row,
       };
     })
-    .filter((card) => !isUnderCardsFrame(card.id, phase.surfacesAtPickup));
+    .filter((card) => !isAnnotationCard(card.id, phase.surfacesAtPickup));
   const movedDocking = detectCellDockedJoins(
     { cards: movedForeground, pipes: phase.graphAtPickup.pipes },
     resolvePortColor,
@@ -2088,7 +2100,7 @@ function nextWireGhost(
   const landingFor = (slot: CellRect) =>
     nearestFreeRect(
       slot,
-      wire.cards.filter((card) => !isUnderCardsFrame(card.id, wire.surfaces)),
+      wire.cards.filter((card) => !isAnnotationCard(card.id, wire.surfaces)),
     );
   if (ghost === null) {
     const slot = skeletonRectForDrop(wire.cursor, direction, wire.punched);

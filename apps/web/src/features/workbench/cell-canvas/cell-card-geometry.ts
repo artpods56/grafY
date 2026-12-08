@@ -1,7 +1,7 @@
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type {
-  AnnotationColorToken,
+  AnnotationColorValue,
   CellConfigFieldSpec,
   CellInstancePlugGroup,
   OperatorCardSurfaceData,
@@ -203,8 +203,11 @@ export function computeOperatorCardLayout(
   };
 }
 
-/** The hue each annotation colour mixes from: theme tokens, never a literal. */
-function annotationHue(color: AnnotationColorToken): string {
+/**
+ * The hue an annotation colour mixes from: a theme token for a palette colour,
+ * or the author's own hex, which is data and not a styling literal.
+ */
+function annotationHue(color: AnnotationColorValue): string {
   switch (color) {
     case "slate":
       return tokens.colorSubtle;
@@ -218,16 +221,18 @@ function annotationHue(color: AnnotationColorToken): string {
       return `color-mix(in oklab, ${tokens.colorInfo} 55%, ${tokens.colorDanger})`;
     case "rose":
       return tokens.colorDanger;
+    default:
+      return color;
   }
 }
 
 /**
  * Border, translucent fill and text colours of an annotation, as CSS values.
- * The fill stays see-through so a frame tints the glass under the cards
+ * The fill stays see-through so a section tints the glass under the cards
  * instead of covering it; dark mode takes a stronger tint to read on the
  * darker sheet.
  */
-export function annotationColorVars(color: AnnotationColorToken): {
+export function annotationColorVars(color: AnnotationColorValue): {
   border: string;
   fill: string;
   text: string;

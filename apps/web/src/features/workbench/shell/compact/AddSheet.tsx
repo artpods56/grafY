@@ -18,8 +18,7 @@ import {
 const ADD_FIRST: readonly CommandId[] = ["canvas.addStep", "canvas.addFiles"];
 const ADD_NOTES: readonly CommandId[] = [
   "canvas.addNote",
-  "canvas.addRectangle",
-  "canvas.addEllipse",
+  "canvas.addSection",
   "canvas.writeValue",
 ];
 
@@ -33,8 +32,8 @@ export interface AddSheetProps {
 
 /**
  * The Add sheet behind the compact ＋ tab (§4 F11): the canvas dock's adds on
- * a phone. Add step · Add files · Choose from Library · Note · Rectangle ·
- * Ellipse · Write text or a table…. A row closes the sheet before it runs,
+ * a phone. Add step · Add files · Choose from Library · Note · Section ·
+ * Write text or a table…. A row closes the sheet before it runs,
  * so the picker or editor it opens is not under the sheet.
  */
 export function AddSheet({

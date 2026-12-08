@@ -201,6 +201,7 @@ const presentation: GraphPresentation = {
       position: { x: 0, y: 500 },
       layout: { width: 150, height: 100 },
       text: "Note",
+      title: "",
       color: "#475569",
     },
   ],

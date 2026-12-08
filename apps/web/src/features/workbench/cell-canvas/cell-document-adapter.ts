@@ -22,6 +22,7 @@ import type {
   CellCardSurfaceData,
 } from "./cell-contracts";
 import type { CellGraph } from "./cell-model";
+import { withSectionResizeFloors } from "./section-resize-floors";
 import {
   buildAgentCardsAndSurfaces,
   buildAnnotationCardsAndSurfaces,
@@ -118,18 +119,21 @@ export function cellGraphFromAuthoredDocument(
     presentation?.annotations ?? [],
   );
 
-  const cards = [
-    ...operators.cards,
-    ...agents.cards,
-    ...artifacts.cards,
-    ...annotations.cards,
-  ];
   const surfaces = new Map([
     ...operators.surfaces,
     ...agents.surfaces,
     ...artifacts.surfaces,
     ...annotations.surfaces,
   ]);
+  const cards = withSectionResizeFloors(
+    [
+      ...operators.cards,
+      ...agents.cards,
+      ...artifacts.cards,
+      ...annotations.cards,
+    ],
+    Object.fromEntries(surfaces),
+  );
 
   return {
     graph: {
@@ -150,10 +154,8 @@ export function cellGraphFromAuthoredDocument(
   };
 }
 
-export {
-  annotationHexFromToken,
-  cellArtifactImageCells,
-} from "./cell-artifact-adapter";
+export { annotationHexFromToken } from "./annotation-palette";
+export { cellArtifactImageCells } from "./cell-artifact-adapter";
 export { cellOriginFromWorld, snapPixelsToCell } from "./cell-adapter-shared";
 export {
   graphCommandsFromCellAddPlug,

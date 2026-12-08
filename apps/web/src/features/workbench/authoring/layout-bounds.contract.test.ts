@@ -153,7 +153,7 @@ describe("frontend layout bounds match OpenAPI schema contracts", () => {
     const widthBounds = numericBounds("GraphAnnotationLayout", "width");
     const heightBounds = numericBounds("GraphAnnotationLayout", "height");
 
-    for (const kind of ["text", "rectangle", "ellipse"] as const) {
+    for (const kind of ["text", "section"] as const) {
       expectWithin(DEFAULT_ANNOTATION_LAYOUT[kind].width, widthBounds);
       expectWithin(DEFAULT_ANNOTATION_LAYOUT[kind].height, heightBounds);
     }

@@ -3690,7 +3690,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            readonly kind: "text" | "rectangle" | "ellipse";
+            readonly kind: "text" | "section";
             readonly layout: components["schemas"]["GraphAnnotationLayout"];
             readonly position: components["schemas"]["GraphPoint"];
             /**
@@ -3698,6 +3698,11 @@ export interface components {
              * @default
              */
             readonly text: string;
+            /**
+             * Title
+             * @default
+             */
+            readonly title: string;
         };
         /** GraphPresentationBinding */
         readonly GraphPresentationBinding: {

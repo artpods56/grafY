@@ -34,8 +34,7 @@ import type { CanvasMenuRequest } from "./canvas-menu-target";
 
 export const NOTE_ITEMS: readonly CommandId[] = [
   "canvas.addNote",
-  "canvas.addRectangle",
-  "canvas.addEllipse",
+  "canvas.addSection",
   "canvas.writeValue",
 ];
 

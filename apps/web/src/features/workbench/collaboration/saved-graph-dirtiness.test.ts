@@ -61,6 +61,7 @@ describe("savedGraphDirtiness", () => {
             id: "annotation-1",
             kind: "text",
             text: "Note",
+            title: "",
             color: "amber",
             position: { x: 0, y: 0 },
             layout: { width: 240, height: 160 },

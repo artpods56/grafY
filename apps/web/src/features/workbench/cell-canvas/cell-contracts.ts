@@ -540,12 +540,29 @@ export interface CollectionCardSurfaceData {
 export type AnnotationColorToken =
   "slate" | "blue" | "emerald" | "amber" | "violet" | "rose";
 
+/**
+ * A palette token, which follows the theme, or the author's own `#rrggbb` when
+ * the document holds a colour the palette does not name (an MCP client or an
+ * import wrote it). Slate is the neutral default.
+ */
+export type AnnotationColorValue = AnnotationColorToken | `#${string}`;
+
+/**
+ * What an annotation draws as. `section` is the one that holds cards: it is
+ * named, and a card is wholly inside it or wholly outside it. A `note` is bare
+ * text.
+ */
+export type AnnotationVariant = "section" | "note";
+
 export interface AnnotationCardSurfaceData {
   kind: "annotation";
-  variant: "frame" | "note";
-  color: AnnotationColorToken;
+  variant: AnnotationVariant;
+  color: AnnotationColorValue;
+  /** A section's name; empty for every other variant. */
+  title: string;
+  /** A note's text; empty for every other variant. */
   bodyText: string;
-  /** Background annotations sit above the frosted glass sheet and below cards. */
+  /** Annotations sit above the frosted glass sheet and below cards. */
   layer: "under-cards";
 }
 

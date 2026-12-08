@@ -1394,8 +1394,7 @@ function WorkbenchBody({
       });
     },
     "canvas.addNote": ({ at }) => addAnnotation("text", at),
-    "canvas.addRectangle": ({ at }) => addAnnotation("rectangle", at),
-    "canvas.addEllipse": ({ at }) => addAnnotation("ellipse", at),
+    "canvas.addSection": ({ at }) => addAnnotation("section", at),
     "canvas.writeValue": ({ at }) => {
       closeFloating();
       canvas.artifactEditor.openCreate(at);

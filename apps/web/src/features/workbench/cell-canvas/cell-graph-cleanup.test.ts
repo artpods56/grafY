@@ -352,7 +352,13 @@ function annotation(
   return {
     id,
     position: { x, y },
-    data: { kind, layout: { width, height }, text, color: "#475569" },
+    data: {
+      kind,
+      layout: { width, height },
+      text,
+      title: "",
+      color: "#475569",
+    },
   };
 }
 
@@ -889,7 +895,7 @@ describe("planCellGraphCleanup: annotations and route offsets", () => {
       [],
       [],
       [
-        annotation("frame", "rectangle", 350, 350, 900, 300),
+        annotation("frame", "section", 350, 350, 900, 300),
         annotation("note", "text", 1800, 380, 240, 120, "look here"),
       ],
     );

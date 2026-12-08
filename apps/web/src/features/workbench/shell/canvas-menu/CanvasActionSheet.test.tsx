@@ -31,11 +31,10 @@ describe("CanvasActionSheet", () => {
         onClose={() => undefined}
       />,
     );
-    expect(rows().slice(0, 5)).toEqual([
+    expect(rows().slice(0, 4)).toEqual([
       "Add step",
       "Note",
-      "Rectangle",
-      "Ellipse",
+      "Section",
       "Write text or a table…",
     ]);
     expect(rows()).toContain("Fit to screen");

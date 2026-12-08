@@ -73,6 +73,7 @@ function annotation(id: string, selected = false): AnnotationNode {
       kind: "text",
       layout: DEFAULT_ANNOTATION_LAYOUT.text,
       text: "",
+      title: "",
       color: DEFAULT_ANNOTATION_COLOR,
     },
   };

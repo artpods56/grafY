@@ -11,64 +11,81 @@ import {
 } from "./annotations";
 
 describe("canvas annotations", () => {
-  it("round-trips text and shape annotations", () => {
+  it("round-trips notes, sections and shapes", () => {
     const text = createAnnotationNode(
       "text",
       { x: 12, y: 34 },
       "annotation-text",
     );
-    const rect = createAnnotationNode(
-      "rectangle",
-      { x: 50, y: 60 },
-      "annotation-rect",
+    const section = createAnnotationNode(
+      "section",
+      { x: 0, y: 0 },
+      "annotation-section",
     );
-    const serialized = serializeAnnotations([text, rect]);
+    // A note is born empty and a section unnamed: both are written in place.
+    expect(text.data.text).toBe("");
+    expect(section.data.title).toBe("");
+    const written = {
+      ...section,
+      data: { ...section.data, title: "Page ingestion" },
+    };
+    const serialized = serializeAnnotations([text, written]);
     expect(serialized).toEqual([
       {
         id: "annotation-text",
         kind: "text",
         position: { x: 12, y: 34 },
         layout: { width: 240, height: 120 },
-        text: "## Note\n\nDescribe this part of the graph.",
+        text: "",
+        title: "",
         color: DEFAULT_ANNOTATION_COLOR,
       },
       {
-        id: "annotation-rect",
-        kind: "rectangle",
-        position: { x: 50, y: 60 },
-        layout: { width: 160, height: 120 },
+        id: "annotation-section",
+        kind: "section",
+        position: { x: 0, y: 0 },
+        layout: { width: 640, height: 400 },
         text: "",
+        title: "Page ingestion",
         color: DEFAULT_ANNOTATION_COLOR,
       },
     ]);
 
     const hydrated = annotationsFromPresentation({ annotations: serialized });
-    expect(hydrated).toEqual([
-      {
-        id: "annotation-text",
-        type: ANNOTATION_NODE_TYPE,
-        position: { x: 12, y: 34 },
-        zIndex: ANNOTATION_Z_INDEX,
-        data: {
-          kind: "text",
-          layout: { width: 240, height: 120 },
-          text: "## Note\n\nDescribe this part of the graph.",
-          color: DEFAULT_ANNOTATION_COLOR,
-        },
+    expect(hydrated.map(({ id, data }) => [id, data.kind, data.title])).toEqual(
+      [
+        ["annotation-text", "text", ""],
+        ["annotation-section", "section", "Page ingestion"],
+      ],
+    );
+    expect(hydrated[0]).toEqual({
+      id: "annotation-text",
+      type: ANNOTATION_NODE_TYPE,
+      position: { x: 12, y: 34 },
+      zIndex: ANNOTATION_Z_INDEX,
+      data: {
+        kind: "text",
+        layout: { width: 240, height: 120 },
+        text: "",
+        title: "",
+        color: DEFAULT_ANNOTATION_COLOR,
       },
-      {
-        id: "annotation-rect",
-        type: ANNOTATION_NODE_TYPE,
-        position: { x: 50, y: 60 },
-        zIndex: ANNOTATION_Z_INDEX,
-        data: {
-          kind: "rectangle",
-          layout: { width: 160, height: 120 },
-          text: "",
-          color: DEFAULT_ANNOTATION_COLOR,
-        },
-      },
+    });
+  });
+
+  it("keeps words only on the kind that carries them", () => {
+    const section = createAnnotationNode(
+      "section",
+      { x: 0, y: 0 },
+      "annotation-s",
+    );
+    const note = createAnnotationNode("text", { x: 0, y: 0 }, "annotation-n");
+    const [serializedSection, serializedNote] = serializeAnnotations([
+      { ...section, data: { ...section.data, text: "stray", title: "Named" } },
+      { ...note, data: { ...note.data, text: "Body", title: "stray" } },
     ]);
+    expect(serializedSection).toMatchObject({ text: "", title: "Named" });
+    expect(serializedNote).toMatchObject({ text: "Body", title: "" });
   });
 
   it("keeps selected annotations under default workflow node z-index", () => {

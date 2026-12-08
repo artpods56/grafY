@@ -706,14 +706,14 @@ def test_replace_and_move_annotations() -> None:
         annotations=(
             GraphPresentationAnnotation(
                 id="annotation-1",
-                kind="rectangle",
+                kind="section",
                 position=GraphPoint(x=10, y=20),
                 layout=GraphAnnotationLayout(width=120, height=80),
                 color="#0369A1",
             ),
             GraphPresentationAnnotation(
                 id="annotation-2",
-                kind="ellipse",
+                kind="section",
                 position=GraphPoint(x=40, y=60),
                 layout=GraphAnnotationLayout(width=160, height=160),
             ),

@@ -141,6 +141,7 @@ describe("useArtifactViewerCommands", () => {
             kind: "text",
             position: { x: 0, y: 0 },
             text: "Note",
+            title: "",
             color: "#ffaa33",
             layout: { width: 240, height: 160 },
           },
