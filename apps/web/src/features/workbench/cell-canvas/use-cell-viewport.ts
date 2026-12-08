@@ -63,6 +63,7 @@ export interface UseCellViewportResult {
     bounds: WorldBounds,
     paddingRatio?: number,
     maxZoom?: number,
+    minZoom?: number,
   ) => void;
   viewAt: (
     worldX: number,
@@ -92,6 +93,32 @@ const WHEEL_ZOOM_RATE = 0.01;
 /** Caps one wheel notch so a mouse zooms in steps, not jumps. */
 const WHEEL_ZOOM_MAX_DELTA = 60;
 const LINE_HEIGHT_PX = 16;
+
+/**
+ * The zoom that fits `bounds` into `width` x `height` with `paddingRatio`
+ * breathing room, capped at `fitMaxZoom` and floored at `fitFloor`. The floor
+ * keeps a fit readable: a graph whose whole-graph fit lands far below where a
+ * card's rows are still visible opens at the floor instead of at the canvas
+ * minimum. Pure, so the floor stays testable without a canvas.
+ */
+export function fitZoom(
+  width: number,
+  height: number,
+  bounds: WorldBounds,
+  paddingRatio: number,
+  fitMaxZoom: number,
+  fitFloor: number,
+): number {
+  const usable = 1 - Math.min(Math.max(paddingRatio, 0), 0.9);
+  return Math.max(
+    Math.min(
+      (width * usable) / Math.max(bounds.width, 1),
+      (height * usable) / Math.max(bounds.height, 1),
+      fitMaxZoom,
+    ),
+    Math.min(fitFloor, fitMaxZoom),
+  );
+}
 
 interface ContainerBox {
   left: number;
@@ -392,7 +419,15 @@ export function useCellViewport(
   const resetZoom = React.useCallback(() => zoomAtCenter(1), [zoomAtCenter]);
 
   const fitRect = React.useCallback(
-    (bounds: WorldBounds, paddingRatio = 0.14, fitMaxZoom = 0.92) => {
+    (
+      bounds: WorldBounds,
+      paddingRatio = 0.14,
+      fitMaxZoom = 0.92,
+      fitMinZoom?: number,
+    ) => {
+      // A fit the caller did not give a floor to still never reads below the
+      // canvas minimum, which `viewAt` clamps to anyway.
+      const fitFloor = fitMinZoom ?? minZoom;
       const box = containerBox(containerRef.current);
       const width = box?.width ?? FALLBACK_WIDTH;
       const height = box?.height ?? FALLBACK_HEIGHT;
@@ -414,7 +449,7 @@ export function useCellViewport(
           viewAt(
             bounds.x + bounds.width / 2,
             bounds.y + bounds.height / 2,
-            frame.zoom,
+            Math.max(frame.zoom, Math.min(fitFloor, fitMaxZoom)),
             frame.screenX,
             frame.screenY,
           );
@@ -425,11 +460,13 @@ export function useCellViewport(
       const wide = width > WIDE_CANVAS;
       const left = wide ? fitLeftClearance : 0;
       const right = wide ? width - RIGHT_MARGIN : width;
-      const usable = 1 - Math.min(Math.max(paddingRatio, 0), 0.9);
-      const zoom = Math.min(
-        ((right - left) * usable) / Math.max(bounds.width, 1),
-        (height * usable) / Math.max(bounds.height, 1),
+      const zoom = fitZoom(
+        right - left,
+        height,
+        bounds,
+        paddingRatio,
         fitMaxZoom,
+        fitFloor,
       );
       viewAt(
         bounds.x + bounds.width / 2,
@@ -439,7 +476,7 @@ export function useCellViewport(
         height / 2,
       );
     },
-    [containerRef, fitLeftClearance, viewAt],
+    [containerRef, fitLeftClearance, minZoom, viewAt],
   );
 
   const screenToWorld = React.useCallback(
