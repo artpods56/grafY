@@ -125,6 +125,12 @@ class FeedbackIssueRequest(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)
     ]
     include_screenshot: bool
+    # Appended below the issue body as its own section, unlike the reporter's
+    # text, which stays fenced inside the body. Only this operator route accepts
+    # the field, so no report a person files can place text in it.
+    operator_instructions: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=4000)
+    ] = ""
 
 
 class FeedbackReportUpdate(BaseModel):

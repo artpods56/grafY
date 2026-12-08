@@ -155,6 +155,7 @@ async def send_feedback_report_to_github(
         title=issue.title,
         body=issue.body,
         include_screenshot=issue.include_screenshot,
+        operator_instructions=issue.operator_instructions,
     )
     return FeedbackReportResponse.from_view(view)
 

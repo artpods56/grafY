@@ -48,6 +48,27 @@ _SCREENSHOT_FORMATS = {
     "image/jpeg": (b"\xff\xd8\xff", "jpg"),
 }
 
+OPERATOR_INSTRUCTIONS_HEADING = "### Operator instructions"
+
+
+def issue_body_with_operator_instructions(body: str, *, instructions: str) -> str:
+    """Append the operator's instructions to an issue body as their own section.
+
+    The reporter's text sits fenced inside ``body`` and is data to the agent
+    that picks the issue up. This section is the one channel the agent may
+    follow, and only the operator send route can place text in it.
+    """
+
+    return (
+        f"{body}\n"
+        "\n"
+        f"{OPERATOR_INSTRUCTIONS_HEADING}\n"
+        "\n"
+        "Written by the operator who sent this report.\n"
+        "\n"
+        f"{instructions}\n"
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class FeedbackReportView:
@@ -240,6 +261,7 @@ class FeedbackService:
         title: str,
         body: str,
         include_screenshot: bool,
+        operator_instructions: str = "",
     ) -> FeedbackReportView:
         """File the report as an issue in the tracker and link the report to it.
 
@@ -251,6 +273,10 @@ class FeedbackService:
         if self._issue_tracker is None:
             raise FeedbackIssueTrackerNotConfiguredError(
                 "No feedback issue tracker is configured on this deployment"
+            )
+        if operator_instructions:
+            body = issue_body_with_operator_instructions(
+                body, instructions=operator_instructions
             )
         async with self._send_lock:
             async with self._uow_factory() as uow:

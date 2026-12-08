@@ -3002,6 +3002,11 @@ export interface components {
             readonly body: string;
             /** Include Screenshot */
             readonly include_screenshot: boolean;
+            /**
+             * Operator Instructions
+             * @default
+             */
+            readonly operator_instructions: string;
             /** Title */
             readonly title: string;
         };

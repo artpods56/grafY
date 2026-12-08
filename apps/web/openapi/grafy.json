@@ -2463,6 +2463,12 @@
             "title": "Include Screenshot",
             "type": "boolean"
           },
+          "operator_instructions": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Operator Instructions",
+            "type": "string"
+          },
           "title": {
             "maxLength": 256,
             "minLength": 1,
