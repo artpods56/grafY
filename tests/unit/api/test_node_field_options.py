@@ -291,6 +291,22 @@ async def test_bound_shared_credential_options_can_be_bypassed_and_cleared() -> 
     assert default == full
     assert len(seen) == 2
 
+    # A deliberately empty curated list is still curation: it offers nothing,
+    # rather than falling back to the live catalog.
+    await credentials.update_shared(
+        workspace_id=WORKSPACE,
+        credential_id=saved.id,
+        field_option_filters={"model": []},
+    )
+    emptied = await service.resolve_field_options(
+        workspace_id=WORKSPACE, project_id=PROJECT, **ask()
+    )
+    assert emptied.curated
+    assert emptied.status == FieldOptionsStatus.OK
+    assert emptied.options == ()
+    assert emptied.total_count == 0
+    assert len(seen) == 2
+
 
 async def test_a_field_without_declared_options_says_so() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:

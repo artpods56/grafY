@@ -157,14 +157,20 @@ async def test_saved_credential_catalog_and_preferences(tmp_path: Path) -> None:
                 before.nonce,
                 before.cache_revision(),
             )
-            empty_filters: tuple[dict[str, list[str]], ...] = ({"model": []}, {})
-            for cleared in empty_filters:
-                client.patch(
-                    path, json={"field_option_filters": {"model": ["custom-model"]}}
-                ).raise_for_status()
-                result = client.patch(path, json={"field_option_filters": cleared})
-                assert result.status_code == 200
-                assert result.json()["field_option_filters"] == {}
+            # An explicitly empty curated list is curation: the key offers no
+            # models. Only removing the curation restores the live catalog.
+            result = client.patch(
+                path, json={"field_option_filters": {"model": []}}
+            )
+            assert result.status_code == 200
+            assert result.json()["field_option_filters"] == {"model": []}
+            async with uow_factory() as uow:
+                emptied = await uow.credentials.get_by_id(credential_id)
+            assert emptied is not None
+            assert emptied.preferences == {"field_option_filters": {"model": []}}
+            result = client.patch(path, json={"field_option_filters": {}})
+            assert result.status_code == 200
+            assert result.json()["field_option_filters"] == {}
             assert len(seen) == 1
 
             catalog = f"{path}/field-options/model"

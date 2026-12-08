@@ -71,6 +71,7 @@ class NodeFieldOptionsService:
                         field_name
                     )
                 )
+                is not None
             ]
             if len(filters) == 1:
                 options = tuple(FieldOption(value) for value in filters[0])

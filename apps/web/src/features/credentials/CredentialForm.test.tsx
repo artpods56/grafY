@@ -155,6 +155,52 @@ describe("CredentialForm", () => {
     });
   });
 
+  it("submits an empty curated selection as no models rather than all", async () => {
+    const container = mount([
+      {
+        kind: "openai_compatible",
+        fields: ["base_url"],
+        curatableFields: ["model"],
+      },
+    ]);
+    click(button(container, "Add credential"));
+    click(
+      container.querySelector(
+        '[data-provider-choice="openai_compatible:openrouter"]',
+      ),
+    );
+    type(
+      container.querySelector<HTMLInputElement>('input[name="value"]'),
+      "sk-or-test-key",
+    );
+
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        status: "ok",
+        options: [{ value: "anthropic/claude-3.7-sonnet", label: null }],
+        total_count: 1,
+        truncated: false,
+        curated: false,
+        message: null,
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+
+    await React.act(async () =>
+      button(container, "Load provider catalog")?.click(),
+    );
+    const checkbox = container.querySelector('[role="checkbox"]');
+    click(checkbox);
+    expect(container.textContent).toContain("1 selected");
+    click(checkbox);
+    expect(container.textContent).toContain("None selected");
+    expect(button(container, "Use all models")).not.toBeUndefined();
+
+    await React.act(async () => button(container, "Verify & save")?.click());
+    const createReq = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
+    expect(createReq.field_option_filters).toEqual({ model: [] });
+  });
+
   it("goes straight to the key for a provider with no presets", () => {
     const container = mount([{ kind: "mistral", fields: [] }]);
     click(button(container, "Add credential"));
