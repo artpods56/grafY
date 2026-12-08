@@ -260,15 +260,10 @@ export function FilterControl({ view }: { view: ReviewView }) {
         size="sm"
         aria-label={t("review.filters")}
         value={view.state.filter}
+        options={filters}
         xstyle={s.select}
-        onChange={(event) => set(event.currentTarget.value as ReviewFilter)}
-      >
-        {filters.map((filter) => (
-          <option key={filter.value} value={filter.value}>
-            {filter.label}
-          </option>
-        ))}
-      </Select>
+        onValueChange={(next) => set(next as ReviewFilter)}
+      />
     </>
   );
 }

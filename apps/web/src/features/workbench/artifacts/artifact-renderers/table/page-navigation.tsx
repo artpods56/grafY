@@ -54,15 +54,14 @@ export function TablePageNavigation({
           aria-label="Rows per page"
           size="dense"
           block={false}
-          value={pageSize}
-          onChange={(event) =>
-            onPageSizeChange(Number(event.currentTarget.value))
-          }
-        >
-          <option value={25}>25 / page</option>
-          <option value={50}>50 / page</option>
-          <option value={100}>100 / page</option>
-        </Select>
+          value={String(pageSize)}
+          options={[
+            { value: "25", label: "25 / page" },
+            { value: "50", label: "50 / page" },
+            { value: "100", label: "100 / page" },
+          ]}
+          onValueChange={(next) => onPageSizeChange(Number(next))}
+        />
       </span>
       <span
         {...stylex.props(

@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import useSWR from "swr";
 
+import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { createArtifact, createdArtifactToRef } from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -249,6 +250,9 @@ export function InlineJsonArtifact({
         wrap="off"
         onChange={(event) => change(event.target.value)}
         onBlur={() => {
+          // The feedback picker's focus grab is not a person leaving the
+          // editor: keep the draft uncommitted so it can be the target.
+          if (isFeedbackFrozen()) return;
           if (skipNextBlur.current) skipNextBlur.current = false;
           else commit();
         }}

@@ -281,18 +281,15 @@ export function FilesPanel(panel: PanelContext) {
             aria-label={t("files.filter.label")}
             size="sm"
             value={filter}
-            onChange={(event) =>
-              setFilter(parseFilesFilter(event.target.value))
-            }
+            options={[
+              { value: "all", label: t("files.filter.all") },
+              { value: "notProcessed", label: t("files.filter.notProcessed") },
+              { value: "failed", label: t("files.filter.failed") },
+              { value: "notUsed", label: t("files.filter.notUsed") },
+            ]}
+            onValueChange={(next) => setFilter(parseFilesFilter(next))}
             xstyle={s.filter}
-          >
-            <option value="all">{t("files.filter.all")}</option>
-            <option value="notProcessed">
-              {t("files.filter.notProcessed")}
-            </option>
-            <option value="failed">{t("files.filter.failed")}</option>
-            <option value="notUsed">{t("files.filter.notUsed")}</option>
-          </Select>
+          />
         </div>
       ) : null}
 

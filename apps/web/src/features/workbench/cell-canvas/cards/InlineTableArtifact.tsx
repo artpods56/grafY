@@ -500,6 +500,18 @@ const ARROW_MOVES = new Map([
   ["ArrowRight", { dRow: 0, dCol: 1 }],
 ]);
 
+/**
+ * The column type picker is the kit `Select`: a button trigger, plus an open
+ * option list the portal hangs off this card in the React tree, so its keys
+ * still arrive here and stay the picker's.
+ */
+function isTypePicker(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('[role="combobox"], [role="listbox"]') !== null
+  );
+}
+
 function isGridKey(event: React.KeyboardEvent) {
   return (
     ARROW_MOVES.has(event.key) ||
@@ -637,7 +649,7 @@ function TableEditGrid({
     if (isGridKey(event)) event.stopPropagation();
     if (saving) return;
     const target = event.target;
-    if (target instanceof HTMLSelectElement && key !== "Tab") return;
+    if (isTypePicker(target) && key !== "Tab") return;
     if (mod && key.toLowerCase() === "z") {
       event.preventDefault();
       if (!shiftKey) tableAction({ type: "undo" });
@@ -653,8 +665,7 @@ function TableEditGrid({
       if (moveTableCursor(table, cursor, 0, dCol, true)) {
         event.preventDefault();
         dispatch({ type: "move", dRow: 0, dCol, wrap: true });
-        if (target instanceof HTMLSelectElement)
-          focusWithoutScroll(viewportRef.current);
+        if (isTypePicker(target)) focusWithoutScroll(viewportRef.current);
       } else if (edit) {
         const commit = {
           type: "commit_edit",
@@ -689,7 +700,9 @@ function TableEditGrid({
     if (event.altKey && key === "ArrowDown" && cursor.kind === "header") {
       event.preventDefault();
       focusWithoutScroll(
-        activeCellRef.current?.querySelector("select") ?? null,
+        activeCellRef.current?.querySelector<HTMLElement>(
+          '[role="combobox"]',
+        ) ?? null,
       );
     } else if (movement) {
       event.preventDefault();
@@ -929,6 +942,10 @@ function TableEditGrid({
                           tabIndex={-1}
                           disabled={saving || Boolean(sheet)}
                           value={column.value_type}
+                          options={TABLE_VALUE_TYPES.map((type) => ({
+                            value: type,
+                            label: type,
+                          }))}
                           onFocus={() => {
                             if (!active)
                               dispatch({
@@ -941,23 +958,16 @@ function TableEditGrid({
                               ? styles.typeSelectFocused
                               : styles.typeSelect
                           }
-                          onChange={(event) => {
-                            const value_type = event.target.value;
-                            if (!isValueType(value_type)) return;
+                          onValueChange={(next) => {
+                            if (!isValueType(next)) return;
                             tableAction({
                               type: "set-column-type",
                               columnId: column.id,
-                              value_type,
+                              value_type: next,
                             });
                             focusCell({ kind: "header", col });
                           }}
-                        >
-                          {TABLE_VALUE_TYPES.map((type) => (
-                            <option key={type} value={type}>
-                              {type}
-                            </option>
-                          ))}
-                        </Select>
+                        />
                       </div>
                       {deleteButton && (
                         <span {...stylex.props(styles.deleteButton)}>

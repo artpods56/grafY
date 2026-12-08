@@ -285,15 +285,15 @@ function WorkspaceGraphBrowserContent() {
               <Select
                 size="sm"
                 value={folder ?? ""}
-                onChange={(event) => setFolder(event.target.value || null)}
-              >
-                <option value="">{t("projects.folder.all")}</option>
-                {folders.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </Select>
+                options={[
+                  { value: "", label: t("projects.folder.all") },
+                  ...folders.map((option) => ({
+                    value: option.id,
+                    label: option.name,
+                  })),
+                ]}
+                onValueChange={(next) => setFolder(next || null)}
+              />
             </label>
           ) : null}
           {data ? (

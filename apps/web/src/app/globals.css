@@ -2514,7 +2514,8 @@ body.grafy-side-panel-resizing {
 }
 
 @media (max-width: 620px), (pointer: coarse) {
-  [data-canvas-lab-panel="true"] :is([role="radio"], select, summary) {
+  [data-canvas-lab-panel="true"]
+    :is([role="radio"], [role="combobox"], summary) {
     min-height: 44px;
   }
 }

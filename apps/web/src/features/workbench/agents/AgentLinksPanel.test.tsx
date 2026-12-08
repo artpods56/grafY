@@ -13,6 +13,10 @@ import type {
   SavedGraphNode,
 } from "@/lib/api";
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
+import {
+  pickSelectOption,
+  selectTriggerByLabel,
+} from "@/components/ui/select.test-helpers";
 import { AgentLinksPanel } from "./AgentLinksPanel";
 import {
   cardContext,
@@ -182,22 +186,29 @@ function named(container: HTMLElement, label: string): Element {
   return found as Element;
 }
 
-function selectNamed(container: HTMLElement, label: string): HTMLSelectElement {
-  const select = named(container, label);
-  expect(select.tagName).toBe("SELECT");
-  return select as HTMLSelectElement;
+function selectNamed(container: HTMLElement, label: string): HTMLElement {
+  return selectTriggerByLabel(container, label);
 }
 
-function optionValues(select: HTMLSelectElement): string[] {
-  return Array.from(select.querySelectorAll("option")).map(
-    (option) => option.value,
-  );
+/** The open list's own rows: the headings a group draws cannot be picked. */
+function listedOptions(): string[] {
+  return Array.from(
+    document.body.querySelectorAll<HTMLElement>(
+      '[role="option"]:not([data-disabled])',
+    ),
+  ).map((option) => option.textContent?.trim() ?? "");
 }
 
-function optionTexts(select: HTMLSelectElement): (string | null)[] {
-  return Array.from(select.querySelectorAll("option")).map(
-    (option) => option.textContent,
-  );
+/** The choices a kit select offers, read by opening its list and closing it. */
+async function optionTexts(trigger: HTMLElement): Promise<string[]> {
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const texts = listedOptions();
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  return texts;
 }
 
 function boxes(scope: Element): HTMLInputElement[] {
@@ -220,16 +231,9 @@ function textInputs(scope: Element): HTMLInputElement[] {
   );
 }
 
-/** A native select answers only to its own value setter, the way React listens. */
-async function choose(select: HTMLSelectElement, value: string) {
-  const setValue = Object.getOwnPropertyDescriptor(
-    HTMLSelectElement.prototype,
-    "value",
-  )!.set!;
-  await act(async () => {
-    setValue.call(select, value);
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+/** A kit select commits a pick through its open option list, as a person does. */
+async function choose(trigger: HTMLElement, label: string) {
+  await pickSelectOption(trigger, label);
 }
 
 async function toggle(checkbox: HTMLInputElement) {
@@ -349,9 +353,12 @@ describe("the tools of an Agent", () => {
     const { container, root } = await mount(panel({ agent: plain, onChange }));
 
     expect(
-      optionValues(selectNamed(container, "Add a node as a tool")),
-    ).toEqual(["", "search"]);
-    await choose(selectNamed(container, "Add a node as a tool"), "search");
+      await optionTexts(selectNamed(container, "Add a node as a tool")),
+    ).toEqual(["Add a tool…", "Search the letters"]);
+    await choose(
+      selectNamed(container, "Add a node as a tool"),
+      "Search the letters",
+    );
     expect(onChange.mock.calls[0]?.[0].tools[0]).toMatchObject({
       node_id: "search",
       filled_ports: ["query", "limit"],
@@ -361,16 +368,16 @@ describe("the tools of an Agent", () => {
       root.render(panel({ agent: withSearchTool(), onChange: vi.fn() }));
     });
     expect(
-      optionValues(selectNamed(container, "Add a node as a tool")),
-    ).toEqual([""]);
+      await optionTexts(selectNamed(container, "Add a node as a tool")),
+    ).toEqual(["Add a tool…"]);
 
     const twin = graphDocument([node("search"), node("again"), boundaryNode()]);
     await act(async () => {
       root.render(panel({ agent: plain, onChange: vi.fn(), document: twin }));
     });
-    expect(optionTexts(selectNamed(container, "Add a node as a tool"))).toEqual(
-      ["Add a tool…", "Search the letters", "Search the letters (2)"],
-    );
+    expect(
+      await optionTexts(selectNamed(container, "Add a node as a tool")),
+    ).toEqual(["Add a tool…", "Search the letters", "Search the letters (2)"]);
   });
 
   it("keeps a typed name one a model can call", async () => {
@@ -408,15 +415,15 @@ describe("the context of an Agent", () => {
     const onChange = vi.fn<ChangeAgent>();
     const { container, root } = await mount(panel({ agent: plain, onChange }));
 
-    expect(optionValues(selectNamed(container, "Add context"))).toEqual([
-      "",
-      "output:search:text",
-      "output:search:count",
-      "card:v1",
+    expect(await optionTexts(selectNamed(container, "Add context"))).toEqual([
+      "Add context…",
+      "Search the letters · text",
+      "Search the letters · count",
+      "Card · scalar.text",
     ]);
     const select = selectNamed(container, "Add context");
-    await choose(select, "output:search:text");
-    await choose(select, "card:v1");
+    await choose(select, "Search the letters · text");
+    await choose(select, "Card · scalar.text");
     expect(onChange.mock.calls[0]?.[0].context[0]).toMatchObject({
       kind: "node_output",
       node_id: "search",
@@ -434,9 +441,9 @@ describe("the context of an Agent", () => {
     await act(async () => {
       root.render(panel({ agent: linked, onChange: vi.fn() }));
     });
-    expect(optionValues(selectNamed(container, "Add context"))).toEqual([
-      "",
-      "output:search:count",
+    expect(await optionTexts(selectNamed(container, "Add context"))).toEqual([
+      "Add context…",
+      "Search the letters · count",
     ]);
 
     const removeChange = vi.fn<ChangeAgent>();
@@ -533,11 +540,14 @@ describe("a panel nobody may edit", () => {
     expect(checkboxes).toHaveLength(6);
     for (const checkbox of checkboxes) expect(checkbox.disabled).toBe(true);
 
-    const selects = container.querySelectorAll<HTMLSelectElement>("select");
-    expect(selects).toHaveLength(2);
-    for (const select of selects) expect(select.disabled).toBe(true);
+    const triggers =
+      container.querySelectorAll<HTMLButtonElement>('[role="combobox"]');
+    expect(triggers).toHaveLength(2);
+    for (const trigger of triggers) expect(trigger.disabled).toBe(true);
 
-    const buttons = container.querySelectorAll<HTMLButtonElement>("button");
+    const buttons = [
+      ...container.querySelectorAll<HTMLButtonElement>("button"),
+    ].filter((button) => button.getAttribute("role") !== "combobox");
     expect(buttons).toHaveLength(2);
     for (const button of buttons) expect(button.disabled).toBe(true);
   });

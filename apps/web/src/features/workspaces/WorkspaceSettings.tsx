@@ -352,17 +352,17 @@ function TokensSection() {
               <Select
                 value={expiryDays}
                 xstyle={phoneTouch.on}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
+                options={[
+                  { value: "1", label: "1 day" },
+                  { value: "7", label: "7 days" },
+                  { value: "30", label: "30 days" },
+                ]}
+                onValueChange={(value) => {
                   if (value === "1" || value === "7" || value === "30") {
                     setExpiryDays(value);
                   }
                 }}
-              >
-                <option value="1">1 day</option>
-                <option value="7">7 days</option>
-                <option value="30">30 days</option>
-              </Select>
+              />
             </Field>
             <Button
               type="submit"

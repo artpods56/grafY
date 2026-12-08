@@ -7,6 +7,7 @@ import { SWRConfig, unstable_serialize } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef, CreateArtifactResponse, TablePage } from "@/lib/api";
+import { pickSelectOption } from "@/components/ui/select.test-helpers";
 import {
   EMPTY_ARTIFACT_KEY_SELECTION,
   type ArtifactViewerInteractionContext,
@@ -286,7 +287,7 @@ describe("InlineTableArtifact", () => {
     expect(input.value).toBe("Count");
     await React.act(async () => changeValue(input, "Quantity"));
     await press(input, "Enter");
-    expect(find('select[aria-label="Type for Quantity"]')).toBeTruthy();
+    expect(find('button[aria-label="Type for Quantity"]')).toBeTruthy();
   });
 
   it("blocks mismatches and invalid edits, and retains the draft table when save fails", async () => {
@@ -294,13 +295,10 @@ describe("InlineTableArtifact", () => {
       new Error("Cannot save right now"),
     );
     await mount({ editing: true });
-    const select = find<HTMLSelectElement>(
-      'select[aria-label="Type for Count"]',
+    await pickSelectOption(
+      find('button[aria-label="Type for Count"]'),
+      "boolean",
     );
-    await React.act(async () => {
-      select.value = "boolean";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
     expect(host.textContent).toContain("2 mismatched cells");
     expect(button("Save").disabled).toBe(true);
     await click("Undo");
@@ -394,7 +392,7 @@ describe("InlineTableArtifact", () => {
     window.addEventListener("keydown", canvasKey);
     try {
       await press(grid, "Backspace", { ctrlKey: true, shiftKey: true });
-      expect(host.querySelectorAll("select")).toHaveLength(1);
+      expect(host.querySelectorAll('[role="combobox"]')).toHaveLength(1);
       expect(canvasKey).not.toHaveBeenCalled();
       await press(grid, "Escape");
       expect(find('[aria-live="polite"]').textContent).toBe(

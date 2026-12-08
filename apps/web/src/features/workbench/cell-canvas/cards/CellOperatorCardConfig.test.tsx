@@ -11,6 +11,7 @@ import type {
   NodeSpec,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
+import { pickSelectOption } from "@/components/ui/select.test-helpers";
 
 import {
   askModelSpec,
@@ -143,7 +144,7 @@ describe("CellOperatorCard config interactions", () => {
     });
   });
 
-  it("draws a dense select when the `Style` branch titles are class names", () => {
+  it("draws a dense select when the `Style` branch titles are class names", async () => {
     const longTitles = structuredClone(vectorLayerSpec);
     const defs = longTitles.config_schema.$defs as Record<
       string,
@@ -155,18 +156,18 @@ describe("CellOperatorCard config interactions", () => {
     const container = mount(longTitles, { title: "Roads" }, { onConfigChange });
     const union = container.querySelector('[data-config-union="style"]');
     expect(union?.querySelector('[role="radio"]')).toBeNull();
-    const picker = union?.querySelector<HTMLSelectElement>(
-      'select[aria-label="Style mode"]',
+    const picker = union?.querySelector<HTMLElement>(
+      'button[aria-label="Style mode"]',
     );
     expect(picker?.title).toBe("GeoVectorStyle");
-    expect([...(picker?.options ?? [])].map((option) => option.text)).toEqual([
-      "GeoVectorStyle",
-      "GeoCategorizedPointStyle",
-    ]);
-    React.act(() => {
-      picker!.value = "categorized_points";
-      picker!.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    click(picker ?? null);
+    expect(
+      [...document.body.querySelectorAll('[role="option"]')].map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(["GeoVectorStyle", "GeoCategorizedPointStyle"]);
+    click(picker ?? null);
+    await pickSelectOption(picker!, "GeoCategorizedPointStyle");
     expect(onConfigChange).toHaveBeenCalledWith(
       "node",
       "style",

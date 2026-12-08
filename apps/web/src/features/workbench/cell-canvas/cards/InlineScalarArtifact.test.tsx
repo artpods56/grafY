@@ -127,6 +127,37 @@ it("keeps an invalid integer draft visible and saves an out-of-range value on bl
   });
 });
 
+it("does not commit the draft when the feedback picker takes focus", async () => {
+  mount = mountInlineArtifact("scalar.integer", '{"value":2}');
+  const { host, props, render } = mount;
+  createArtifact.mockResolvedValue({ ...props.artifact, artifact_id: "a2" });
+  await render(<InlineScalarArtifact {...props} numericRange={null} />);
+  const input = host.querySelector<HTMLInputElement>('input[type="text"]')!;
+  await act(async () => {
+    input.focus();
+    enterText(input, "7");
+  });
+
+  // The feedback picker holds the page and grabs focus for its toolbar:
+  // that blur is not a person leaving the editor, so the draft stands.
+  document.documentElement.setAttribute("data-feedback-frozen", "");
+  await act(async () => input.blur());
+  expect(createArtifact).not.toHaveBeenCalled();
+
+  // Once the picker is gone, leaving the editor commits as before.
+  document.documentElement.removeAttribute("data-feedback-frozen");
+  await act(async () => {
+    input.focus();
+    input.blur();
+  });
+  expect(createArtifact).toHaveBeenCalledExactlyOnceWith("ws", {
+    artifact_type: "scalar.integer",
+    schema_version: 1,
+    payload: { value: 7 },
+    derived_from_artifact_id: "a1",
+  });
+});
+
 it("has a numeral-only line tier and opens the full controls in focus view", async () => {
   mount = mountInlineArtifact("scalar.number", '{"value":2}');
   const { host, props, render } = mount;

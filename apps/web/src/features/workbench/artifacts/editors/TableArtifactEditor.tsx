@@ -176,23 +176,19 @@ export function TableArtifactEditor({
                       size="dense"
                       aria-label={`Type for ${column.title || column.id}`}
                       value={column.value_type}
+                      options={TABLE_VALUE_TYPES.map((valueType) => ({
+                        value: valueType,
+                        label: valueType,
+                      }))}
                       disabled={saving}
-                      onChange={(event) =>
+                      onValueChange={(next) =>
                         reduce({
                           type: "set-column-type",
                           columnId: column.id,
-                          value_type: isValueType(event.target.value)
-                            ? event.target.value
-                            : "text",
+                          value_type: isValueType(next) ? next : "text",
                         })
                       }
-                    >
-                      {TABLE_VALUE_TYPES.map((valueType) => (
-                        <option key={valueType} value={valueType}>
-                          {valueType}
-                        </option>
-                      ))}
-                    </Select>
+                    />
                   </div>
                 </th>
               ))}
