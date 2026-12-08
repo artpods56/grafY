@@ -2057,7 +2057,7 @@ export function CellCanvas({
         target instanceof HTMLElement &&
         (target.isContentEditable ||
           target.closest(
-            'input, textarea, select, [role="dialog"], [role="alertdialog"]',
+            'input, textarea, select, [role="combobox"], [role="dialog"], [role="alertdialog"]',
           ))
       ) {
         // A dialog over the canvas owns its keys. Deleting the card behind an
