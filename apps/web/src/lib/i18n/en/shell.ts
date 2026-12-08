@@ -143,6 +143,10 @@ export const shell = {
   "canvas.zoomIn": "Zoom in",
   "canvas.zoomOut": "Zoom out",
   "canvas.zoomReset": "Zoom to 100%",
+  "canvas.selectTool": "Select tool",
+  "canvas.handTool": "Hand tool",
+  "canvas.handTool.hint":
+    "Hand tool: drag to pan. Hold Space to pan with any tool.",
   "canvas.showOnCanvas": "Show on canvas",
   "canvas.addStepHere": "Add step…",
   "canvas.noteMenu": "Note and shapes",
@@ -174,6 +178,16 @@ export const shell = {
   "help.group.panels": "Panels",
   "help.group.review": "Review",
   "help.group.help": "Help",
+  "help.group.pointer": "Mouse and trackpad",
+
+  "help.gesture.select": "Select an area",
+  "help.gesture.select.keys": "Drag on the canvas",
+  "help.gesture.addArea": "Add an area to the selection",
+  "help.gesture.addArea.keys": "{shift}+drag",
+  "help.gesture.pan": "Pan",
+  "help.gesture.pan.keys": "Scroll, right drag or Space+drag",
+  "help.gesture.zoom": "Zoom",
+  "help.gesture.zoom.keys": "{mod}+scroll or pinch",
 
   "selection.count": { one: "{count} selected", other: "{count} selected" },
   "selection.connect": "Connect…",

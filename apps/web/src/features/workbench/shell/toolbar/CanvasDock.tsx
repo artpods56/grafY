@@ -42,6 +42,8 @@ const ALWAYS_LABELLED = new Set<CommandId>(["canvas.delete"]);
 
 export interface CanvasDockProps {
   commands: WorkbenchCommands;
+  /** The Hand tool is on: its button reads as pressed and turns it off. */
+  handTool: boolean;
   /** The picker is open: Add step reads as pressed. */
   pickerOpen: boolean;
   /** The Layout settings popover's anchor, for its outside-click check. */
@@ -51,13 +53,14 @@ export interface CanvasDockProps {
 }
 
 /**
- * The bottom dock (`aside "Canvas actions"`, §4 F11). With nothing held it
- * adds and arranges: Add step · Add files · Note ▾ · Tidy up. With a
- * selection it shows that selection's commands from the registry (§6.3),
- * then ⋯ for the rest and ✕ to let go.
+ * The bottom dock (`aside "Canvas actions"`, §4 F11). It leads with the Hand
+ * tool. With nothing held it then adds and arranges: Add step · Add files ·
+ * Note ▾ · Tidy up. With a selection it shows that selection's commands from
+ * the registry (§6.3), then ⋯ for the rest and ✕ to let go.
  */
 export function CanvasDock({
   commands,
+  handTool,
   pickerOpen,
   cleanupWrapRef,
   cleanupPopover,
@@ -84,6 +87,16 @@ export function CanvasDock({
         {...fitClearanceProps}
         {...stylex.props(s.toolDock)}
       >
+        <DockCommand
+          id="canvas.handTool"
+          runId={handTool ? "canvas.selectTool" : undefined}
+          hint={t("canvas.handTool.hint")}
+          commands={commands}
+          mac={mac}
+          labelled={false}
+          pressed={handTool}
+        />
+        <span aria-hidden="true" {...stylex.props(s.railDivider)} />
         {holding ? (
           <>
             <span {...stylex.props(s.selectionLabel)}>
@@ -146,15 +159,23 @@ export function CanvasDock({
   );
 }
 
-/** One command as a dock button: icon and label, or icon with a tooltip. */
+/**
+ * One command as a dock button: icon and label, or icon with a tooltip. A
+ * toggle names its own command but runs `runId` while pressed.
+ */
 function DockCommand({
   id,
+  runId = id,
+  hint,
   commands,
   mac,
   labelled,
   pressed,
 }: {
   id: CommandId;
+  runId?: CommandId;
+  /** Tooltip text in place of the label. */
+  hint?: string;
   commands: WorkbenchCommands;
   mac: boolean;
   labelled: boolean;
@@ -176,14 +197,14 @@ function DockCommand({
     pressed && s.dockButtonActive,
   ];
   const onClick = (event: React.MouseEvent<HTMLButtonElement>) =>
-    commands.run(id, { source: event.currentTarget });
+    commands.run(runId, { source: event.currentTarget });
 
   const button = labelled ? (
     <Button
       type="button"
       variant="ghost"
       size="sm"
-      aria-pressed={pressed}
+      pressed={pressed}
       disabled={!state.enabled}
       xstyle={[...xstyle, !state.enabled && s.disabledInTooltip]}
       onClick={onClick}
@@ -197,7 +218,7 @@ function DockCommand({
       variant="ghost"
       label={label}
       title={null}
-      aria-pressed={pressed}
+      pressed={pressed}
       disabled={!state.enabled}
       xstyle={[...xstyle, !state.enabled && s.disabledInTooltip]}
       onClick={onClick}
@@ -209,7 +230,10 @@ function DockCommand({
   // A disabled button gets no pointer events, so the tooltip that says why
   // sits on a wrapper (§6.1 rule 3).
   return (
-    <Tooltip label={reason ?? label} shortcut={reason ? undefined : shortcut}>
+    <Tooltip
+      label={reason ?? hint ?? label}
+      shortcut={reason ? undefined : shortcut}
+    >
       {state.enabled ? (
         button
       ) : (
