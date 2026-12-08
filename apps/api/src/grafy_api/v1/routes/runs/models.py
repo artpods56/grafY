@@ -31,6 +31,18 @@ class StartRunRequest(RunApiModel):
     targets: tuple[RunTargetRequest, ...] = ()
 
 
+class RunStarterResponse(RunApiModel):
+    """Who started a Run, named for anyone who may read the Run."""
+
+    id: UUID
+    display_name: str | None = Field(
+        description=(
+            "The starter's name while they are a member of the Workspace; null for "
+            "a former member, whom a client calls one."
+        )
+    )
+
+
 class RunResponse(RunApiModel):
     id: UUID
     workspace_id: UUID
@@ -38,6 +50,9 @@ class RunResponse(RunApiModel):
     graph_id: str
     targets: tuple[RunTargetRequest, ...]
     started_by_user_id: UUID | None
+    started_by: RunStarterResponse | None = Field(
+        description="Who started the Run; null when nobody is recorded."
+    )
     status: RunStatus
     created_at: datetime
     finished_at: datetime | None
@@ -59,7 +74,9 @@ class RunResponse(RunApiModel):
     )
 
     @classmethod
-    def from_run(cls, run: Run) -> "RunResponse":
+    def from_run(
+        cls, run: Run, *, started_by: RunStarterResponse | None = None
+    ) -> "RunResponse":
         return cls(
             id=run.id,
             workspace_id=run.workspace_id,
@@ -70,6 +87,7 @@ class RunResponse(RunApiModel):
                 for target in run.targets
             ),
             started_by_user_id=run.started_by_user_id,
+            started_by=started_by,
             status=run.status,
             created_at=run.created_at,
             finished_at=run.finished_at,
@@ -80,7 +98,7 @@ class RunResponse(RunApiModel):
 
 
 class RunListResponse(RunApiModel):
-    """The Runs of one Project, newest first, optionally only the active ones."""
+    """The Runs of one Project newest first: active ones, one Graph's, or a page."""
 
     runs: list[RunResponse]
 
@@ -154,18 +172,6 @@ class InstanceResultResponse(RunApiModel):
             outputs=None if result is None else dict(result.outputs),
             created_at=None if result is None else result.created_at,
         )
-
-
-class RunStarterResponse(RunApiModel):
-    """Who started a Run, named for anyone who may read the Run."""
-
-    id: UUID
-    display_name: str | None = Field(
-        description=(
-            "The starter's name while they are a member of the Workspace; null for "
-            "a former member, whom a client calls one."
-        )
-    )
 
 
 class InstanceHistoryEntryResponse(RunApiModel):

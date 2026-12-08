@@ -18,6 +18,7 @@ export type WorkspaceInvitation = Schemas["WorkspaceInvitationOwnerResponse"];
 export type WorkspaceInvitationForRecipient =
   Schemas["WorkspaceInvitationRecipientResponse"];
 export type WorkspaceCapability = Schemas["WorkspaceCapability"];
+export type UserProjectState = Schemas["UserProjectStateResponse"];
 export type WorkspaceRole = Schemas["WorkspaceRole"];
 export type PersonalAccessToken = Schemas["PersonalAccessTokenResponse"];
 export type PersonalAccessTokenCreated =
@@ -117,6 +118,8 @@ export type CheckpointProjectRequest = Schemas["CheckpointProjectRequest"];
 export type CheckpointProjectResponse = Schemas["CheckpointProjectResponse"];
 export type ProjectCheckpointList = Schemas["ProjectCheckpointListResponse"];
 export type ProjectCheckpoint = Schemas["ProjectCheckpointResponse"];
+export type ProjectCheckpointSummary =
+  Schemas["ProjectCheckpointSummaryResponse"];
 
 export type CopyExactHeadRequest = Schemas["CopyExactHeadRequest"];
 export type ProjectExport = Schemas["ProjectExportResponse"];
@@ -125,6 +128,11 @@ export type ProjectImportWarning = Schemas["ProjectImportWarning"];
 export type ImportProjectResponse = Schemas["ImportProjectResponse"];
 
 export type ProjectBrowserList = Schemas["ProjectBrowserListResponse"];
+/** One row of the `/me/projects` feed, with star, archive, folder and last opened. */
+export type ProjectBrowserItem = Schemas["ProjectBrowserItemResponse"];
+export type ProjectFolder = Schemas["ProjectFolderResponse"];
+export type ProjectFolderList = Schemas["ProjectFolderListResponse"];
+export type ProjectOrganization = Schemas["ProjectOrganizationResponse"];
 export type SavedGraphSummary = ProjectSummary;
 /** The `/me/projects` feed: every Project this person can reach, by workspace. */
 export type ProjectList = Schemas["ProjectListResponse"];
@@ -139,6 +147,10 @@ export type Run = Schemas["RunResponse"];
 export type RunList = Schemas["RunListResponse"];
 export type RunTargetInput = Schemas["RunTargetRequest"];
 export type StartRunRequest = Schemas["StartRunRequest"];
+/** Why a Run or an instance failed (B1); clients read unknown codes as `internal`. */
+export type FailureCode = Schemas["FailureCode"];
+/** Who started a Run: `display_name` is null for a former member. */
+export type RunStarter = Schemas["RunStarterResponse"];
 
 /**
  * One step of an edge's conversion path, as the Graph stores it.
@@ -253,6 +265,8 @@ export type ProjectNodeSecrets = Schemas["ProjectNodeSecretsResponse"];
 // --- Catalog ---------------------------------------------------------------
 
 export type CatalogPack = Schemas["CatalogPackResponse"];
+export type CatalogTask = Schemas["CatalogTaskResponse"];
+export type CatalogArea = Schemas["CatalogAreaResponse"];
 export type SetPackSubscriptionRequest = Schemas["SetPackSubscriptionRequest"];
 
 export type NodeRegistry =
@@ -263,6 +277,8 @@ export type NodeRegistry =
 export type LibraryItem = Schemas["LibraryItemResponse"];
 export type LibraryList = Schemas["LibraryListResponse"];
 export type LibraryFolder = Schemas["LibraryFolderResponse"];
+export type RenameLibraryArtifactRequest =
+  Schemas["RenameLibraryArtifactRequest"];
 export type SaveInstanceArtifactRequest =
   Schemas["SaveInstanceArtifactRequest"];
 export type SaveArtifactRequest = Schemas["SaveArtifactRequest"];

@@ -23,6 +23,7 @@ import {
   INPUT_NODES_FILTER,
   nodesCompatibleWithPort,
   groupCatalogNodes,
+  visibleCatalogTasks,
   type CatalogFilter,
 } from "../authoring/node-catalog";
 import {
@@ -36,13 +37,14 @@ import {
   resultOptionId,
 } from "./node-selector/NodeResultList";
 import { NodeSourceBar } from "./node-selector/NodeSourceBar";
+import { t } from "@/lib/i18n";
 
 /** Below this the picker shows the list or one node's details, not both. */
 const PHONE_LAYOUT_QUERY = "(max-width: 720px)";
 /** How far PageUp and PageDown move through the results. */
 const PAGE_STEP = 6;
 
-/** A port-scoped Add node invocation using the same routes as canvas wiring. */
+/** A port-scoped Add step invocation using the same routes as canvas wiring. */
 export type NodeSelectorCompatibilityContext =
   | {
       direction: "upstream";
@@ -64,7 +66,8 @@ export interface NodeSelectorProps {
   loading?: boolean;
   /** Keeps inspection available while disabling graph mutation for viewers. */
   canInsert?: boolean;
-  managePacksHref?: string;
+  /** Opens Settings › Tool packs; the shell owns the URL (`?settings=packs`). */
+  onManagePacks?: () => void;
   insertDisabledReason?: string;
   /** Controlled-dialog opener, forwarded to Base UI's finalFocus contract. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
@@ -74,7 +77,7 @@ export interface NodeSelectorProps {
 }
 
 /**
- * The Add node picker: a command palette over the node catalog. Typing filters
+ * The Add step picker: a command palette over the node catalog. Typing filters
  * and ranks, the arrows move through the results without leaving the search,
  * Enter adds the highlighted node. Beside the list, the highlighted node is
  * shown as it will sit on the canvas, with what it can be wired to.
@@ -117,7 +120,7 @@ function NodeBrowser({
   errorMessage = null,
   loading = false,
   canInsert = true,
-  managePacksHref,
+  onManagePacks,
   insertDisabledReason = "You do not have permission to edit this graph.",
   onAddNode,
   onRetry,
@@ -224,9 +227,15 @@ function NodeBrowser({
     () =>
       groupCatalogNodes(
         foundNodes,
-        activeSource.kind === "all" && !searching ? sourceFilters : [],
+        searching ? [] : visibleCatalogTasks(registry),
+      ).map((group) =>
+        // The picker says what an engine is for; the canvas's discovery list
+        // keeps the short heading.
+        group.key.endsWith("-engines")
+          ? { ...group, title: t("picker.engines") }
+          : group,
       ),
-    [activeSource.kind, foundNodes, searching, sourceFilters],
+    [foundNodes, registry, searching],
   );
   const orderedNodes = React.useMemo(
     () => groups.flatMap((group) => group.nodes),
@@ -235,9 +244,11 @@ function NodeBrowser({
 
   // --- The highlighted node ---------------------------------------------------
 
+  // Nothing is highlighted until the person types or moves: an opened picker
+  // never adds a step they did not point at. A search highlights its best match.
   const selectedSpec =
     orderedNodes.find((spec) => catalogNodeKey(spec) === activeKey) ??
-    orderedNodes[0] ??
+    (searching ? orderedNodes[0] : undefined) ??
     null;
   const listedKey = selectedSpec ? catalogNodeKey(selectedSpec) : null;
 
@@ -365,7 +376,9 @@ function NodeBrowser({
         {...stylex.props(s.header, showingDetailsOnly && s.headerPhoneDetails)}
       >
         <div {...stylex.props(s.visuallyHidden)}>
-          <DialogTitle id="node-selector-title">Add node</DialogTitle>
+          <DialogTitle id="node-selector-title">
+            {t("picker.title")}
+          </DialogTitle>
           <DialogDescription
             id="node-selector-description"
             {...stylex.props(s.visuallyHidden)}
@@ -381,14 +394,14 @@ function NodeBrowser({
           />
           <input
             ref={searchRef}
-            aria-label="Search nodes"
+            aria-label={t("picker.search")}
             aria-autocomplete="list"
             aria-controls={RESULTS_ID}
             aria-activedescendant={
               selectedSpec ? resultOptionId(selectedSpec) : undefined
             }
             value={query}
-            placeholder="Search steps"
+            placeholder={t("picker.search")}
             autoComplete="off"
             spellCheck={false}
             onChange={(event) => changeQuery(event.currentTarget.value)}
@@ -413,7 +426,7 @@ function NodeBrowser({
             sources={sourceFilters}
             counts={sourceCounts}
             activeSourceId={activeSource.id}
-            managePacksHref={managePacksHref}
+            onManagePacks={onManagePacks}
             artifactOptions={artifactOptions}
             artifactFilterId={artifactFilterId}
             inputNodesOnly={inputNodesOnly}

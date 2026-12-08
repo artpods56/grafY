@@ -59,6 +59,8 @@ describe("compatibleNodesForPort service contracts", () => {
       [servicePort("engine", "output", "other.service")],
     );
     const registry: NodeRegistry = {
+      areas: [],
+      tasks: [],
       packs: [],
       nodes: [ocr, mistral, reducto, other],
       plugins: [],

@@ -4,7 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { SlidersHorizontal } from "lucide-react";
 
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Menu,
   MenuCheckboxItem,
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/menu";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { CatalogFilter } from "../../authoring/node-catalog";
+import { t } from "@/lib/i18n";
 
 function nodeCount(count: number): string {
   return `${count} ${count === 1 ? "node" : "nodes"}`;
@@ -32,7 +33,7 @@ export function NodeSourceBar({
   sources,
   counts,
   activeSourceId,
-  managePacksHref,
+  onManagePacks,
   artifactOptions,
   artifactFilterId,
   inputNodesOnly,
@@ -43,7 +44,8 @@ export function NodeSourceBar({
   sources: readonly CatalogFilter[];
   counts: ReadonlyMap<string, number>;
   activeSourceId: string;
-  managePacksHref?: string;
+  /** Opens Settings › Tool packs over the canvas (same tab). */
+  onManagePacks?: () => void;
   artifactOptions: readonly CatalogFilter[];
   artifactFilterId: string | null;
   inputNodesOnly: boolean;
@@ -67,7 +69,7 @@ export function NodeSourceBar({
     <div {...stylex.props(s.bar)}>
       <div
         role="toolbar"
-        aria-label="Tool packs"
+        aria-label="Areas"
         aria-orientation="horizontal"
         {...stylex.props(s.chips)}
       >
@@ -116,15 +118,15 @@ export function NodeSourceBar({
           );
         })}
       </div>
-      {managePacksHref ? (
-        <ButtonLink
-          href={managePacksHref}
+      {onManagePacks ? (
+        <Button
           size="sm"
           variant="ghost"
           xstyle={s.managePacks}
+          onClick={onManagePacks}
         >
-          Manage packs
-        </ButtonLink>
+          {t("picker.managePacks")}
+        </Button>
       ) : null}
       <FiltersMenu
         artifactOptions={artifactOptions}

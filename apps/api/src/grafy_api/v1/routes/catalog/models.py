@@ -28,7 +28,13 @@ from grafy_api.catalog import (
     artifact_payload_schema,
     is_artifact_authorable,
 )
-from grafy_api.catalog_packs import CatalogPack, CatalogPolicy
+from grafy_api.catalog_packs import (
+    AREAS,
+    CatalogArea,
+    CatalogPack,
+    CatalogPolicy,
+    CatalogTask,
+)
 from grafy_api.v1.models import (
     ApiResponse,
     ArtifactTypeKeyResponse,
@@ -482,7 +488,71 @@ class CatalogPackResponse(ApiResponse):
             subscribed=subscribed,
             operator_count=pack.operator_count,
             provider_count=pack.provider_count,
+            includes_project_graphs=pack.includes_project_graphs,
+        )
+
+
+class CatalogAreaResponse(ApiResponse):
+    model_config = ConfigDict(extra="forbid")
+
+    slug: CatalogArea
+    title: str
+
+
+class CatalogTaskLinkResponse(ApiResponse):
+    """One wire of a Task's assembly: an output port into an input port."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: str
+    source_port: str
+    target: str
+    target_port: str
+
+
+class CatalogTaskResponse(ApiResponse):
+    """Something a user sets out to do: its nodes, in order, and its engines."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str
+    title: str
+    description: str
+    area: CatalogArea
+    operator_ids: list[str]
+    engine_contracts: list[ServiceContractKeyResponse]
+    pack_slugs: list[str]
+    includes_project_graphs: bool
+    catalog_visible: bool
+    assembly: list[str]
+    """The Task put together, top to bottom; empty for a Task of separate tools."""
+    links: list[CatalogTaskLinkResponse]
+
+    @classmethod
+    def from_task(cls, task: CatalogTask, *, catalog_visible: bool) -> Self:
+        definition = task.definition
+        return cls(
+            slug=definition.slug,
+            title=definition.title,
+            description=definition.description,
+            area=definition.area,
+            operator_ids=list(definition.operators),
+            engine_contracts=[
+                ServiceContractKeyResponse.from_key(key) for key in definition.engines
+            ],
+            pack_slugs=list(task.pack_slugs),
             includes_project_graphs=definition.includes_project_graphs,
+            catalog_visible=catalog_visible,
+            assembly=list(definition.assembly),
+            links=[
+                CatalogTaskLinkResponse(
+                    source=link.source,
+                    source_port=link.source_port,
+                    target=link.target,
+                    target_port=link.target_port,
+                )
+                for link in definition.links
+            ],
         )
 
 
@@ -501,6 +571,7 @@ class NodeSpecResponse(ApiResponse):
     operator_version: int
     plugin_slug: str
     pack_slugs: list[str]
+    task_slugs: list[str]
     title: str
     description: str
     config_schema: dict[str, object]
@@ -527,6 +598,7 @@ class NodeSpecResponse(ApiResponse):
         *,
         origin: CatalogOrigin = "builtin",
         pack_slugs: tuple[str, ...],
+        task_slugs: tuple[str, ...] = (),
         catalog_visible: bool,
     ) -> Self:
         node_class = registration.node_class
@@ -537,6 +609,7 @@ class NodeSpecResponse(ApiResponse):
             operator_version=node_class.operator_version,
             plugin_slug=registration.plugin_slug,
             pack_slugs=list(pack_slugs),
+            task_slugs=list(task_slugs),
             title=registration.title,
             description=registration.description,
             config_schema=_model_json_schema(node_class.config_contract.model),
@@ -566,6 +639,8 @@ class NodeRegistryResponse(ApiResponse):
     model_config = ConfigDict(extra="forbid")
 
     packs: list[CatalogPackResponse]
+    areas: list[CatalogAreaResponse]
+    tasks: list[CatalogTaskResponse]
     plugins: list[PluginSpecResponse]
     artifact_types: list[ArtifactTypeSpecResponse]
     artifact_conversions: list[ArtifactConversionSpecResponse]
@@ -583,6 +658,15 @@ class NodeRegistryResponse(ApiResponse):
             packs=[
                 CatalogPackResponse.from_pack(pack, pack.definition.slug in subscribed)
                 for pack in policy.packs
+            ],
+            areas=[
+                CatalogAreaResponse(slug=slug, title=title) for slug, title in AREAS
+            ],
+            tasks=[
+                CatalogTaskResponse.from_task(
+                    task, catalog_visible=policy.is_task_visible(task, subscribed)
+                )
+                for task in policy.tasks
             ],
             plugins=[
                 PluginSpecResponse.from_builtin(plugin.slug, plugin.title)
@@ -604,6 +688,7 @@ class NodeRegistryResponse(ApiResponse):
                 NodeSpecResponse.from_registration(
                     registration,
                     pack_slugs=policy.pack_slugs_for(registration),
+                    task_slugs=policy.task_slugs_for(registration),
                     catalog_visible=policy.is_visible(registration, subscribed),
                 )
                 for registration in snapshot.builtin_nodes
@@ -617,8 +702,10 @@ __all__ = [
     "ArtifactConversionSpecResponse",
     "ArtifactExportFormatResponse",
     "ArtifactTypeSpecResponse",
+    "CatalogAreaResponse",
     "CatalogEntryKind",
     "CatalogOrigin",
+    "CatalogTaskResponse",
     "ConfirmationRuleResponse",
     "FieldProjectionResponse",
     "MagicSegmentResponse",

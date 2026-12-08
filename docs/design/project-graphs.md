@@ -26,10 +26,13 @@ fetches nothing and does not change the address.
   has not confirmed yet.
 - A Graph another writer removes falls back to the Project's first Graph on the
   next sync.
-- The Graph switcher (`authoring/GraphSwitcher.tsx`) is a controlled component. The
+- The Graph menu (`shell/project-bar/GraphMenu.tsx`, the `› Graph` crumb in the
+  project bar; the Graphs group of the project sheet on a phone) is a controlled
+  component. Each Graph's row carries its own Rename / Duplicate / Delete behind a
+  ⋯, so a Graph is changed without opening it. The
   Workbench stays the only writer: add, duplicate, rename and delete are Project
   commands (`add_graph`, `rename_graph`, `remove_graph`). A duplicate is one
-  `add_graph` whose `document` is a copy of the open Graph's, the same shape a
+  `add_graph` whose `document` is a copy of that Graph's, the same shape a
   Project import uses, so the copy's nodes keep their ids inside a new Graph and
   nothing outside the document travels with them: provider key selections are
   keyed by Graph id, so the copy's nodes pick a key the first time they run. The
@@ -80,10 +83,10 @@ existing run-time requirement, not a hydration error.
 
 ## Deleting a Graph
 
-A Graph that still has callers cannot be deleted. The switcher refuses before
+A Graph that still has callers cannot be deleted. The Graph menu refuses before
 sending anything and names the calling Graphs; the server refuses again
 (`graph_has_callers`) for a caller added in the meantime. The way back from an
-accepted delete is checkpoint restore.
+accepted delete is Version history (name ▾ › Version history…): restore a version from before the delete.
 
 ## Opening a call
 
@@ -102,5 +105,8 @@ and does not depend on the canvas.
 ## Traps
 
 - Boundary names must be unique per direction, or the whole command is rejected.
-- Floating chrome on a phone sits under the app's mobile header; the switcher
-  offsets itself by `--grafy-mobile-overlay-top`.
+- Floating chrome on a phone sits under the Project frame's compact bar, whose
+  height `--grafy-mobile-overlay-top` holds (52px, 44px on a phone on its
+  side). Core contextual discovery reads it with `Number.parseFloat`, so it
+  stays a bare pixel length, never `calc()` or `env()` (R14); the bar is in
+  flow above the canvas.

@@ -15,6 +15,8 @@ import {
 
 function registryWith(nodes: NodeRegistry["nodes"]): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     nodes,
     artifact_types: [

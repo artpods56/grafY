@@ -897,7 +897,11 @@ export interface paths {
         readonly delete: operations["delete_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__delete"];
         readonly options?: never;
         readonly head?: never;
-        readonly patch?: never;
+        /**
+         * Rename Library Artifact
+         * @description Rename one Library item. Its content and provenance stay as they were.
+         */
+        readonly patch: operations["rename_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__patch"];
         readonly trace?: never;
     };
     readonly "/v1/workspaces/{workspace_id}/library/artifacts/from-artifact": {
@@ -2564,6 +2568,14 @@ export interface components {
             /** Turn Id */
             readonly turn_id?: string | null;
         };
+        /** @enum {string} */
+        readonly CatalogArea: "documents" | "ai" | "maps" | "tables" | "images" | "quality" | "graph";
+        /** CatalogAreaResponse */
+        readonly CatalogAreaResponse: {
+            readonly slug: components["schemas"]["CatalogArea"];
+            /** Title */
+            readonly title: string;
+        };
         /** CatalogPackResponse */
         readonly CatalogPackResponse: {
             /** Always On */
@@ -2580,6 +2592,47 @@ export interface components {
             readonly slug: string;
             /** Subscribed */
             readonly subscribed: boolean;
+            /** Title */
+            readonly title: string;
+        };
+        /**
+         * CatalogTaskLinkResponse
+         * @description One wire of a Task's assembly: an output port into an input port.
+         */
+        readonly CatalogTaskLinkResponse: {
+            /** Source */
+            readonly source: string;
+            /** Source Port */
+            readonly source_port: string;
+            /** Target */
+            readonly target: string;
+            /** Target Port */
+            readonly target_port: string;
+        };
+        /**
+         * CatalogTaskResponse
+         * @description Something a user sets out to do: its nodes, in order, and its engines.
+         */
+        readonly CatalogTaskResponse: {
+            readonly area: components["schemas"]["CatalogArea"];
+            /** Assembly */
+            readonly assembly: readonly string[];
+            /** Catalog Visible */
+            readonly catalog_visible: boolean;
+            /** Description */
+            readonly description: string;
+            /** Engine Contracts */
+            readonly engine_contracts: readonly components["schemas"]["ServiceContractKeyResponse"][];
+            /** Includes Project Graphs */
+            readonly includes_project_graphs: boolean;
+            /** Links */
+            readonly links: readonly components["schemas"]["CatalogTaskLinkResponse"][];
+            /** Operator Ids */
+            readonly operator_ids: readonly string[];
+            /** Pack Slugs */
+            readonly pack_slugs: readonly string[];
+            /** Slug */
+            readonly slug: string;
             /** Title */
             readonly title: string;
         };
@@ -4139,6 +4192,8 @@ export interface components {
         };
         /** NodeRegistryResponse */
         readonly NodeRegistryResponse: {
+            /** Areas */
+            readonly areas: readonly components["schemas"]["CatalogAreaResponse"][];
             /** Artifact Conversions */
             readonly artifact_conversions: readonly components["schemas"]["ArtifactConversionSpecResponse"][];
             /** Artifact Types */
@@ -4151,6 +4206,8 @@ export interface components {
             readonly plugins: readonly components["schemas"]["PluginSpecResponse"][];
             /** Service Contracts */
             readonly service_contracts?: readonly components["schemas"]["ServiceContractResponse"][];
+            /** Tasks */
+            readonly tasks: readonly components["schemas"]["CatalogTaskResponse"][];
         };
         /** NodeSecretInputResponse */
         readonly NodeSecretInputResponse: {
@@ -4289,6 +4346,8 @@ export interface components {
             readonly runnable: boolean;
             /** Secret Inputs */
             readonly secret_inputs?: readonly components["schemas"]["NodeSecretInputResponse"][];
+            /** Task Slugs */
+            readonly task_slugs: readonly string[];
             /** Title */
             readonly title: string;
         };
@@ -4984,6 +5043,14 @@ export interface components {
             /** Name */
             readonly name: string;
         };
+        /**
+         * RenameLibraryArtifactRequest
+         * @description A Library item's new name. Names may repeat: the artifact is the identity.
+         */
+        readonly RenameLibraryArtifactRequest: {
+            /** Name */
+            readonly name: string;
+        };
         /** RenameLibraryFolderRequest */
         readonly RenameLibraryFolderRequest: {
             /** Name */
@@ -5028,7 +5095,7 @@ export interface components {
         };
         /**
          * RunListResponse
-         * @description The Runs of one Project, newest first, optionally only the active ones.
+         * @description The Runs of one Project newest first: active ones, one Graph's, or a page.
          */
         readonly RunListResponse: {
             /** Runs */
@@ -5069,6 +5136,8 @@ export interface components {
              * Format: uuid
              */
             readonly project_id: string;
+            /** @description Who started the Run; null when nobody is recorded. */
+            readonly started_by: components["schemas"]["RunStarterResponse"] | null;
             /** Started By User Id */
             readonly started_by_user_id: string | null;
             readonly status: components["schemas"]["RunStatus"];
@@ -8523,6 +8592,42 @@ export interface operations {
             };
         };
     };
+    readonly rename_library_artifact_v1_workspaces__workspace_id__library_artifacts__artifact_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RenameLibraryArtifactRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["LibraryItemResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     readonly save_library_artifact_from_artifact_v1_workspaces__workspace_id__library_artifacts_from_artifact_post: {
         readonly parameters: {
             readonly query?: never;
@@ -10523,6 +10628,10 @@ export interface operations {
             readonly query?: {
                 /** @description Only the Runs still active in this Project. */
                 readonly active?: boolean;
+                /** @description The last Run of the page already read: the Runs after it, newest first. A Run this Project does not hold is 404. */
+                readonly before?: string | null;
+                /** @description Only the Runs of this Graph. */
+                readonly graph_id?: string | null;
             };
             readonly header?: never;
             readonly path: {

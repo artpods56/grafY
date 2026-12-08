@@ -75,6 +75,17 @@ interface UseRunExecutionOptions {
   setRunError: (message: string | null) => void;
 }
 
+/** How this tab's last Run ended, for the outcome notice (§7.1 Finished). */
+export interface OwnRunOutcome {
+  readonly runId: string;
+  readonly status: RunStatus;
+  /** The server's message, kept for Technical details only. */
+  readonly error: string | null;
+  /** The canvas moved while it ran, so "up to date" would not be true. */
+  readonly documentMoved: boolean;
+  readonly scope: RunScope;
+}
+
 /** What this tab asked for, while it asked for it. */
 export interface OwnRunState {
   runId: string;
@@ -186,6 +197,8 @@ export function useRunExecution({
     null,
   );
   const [announcement, setAnnouncement] = React.useState("");
+  const [outcome, setOutcome] = React.useState<OwnRunOutcome | null>(null);
+  const [stopping, setStopping] = React.useState(false);
   const [activeRuns, setActiveRuns] = React.useState<readonly Run[]>([]);
   const [instanceStates, setInstanceStates] = React.useState<
     Readonly<Record<string, NodeInstanceState>>
@@ -337,8 +350,16 @@ export function useRunExecution({
     ownRunRef.current = null;
     setOwnRun(null);
     setOwnRunStatus(null);
+    setStopping(false);
     await publishInstances();
     if (!mountedRef.current) return;
+    setOutcome({
+      runId: run.id,
+      status: run.status,
+      error: run.error,
+      documentMoved,
+      scope: pending.scope,
+    });
     if (documentMoved) {
       // The Run finished, but not into the canvas this person is looking at.
       // Saying "fresh" here would be the lie: the document moved under it, so
@@ -354,8 +375,9 @@ export function useRunExecution({
     if (run.status === "succeeded") {
       setAnnouncement("Run made its targets fresh.");
     } else {
-      setRunError(runFailureMessage(run));
-      setAnnouncement(`Run ${run.status}.`);
+      // The shell's outcome notice words a failure (§7.4); this is only what
+      // a screen reader hears.
+      setAnnouncement(runFailureMessage(run));
     }
   }, [projectId, publishInstances, setRunError, workspaceId]);
 
@@ -519,7 +541,9 @@ export function useRunExecution({
         return;
       }
 
-      const targets = runTargetsFor(execution);
+      // "Run all out of date" names nothing: the server reads an empty list
+      // as every root instance except engines, and plans only the stale part.
+      const targets = scope === "all" ? [] : runTargetsFor(execution);
       const startedAt = activeGraph;
       setRunError(null);
       setAnnouncement("");
@@ -586,6 +610,7 @@ export function useRunExecution({
       const cancelled = await cancelRun(workspaceId, projectId, pending.runId);
       if (!mountedRef.current) return;
       setOwnRunStatus(cancelled.status);
+      setStopping(true);
       setAnnouncement("Cancelling this Run.");
       void refreshActiveRuns();
     } catch (error) {
@@ -598,6 +623,7 @@ export function useRunExecution({
     }
   }, [projectId, refreshActiveRuns, setRunError, workspaceId]);
 
+  const clearOutcome = React.useCallback(() => setOutcome(null), []);
   const running = ownRun !== null;
   const runningScope = ownRun?.scope ?? null;
   /** Every active Run in this Project, this tab's first: there is never one "the" Run. */
@@ -650,6 +676,11 @@ export function useRunExecution({
     announcement,
     runWorkflow,
     cancelCurrentRun,
+    /** How this tab's last Run ended; cleared by `clearOutcome`. */
+    outcome,
+    clearOutcome,
+    /** A Stop was sent for this tab's Run and it has not ended yet. */
+    stopping,
   };
 }
 

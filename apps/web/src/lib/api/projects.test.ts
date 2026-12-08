@@ -12,6 +12,7 @@ import {
   graphFromProjectHead,
   listGraphInstances,
   listRuns,
+  markProjectOpened,
   startRun,
   submitProjectCommand,
 } from "./projects";
@@ -239,6 +240,17 @@ describe("runs and instances", () => {
     );
   });
 
+  it("pages one Graph's Runs from the last one read", async () => {
+    json({ runs: [] });
+    await listRuns(WORKSPACE_ID, PROJECT_ID, {
+      graphId: "graph-1",
+      before: "run-9",
+    });
+    expect(lastCall()[0]).toBe(
+      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/runs?graph_id=graph-1&before=run-9`,
+    );
+  });
+
   it("withdraws a Run at its own address", async () => {
     json({ run_id: "run-1" });
     await cancelRun(WORKSPACE_ID, PROJECT_ID, "run/1");
@@ -287,5 +299,18 @@ describe("node secrets", () => {
     expect(url).toBe(
       `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/node-secrets?graph_id=graph%2F1`,
     );
+  });
+});
+
+describe("markProjectOpened", () => {
+  it("posts to the Project's opened address with no body", async () => {
+    json({ project_id: PROJECT_ID, last_opened_at: "2026-12-04T10:00:00Z" });
+    await markProjectOpened(WORKSPACE_ID, PROJECT_ID);
+    const [url, init] = lastCall();
+    expect(url).toBe(
+      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/opened`,
+    );
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
   });
 });

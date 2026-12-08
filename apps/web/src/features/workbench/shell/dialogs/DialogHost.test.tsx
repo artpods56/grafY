@@ -51,10 +51,12 @@ function props(overrides: Partial<DialogHostProps> = {}): DialogHostProps {
     graphId: "graph",
     registry: {
       artifact_types: [{ id: "scalar.text" }],
+      packs: [],
+      nodes: [],
     } as unknown as DialogHostProps["registry"],
     canInsert: true,
     insertDisabledReason: undefined,
-    managePacksHref: "/packs",
+    onManagePacks: vi.fn(),
     libraryOpen: false,
     onLibraryOpenChange: vi.fn(),
     onAddCatalogNode: vi.fn(),
@@ -118,7 +120,7 @@ describe("DialogHost", () => {
       open: true,
       activeGraphId: "graph",
       canInsert: true,
-      managePacksHref: "/packs",
+      onManagePacks: hostProps.onManagePacks,
       onOpenChange: hostProps.onLibraryOpenChange,
     });
     const spec = { id: "text-input" };

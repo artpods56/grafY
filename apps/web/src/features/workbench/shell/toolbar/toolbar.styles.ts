@@ -2,15 +2,12 @@ import * as stylex from "@stylexjs/stylex";
 
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
-/** The canvas dock and the top-centre selection bar, moved from `Workbench.styles.ts`. */
+/** The canvas dock (`CanvasDock`). */
 export const toolbarStyles = stylex.create({
   /*
    * Canvas tools dock over the canvas; the left edge belongs to app navigation.
-   * On a phone the dock hugs the bottom-left corner at its content width, so the
-   * rest of the bottom edge stays canvas: upright, the zoom column stands above
-   * it on the right; sideways, the zoom pill shares its row, which is why the
-   * short layout caps the dock's width at what that pill leaves
-   * (CanvasZoomControls.tsx keeps the matching geometry).
+   * The compact frame does not draw the dock (the ＋ tab's Add sheet replaces
+   * it); the phone rules below cover a medium or wide window that is short.
    */
   toolDock: {
     position: "absolute",
@@ -21,18 +18,23 @@ export const toolbarStyles = stylex.create({
         "max(12px, env(safe-area-inset-bottom))",
       "@media (max-height: 500px)": "max(8px, env(safe-area-inset-bottom))",
     },
-    // Centred, unless the canvas is too narrow for the centred dock to clear
-    // the zoom pill (195px from the right edge, plus a gap and half the widest
-    // dock, ~165px): then it slides left just enough. A docked side panel can
-    // narrow a desktop canvas to that width.
+    // Centred on the canvas the docked side panel leaves showing (the panel
+    // slides over the canvas's start edge, `--grafy-side-panel-width` wide),
+    // unless that is too narrow for the centred dock to clear the zoom pill
+    // (195px from the right edge, plus a gap and half the widest dock,
+    // ~165px): then it slides left just enough. It moves on the panel's clock.
     left: {
-      default: "min(50%, calc(100% - 368px))",
+      default:
+        "min(calc(50% + var(--grafy-side-panel-width, 0px) / 2), calc(100% - 368px))",
       "@media (max-width: 720px)":
         "calc(12px + env(safe-area-inset-left, 0px))",
       "@media (max-height: 500px)":
         "calc(12px + env(safe-area-inset-left, 0px))",
     },
     right: "auto",
+    transitionProperty: "left",
+    transitionDuration: "var(--grafy-side-panel-duration, 0ms)",
+    transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
     maxWidth: {
       default: "none",
       "@media (max-width: 720px) and (min-height: 501px)":
@@ -92,24 +94,6 @@ export const toolbarStyles = stylex.create({
       "@media (max-height: 500px)": "44px",
     },
   },
-  /*
-   * Duplicate and Delete act on a selection. On a phone they leave the dock while
-   * there is nothing to act on, so the dock fits without scrolling; selecting a
-   * card brings them back.
-   */
-  dockSelectionAction: {
-    display: {
-      default: "inline-flex",
-      "@media (max-width: 720px)": {
-        default: "inline-flex",
-        ":disabled": "none",
-      },
-      "@media (max-height: 500px)": {
-        default: "inline-flex",
-        ":disabled": "none",
-      },
-    },
-  },
   dockButton: {
     color: {
       default: tokens.colorText,
@@ -134,15 +118,6 @@ export const toolbarStyles = stylex.create({
       ":hover:not(:disabled)": tokens.colorTextEmphasis,
     },
   },
-  railMenuButton: {
-    width: "100%",
-    justifyContent: "flex-start",
-    gap: "8px",
-    paddingInline: "9px",
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 650,
-    textAlign: "left",
-  },
   /* Kept in the DOM so each icon button still has an accessible name. */
   railDivider: {
     width: "1px",
@@ -162,85 +137,6 @@ export const toolbarStyles = stylex.create({
     position: "relative",
     display: "flex",
   },
-  shapesMenu: {
-    // Leaves the phone dock, which scrolls and would clip it.
-    position: {
-      default: "absolute",
-      "@media (max-width: 720px)": "fixed",
-      "@media (max-height: 500px)": "fixed",
-    },
-    left: {
-      default: 0,
-      "@media (max-width: 720px)":
-        "calc(var(--grafy-rail-width, 0px) + 12px + env(safe-area-inset-left, 0px))",
-      "@media (max-height: 500px)":
-        "calc(var(--grafy-rail-width, 0px) + 12px + env(safe-area-inset-left, 0px))",
-    },
-    bottom: {
-      default: "calc(100% + 8px)",
-      "@media (max-width: 720px) and (min-height: 501px)":
-        "calc(80px + env(safe-area-inset-bottom))",
-      "@media (max-height: 500px)": "calc(72px + env(safe-area-inset-bottom))",
-    },
-    zIndex: 45,
-    display: "grid",
-    gap: "3px",
-    minWidth: "132px",
-    padding: "6px",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: "light-dark(rgba(15, 23, 42, 0.1), rgba(255, 255, 255, 0.15))",
-    borderRadius: tokens.radiusLg,
-    backgroundColor:
-      "light-dark(rgba(255, 255, 255, 0.94), rgba(30, 35, 44, 0.92))",
-    backdropFilter: "blur(12px)",
-    WebkitBackdropFilter: "blur(12px)",
-    boxShadow: tokens.shadowNodeRaised,
-  },
-  selectionToolbar: {
-    zIndex: 25,
-    minHeight: "42px",
-    maxWidth: {
-      default: "none",
-      "@media (max-width: 720px)":
-        "calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))",
-    },
-    display: "flex",
-    alignItems: "center",
-    gap: "4px",
-    paddingBlock: "5px",
-    paddingInline: "6px",
-    overflowX: {
-      default: "visible",
-      "@media (max-width: 720px)": "auto",
-    },
-    overscrollBehaviorX: "contain",
-    scrollbarWidth: "none",
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: "light-dark(rgba(15, 23, 42, 0.1), rgba(255, 255, 255, 0.15))",
-    borderRadius: tokens.radiusLg,
-    backgroundColor:
-      "light-dark(rgba(255, 255, 255, 0.94), rgba(30, 35, 44, 0.92))",
-    backdropFilter: "blur(12px)",
-    WebkitBackdropFilter: "blur(12px)",
-    boxShadow: tokens.shadowNodeRaised,
-    pointerEvents: "auto",
-  },
-  cellSelectionToolbar: {
-    position: "absolute",
-    // On a phone, below the Graph switcher (its 44px targets make a 52px bar,
-    // plus an 8px gap), and below the app header where there is one (the
-    // shell's 620px); a wider phone has no header to clear.
-    top: {
-      default: "14px",
-      "@media (max-width: 720px)": "74px",
-      "@media (max-width: 620px)":
-        "calc(var(--grafy-mobile-overlay-top, 68px) + env(safe-area-inset-top) + 60px)",
-    },
-    left: "50%",
-    transform: "translateX(-50%)",
-  },
   selectionLabel: {
     display: "inline-flex",
     alignItems: "center",
@@ -255,11 +151,16 @@ export const toolbarStyles = stylex.create({
     lineHeight: 1,
     whiteSpace: "nowrap",
   },
-  selectionDivider: {
-    width: "1px",
-    height: "18px",
-    flexShrink: 0,
-    marginInline: "2px",
-    backgroundColor: tokens.colorDivider,
+  /* A disabled button takes no pointer events; its wrapper shows why. */
+  disabledWrap: {
+    display: "inline-flex",
+    borderRadius: tokens.radiusMd,
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+  },
+  disabledInTooltip: {
+    pointerEvents: "none",
   },
 });

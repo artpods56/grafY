@@ -199,18 +199,18 @@ export function callableGraphs(
 }
 
 /**
- * Why `graphId` cannot be deleted, or null when it can.
+ * The names of the other Graphs that call `graphId`, in document order, or an
+ * empty list when it can be deleted.
  *
  * The way back from a deletion is checkpoint restore, so a Graph with callers
  * is refused rather than silently detached: the caller has to drop its call
- * nodes first.
+ * steps first.
  */
-export function graphDeleteRefusal(
+export function graphDeleteCallers(
   graphs: readonly GraphDefinition[],
   graphId: string,
-): string | null {
-  const graph = graphs.find((candidate) => candidate.id === graphId);
-  if (!graph) return null;
+): readonly string[] {
+  if (!graphs.some((candidate) => candidate.id === graphId)) return [];
   const callers: string[] = [];
   for (const site of graphCallers(graphs, graphId)) {
     // A call node inside the Graph itself cannot exist; it is not a caller.
@@ -218,13 +218,21 @@ export function graphDeleteRefusal(
     if (callers.includes(site.graphId)) continue;
     callers.push(site.graphId);
   }
-  if (callers.length === 0) return null;
-  const named = callers
-    .map((callerId) => {
-      const caller = graphs.find((candidate) => candidate.id === callerId);
-      return `“${caller?.name ?? callerId}”`;
-    })
-    .join(", ");
+  return callers.map(
+    (callerId) =>
+      graphs.find((candidate) => candidate.id === callerId)?.name ?? callerId,
+  );
+}
+
+/** Why `graphId` cannot be deleted, or null when it can. */
+export function graphDeleteRefusal(
+  graphs: readonly GraphDefinition[],
+  graphId: string,
+): string | null {
+  const graph = graphs.find((candidate) => candidate.id === graphId);
+  const callers = graphDeleteCallers(graphs, graphId);
+  if (!graph || callers.length === 0) return null;
+  const named = callers.map((name) => `“${name}”`).join(", ");
   return `“${graph.name}” is still called from ${named}. Remove those call nodes first.`;
 }
 
@@ -319,6 +327,7 @@ export function boundaryNodeSpecs(catalogVisible: boolean): NodeSpec[] {
       operator_version: GRAPH_BOUNDARY_OPERATOR_VERSION,
       plugin_slug: PROJECT_GRAPHS_PLUGIN_SLUG,
       pack_slugs: ["subgraphs"],
+      task_slugs: [],
       origin: "builtin",
       title: "Graph input",
       description: "A value this Graph receives from whoever calls it.",
@@ -336,6 +345,7 @@ export function boundaryNodeSpecs(catalogVisible: boolean): NodeSpec[] {
       operator_version: GRAPH_BOUNDARY_OPERATOR_VERSION,
       plugin_slug: PROJECT_GRAPHS_PLUGIN_SLUG,
       pack_slugs: ["subgraphs"],
+      task_slugs: [],
       origin: "builtin",
       title: "Graph output",
       description: "A value this Graph hands back to whoever calls it.",
@@ -394,6 +404,7 @@ export function callNodeSpec(
     operator_version: CALL_NODE_OPERATOR_VERSION,
     plugin_slug: PROJECT_GRAPHS_PLUGIN_SLUG,
     pack_slugs: ["subgraphs"],
+    task_slugs: [],
     origin: "builtin",
     title: graph.name,
     description: `Runs the Graph “${graph.name}” as one step.`,
@@ -450,5 +461,11 @@ export function registryWithProjectGraphs(
   const installedNodes = registry.nodes.filter(
     (spec) => spec.plugin_slug !== PROJECT_GRAPHS_PLUGIN_SLUG,
   );
-  return { ...registry, plugins, nodes: [...installedNodes, ...specs] };
+  // Boundary and call entries are the Project's own; they belong to whichever
+  // Task offers reusing Graphs, as the Pack that gates them does.
+  const graphTasks = registry.tasks
+    .filter((task) => task.includes_project_graphs)
+    .map((task) => task.slug);
+  const filed = specs.map((spec) => ({ ...spec, task_slugs: graphTasks }));
+  return { ...registry, plugins, nodes: [...installedNodes, ...filed] };
 }

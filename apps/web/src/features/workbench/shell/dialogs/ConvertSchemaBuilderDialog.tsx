@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
+import { t } from "@/lib/i18n";
 
 import type { SchemaBuilderConversion } from "../../authoring/schema-builder-conversion";
 
@@ -44,16 +45,20 @@ export function ConvertSchemaBuilderDialog({
   const warnings = changes
     ? [
         changes.optionalNullableFields.length
-          ? `Optional fields will also accept null: ${changes.optionalNullableFields.join(", ")}.`
+          ? t("canvas.convertSchema.warn.nullable", {
+              fields: changes.optionalNullableFields.join(", "),
+            })
           : "",
         changes.defaultedAdditionalProperties
-          ? "The builder will explicitly allow extra fields."
+          ? t("canvas.convertSchema.warn.additional")
           : "",
         changes.droppedSchemaDialect
-          ? "The builder will omit the schema dialect ($schema)."
+          ? t("canvas.convertSchema.warn.dialect")
           : "",
         changes.droppedFieldTitles.length
-          ? `Field titles will be omitted: ${changes.droppedFieldTitles.join(", ")}.`
+          ? t("canvas.convertSchema.warn.titles", {
+              fields: changes.droppedFieldTitles.join(", "),
+            })
           : "",
       ].filter(Boolean)
     : [];
@@ -71,21 +76,22 @@ export function ConvertSchemaBuilderDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Convert to Schema Builder</DialogTitle>
+          <DialogTitle>{t("canvas.convertSchema.title")}</DialogTitle>
           <DialogDescription>
-            Replace this Answer format card with a Schema Builder at the same
-            position.
+            {t("canvas.convertSchema.description")}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
           <div className="grafy-dialog-stack">
             {!plan && !error ? (
-              <Notice tone="neutral">Loading schema…</Notice>
+              <Notice tone="neutral">
+                {t("canvas.convertSchema.loading")}
+              </Notice>
             ) : null}
             {error ? <Notice tone="danger">{error}</Notice> : null}
             {problems.length ? (
               <Notice tone="danger">
-                <div>Resolve these before converting.</div>
+                <div>{t("canvas.convertSchema.resolve")}</div>
                 <ul>
                   {problems.map((problem) => (
                     <li key={problem}>{problem}</li>
@@ -96,23 +102,25 @@ export function ConvertSchemaBuilderDialog({
             {plan ? (
               <>
                 <div>
-                  <strong>Fields</strong>
+                  <strong>{t("canvas.convertSchema.fields")}</strong>
                   {plan.config.fields.length ? (
                     <ul>
                       {plan.config.fields.map((field) => (
                         <li key={field.id}>
                           {field.name}
-                          {field.required ? " (required)" : ""}
+                          {field.required
+                            ? ` ${t("canvas.convertSchema.required")}`
+                            : ""}
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <div>No fields</div>
+                    <div>{t("canvas.convertSchema.noFields")}</div>
                   )}
                 </div>
                 {plan.children.length ? (
                   <div>
-                    <strong>Child schema cards</strong>
+                    <strong>{t("canvas.convertSchema.children")}</strong>
                     <ul>
                       {plan.children.map((child) => (
                         <li key={child.fieldId}>{child.fieldName}</li>
@@ -121,7 +129,7 @@ export function ConvertSchemaBuilderDialog({
                   </div>
                 ) : null}
                 <div>
-                  <strong>Connections to rewire</strong>
+                  <strong>{t("canvas.convertSchema.connections")}</strong>
                   {outgoing.length ? (
                     <ul>
                       {outgoing.map((connection, index) => (
@@ -129,7 +137,7 @@ export function ConvertSchemaBuilderDialog({
                       ))}
                     </ul>
                   ) : (
-                    <div>No outgoing connections</div>
+                    <div>{t("canvas.convertSchema.noConnections")}</div>
                   )}
                 </div>
               </>
@@ -150,7 +158,7 @@ export function ConvertSchemaBuilderDialog({
                 disabled={converting}
                 onClick={onClose}
               >
-                Cancel
+                {t("canvas.convertSchema.cancel")}
               </Button>
               <Button
                 size="sm"
@@ -158,7 +166,9 @@ export function ConvertSchemaBuilderDialog({
                 disabled={!plan || problems.length > 0 || converting}
                 onClick={onConvert}
               >
-                {converting ? "Converting…" : "Convert"}
+                {converting
+                  ? t("canvas.convertSchema.converting")
+                  : t("canvas.convertSchema.convert")}
               </Button>
             </div>
           </div>

@@ -9,10 +9,13 @@ import {
   listWorkspaceMembers,
   listWorkspacePacks,
   listWorkspaces,
+  projectFoldersPath,
   workspacePacksPath,
   type AdminOperatorStatus,
   type CatalogPack,
   type NodeRegistry,
+  type ProjectBrowserList,
+  type ProjectFolderList,
   type ProjectList,
   type Workspace,
   type WorkspaceInvitation,
@@ -75,6 +78,21 @@ export function useNodeRegistry(workspaceId?: string) {
 export function useWorkspaceProjects(workspaceId?: string) {
   return useSWR<ProjectList>(
     workspaceId ? workspaceProjectsKey(workspaceId) : null,
+  );
+}
+
+/**
+ * Every Project this person can reach, with star, archive, folder and last
+ * opened: the Projects page filters it to one Workspace.
+ */
+export function useMyProjects(enabled = true) {
+  return useSWR<ProjectBrowserList>(enabled ? ALL_PROJECTS_KEY : null);
+}
+
+/** The Project folders of one Workspace. */
+export function useProjectFolders(workspaceId?: string) {
+  return useSWR<ProjectFolderList>(
+    workspaceId ? projectFoldersPath(workspaceId) : null,
   );
 }
 

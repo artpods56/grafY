@@ -10,7 +10,9 @@ import {
   listNodeFieldOptions,
   saveUploadedArtifactToLibrary,
   uploadFile,
+  libraryFoldersApi,
   type ArtifactRef,
+  type ArtifactTypeKey,
   type NodeRegistry,
   type NodeSpec,
   type PlacedLibraryItem,
@@ -23,7 +25,9 @@ import { formatArtifactTypeLabel } from "../../artifacts/artifact-type-label";
 import { duplicateArtifactViewers } from "../../artifacts/artifact-viewer-edits";
 import {
   DEFAULT_ARTIFACT_CARD_WIDTH,
+  DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
   DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
+  DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
   DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
   artifactCardContract,
   cardArtifactRefs,
@@ -106,6 +110,13 @@ import {
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../../authoring/node-catalog";
+import {
+  isAssemblyDrag,
+  isNodeDrag,
+  readAssemblyDrag,
+  readNodeDrag,
+} from "../../authoring/node-drag";
+import { taskAssembly, type TaskAssembly } from "../../authoring/task-assembly";
 import { SCHEMA_BUILDER_OPERATOR_ID } from "../../authoring/schema-builder";
 import { swapCandidates, type SwapLink } from "../../authoring/node-swap";
 import {
@@ -148,12 +159,14 @@ import type {
   CellInspectedPipe,
   CellPipeInspectorProps,
 } from "../../cell-canvas/CellPipeInspector";
+import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
 import { isUnderCardsFrame } from "../../cell-canvas/cell-canvas-interaction-reducer";
 import { graphCommandsFromConfigUnbind } from "../../cell-canvas/cell-operator-adapter";
 import {
   annotationHexFromToken,
   graphCommandsFromCellResizeForDocument,
 } from "../../cell-canvas/cell-document-adapter";
+import { DEFAULT_ARTIFACT_HEIGHT_CELLS } from "../../cell-canvas/cell-adapter-shared";
 import {
   CELL_SIZE,
   cellToWorldOrigin,
@@ -200,9 +213,34 @@ import {
 } from "./canvas-controller-model";
 import { isOnCanvasPane } from "./canvas-dom-contract";
 import { fitObstacles } from "./fit-obstacles";
+import {
+  addFilesPlacement,
+  entriesFolderName,
+  needsAddFilesDialog,
+  resolveAddFilesFolder,
+  type AddFilesEntry,
+  type AddFilesFolder,
+  type AddFilesLayout,
+} from "../dialogs/add-files-reducer";
+import { readDroppedFiles, type FileSource } from "../dialogs/dropped-files";
+import type { UseInStepChoice } from "../dialogs/UseInStepDialog";
+import {
+  NEW_STEP_FOOTPRINT_CELLS,
+  planStepPlacement,
+  shiftOntoFreeCells,
+  visibleCentre,
+} from "./placement";
+import { planUseInStep } from "./use-in-step-commands";
 import type { PresenceAwareCellCanvasProps } from "./PresenceAwareCellCanvas";
 import { useSchemaBuilderConversion } from "./useSchemaBuilderConversion";
 import { useCardCommands } from "./card-commands";
+import { t } from "@/lib/i18n";
+import {
+  headAfterDelete,
+  snapshotDelete,
+  undoBatch,
+  type DeleteSnapshot,
+} from "../commands/delete-undo";
 import { useOutputPortClick } from "./output-port-click";
 import { useFocusRoute } from "./use-focus-route";
 import type { CanvasScene } from "./useCanvasScene";
@@ -243,9 +281,20 @@ interface CleanupHistory {
   toast: { key: string; lead: string } | null;
 }
 
+/** Files that ask how to be added: the Add files dialog's request. */
+export interface CanvasAddFilesRequest {
+  readonly entries: readonly AddFilesEntry[];
+  readonly folderName: string | null;
+  readonly point: XYPosition | null;
+}
+
 export interface CanvasControllerInput {
   workspaceId: string;
   projectId: string | null;
+  /** Names the Library folder uploads are filed in. */
+  projectName: string;
+  /** Open the Add files dialog for several files or a folder. */
+  requestAddFiles: (request: CanvasAddFilesRequest) => void;
   openGraphId: string | null;
   registry: NodeRegistry | undefined;
   mutateCache: MutateCache;
@@ -297,6 +346,23 @@ export interface CanvasControllerInput {
   look: NonNullable<CellCanvasProps["look"]>;
   routing: CellCanvasProps["routing"];
   updateConfig: (nodeId: string, name: string, value: unknown) => void;
+  /**
+   * Opens Review of a step's output when Review reads it (§8.1); returns
+   * whether it did. Gets whether focus pushed the entry it is open on, which
+   * Review takes over (§2.3 rule 2).
+   */
+  openReview?: (
+    stepId: string,
+    output: CellExecutionAppendixOutput,
+    focusOwnsEntry: boolean,
+  ) => boolean;
+  /** Opens Review in the editor at one item of a step's output (§8.1). */
+  openReviewToEdit?: (
+    stepId: string,
+    port: string,
+    index: number,
+    focusOwnsEntry: boolean,
+  ) => boolean;
 }
 
 /**
@@ -306,9 +372,14 @@ export interface CanvasControllerInput {
  * and the clean-up with its undo. It hands back the props the canvas takes and
  * the overlays drawn over it, plus the actions the rest of the shell reuses.
  */
+/** Canvas units between the corners of two nodes an assembly places side by side. */
+const ASSEMBLY_COLUMN_STEP = 360;
+
 export function useCanvasController({
   workspaceId,
   projectId,
+  projectName,
+  requestAddFiles,
   openGraphId,
   registry,
   mutateCache,
@@ -356,6 +427,8 @@ export function useCanvasController({
   look: cellLook,
   routing: cellRouting,
   updateConfig,
+  openReview,
+  openReviewToEdit,
 }: CanvasControllerInput) {
   const {
     authoredDocumentRef,
@@ -478,20 +551,52 @@ export function useCanvasController({
     [applyAuthoringCommands, edges],
   );
 
-  /** One card per group, laid side by side from `point` in one commit. */
+  /**
+   * One card per group, laid side by side from `point` in one commit. A drop
+   * lands where it was let go; `onFreeCells` (a button's placement at the
+   * visible centre) moves the row off the cards already there.
+   */
   const placeArtifactGroups = React.useCallback(
-    (groups: readonly ArtifactDropPayload[], point: XYPosition) => {
-      const positions = artifactCardDropPositions(
+    (
+      groups: readonly ArtifactDropPayload[],
+      point: XYPosition,
+      onFreeCells = false,
+    ) => {
+      const sizes = groups.map((group) =>
+        isTableArtifact(group.value)
+          ? {
+              width: DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
+              height: DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
+            }
+          : isGeoMapArtifact(group.value)
+            ? {
+                width: DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
+                height: DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
+              }
+            : {
+                width: DEFAULT_ARTIFACT_CARD_WIDTH,
+                height: DEFAULT_ARTIFACT_HEIGHT_CELLS * CELL_SIZE,
+              },
+      );
+      const dropped = artifactCardDropPositions(
         point,
-        groups.map((group) => ({
+        groups.map((group, index) => ({
           artifactCount: cardArtifactRefs(group.value).length,
-          width: isTableArtifact(group.value)
-            ? DEFAULT_ARTIFACT_TABLE_CARD_WIDTH
-            : isGeoMapArtifact(group.value)
-              ? DEFAULT_ARTIFACT_MAP_CARD_WIDTH
-              : DEFAULT_ARTIFACT_CARD_WIDTH,
+          width: sizes[index]?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
         })),
       );
+      const positions = onFreeCells
+        ? shiftOntoFreeCells(
+            dropped.map((position, index) => ({
+              ...position,
+              width: sizes[index]?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
+              height:
+                sizes[index]?.height ??
+                DEFAULT_ARTIFACT_HEIGHT_CELLS * CELL_SIZE,
+            })),
+            cellScene?.graph.cards ?? [],
+          )
+        : dropped;
       addArtifactCards(
         groups.map((group, index) => ({
           value: group.value,
@@ -499,33 +604,101 @@ export function useCanvasController({
         })),
       );
     },
-    [addArtifactCards],
+    [addArtifactCards, cellScene],
   );
 
-  /** Upload files through the Library, then lay them on the canvas as one drop. */
+  /** The middle of the part of the canvas a person can see, in world space. */
+  const visibleCanvasPoint = React.useCallback((): XYPosition => {
+    const box = canvasSectionRef.current?.getBoundingClientRect();
+    const screen =
+      box && box.width > 0
+        ? visibleCentre(
+            {
+              left: box.left,
+              top: box.top,
+              right: box.right,
+              bottom: box.bottom,
+            },
+            fitObstacles(),
+          )
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    return screenToCanvasPoint(screen) ?? { x: 600, y: 280 };
+  }, [canvasSectionRef, screenToCanvasPoint]);
+
+  /**
+   * Upload files through the Library (§9.3), file them in a Library folder
+   * (the Project's by default, created when missing), then lay them on the
+   * canvas as one drop, at `point` or the visible centre, selected.
+   */
   const uploadFilesOntoCanvas = React.useCallback(
-    async (files: readonly File[], point: XYPosition) => {
+    async (
+      files: readonly File[],
+      point?: XYPosition | null,
+      options?: {
+        readonly layout?: AddFilesLayout;
+        readonly folder?: AddFilesFolder;
+      },
+    ) => {
       if (files.length === 0 || !localAuthoringEnabledRef.current) return;
       const initiating = canvasTargetRef.current;
       const items: PlacedLibraryItem[] = [];
+      const failed: string[] = [];
+      let reason = "";
       try {
         for (const [index, file] of files.entries()) {
-          setCanvasUpload(`Uploading ${index + 1} of ${files.length}…`);
-          const uploaded = await uploadFile(workspaceId, file);
-          if (!uploaded.artifact_id) {
-            throw new Error(
-              `Upload of ${file.name} completed without an artifact.`,
-            );
+          setCanvasUpload(
+            t("upload.progress", { done: index + 1, count: files.length }),
+          );
+          try {
+            const uploaded = await uploadFile(workspaceId, file);
+            if (!uploaded.artifact_id) {
+              throw new Error(
+                `Upload of ${file.name} completed without an artifact.`,
+              );
+            }
+            const item = await saveUploadedArtifactToLibrary(workspaceId, {
+              artifact_id: uploaded.artifact_id,
+              original_filename: uploaded.filename || file.name,
+            });
+            items.push({ ...item, folder_id: null });
+          } catch (error) {
+            failed.push(file.name);
+            if (!reason)
+              reason = error instanceof Error ? error.message : "failed";
           }
-          const item = await saveUploadedArtifactToLibrary(workspaceId, {
-            artifact_id: uploaded.artifact_id,
-            original_filename: uploaded.filename || file.name,
-          });
-          items.push({ ...item, folder_id: null });
+        }
+        const folder = options?.folder ?? {
+          kind: "named" as const,
+          name: projectName,
+        };
+        if (items.length > 0) {
+          try {
+            const tree = await libraryFoldersApi.listTree(workspaceId);
+            const target = resolveAddFilesFolder(folder, tree.folders);
+            const folderId =
+              target?.kind === "id"
+                ? target.id
+                : target?.kind === "create"
+                  ? (
+                      await libraryFoldersApi.createFolder({
+                        workspaceId,
+                        name: target.name,
+                        parentId: null,
+                      })
+                    ).folder_id
+                  : null;
+            if (folderId) {
+              await libraryFoldersApi.moveItems({
+                workspaceId,
+                artifactIds: items.map((item) => item.artifact.artifact_id),
+                folderId,
+              });
+            }
+          } catch {
+            // Filing is a convenience: the files are in the Library already.
+          }
           void mutateCache(["library-tree", workspaceId]);
         }
-      } catch (error) {
-        setRunError(error instanceof Error ? error.message : "Upload failed.");
       } finally {
         if (
           items.length &&
@@ -536,11 +709,21 @@ export function useCanvasController({
           })
         ) {
           placeArtifactGroups(
-            artifactDropGroups(items).map(artifactDropPayload),
-            point,
+            addFilesPlacement(options?.layout ?? "perKind", items).map(
+              artifactDropPayload,
+            ),
+            point ?? visibleCanvasPoint(),
+            !point,
           );
         }
         setCanvasUpload(null);
+        if (failed.length > 0) {
+          setRunError(
+            failed
+              .map((file) => t("upload.failed", { file, reason }))
+              .join(" "),
+          );
+        }
       }
     },
     [
@@ -548,10 +731,36 @@ export function useCanvasController({
       localAuthoringEnabledRef,
       mutateCache,
       placeArtifactGroups,
+      projectName,
       setCanvasUpload,
       setRunError,
+      visibleCanvasPoint,
       workspaceId,
     ],
+  );
+
+  /**
+   * Files from the operating system: one goes straight on the canvas, several
+   * or a folder ask how first (the Add files dialog).
+   */
+  const addFilesFrom = React.useCallback(
+    (source: FileSource, point?: XYPosition | null) => {
+      if (needsAddFilesDialog(source.entries, source.fromFolder)) {
+        requestAddFiles({
+          entries: source.entries,
+          folderName: source.fromFolder
+            ? entriesFolderName(source.entries)
+            : null,
+          point: point ?? null,
+        });
+        return;
+      }
+      void uploadFilesOntoCanvas(
+        source.entries.map((entry) => entry.file),
+        point,
+      );
+    },
+    [requestAddFiles, uploadFilesOntoCanvas],
   );
 
   /**
@@ -677,7 +886,9 @@ export function useCanvasController({
         });
         if (!point) return;
         event.preventDefault();
-        void uploadFilesOntoCanvas(Array.from(event.dataTransfer.files), point);
+        void readDroppedFiles(event.dataTransfer).then((source) =>
+          addFilesFrom(source, point),
+        );
         return;
       }
       if (!isArtifactDrop(event.dataTransfer)) return;
@@ -720,7 +931,7 @@ export function useCanvasController({
       screenToCanvasPoint,
       setPendingFolderDrop,
       setRunError,
-      uploadFilesOntoCanvas,
+      addFilesFrom,
     ],
   );
 
@@ -1118,13 +1329,255 @@ export function useCanvasController({
     [openGraphId, projectGraphs],
   );
 
-  /** Adds a node with its corner at `at`, else centred on the canvas. */
+  /**
+   * Where a step added without a point lands: one cell right of the one
+   * selected card, else the visible centre of the canvas, on free cells.
+   */
+  const newStepPosition = React.useCallback((): XYPosition => {
+    const box = canvasSectionRef.current?.getBoundingClientRect();
+    const screen =
+      box && box.width > 0
+        ? visibleCentre(
+            {
+              left: box.left,
+              top: box.top,
+              right: box.right,
+              bottom: box.bottom,
+            },
+            fitObstacles(),
+          )
+        : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const centre = screenToCanvasPoint(screen) ?? { x: 600, y: 280 };
+    const [only] = selectedNodeIds;
+    return planStepPlacement({
+      centre,
+      cards:
+        cellScene?.graph.cards.map((card) => ({
+          id: card.id,
+          col: card.col,
+          row: card.row,
+          widthCells: card.widthCells,
+          heightCells: card.heightCells,
+        })) ?? [],
+      selectedCardId:
+        selectedNodeIds.length === 1 && only !== undefined ? only : null,
+    });
+  }, [canvasSectionRef, cellScene, screenToCanvasPoint, selectedNodeIds]);
+
+  /**
+   * A new step placed one cell right of `besideNodeId` on free cells, bound
+   * to `bindings` (Review's Corrections step, §8.3). The node only: the
+   * caller puts it in its batch.
+   */
+  const newStepBeside = React.useCallback(
+    (
+      spec: NodeSpec,
+      besideNodeId: string,
+      bindings: Readonly<
+        Record<string, { id: string; schema_version: number }>
+      >,
+    ) => {
+      const id = `node-${createUuid()}`;
+      const data = newCatalogNodeData(spec);
+      data.artifactTypeBindings = { ...data.artifactTypeBindings, ...bindings };
+      const beside = nodesRef.current.find((node) => node.id === besideNodeId);
+      const position = planStepPlacement({
+        centre: beside?.position ?? { x: 600, y: 280 },
+        cards:
+          cellScene?.graph.cards.map((card) => ({
+            id: card.id,
+            col: card.col,
+            row: card.row,
+            widthCells: card.widthCells,
+            heightCells: card.heightCells,
+          })) ?? [],
+        selectedCardId: besideNodeId,
+      });
+      return addNodeCommand(id, data, position).node;
+    },
+    [cellScene, newCatalogNodeData, nodesRef],
+  );
+
+  /**
+   * Place on canvas (§9.1 `files.place`): Library files land at the visible
+   * centre, one card per type, and take the selection.
+   */
+  const placeLibraryItems = React.useCallback(
+    (items: readonly PlacedLibraryItem[]) => {
+      if (items.length === 0 || !localAuthoringEnabledRef.current) return;
+      placeArtifactGroups(
+        artifactDropGroups(items).map(artifactDropPayload),
+        visibleCanvasPoint(),
+        true,
+      );
+    },
+    [localAuthoringEnabledRef, placeArtifactGroups, visibleCanvasPoint],
+  );
+
+  /**
+   * Use {n} files in a step (§9.4): one list card, the new step when one is
+   * asked for, and the origin into its input, in one batch; the card and the
+   * step take the selection and the camera fits both. Returns the step's id,
+   * or null when nothing was changed.
+   */
+  const putFilesInStep = React.useCallback(
+    (choice: UseInStepChoice): string | null => {
+      if (!localAuthoringEnabledRef.current) return null;
+      const { target } = choice;
+      const cards = artifactViewersRef.current.nodes;
+      const gap = 2 * CELL_SIZE;
+      let nodeId: string;
+      let port: Port | undefined;
+      let bindings: Readonly<Record<string, ArtifactTypeKey>>;
+      let stepPosition: XYPosition | null = null;
+      let addNode: GraphCommand | null = null;
+      let newStepData: ReturnType<typeof newCatalogNodeData> | null = null;
+      if (target.kind === "step" && target.nodeId) {
+        const node = nodesRef.current.find(
+          (candidate) => candidate.id === target.nodeId,
+        );
+        if (!node || !workflowNodeIsSupported(node.data)) return null;
+        nodeId = node.id;
+        port = node.data.spec.inputs.find(
+          (candidate) => candidate.name === target.portName,
+        );
+        bindings = node.data.artifactTypeBindings;
+        stepPosition = node.position;
+      } else if (target.spec) {
+        nodeId = `node-${createUuid()}`;
+        newStepData = newCatalogNodeData(target.spec);
+        port = newStepData.spec.inputs.find(
+          (candidate) => candidate.name === target.portName,
+        );
+        bindings = newStepData.artifactTypeBindings;
+      } else {
+        return null;
+      }
+      if (!port) return null;
+      const newCardId = `artifact-viewer-${createUuid()}`;
+      // Where the step lands, when new: two cells right of the list card.
+      const sourceCard = choice.sourceCardId
+        ? cards.find((card) => card.id === choice.sourceCardId)
+        : undefined;
+      const plan = planUseInStep({
+        refs: choice.refs,
+        how: choice.how,
+        nodeId,
+        port,
+        bindings,
+        addNode: null,
+        sourceCardId: sourceCard?.id ?? null,
+        cards: cards.map((card) => ({
+          id: card.id,
+          value: card.data.artifactRef ?? null,
+        })),
+        origins: authoredDocumentRef.current.origins,
+        edges: edgesRef.current,
+        conversions: registry?.artifact_conversions ?? [],
+        newCardId,
+      });
+      if (!plan) {
+        setRunError(t("useIn.failed"));
+        return null;
+      }
+      const listCard = cards.find((card) => card.id === plan.card.id);
+      const cardWidth =
+        listCard?.data.layout?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH;
+      let cardPosition: XYPosition;
+      if (listCard) {
+        cardPosition = listCard.position;
+      } else if (stepPosition) {
+        cardPosition = {
+          x: stepPosition.x - cardWidth - gap,
+          y: stepPosition.y,
+        };
+      } else {
+        const centre = visibleCanvasPoint();
+        cardPosition = { x: centre.x - cardWidth - gap / 2, y: centre.y };
+      }
+      if (newStepData) {
+        stepPosition = {
+          x: cardPosition.x + cardWidth + gap,
+          y: cardPosition.y,
+        };
+        addNode = addNodeCommand(nodeId, newStepData, stepPosition);
+      }
+      const committed = commitArtifactViewers((current) => {
+        const cleared = withoutPresentationSelection(current);
+        if (plan.card.kind === "update") {
+          return {
+            ...cleared,
+            nodes: cleared.nodes.map((node) =>
+              node.id === plan.card.id
+                ? {
+                    ...node,
+                    selected: true,
+                    data: { ...node.data, artifactRef: plan.card.value },
+                  }
+                : node,
+            ),
+          };
+        }
+        const added: ArtifactViewerNode = {
+          id: plan.card.id,
+          type: ARTIFACT_VIEWER_NODE_TYPE,
+          position: cardPosition,
+          selected: true,
+          data: { layout: null, mode: null, artifactRef: plan.card.value },
+        };
+        return { ...cleared, nodes: [...cleared.nodes, added] };
+      });
+      if (!committed) return null;
+      applyAuthoringCommands([...(addNode ? [addNode] : []), ...plan.commands]);
+      canvasSelection.selectOnly({
+        nodeIds: [nodeId],
+        viewerIds: [plan.card.id],
+      });
+      if (cellCanvasHandle && stepPosition) {
+        const footprintWidth = NEW_STEP_FOOTPRINT_CELLS.widthCells * CELL_SIZE;
+        const footprintHeight =
+          NEW_STEP_FOOTPRINT_CELLS.heightCells * CELL_SIZE;
+        const left = Math.min(cardPosition.x, stepPosition.x);
+        const top = Math.min(cardPosition.y, stepPosition.y);
+        const right = Math.max(
+          cardPosition.x + cardWidth,
+          stepPosition.x + footprintWidth,
+        );
+        const bottom = Math.max(
+          cardPosition.y + footprintHeight,
+          stepPosition.y + footprintHeight,
+        );
+        cellCanvasHandle.viewportHandle.fitBounds(
+          { x: left, y: top, width: right - left, height: bottom - top },
+          0.2,
+          1,
+        );
+      }
+      return nodeId;
+    },
+    [
+      applyAuthoringCommands,
+      artifactViewersRef,
+      authoredDocumentRef,
+      canvasSelection,
+      cellCanvasHandle,
+      commitArtifactViewers,
+      edgesRef,
+      localAuthoringEnabledRef,
+      newCatalogNodeData,
+      nodesRef,
+      registry?.artifact_conversions,
+      setRunError,
+      visibleCanvasPoint,
+    ],
+  );
+
+  /** Adds a node with its corner at `at`, else by `newStepPosition`. */
   const addCatalogNode = React.useCallback(
     (spec: NodeSpec, at?: XYPosition) => {
       const id = `node-${createUuid()}`;
       const place = at ?? libraryInsertAt;
-      const center = canvasCenter({ x: 600, y: 280 });
-      const position = place ?? { x: center.x - 140, y: center.y - 110 };
+      const position = place ?? newStepPosition();
       const data = newCatalogNodeData(spec);
       applyAuthoringCommands([addNodeCommand(id, data, position)]);
       canvasSelection.selectOnly({ nodeIds: [id] });
@@ -1133,14 +1586,126 @@ export function useCanvasController({
     },
     [
       applyAuthoringCommands,
-      canvasCenter,
       canvasSelection,
       closeContextualDiscovery,
       libraryInsertAt,
       newCatalogNodeData,
+      newStepPosition,
       setLibraryOpen,
     ],
   );
+
+  /**
+   * Places a Task's assembly with its corner at `at`: every node and engine in
+   * a row, left to right in the order the Nodes tab stacks them, wired as it
+   * showed them. A file slot is left out, so its input stays open for a file.
+   */
+  const addTaskAssembly = React.useCallback(
+    (assembly: TaskAssembly, at?: XYPosition) => {
+      const origin = at ?? libraryInsertAt ?? newStepPosition();
+      const ids = new Map<string, string>();
+      const commands: GraphCommand[] = [];
+      let column = 0;
+      for (const part of assembly.parts) {
+        if (!part.spec) continue;
+        const id = `node-${createUuid()}`;
+        ids.set(part.key, id);
+        commands.push(
+          addNodeCommand(id, newCatalogNodeData(part.spec), {
+            x: origin.x + column * ASSEMBLY_COLUMN_STEP,
+            y: origin.y,
+          }),
+        );
+        column += 1;
+      }
+      for (const wire of assembly.wires) {
+        const source = ids.get(wire.source);
+        const target = ids.get(wire.target);
+        if (!source || !target) continue;
+        commands.push(
+          addEdgeCommand(
+            {
+              source,
+              sourcePort: wire.sourcePort,
+              target,
+              targetPort: wire.targetPort,
+              targetPlug: null,
+            },
+            { enabled: true, collectionMode: "direct" },
+            `edge-${createUuid()}`,
+          ),
+        );
+      }
+      if (commands.length === 0) return;
+      applyAuthoringCommands(commands);
+      canvasSelection.selectOnly({ nodeIds: [...ids.values()] });
+      setLibraryOpen(false);
+      closeContextualDiscovery();
+    },
+    [
+      applyAuthoringCommands,
+      canvasSelection,
+      closeContextualDiscovery,
+      libraryInsertAt,
+      newCatalogNodeData,
+      newStepPosition,
+      setLibraryOpen,
+    ],
+  );
+
+  // A node dragged from the Nodes tab lands where it is dropped. The listeners
+  // sit on the document, as the artifact drop's do, so a drop anywhere over
+  // the canvas is seen whichever layer is under the pointer.
+  React.useEffect(() => {
+    const overCanvas = (event: DragEvent) =>
+      event.dataTransfer !== null &&
+      (isNodeDrag(event.dataTransfer) || isAssemblyDrag(event.dataTransfer)) &&
+      localAuthoringEnabled &&
+      canvasAtPoint(event.clientX, event.clientY);
+    const onDragOver = (event: DragEvent) => {
+      if (!overCanvas(event)) return;
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = "copy";
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!overCanvas(event)) return;
+      const point = screenToCanvasPoint({ x: event.clientX, y: event.clientY });
+      if (!point) return;
+      const carried = readAssemblyDrag(event.dataTransfer!);
+      if (carried) {
+        const task = registry?.tasks.find((t) => t.slug === carried.task);
+        const assembly =
+          task && registry
+            ? taskAssembly(
+                task,
+                catalogNodeSpecs(registry, openGraphId),
+                carried.engines,
+              )
+            : null;
+        if (!assembly) return;
+        event.preventDefault();
+        addTaskAssembly(assembly, point);
+        return;
+      }
+      const spec = readNodeDrag(event.dataTransfer!, registry?.nodes ?? []);
+      if (!spec) return;
+      event.preventDefault();
+      addCatalogNode(spec, point);
+    };
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [
+    addCatalogNode,
+    addTaskAssembly,
+    localAuthoringEnabled,
+    openGraphId,
+    registry,
+    screenToCanvasPoint,
+  ]);
 
   /** Places an output card fed by one port; its id once committed, else null. */
   const placeOutputCard = React.useCallback(
@@ -1799,14 +2364,111 @@ export function useCanvasController({
     ],
   );
 
+  // --- Delete with Undo ------------------------------------------------------
+  //
+  // Every delete a person makes (Delete in the dock, the selection and the
+  // menu, and the canvas's own ⌫) goes through `removeWithUndo`. The canvas's ⌫
+  // reports pipes and cards in two calls, so the removals of one task are
+  // gathered and applied once, on a microtask, as one batch with one snapshot.
+  const [deleteNotice, setDeleteNotice] = React.useState<{
+    key: string;
+    lead: string;
+    snapshot: DeleteSnapshot;
+  } | null>(null);
+  const pendingDeleteRef = React.useRef<{
+    cards: Set<string>;
+    pipes: Set<string>;
+  } | null>(null);
+  const flushDelete = React.useCallback(() => {
+    const pending = pendingDeleteRef.current;
+    pendingDeleteRef.current = null;
+    if (!pending || !localAuthoringEnabled) return;
+    const cardIds = [...pending.cards];
+    const pipeIds = [...pending.pipes];
+    const before = {
+      document: authoredDocumentRef.current,
+      presentation: artifactViewersRef.current,
+    };
+    let snapshot: DeleteSnapshot | null = null;
+    try {
+      snapshot = snapshotDelete(
+        before,
+        headAfterDelete(before, cardIds, pipeIds, artifactOriginCanvasEdges),
+      );
+    } catch {
+      // A head the delete cannot be replayed on still deletes; it only has no Undo.
+      snapshot = null;
+    }
+    removeCellElements(cardIds, pipeIds);
+    if (!snapshot) return;
+    setDeleteNotice({
+      key: createUuid(),
+      lead:
+        snapshot.cardCount > 0
+          ? t("notice.deleted", { count: snapshot.cardCount })
+          : t("notice.deletedPipes", { count: snapshot.pipeCount }),
+      snapshot,
+    });
+  }, [
+    artifactOriginCanvasEdges,
+    artifactViewersRef,
+    authoredDocumentRef,
+    localAuthoringEnabled,
+    removeCellElements,
+  ]);
+  const removeWithUndo = React.useCallback(
+    (cardIds: readonly string[], pipeIds: readonly string[]) => {
+      if (!cardIds.length && !pipeIds.length) return;
+      let pending = pendingDeleteRef.current;
+      if (!pending) {
+        pending = { cards: new Set(), pipes: new Set() };
+        pendingDeleteRef.current = pending;
+        queueMicrotask(flushDelete);
+      }
+      for (const id of cardIds) pending.cards.add(id);
+      for (const id of pipeIds) pending.pipes.add(id);
+    },
+    [flushDelete],
+  );
+  const undoDelete = React.useCallback(() => {
+    const notice = deleteNotice;
+    setDeleteNotice(null);
+    if (!notice) return;
+    const batch = undoBatch(notice.snapshot, {
+      document: authoredDocumentRef.current,
+      presentation: artifactViewersRef.current,
+    });
+    if (!batch || !localAuthoringEnabledRef.current) {
+      toastManager.add({ title: t("notice.undoFailed"), type: "error" });
+      return;
+    }
+    if (batch.commands.length) applyAuthoringCommands(batch.commands);
+    const restoredPresentation = batch.presentation;
+    if (restoredPresentation) commitArtifactViewers(() => restoredPresentation);
+    canvasSelection.selectOnly(batch.restored);
+  }, [
+    applyAuthoringCommands,
+    artifactViewersRef,
+    authoredDocumentRef,
+    canvasSelection,
+    commitArtifactViewers,
+    deleteNotice,
+    localAuthoringEnabledRef,
+    toastManager,
+  ]);
+  const dismissDeleteNotice = React.useCallback(
+    () => setDeleteNotice(null),
+    [],
+  );
+
   const deleteSelectedNodes = React.useCallback(() => {
     if (!canvasReady || !selectedNodeIds.length || running) return;
     setPendingConnectionRoute(null);
     setRunError(null);
-    removeCellElements(selectedNodeIds, []);
+    removeWithUndo(selectedNodeIds, []);
   }, [
     canvasReady,
-    removeCellElements,
+    removeWithUndo,
     running,
     selectedNodeIds,
     setPendingConnectionRoute,
@@ -1820,10 +2482,10 @@ export function useCanvasController({
     if (!selectedNodeIds.length && !selectedEdgeIdSet.size) return;
     setPendingConnectionRoute(null);
     setRunError(null);
-    removeCellElements(selectedNodeIds, [...selectedEdgeIdSet]);
+    removeWithUndo(selectedNodeIds, [...selectedEdgeIdSet]);
   }, [
     canvasReady,
-    removeCellElements,
+    removeWithUndo,
     running,
     selectedEdgeIdSet,
     selectedNodeIds,
@@ -2055,6 +2717,10 @@ export function useCanvasController({
     setArtifactEditor,
     setInlineEditingCardId,
     duplicateArtifactCard,
+    openReviewToEdit: openReviewToEdit
+      ? (stepId, port, index) =>
+          openReviewToEdit(stepId, port, index, focusRoute.ownsEntry())
+      : undefined,
   });
 
   // --- Clean-up and its undo ---------------------------------------------------
@@ -2552,6 +3218,9 @@ export function useCanvasController({
     cellCanvasHandle,
     placeOutputCard,
     beforeReveal: closeFocusBeforeReveal,
+    openReview: openReview
+      ? (stepId, output) => openReview(stepId, output, focusRoute.ownsEntry())
+      : undefined,
   });
 
   const canvasProps: CanvasHostCanvasProps | null = cellScene
@@ -2598,8 +3267,8 @@ export function useCanvasController({
           activeContextualDiscovery?.sourceEndpoint.kind === "node"
             ? activeContextualDiscovery.sourceNodeId
             : null,
-        onRemoveCards: (ids) => removeCellElements(ids, []),
-        onRemovePipes: (ids) => removeCellElements([], ids),
+        onRemoveCards: (ids) => removeWithUndo(ids, []),
+        onRemovePipes: (ids) => removeWithUndo([], ids),
         onSelectionChange: (selection) =>
           canvasSelection.selectOnly(
             partitionCellSelection(
@@ -2738,7 +3407,7 @@ export function useCanvasController({
             },
           ]),
         onUpdateViewerEdge: updateArtifactViewerEdge,
-        onRemovePipe: (pipeId) => removeCellElements([], [pipeId]),
+        onRemovePipe: (pipeId) => removeWithUndo([], [pipeId]),
       }
     : null;
 
@@ -2750,15 +3419,28 @@ export function useCanvasController({
     pipeInspector,
     canvasCenter,
     addCatalogNode,
+    addTaskAssembly,
+    newStepBeside,
     addAnnotation,
     uploadFilesOntoCanvas,
     duplicateSelectedNodes,
     deleteSelectedNodes,
     deleteSelection,
     removeCellElements,
+    removeWithUndo,
+    deleteUndo: {
+      notice: deleteNotice
+        ? { key: deleteNotice.key, lead: deleteNotice.lead }
+        : null,
+      undo: undoDelete,
+      dismiss: dismissDeleteNotice,
+    },
     updateEdge,
     addWorkflowEdge,
     placeFolderDropGroups,
+    placeLibraryItems,
+    putFilesInStep,
+    addFilesFrom,
     artifactEditor: {
       session: artifactEditor,
       openCreate: openCreateArtifact,

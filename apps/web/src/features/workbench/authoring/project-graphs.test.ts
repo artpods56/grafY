@@ -1,4 +1,4 @@
-import { packFixture } from "../test-fixtures";
+import { packFixture, taskFixture } from "../test-fixtures";
 import {
   buildSourceFilters,
   catalogNodeSpecs,
@@ -101,6 +101,7 @@ function graph(
 function catalogSpec(operatorId: string): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: operatorId,
     operator_version: 1,
@@ -120,6 +121,8 @@ function catalogSpec(operatorId: string): NodeSpec {
 
 function registryWith(operatorIds: readonly string[]): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [
       {
@@ -486,6 +489,16 @@ describe("project-graphs specs", () => {
     const subscribed = registryWithProjectGraphs(
       {
         ...registry,
+        areas: [{ slug: "graph", title: "Graph building" }],
+        tasks: [
+          taskFixture({
+            slug: "reuse_graphs",
+            title: "Reuse graphs and values",
+            area: "graph",
+            pack_slugs: ["subgraphs"],
+            includes_project_graphs: true,
+          }),
+        ],
         packs: [
           packFixture({
             slug: "subgraphs",
@@ -499,7 +512,7 @@ describe("project-graphs specs", () => {
     );
     expect(
       buildSourceFilters(subscribed).map((filter) => filter.title),
-    ).toEqual(["All", "Sub-graphs & Constants"]);
+    ).toEqual(["All", "Graph building"]);
     for (const name of [
       GRAPH_INPUT_OPERATOR_ID,
       GRAPH_OUTPUT_OPERATOR_ID,
@@ -510,6 +523,7 @@ describe("project-graphs specs", () => {
       ).toMatchObject({
         catalog_visible: true,
         pack_slugs: ["subgraphs"],
+        task_slugs: ["reuse_graphs"],
       });
     }
     // Blocked reaches the open Graph, so calling it back would be a cycle.

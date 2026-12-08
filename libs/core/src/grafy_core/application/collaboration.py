@@ -701,13 +701,16 @@ class CollaborationService:
         project_id: UUID | None = None,
         name: str | None = None,
     ) -> ProjectCopy:
-        """Copy a Project's current head into another Workspace.
+        """Copy a Project's current head, into its own Workspace or another one.
 
         The caller needs ``view_project`` where the copy comes from and
-        ``create_project`` where it goes. Every Graph is sanitized: workspace-scoped
-        references cannot travel, so a copy that would carry one is rejected rather
-        than quietly emptied. The source head must still be where the caller read it,
-        so a copy never takes a draft the source has moved on from.
+        ``create_project`` where it goes. A copy into another Workspace has every
+        Graph sanitized: workspace-scoped references cannot travel, so the files
+        wired into it, the uploads in node settings and Agent links to Library
+        items are left behind. A duplicate inside one Workspace crosses no tenancy
+        line, so it keeps all of them, and its first Run reuses the results the
+        Workspace already stored. The source head must still be where the caller
+        read it, so a copy never takes a draft the source has moved on from.
         """
 
         self._require_id_pair(project_id=project_id, command_id=command_id)
@@ -744,8 +747,10 @@ class CollaborationService:
                     expected_sequence=expected_sequence,
                 )
 
-            copied_document = sanitize_project_for_cross_workspace_copy(
+            copied_document = (
                 source_head.document
+                if source_workspace_id == target_workspace_id
+                else sanitize_project_for_cross_workspace_copy(source_head.document)
             )
             copied_name = (
                 source_head.name if name is None else validated_project_name(name)

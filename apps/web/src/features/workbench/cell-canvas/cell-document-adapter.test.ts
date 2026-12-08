@@ -66,6 +66,7 @@ const variableInput = port("incoming", {
 });
 const baseSpec: NodeSpec = {
   pack_slugs: [],
+  task_slugs: [],
   role: "operator",
   operator_id: "test.source",
   operator_version: 2,
@@ -116,6 +117,8 @@ const pictureType = (
 });
 
 const registry: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [],
   nodes: [
     { ...baseSpec, operator_version: 1, title: "Source v1" },

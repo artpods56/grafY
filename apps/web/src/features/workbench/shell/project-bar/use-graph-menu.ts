@@ -1,0 +1,183 @@
+"use client";
+
+import * as React from "react";
+
+import type { GraphDefinition } from "@/lib/api";
+import { formatList, t } from "@/lib/i18n";
+
+import { graphDeleteCallers } from "../../authoring/project-graphs";
+import type { CallTrailEntry } from "../../collaboration/workbench-sync-reducer";
+
+/** The one call step selected on the canvas, if exactly one is. */
+export interface SelectedCall {
+  readonly nodeId: string;
+  readonly calleeGraphId: string;
+  readonly calleeName: string;
+}
+
+export interface UseGraphMenuOptions {
+  readonly graphs: readonly GraphDefinition[];
+  readonly openGraphId: string | null;
+  /** Graphs can be added, renamed, duplicated and deleted now. */
+  readonly canEdit: boolean;
+  /** Another Graph can be opened now: no Run of yours, every edit confirmed (R6). */
+  readonly canSwitch: boolean;
+  readonly selectedCall: SelectedCall | null;
+  /** The Graphs this view was reached through, outermost first. */
+  readonly callTrail: readonly CallTrailEntry[];
+  readonly addGraph: () => void;
+  readonly renameGraph: (graphId: string, name: string) => void;
+  readonly duplicateGraph: (graphId: string) => void;
+  readonly removeGraph: (graphId: string) => void;
+  readonly openGraph: (graphId: string) => void;
+  readonly openCall: (nodeId: string, calleeGraphId: string) => void;
+  readonly backFromCall: () => void;
+}
+
+/** The dialog the Graph menu has open, if any. */
+export type GraphMenuDialog =
+  | { readonly kind: "rename"; readonly graphId: string; readonly name: string }
+  | { readonly kind: "delete"; readonly graphId: string; readonly name: string }
+  | { readonly kind: "refused"; readonly message: string };
+
+export interface GraphMenuModel {
+  readonly open: boolean;
+  readonly setOpen: (open: boolean) => void;
+  readonly graphs: readonly GraphDefinition[];
+  readonly openGraph: GraphDefinition | null;
+  /** The trigger's accessible name, "Graph: Main". */
+  readonly triggerLabel: string;
+  readonly canEdit: boolean;
+  readonly canSwitch: boolean;
+  /** Why switching is refused now, or null. */
+  readonly blockedReason: string | null;
+  /** "Back to {caller}" when the open Graph was reached through a call. */
+  readonly backLabel: string | null;
+  /** The trail spelled out, "Called from Main › Report", from two calls deep. */
+  readonly trailText: string | null;
+  /** "Open called graph “{name}”" with one call step selected. */
+  readonly openCallLabel: string | null;
+  readonly dialog: GraphMenuDialog | null;
+  readonly switchTo: (graphId: string) => void;
+  readonly add: () => void;
+  /** These act on the open Graph, or on `graphId` (a row's ⋯ in the menu). */
+  readonly duplicate: (graphId?: string) => void;
+  readonly requestRename: (graphId?: string) => void;
+  readonly requestDelete: (graphId?: string) => void;
+  readonly openSelectedCall: () => void;
+  readonly back: () => void;
+  readonly closeDialog: () => void;
+  readonly confirmRename: (name: string) => void;
+  readonly confirmDelete: () => void;
+}
+
+/**
+ * The Graph menu's state and verbs (§4 F3): the Project's Graphs, the call
+ * navigation the old floating switcher offered (open the called Graph, go back
+ * to the caller, the trail) and the kit dialogs that replace `window.prompt`
+ * and `window.confirm`. It owns no Graph state and sends no command of its
+ * own: the sync hook stays the only writer of the Project.
+ */
+export function useGraphMenu({
+  graphs,
+  openGraphId,
+  canEdit,
+  canSwitch,
+  selectedCall,
+  callTrail,
+  addGraph,
+  renameGraph,
+  duplicateGraph,
+  removeGraph,
+  openGraph: openGraphById,
+  openCall,
+  backFromCall,
+}: UseGraphMenuOptions): GraphMenuModel {
+  const [open, setOpen] = React.useState(false);
+  const [dialog, setDialog] = React.useState<GraphMenuDialog | null>(null);
+  const openGraph = graphs.find((graph) => graph.id === openGraphId) ?? null;
+  const name = openGraph?.name ?? t("graph.main");
+
+  const backTo = callTrail.at(-1);
+  const trailText =
+    callTrail.length >= 2
+      ? t("graph.trail", {
+          trail: [...callTrail.map((entry) => entry.name), name].join(" › "),
+        })
+      : null;
+
+  const graphFor = (graphId?: string) =>
+    graphId === undefined
+      ? openGraph
+      : (graphs.find((graph) => graph.id === graphId) ?? null);
+
+  const requestDelete = (graphId?: string) => {
+    const target = graphFor(graphId);
+    if (!target || !canEdit) return;
+    const callers = graphDeleteCallers(graphs, target.id);
+    if (callers.length > 0) {
+      setDialog({
+        kind: "refused",
+        message: t("graph.delete.refused", {
+          name: target.name,
+          callers: formatList(callers.map((caller) => `“${caller}”`)),
+        }),
+      });
+      return;
+    }
+    setDialog({ kind: "delete", graphId: target.id, name: target.name });
+  };
+
+  return {
+    open,
+    setOpen,
+    graphs,
+    openGraph,
+    triggerLabel: t("graph.trigger", { name }),
+    canEdit,
+    canSwitch,
+    blockedReason: canSwitch ? null : t("graph.switch.blocked"),
+    backLabel: backTo ? t("graph.back", { caller: backTo.name }) : null,
+    trailText,
+    openCallLabel: selectedCall
+      ? t("graph.openCallNamed", { name: selectedCall.calleeName })
+      : null,
+    dialog,
+    switchTo: (graphId) => {
+      if (graphId === openGraphId || !canSwitch) return;
+      openGraphById(graphId);
+    },
+    add: () => {
+      if (canEdit) addGraph();
+    },
+    duplicate: (graphId) => {
+      const target = graphFor(graphId);
+      if (canEdit && target) duplicateGraph(target.id);
+    },
+    requestRename: (graphId) => {
+      const target = graphFor(graphId);
+      if (!canEdit || !target) return;
+      setDialog({ kind: "rename", graphId: target.id, name: target.name });
+    },
+    requestDelete,
+    openSelectedCall: () => {
+      if (selectedCall && canSwitch) {
+        openCall(selectedCall.nodeId, selectedCall.calleeGraphId);
+      }
+    },
+    back: () => {
+      if (backTo && canSwitch) backFromCall();
+    },
+    closeDialog: () => setDialog(null),
+    confirmRename: (nextName) => {
+      if (dialog?.kind !== "rename") return;
+      setDialog(null);
+      renameGraph(dialog.graphId, nextName);
+    },
+    confirmDelete: () => {
+      if (dialog?.kind !== "delete") return;
+      setDialog(null);
+      removeGraph(dialog.graphId);
+    },
+  };
+}

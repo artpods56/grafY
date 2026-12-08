@@ -115,7 +115,7 @@ describe("CanvasHost", () => {
       {},
       <aside aria-label="Canvas actions">
         <button type="button" data-testid="dock-button">
-          Add node
+          Add step
         </button>
       </aside>,
     );
@@ -179,5 +179,93 @@ describe("CanvasHost", () => {
     const dock = el('[data-testid="dock"]');
     expect(dock.closest('[data-cell-canvas-chrome="true"]')).not.toBeNull();
     expect(canvas.props).toHaveLength(0);
+  });
+
+  describe("a card's Settings link", () => {
+    const PROJECT = "/workspaces/team/projects/p";
+
+    function click(target: Element, init: MouseEventInit = {}): MouseEvent {
+      const event = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        ...init,
+      });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      window.history.replaceState(null, "", "/");
+    });
+
+    it("opens ?settings=keys in place, with no navigation and no new tab", async () => {
+      window.history.replaceState(null, "", `${PROJECT}?graph=g`);
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const historyLength = window.history.length;
+      // The vault footer link as `CellVaultCredential` draws it.
+      await render(
+        {
+          overlays: (
+            <a
+              href={`${PROJECT}?settings=keys`}
+              target="_blank"
+              rel="noreferrer"
+              data-testid="manage-keys"
+            >
+              <span data-testid="manage-keys-label">Manage keys</span>
+            </a>
+          ),
+        },
+        null,
+      );
+
+      const event = click(el('[data-testid="manage-keys-label"]'));
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(open).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe(PROJECT);
+      expect(new URL(window.location.href).searchParams.get("settings")).toBe(
+        "keys",
+      );
+      expect(new URL(window.location.href).searchParams.get("graph")).toBe("g");
+      expect(window.history.length).toBe(historyLength + 1);
+    });
+
+    it("leaves a modified click and a link elsewhere alone", async () => {
+      window.history.replaceState(null, "", PROJECT);
+      await render(
+        {
+          overlays: (
+            <>
+              <a href={`${PROJECT}?settings=packs`} data-testid="packs">
+                Manage tool packs
+              </a>
+              <a href="https://docs.example/settings" data-testid="away">
+                Docs
+              </a>
+            </>
+          ),
+        },
+        null,
+      );
+
+      // What the host left alone, read before jsdom would try to navigate.
+      const seen: boolean[] = [];
+      const stop = (event: Event) => {
+        seen.push(event.defaultPrevented);
+        event.preventDefault();
+      };
+      document.addEventListener("click", stop);
+      click(el('[data-testid="packs"]'), { metaKey: true });
+      click(el('[data-testid="away"]'));
+      document.removeEventListener("click", stop);
+
+      expect(seen).toEqual([false, false]);
+      expect(window.location.search).toBe("");
+    });
   });
 });

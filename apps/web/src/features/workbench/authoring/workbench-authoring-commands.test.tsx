@@ -116,6 +116,7 @@ function stepSpec(
 ): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: operatorId,
     operator_version: 1,
@@ -136,6 +137,8 @@ function stepSpec(
 /** Pages, the OCR step that reads them, and the step that paints boxes on them. */
 function mappedStepRegistry(): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [],
     artifact_types: [],

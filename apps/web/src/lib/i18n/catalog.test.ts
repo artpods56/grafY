@@ -19,6 +19,7 @@ const AREAS = new Set([
   "preflight",
   "panel",
   "steps",
+  "nodes",
   "files",
   "upload",
   "useIn",
@@ -69,10 +70,20 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // "Source" is a role in Review (the page an output was read from).
   "review.source": ["source"],
   "review.noSource": ["source"],
+  "review.sourceMenu": ["source"],
   // §11.2 wording on the two empty states: the person's own material, before a
   // file exists to name.
   "canvas.empty.title": ["source"],
   "projects.empty.body": ["source"],
+  // The Nodes tab is the name the owner chose for the catalog (Grafy draws
+  // graphs of nodes). The rest of the app still says "step" until that rename
+  // lands on its own; these keys are the tab's, and only the tab's.
+  "panel.nodes": ["node"],
+  "nodes.summary": ["node"],
+  "nodes.search.placeholder": ["node"],
+  "nodes.search.field": ["node"],
+  "nodes.loading": ["node"],
+  "nodes.empty": ["node"],
 };
 
 const PLACEHOLDER_NAME = /^[a-z][A-Za-z0-9]*$/;

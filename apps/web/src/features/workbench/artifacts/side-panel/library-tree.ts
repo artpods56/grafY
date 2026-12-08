@@ -514,8 +514,8 @@ export function libraryProvenanceLine(item: PlacedLibraryItem): string {
   if (provenance.source === "authored") return "Saved from canvas";
   if (provenance.source === "upload") {
     return provenance.original_filename
-      ? `uploaded · ${provenance.original_filename}`
-      : "uploaded";
+      ? `Uploaded as ${provenance.original_filename}`
+      : "Uploaded";
   }
   // The item names the node it came from. It does not name a Run: the Run was
   // the demand that made that result fresh and is retired, while the result and
@@ -525,7 +525,7 @@ export function libraryProvenanceLine(item: PlacedLibraryItem): string {
     provenance.graph_title,
     provenance.node_title,
   ].filter((part): part is string => Boolean(part));
-  return parts.join(" · ");
+  return parts.join(" › ");
 }
 
 export function formatLibraryByteSize(
@@ -548,10 +548,47 @@ export function formatLibraryByteSize(
  * A file row is named the way a file is named. An upload keeps the filename it
  * arrived with; a Run artifact keeps the name its node gave it.
  */
-export function libraryFileDisplayName(item: PlacedLibraryItem): string {
+export function libraryFileDisplayName(
+  item: PlacedLibraryItem,
+  typeTitle?: LibraryTypeTitle,
+): string {
   const original = item.provenance.original_filename;
-  if (item.provenance.source === "upload" && original) return original;
-  return item.name;
+  if (item.provenance.source !== "upload" || !original) return item.name;
+  // An upload's Library name is the server's fallback (its type's title or
+  // identity) until someone renames it; only a rename beats the filename it
+  // arrived with. Without the type catalog the filename wins.
+  if (!typeTitle) return original;
+  const { artifact_type: type, schema_version: version } = item.artifact;
+  const name = item.name.trim();
+  const fallback =
+    name === "" ||
+    name === original ||
+    name === `${type}@${version}` ||
+    name === typeTitle(type, version);
+  return fallback ? original : item.name;
+}
+
+/** The catalog title of an artifact type, or null when it has none. */
+export type LibraryTypeTitle = (type: string, version: number) => string | null;
+
+/**
+ * A title lookup over the registry's artifact types; undefined while the
+ * catalog is empty, so a renamed upload is never told apart by guesswork.
+ */
+export function libraryTypeTitles(
+  types: readonly {
+    readonly key: { readonly id: string; readonly schema_version: number };
+    readonly title: string;
+  }[],
+): LibraryTypeTitle | undefined {
+  if (types.length === 0) return undefined;
+  const titles = new Map(
+    types.map((spec) => [
+      `${spec.key.id}@${spec.key.schema_version}`,
+      spec.title,
+    ]),
+  );
+  return (type, version) => titles.get(`${type}@${version}`) ?? null;
 }
 
 /** The secondary line under a file name: size, then where it came from. */
@@ -567,11 +604,14 @@ const LIBRARY_SOURCE_LABELS = {
   authored: "saved from canvas",
 } satisfies Record<PlacedLibraryItem["provenance"]["source"], string>;
 
-/** Compact 2-line row metadata for the subsidebar: size and format (e.g. `791 KB · JPEG`). */
-export function libraryFileRowMeta(item: PlacedLibraryItem): string {
+/**
+ * A file row's second line, format then size (`JPEG`, `791 KB`): the row sets
+ * them apart with space, not a separator.
+ */
+export function libraryFileRowMeta(item: PlacedLibraryItem): readonly string[] {
   const size = formatLibraryByteSize(item.artifact.byte_size);
   const { typeLabel } = libraryFileBadge(item);
-  return size ? `${size} · ${typeLabel}` : typeLabel;
+  return size ? [typeLabel, size] : [typeLabel];
 }
 
 /** "New folder", or the first "New folder N" no sibling already uses. */

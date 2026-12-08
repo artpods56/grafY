@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import type { NodeRegistry } from "@/lib/api";
 import type { ExecEffect } from "@/lib/state/effect-reducer";
 
@@ -82,7 +83,9 @@ export type WorkbenchAuthoringEffect =
   | { readonly kind: "batchApplied" };
 
 export const DEFAULT_AUTHORED_DOCUMENT: AuthoredGraphDocument = {
-  name: "Untitled workflow",
+  // A new Project's name until someone names it; must equal NEW_GRAPH_NAME, or
+  // an untouched draft would count as edited and save itself.
+  name: t("project.untitled"),
   nodes: [],
   edges: [],
   origins: [],

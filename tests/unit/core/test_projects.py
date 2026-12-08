@@ -1070,4 +1070,3 @@ def test_presentation_viewer_title_normalizes_whitespace_and_bounds() -> None:
             position=GraphPoint(x=0.0, y=0.0),
             title="x" * 161,
         )
-

@@ -134,6 +134,7 @@ function stepSpec(
 ): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: operatorId,
     operator_version: 1,
@@ -153,6 +154,8 @@ function stepSpec(
 
 function mappedStepRegistry(): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [],
     artifact_types: [],
@@ -218,7 +221,7 @@ describe("workbenchAuthoringReducer", () => {
     const state = initialWorkbenchAuthoringState();
     expect(state.document).toBe(initialWorkbenchAuthoringState().document);
     expect(state.document).toMatchObject({
-      name: "Untitled workflow",
+      name: "Untitled project",
       nodes: [],
       edges: [],
       origins: [],
@@ -896,7 +899,7 @@ describe("useWorkbenchAuthoringReducer", () => {
     });
     expect(view.api().authoredDocument.name).toBe("Second");
     expect(view.submitted().map((batch) => batch.beforeName)).toEqual([
-      "Untitled workflow",
+      "Untitled project",
       "First",
     ]);
     expect(view.runError()).toBeNull();

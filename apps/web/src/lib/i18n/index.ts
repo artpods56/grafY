@@ -9,8 +9,11 @@ export type {
 export { en } from "./en";
 export { LOCALE } from "./locale";
 export {
+  formatCompactAge,
   formatCount,
   formatDate,
+  formatDuration,
+  formatElapsed,
   formatList,
   formatRelative,
   t,

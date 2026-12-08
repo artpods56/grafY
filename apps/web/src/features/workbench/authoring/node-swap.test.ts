@@ -36,6 +36,8 @@ function text(name: string, direction: Port["direction"]): Port {
 
 function registryOf(nodes: NodeSpec[]): NodeRegistry {
   return {
+    areas: [],
+    tasks: [],
     packs: [],
     plugins: [],
     artifact_types: [

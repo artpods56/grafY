@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SavedGraphSummary, Workspace } from "@/lib/api";
+import type { ProjectBrowserItem, Workspace } from "@/lib/api";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -13,7 +13,7 @@ const browserState = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   mutate: vi.fn(async () => undefined),
-  data: undefined as { projects: SavedGraphSummary[] } | undefined,
+  data: undefined as { projects: ProjectBrowserItem[] } | undefined,
   error: undefined as Error | undefined,
   isLoading: false,
   workspace: {
@@ -32,9 +32,10 @@ const browserState = vi.hoisted(() => ({
 }));
 
 const apiMocks = vi.hoisted(() => ({
-  useWorkspaceProjects: vi.fn(),
+  useMyProjects: vi.fn(),
   useProjectSummaryRefresh: vi.fn(),
   importProject: vi.fn(),
+  starProject: vi.fn(async () => ({ starred: true, last_opened_at: null })),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -50,13 +51,20 @@ vi.mock("next/link", () => ({
 }));
 
 vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
-  useWorkspaceContext: () => ({ workspace: browserState.workspace }),
-  workspaceDisplayName: (workspace: { name: string; kind: string }) =>
-    workspace.kind === "personal" ? "My projects" : workspace.name,
+  useWorkspaceContext: () => ({
+    workspace: browserState.workspace,
+    workspaces: [browserState.workspace],
+  }),
+  workspaceSelectorLabel: (workspace: { name: string; kind: string }) =>
+    workspace.kind === "personal" ? "Personal" : workspace.name,
 }));
 
 vi.mock("@/hooks/use-api", () => ({
-  useWorkspaceProjects: apiMocks.useWorkspaceProjects,
+  useMyProjects: apiMocks.useMyProjects,
+  useProjectFolders: () => ({
+    data: { folders: [{ id: "folder-1", name: "Registers" }] },
+    mutate: vi.fn(),
+  }),
   useProjectSummaryRefresh: apiMocks.useProjectSummaryRefresh,
 }));
 
@@ -65,6 +73,7 @@ vi.mock("@/lib/api", async () => {
   return {
     ...actual,
     importProject: apiMocks.importProject,
+    starProject: apiMocks.starProject,
   };
 });
 
@@ -78,7 +87,8 @@ function project(
   id: string,
   name: string,
   updatedAt = "2026-08-10T10:00:00Z",
-): SavedGraphSummary {
+  overrides: Partial<ProjectBrowserItem> = {},
+): ProjectBrowserItem {
   return {
     id,
     name,
@@ -88,10 +98,23 @@ function project(
     revision: 4,
     updated_at: updatedAt,
     draft_pending: false,
+    archived: false,
+    archived_at: null,
+    creator: null,
+    folder: null,
+    last_opened_at: null,
+    starred: false,
+    location: {
+      id: "workspace-atlas",
+      kind: "shared",
+      name: "Atlas",
+      slug: "atlas",
+    },
+    ...overrides,
   };
 }
 
-const INTAKE_PROJECTS: SavedGraphSummary[] = [
+const INTAKE_PROJECTS: ProjectBrowserItem[] = [
   project("project-invoice", "Invoice intake", "2026-08-12T10:00:00Z"),
   project("project-archive", "Invoice archive audit", "2026-08-11T10:00:00Z"),
   project("project-sync", "Nightly sync", "2026-08-10T10:00:00Z"),
@@ -163,15 +186,15 @@ function searchInput(container: ParentNode): HTMLInputElement {
 function rowLinks(container: ParentNode): HTMLAnchorElement[] {
   return Array.from(
     container.querySelectorAll<HTMLAnchorElement>(
-      '[aria-label="Recent projects"] > li > a, [aria-label="All projects"] > li > a',
+      'ul[aria-label="Projects"] > li > a',
     ),
   );
 }
 
-/** The project name leads the row; only the icon span ahead of it is hidden. */
+/** The project name leads the row link. */
 function rowTitles(container: ParentNode): string[] {
   return rowLinks(container).map(
-    (row) => row.querySelector("span:not([aria-hidden])")?.textContent ?? "",
+    (row) => row.querySelector("span")?.textContent ?? "",
   );
 }
 
@@ -231,7 +254,7 @@ beforeEach(() => {
     role: "editor",
     capabilities: ["view_project", "create_project"],
   };
-  apiMocks.useWorkspaceProjects.mockImplementation(() => ({
+  apiMocks.useMyProjects.mockImplementation(() => ({
     data: browserState.data,
     error: browserState.error,
     isLoading: browserState.isLoading,
@@ -249,117 +272,121 @@ afterEach(async () => {
 });
 
 describe("workspace graph browser", () => {
-  it("loads and links only the active workspace's projects", async () => {
+  it("lists only the active workspace's projects, linked to their frame", async () => {
     browserState.data = {
-      projects: Array.from({ length: 9 }, (_, index) =>
-        project(
-          `project-${index}`,
-          `Project ${index}`,
-          `2026-08-${String(index + 1).padStart(2, "0")}T10:00:00Z`,
-        ),
-      ),
+      projects: [
+        project("project-1", "Parish register"),
+        project("project-2", "Elsewhere", undefined, {
+          location: { id: "other", kind: "shared", name: "B", slug: "b" },
+        }),
+      ],
     };
     const container = await renderBrowser();
 
-    expect(apiMocks.useWorkspaceProjects).toHaveBeenCalledWith(
-      "workspace-atlas",
-    );
-    expect(container.textContent).toContain("Atlas");
-    expect(
-      container.querySelector('[aria-label="Filter by location"]'),
-    ).toBeNull();
-    expect(rowLinks(container)).toHaveLength(8);
-
-    await click(viewOption(container, "All"));
-    expect(rowLinks(container)).toHaveLength(9);
+    expect(rowTitles(container)).toEqual(["Parish register"]);
     expect(
       container
-        .querySelector<HTMLAnchorElement>(
-          '[aria-label="Open Project 8 in Atlas"]',
-        )
+        .querySelector<HTMLAnchorElement>('[aria-label="Open Parish register"]')
         ?.getAttribute("href"),
-    ).toBe("/workspaces/atlas/projects/project-8");
+    ).toBe("/workspaces/atlas/projects/project-1");
+    expect(rowLinks(container)[0]?.textContent).toContain("1 graph · 3 steps");
+    expect(document.title).toBe("Projects · Atlas — Grafy");
+  });
+
+  it("orders Recent by last opened and keeps archived projects to Archived", async () => {
+    browserState.data = {
+      projects: [
+        project("p-edit", "Edited", "2026-08-09T10:00:00Z"),
+        project("p-open", "Opened", "2026-08-01T10:00:00Z", {
+          last_opened_at: "2026-08-10T10:00:00Z",
+        }),
+        project("p-arch", "Shelved", undefined, { archived: true }),
+      ],
+    };
+    const container = await renderBrowser();
+    expect(rowTitles(container)).toEqual(["Opened", "Edited"]);
+
+    await setUrl("?view=archived");
+    expect(rowTitles(container)).toEqual(["Shelved"]);
+    expect(viewChecked(container, "Archived")).toBe("true");
+  });
+
+  it("stars a row from its star button and from S", async () => {
+    browserState.data = { projects: [project("project-1", "Census")] };
+    const container = await renderBrowser();
+
+    await click(container.querySelector('[aria-label="Star Census"]')!);
+    expect(apiMocks.starProject).toHaveBeenCalledWith(
+      "workspace-atlas",
+      "project-1",
+      true,
+    );
+
+    const row = container.querySelector<HTMLElement>("[data-project-row]")!;
+    await act(async () => {
+      row.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "s", bubbles: true }),
+      );
+    });
+    expect(apiMocks.starProject).toHaveBeenCalledTimes(2);
   });
 
   it("searches project names and distinguishes no results from an empty workspace", async () => {
-    browserState.data = {
-      projects: [project("project-1", "Invoice intake")],
-    };
+    browserState.data = { projects: [project("project-1", "Invoice intake")] };
     const container = await renderBrowser();
-    const search = searchInput(container);
 
-    await change(search, "missing");
-    expect(container.textContent).toContain("No projects match your search");
+    await change(searchInput(container), "missing");
+    expect(container.textContent).toContain("No projects match “missing”.");
     expect(container.textContent).not.toContain("No projects yet");
+  });
+
+  it("says a revoked project is gone when a closed room lands here", async () => {
+    const container = await renderBrowser("?notice=revoked&view=all");
+    expect(container.textContent).toContain(
+      "You no longer have access to that project.",
+    );
   });
 
   it("creates a project directly in the active workspace", async () => {
     const container = await renderBrowser();
-
     await click(button(container, "New project"));
-
     expect(browserState.push).toHaveBeenCalledWith(
       "/workspaces/atlas/projects/new",
     );
-    expect(container.textContent).not.toContain("Choose a location");
   });
 
-  it("shows loading, failure with retry, and true empty states", async () => {
+  it("hides New project and Import from a viewer", async () => {
+    browserState.workspace = {
+      ...browserState.workspace,
+      capabilities: ["view_project"],
+    };
+    browserState.data = { projects: [project("project-1", "Census")] };
+    const container = await renderBrowser();
+    expect(container.textContent).not.toContain("New project");
+    expect(
+      container.querySelector('input[aria-label="Project file to import"]'),
+    ).toBeNull();
+  });
+
+  it("shows skeleton rows, failure with retry, and the empty state", async () => {
     browserState.data = undefined;
     browserState.isLoading = true;
     const loading = await renderBrowser();
-    expect(loading.textContent).toContain("Loading projects…");
+    expect(
+      loading.querySelectorAll('[aria-label="Loading projects"] > li'),
+    ).toHaveLength(6);
 
     browserState.isLoading = false;
     browserState.error = new Error("offline");
     const failed = await renderBrowser();
-    expect(failed.textContent).toContain("Projects couldn't be loaded");
-    await click(button(failed, "Retry"));
+    expect(failed.textContent).toContain("Projects couldn't be loaded.");
+    await click(button(failed, "Try again"));
     expect(browserState.mutate).toHaveBeenCalledOnce();
 
     browserState.data = { projects: [] };
     browserState.error = undefined;
     const empty = await renderBrowser();
-    expect(empty.textContent).toContain("No projects yet");
-  });
-
-  it("keeps the loaded list and announces a failed refresh with its own retry", async () => {
-    browserState.data = { projects: [project("project-1", "Invoice intake")] };
-    browserState.error = new Error("offline");
-    const container = await renderBrowser();
-
-    const strip = container.querySelector('[role="status"]');
-    expect(strip?.textContent).toContain(
-      "The latest project list could not be refreshed.",
-    );
-    expect(rowTitles(container)).toEqual(["Invoice intake"]);
-
-    if (!strip) throw new Error("Refresh failure was not announced");
-    await click(button(strip, "Retry"));
-    expect(browserState.mutate).toHaveBeenCalledOnce();
-  });
-
-  it("shows Personal badge and step count without repeating the workspace column on rows", async () => {
-    browserState.workspace = {
-      id: "workspace-personal",
-      name: "Personal workspace",
-      slug: "personal",
-      kind: "personal",
-      role: "owner",
-      capabilities: ["view_project", "create_project"],
-    };
-    browserState.data = {
-      projects: [project("project-1", "Parish register transcription")],
-    };
-    const container = await renderBrowser();
-
-    expect(container.querySelector("header")?.textContent).toContain(
-      "Personal",
-    );
-    const link = rowLinks(container)[0];
-    expect(link?.textContent).toContain("Parish register transcription");
-    expect(link?.textContent).toContain("3 steps");
-    expect(link?.textContent).not.toContain("My projects");
+    expect(empty.textContent).toContain("No projects yet.");
   });
 });
 
@@ -379,19 +406,6 @@ describe("workspace graph browser address filters", () => {
       "Invoice archive audit",
     ]);
     expect(container.textContent).toContain("2 projects");
-  });
-
-  it("limits a filtered list to Recent until the address asks for All", async () => {
-    browserState.data = {
-      projects: Array.from({ length: 9 }, (_, index) =>
-        project(`project-${index}`, `Invoice ${index}`),
-      ),
-    };
-    const recent = await renderBrowser("?q=invoice");
-    expect(rowTitles(recent)).toHaveLength(8);
-
-    await setUrl("?q=invoice&view=all");
-    expect(rowTitles(recent)).toHaveLength(9);
   });
 
   it("reads a filter it does not offer as the default", async () => {
@@ -451,7 +465,7 @@ describe("workspace graph browser address filters", () => {
 
   it("clears the address through the empty state's own action", async () => {
     const container = await renderBrowser("?q=missing");
-    expect(container.textContent).toContain("No projects match your search");
+    expect(container.textContent).toContain("No projects match “missing”.");
 
     await click(button(container, "Clear search"));
 
@@ -525,7 +539,7 @@ describe("workspace graph browser address filters", () => {
   it("shows an error notice when importing invalid JSON", async () => {
     const container = await renderBrowser();
     const fileInput = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Import project JSON file"]',
+      'input[aria-label="Project file to import"]',
     );
     expect(fileInput).not.toBeNull();
     const badFile = new File(["{not-valid-json"], "broken.json", {
@@ -544,7 +558,7 @@ describe("workspace graph browser address filters", () => {
     });
 
     expect(apiMocks.importProject).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    expect(container.textContent).toContain(
       "The selected file is not valid JSON.",
     );
   });
@@ -561,7 +575,7 @@ describe("workspace graph browser address filters", () => {
     });
     const container = await renderBrowser();
     const fileInput = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Import project JSON file"]',
+      'input[aria-label="Project file to import"]',
     );
     const payload = JSON.stringify({
       format: "grafy.project",
@@ -619,7 +633,7 @@ describe("workspace graph browser address filters", () => {
     });
     const container = await renderBrowser();
     const fileInput = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Import project JSON file"]',
+      'input[aria-label="Project file to import"]',
     );
     const payload = JSON.stringify({
       format: "grafy.project",
@@ -643,7 +657,7 @@ describe("workspace graph browser address filters", () => {
     });
 
     expect(browserState.push).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    expect(container.textContent).toContain(
       "Operator custom.missing@1 is not installed.",
     );
     await click(button(container, "Open project"));

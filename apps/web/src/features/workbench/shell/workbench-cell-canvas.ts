@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
+import { t } from "@/lib/i18n";
 import {
   artifactTypeFor,
   cardArtifactRefs,
@@ -66,6 +67,7 @@ import type {
 } from "../cell-canvas/cell-contracts";
 import { artifactTypeColor } from "../config-ui/nodes.css";
 import { appendixExpandedHeightCells } from "../cell-canvas/cell-operator-adapter";
+import { correctionCounts } from "./review/corrections-commands";
 import {
   cellGraphFromAuthoredDocument,
   cellOriginFromWorld,
@@ -98,6 +100,9 @@ import {
   type RoomInstanceState,
 } from "../collaboration/protocol";
 import { actorColor } from "../collaboration/remote-selection";
+import type { FailureContext } from "./run/failure-copy";
+import { itemsProgressOfFrame } from "./run/item-progress";
+import { readFailureCopy } from "./run/read-failure";
 import type { CanvasSelection } from "../authoring/workbench-canvas-selection";
 import { bindableInputPorts } from "../authoring/config-input-ports";
 
@@ -106,29 +111,37 @@ function cellNodeStatus(
   instance: RoomInstanceState | undefined,
 ): Pick<CellNodeRunState, "status" | "statusLabel"> {
   const isProvider = isServiceProviderNode(node.data.spec);
+  // The words (§7.7): Up to date / Out of date / Not run yet / Waiting /
+  // Working / Failed. Only the words change; the core draws `statusLabel`.
   switch (instance?.state ?? node.data.execution.status) {
     case "running":
     case "cancelling":
-      return { status: "working", statusLabel: "Running" };
+      return { status: "working", statusLabel: t("status.working") };
     case "queued":
-      return { status: "working", statusLabel: "Queued" };
+      return { status: "working", statusLabel: t("status.waiting") };
     case "failed":
-      return { status: "error", statusLabel: "Error" };
+      return { status: "error", statusLabel: t("status.failed") };
     case "succeeded":
     case "fresh":
       return isProvider
         ? { status: "idle" }
-        : { status: "done", statusLabel: "Fresh" };
+        : { status: "done", statusLabel: t("status.upToDate") };
     case "stale":
       return isProvider
         ? { status: "idle" }
-        : { status: "idle", statusLabel: "Stale" };
+        : {
+            status: "idle",
+            statusLabel:
+              instance && instance.last_result_fingerprint === null
+                ? t("status.notRun")
+                : t("status.outOfDate"),
+          };
     default:
       if (!instance && node.data.execution.status === "idle" && !isProvider) {
         if (node.data.run?.status === "succeeded")
-          return { status: "done", statusLabel: "Fresh" };
+          return { status: "done", statusLabel: t("status.upToDate") };
         if (node.data.run?.status === "failed")
-          return { status: "error", statusLabel: "Error" };
+          return { status: "error", statusLabel: t("status.failed") };
       }
       return { status: "idle" };
   }
@@ -142,15 +155,20 @@ interface CellLiveProgressEntry {
   readonly fingerprint: string;
 }
 
+interface CellLiveProgressHistory {
+  /** Inner frames, newest first. */
+  readonly entries: readonly CellLiveProgressEntry[];
+  /** A mapped step's own count (`unit: "items"`, empty path), kept apart. */
+  readonly items?: CellLiveProgressEntry | null;
+}
+
 /** Progress and cancel for the nodes on the open graph and call trail. */
 export interface CellLiveRunInput {
   readonly projectId: string;
   readonly graphId: string;
   readonly callPath: readonly string[];
   readonly progress?: {
-    get(
-      key: string,
-    ): { readonly entries: readonly CellLiveProgressEntry[] } | undefined;
+    get(key: string): CellLiveProgressHistory | undefined;
   };
   readonly runs: readonly ActiveRunSummary[];
   readonly cancellingRunIds: ReadonlySet<string>;
@@ -222,18 +240,32 @@ function liveProgressFor(
       map_index: null,
     }),
   );
+  const recentMessages = (history?.entries ?? [])
+    .filter((entry) => entry.fingerprint === fingerprint)
+    .map((entry) => ({
+      sequence: entry.sequence,
+      message: entry.message,
+      current: entry.current,
+      total: entry.total,
+    }));
+  // A mapped step reads "Working · 57/200" from its own count; its items'
+  // inner frames stay in the trail below (§7.2).
+  const items = itemsProgressOfFrame(history?.items, fingerprint);
+  if (items) {
+    return {
+      latestMessage: t("status.working"),
+      current: items.done,
+      total: items.total,
+      recentMessages,
+    };
+  }
   const latest = history?.entries[0];
   if (!latest || latest.fingerprint !== fingerprint) return null;
   return {
     latestMessage: latest.message,
     current: latest.current,
     total: latest.total,
-    recentMessages: history.entries.map((entry) => ({
-      sequence: entry.sequence,
-      message: entry.message,
-      current: entry.current,
-      total: entry.total,
-    })),
+    recentMessages,
   };
 }
 
@@ -573,12 +605,18 @@ export function buildAppendixSpec({
   instance,
   registry,
   nowMs,
+  failureContext,
+  corrected,
 }: {
   node: WorkflowNode;
   status?: CellNodeRunState["status"];
   instance?: RoomInstanceState;
   registry?: NodeRegistry | null;
   nowMs?: number;
+  /** Names the ids a failure message carries (engines, other steps). */
+  failureContext?: Omit<FailureContext, "step" | "nodeId">;
+  /** Corrections kept for each output port, by port (§8.3 guard). */
+  corrected?: ReadonlyMap<string, { count: number; stepTitle: string }>;
 }): CellExecutionAppendixSpec | undefined {
   const resolvedStatus = status ?? cellNodeStatus(node, instance).status;
   const { run, execution, layout, spec, artifactTypeBindings } = node.data;
@@ -592,8 +630,17 @@ export function buildAppendixSpec({
       : 0;
 
   if (resolvedStatus === "error") {
-    const error =
-      instance?.error || execution.error || run?.error || "Execution failed.";
+    const raw = instance?.error || execution.error || run?.error || "";
+    // The status sentence from failure-copy (§7.4): never an id or a class
+    // name; the raw text stays out of the card.
+    const error = readFailureCopy(
+      {
+        code: instance?.error ? instance.error_code : null,
+        detail: instance?.error_detail,
+        message: raw,
+      },
+      { step: spec.title, nodeId: node.id, ...failureContext },
+    ).sentence;
     const completedAtLabel =
       run?.status === "failed" &&
       (!instance?.error || instance.error === run.error)
@@ -632,7 +679,17 @@ export function buildAppendixSpec({
       const portDef = specOutputs.find(
         (candidate) => candidate.name === output.port,
       );
-      const label = portDef?.title?.trim() || output.port;
+      const portLabel = portDef?.title?.trim() || output.port;
+      const fixes = corrected?.get(output.port);
+      // The raw port keeps the machine reading; its row says where the
+      // corrected text is ("✎ 12 corrected · in Corrections").
+      const label = fixes
+        ? t("review.outputCorrected", {
+            output: portLabel,
+            count: fixes.count,
+            step: fixes.stepTitle,
+          })
+        : portLabel;
       const firstArtifact = output.artifacts[0];
       const portType = portDef
         ? resolvedPortArtifactType(portDef, artifactTypeBindings)
@@ -758,10 +815,44 @@ export function buildWorkbenchCellScene({
   liveRun?: CellLiveRunInput;
 }) {
   const nodeRunState: Record<string, CellNodeRunState> = {};
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const corrections = correctionCounts(document);
+  const correctedOf = (nodeId: string) => {
+    const node = nodeById.get(nodeId);
+    if (!node) return undefined;
+    const out = new Map<string, { count: number; stepTitle: string }>();
+    for (const port of node.data.spec.outputs) {
+      const found = corrections.get(`${nodeId}:${port.name}`);
+      if (found) {
+        out.set(port.name, {
+          count: found.count,
+          stepTitle: nodeById.get(found.stepId)?.data.spec.title ?? "",
+        });
+      }
+    }
+    return out.size > 0 ? out : undefined;
+  };
+  const titleOf = (nodeId: string) => nodeById.get(nodeId)?.data.spec.title;
+  const inputTitleOf = (nodeId: string, portName: string) =>
+    nodeById
+      .get(nodeId)
+      ?.data.spec.inputs.find((port) => port.name === portName)?.title ??
+    undefined;
   for (const node of nodes) {
     const instance = nodeInstanceStates[node.id];
     const isProvider = isServiceProviderNode(node.data.spec);
     const status = cellNodeStatus(node, instance);
+    const engines =
+      status.status === "error"
+        ? (canvasEdges ?? []).flatMap((edge) => {
+            const source = nodeById.get(edge.source);
+            return edge.target === node.id &&
+              source &&
+              isServiceProviderNode(source.data.spec)
+              ? [{ id: source.id, title: source.data.spec.title }]
+              : [];
+          })
+        : [];
     nodeRunState[node.id] = {
       ...status,
       runDisabled: !canRun || !workflowNodeIsSupported(node.data) || isProvider,
@@ -771,6 +862,8 @@ export function buildWorkbenchCellScene({
         status: status.status,
         instance,
         registry,
+        failureContext: { titleOf, inputTitleOf, engines },
+        corrected: correctedOf(node.id),
       }),
     };
   }

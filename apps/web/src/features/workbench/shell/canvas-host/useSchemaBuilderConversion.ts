@@ -34,6 +34,7 @@ import {
   mayPlaceOnInitiatingCanvas,
   type CanvasPlacementTarget,
 } from "../initiatingGraphPlacement";
+import { NOTICE_DURATION_MS } from "../notices/notice-model";
 import {
   canUndoSchemaBuilderConversion,
   prepareSchemaBuilderCommands,
@@ -187,6 +188,7 @@ export function useSchemaBuilderConversion({
         const toastId = toastManager.add({
           title: "Converted to Schema Builder",
           type: "success",
+          timeout: NOTICE_DURATION_MS.undo,
           actionProps: {
             children: "Undo",
             onClick: () => {

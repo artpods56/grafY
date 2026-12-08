@@ -29,14 +29,7 @@ const mocks = vi.hoisted(() => ({
   revokeToken: vi.fn(),
   clipboardWrite: vi.fn(),
   workspace: null as Workspace | null,
-  push: vi.fn(),
-  lastOpenProjectIds: new Map<string, string>(),
 }));
-
-vi.mock("next/navigation", () => {
-  const router = { push: mocks.push };
-  return { useRouter: () => router };
-});
 
 vi.mock("@/lib/api", () => ({
   workspacePacksPath: (id: string) => `/v1/workspaces/${id}/packs`,
@@ -57,8 +50,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
   request: mocks.request,
 }));
 
-vi.mock("./WorkspaceLayout", () => ({
-  lastOpenProjectIds: mocks.lastOpenProjectIds,
+vi.mock("./workspace-context", () => ({
   useWorkspaceContext: () => ({ workspace: mocks.workspace }),
   workspaceCanManageMembers: (workspace: Workspace) =>
     workspace.capabilities.includes("manage_members"),
@@ -66,10 +58,21 @@ vi.mock("./WorkspaceLayout", () => ({
 }));
 
 vi.mock("./WorkspaceMembersDialog", () => ({
-  WorkspaceMembersDialog: () => <button type="button">Manage members</button>,
+  WorkspaceMembersSection: () => <p>Members list</p>,
 }));
 
-import { WorkspaceSettings } from "./WorkspaceSettings";
+import {
+  WorkspaceSettings,
+  type WorkspaceSettingsSection,
+} from "./WorkspaceSettings";
+
+const ALL_SECTIONS: readonly WorkspaceSettingsSection[] = [
+  "general",
+  "packs",
+  "keys",
+  "members",
+  "tokens",
+];
 
 const roots = new Set<Root>();
 
@@ -135,7 +138,11 @@ function credential(overrides: Partial<Credential> = {}): Credential {
   };
 }
 
-async function renderSettings(cache = new Map<string, { data?: unknown }>()) {
+/** Every section body at once, as the old single Settings page drew them. */
+async function renderSettings(
+  cache = new Map<string, { data?: unknown }>(),
+  sections: readonly WorkspaceSettingsSection[] = ALL_SECTIONS,
+) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -149,7 +156,9 @@ async function renderSettings(cache = new Map<string, { data?: unknown }>()) {
           revalidateOnFocus: false,
         }}
       >
-        <WorkspaceSettings />
+        {sections.map((section) => (
+          <WorkspaceSettings key={section} section={section} />
+        ))}
       </SWRConfig>,
     );
   });
@@ -173,7 +182,6 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.useRealTimers();
   vi.clearAllMocks();
-  mocks.lastOpenProjectIds.clear();
 });
 
 beforeEach(() => {
@@ -220,111 +228,7 @@ function packSwitch(container: HTMLElement, title: string): HTMLElement {
   return control;
 }
 
-function projectListCache(...names: string[]) {
-  const projects = names.map((name) => ({ id: name, name }));
-  return new Map<string, { data?: unknown }>([
-    ["/v1/workspaces/workspace-1/projects", { data: { projects } }],
-  ]);
-}
-
-async function pressEscape(
-  target: Element = document.body,
-  init: KeyboardEventInit = {},
-) {
-  await React.act(async () => {
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-        ...init,
-      }),
-    );
-  });
-}
-
-function exitLink(container: HTMLElement): HTMLAnchorElement {
-  const link = container.querySelector<HTMLAnchorElement>(
-    "a[aria-keyshortcuts='Escape']",
-  );
-  if (!link) throw new Error("Expected the control that closes Settings");
-  return link;
-}
-
 describe("WorkspaceSettings", () => {
-  it("leads back to the Project last open, by its control and by Escape", async () => {
-    mocks.lastOpenProjectIds.set("workspace-1", "survey");
-    const container = await renderSettings(projectListCache("atlas", "survey"));
-    const href = "/workspaces/operations/projects/survey";
-
-    expect(exitLink(container).textContent).toBe("Back to project");
-    expect(exitLink(container).getAttribute("href")).toBe(href);
-
-    await pressEscape();
-    expect(mocks.push).toHaveBeenCalledExactlyOnceWith(href);
-  });
-
-  it.each([
-    ["no Project was open", undefined],
-    ["the open Project is no longer listed", "removed"],
-  ])("leads to all projects when %s", async (_case, lastId) => {
-    if (lastId) mocks.lastOpenProjectIds.set("workspace-1", lastId);
-    const container = await renderSettings(projectListCache("atlas"));
-    const href = "/workspaces/operations/projects";
-
-    expect(exitLink(container).textContent).toBe("All projects");
-    expect(exitLink(container).getAttribute("href")).toBe(href);
-
-    await pressEscape();
-    expect(mocks.push).toHaveBeenCalledExactlyOnceWith(href);
-  });
-
-  it("leaves Escape to the field, dialog, or handler that owns it", async () => {
-    const container = await renderSettings();
-    const field = container.querySelector("form input");
-    const formButton = container.querySelector("form button[type='submit']");
-    if (!field || !formButton) throw new Error("Token form was not rendered");
-    const dialog = document.createElement("div");
-    dialog.setAttribute("role", "dialog");
-    const dialogButton = dialog.appendChild(document.createElement("button"));
-    const handled = document.body.appendChild(document.createElement("div"));
-    handled.addEventListener("keydown", (event) => event.preventDefault());
-    document.body.append(dialog);
-
-    await pressEscape(field);
-    await pressEscape(formButton);
-    await pressEscape(dialogButton);
-    await pressEscape(handled);
-    await pressEscape(document.body, { repeat: true });
-
-    expect(mocks.push).not.toHaveBeenCalled();
-  });
-
-  it("keeps Settings open on Escape until a new token has been copied", async () => {
-    mocks.createToken.mockResolvedValue({
-      ...token({ id: "token-2" }),
-      token: "nrt_created.secret-value",
-    });
-    const container = await renderSettings();
-    const form = container.querySelector("#access-tokens form");
-    if (!form) throw new Error("Token form was not rendered");
-    await React.act(async () => {
-      form.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
-      );
-    });
-
-    await pressEscape();
-    expect(mocks.push).not.toHaveBeenCalled();
-
-    const copyButton = container.querySelector<HTMLButtonElement>(
-      "[aria-label='Copy personal access token']",
-    );
-    await React.act(async () => copyButton?.click());
-    await pressEscape();
-    expect(mocks.push).toHaveBeenCalledTimes(1);
-  });
-
   it("updates a Pack subscription and refreshes the Workspace node registry", async () => {
     mocks.listPacks.mockResolvedValue([essentials, maps]);
     mocks.setPack.mockImplementation(async () => {
@@ -397,7 +301,7 @@ describe("WorkspaceSettings", () => {
       verification_message: "Verified Mistral key.",
     });
     const container = await renderSettings();
-    const panel = container.querySelector("#credentials");
+    const panel = container.querySelector("#keys");
     expect(panel?.textContent).toContain("My OCR key");
     expect(panel?.textContent).toContain("Mistral");
     expect(panel?.textContent).toContain("••••1234");
@@ -446,7 +350,7 @@ describe("WorkspaceSettings", () => {
       credential({ base_url: "https://openrouter.ai/api/v1" }),
     ]);
     const container = await renderSettings(cache);
-    const shared = container.querySelector("#credentials")!;
+    const shared = container.querySelector("#keys")!;
     // A saved key names the preset its endpoint belongs to.
     const row = shared.querySelector('[data-credential-row="team-key"]');
     expect(
@@ -499,8 +403,8 @@ describe("WorkspaceSettings", () => {
     mocks.listCredentials.mockResolvedValue([credential()]);
     mocks.deleteCredential.mockResolvedValue(undefined);
     const container = await renderSettings();
-    const panel = container.querySelector("#credentials")!;
-    expect(panel.textContent).toContain("Owners add and manage them");
+    const panel = container.querySelector("#keys")!;
+    expect(panel.textContent).toContain("only owners can change them");
     await React.act(async () =>
       panel
         .querySelector<HTMLButtonElement>('[aria-label="Delete Team key"]')
@@ -536,7 +440,7 @@ describe("WorkspaceSettings", () => {
       }),
     );
     const container = await renderSettings();
-    const panel = container.querySelector("#credentials")!;
+    const panel = container.querySelector("#keys")!;
     await React.act(async () =>
       panel
         .querySelector<HTMLButtonElement>('[aria-label="Edit Team key"]')
@@ -592,7 +496,7 @@ describe("WorkspaceSettings", () => {
     });
     mocks.updateCredential.mockResolvedValue(credential());
     const container = await renderSettings();
-    const panel = container.querySelector("#credentials")!;
+    const panel = container.querySelector("#keys")!;
     await React.act(async () =>
       panel
         .querySelector<HTMLButtonElement>('[aria-label="Edit Team key"]')
@@ -640,7 +544,7 @@ describe("WorkspaceSettings", () => {
 
   it("says so when no credential is saved yet", async () => {
     const container = await renderSettings();
-    const panel = container.querySelector("#credentials");
+    const panel = container.querySelector("#keys");
     expect(panel?.textContent).toContain("No keys in this workspace yet.");
     expect(panel?.textContent).not.toContain("Personal");
   });
@@ -651,7 +555,7 @@ describe("WorkspaceSettings", () => {
       capabilities: ["view_project", "edit_project"],
     });
     const container = await renderSettings();
-    const panel = container.querySelector("#credentials");
+    const panel = container.querySelector("#keys");
     expect(panel?.textContent).toContain(
       "No keys in this workspace yet. Ask a workspace owner to add one.",
     );
@@ -678,7 +582,6 @@ describe("WorkspaceSettings", () => {
     mocks.createToken.mockResolvedValue(created);
 
     const container = await renderSettings();
-    expect(container.querySelector("h1")?.textContent).toBe("Settings");
     expect(container.textContent).toContain("Operations");
     expect(container.textContent).toContain("Existing publisher");
 
@@ -749,38 +652,7 @@ describe("WorkspaceSettings", () => {
     );
   });
 
-  it("can issue a module-publishing PAT when graph automation is unavailable", async () => {
-    mocks.workspace = workspace({
-      role: "owner",
-      capabilities: ["edit_project"],
-    });
-    mocks.createToken.mockResolvedValue({
-      ...token({ id: "token-2" }),
-      token: "nrt_created.secret-value",
-    });
-
-    const container = await renderSettings();
-    expect(container.textContent).toContain("Module publishing");
-
-    const submit = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Create token",
-    );
-    const form = submit?.closest("form");
-    if (!form) throw new Error("Token form was not rendered");
-    await React.act(async () => {
-      form.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
-      );
-    });
-
-    expect(mocks.createToken).toHaveBeenCalledWith("workspace-1", {
-      label: "Module publishing",
-      scopes: ["edit_project"],
-      expires_at: expect.any(String),
-    });
-  });
-
-  it("names the purpose and expiry selects by their own labels", async () => {
+  it("names the expiry select by its own label and offers no purpose choice", async () => {
     const container = await renderSettings();
     const submit = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Create token",
@@ -789,16 +661,11 @@ describe("WorkspaceSettings", () => {
     const selects = [
       ...(form?.querySelectorAll<HTMLSelectElement>("select") ?? []),
     ];
-    expect(selects).toHaveLength(2);
-    for (const select of selects) {
-      // A `Field` ties its label to the control with an id, which is what the
-      // hand-written `<label>` row used to do by nesting.
-      const label = container.querySelector(`label[for="${select.id}"]`);
-      expect(label?.textContent?.trim()).toContain(
-        select === selects[0] ? "Purpose" : "Expires in",
-      );
-    }
-    expect(selects[1]?.value).toBe("7");
+    expect(selects).toHaveLength(1);
+    const label = container.querySelector(`label[for="${selects[0]?.id}"]`);
+    expect(label?.textContent?.trim()).toContain("Expires in");
+    expect(selects[0]?.value).toBe("7");
+    expect(container.textContent).not.toContain("Module publishing");
   });
 
   it("does not offer token creation without a supported purpose", async () => {
@@ -815,63 +682,27 @@ describe("WorkspaceSettings", () => {
     expect(container.querySelector("form")).toBeNull();
   });
 
-  it("navigates sections via the settings subsidebar and omits Members for personal workspaces", async () => {
+  it("draws Members only in a shared workspace and never prints roles or scopes", async () => {
     const container = await renderSettings();
-    const subnav = container.querySelector(
-      'nav[aria-label="Settings sections"]',
-    );
-    expect(subnav).not.toBeNull();
-
-    const labels = [...(subnav?.querySelectorAll("button") ?? [])].map((btn) =>
-      btn.textContent?.trim(),
-    );
-    expect(labels).toEqual([
-      "General",
-      "Tool packs",
-      "Provider credentials",
-      "Members",
-      "Access tokens",
-    ]);
-
-    const generalButton = subnav?.querySelector<HTMLButtonElement>(
-      'button[data-section-id="general"]',
-    );
-    const packsButton = subnav?.querySelector<HTMLButtonElement>(
-      'button[data-section-id="tool-packs"]',
-    );
-    expect(generalButton?.getAttribute("data-active")).toBe("true");
-    expect(packsButton?.getAttribute("data-active")).toBeNull();
-
-    const packsSection = container.querySelector<HTMLElement>("#tool-packs");
-    const scrollIntoView = vi.fn();
-    if (packsSection) {
-      packsSection.scrollIntoView = scrollIntoView;
-    }
-
-    await React.act(async () => packsButton?.click());
-
-    expect(packsButton?.getAttribute("data-active")).toBe("true");
-    expect(packsButton?.getAttribute("aria-current")).toBe("location");
-    expect(generalButton?.getAttribute("data-active")).toBeNull();
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("#members")).not.toBeNull();
+    expect(container.textContent).not.toMatch(/\bowner\b/);
+    expect(container.textContent).not.toContain("edit_project");
 
     mocks.workspace = workspace({
       kind: "personal",
       name: "Personal workspace",
     });
-    const personalContainer = await renderSettings();
-    const personalSubnav = personalContainer.querySelector(
-      'nav[aria-label="Settings sections"]',
-    );
-    const personalLabels = [
-      ...(personalSubnav?.querySelectorAll("button") ?? []),
-    ].map((btn) => btn.textContent?.trim());
-    expect(personalLabels).toEqual([
-      "General",
-      "Tool packs",
-      "Provider credentials",
-      "Access tokens",
-    ]);
-    expect(personalContainer.querySelector("#members")).toBeNull();
+    const personal = await renderSettings(undefined, ["members"]);
+    expect(personal.querySelector("#members")).toBeNull();
+    expect(personal.querySelector("#general")).not.toBeNull();
+  });
+
+  it("tells a member who cannot manage members that only owners can", async () => {
+    mocks.workspace = workspace({
+      capabilities: ["view_project"],
+    });
+    const container = await renderSettings(undefined, ["members"]);
+    expect(container.textContent).toContain("Only owners can change this.");
+    expect(container.textContent).not.toContain("Members list");
   });
 });

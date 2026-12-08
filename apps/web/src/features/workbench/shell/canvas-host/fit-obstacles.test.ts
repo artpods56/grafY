@@ -6,6 +6,8 @@ import {
   COMPACT_CANVAS_QUERY,
   fitObstacleBoxes,
   fitObstacles,
+  revealShift,
+  visibleBand,
 } from "./fit-obstacles";
 
 function box(
@@ -105,5 +107,47 @@ describe("fitObstacles", () => {
       { left: 0, top: 0, right: 390, bottom: 56 },
       { left: 12, top: 780, right: 212, bottom: 832 },
     ]);
+  });
+});
+
+describe("visibleBand", () => {
+  const canvas = { left: 0, top: 99, right: 390, bottom: 754 };
+
+  it("stops above the selection action bar and a half sheet", () => {
+    expect(
+      visibleBand(canvas, [
+        { left: 0, top: 738, right: 390, bottom: 844 },
+        { left: 0, top: 426, right: 390, bottom: 754 },
+      ]),
+    ).toEqual({ top: 99, bottom: 426 });
+  });
+
+  it("ignores chrome off the canvas and keeps the canvas when nothing is left", () => {
+    expect(
+      visibleBand(canvas, [{ left: 400, top: 0, right: 500, bottom: 900 }]),
+    ).toEqual({ top: 99, bottom: 754 });
+    expect(
+      visibleBand(canvas, [{ left: 0, top: 99, right: 390, bottom: 754 }]),
+    ).toEqual({ top: 99, bottom: 754 });
+  });
+});
+
+describe("revealShift", () => {
+  const band = { top: 100, bottom: 700 };
+
+  it("leaves a card that already shows", () => {
+    expect(revealShift({ top: 200, bottom: 400 }, band)).toBe(0);
+  });
+
+  it("moves the view to lift a card from under the bar", () => {
+    expect(revealShift({ top: 600, bottom: 760 }, band)).toBe(72);
+  });
+
+  it("brings a card above the band down into it", () => {
+    expect(revealShift({ top: 40, bottom: 140 }, band)).toBe(-72);
+  });
+
+  it("keeps the top of a card taller than the band in view", () => {
+    expect(revealShift({ top: 300, bottom: 1300 }, band)).toBe(188);
   });
 });

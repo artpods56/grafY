@@ -1,6 +1,7 @@
 import type { GraphDefinition, NodeRegistry } from "@/lib/api";
 
 import { registryWithProjectGraphs } from "../../authoring/project-graphs";
+import { withSettingsParam } from "../../routes";
 
 /**
  * Pure pieces of the Workbench session: what the person may do here, and the
@@ -14,16 +15,21 @@ export interface WorkbenchPermissions {
   readonly canStartRun: boolean;
   readonly canCancelRun: boolean;
   readonly canDeleteProject: boolean;
-  /** Where a person who may manage tool packs goes to do it. */
-  readonly managePacksHref: string | undefined;
+  readonly canManagePacks: boolean;
+  /**
+   * The card links into Settings: this Project's own address with
+   * `?settings=`, so the canvas host opens the overlay in place (15b) and a
+   * new-tab click still lands on the overlay. Packs only for who may manage them.
+   */
+  readonly packsSettingsHref: string | undefined;
   readonly credentialsSettingsHref: string;
 }
 
 export function workbenchPermissions(
   capabilities: readonly string[],
-  workspaceSlug: string,
+  projectPath: string,
 ): WorkbenchPermissions {
-  const settings = `/workspaces/${encodeURIComponent(workspaceSlug)}/settings`;
+  const canManagePacks = capabilities.includes("manage_packs");
   return {
     canCreateProject: capabilities.includes("create_project"),
     canEditProject: capabilities.includes("edit_project"),
@@ -31,10 +37,11 @@ export function workbenchPermissions(
     canStartRun: capabilities.includes("start_run"),
     canCancelRun: capabilities.includes("cancel_run"),
     canDeleteProject: capabilities.includes("delete_project"),
-    managePacksHref: capabilities.includes("manage_packs")
-      ? `${settings}#tool-packs`
+    canManagePacks,
+    packsSettingsHref: canManagePacks
+      ? withSettingsParam(projectPath, "packs")
       : undefined,
-    credentialsSettingsHref: `${settings}#credentials`,
+    credentialsSettingsHref: withSettingsParam(projectPath, "keys"),
   };
 }
 

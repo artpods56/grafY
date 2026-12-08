@@ -163,11 +163,14 @@ class TransformNode(Node[NoConfig, TransformInput, TransformOutput]):
 def _catalog() -> NodeCatalog:
     return NodeCatalog(
         packs=(),
+        areas=(),
+        tasks=(),
         plugins=(),
         artifact_types=(),
         nodes=(
             CatalogNode(
                 pack_slugs=(),
+                task_slugs=(),
                 origin="builtin",
                 operator_id="text.input",
                 operator_version=1,
@@ -191,6 +194,7 @@ def _catalog() -> NodeCatalog:
             ),
             CatalogNode(
                 pack_slugs=(),
+                task_slugs=(),
                 origin="builtin",
                 operator_id="test.sequence.collect",
                 operator_version=1,
@@ -224,6 +228,7 @@ def _catalog() -> NodeCatalog:
             ),
             CatalogNode(
                 pack_slugs=(),
+                task_slugs=(),
                 origin="builtin",
                 operator_id="markdown.consume",
                 operator_version=1,
@@ -247,6 +252,7 @@ def _catalog() -> NodeCatalog:
             ),
             CatalogNode(
                 pack_slugs=(),
+                task_slugs=(),
                 origin="builtin",
                 operator_id="text.transform",
                 operator_version=1,

@@ -2,59 +2,55 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import {
-  ArrowUpRight,
-  Plus,
-  RotateCcw,
-  Search,
-  Upload,
-  Workflow,
-} from "lucide-react";
+import { MoreHorizontal, Plus, Search, Star } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { BrandLoader } from "@/components/brand";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
+import { Select } from "@/components/ui/select";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { formatRelative, t } from "@/lib/i18n";
 import {
   useWorkspaceContext,
-  workspaceDisplayName,
+  workspaceSelectorLabel,
 } from "@/features/workspaces/WorkspaceLayout";
 import {
-  filterGraphsByQuery,
-  graphAgeLabel,
-  sortGraphsByRecency,
-} from "@/features/workspaces/WorkspaceGraphPanel";
+  useProjectActions,
+  type ProjectAction,
+  type ProjectActionTarget,
+  type ProjectNotice,
+} from "@/features/workspaces/project-action-dialogs";
+import { projectActionPermissions } from "@/features/workspaces/project-actions";
+import { ProjectRowMenu } from "@/features/workspaces/ProjectRowMenu";
 import {
   NEW_PROJECT_ROUTE_ID,
   workbenchProjectPath,
 } from "@/features/workbench/routes";
 import {
+  useMyProjects,
+  useProjectFolders,
   useProjectSummaryRefresh,
-  useWorkspaceProjects,
 } from "@/hooks/use-api";
 import {
   importProject,
   type ImportProjectRequest,
+  type ProjectBrowserItem,
   type ProjectImportWarning,
-  type SavedGraphSummary,
 } from "@/lib/api";
 
 import { GraphViewToggle } from "./GraphViewToggle";
-import { browserStyles } from "./WorkspaceGraphBrowser.styles";
+import { browserStyles as s } from "./WorkspaceGraphBrowser.styles";
+import { selectProjects } from "./browser-filters";
 import { useGraphBrowserFilters } from "./use-graph-browser-filters";
 
-const RECENT_GRAPH_LIMIT = 8;
-
-function projectStepLabel(count: number): string {
-  return `${count} ${count === 1 ? "step" : "steps"}`;
-}
+/** Rows rendered at once; more join as the list scrolls (W3). */
+export const PROJECT_ROW_PAGE = 200;
+const SKELETON_ROWS = 6;
 
 function readFileText(file: File): Promise<string> {
-  if (typeof file.text === "function") {
-    return file.text();
-  }
+  if (typeof file.text === "function") return file.text();
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
@@ -64,63 +60,33 @@ function readFileText(file: File): Promise<string> {
   });
 }
 
-function GraphRow({
-  graph,
-  workspaceSlug,
-  workspaceName,
-}: {
-  graph: SavedGraphSummary;
-  workspaceSlug: string;
-  workspaceName: string;
-}) {
-  return (
-    <li {...stylex.props(browserStyles.listItem)}>
-      {/* The marker is what lets `rowArrow` answer this row's own hover. */}
-      <Link
-        href={workbenchProjectPath(workspaceSlug, graph.id)}
-        aria-label={`Open ${graph.name} in ${workspaceName}`}
-        {...stylex.props(browserStyles.row, stylex.defaultMarker())}
-      >
-        <span {...stylex.props(browserStyles.rowIcon)} aria-hidden="true">
-          <Workflow size={15} />
-        </span>
-        <span
-          {...stylex.props(browserStyles.rowTruncate, browserStyles.rowTitle)}
-        >
-          {graph.name}
-        </span>
-        <span
-          {...stylex.props(browserStyles.rowTruncate, browserStyles.rowMeta)}
-        >
-          {projectStepLabel(graph.node_count)}
-        </span>
-        <span
-          {...stylex.props(browserStyles.rowTruncate, browserStyles.rowAge)}
-        >
-          {graphAgeLabel(graph.updated_at)}
-        </span>
-        <ArrowUpRight
-          size={15}
-          aria-hidden="true"
-          {...stylex.props(browserStyles.rowArrow)}
-        />
-      </Link>
-    </li>
-  );
+function rowMeta(project: ProjectBrowserItem): string {
+  return t("projects.row.meta", {
+    graphs: t("projects.count.graphs", { count: project.graph_count }),
+    steps: t("projects.count.steps", { count: project.node_count }),
+    when: formatRelative(project.updated_at),
+  });
+}
+
+function actionTarget(project: ProjectBrowserItem): ProjectActionTarget {
+  return {
+    id: project.id,
+    name: project.name,
+    starred: project.starred,
+    archived: project.archived,
+    folderId: project.folder?.id ?? null,
+  };
 }
 
 /**
- * The search text and the Recent/All choice live in the address, so a reload,
- * a shared link, or Back lands on the same list. See
- * {@link useGraphBrowserFilters} for how the field and the address stay in step
- * with typing.
- *
- * The filter state comes from `useSearchParams`, so the browser sits behind a
- * Suspense boundary: the shell renders before the address is known.
+ * The Projects page (W3). The search text, the view and the folder live in
+ * the address, so a reload, a shared link, or Back lands on the same list.
+ * The filter state comes from `useSearchParams`, so the page sits behind a
+ * Suspense boundary.
  */
 export function WorkspaceGraphBrowser() {
   return (
-    <React.Suspense fallback={<GraphBrowserLoadingShell />}>
+    <React.Suspense fallback={<LoadingShell />}>
       <WorkspaceGraphBrowserContent />
     </React.Suspense>
   );
@@ -128,57 +94,87 @@ export function WorkspaceGraphBrowser() {
 
 function WorkspaceGraphBrowserContent() {
   const router = useRouter();
-  const { workspace } = useWorkspaceContext();
-  const { data, error, isLoading, mutate } = useWorkspaceProjects(workspace.id);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { workspace, workspaces } = useWorkspaceContext();
+  const { data, error, isLoading, mutate } = useMyProjects();
+  const { data: folderData } = useProjectFolders(workspace.id);
   const refreshProjects = useProjectSummaryRefresh();
-  const { query, view, setQuery, setView, searchFieldRef } =
+  const { query, view, folder, setQuery, setView, setFolder, searchFieldRef } =
     useGraphBrowserFilters();
   const importInputRef = React.useRef<HTMLInputElement | null>(null);
   const [importing, setImporting] = React.useState(false);
-  const [importError, setImportError] = React.useState<string | null>(null);
-  const [importResultWithWarnings, setImportResultWithWarnings] =
-    React.useState<{
-      projectId: string;
-      projectName: string;
-      warnings: readonly ProjectImportWarning[];
-    } | null>(null);
+  const [notice, setNotice] = React.useState<ProjectNotice | null>(null);
+  const [importWarnings, setImportWarnings] = React.useState<{
+    projectId: string;
+    projectName: string;
+    warnings: readonly ProjectImportWarning[];
+  } | null>(null);
 
-  const workspaceName = workspaceDisplayName(workspace);
-  const workspaceBadgeLabel =
-    workspace.kind === "personal" ? "Personal" : workspaceName;
+  const workspaceName = workspaceSelectorLabel(workspace);
   const canCreate = workspace.capabilities.includes("create_project");
-  const graphs = React.useMemo(
-    () => filterGraphsByQuery(sortGraphsByRecency(data?.projects ?? []), query),
-    [data, query],
-  );
-  const visibleGraphs =
-    view === "recent" ? graphs.slice(0, RECENT_GRAPH_LIMIT) : graphs;
+  const permissions = projectActionPermissions(workspace.capabilities);
+  const folders = folderData?.folders ?? [];
 
-  const startGraph = () => {
+  React.useEffect(() => {
+    document.title = t("projects.documentTitle", { workspace: workspaceName });
+  }, [workspaceName]);
+
+  const inWorkspace = React.useMemo(
+    () =>
+      (data?.projects ?? []).filter(
+        (project) => project.location.id === workspace.id,
+      ),
+    [data, workspace.id],
+  );
+  const rows = React.useMemo(
+    () => selectProjects(inWorkspace, { query, view, folder }),
+    [inWorkspace, query, view, folder],
+  );
+
+  const openProject = React.useCallback(
+    (slug: string, projectId: string) =>
+      router.push(workbenchProjectPath(slug, projectId)),
+    [router],
+  );
+  const { act, dialogs } = useProjectActions({
+    workspace,
+    workspaces,
+    onChanged: () =>
+      Promise.all([mutate(), refreshProjects(workspace.id)]).then(
+        () => undefined,
+      ),
+    notify: setNotice,
+    onOpen: openProject,
+  });
+
+  // A revoked Project room lands here with `?notice=revoked` (slice 06a).
+  const revokedNotice = searchParams.get("notice") === "revoked";
+  const dismissRevokedNotice = () => {
+    const next = new URLSearchParams(searchParams.toString());
+    next.delete("notice");
+    const rest = next.toString();
+    router.replace(rest ? `${pathname}?${rest}` : pathname, { scroll: false });
+  };
+
+  const startProject = () => {
     if (!canCreate) return;
     router.push(workbenchProjectPath(workspace.slug, NEW_PROJECT_ROUTE_ID));
   };
 
-  const triggerImportPicker = () => {
-    if (!canCreate || importing) return;
-    importInputRef.current?.click();
-  };
-
-  const handleImportFileChange = async (
+  const handleImportFile = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file || !canCreate || importing) return;
-
-    setImportError(null);
-    setImportResultWithWarnings(null);
-
+    setNotice(null);
+    setImportWarnings(null);
     let parsed: unknown;
     try {
       parsed = JSON.parse(await readFileText(file));
     } catch {
-      setImportError("The selected file is not valid JSON.");
+      setNotice({ tone: "error", message: t("projects.import.invalidJson") });
       return;
     }
     if (
@@ -186,308 +182,440 @@ function WorkspaceGraphBrowserContent() {
       parsed === null ||
       Array.isArray(parsed)
     ) {
-      setImportError("The selected file is not a valid Grafy project export.");
+      setNotice({ tone: "error", message: t("projects.import.invalidFile") });
       return;
     }
-
     setImporting(true);
     try {
       const response = await importProject(
         workspace.id,
         parsed as ImportProjectRequest,
       );
-      await refreshProjects(workspace.id);
+      await Promise.all([mutate(), refreshProjects(workspace.id)]);
       if (response.warnings && response.warnings.length > 0) {
-        setImportResultWithWarnings({
+        setImportWarnings({
           projectId: response.project.id,
           projectName: response.project.name,
           warnings: response.warnings,
         });
       } else {
-        router.push(workbenchProjectPath(workspace.slug, response.project.id));
+        openProject(workspace.slug, response.project.id);
       }
     } catch (caught: unknown) {
-      setImportError(
-        caught instanceof Error
-          ? caught.message
-          : "The project could not be imported.",
-      );
+      setNotice({
+        tone: "error",
+        message:
+          caught instanceof Error && caught.message
+            ? caught.message
+            : t("projects.import.failed"),
+      });
     } finally {
       setImporting(false);
     }
   };
 
   return (
-    <div {...stylex.props(browserStyles.root)}>
-      <header {...stylex.props(browserStyles.topBar)}>
-        <div {...stylex.props(browserStyles.topBarInner)}>
-          <div {...stylex.props(browserStyles.topBarTitleGroup)}>
-            <h1 {...stylex.props(browserStyles.pageTitle)}>Projects</h1>
-            <span {...stylex.props(browserStyles.workspaceBadge)}>
-              {workspaceBadgeLabel}
-            </span>
-          </div>
-          <div {...stylex.props(browserStyles.topBarActions)}>
-            <label {...stylex.props(browserStyles.search)}>
-              <Search size={14} aria-hidden="true" />
-              <input
-                ref={searchFieldRef}
-                type="search"
-                defaultValue={query}
-                aria-label="Search projects"
-                placeholder="Search projects…"
-                {...stylex.props(browserStyles.searchInput)}
-                onChange={(event) => setQuery(event.currentTarget.value)}
-              />
-            </label>
+    <div {...stylex.props(s.root)}>
+      <div {...stylex.props(s.content)}>
+        <header {...stylex.props(s.header)}>
+          <h1 {...stylex.props(s.title)}>{t("projects.title")}</h1>
+          <label data-page-search="" {...stylex.props(s.search)}>
+            <Search size={14} aria-hidden="true" />
             <input
-              ref={importInputRef}
-              type="file"
-              accept=".json,application/json"
-              aria-label="Import project JSON file"
-              {...stylex.props(browserStyles.hiddenFileInput)}
-              onChange={(event) => void handleImportFileChange(event)}
+              ref={searchFieldRef}
+              type="search"
+              defaultValue={query}
+              aria-label={t("projects.search")}
+              placeholder={t("projects.search")}
+              {...stylex.props(s.searchInput)}
+              onChange={(event) => setQuery(event.currentTarget.value)}
             />
-            <Button
-              variant="secondary"
-              size="md"
-              xstyle={[phoneTouch.on, browserStyles.headerAction]}
-              disabled={!canCreate || importing}
-              title={
-                canCreate
-                  ? "Import a portable Grafy project JSON file"
-                  : "You do not have permission to create a project in this workspace."
-              }
-              onClick={triggerImportPicker}
-            >
-              <Upload size={14} aria-hidden="true" />
-              {importing ? "Importing…" : "Import JSON"}
-            </Button>
-            <Button
-              variant="primary"
-              size="md"
-              xstyle={[phoneTouch.on, browserStyles.headerAction]}
-              disabled={!canCreate}
-              title={
-                canCreate
-                  ? undefined
-                  : "You do not have permission to create a project in this workspace."
-              }
-              onClick={startGraph}
-            >
-              <Plus size={14} aria-hidden="true" />
-              New project
-            </Button>
-          </div>
-        </div>
-      </header>
+          </label>
+          {canCreate ? (
+            <>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".json,application/json"
+                aria-label={t("projects.import.field")}
+                {...stylex.props(s.hiddenFileInput)}
+                onChange={(event) => void handleImportFile(event)}
+              />
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <IconButton
+                      label={t("projects.more")}
+                      variant="ghost"
+                      size="md"
+                      xstyle={phoneTouch.square}
+                    />
+                  }
+                >
+                  <MoreHorizontal size={16} aria-hidden="true" />
+                </MenuTrigger>
+                <MenuContent aria-label={t("projects.more")} align="end">
+                  <MenuItem
+                    disabled={importing}
+                    onClick={() => importInputRef.current?.click()}
+                  >
+                    {importing ? t("projects.importing") : t("projects.import")}
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+              <Button
+                variant="primary"
+                size="md"
+                xstyle={[phoneTouch.on, s.newProject]}
+                onClick={startProject}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {t("projects.new")}
+              </Button>
+            </>
+          ) : null}
+        </header>
 
-      <main {...stylex.props(browserStyles.main)}>
-        {importError ? (
-          <Notice
-            tone="danger"
-            variant="inline"
-            xstyle={browserStyles.importNotice}
-            onDismiss={() => setImportError(null)}
-          >
-            {importError}
-          </Notice>
-        ) : null}
-        {importResultWithWarnings ? (
+        <div {...stylex.props(s.bar)}>
+          <GraphViewToggle value={view} onValueChange={setView} />
+          <span {...stylex.props(s.barSpacer)} />
+          {folders.length > 0 ? (
+            <label {...stylex.props(s.folder)}>
+              {t("projects.folder.label")}
+              <Select
+                size="sm"
+                value={folder ?? ""}
+                onChange={(event) => setFolder(event.target.value || null)}
+              >
+                <option value="">{t("projects.folder.all")}</option>
+                {folders.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
+          {data ? (
+            <span {...stylex.props(s.count)}>
+              {t("projects.count.total", { count: rows.length })}
+            </span>
+          ) : null}
+        </div>
+
+        {revokedNotice ? (
           <Notice
             tone="warning"
             variant="inline"
-            xstyle={browserStyles.importNotice}
+            xstyle={s.notice}
+            onDismiss={dismissRevokedNotice}
+          >
+            {t("project.revoked")}
+          </Notice>
+        ) : null}
+        {notice ? (
+          <Notice
+            tone={notice.tone === "error" ? "danger" : "neutral"}
+            variant="inline"
+            xstyle={s.notice}
+            action={
+              notice.action ? (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => {
+                    setNotice(null);
+                    notice.action?.onSelect();
+                  }}
+                >
+                  {notice.action.label}
+                </Button>
+              ) : undefined
+            }
+            onDismiss={() => setNotice(null)}
+          >
+            {notice.message}
+          </Notice>
+        ) : null}
+        {importWarnings ? (
+          <Notice
+            tone="warning"
+            variant="inline"
+            xstyle={s.notice}
             action={
               <Button
                 size="xs"
                 variant="secondary"
                 onClick={() =>
-                  router.push(
-                    workbenchProjectPath(
-                      workspace.slug,
-                      importResultWithWarnings.projectId,
-                    ),
-                  )
+                  openProject(workspace.slug, importWarnings.projectId)
                 }
               >
-                Open project
+                {t("projects.openProject")}
               </Button>
             }
-            onDismiss={() => setImportResultWithWarnings(null)}
+            onDismiss={() => setImportWarnings(null)}
           >
             <div>
-              Imported &ldquo;{importResultWithWarnings.projectName}&rdquo; with{" "}
-              {importResultWithWarnings.warnings.length}{" "}
-              {importResultWithWarnings.warnings.length === 1
-                ? "warning"
-                : "warnings"}
-              :
-              <ul {...stylex.props(browserStyles.importWarningList)}>
-                {importResultWithWarnings.warnings.map((warning, index) => (
+              {t("projects.import.warnings", {
+                name: importWarnings.projectName,
+                count: importWarnings.warnings.length,
+              })}
+              <ul {...stylex.props(s.warningList)}>
+                {importWarnings.warnings.map((warning, index) => (
                   <li key={`${warning.code}-${index}`}>{warning.message}</li>
                 ))}
               </ul>
             </div>
           </Notice>
         ) : null}
-        <section
-          aria-label="Workspace projects"
-          {...stylex.props(browserStyles.card)}
-        >
-          <div {...stylex.props(browserStyles.viewBar)}>
-            <GraphViewToggle value={view} onValueChange={setView} />
-            {data ? (
-              <span {...stylex.props(browserStyles.count)}>
-                {graphs.length} {graphs.length === 1 ? "project" : "projects"}
-              </span>
-            ) : null}
-          </div>
 
-          {!data && isLoading ? (
-            <GraphBrowserLoadingBlock label="Loading projects" />
-          ) : !data && error ? (
-            <section role="alert" {...stylex.props(browserStyles.state)}>
-              <span
-                {...stylex.props(browserStyles.stateIcon)}
-                aria-hidden="true"
-              >
-                <Workflow size={16} />
-              </span>
-              <div>
-                <h2 {...stylex.props(browserStyles.stateTitle)}>
-                  Projects couldn&apos;t be loaded
-                </h2>
-                <p {...stylex.props(browserStyles.stateBody)}>
-                  Check your connection, then try again.
-                </p>
-              </div>
+        {!data && (isLoading || !error) ? (
+          <SkeletonRows />
+        ) : !data && error ? (
+          <Notice
+            tone="danger"
+            variant="inline"
+            action={
               <Button
+                size="xs"
                 variant="secondary"
-                size="md"
-                xstyle={[phoneTouch.on, browserStyles.stateAction]}
                 onClick={() => void mutate()}
               >
-                <RotateCcw size={14} aria-hidden="true" /> Retry
+                {t("projects.tryAgain")}
               </Button>
-            </section>
-          ) : data?.projects.length === 0 ? (
-            <section
-              {...stylex.props(browserStyles.state, browserStyles.stateEmpty)}
-            >
-              <span
-                {...stylex.props(browserStyles.stateIcon)}
-                aria-hidden="true"
-              >
-                <Workflow size={16} />
-              </span>
-              <div>
-                <h2 {...stylex.props(browserStyles.stateTitle)}>
-                  No projects yet
-                </h2>
-                <p {...stylex.props(browserStyles.stateBody)}>
-                  Create your first project in {workspaceName}.
-                </p>
-              </div>
-              {canCreate ? (
-                <Button
-                  variant="secondary"
-                  size="md"
-                  xstyle={[phoneTouch.on, browserStyles.stateAction]}
-                  onClick={startGraph}
-                >
-                  <Plus size={14} aria-hidden="true" /> New project
-                </Button>
-              ) : null}
-            </section>
-          ) : visibleGraphs.length === 0 ? (
-            <section
-              {...stylex.props(browserStyles.state, browserStyles.stateEmpty)}
-            >
-              <span
-                {...stylex.props(browserStyles.stateIcon)}
-                aria-hidden="true"
-              >
-                <Search size={16} />
-              </span>
-              <div>
-                <h2 {...stylex.props(browserStyles.stateTitle)}>
-                  No projects match your search
-                </h2>
-                <p {...stylex.props(browserStyles.stateBody)}>
-                  Try another project name.
-                </p>
-              </div>
+            }
+          >
+            {t("projects.loadFailed")}
+          </Notice>
+        ) : inWorkspace.length === 0 ? (
+          <section {...stylex.props(s.state)}>
+            <h2 {...stylex.props(s.stateTitle)}>{t("projects.empty.title")}</h2>
+            <p {...stylex.props(s.stateBody)}>{t("projects.empty.body")}</p>
+            {canCreate ? (
               <Button
                 variant="secondary"
                 size="md"
-                xstyle={[phoneTouch.on, browserStyles.stateAction]}
+                xstyle={phoneTouch.on}
+                onClick={startProject}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {t("projects.new")}
+              </Button>
+            ) : null}
+          </section>
+        ) : rows.length === 0 ? (
+          <section {...stylex.props(s.state)}>
+            <p {...stylex.props(s.stateBody)}>
+              {query.trim()
+                ? t("projects.noMatch", { query: query.trim() })
+                : view === "archived"
+                  ? t("projects.archivedEmpty")
+                  : view === "starred"
+                    ? t("projects.starredEmpty")
+                    : t("projects.folderEmpty")}
+            </p>
+            {query.trim() ? (
+              <Button
+                variant="secondary"
+                size="md"
+                xstyle={phoneTouch.on}
                 onClick={() => setQuery("")}
               >
-                Clear search
+                {t("projects.clearSearch")}
               </Button>
-            </section>
-          ) : (
-            <ul
-              aria-label={`${view === "recent" ? "Recent" : "All"} projects`}
-              {...stylex.props(browserStyles.list)}
-            >
-              {visibleGraphs.map((graph) => (
-                <GraphRow
-                  key={graph.id}
-                  graph={graph}
-                  workspaceSlug={workspace.slug}
-                  workspaceName={workspaceName}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
+            ) : null}
+          </section>
+        ) : (
+          <ProjectRows
+            rows={rows}
+            workspaceSlug={workspace.slug}
+            permissions={permissions}
+            onAction={(action, project) => act(action, actionTarget(project))}
+          />
+        )}
 
         {data && error ? (
           <Notice
             tone="neutral"
             variant="inline"
-            xstyle={browserStyles.partialNotice}
+            xstyle={s.notice}
             action={
               <Button size="xs" variant="ghost" onClick={() => void mutate()}>
-                Retry
+                {t("projects.tryAgain")}
               </Button>
             }
           >
-            The latest project list could not be refreshed.
+            {t("projects.refreshFailed")}
           </Notice>
         ) : null}
-      </main>
+      </div>
+      {dialogs}
     </div>
   );
 }
 
-/** The list's own loading state, and the shell shown while the address settles. */
-function GraphBrowserLoadingBlock({ label }: { label: string }) {
+/**
+ * The rows, with one roving focus stop: ↑/↓ move, Enter opens, S stars, F2
+ * renames and `.` opens the row menu (W3). Past {@link PROJECT_ROW_PAGE} rows
+ * the list renders a page at a time as it scrolls.
+ */
+function ProjectRows({
+  rows,
+  workspaceSlug,
+  permissions,
+  onAction,
+}: {
+  rows: readonly ProjectBrowserItem[];
+  workspaceSlug: string;
+  permissions: ReturnType<typeof projectActionPermissions>;
+  onAction: (action: ProjectAction, project: ProjectBrowserItem) => void;
+}) {
+  const [focusedId, setFocusedId] = React.useState<string | null>(null);
+  const [menuId, setMenuId] = React.useState<string | null>(null);
+  const [limit, setLimit] = React.useState(PROJECT_ROW_PAGE);
+  const listRef = React.useRef<HTMLUListElement | null>(null);
+  const sentinelRef = React.useRef<HTMLLIElement | null>(null);
+  const shown = rows.slice(0, limit);
+  const activeId =
+    focusedId !== null && rows.some((row) => row.id === focusedId)
+      ? focusedId
+      : (rows[0]?.id ?? null);
+
+  React.useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setLimit((current) => current + PROJECT_ROW_PAGE);
+      }
+    });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [rows.length, limit]);
+
+  const focusRow = (id: string) => {
+    setFocusedId(id);
+    const index = rows.findIndex((row) => row.id === id);
+    if (index >= limit) setLimit(index + 1);
+    window.requestAnimationFrame(() => {
+      listRef.current
+        ?.querySelector<HTMLElement>(`[data-project-row="${CSS.escape(id)}"]`)
+        ?.focus();
+    });
+  };
+
+  const onKeyDown = (
+    event: React.KeyboardEvent<HTMLLIElement>,
+    project: ProjectBrowserItem,
+  ) => {
+    if (event.target !== event.currentTarget) return;
+    const index = rows.findIndex((row) => row.id === project.id);
+    const key = event.key;
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      event.preventDefault();
+      const next = rows[index + (key === "ArrowDown" ? 1 : -1)];
+      if (next) focusRow(next.id);
+    } else if (key === "Enter") {
+      event.preventDefault();
+      onAction("open", project);
+    } else if (key === "s" || key === "S") {
+      event.preventDefault();
+      onAction("star", project);
+    } else if (key === "F2") {
+      event.preventDefault();
+      if (permissions.canEdit) onAction("rename", project);
+    } else if (key === ".") {
+      event.preventDefault();
+      setMenuId(project.id);
+    }
+  };
+
   return (
-    <div role="status" {...stylex.props(browserStyles.loading)}>
-      <BrandLoader size={36} label={label} />
-      <span>{label}…</span>
-    </div>
+    <ul ref={listRef} aria-label={t("projects.list")} {...stylex.props(s.list)}>
+      {shown.map((project) => (
+        <li
+          key={project.id}
+          data-project-row={project.id}
+          tabIndex={project.id === activeId ? 0 : -1}
+          onFocus={() => setFocusedId(project.id)}
+          onKeyDown={(event) => onKeyDown(event, project)}
+          {...stylex.props(s.row)}
+        >
+          <IconButton
+            label={t(
+              project.starred ? "projects.star.remove" : "projects.star.add",
+              { name: project.name },
+            )}
+            aria-pressed={project.starred}
+            variant="ghost"
+            size="sm"
+            tabIndex={-1}
+            xstyle={[phoneTouch.square, project.starred ? s.starOn : s.star]}
+            onClick={() => onAction("star", project)}
+          >
+            <Star
+              size={15}
+              aria-hidden="true"
+              fill={project.starred ? "currentColor" : "none"}
+            />
+          </IconButton>
+          <Link
+            href={workbenchProjectPath(workspaceSlug, project.id)}
+            aria-label={t("projects.open.label", { name: project.name })}
+            tabIndex={-1}
+            {...stylex.props(s.open)}
+          >
+            <span {...stylex.props(s.name)}>{project.name}</span>
+            {project.folder ? (
+              <span {...stylex.props(s.chip)}>{project.folder.name}</span>
+            ) : null}
+            <span {...stylex.props(s.meta)}>{rowMeta(project)}</span>
+          </Link>
+          <ProjectRowMenu
+            project={actionTarget(project)}
+            permissions={permissions}
+            open={menuId === project.id}
+            onOpenChange={(open) => setMenuId(open ? project.id : null)}
+            onAction={(action) => onAction(action, project)}
+          />
+        </li>
+      ))}
+      {rows.length > shown.length ? (
+        <li
+          ref={sentinelRef}
+          aria-hidden="true"
+          {...stylex.props(s.sentinel)}
+        />
+      ) : null}
+    </ul>
   );
 }
 
-function GraphBrowserLoadingShell() {
+function SkeletonRows() {
   return (
-    <div {...stylex.props(browserStyles.root)}>
-      <header {...stylex.props(browserStyles.topBar)}>
-        <div {...stylex.props(browserStyles.topBarInner)}>
-          <div {...stylex.props(browserStyles.topBarTitleGroup)}>
-            <h1 {...stylex.props(browserStyles.pageTitle)}>Projects</h1>
-          </div>
-        </div>
-      </header>
-      <main {...stylex.props(browserStyles.main)}>
-        <section {...stylex.props(browserStyles.card)}>
-          <GraphBrowserLoadingBlock label="Loading projects" />
-        </section>
-      </main>
+    <ul
+      role="status"
+      aria-label={t("projects.loading")}
+      {...stylex.props(s.list)}
+    >
+      {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+        <li key={index} {...stylex.props(s.row, s.skeletonRow)}>
+          <span {...stylex.props(s.skeleton)} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function LoadingShell() {
+  return (
+    <div {...stylex.props(s.root)}>
+      <div {...stylex.props(s.content)}>
+        <header {...stylex.props(s.header)}>
+          <h1 {...stylex.props(s.title)}>{t("projects.title")}</h1>
+        </header>
+        <SkeletonRows />
+      </div>
     </div>
   );
 }

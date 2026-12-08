@@ -24,6 +24,8 @@ export interface CanvasMenuRequest {
   target: CanvasMenuTarget;
   /** Where focus goes when the menu closes: where it was before it opened. */
   returnFocus?: HTMLElement | null;
+  /** A long press: the menu opens as an action sheet of 48px rows (§4 F13). */
+  touch?: boolean;
 }
 
 /**

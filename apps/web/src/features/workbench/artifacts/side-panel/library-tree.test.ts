@@ -17,6 +17,7 @@ import {
   libraryFileSubtitle,
   libraryFolderPath,
   libraryProvenanceLine,
+  libraryTypeTitles,
   uniqueLibraryFolderName,
 } from "./library-tree";
 
@@ -359,6 +360,25 @@ describe("the rows keep the Library's file naming", () => {
     ).toBe("Scan result");
   });
 
+  it("shows a renamed upload by its new name, once the type titles are known", () => {
+    const titles = libraryTypeTitles([
+      { key: { id: "file.png", schema_version: 1 }, title: "PNG image" },
+    ]);
+    const fresh = item("photo", {
+      name: "PNG image",
+      original_filename: "IMG_0042.png",
+    });
+    const renamed = item("photo", {
+      name: "Harbour, east side",
+      original_filename: "IMG_0042.png",
+    });
+    expect(libraryFileDisplayName(fresh, titles)).toBe("IMG_0042.png");
+    expect(libraryFileDisplayName(renamed, titles)).toBe("Harbour, east side");
+    // Without the catalog a rename cannot be told from the fallback.
+    expect(libraryFileDisplayName(renamed)).toBe("IMG_0042.png");
+    expect(libraryTypeTitles([])).toBeUndefined();
+  });
+
   it("puts the size before where it came from", () => {
     expect(libraryFileSubtitle(item("photo", { byte_size: 2048 }))).toBe(
       "2.0 KB · uploaded",
@@ -395,7 +415,7 @@ describe("the rows keep the Library's file naming", () => {
     // or a Run: the Run retired once the result was stored, and the artifact
     // outlives both.
     expect(libraryProvenanceLine(runItem)).toBe(
-      "Field ops · Site survey · GeoTIFF scan",
+      "Field ops › Site survey › GeoTIFF scan",
     );
   });
 
@@ -461,7 +481,7 @@ describe("file-type badges, renderable images, and category filtering", () => {
       ext: "TIF",
       typeLabel: "TIFF",
     });
-    expect(libraryFileRowMeta(tiff)).toBe("52 MB · TIFF");
+    expect(libraryFileRowMeta(tiff)).toEqual(["TIFF", "52 MB"]);
 
     const geo = item("map", {
       artifact_type: "geo.feature_collection@1",

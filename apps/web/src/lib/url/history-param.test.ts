@@ -249,6 +249,68 @@ describe("createHistoryParamWriter", () => {
     ]);
   });
 
+  it("opens Review over focus by replacing the focus entry, so Back lands on the plain canvas", () => {
+    const browser = fakeHistory("/p/1?graph=g");
+    const focus = createHistoryParamWriter("focus", browser.environment);
+    const review = createHistoryParamWriter("review", browser.environment);
+
+    focus.write("a");
+    expect(browser.length()).toBe(2);
+
+    review.write(
+      "n1",
+      { output: "text", item: "1", focus: null },
+      { replace: { adopt: focus.ownsEntry() } },
+    );
+    expect(browser.calls.at(-1)).toBe(
+      "replace /p/1?graph=g&review=n1&output=text&item=1",
+    );
+    expect(browser.length()).toBe(2);
+    expect(review.ownsEntry()).toBe(true);
+
+    review.write(null, { output: null, item: null });
+    expect(browser.calls.at(-1)).toBe("back");
+    expect(browser.current()).toBe("/p/1?graph=g");
+    expect(focus.ownsEntry()).toBe(false);
+  });
+
+  it("closes Review over a focus the page was loaded with by replacing", () => {
+    const browser = fakeHistory("/p/1?focus=a");
+    const focus = createHistoryParamWriter("focus", browser.environment);
+    const review = createHistoryParamWriter("review", browser.environment);
+
+    review.write(
+      "n1",
+      { output: "text", focus: null },
+      { replace: { adopt: focus.ownsEntry() } },
+    );
+    expect(review.ownsEntry()).toBe(false);
+    review.write(null, { output: null });
+    expect(browser.calls.at(-1)).toBe("replace /p/1");
+    expect(browser.length()).toBe(1);
+  });
+
+  it("opens focus over Review only once Review's Back has landed", () => {
+    const browser = fakeHistory("/p/1");
+    let landBack = () => {};
+    browser.environment.history.back = () => {
+      browser.calls.push("back");
+      landBack = () => browser.go(-1);
+    };
+    const review = createHistoryParamWriter("review", browser.environment);
+    const focus = createHistoryParamWriter("focus", browser.environment);
+
+    review.write("n1", { output: "text" });
+    expect(review.write(null, { output: null })).toEqual({ kind: "back" });
+    landBack();
+    focus.write("a");
+    expect(browser.calls).toEqual([
+      "push /p/1?review=n1&output=text",
+      "back",
+      "push /p/1?focus=a",
+    ]);
+  });
+
   it("stops listening once disposed", () => {
     const browser = fakeHistory("/p/1");
     const writer = createHistoryParamWriter("focus", browser.environment);

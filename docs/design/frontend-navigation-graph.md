@@ -17,28 +17,30 @@ The App Router derives routes from `src/app`. Each route renders a feature
 component. Dynamic segments are shown as `[segment]`; the workbench
 route accepts a real Project UUID **or** the reserved literal `new`.
 
-| URL                                                | Component                              | Purpose                                                   |
-| -------------------------------------------------- | -------------------------------------- | --------------------------------------------------------- |
-| `/`                                                | `GraphBrowser` (`graphs/GraphBrowser`) | Graph discovery ("My graphs")                             |
-| `/graphs`                                          | `GraphBrowser`                         | Same browser, "Your work" entry                           |
-| `/workspaces`                                      | `WorkspacesPage`                       | Teams & access directory                                  |
-| `/workspaces/[workspaceSlug]`                      | `WorkspaceOverview`                    | Team / personal settings                                  |
-| `/workspaces/[workspaceSlug]/projects/[projectId]` | `Workbench`                            | The canvas of one Project; `projectId` is a UUID or `new` |
-| `(login)`                                          | `AuthSessionBoundary`                  | SSO threshold rendered over any route                     |
+| URL                                    | Component                                          | Purpose                                                                              |
+| -------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `/`                                    | `WorkspaceGraphRedirect` (`graphs/`)               | Splash "Opening your projects…", then `replace` → `/workspaces/[slug]/projects`      |
+| `/graphs`, `/graphs/[id]`              | redirect                                           | Old bookmarks; land on Projects or on the Project that holds the Graph               |
+| `/workspaces`                          | redirect / `TeamsSection`                          | `replace` → `…/projects?settings=teams`; create-or-join when no Workspace resolves    |
+| `/workspaces/[slug]`                   | redirect                                           | `replace` → `/workspaces/[slug]/projects`                                            |
+| `/workspaces/[slug]/settings[#id]`     | redirect                                           | `replace` → `…/projects?settings={section}` (client side, reads the fragment)        |
+| `/workspaces/[slug]/projects`          | `WorkspaceGraphBrowser` (`graphs/`)                | The Projects page: Recent, Starred, All, Archived, folders, row menu                 |
+| `/workspaces/[slug]/library`           | redirect                                           | Old bookmarks; `replace` → `/workspaces/[slug]/projects` (the Library is the Files panel) |
+| `/workspaces/[slug]/projects/[projectId]` | `Workbench`                                     | The canvas of one Project; `projectId` is a UUID or `new`                            |
+| `(login)`                              | `AuthSessionBoundary`                              | SSO threshold rendered over any route                                                |
+
+Settings is not a route: it is an overlay over whatever is mounted, opened by
+`?settings={section}` on any Workspace page or Project.
 
 > The `/templates` and `/templates/new` routes are gone: the Template aggregate
 > was withdrawn in favour of duplicating a graph
 > ([ADR 0016](../adr/0016-graph-reuse-is-copies-and-modules.md)).
 
-### `/` vs `/graphs`
+### `/`
 
-These are **aliases of one logical route**. `app/page.tsx` and `app/graphs/page.tsx`
-both re-export the same `GraphBrowser` component (`page.test.tsx` asserts this),
-and `WorkspaceLayout.tsx` treats both as the active "graph browser"
-(`pathname === "/" || pathname === "/graphs"`). `/` is the post-login root;
-`/graphs` is the explicit "All graphs" destination the rail pushes to. They are
-interchangeable — the graph below draws an alias edge `ROOT --> GRAPHS` rather
-than treating them as distinct screens.
+`/` is the post-login root. It shows "Opening your projects…" while it picks a
+Workspace (the `?location=` hint, else the personal one) and `replace`s to that
+Workspace's Projects page, carrying `q` and `view`.
 
 ## Query strings
 
@@ -104,7 +106,7 @@ uses matters for back-button / history semantics.
 
 | Mechanism                     | Where                                                                          | History semantics                                  |
 | ----------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------- |
-| `<Link>` (`next/link`)        | GraphBrowser rows, WorkspaceOverview                                           | Normal push; browser back returns                  |
+| `<Link>` (`next/link`)        | Projects rows and the bar's grafy Y                                             | Normal push; browser back returns                  |
 | `router.push(...)`            | Programmatic flows (create workspace, open graph, new graph, switch workspace) | Normal push                                        |
 | `router.replace(...)`         | Post-save / post-delete / room-terminal redirects                              | **Replaces** current history entry (back skips it) |
 | `window.location.assign(...)` | SSO login                                                                      | Full navigation                                    |
@@ -117,53 +119,21 @@ flowchart TD
         A[Signed out / expired] --> LOGIN[OIDC login] --> RET[Return to original URL]
     end
 
-    ROOT["/ — GraphBrowser"]
-    GRAPHS["/graphs — GraphBrowser"]
-    WS["/workspaces — Teams & access"]
-    WSS["/workspaces/[workspaceSlug] — WorkspaceOverview"]
+    ROOT["/ — Opening your projects…"]
+    PROJECTS["/workspaces/[slug]/projects — Projects"]
     WB_NEW["/workspaces/[slug]/projects/new — blank canvas"]
     WB_G["/workspaces/[slug]/projects/[projectId] — canvas"]
 
-    %% Graph discovery → everywhere
-    ROOT --> GRAPHS
-    ROOT --> WS
-    ROOT --> WSS
-    GRAPHS --> ROOT
-    GRAPHS --> WS
-    GRAPHS --> WSS
-
-    %% Teams & access → workspace settings
-    WS --> WSS
-
-    %% Workspace settings → out
-    WSS --> ROOT
-
-    %% Open / create graph from discovery & settings
-    ROOT --> WB_NEW
-    GRAPHS --> WB_NEW
-    ROOT --> WB_G
-    GRAPHS --> WB_G
-    WSS --> WB_G
-    WSS --> WB_NEW
-
-    %% Rail: switch workspace / brand / settings (router.push)
-    ROOT --> WSS
-    GRAPHS --> WSS
-    WB_NEW --> WSS
-    WB_G --> WSS
-    WSS --> WS
-
-    %% In-canvas graph switching (router.push)
-    WB_G --> WB_NEW
+    ROOT -. replace .-> PROJECTS
+    PROJECTS --> WB_NEW
+    PROJECTS --> WB_G
+    WB_G --> PROJECTS
+    WB_NEW --> PROJECTS
     WB_G --> WB_G
-    WB_NEW --> WB_G
 
-    %% Post-save / post-delete (router.replace)
+    %% Draft autosave, delete of the open Project, revoked room
     WB_NEW -. replace .-> WB_G
-    WB_G -. replace .-> WB_NEW
-
-    %% Room terminal close (access revoked / graph deleted) — router.replace
-    WB_G -. replace .-> WSS
+    WB_G -. replace .-> PROJECTS
 ```
 
 _Dashed edges are `router.replace` (history-replacing). Solid edges are normal
@@ -175,49 +145,31 @@ edge: it never changes the address (see below)._
 Each edge below names the file that owns it, the trigger, and the mechanism.
 Dotted edges replace history; plain edges push.
 
-### From graph discovery (`/`, `/graphs`)
+### From the Workspace frame (the Projects page)
 
-| Trigger                              | Destination                        | Mechanism     | Owner                                         |
-| ------------------------------------ | ---------------------------------- | ------------- | --------------------------------------------- |
-| Click a graph row                    | `/workspaces/[slug]/projects/[id]` | `<Link>`      | `graphs/GraphBrowser.tsx` (`GraphRow`)        |
-| "New graph" (one location)           | `/workspaces/[slug]/projects/new`  | `router.push` | `graphs/GraphBrowser.tsx` (`startGraph`)      |
-| "New graph" (choose location dialog) | `/workspaces/[slug]/projects/new`  | `router.push` | `graphs/GraphBrowser.tsx` (dialog)            |
-| Rail brand / "All graphs"            | `/graphs`                          | `router.push` | `workspaces/WorkspaceLayout.tsx` (`goGraphs`) |
-| Rail "Teams & access"                | `/workspaces`                      | `router.push` | `workspaces/WorkspaceLayout.tsx`              |
-| Rail workspace switcher              | `/workspaces/[slug]`               | `router.push` | `workspaces/WorkspaceLayout.tsx`              |
-| Header "My graphs"                   | `/`                                | `<Link>`      | `WorkspaceOverview.tsx`                       |
-
-### From `/workspaces` (Teams & access)
-
-| Trigger              | Destination          | Mechanism     | Owner                                     |
-| -------------------- | -------------------- | ------------- | ----------------------------------------- |
-| Click a location row | `/workspaces/[slug]` | `<Link>`      | `app/workspaces/page.tsx` (`LocationRow`) |
-| Create team (submit) | `/workspaces/[slug]` | `router.push` | `app/workspaces/page.tsx`                 |
-
-### From `/workspaces/[workspaceSlug]` (overview)
-
-| Trigger                | Destination | Mechanism     | Owner                              |
-| ---------------------- | ----------- | ------------- | ---------------------------------- |
-| "Browse graphs" button | `/graphs`   | `<Link>`      | `workspaces/WorkspaceOverview.tsx` |
-| Rail brand             | `/graphs`   | `router.push` | `workspaces/WorkspaceLayout.tsx`   |
+| Trigger                                   | Destination                              | Mechanism        | Owner                                         |
+| ----------------------------------------- | ---------------------------------------- | ---------------- | --------------------------------------------- |
+| Click a Project row, Enter, row ⋯ › Open  | `/workspaces/[slug]/projects/[id]`       | `<Link>` / push  | `graphs/WorkspaceGraphBrowser.tsx`            |
+| **New project**                           | `/workspaces/[slug]/projects/new`        | `router.push`    | `graphs/WorkspaceGraphBrowser.tsx`            |
+| Duplicate / Copy to another workspace › Open | the copy's Project route              | `router.push`    | `workspaces/project-action-dialogs.tsx`       |
+| The grafy Y in the bar                    | `/workspaces/[slug]/projects`            | `<Link>`         | `AppHeader.tsx`                               |
+| Workspace crumb (switcher on compact)     | `/workspaces/[other]/projects`           | `router.push`    | `AppHeader.tsx`, `WorkspaceSwitcher.tsx`      |
+| ⚙ Settings, ⌘,                            | same page + `?settings=general`          | history push     | `settings-overlay/use-settings-route.ts`      |
 
 ### In the workbench canvas
 
-The workbench keeps one route family; graph switching happens _within_ the same
+The workbench keeps one route family; Graph switching happens _within_ the same
 route segment so the canvas can confirm unsaved changes before swapping.
 
-| Trigger                                             | Destination                                          | Mechanism        | Owner                                               |
-| --------------------------------------------------- | ---------------------------------------------------- | ---------------- | --------------------------------------------------- |
-| Rail "New graph"                                    | `/workspaces/[slug]/projects/new`                    | `router.push`    | `workspaces/WorkspaceLayout.tsx`                    |
-| Rail recent graph row                               | `/workspaces/[slug]/projects/[id]`                   | `router.push`    | `workspaces/WorkspaceLayout.tsx`                    |
-| Quick-switch panel row                              | `/workspaces/[slug]/projects/[id]`                   | `router.push`    | `workspaces/WorkspaceGraphPanel.tsx`                |
-| Save a **new** graph (first save)                   | `/workspaces/[slug]/projects/[id]`                   | `router.replace` | `workbench/collaboration/useSavedGraphLifecycle.ts` |
-| Delete the **active** graph                         | `/workspaces/[slug]/projects/new`                    | `router.replace` | `workbench/collaboration/useSavedGraphLifecycle.ts` |
-| "New graph" already on `new` route                  | _(no nav)_ blank canvas                              | —                | `useSavedGraphLifecycle.ts` (`requestNewGraph`)     |
-| Browser history nav / back                          | current vs route graph id, confirm then push/replace | `router.push`    | `useSavedGraphLifecycle.ts` (effect)                |
-| Room terminal close: access revoked / graph deleted | `/workspaces/[slug]`                                 | `router.replace` | `workbench/shell/Workbench.tsx`                     |
-| Rail "Save" (existing graph)                        | _(no nav)_                                           | —                | `workbench/shell/Workbench.tsx`                     |
-| Rail "Runs" / duplicate / delete                    | _(no nav)_ in-canvas panels                          | —                | `workbench/shell/Workbench.tsx`                     |
+| Trigger                                   | Destination                              | Mechanism        | Owner                                               |
+| ----------------------------------------- | ---------------------------------------- | ---------------- | --------------------------------------------------- |
+| The grafy Y (All projects), ‹ (phone)     | `/workspaces/[slug]/projects`            | push (leave guard) | `shell/project-bar/ProjectBar.tsx`                |
+| Workspace crumb, project sheet rows       | another Project or Workspace             | push (leave guard) | `shell/project-bar/WorkspaceCrumbMenu.tsx`        |
+| Draft autosave (first save)               | `…/projects/new` → `…/projects/[id]`     | `router.replace` | `workbench/collaboration/useGraphAutosave.ts`       |
+| Project crumb › Delete project… (the open one) | `/workspaces/[slug]/projects`            | `router.replace` | `shell/Workbench.tsx` (R7: Back never returns to it) |
+| Room terminal close: access revoked       | `/workspaces/[slug]/projects?notice=revoked` | `router.replace` | `shell/Workbench.tsx`                           |
+| Version history › Restore                 | _(no nav)_ the room's epoch reset rehydrates every tab | —     | `shell/project-bar/VersionHistoryDialog.tsx`        |
+| Settings (⚙, ⌘,, card key links)          | same Project + `?settings=…`             | history push     | `shell/canvas-host/CanvasHost.tsx`                  |
 
 ### Graphs inside a Project (no navigation)
 
@@ -244,9 +196,9 @@ away.
 
 ## Reasoning guide
 
-- **"Where do I go to open a graph?"** → `GraphBrowser` rows `<Link>` into
-  `/workspaces/[slug]/projects/[id]`; the rail and quick-switch use `router.push`
-  to the same family.
+- **"Where do I go to open a Project?"** → the Projects page rows `<Link>` into
+  `/workspaces/[slug]/projects/[id]`; the crumb menu and the project sheet push
+  to the same family through the leave guard.
 - **"How does the canvas URL change when I save a new graph?"** → first save
   calls `router.replace` from `…/projects/new` to `…/projects/[id]` so the back
   button does not land on a blank-draft URL.

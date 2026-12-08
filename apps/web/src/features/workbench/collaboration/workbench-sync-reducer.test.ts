@@ -10,6 +10,7 @@ import {
   HEAD_REFRESH_RETRY_DELAY_MS,
   initialWorkbenchSyncState,
   nextNewGraphName,
+  projectsPathAfterRoomClosed,
   nextOpenGraphId,
   planRemoteCommandBatch,
   workbenchSyncReducer,
@@ -379,7 +380,11 @@ describe("terminal close", () => {
       { kind: "abortHeadRefresh" },
       { kind: "cancelHeadRefreshRetry" },
       { kind: "purgeLocalGraphState" },
-      { kind: "navigateToWorkspace", workspaceSlug: "alpha/team" },
+      {
+        kind: "navigateToWorkspace",
+        workspaceSlug: "alpha/team",
+        reason: "project_deleted",
+      },
     ]);
 
     const idle = state();
@@ -393,6 +398,15 @@ describe("terminal close", () => {
       "purgeLocalGraphState",
       "navigateToWorkspace",
     ]);
+  });
+
+  it("lands a revoked room on Projects with the notice, without asking", () => {
+    expect(projectsPathAfterRoomClosed("alpha/team", "access_revoked")).toBe(
+      "/workspaces/alpha%2Fteam/projects?notice=revoked",
+    );
+    expect(projectsPathAfterRoomClosed("alpha", "project_deleted")).toBe(
+      "/workspaces/alpha/projects",
+    );
   });
 
   it("ignores a recoverable terminal reason", () => {
@@ -939,18 +953,18 @@ describe("planRemoteCommandBatch", () => {
 });
 
 describe("nextNewGraphName", () => {
-  it("keeps the document name for the first Graph", () => {
-    expect(nextNewGraphName([], "  Draft  ")).toBe("Draft");
-    expect(nextNewGraphName([], "   ")).toBe("Untitled workflow");
+  it("names the first Graph Main", () => {
+    expect(nextNewGraphName([])).toBe("Main");
   });
 
   it("picks the next free Graph N", () => {
-    expect(nextNewGraphName([{ name: "Demo" }], "Demo")).toBe("Graph 2");
+    expect(nextNewGraphName([{ name: "Demo" }])).toBe("Graph 2");
     expect(
-      nextNewGraphName(
-        [{ name: "Demo" }, { name: "Graph 2" }, { name: "GRAPH 3" }],
-        "Demo",
-      ),
+      nextNewGraphName([
+        { name: "Demo" },
+        { name: "Graph 2" },
+        { name: "GRAPH 3" },
+      ]),
     ).toBe("Graph 4");
   });
 });

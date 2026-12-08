@@ -14,7 +14,12 @@ import * as stylex from "@stylexjs/stylex";
 export const layers = stylex.defineConsts({
   /** The starter, the canvas dock and the zoom control. */
   canvasChrome: 10,
-  /** Bars, the docked panel and the room banner. */
+  /**
+   * The docked panel: above the canvas it sits beside, under the activity bar
+   * it slides out from behind, so its contents never paint over the bar.
+   */
+  dockedPanel: 15,
+  /** Bars and the room banner. */
   frame: 20,
   /** The medium-tier overlay panel, sheets, the run strip, the selection action bar. */
   overlayPanel: 30,

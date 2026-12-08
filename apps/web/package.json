@@ -10,6 +10,7 @@
     "start": "next start",
     "test": "vitest run",
     "test:e2e": "bun scripts/run-e2e.mjs",
+    "test:e2e:phone": "bun scripts/run-e2e.mjs --config e2e.phone.config.ts",
     "lint": "eslint",
     "check:stylex": "bun scripts/check-stylex.mjs",
     "typecheck": "tsc --noEmit --incremental false",

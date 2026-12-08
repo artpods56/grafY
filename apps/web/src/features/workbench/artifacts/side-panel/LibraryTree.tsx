@@ -5,12 +5,16 @@ import * as stylex from "@stylexjs/stylex";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import {
   Boxes,
+  Check,
   ChevronRight,
+  Crosshair,
   Download,
+  ExternalLink,
   File as FileIcon,
   FileCode,
   FileText,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   GripVertical,
@@ -19,6 +23,7 @@ import {
   Map as MapIcon,
   MoreHorizontal,
   Pencil,
+  SquarePlus,
   Table2,
   Trash2,
   TriangleAlert,
@@ -31,6 +36,7 @@ import {
   artifactThumbnailUrl,
   type PlacedLibraryItem,
 } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { triggerArtifactDownload } from "../artifact-download";
 import { BLOB_ARTIFACT_NOTICE, isBlobArtifact } from "../blob-notice";
@@ -99,6 +105,21 @@ export interface LibraryTreeActions {
   requestDeleteArtifact: (artifactId: string) => void;
   drop: (drop: LibraryDrop, folderId: string | null) => void;
   setDropTarget: (target: LibraryDropTarget | null) => void;
+  /** Opens the name box on a file row (F2, ⋯ Rename). */
+  startRenameArtifact: (artifactId: string) => void;
+  /** Resolves once the server has answered; null cancels. */
+  renameArtifact: (artifactId: string, name: string | null) => Promise<void>;
+  /** Asks the panel which folder this artifact (or the selection) goes to. */
+  requestMoveArtifact: (artifactId: string) => void;
+  /**
+   * Place on canvas: Enter, double-click and the row button (§9.1). Absent
+   * where nothing can be placed, and a double-click opens the original then.
+   */
+  place?: (artifactId: string) => void;
+  /** Show where it's used: absent where the shell offers no canvas. */
+  showUses?: (artifactId: string) => void;
+  /** Use in a step… (slice 12b); not rendered while absent. */
+  useInStep?: (artifactId: string) => void;
 }
 
 interface LibraryTreeContextValue extends LibraryTreeActions {
@@ -110,7 +131,12 @@ interface LibraryTreeContextValue extends LibraryTreeActions {
   /** Every selected artifact id; a row highlights when it is one of them. */
   selectedIds: ReadonlySet<string>;
   renamingFolderId: string | null;
+  renamingArtifactId: string | null;
   dropTarget: LibraryDropTarget | null;
+  /** A file's name as rows show it (a rename beats an upload's filename). */
+  displayName: (item: PlacedLibraryItem) => string;
+  /** Artifacts used in the open Project ("In this project"). */
+  usedIds: ReadonlySet<string>;
   tabbableKey: string | null;
   registerRow: (key: string) => (element: HTMLElement | null) => void;
   focusRow: (key: string | null) => void;
@@ -135,8 +161,11 @@ export function LibraryTree({
   filtering,
   selection,
   renamingFolderId,
+  renamingArtifactId = null,
   dropTarget,
   actions,
+  displayName = libraryFileDisplayName,
+  usedIds = NO_IDS,
 }: {
   nodes: readonly LibraryTreeNode[];
   workspaceId: string;
@@ -147,8 +176,11 @@ export function LibraryTree({
   /** What is selected right now: any number of artifacts and a range anchor. */
   selection: LibrarySelection;
   renamingFolderId: string | null;
+  renamingArtifactId?: string | null;
   dropTarget: LibraryDropTarget | null;
   actions: LibraryTreeActions;
+  displayName?: (item: PlacedLibraryItem) => string;
+  usedIds?: ReadonlySet<string>;
 }) {
   const [focusKey, setFocusKey] = React.useState<string | null>(null);
   const rowElements = React.useRef(new Map<string, HTMLElement>());
@@ -259,6 +291,8 @@ export function LibraryTree({
       case " ":
         event.preventDefault();
         if (row.kind === "folder") actions.setFolderOpen(row.key, !open);
+        else if (event.key === "Enter" && actions.place)
+          actions.place(row.item.artifact.artifact_id);
         else actions.select(row.item.artifact.artifact_id);
         return;
       case "Delete":
@@ -271,9 +305,10 @@ export function LibraryTree({
         actions.requestDeleteArtifact(row.item.artifact.artifact_id);
         return;
       case "F2":
-        if (row.kind !== "folder") return;
+        if (!canEdit) return;
         event.preventDefault();
-        actions.startRename(row.id);
+        if (row.kind === "folder") actions.startRename(row.id);
+        else actions.startRenameArtifact(row.item.artifact.artifact_id);
         return;
     }
     focusByTyping(event, index);
@@ -308,7 +343,10 @@ export function LibraryTree({
     filtering,
     selectedIds,
     renamingFolderId,
+    renamingArtifactId,
     dropTarget,
+    displayName,
+    usedIds,
     tabbableKey,
     registerRow,
     focusRow,
@@ -330,18 +368,78 @@ export function LibraryTree({
   );
 }
 
+const NO_IDS: ReadonlySet<string> = new Set();
+
 function rowLabel(node: LibraryTreeNode): string {
   return node.kind === "folder" ? node.name : libraryFileDisplayName(node.item);
 }
 
-function LibraryRows({ nodes }: { nodes: readonly LibraryTreeNode[] }) {
-  return nodes.map((node) =>
-    node.kind === "folder" ? (
-      <FolderRow key={node.key} folder={node} />
-    ) : (
-      <FileRow key={node.key} file={node} />
-    ),
+function TreePipeGutter({
+  last,
+  anchor = "center",
+}: {
+  readonly last: boolean;
+  /** Folders anchor their elbow to the header line; files center vertically. */
+  readonly anchor?: "folder" | "center";
+}) {
+  const folder = anchor === "folder";
+  return (
+    <span aria-hidden="true" {...stylex.props(s.pipeGutter)}>
+      <span
+        {...stylex.props(
+          s.pipeTrunk,
+          last
+            ? folder
+              ? s.pipeTrunkFolderHalf
+              : s.pipeTrunkCenterHalf
+            : s.pipeTrunkFull,
+        )}
+      />
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 10 6"
+        {...stylex.props(
+          s.pipeElbow,
+          folder ? s.pipeElbowFolder : s.pipeElbowCenter,
+        )}
+      >
+        <path
+          d="M 0.5 0 V 2 Q 0.5 5.5 4 5.5 H 10"
+          strokeWidth="1"
+          vectorEffect="non-scaling-stroke"
+          {...stylex.props(s.pipeElbowStroke)}
+        />
+      </svg>
+    </span>
   );
+}
+
+function LibraryRows({
+  nodes,
+  nested = false,
+}: {
+  nodes: readonly LibraryTreeNode[];
+  nested?: boolean;
+}) {
+  return nodes.map((node, index) => {
+    const last = index === nodes.length - 1;
+    const item =
+      node.kind === "folder" ? (
+        <FolderRow key={node.key} folder={node} />
+      ) : (
+        <FileRow key={node.key} file={node} />
+      );
+    if (!nested) return item;
+    return (
+      <div key={node.key} role="presentation" {...stylex.props(s.pipeItem)}>
+        <TreePipeGutter
+          last={last}
+          anchor={node.kind === "folder" ? "folder" : "center"}
+        />
+        <div {...stylex.props(s.pipeBody)}>{item}</div>
+      </div>
+    );
+  });
 }
 
 /** Accepts drags into one folder, or into the root when `folderId` is null. */
@@ -350,6 +448,8 @@ function useDropInto(
   rejects?: (drop: LibraryDrop) => boolean,
 ) {
   const tree = useLibraryTree();
+  // Filing is a change to the Library: a viewer's drag goes nowhere here.
+  if (!tree.canEdit) return {};
   return {
     onDragOver(event: React.DragEvent<HTMLElement>) {
       const kind = libraryDragKind(event.dataTransfer);
@@ -402,7 +502,7 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
         data-drop-target={dropTarget ? "true" : undefined}
         tabIndex={tree.tabbableKey === folder.key ? 0 : -1}
         title={folder.name}
-        draggable={!renaming}
+        draggable={!renaming && tree.canEdit}
         onFocus={() => tree.onRowFocus(folder.key)}
         onClick={() => tree.setFolderOpen(folder.key, !open)}
         onDragStart={(event) =>
@@ -443,7 +543,7 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
         <span {...stylex.props(s.count)}>
           {tree.filtering ? folder.matched : folder.total}
         </span>
-        {renaming ? null : (
+        {renaming || !tree.canEdit ? null : (
           <RowMenu label={`Actions for ${folder.name}`}>
             <RowMenuItem
               icon={FolderPlus}
@@ -472,7 +572,7 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
           aria-label={`${folder.name} contents`}
           {...stylex.props(s.group)}
         >
-          <LibraryRows nodes={folder.nodes} />
+          <LibraryRows nodes={folder.nodes} nested />
         </div>
       ) : null}
     </>
@@ -487,9 +587,11 @@ function FolderRow({ folder }: { folder: LibraryFolderNode }) {
 function FolderNameInput({
   initialName,
   onDone,
+  label = "Folder name",
 }: {
   initialName: string;
   onDone: (name: string | null, refocus: boolean) => void;
+  label?: string;
 }) {
   const settled = React.useRef(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -509,7 +611,7 @@ function FolderNameInput({
   return (
     <input
       ref={inputRef}
-      aria-label="Folder name"
+      aria-label={label}
       defaultValue={initialName}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
@@ -535,7 +637,9 @@ function FileRow({ file }: { file: LibraryFileNode }) {
   const formats = new Set(
     item.artifact.download_formats?.map(({ format }) => format),
   );
-  const displayName = libraryFileDisplayName(item);
+  const displayName = tree.displayName(item);
+  const renaming = tree.renamingArtifactId === artifactId;
+  const used = tree.usedIds.has(artifactId);
   const contentUrl = artifactContentUrl(
     tree.workspaceId,
     item.artifact.content_url,
@@ -569,10 +673,12 @@ function FileRow({ file }: { file: LibraryFileNode }) {
       data-tree-label={displayName}
       data-artifact-id={artifactId}
       tabIndex={tree.tabbableKey === file.key ? 0 : -1}
-      title={`${displayName} — drag onto an input or a folder, or double-click to open`}
+      title={displayName}
       onFocus={() => tree.onRowFocus(file.key)}
       onClick={(event) => tree.select(artifactId, libraryClickGesture(event))}
-      onDoubleClick={() => openInNewTab(contentUrl)}
+      onDoubleClick={() =>
+        tree.place ? tree.place(artifactId) : openInNewTab(contentUrl)
+      }
       onDragStart={(event) =>
         writeLibraryArtifactDrag(
           event.dataTransfer,
@@ -590,12 +696,34 @@ function FileRow({ file }: { file: LibraryFileNode }) {
     >
       <FileThumbnail file={file} imageUrl={thumbnailUrl} />
       <span {...stylex.props(s.fileCopy)}>
-        <span
-          {...stylex.props(s.fileName, selected ? s.fileNameSelected : null)}
-        >
-          {displayName}
+        {renaming ? (
+          <FolderNameInput
+            initialName={displayName}
+            label={t("files.rename.field")}
+            onDone={(name, refocus) => {
+              void tree.renameArtifact(artifactId, name).then(() => {
+                if (refocus) tree.focusRow(file.key);
+              });
+            }}
+          />
+        ) : (
+          <span
+            {...stylex.props(s.fileName, selected ? s.fileNameSelected : null)}
+          >
+            {displayName}
+          </span>
+        )}
+        <span {...stylex.props(s.fileMeta)}>
+          {libraryFileRowMeta(item).map((fact) => (
+            <span key={fact}>{fact}</span>
+          ))}
+          {used ? (
+            <span data-in-project="" {...stylex.props(s.inProject)}>
+              <Check size={10} strokeWidth={2.5} aria-hidden="true" />
+              {t("files.tag.inProject")}
+            </span>
+          ) : null}
         </span>
-        <span {...stylex.props(s.fileMeta)}>{libraryFileRowMeta(item)}</span>
         {blob ? (
           <span role="status" {...stylex.props(s.fileMeta, s.fileWarning)}>
             <TriangleAlert size={10} aria-hidden="true" />
@@ -606,10 +734,42 @@ function FileRow({ file }: { file: LibraryFileNode }) {
       <span aria-hidden="true" {...stylex.props(s.dragGrip)}>
         <GripVertical size={12} />
       </span>
-      <RowMenu label={`Actions for ${displayName}`} pinned={selected}>
+      {tree.place && !renaming ? (
+        <RowButton
+          label={t("files.row.place", { file: displayName })}
+          onClick={() => tree.place?.(artifactId)}
+        >
+          <SquarePlus size={13} />
+        </RowButton>
+      ) : null}
+      <RowMenu
+        label={t("files.row.menu", { file: displayName })}
+        pinned={selected}
+      >
+        {used && tree.showUses ? (
+          <RowMenuItem
+            icon={Crosshair}
+            label={t("files.action.showUses")}
+            onSelect={() => tree.showUses?.(artifactId)}
+          />
+        ) : null}
+        {tree.place ? (
+          <RowMenuItem
+            icon={SquarePlus}
+            label={t("files.action.place")}
+            onSelect={() => tree.place?.(artifactId)}
+          />
+        ) : null}
+        {tree.useInStep ? (
+          <RowMenuItem
+            icon={SquarePlus}
+            label={t("files.action.useInStep")}
+            onSelect={() => tree.useInStep?.(artifactId)}
+          />
+        ) : null}
         <RowMenuItem
-          icon={Download}
-          label="Open original"
+          icon={ExternalLink}
+          label={t("files.action.openOriginal")}
           disabled={contentUrl === null}
           onSelect={() => openInNewTab(contentUrl)}
         />
@@ -631,6 +791,20 @@ function FileRow({ file }: { file: LibraryFileNode }) {
           disabled={contentUrl === null}
           onSelect={() => copyLink(contentUrl)}
         />
+        {tree.canEdit ? (
+          <>
+            <RowMenuItem
+              icon={Pencil}
+              label={t("files.action.rename")}
+              onSelect={() => tree.startRenameArtifact(artifactId)}
+            />
+            <RowMenuItem
+              icon={FolderInput}
+              label={t("files.action.moveToFolder")}
+              onSelect={() => tree.requestMoveArtifact(artifactId)}
+            />
+          </>
+        ) : null}
         <RowMenuItem
           icon={Trash2}
           label={
@@ -639,8 +813,8 @@ function FileRow({ file }: { file: LibraryFileNode }) {
               : selected && tree.selectedIds.size >= 2
                 ? // The row is one of several, and this menu would delete them all;
                   // a plain "Delete" would not say so.
-                  `Delete ${tree.selectedIds.size} artifacts`
-                : "Delete"
+                  `Delete ${tree.selectedIds.size} artifacts…`
+                : t("files.action.delete")
           }
           disabled={!tree.canEdit}
           onSelect={() => tree.requestDeleteArtifact(artifactId)}
@@ -775,6 +949,41 @@ function RowMenu({
   );
 }
 
+/** A row's own button beside its ⋯, kept off the row's click and drag. */
+function RowButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  const stop = (event: React.SyntheticEvent) => event.stopPropagation();
+  return (
+    <span
+      onDoubleClick={stop}
+      onKeyDown={stop}
+      onDragStart={stop}
+      {...stylex.props(s.rowMenu)}
+    >
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        tabIndex={-1}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClick();
+        }}
+        {...stylex.props(s.rowMenuTrigger)}
+      >
+        {children}
+      </button>
+    </span>
+  );
+}
+
 function RowMenuItem({
   icon: Icon,
   label,
@@ -877,24 +1086,65 @@ const s = stylex.create({
   count: {
     marginLeft: "auto",
     flexShrink: 0,
-    padding: "1px 6px",
-    borderRadius: "9999px",
-    backgroundColor: tokens.colorSubrailHover,
+    paddingInline: "4px",
     color: tokens.colorMuted,
-    fontSize: "10px",
-    fontWeight: 600,
-    lineHeight: 1.4,
+    fontSize: tokens.fontSizeXs,
     fontVariantNumeric: "tabular-nums",
   },
-  /** A folder's contents, hung from a guide under the folder's chevron. */
+  /** A folder's contents, hung from curved pipes directly under the folder's chevron. */
   group: {
     display: "grid",
-    gap: "2px",
-    marginInlineStart: "12px",
-    paddingInlineStart: "6px",
-    borderInlineStartWidth: 1,
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: tokens.colorSubrailBorder,
+    gap: 0,
+    marginInlineStart: "11.5px",
+  },
+  pipeItem: {
+    display: "grid",
+    gridTemplateColumns: "12px minmax(0, 1fr)",
+    alignItems: "stretch",
+  },
+  pipeBody: {
+    minWidth: 0,
+    display: "grid",
+  },
+  pipeGutter: {
+    position: "relative",
+    width: "12px",
+    alignSelf: "stretch",
+    flexShrink: 0,
+    pointerEvents: "none",
+  },
+  pipeTrunk: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: "1px",
+    backgroundColor: tokens.colorBorderStrong,
+  },
+  pipeTrunkFull: {
+    bottom: 0,
+  },
+  pipeTrunkCenterHalf: {
+    height: "calc(round(down, 50%, 1px) - 4px)",
+  },
+  pipeTrunkFolderHalf: {
+    height: "9px",
+  },
+  pipeElbow: {
+    position: "absolute",
+    left: 0,
+    width: "10px",
+    height: "6px",
+    overflow: "visible",
+  },
+  pipeElbowCenter: {
+    top: "calc(round(down, 50%, 1px) - 5px)",
+  },
+  pipeElbowFolder: {
+    top: "8px",
+  },
+  pipeElbowStroke: {
+    fill: "none",
+    stroke: tokens.colorBorderStrong,
   },
   fileThumb: {
     position: "relative",
@@ -986,6 +1236,8 @@ const s = stylex.create({
     fontWeight: 600,
   },
   fileMeta: {
+    display: "flex",
+    gap: "8px",
     overflow: "hidden",
     color: tokens.colorMuted,
     fontSize: "10.5px",
@@ -1028,6 +1280,13 @@ const s = stylex.create({
     outline: "none",
   },
   rowMenu: { display: "flex", flexShrink: 0 },
+  inProject: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "3px",
+    color: tokens.colorSuccess,
+    fontWeight: 560,
+  },
   /**
    * The row's ⋯. With a mouse it stays out of the way until its row is
    * hovered or keyboard-focused; on touch there is no hover, so it stays.

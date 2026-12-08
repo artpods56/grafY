@@ -168,3 +168,50 @@ export function authorableArtifactTypes(
 ): readonly Pick<ArtifactTypeSpec, "key" | "title" | "authorable">[] {
   return artifactTypes.filter((spec) => spec.authorable === true);
 }
+
+/** The parts of the catalog `typesFromDisabledPacks` reads. */
+export interface PackAwareCatalog {
+  readonly packs: readonly {
+    readonly slug: string;
+    readonly subscribed: boolean;
+    readonly always_on: boolean;
+  }[];
+  readonly nodes: readonly {
+    readonly pack_slugs: readonly string[];
+    readonly inputs: readonly {
+      readonly artifact_type?: ArtifactTypeSpec["key"] | null;
+    }[];
+    readonly outputs: readonly {
+      readonly artifact_type?: ArtifactTypeSpec["key"] | null;
+    }[];
+  }[];
+}
+
+/**
+ * The type keys only switched-off Packs use (tour #36): every node that reads
+ * or writes the type belongs to Packs this Workspace has not turned on. A type
+ * no node names, or one any enabled (or Pack-less) node names, stays.
+ */
+export function typesFromDisabledPacks(
+  catalog: PackAwareCatalog,
+): ReadonlySet<string> {
+  const enabled = new Set(
+    catalog.packs
+      .filter((pack) => pack.subscribed || pack.always_on)
+      .map((pack) => pack.slug),
+  );
+  const used = new Set<string>();
+  const usedWhenEnabled = new Set<string>();
+  for (const node of catalog.nodes) {
+    const on =
+      node.pack_slugs.length === 0 ||
+      node.pack_slugs.some((slug) => enabled.has(slug));
+    for (const port of [...node.inputs, ...node.outputs]) {
+      if (!port.artifact_type) continue;
+      const key = artifactTypeKey(port.artifact_type);
+      used.add(key);
+      if (on) usedWhenEnabled.add(key);
+    }
+  }
+  return new Set([...used].filter((key) => !usedWhenEnabled.has(key)));
+}

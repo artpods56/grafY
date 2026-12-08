@@ -240,4 +240,41 @@ describe("useOutputPortClick", () => {
       0.8,
     );
   });
+
+  it("opens Review for a reviewable output instead of revealing a card", () => {
+    const canvas = handle();
+    const selectOnly = vi.fn();
+    const placeOutputCard = vi.fn(() => null);
+    const beforeReveal = vi.fn();
+    const openReview = vi.fn(() => true);
+    const { click } = mount({
+      artifactViewers: viewers([viewer("card")], [link("card", "text")]),
+      cards: [STEP],
+      canvasSelection: { selectOnly },
+      cellCanvasHandle: canvas,
+      placeOutputCard,
+      beforeReveal,
+      openReview,
+    });
+    click();
+    expect(openReview).toHaveBeenCalledWith(STEP.id, TEXT);
+    expect(beforeReveal).not.toHaveBeenCalled();
+    expect(selectOnly).not.toHaveBeenCalled();
+    expect(placeOutputCard).not.toHaveBeenCalled();
+  });
+
+  it("keeps reveal for an output Review does not read", () => {
+    const canvas = handle();
+    const selectOnly = vi.fn();
+    const { click } = mount({
+      artifactViewers: viewers([viewer("card")], [link("card", "text")]),
+      cards: [STEP],
+      canvasSelection: { selectOnly },
+      cellCanvasHandle: canvas,
+      placeOutputCard: vi.fn(() => null),
+      openReview: () => false,
+    });
+    click();
+    expect(selectOnly).toHaveBeenCalledWith({ viewerIds: ["card"] });
+  });
 });

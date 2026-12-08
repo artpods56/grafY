@@ -12,6 +12,7 @@ import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { CellCardModel } from "../../cell-canvas/cell-model";
 import {
   libraryNameForCard,
+  outputCardReviewTarget,
   useCardCommands,
   type CardCommandProps,
   type CardCommandsDeps,
@@ -415,5 +416,42 @@ describe("useCardCommands", () => {
       now: new Date("2026-04-12T00:00:00Z"),
     });
     expect(name).toBe("System Prompt");
+  });
+});
+
+describe("outputCardReviewTarget", () => {
+  const feed = {
+    id: "feed",
+    source: "read",
+    target: "card",
+    data: { sourcePortName: "text" },
+  } as unknown as ArtifactViewerEdge;
+  const nodes = [
+    {
+      id: "read",
+      data: {
+        run: {
+          outputs: [
+            {
+              port: "text",
+              artifacts: [{ artifact_id: "a1" }, { artifact_id: "a2" }],
+            },
+          ],
+        },
+      },
+    },
+  ] as unknown as Parameters<typeof outputCardReviewTarget>[3];
+
+  it("finds the step output and the item the card shows", () => {
+    expect(outputCardReviewTarget("card", "a2", [feed], nodes)).toEqual({
+      nodeId: "read",
+      port: "text",
+      index: 1,
+    });
+    expect(outputCardReviewTarget("card", "zz", [feed], nodes)?.index).toBe(0);
+  });
+
+  it("is null for a card no step feeds (it keeps today's editor)", () => {
+    expect(outputCardReviewTarget("other", "a1", [feed], nodes)).toBeNull();
   });
 });

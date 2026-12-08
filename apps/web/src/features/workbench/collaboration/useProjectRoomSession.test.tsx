@@ -183,6 +183,8 @@ function instanceState(
     fingerprint: `fp-${graphId}-${nodeId}-${state}`,
     last_result_fingerprint: null,
     error: null,
+    error_code: null,
+    error_detail: null,
     ...overrides,
   };
 }
@@ -554,6 +556,41 @@ it("keeps ordered, project-scoped progress and starts a fresh history each compu
       ?.entries.map(({ current }) => current),
   ).toEqual([0]);
   expect(room().nodeProgress.get(key)?.omittedCount).toBe(0);
+});
+
+it("keeps a mapped step's item count apart from its items' own frames", async () => {
+  const { room, push } = await openRoom();
+  const instance = instanceKey(GRAPH_ID, "read");
+  const base = {
+    protocol_version: 1,
+    type: "node.progress",
+    instance,
+    fingerprint: "read-fingerprint",
+    computation_id: "read",
+    current: null,
+    total: null,
+  };
+  await push({
+    ...base,
+    sequence: 1,
+    message: "items",
+    unit: "items",
+    current: 57,
+    total: 200,
+    invocation_path: [],
+  });
+  for (let sequence = 2; sequence <= 26; sequence += 1) {
+    await push({
+      ...base,
+      sequence,
+      message: `Reading page ${sequence}`,
+      invocation_path: [sequence],
+    });
+  }
+  const history = room().nodeProgress.get(instanceKeyText(instance));
+  expect(history?.items).toMatchObject({ current: 57, total: 200 });
+  expect(history?.entries).toHaveLength(20);
+  expect(history?.entries.every((entry) => entry.unit !== "items")).toBe(true);
 });
 
 it("hydrates node progress from room.ready and drops it when the next ready does not carry it", async () => {

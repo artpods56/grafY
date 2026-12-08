@@ -72,6 +72,7 @@ const input: Port = {
 };
 const spec: NodeSpec = {
   pack_slugs: [],
+  task_slugs: [],
   role: "operator",
   operator_id: "test.text",
   operator_version: 1,
@@ -102,6 +103,8 @@ const pictureType = (
 });
 
 const registry: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [],
   nodes: [spec],
   artifact_types: [
@@ -264,11 +267,11 @@ describe("buildWorkbenchCellScene", () => {
       runDisabledReason,
     });
   it.each([
-    ["queued", "working", "Queued"],
-    ["running", "working", "Running"],
-    ["fresh", "done", "Fresh"],
-    ["stale", "idle", "Stale"],
-    ["failed", "error", "Error"],
+    ["queued", "working", "Waiting"],
+    ["running", "working", "Working"],
+    ["fresh", "done", "Up to date"],
+    ["stale", "idle", "Out of date"],
+    ["failed", "error", "Failed"],
   ] as const)(
     "maps %s room state to the card",
     (state, status, statusLabel) => {
@@ -282,6 +285,22 @@ describe("buildWorkbenchCellScene", () => {
       });
     },
   );
+  it("reads a never-run stale step as Not run yet", () => {
+    const fresh = buildWorkbenchCellScene({
+      document: graph,
+      registry,
+      presentation,
+      nodes: [sourceNode, targetNode],
+      nodeInstanceStates: {
+        source: { ...instance, state: "stale", last_result_fingerprint: null },
+      },
+      collapsedAppendices: new Set(),
+      canRun: true,
+    });
+    expect(fresh.surfaceById.source).toMatchObject({
+      statusLabel: "Not run yet",
+    });
+  });
   it("explains a blocked run on the operator surface only while running is unavailable", () => {
     const reason = "Save the graph before running it.";
     expect(scene("fresh", false, reason).surfaceById.source).toMatchObject({
@@ -322,8 +341,8 @@ describe("buildWorkbenchCellScene", () => {
         kind: "error",
         title: "Run failed",
         collapsed: true,
-        summaryText: "Broken",
-        errorText: "Broken",
+        summaryText: expect.stringMatching(/: Broken$/),
+        errorText: expect.stringMatching(/: Broken$/),
         kindBadge: "Error",
         heightCells: 4,
       },
@@ -541,6 +560,19 @@ describe("buildWorkbenchCellScene", () => {
       registry: null,
     });
     expect(noCatalog?.outputs?.[0]?.typeLabel).toBe("text.markdown@1");
+
+    // A port with corrections says where the corrected text is (§8.3).
+    const corrected = buildAppendixSpec({
+      node: ocrNode,
+      status: "done",
+      registry: ocrRegistry,
+      corrected: new Map([
+        ["markdown", { count: 12, stepTitle: "Corrections" }],
+      ]),
+    });
+    expect(corrected?.outputs?.[0]?.label).toBe(
+      "Transcription · ✎ 12 corrected · in Corrections",
+    );
 
     // 1 output port sizes expanded height to 3 cells (header + 1 row, no extra padding).
     const singleOutputNode: WorkflowNode = {
@@ -770,6 +802,66 @@ describe("buildWorkbenchCellScene", () => {
     }).surfaceById.source;
     expect(otherTrail).not.toHaveProperty("progress");
     expect(otherTrail).toMatchObject({ canCancel: false });
+  });
+
+  it("counts a mapped step from its items frame and keeps inner frames in the trail", () => {
+    const key = instanceKeyText({
+      project_id: "project",
+      graph_id: "graph",
+      call_path: [],
+      node_id: "source",
+      map_index: null,
+    });
+    const inner = {
+      sequence: 40,
+      message: "Calling the model",
+      current: 1,
+      total: 3,
+      fingerprint: "instance",
+    };
+    const items = {
+      sequence: 39,
+      message: "items",
+      current: 57,
+      total: 200,
+      fingerprint: "instance",
+    };
+    const scene = (fingerprint: string) =>
+      buildWorkbenchCellScene({
+        document: graph,
+        registry,
+        presentation,
+        nodes: [
+          { ...sourceNode, data: { ...sourceNode.data, run } },
+          targetNode,
+        ],
+        nodeInstanceStates: {
+          source: { ...instance, state: "running", fingerprint, error: null },
+        },
+        collapsedAppendices: new Set(),
+        canRun: true,
+        liveRun: {
+          projectId: "project",
+          graphId: "graph",
+          callPath: [] as readonly string[],
+          progress: new Map([[key, { entries: [inner], items }]]),
+          runs: [],
+          cancellingRunIds: new Set<string>(),
+          canCancelRun: false,
+          onCancelNodeRun: () => {},
+        },
+      }).surfaceById.source;
+
+    expect(scene("instance")).toMatchObject({
+      progress: {
+        latestMessage: "Working",
+        current: 57,
+        total: 200,
+        recentMessages: [{ sequence: 40, message: "Calling the model" }],
+      },
+    });
+    // A count left from an earlier fingerprint is not this run's.
+    expect(scene("next")).not.toHaveProperty("progress");
   });
 
   it("cancels the sole run from an upstream node and refuses a second cancel", () => {

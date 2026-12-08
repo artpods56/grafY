@@ -163,7 +163,7 @@ export function useCanvasMenuTrigger(
     let opened = false;
     const timer = window.setTimeout(() => {
       opened = true;
-      onOpenRef.current({ point: start, target: menuTarget });
+      onOpenRef.current({ point: start, target: menuTarget, touch: true });
       navigator.vibrate?.(10);
     }, TOUCH_LONG_PRESS_MS);
     // Every way a press ends also ends its timer.

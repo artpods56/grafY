@@ -1,18 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
-import { Toast } from "@base-ui/react/toast";
 
-import { ExecutionHistoryDrawer } from "../execution/ExecutionHistoryDrawer";
-import { WorkbenchSidePanel } from "../artifacts/side-panel/WorkbenchSidePanel";
-import {
-  useWorkbenchSidePanel,
-  type SidePanelViewId,
-} from "../artifacts/side-panel/workbench-side-panel-state";
-import { GraphRoomRecoveryNotice } from "../collaboration/GraphRoomRecoveryNotice";
-import type { GlobalIssue } from "./GlobalIssueToastList";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
 import {
   selectionLinkCapability,
@@ -22,11 +13,33 @@ import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLink
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
 import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
 import { workbenchStyles as s } from "./Workbench.styles";
-import { COMPACT_CANVAS_QUERY } from "./canvas-host/fit-obstacles";
+import { ActivityBar } from "./activity-bar/ActivityBar";
+import { WorkbenchLayout, WorkbenchSkeleton } from "./layout/WorkbenchLayout";
+import { layoutStyles } from "./layout/layout.styles";
+import { PanelHost } from "./panels/PanelHost";
+import { useWorkbenchPanel } from "./panels/panel-state";
+import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
+import { ModeSwitch } from "./project-bar/ModeSwitch";
+import { ReviewMode } from "./review/ReviewMode";
+import type { ReviewFilter } from "./review/review-reducer";
+import { defaultReviewTarget } from "./review/reviewable";
+import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
+import { useOutputHistory } from "./review/use-output-history";
+import {
+  graphReviewableOutputs,
+  reviewableSteps,
+  useReviewSession,
+} from "./review/useReviewSession";
+import { useReviewRoute } from "./review/use-review-route";
+import type { PanelView } from "./panels/panel-views";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
+import { AddFilesDialog } from "./dialogs/AddFilesDialog";
 import { DialogHost } from "./dialogs/DialogHost";
+import { canPickFolders, entriesFromFileList } from "./dialogs/dropped-files";
+import { UseInStepDialog } from "./dialogs/UseInStepDialog";
+import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
 import { collectMenuEntry } from "./session/selection-model";
 import { useSelectionModel } from "./session/useSelectionModel";
 import {
@@ -34,44 +47,127 @@ import {
   type ActiveArtifactViewerActivity,
 } from "./session/useWorkbenchSession";
 import { EmptyProjectPanel } from "./layout/EmptyProjectPanel";
-import { NoticeHost } from "./notices/NoticeHost";
-import { SelectionBar } from "./toolbar/SelectionBar";
-import { ToolDock } from "./toolbar/ToolDock";
+import { createNoticeManager, NoticeHost } from "./notices/NoticeHost";
 import {
-  CanvasContextMenu,
-  type CanvasMenuActions,
-  type CanvasMenuSelection,
-} from "./canvas-menu/CanvasContextMenu";
+  issueNotices,
+  linkedViewNotice,
+  noticeKey,
+  noticeToast,
+  type NoticeAction,
+  runOutcomeInView,
+  undoNotice,
+  type Notice,
+  noticeTone,
+} from "./notices/notice-model";
+import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
+import { CanvasDock } from "./toolbar/CanvasDock";
+import { CanvasContextMenu } from "./canvas-menu/CanvasContextMenu";
+import { ShortcutsDialog } from "./commands/ShortcutsDialog";
+import {
+  useWorkbenchCommands,
+  type CommandHandlers,
+} from "./commands/useWorkbenchCommands";
 import type { CanvasMenuRequest } from "./canvas-menu/canvas-menu-target";
 import { useCanvasMenuTrigger } from "./canvas-menu/useCanvasMenuTrigger";
 import { createUuid } from "@/features/workbench/authoring/uuid";
-import { usePublishWorkbenchChrome } from "./WorkbenchChromeContext";
 import { useSharedViewLink } from "./useSharedViewLink";
-import { renameProjectRemote } from "@/features/workspaces/graph-actions";
-import type { SavedGraphSummary } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import {
+  sessionDisplayName,
+  sessionInitials,
+  useWorkspaceContext,
+} from "@/features/workspaces/WorkspaceLayout";
+import { FeedbackControl } from "@/features/workspaces/FeedbackControl";
+import { FlaskConical, SlidersHorizontal } from "lucide-react";
+import { t } from "@/lib/i18n";
+import { ConfirmDialog } from "./dialogs/ConfirmDialog";
+import { CopyLinkDialog } from "./dialogs/CopyLinkDialog";
+import { ProjectBar } from "./project-bar/ProjectBar";
+import { VersionHistoryDialog } from "./project-bar/VersionHistoryDialog";
+import { syncStatus } from "./project-bar/sync-status-model";
+import { useGraphMenu } from "./project-bar/use-graph-menu";
+import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
+import {
+  libraryFoldersApi,
+  markProjectOpened,
+  type GraphDefinition,
+  type LibraryFolder,
+} from "@/lib/api";
 import {
   CanvasLabProvider,
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
 import { PresenceOverlay, toRoomRenameProjectCommand } from "../collaboration";
+import { cardArtifactRefs } from "../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
 import {
   COLLECTION_PORT,
   collectionsWithoutSpare,
 } from "../authoring/collection";
-import { type CanvasFitViewOptions } from "../authoring/types";
-import { workbenchProjectPath } from "../routes";
-import { useOperatorStatus } from "@/hooks/use-api";
-import { useOptionalAuthSession } from "@/features/auth/AuthSessionBoundary";
-import { useMediaQuery } from "@/hooks/use-media-query";
-import { GraphSwitcher } from "../authoring/GraphSwitcher";
-import { CanvasZoomControls } from "../cell-canvas/CanvasZoomControls";
-import { cardWorldRect } from "../cell-canvas/cell-model";
 import {
+  isServiceProviderNode,
+  type CanvasFitViewOptions,
+} from "../authoring/types";
+import { workbenchProjectPath, workspaceProjectsPath } from "../routes";
+import { useSettingsRouteActions } from "@/features/workspaces/settings-overlay/use-settings-route";
+import {
+  useMyProjects,
+  useMyWorkspaceInvitations,
+  useOperatorStatus,
+  useProjectSummaryRefresh,
+  useWorkspaceProjects,
+} from "@/hooks/use-api";
+import { useProjectActions } from "@/features/workspaces/project-action-dialogs";
+import {
+  downloadProjectFile,
+  projectActionPermissions,
+} from "@/features/workspaces/project-actions";
+import {
+  useAuthSession,
+  useOptionalAuthSession,
+} from "@/features/auth/AuthSessionBoundary";
+import { CanvasZoomControls } from "./canvas-host/CanvasZoomControls";
+import {
+  fitObstacles,
+  revealShift,
+  visibleBand,
+} from "./canvas-host/fit-obstacles";
+import { CanvasActionSheet } from "./canvas-menu/CanvasActionSheet";
+import { AddSheet } from "./compact/AddSheet";
+import { CompactTabBar } from "./compact/CompactTabBar";
+import { MoreSheet } from "./compact/MoreSheet";
+import { ProjectSheet } from "./compact/ProjectSheet";
+import { SelectionActionBar } from "./compact/SelectionActionBar";
+import { compactStyles } from "./compact/compact.styles";
+import { AddKeyDialog, type AddKeyTarget } from "./dialogs/AddKeyDialog";
+import { BeforeYouRun } from "./run/BeforeYouRun";
+import { LargeRunDialog, type LargeRun } from "./run/LargeRunDialog";
+import { RunButton } from "./run/RunButton";
+import { RunProgressLine } from "./run/RunProgressLine";
+import { RunStrip } from "./run/RunStrip";
+import { itemsProgressFor } from "./run/item-progress";
+import { readFailureCopy } from "./run/read-failure";
+import { failureSettingsSection } from "./run/failure-copy";
+import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
+import { useRunFlow } from "./run/use-run-flow";
+import { useStepsPanel } from "./panels/steps/use-steps-panel";
+import { useFilesPanel } from "./panels/files/use-files-panel";
+import type { CommandId } from "./commands/registry";
+import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
+import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
+import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
+import {
+  activeRunForNode,
   DEFAULT_CELL_CLEANUP_PARAMS,
   partitionCellSelection,
 } from "./workbench-cell-canvas";
+import { CanvasCleanupPopover } from "./CanvasCleanupPopover";
 import { useArtifactCardCommands } from "./workbench-artifact-cards";
+
+const NO_CARDS: readonly CellCardModel[] = [];
+const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
+const NO_GRAPHS: readonly GraphDefinition[] = [];
+const NO_FOLDERS: readonly LibraryFolder[] = [];
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -95,9 +191,17 @@ export function Workbench(props: WorkbenchProps) {
   const userId = useOptionalAuthSession()?.session?.user_id;
   const { data: operatorStatus } = useOperatorStatus(userId);
   return (
-    <React.Suspense fallback={null}>
+    <React.Suspense fallback={<WorkbenchSkeleton />}>
       <CanvasLabProvider operator={operatorStatus?.is_operator === true}>
-        <WorkbenchBody {...props} />
+        <WorkbenchBody
+          {...props}
+          // Layout settings and the Canvas lab: Operators, and every dev build.
+          devTools={
+            operatorStatus?.is_operator === true ||
+            process.env.NODE_ENV !== "production"
+          }
+          operator={operatorStatus?.is_operator === true}
+        />
       </CanvasLabProvider>
     </React.Suspense>
   );
@@ -107,11 +211,13 @@ function WorkbenchBody({
   workspaceId,
   workspaceSlug,
   initialProjectId,
-}: WorkbenchProps) {
+  devTools,
+  operator,
+}: WorkbenchProps & { devTools: boolean; operator: boolean }) {
   // The address names a Project; the Graphs live inside it.
   const projectId = initialProjectId;
   const { mutate: mutateCache } = useSWRConfig();
-  const [toastManager] = React.useState(() => Toast.createToastManager());
+  const [toastManager] = React.useState(createNoticeManager);
   const {
     enabled: canvasLabEnabled,
     settings: cellLook,
@@ -173,8 +279,8 @@ function WorkbenchBody({
     canManageSecrets,
     canStartRun,
     canCancelRun,
-    canDeleteProject,
-    managePacksHref,
+    canManagePacks,
+    packsSettingsHref,
     credentialsSettingsHref,
   } = permissions;
   const {
@@ -192,9 +298,6 @@ function WorkbenchBody({
     libraryOpen,
     libraryInsertAt,
     setLibraryOpen,
-    toggleLibrary,
-    shapesMenuOpen,
-    toggleShapesMenu,
     canvasMenu,
     openContextMenu,
     closeContextMenu,
@@ -205,9 +308,6 @@ function WorkbenchBody({
     setPendingConnectionRoute,
     pendingFolderDrop,
     setPendingFolderDrop,
-    runsTarget,
-    openRuns,
-    closeRuns,
   } = shellUi;
   const {
     nodeSecretStatuses,
@@ -230,12 +330,9 @@ function WorkbenchBody({
     isDirty,
     saving,
     openingGraphId,
-    deletingGraphId,
     persistenceError,
     dismissPersistenceError,
     refreshSavedGraphs,
-    saveCurrentGraph,
-    removeSavedGraph,
     projectRoom,
     openGraphId,
     projectReadiness,
@@ -253,6 +350,9 @@ function WorkbenchBody({
     onCanvasPointerMove,
     onCanvasPointerLeave,
     onDragCardsProgress,
+    leaveRequest,
+    guardLeave,
+    resolveLeave,
   } = sync;
   const canSubmitRoomCommands = projectRoom.canSubmitCommands;
   const submitRoomBatch = projectRoom.submitCommands;
@@ -267,23 +367,18 @@ function WorkbenchBody({
     openGraphRuns,
     cancellingRunIds,
     cancelGraphRun,
+    cancelCurrentRun,
+    stopping,
+    progressSnapshot,
+    outcome: runOutcome,
+    clearOutcome: clearRunOutcome,
+    ownRun,
+    activeRuns,
   } = run;
   const cleanupWrapRef = React.useRef<HTMLDivElement | null>(null);
   const canvasSectionRef = React.useRef<HTMLElement>(null);
   const [viewportZoom, setViewportZoom] = React.useState(1);
-  const sidePanel = useWorkbenchSidePanel();
-  const executionHistoryReturnFocusRef = React.useRef<HTMLElement | null>(null);
-
-  const openProjectInNewTab = React.useCallback(() => {
-    if (!projectId) return;
-    // Internal route: workbenchProjectPath() returns a same-origin path from encoded params.
-    // pi-lens-ignore: no-open-redirect
-    window.open(
-      workbenchProjectPath(workspaceSlug, projectId),
-      "_blank",
-      "noopener,noreferrer",
-    );
-  }, [projectId, workspaceSlug]);
+  const panel = useWorkbenchPanel();
 
   React.useEffect(() => {
     // Refit when the graph or canvas changes, leaving the camera alone during edits.
@@ -299,6 +394,12 @@ function WorkbenchBody({
       toastManager.add(toast),
     [toastManager],
   );
+  const router = useRouter();
+  const settingsRoute = useSettingsRouteActions();
+  const { workspace, workspaces } = useWorkspaceContext();
+  const [manualCopyHref, setManualCopyHref] = React.useState<string | null>(
+    null,
+  );
   // Declared after the refit above so a shared camera lands after it, not under it.
   const { copyViewLink } = useSharedViewLink({
     canvas: cellCanvasHandle,
@@ -307,6 +408,8 @@ function WorkbenchBody({
     openGraphId,
     loading: openingGraphId !== null,
     openGraph: openProjectGraph,
+    workspaceName: workspaceCrumbLabel(workspace),
+    onManualCopy: setManualCopyHref,
     notify: showToast,
   });
 
@@ -326,11 +429,7 @@ function WorkbenchBody({
   });
   const {
     selectedCall,
-    selectedNodeCount,
-    selectedWorkflowCount,
-    selectedViewerCount,
     selectedForegroundCount,
-    foregroundCardCount,
     selectedArtifactCards,
     collectedArtifactRefs,
     collectsIntoSequence,
@@ -341,45 +440,101 @@ function WorkbenchBody({
     canCleanUpCanvas,
     canTidySelection,
   } = selection;
-  const globalIssues = React.useMemo<GlobalIssue[]>(() => {
-    const issues: GlobalIssue[] = [];
-    if (registryError) {
-      issues.push({
-        id: "registry",
-        title: "Registry",
-        message:
-          registryError instanceof Error
-            ? registryError.message
-            : "The live node registry is unavailable.",
-      });
+
+  // The project bar (§4 F1–F3).
+  const canSwitchGraph = !running && !isDirty;
+  const graphMenu = useGraphMenu({
+    graphs: projectRoom.head?.document.graphs ?? [],
+    openGraphId,
+    canEdit: canSubmitRoomCommands && !running,
+    canSwitch: canSwitchGraph,
+    selectedCall,
+    callTrail,
+    addGraph: addProjectGraph,
+    renameGraph: renameProjectGraph,
+    duplicateGraph: duplicateProjectGraph,
+    removeGraph: removeProjectGraph,
+    openGraph: openProjectGraph,
+    openCall,
+    backFromCall,
+  });
+  // A saved Project's name lives on the room head; the draft's is the canvas
+  // document's, which the first save gives the new Project.
+  const projectName =
+    projectId === null ? graphName : savedProjectName || graphName;
+  const canRenameProject =
+    projectId === null
+      ? localAuthoringEnabled
+      : canEditProject && canSubmitRoomCommands;
+  const renameProject = (name: string) => {
+    if (projectId === null) {
+      setGraphName(name);
+      return;
     }
-    if (persistenceError) {
-      issues.push({
-        // The id is the toast's, whose owner still names this channel "graph".
-        id: "graph",
-        title: "Save",
-        message: persistenceError,
-      });
-    }
-    if (runError) {
-      issues.push({
-        id: "run",
-        title: "Run",
-        message: runError,
-      });
-    }
-    return issues;
-  }, [persistenceError, registryError, runError]);
-  const dismissGlobalIssue = React.useCallback(
-    (issue: GlobalIssue) => {
-      if (issue.id === "graph") {
-        dismissPersistenceError(issue.message);
-      }
-      if (issue.id === "run") {
-        dismissRunError(issue.message);
-      }
-    },
-    [dismissPersistenceError, dismissRunError],
+    if (!canSubmitRoomCommands) return;
+    // F1: the room's own command, so every open tab sees the new name.
+    void submitRoomBatch([
+      toRoomRenameProjectCommand(name, savedProjectName),
+    ]).then(
+      () => refreshSavedGraphs(),
+      (error: unknown) =>
+        setRunError(
+          error instanceof Error
+            ? error.message
+            : "The project could not be renamed.",
+        ),
+    );
+  };
+  const projectSyncStatus = syncStatus({
+    draft: projectId === null,
+    saving,
+    viewer: projectId !== null && !canEditProject,
+    roomStatus: projectRoom.status,
+    pendingCount: projectRoom.pendingCommandCount,
+    hasPending: projectRoom.hasPendingCommands,
+  });
+  const { data: workspaceProjects } = useWorkspaceProjects(workspace.id);
+  const recentProjects = React.useMemo(
+    () =>
+      [...(workspaceProjects?.projects ?? [])]
+        .filter((project) => project.id !== projectId)
+        .sort(
+          (left, right) =>
+            Date.parse(right.updated_at) - Date.parse(left.updated_at),
+        )
+        .slice(0, 8)
+        .map((project) => ({
+          id: project.id,
+          name: project.name,
+          href: workbenchProjectPath(workspaceSlug, project.id),
+        })),
+    [projectId, workspaceProjects, workspaceSlug],
+  );
+  const navigateAway = React.useCallback(
+    (href: string) => guardLeave(() => router.push(href)),
+    [guardLeave, router],
+  );
+  // Projects sorts by when each was last opened.
+  React.useEffect(() => {
+    if (projectId === null) return;
+    markProjectOpened(workspaceId, projectId).catch(() => undefined);
+  }, [projectId, workspaceId]);
+  const standingIssues = React.useMemo(
+    () =>
+      issueNotices(
+        { registryError, persistenceError, runError },
+        {
+          onDismissSave: dismissPersistenceError,
+          onDismissRun: dismissRunError,
+        },
+      ),
+    [
+      dismissPersistenceError,
+      dismissRunError,
+      persistenceError,
+      registryError,
+      runError,
+    ],
   );
   const cardCommands = useArtifactCardCommands({
     applyAuthoringCommands,
@@ -537,7 +692,7 @@ function WorkbenchBody({
     canStartRun,
     canCancelRun,
     credentialsSettingsHref,
-    managePacksHref,
+    packsSettingsHref,
     activeGraph,
     callTrail,
     nodeProgress: projectRoom.nodeProgress,
@@ -552,9 +707,197 @@ function WorkbenchBody({
     updateConfigPatch,
   });
   const { cellScene } = scene;
+  const fileDialogs = useFilesDialogs({
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    registry: registry ?? null,
+  });
+  const libraryTree = useSWR(["library-tree", workspaceId], () =>
+    libraryFoldersApi.listTree(workspaceId),
+  );
+  // --- Review (§8): its route, what it reads, and the ways in --------------
+  const reviewOutputs = React.useMemo(
+    () => graphReviewableOutputs(nodes, edges, registry?.artifact_types ?? []),
+    [edges, nodes, registry],
+  );
+  // The open Graph's steps with the output Review opens, for the Runs
+  // panel's "What changed" (B7).
+  const historySteps = React.useMemo(
+    () =>
+      reviewableSteps(nodes, edges).map((step) => ({
+        nodeId: step.id,
+        reviewPort:
+          reviewOutputs.find((output) => output.nodeId === step.id)?.port ??
+          null,
+      })),
+    [edges, nodes, reviewOutputs],
+  );
+  const isReviewable = React.useCallback(
+    (nodeId: string, port: string) =>
+      reviewOutputs.some(
+        (output) => output.nodeId === nodeId && output.port === port,
+      ),
+    [reviewOutputs],
+  );
+  const documentLoaded = scene.cellScene !== null;
+  const reviewRoute = useReviewRoute({
+    isKnown: (nodeId) =>
+      documentLoaded ? nodes.some((node) => node.id === nodeId) : null,
+    onMissing: () =>
+      toastManager.add({ title: t("review.missing"), type: "info" }),
+  });
+  const reviewTarget = reviewRoute.target;
+  const { dismiss: dismissReview } = reviewRoute;
+  // The empty Review is held for the Graph it opened in, so switching Graph
+  // closes it without an effect.
+  const [emptyReviewGraph, setEmptyReviewGraph] = React.useState<string | null>(
+    null,
+  );
+  const emptyReviewOpen =
+    emptyReviewGraph !== null && emptyReviewGraph === openGraphId;
+  const setEmptyReviewOpen = (open: boolean) =>
+    setEmptyReviewGraph(open ? openGraphId : null);
+  const [reviewFilter, setReviewFilter] = React.useState<ReviewFilter>("all");
+  // Duplicate & Edit on an output card opens Review in the editor (§8.1).
+  const [reviewEdit, setReviewEdit] = React.useState(false);
+  const reviewOpen = reviewTarget !== null || emptyReviewOpen;
+  // The last output reviewed in each Graph: where the mode switch returns.
+  const lastReviewedRef = React.useRef(
+    new Map<string, { nodeId: string; port: string }>(),
+  );
+  React.useEffect(() => {
+    if (!reviewTarget || !openGraphId) return;
+    lastReviewedRef.current.set(openGraphId, {
+      nodeId: reviewTarget.nodeId,
+      port: reviewTarget.port,
+    });
+  }, [openGraphId, reviewTarget]);
+  // Switching Graph closes Review by replace (§2.3 rule 3).
+  const reviewGraphRef = React.useRef(openGraphId);
+  React.useEffect(() => {
+    if (reviewGraphRef.current === openGraphId) return;
+    const previous = reviewGraphRef.current;
+    reviewGraphRef.current = openGraphId;
+    // The open Graph arriving on load is not a switch: a reloaded Review
+    // stays open (§8.1).
+    if (previous !== null) dismissReview();
+  }, [dismissReview, openGraphId]);
+  const openReviewAt = React.useCallback(
+    (
+      nodeId: string,
+      port: string,
+      options: {
+        focusOwnsEntry?: boolean;
+        filter?: ReviewFilter;
+        edit?: boolean;
+        index?: number;
+        /** `previous` or a history entry: open in Compare (§7.6). */
+        compare?: string;
+        /** A history entry, shown read-only (Runs' Open output). */
+        history?: string;
+      } = {},
+    ) => {
+      setReviewFilter(options.filter ?? "all");
+      setReviewEdit(options.edit ?? false);
+      setEmptyReviewGraph(null);
+      reviewRoute.open(
+        {
+          nodeId,
+          port,
+          ...(options.index ? { index: options.index } : {}),
+          compare: options.compare ?? null,
+          history: options.history ?? null,
+        },
+        { focusOwnsEntry: options.focusOwnsEntry },
+      );
+    },
+    [reviewRoute],
+  );
+  const openReviewFromCard = React.useCallback(
+    (
+      stepId: string,
+      output: { readonly port: string },
+      focusOwnsEntry: boolean,
+    ) => {
+      if (!isReviewable(stepId, output.port)) return false;
+      openReviewAt(stepId, output.port, { focusOwnsEntry });
+      return true;
+    },
+    [isReviewable, openReviewAt],
+  );
+
+  const openReviewToEdit = React.useCallback(
+    (stepId: string, port: string, index: number, focusOwnsEntry: boolean) => {
+      if (!isReviewable(stepId, port)) return false;
+      openReviewAt(stepId, port, { focusOwnsEntry, edit: true, index });
+      return true;
+    },
+    [isReviewable, openReviewAt],
+  );
+
+  const closeReview = () => {
+    setEmptyReviewOpen(false);
+    if (reviewTarget) reviewRoute.close();
+  };
+  /** Runs `then` once Review's Back has landed, so its entry is gone first. */
+  const leaveReviewThen = (then: () => void) => {
+    if (!reviewTarget) {
+      setEmptyReviewOpen(false);
+      then();
+      return;
+    }
+    let done = false;
+    const land = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("popstate", land);
+      then();
+    };
+    window.addEventListener("popstate", land);
+    reviewRoute.close();
+    // Closed by replace (a shared link): there is no Back to wait for.
+    if (!new URL(window.location.href).searchParams.get("review")) land();
+  };
+  const reviewOutputTitle = reviewTarget
+    ? (nodes
+        .find((node) => node.id === reviewTarget.nodeId)
+        ?.data.spec.outputs.find((port) => port.name === reviewTarget.port)
+        ?.title ?? reviewTarget.port)
+    : null;
+  const graphTitleName = graphMenu.openGraph?.name ?? t("graph.main");
+  React.useEffect(() => {
+    const previous = document.title;
+    // In Review: "Review · {output} · {Project} — Grafy" (§2.3).
+    const title = reviewOutputTitle
+      ? t("review.title", { output: reviewOutputTitle, project: projectName })
+      : t("app.title.project", {
+          project: projectName,
+          graph: graphTitleName,
+        });
+    const apply = () => {
+      if (document.title !== title) document.title = title;
+    };
+    apply();
+    // The router writes the route's metadata title on every navigation,
+    // including the `?graph=` replace after a save; keep ours on top.
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => {
+      observer.disconnect();
+      document.title = previous;
+    };
+  }, [graphTitleName, projectName, reviewOutputTitle]);
+
   const canvas = useCanvasController({
     workspaceId,
     projectId,
+    projectName,
+    requestAddFiles: fileDialogs.openAddFiles,
     openGraphId,
     registry,
     mutateCache,
@@ -602,14 +945,16 @@ function WorkbenchBody({
     look: cellLook,
     routing: cellRouting,
     updateConfig,
+    openReview: openReviewFromCard,
+    openReviewToEdit: openReviewToEdit,
   });
   const {
     addAnnotation,
     addCatalogNode,
-    canvasCenter,
+    addTaskAssembly,
     cleanup,
-    removeCellElements,
     uploadFilesOntoCanvas,
+    addFilesFrom,
   } = canvas;
 
   rememberCanvasCards(
@@ -662,6 +1007,16 @@ function WorkbenchBody({
     (request: CanvasMenuRequest) => {
       closeGridPanel();
       let { target } = request;
+      if (target.kind === "edge") {
+        // The menu lists the commands for what is held: hold this pipe.
+        canvasSelection.selectOnly(
+          partitionCellSelection(
+            { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
+            authoredDocumentRef.current,
+            artifactViewers,
+          ),
+        );
+      }
       if (target.kind === "node") {
         const nodeId = target.nodeId;
         const selection = selectedNodeIdsRef.current;
@@ -677,6 +1032,9 @@ function WorkbenchBody({
           );
         }
       }
+      // A long press opens an action sheet, which must not sit under
+      // contextual discovery on a phone (§10.8).
+      if (request.touch) closeContextualDiscovery();
       const focused = document.activeElement;
       openContextMenu({
         ...request,
@@ -688,6 +1046,7 @@ function WorkbenchBody({
       artifactViewers,
       authoredDocumentRef,
       canvasSelection,
+      closeContextualDiscovery,
       closeGridPanel,
       openContextMenu,
       selectedNodeIdsRef,
@@ -697,36 +1056,353 @@ function WorkbenchBody({
   const canvasMenuPoint = canvasMenu
     ? (screenToCanvasPoint(canvasMenu.point) ?? null)
     : null;
-  const canvasMenuSelection: CanvasMenuSelection = {
-    count: selectedNodeCount,
-    workflowCount: selectedWorkflowCount,
-    canRun: !selection.runSelectedDisabled,
-    canDuplicate:
-      Boolean(selectedWorkflowCount || selectedViewerCount) &&
-      localAuthoringEnabled,
-    canDelete: canvasReady && selectedNodeCount > 0 && localAuthoringEnabled,
-    collect: collectMenuEntry({
-      collectSpec,
-      collectionSourceCount: selectedCollectionSources.length,
-      collectionDisabledReason,
-      collectsIntoSequence,
-      sequenceValuesKnown: Boolean(collectedArtifactRefs),
-      sequenceArtifactCount: selectedArtifactCards.length,
-      groupingDisabledReason,
-      localAuthoringEnabled,
-    }),
-    canTidy: canTidySelection,
-    canCleanUpCanvas,
-    settings: selection.settingsMenu,
+
+  // --- Commands: one registry for the dock, the menu and the keys (§6) ------
+
+  const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
+  const folderInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [onlySelectedCardId] = selectedNodeIds;
+  const [onlySelectedPipeId] = selectedEdgeIdSet;
+  const cardProps = canvas.canvasProps;
+  const closeFloating = () => {
+    setLibraryOpen(false);
+    setLabPanelOpen(false);
   };
-  const canvasMenuActions: CanvasMenuActions = {
-    searchNodes: () => setLibraryOpen(true, canvasMenuPoint),
-    addNodeHere: (spec) => addCatalogNode(spec, canvasMenuPoint ?? undefined),
-    addAnnotationHere: (kind) =>
-      addAnnotation(kind, canvasMenuPoint ?? undefined),
-    createArtifactHere: () =>
-      canvas.artifactEditor.openCreate(canvasMenuPoint ?? undefined),
-    selectAll: () => {
+  const compact = panel.tier === "compact";
+  const [addSheetOpen, setAddSheetOpen] = React.useState(false);
+  const [moreSheetIds, setMoreSheetIds] = React.useState<
+    readonly CommandId[] | null
+  >(null);
+  const [projectSheetOpen, setProjectSheetOpen] = React.useState(false);
+  /**
+   * On a phone, contextual discovery paints at 85, above every sheet and
+   * dialog, so any sheet or dialog opened from a compact surface closes it
+   * first (§10.8).
+   */
+  const openFromCompact = (open: () => void) => {
+    if (compact) closeContextualDiscovery();
+    open();
+  };
+  const togglePanelView = (view: PanelView) => {
+    closeFloating();
+    openFromCompact(() => panel.toggleView(view));
+  };
+  // --- Run (§7.1–7.4) ---------------------------------------------------------
+
+  const runCallPath = React.useMemo(
+    () => callTrail.map((entry) => entry.nodeId),
+    [callTrail],
+  );
+  const nodeProgress = projectRoom.nodeProgress;
+  // A mapped step's own count (§7.2), read only from its pinned items frame.
+  const itemsOf = React.useCallback(
+    (nodeId: string) =>
+      projectId && openGraphId
+        ? itemsProgressFor(
+            nodeProgress,
+            { projectId, graphId: openGraphId, callPath: runCallPath },
+            nodeId,
+            nodeInstanceStates[nodeId]?.fingerprint,
+          )
+        : null,
+    [nodeInstanceStates, nodeProgress, openGraphId, projectId, runCallPath],
+  );
+  // The Runs panel's per-step bars: each working mapped step under its Run.
+  const itemsByRun = React.useMemo(() => {
+    const out = new Map<
+      string,
+      { nodeId: string; step: string; done: number; total: number }[]
+    >();
+    for (const node of nodes) {
+      if (nodeInstanceStates[node.id]?.state !== "running") continue;
+      const items = itemsOf(node.id);
+      if (!items) continue;
+      const active = activeRunForNode(openGraphRuns, node.id, runCallPath);
+      if (!active) continue;
+      const rows = out.get(active.run_id) ?? [];
+      rows.push({ nodeId: node.id, step: node.data.spec.title, ...items });
+      out.set(active.run_id, rows);
+    }
+    return out;
+  }, [itemsOf, nodeInstanceStates, nodes, openGraphRuns, runCallPath]);
+
+  const runFlow = useRunFlow({
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    savedNodes: activeGraph?.nodes ?? null,
+    nodeSecretStatuses,
+    instanceStates: nodeInstanceStates,
+    surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
+    activeRuns,
+    ownRunId: ownRun?.runId ?? null,
+    running,
+    stopping,
+    progressSnapshot,
+    canStart: canStartRun,
+    draft: projectId === null,
+    canRunNow: canRunSavedGraph && Boolean(registry),
+    itemsOf,
+  });
+  const [preflightOpen, setPreflightOpen] = React.useState(false);
+  const [largeRun, setLargeRun] = React.useState<LargeRun | null>(null);
+  const [addKeyTarget, setAddKeyTarget] = React.useState<AddKeyTarget | null>(
+    null,
+  );
+  const showStep = (nodeId: string) => {
+    canvasSelection.selectOnly({ nodeIds: [nodeId] });
+    fitCanvasView({ nodes: [{ id: nodeId }], padding: 0.3, maxZoom: 1.2 });
+  };
+  const showCard = (cardId: string) => {
+    canvasSelection.selectOnly({ viewerIds: [cardId] });
+    fitCanvasView({ nodes: [{ id: cardId }], padding: 0.3, maxZoom: 1.2 });
+  };
+  const openAddKey = (engineNodeId: string, secretName?: string) => {
+    const engineNode = nodes.find((node) => node.id === engineNodeId);
+    if (!engineNode) return;
+    const key = runFlow.keys[engineNodeId];
+    const name =
+      secretName ??
+      (key && key.kind !== "configured"
+        ? key.secretName
+        : engineNode.data.spec.secret_inputs?.[0]?.name);
+    if (!name) return;
+    openFromCompact(() =>
+      setAddKeyTarget({
+        engineNodeId,
+        engineTitle: engineNode.data.spec.title,
+        secretName: name,
+        spec: engineNode.data.spec,
+      }),
+    );
+  };
+  const pickEngineFor = (nodeId: string, portName?: string) => {
+    let port = portName;
+    if (!port) {
+      const surface = cellScene?.surfaceById[nodeId];
+      if (surface?.kind === "operator") {
+        port = Object.entries(surface.servicePortPrompts ?? {}).find(
+          ([, prompt]) => prompt.mode === "pick",
+        )?.[0];
+      }
+    }
+    if (!port) return;
+    canvasSelection.selectOnly({ nodeIds: [nodeId] });
+    cardProps?.onPickServiceEngine?.(nodeId, port);
+  };
+  const fixBlocker = (block: PreflightBlock, fix: PreflightFix) => {
+    setPreflightOpen(false);
+    if (fix === "step.addKey" && block.engineNodeId) {
+      openAddKey(block.engineNodeId, block.secretName);
+      return;
+    }
+    if (fix === "step.pickEngine") {
+      pickEngineFor(block.nodeId, block.portName);
+      return;
+    }
+    showStep(block.nodeId);
+  };
+  /** The Run button's main action: Before you run, the large-run confirm, then Run. */
+  const startRunFlow = () => {
+    if (!runFlow.model.enabled || runFlow.model.kind !== "run") return;
+    if (runFlow.preflight.blocked.length > 0) {
+      openFromCompact(() => setPreflightOpen(true));
+      return;
+    }
+    if (runFlow.largeRun) {
+      openFromCompact(() => setLargeRun(runFlow.largeRun));
+      return;
+    }
+    runWorkflow("all");
+  };
+  const runReady = () => {
+    if (runFlow.preflight.ready.length === 0) return;
+    runWorkflow("selected", runFlow.preflight.ready);
+  };
+  const stepsPanel = useStepsPanel({
+    workspaceId,
+    document: authoredDocument,
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    artifactCards: artifactViewers.nodes,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    keys: runFlow.keys,
+    blocked: runFlow.preflight.blocked,
+    itemsOf,
+    graphNames: Object.fromEntries(
+      (projectRoom.head?.document.graphs ?? []).map((graph) => [
+        graph.id,
+        graph.name,
+      ]),
+    ),
+    canEdit: canEditProject && localAuthoringEnabled,
+    canStart: canStartRun && !running,
+    canSave: canEditProject,
+    toastManager,
+    mutateCache,
+    showStep,
+    openAddKey,
+    pickEngineFor,
+    runSteps: (ids) => runWorkflow("selected", ids),
+    // Opening focus over Review closes Review first (§2.3 rule 2).
+    openLarge: (nodeId) =>
+      leaveReviewThen(() => canvas.focus.setFocusedCardIds([nodeId])),
+    showRuns: () => panel.openView("runs"),
+    openCall,
+    placeOutput: (nodeId, port) =>
+      cardProps?.onOutputPortClick?.(nodeId, {
+        port,
+        label: port,
+        count: 0,
+        kind: "single",
+        typeLabel: null,
+        artifactIds: [],
+      }),
+    canReview: isReviewable,
+    reviewOutput: (nodeId, port, options) => {
+      const output = port
+        ? { nodeId, port }
+        : reviewOutputs.find((candidate) => candidate.nodeId === nodeId);
+      if (!output || !isReviewable(output.nodeId, output.port)) return;
+      openReviewAt(output.nodeId, output.port, {
+        focusOwnsEntry: canvas.focus.ownsEntry(),
+        filter: options?.failed ? "failed" : "all",
+      });
+    },
+    updateArtifactCardRefs: cardCommands.updateArtifactCardRefs,
+    applyAuthoringCommands,
+    runCommand: (id) => commands.run(id),
+  });
+  const filesPanel = useFilesPanel({
+    workspaceId,
+    projectId,
+    projectName,
+    openGraphId,
+    graphs: projectRoom.head?.document.graphs ?? NO_GRAPHS,
+    openNodes: nodes,
+    openOrigins: authoredDocument.origins,
+    openCards: artifactViewers.nodes,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    itemsOf,
+    registry: registry ?? null,
+    refreshToken: projectRoom.instancesRevision,
+    canEdit: canEditProject && localAuthoringEnabled,
+    uploading: canvasUpload,
+    offline:
+      projectRoom.status === "reconnecting" || projectRoom.status === "stopped",
+    placeItems: canvas.placeLibraryItems,
+    showCard,
+    showStep,
+    openGraph: openProjectGraph,
+    addFiles: () => commands.run("canvas.addFiles"),
+    addFolder: canPickFolders()
+      ? () => {
+          closeFloating();
+          folderInputRef.current?.click();
+        }
+      : null,
+    useInStep: (items, sourceCardId) =>
+      fileDialogs.openUseInStep({
+        refs: items.map(libraryItemRef),
+        sourceCardId: sourceCardId ?? null,
+      }),
+  });
+  const heldOnly =
+    selectedNodeIds.length === 1 ? onlySelectedCardId : undefined;
+  const heldEngineMissingKey = (() => {
+    if (!heldOnly) return null;
+    const own = runFlow.keys[heldOnly];
+    if (own && own.kind === "missing") return heldOnly;
+    return (
+      runFlow
+        .enginesOf(heldOnly)
+        .find((engine) => runFlow.keys[engine.id]?.kind === "missing")?.id ??
+      null
+    );
+  })();
+
+  // Review's ways in that need the selection or the canvas (§8.1).
+  const openReviewMode = () => {
+    const target = defaultReviewTarget(
+      reviewOutputs,
+      openGraphId ? (lastReviewedRef.current.get(openGraphId) ?? null) : null,
+      (id) => Boolean(nodeInstanceStates[id]?.last_result_fingerprint),
+    );
+    if (target) {
+      openReviewAt(target.nodeId, target.port, {
+        focusOwnsEntry: canvas.focus.ownsEntry(),
+      });
+    } else {
+      setEmptyReviewOpen(true);
+    }
+  };
+  const selectionReviewTarget = (() => {
+    if (!onlySelectedCardId || selectedNodeIds.length !== 1) return null;
+    const own = reviewOutputs.find(
+      (output) => output.nodeId === onlySelectedCardId,
+    );
+    if (own) return own;
+    const feed = artifactViewers.edges.find(
+      (edge) => edge.target === onlySelectedCardId,
+    );
+    const port = feed?.data?.sourcePortName;
+    return feed && port && isReviewable(feed.source, port)
+      ? { nodeId: feed.source, port }
+      : null;
+  })();
+
+  const commandHandlers: CommandHandlers = {
+    "mode.review": () => (reviewOpen ? closeReview() : openReviewMode()),
+    "canvas.review": () => {
+      if (selectionReviewTarget) {
+        openReviewAt(selectionReviewTarget.nodeId, selectionReviewTarget.port, {
+          focusOwnsEntry: canvas.focus.ownsEntry(),
+        });
+      }
+    },
+    "canvas.addStep": ({ at }) => {
+      setLabPanelOpen(false);
+      setLibraryOpen(true, at ?? null);
+    },
+    "canvas.addNextStep": () => {
+      // With one card held the picker's step lands one cell to its right.
+      setLabPanelOpen(false);
+      setLibraryOpen(true, null);
+    },
+    "canvas.addFiles": ({ at }) => {
+      closeFloating();
+      fileDropAtRef.current = at ?? null;
+      fileInputRef.current?.click();
+    },
+    "files.useInStep": () => {
+      const card = artifactViewers.nodes.find(
+        (candidate) => candidate.id === onlySelectedCardId,
+      );
+      if (!card) return;
+      fileDialogs.openUseInStep({
+        refs: cardArtifactRefs(card.data.artifactRef),
+        sourceCardId: card.id,
+      });
+    },
+    "canvas.addNote": ({ at }) => addAnnotation("text", at),
+    "canvas.addRectangle": ({ at }) => addAnnotation("rectangle", at),
+    "canvas.addEllipse": ({ at }) => addAnnotation("ellipse", at),
+    "canvas.writeValue": ({ at }) => {
+      closeFloating();
+      canvas.artifactEditor.openCreate(at);
+    },
+    "canvas.tidyUp": () =>
+      cleanup.run(selectedForegroundCount > 1 ? "selected" : "all"),
+    "canvas.selectAll": () => {
       if (!cellScene) return;
       canvasSelection.selectOnly(
         partitionCellSelection(
@@ -739,146 +1415,946 @@ function WorkbenchBody({
         ),
       );
     },
-    cleanUpCanvas: () => cleanup.run("all"),
-    fitView: () => fitCanvasView(WORKBENCH_FIT_VIEW),
-    copyViewLink: copyViewLink ?? undefined,
-    openCanvasLab: canvasLabEnabled ? () => setLabPanelOpen(true) : undefined,
-    runSelection: () => void runWorkflow("selected"),
-    collect: collectSelectedArtifacts,
-    tidy: () => cleanup.run("selected"),
-    duplicate: canvas.duplicateSelectedNodes,
-    copySettings: selection.copySettings,
-    pasteSettings: selection.pasteSettings,
-    remove: canvas.deleteSelectedNodes,
-    fitSelection: () =>
+    "canvas.fit": () => fitCanvasView(WORKBENCH_FIT_VIEW),
+    "canvas.zoomIn": () => cellCanvasHandle?.zoomIn(),
+    "canvas.zoomOut": () => cellCanvasHandle?.zoomOut(),
+    "canvas.zoomReset": () => cellCanvasHandle?.resetZoom(),
+    "canvas.show": () =>
       fitCanvasView({
         nodes: selectedNodeIds.map((id) => ({ id })),
         padding: 0.3,
         maxZoom: 1.2,
       }),
-    deleteEdge: (edgeId) => {
-      if (!canvasReady || !localAuthoringEnabled || running) return;
-      removeCellElements([], [edgeId]);
+    "project.copyLink": () => copyViewLink?.(),
+    "panel.files": () => togglePanelView("files"),
+    "panel.nodes": () => togglePanelView("nodes"),
+    "panel.steps": () => togglePanelView("steps"),
+    "panel.runs": () => togglePanelView("runs"),
+    "panel.toggle": () => {
+      closeFloating();
+      panel.toggle();
     },
-  };
-
-  const sidePanelView = sidePanel.view;
-  const setSidePanelOpen = sidePanel.setOpen;
-  const setSidePanelView = sidePanel.setView;
-  const sidePanelIsOpen = sidePanel.open;
-  const chromeValue = React.useMemo(() => {
-    // The rail's item opens its view, or closes the panel when that view is
-    // already the one showing.
-    const toggleSidePanelView = (view: SidePanelViewId) => {
-      setLibraryOpen(false);
-      setLabPanelOpen(false);
-      if (sidePanelIsOpen && sidePanelView === view) {
-        setSidePanelOpen(false);
-        return;
+    "dev.layoutSettings": () => {
+      closeFloating();
+      closeCanvasPopovers(false);
+      setCleanupPanelOpen(true);
+    },
+    "dev.canvasLab": () => setLabPanelOpen(true),
+    "run.selected": () => void runWorkflow("selected"),
+    "run.outOfDate": startRunFlow,
+    "run.stop": () => void cancelCurrentRun(),
+    "run.retryFailed": () => {
+      if (runFlow.model.retryFailed.length > 0) {
+        runWorkflow("selected", runFlow.model.retryFailed);
       }
-      setSidePanelView(view);
-      setSidePanelOpen(true);
-    };
-    return {
-      sidePanelOpen: sidePanelIsOpen && sidePanelView === "artifacts",
-      toggleSidePanel: () => toggleSidePanelView("artifacts"),
-      generatedPanelOpen: sidePanelIsOpen && sidePanelView === "generated",
-      toggleGeneratedPanel: () => toggleSidePanelView("generated"),
-      activeGraphId: projectId,
-      graphName,
-      isDirty,
-      saving: saving || projectRoom.hasPendingCommands,
-      canSave:
-        projectId === null &&
-        activeGraph === null &&
-        localAuthoringEnabled &&
-        !saving &&
-        !running &&
-        !openingGraphId &&
-        !deletingGraphId,
-      save: async () => {
-        if (projectId !== null || activeGraph !== null) return;
-        let name = graphName.trim();
-        if (!name || name === "Untitled workflow") {
-          const next = window.prompt("Name this graph", name || "");
-          if (!next?.trim()) return;
-          name = next.trim().slice(0, 160);
-          setGraphName(name);
-        }
-        await saveCurrentGraph(name);
-      },
-      renameGraph: async (graph: SavedGraphSummary, name: string) => {
-        // A row in the rail or the browser is a Project. Renaming it is a
-        // different act from naming the Graph the canvas shows, which the name
-        // field above does with the document.
-        if (!canEditProject) {
-          throw new Error("You do not have permission to rename Projects.");
-        }
-        if (graph.id !== projectId || !canSubmitRoomCommands) {
-          await renameProjectRemote(workspaceId, graph, name);
-          void refreshSavedGraphs();
-          return;
-        }
-        await submitRoomBatch([
-          toRoomRenameProjectCommand(name, savedProjectName),
-        ]);
-        void refreshSavedGraphs();
-      },
-      deleteGraph: async (graph: SavedGraphSummary) => {
-        if (!canDeleteProject) {
-          throw new Error("You do not have permission to delete Projects.");
-        }
-        await removeSavedGraph(graph);
-      },
-    };
-  }, [
-    activeGraph,
-    canDeleteProject,
-    canEditProject,
-    canSubmitRoomCommands,
-    deletingGraphId,
-    graphName,
-    isDirty,
-    localAuthoringEnabled,
-    openingGraphId,
-    projectId,
-    projectRoom.hasPendingCommands,
-    refreshSavedGraphs,
-    removeSavedGraph,
-    running,
-    saveCurrentGraph,
-    savedProjectName,
-    saving,
-    setGraphName,
-    setLabPanelOpen,
-    setLibraryOpen,
-    setSidePanelOpen,
-    setSidePanelView,
-    sidePanelIsOpen,
-    sidePanelView,
-    submitRoomBatch,
+    },
+    "step.addKey": () => {
+      if (heldEngineMissingKey) openAddKey(heldEngineMissingKey);
+    },
+    "canvas.openLarge": () =>
+      canvas.focus.setFocusedCardIds(selectedNodeIds.slice(0, 2)),
+    "canvas.connect": () => {
+      if (onlySelectedCardId)
+        cellCanvasHandle?.openPortChooser(onlySelectedCardId);
+    },
+    "step.pickEngine": () => {
+      if (onlySelectedCardId) pickEngineFor(onlySelectedCardId);
+    },
+    "step.copySettings": selection.copySettings,
+    "step.pasteSettings": selection.pasteSettings,
+    "canvas.group": collectSelectedArtifacts,
+    "canvas.ungroup": () => {
+      if (onlySelectedCardId)
+        cardProps?.onUngroupArtifactCard?.(onlySelectedCardId);
+    },
+    "output.download": () => {
+      if (!onlySelectedCardId) return;
+      const surface = cellScene?.surfaceById[onlySelectedCardId];
+      const [format] =
+        surface?.kind === "artifact" ? (surface.downloadFormats ?? []) : [];
+      cardProps?.onArtifactDownload?.(
+        onlySelectedCardId,
+        format?.format ?? null,
+      );
+    },
+    "output.saveToLibrary": () => {
+      if (onlySelectedCardId)
+        cardProps?.onArtifactSaveToLibrary?.(onlySelectedCardId);
+    },
+    "canvas.duplicate": canvas.duplicateSelectedNodes,
+    "canvas.editConnection": () => {
+      if (onlySelectedPipeId)
+        cardProps?.onSelectEdgeAttachment?.(onlySelectedPipeId);
+    },
+    "canvas.removeConnection": () => {
+      if (onlySelectedPipeId) canvas.removeWithUndo([], [onlySelectedPipeId]);
+    },
+    "canvas.delete": canvas.deleteSelection,
+    "canvas.clearSelection": () => canvasSelection.selectOnly({}),
+    "graph.openCall": () => {
+      if (selectedCall)
+        openCall(selectedCall.nodeId, selectedCall.calleeGraphId);
+    },
+    "graph.back": backFromCall,
+    "graph.switch": () => graphMenu.setOpen(true),
+    "app.help.shortcuts": () => setShortcutsOpen(true),
+    "app.settings": () => settingsRoute.toggle(),
+  };
+  const isEngine = React.useCallback(
+    (cardId: string) => {
+      const node = nodes.find((candidate) => candidate.id === cardId);
+      return node ? isServiceProviderNode(node.data.spec) : false;
+    },
+    [nodes],
+  );
+  const { session: authSession, logout } = useAuthSession();
+  const reviewView = useReviewSession({
     workspaceId,
-  ]);
-  usePublishWorkbenchChrome(chromeValue);
+    projectId,
+    graphId: openGraphId,
+    target: reviewTarget,
+    setIndex: reviewRoute.setIndex,
+    setCompare: reviewRoute.setCompare,
+    currentUserId: authSession.user_id ?? null,
+    close: closeReview,
+    openOutput: (output) =>
+      openReviewAt(output.nodeId, output.port, {
+        focusOwnsEntry: canvas.focus.ownsEntry(),
+      }),
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    instanceStates: nodeInstanceStates,
+    statesLoaded:
+      projectRoom.status === "ready" ||
+      Object.keys(nodeInstanceStates).length > 0,
+    registry: registry ?? null,
+    refreshToken: projectRoom.instancesRevision,
+    initialFilter: reviewFilter,
+    runStep:
+      canStartRun && !running
+        ? (nodeId) => runWorkflow("selected", [nodeId])
+        : undefined,
+    runAll:
+      canStartRun && !running ? () => commands.run("run.outOfDate") : undefined,
+    showStep: (nodeId) => {
+      closeReview();
+      showStep(nodeId);
+    },
+    initialEdit: reviewEdit,
+    onInitialEditDone: () => setReviewEdit(false),
+    canCheck: canEditProject,
+    corrections: {
+      document: authoredDocument,
+      canEdit: canEditProject && localAuthoringEnabled,
+      offline:
+        projectRoom.status === "reconnecting" ||
+        projectRoom.status === "stopped",
+      apply: (commands) => applyAuthoringCommands([...commands]),
+      newStepBeside: canvas.newStepBeside,
+      onStepAdded: (nodeId) => {
+        reviewStepAddedRef.current = nodeId;
+      },
+      onSaved: (outOfDate) =>
+        toastManager.add({
+          title: t("review.saved", { count: outOfDate }),
+          type: "success",
+          data: {
+            channel: null,
+            kind: "success",
+            tone: noticeTone("success"),
+            actions:
+              canStartRun && !running
+                ? [
+                    {
+                      label: t("review.run"),
+                      onClick: () => commands.run("run.outOfDate"),
+                    },
+                  ]
+                : [],
+          },
+        }),
+      onError: (message) =>
+        toastManager.add({ title: message, type: "error", priority: "high" }),
+    },
+  });
+  // Review never leaves a held card behind on the hidden canvas (§8.2); a
+  // Corrections step it added is held once the canvas shows again (S1).
+  const reviewStepAddedRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (reviewOpen) {
+      canvasSelection.selectOnly({});
+      return;
+    }
+    const added = reviewStepAddedRef.current;
+    if (added) {
+      reviewStepAddedRef.current = null;
+      canvasSelection.selectOnly({ nodeIds: [added] });
+    }
+  }, [canvasSelection, reviewOpen]);
+  const reviewEditing =
+    reviewOpen &&
+    (reviewView.state.phase.kind === "editing" ||
+      reviewView.state.phase.kind === "saving" ||
+      reviewView.state.phase.kind === "confirmStep" ||
+      reviewView.state.phase.kind === "conflict");
 
-  // On a phone a port is a few pixels wide: one selected card with ports gets
-  // a "Connect" button here, at the dock's breakpoints (`dockTouch` in
-  // `toolbar/toolbar.styles.ts`: 720px wide, or a phone on its side), which
-  // opens the canvas's port chooser. A desktop keeps the card's "⋯ → Connect…".
-  const phoneCanvas = useMediaQuery(COMPACT_CANVAS_QUERY);
-  const [onlySelectedCardId] = selectedNodeIds;
-  const connectCardId =
-    phoneCanvas &&
+  const commands = useWorkbenchCommands({
+    context: {
+      cardCount: cellScene?.graph.cards.length ?? 0,
+      authoring: localAuthoringEnabled,
+      registryReady: Boolean(registry),
+      canvasReady,
+      running,
+      runSelectedDisabled: selection.runSelectedDisabled,
+      run: {
+        canStart: canStartRun,
+        outOfDate: runFlow.model.kind === "run" && runFlow.model.enabled,
+        ownRunActive: running,
+        reasonKey: runFlow.model.reasonKey,
+        selectedNeedsKey: heldEngineMissingKey !== null,
+        retryFailed: runFlow.model.retryFailed.length > 0,
+      },
+      group: collectMenuEntry({
+        collectSpec,
+        collectionSourceCount: selectedCollectionSources.length,
+        collectionDisabledReason,
+        collectsIntoSequence,
+        sequenceValuesKnown: Boolean(collectedArtifactRefs),
+        sequenceArtifactCount: selectedArtifactCards.length,
+        groupingDisabledReason,
+        localAuthoringEnabled,
+      }),
+      canTidySelection,
+      canCleanUpCanvas,
+      settings: selection.settingsMenu,
+      canEditProject,
+      selectedIsCall: selectedCall !== null,
+      callerName: callTrail.at(-1)?.name ?? null,
+      canSwitchGraph,
+      devTools,
+      canvasLab: canvasLabEnabled,
+      projectSaved: projectId !== null,
+      canCopyLink: Boolean(copyViewLink),
+      review: {
+        open: reviewOpen,
+        selection: selectionReviewTarget !== null,
+        editing: reviewEditing,
+      },
+    },
+    selectedCardIds: selectedNodeIds,
+    selectedPipeCount: selectedEdgeIdSet.size,
+    cards: cellScene?.graph.cards ?? NO_CARDS,
+    surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
+    isEngine,
+    handlers: commandHandlers,
+  });
+  const holding =
+    commands.layout.primary.length > 0 || commands.layout.more.length > 0;
+  const onlyHeldCardId =
+    selectedNodeIds.length === 1 ? (onlySelectedCardId ?? null) : null;
+  const heldCardName = onlyHeldCardId
+    ? (cellScene?.graph.cards.find((card) => card.id === onlyHeldCardId)
+        ?.title ?? null)
+    : null;
+  // On a phone the selection action bar covers the canvas bottom: lift the
+  // card the person just picked above it (§4 F11).
+  useRevealHeldCard(
+    canvasSectionRef,
+    cellCanvasHandle,
+    compact && holding ? onlyHeldCardId : null,
+  );
+
+  // Opening, closing or resizing a docked panel moves the canvas's left
+  // edge. Keep the world point at the canvas centre where it was, so a panel
+  // never pans the canvas (§10.7).
+  useKeepCanvasCentre(
+    canvasSectionRef,
+    cellCanvasHandle,
+    panel.docked && panel.open,
+    panel.width,
+    reviewOpen,
+  );
+
+  const { data: invitations } = useMyWorkspaceInvitations(authSession.user_id);
+  const helpExtraItems = [
+    ...(commands.states["dev.canvasLab"].visible
+      ? [
+          {
+            id: "dev.canvasLab",
+            label: t("help.canvasLab"),
+            icon: <FlaskConical size={13} />,
+            onSelect: () => commands.run("dev.canvasLab"),
+          },
+        ]
+      : []),
+    ...(commands.states["dev.layoutSettings"].visible
+      ? [
+          {
+            id: "dev.layoutSettings",
+            label: t("help.layout"),
+            icon: <SlidersHorizontal size={13} />,
+            onSelect: () => commands.run("dev.layoutSettings"),
+          },
+        ]
+      : []),
+  ];
+
+  const projectCrumb = {
+    workspace,
+    workspaces,
+    recent: recentProjects,
+    projectsHref: workspaceProjectsPath,
+    onOpenTeams: () => settingsRoute.open("teams"),
+  };
+  const exportProject =
+    projectId === null
+      ? null
+      : () => {
+          void downloadProjectFile(workspaceId, projectId, projectName).catch(
+            (error: unknown) =>
+              setRunError(
+                error instanceof Error
+                  ? error.message
+                  : "The project could not be exported.",
+              ),
+          );
+        };
+  // The rest of the Project menu (F2): the same actions and dialogs as a
+  // Projects row. Deleting the open Project replaces this page with the list
+  // (R7), so Back does not land on a Project that is gone.
+  const [versionHistoryOpen, setVersionHistoryOpen] = React.useState(false);
+  const { data: myProjects } = useMyProjects(projectId !== null);
+  const refreshProjectLists = useProjectSummaryRefresh();
+  const openProjectEntry =
+    projectId === null
+      ? null
+      : (myProjects?.projects.find((entry) => entry.id === projectId) ?? null);
+  const { act: actOnProject, dialogs: projectActionDialogs } =
+    useProjectActions({
+      workspace,
+      workspaces,
+      onChanged: () => refreshProjectLists(workspace.id),
+      notify: (notice) =>
+        showToast({
+          title: notice.message,
+          type: notice.tone === "error" ? "error" : "success",
+          ...(notice.action
+            ? {
+                data: {
+                  channel: null,
+                  kind: "success",
+                  tone: "success",
+                  actions: [
+                    {
+                      label: notice.action.label,
+                      onClick: notice.action.onSelect,
+                    },
+                  ],
+                },
+              }
+            : {}),
+        }),
+      onOpen: (slug, id) => navigateAway(workbenchProjectPath(slug, id)),
+      openProjectId: projectId,
+      onDeleted: () => router.replace(workspaceProjectsPath(workspaceSlug)),
+      onRename: renameProject,
+    });
+  const projectActions =
+    projectId === null
+      ? null
+      : {
+          act: (action: Parameters<typeof actOnProject>[0]) =>
+            actOnProject(action, {
+              id: projectId,
+              name: projectName,
+              starred: openProjectEntry?.starred ?? false,
+              archived: openProjectEntry?.archived ?? false,
+              folderId: openProjectEntry?.folder?.id ?? null,
+            }),
+          actOn: (action: Parameters<typeof actOnProject>[0], id: string) => {
+            const entry = myProjects?.projects.find(
+              (candidate) => candidate.id === id,
+            );
+            const summary = workspaceProjects?.projects.find(
+              (candidate) => candidate.id === id,
+            );
+            actOnProject(action, {
+              id,
+              name: entry?.name ?? summary?.name ?? "",
+              starred: entry?.starred ?? false,
+              archived: entry?.archived ?? false,
+              folderId: entry?.folder?.id ?? null,
+            });
+          },
+          archivedOf: (id: string) =>
+            myProjects?.projects.find((candidate) => candidate.id === id)
+              ?.archived ?? false,
+          permissions: projectActionPermissions(workspace.capabilities),
+          archived: openProjectEntry?.archived ?? false,
+          onVersionHistory: () => setVersionHistoryOpen(true),
+        };
+  // Settings opens over the mounted canvas (`?settings=`), never by leaving
+  // the Project, so the viewport, selection, panel and room survive it.
+  const openSettings = () => settingsRoute.open();
+  const openReports = operator
+    ? () => navigateAway("/admin/feedback")
+    : undefined;
+
+  const projectBar = (
+    <ProjectBar
+      homeHref={workspaceProjectsPath(workspaceSlug)}
+      crumb={projectCrumb}
+      projectName={projectName}
+      canRename={canRenameProject}
+      onRename={renameProject}
+      onCopyLink={copyViewLink}
+      onExport={exportProject}
+      projectActions={projectActions}
+      graphMenu={graphMenu}
+      sync={projectSyncStatus}
+      presenceStore={projectId === null ? null : projectRoom.presenceStore}
+      onNavigate={navigateAway}
+      compact={compact}
+      projectSheetOpen={projectSheetOpen}
+      onOpenProjectSheet={() =>
+        openFromCompact(() => setProjectSheetOpen(true))
+      }
+      modeSwitch={
+        compact ? null : (
+          <ModeSwitch
+            mode={reviewOpen ? "review" : "canvas"}
+            onChange={(mode) => {
+              if (mode === "review" && !reviewOpen) openReviewMode();
+              if (mode === "canvas" && reviewOpen) closeReview();
+            }}
+          />
+        )
+      }
+      run={
+        <RunButton
+          model={runFlow.model}
+          compact={compact}
+          commands={commands}
+          onRun={() => commands.run("run.outOfDate")}
+          onStop={() => commands.run("run.stop")}
+          onShowStep={showStep}
+          onShowRuns={() => togglePanelView("runs")}
+        />
+      }
+      progress={
+        compact ? null : <RunProgressLine progress={runFlow.model.progress} />
+      }
+    />
+  );
+
+  const activityBar = compact ? null : (
+    <ActivityBar
+      open={panel.open}
+      view={panel.view}
+      onToggleView={togglePanelView}
+      badgeState={{
+        running,
+        attention: stepsPanel.model.attention.length,
+        uploading: canvasUpload !== null,
+      }}
+      onShortcuts={() => setShortcutsOpen(true)}
+      onOpenReports={openReports}
+      helpExtraItems={helpExtraItems}
+      onOpenSettings={openSettings}
+      invitationCount={invitations?.length ?? 0}
+      account={{
+        name: sessionDisplayName(authSession),
+        email: authSession.email ?? null,
+        initials: sessionInitials(authSession),
+        onLogout: () => void logout(),
+      }}
+    />
+  );
+
+  const panelHost = (
+    <PanelHost
+      panel={panel}
+      context={{
+        workspaceId,
+        projectId,
+        graphId: openGraphId,
+        nodeTitles,
+        registry: registry ?? null,
+        canSave: canEditProject,
+        // A stored output belongs to an instance, and the room is what says
+        // one landed; that push is the panel's cue to read the list again.
+        refreshToken: projectRoom.instancesRevision,
+        files: filesPanel,
+        nodes: {
+          canInsert: localAuthoringEnabled,
+          insertDisabledReason: localAuthoringBlockedMessage,
+          onAddNode: (spec) => addCatalogNode(spec),
+          onPlaceAssembly: (assembly) => addTaskAssembly(assembly),
+          onManagePacks: canManagePacks
+            ? () => settingsRoute.open("packs")
+            : undefined,
+        },
+        steps: stepsPanel,
+        runs: {
+          revision: projectRoom.runsRevision,
+          live: projectRoom.status === "ready",
+          offline:
+            projectRoom.status === "reconnecting" ||
+            projectRoom.status === "stopped",
+          currentUserId: authSession.user_id ?? null,
+          graphNames: Object.fromEntries(
+            (projectRoom.head?.document.graphs ?? []).map((graph) => [
+              graph.id,
+              graph.name,
+            ]),
+          ),
+          canStart: canStartRun,
+          canCancel: canCancelRun,
+          ownRunId: ownRun?.runId ?? null,
+          cancellingRunIds,
+          itemsByRun,
+          onStop: (runId) => {
+            if (runId === ownRun?.runId) void cancelCurrentRun();
+            else cancelGraphRun(runId);
+          },
+          onRun: () => commands.run("run.outOfDate"),
+          onRunAgain: (graphId, nodeIds) => {
+            if (graphId !== openGraphId) return;
+            if (nodeIds.length === 0) commands.run("run.outOfDate");
+            else runWorkflow("selected", nodeIds);
+          },
+          onFailureAction: ({ action, graphId, nodeId, engineNodeId }) => {
+            if (graphId !== openGraphId) return;
+            const engineId =
+              engineNodeId ??
+              (nodeId ? runFlow.enginesOf(nodeId)[0]?.id : null);
+            if (action === "step.addKey" && engineId) openAddKey(engineId);
+            else if (action === "run.retryFailed" && nodeId)
+              runWorkflow("selected", [nodeId]);
+            else if (action === "step.pickEngine" && nodeId)
+              pickEngineFor(nodeId);
+            else if (nodeId) showStep(nodeId);
+          },
+          historySteps,
+          onShowStep: showStep,
+          onOpenOutput: (nodeId, port, entryId) =>
+            openReviewAt(nodeId, port, {
+              focusOwnsEntry: canvas.focus.ownsEntry(),
+              history: entryId,
+            }),
+          onCompareWithNow: (nodeId, port, entryId) =>
+            openReviewAt(nodeId, port, {
+              focusOwnsEntry: canvas.focus.ownsEntry(),
+              compare: entryId,
+            }),
+        },
+      }}
+    />
+  );
+
+  const showStarter =
+    canEditProject &&
     localAuthoringEnabled &&
-    selectedNodeIds.length === 1 &&
-    onlySelectedCardId !== undefined &&
-    cellScene?.graph.cards.some(
-      (card) => card.id === onlySelectedCardId && card.ports.length > 0,
-    )
-      ? onlySelectedCardId
+    cellScene !== null &&
+    cellScene.graph.cards.length === 0;
+
+  const canvasRegion = (
+    <section
+      ref={canvasSectionRef}
+      // Under Review the canvas keeps its box, hidden and inert (§8.2).
+      inert={reviewOpen}
+      {...stylex.props(
+        layoutStyles.canvas,
+        reviewOpen && layoutStyles.canvasHidden,
+      )}
+      aria-label={t("canvas.region")}
+      onPointerDownCapture={canvasMenuTrigger.onPointerDownCapture}
+      onContextMenu={canvasMenuTrigger.onContextMenu}
+      onKeyDown={canvasMenuTrigger.onKeyDown}
+      onPointerMove={onCanvasPointerMove}
+      onPointerLeave={onCanvasPointerLeave}
+    >
+      {projectHasNoGraph ? (
+        <EmptyProjectPanel
+          canAdd={canSubmitRoomCommands}
+          onAddGraph={addProjectGraph}
+        />
+      ) : null}
+      <CanvasHost
+        canvas={
+          reviewOpen && canvas.canvasProps
+            ? { ...canvas.canvasProps, editable: false }
+            : canvas.canvasProps
+        }
+        selectionLinks={selectionLinks.context}
+        discovery={canvas.discovery}
+        pipeInspector={canvas.pipeInspector}
+      >
+        {showStarter ? (
+          <div {...stylex.props(s.emptyCanvas)}>
+            <EmptyCanvasStarter
+              status={canvasUpload}
+              onFiles={(files) => addFilesFrom(entriesFromFileList(files))}
+              onChooseFromLibrary={() => {
+                closeFloating();
+                panel.openView("files");
+              }}
+              onAddStep={() => commands.run("canvas.addStep")}
+            />
+          </div>
+        ) : canvasUpload ? (
+          <div {...stylex.props(s.emptyCanvas)} role="status">
+            {canvasUpload}
+          </div>
+        ) : null}
+        {compact ? null : (
+          <CanvasDock
+            commands={commands}
+            pickerOpen={libraryOpen}
+            cleanupWrapRef={cleanupWrapRef}
+            cleanupPopover={
+              cleanupPanelOpen && devTools ? (
+                <CanvasCleanupPopover
+                  params={cleanup.params}
+                  onChange={cleanup.setParams}
+                  onReset={() => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS)}
+                  onApply={(scope) => cleanup.run(scope)}
+                  onUndo={cleanup.undo}
+                  onRevertInitial={cleanup.revertToInitial}
+                  onClose={() => setCleanupPanelOpen(false)}
+                  selectedCount={selectedForegroundCount}
+                  canApply={canCleanUpCanvas}
+                  undoCount={cleanup.undoCount}
+                />
+              ) : null
+            }
+          />
+        )}
+        <CanvasZoomControls
+          zoom={viewportZoom}
+          disabled={!canvasReady}
+          compact={compact}
+          raised={compact && holding}
+          onZoomIn={() => cellCanvasHandle?.zoomIn()}
+          onZoomOut={() => cellCanvasHandle?.zoomOut()}
+          onResetZoom={() => cellCanvasHandle?.resetZoom()}
+          onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
+        />
+      </CanvasHost>
+      <PresenceOverlay
+        store={projectRoom.presenceStore}
+        graphId={openGraphId}
+      />
+    </section>
+  );
+
+  const runStrip =
+    compact && runFlow.model.progress ? (
+      <div {...stylex.props(compactStyles.runStrip)}>
+        <RunStrip
+          workingStep={runFlow.workingStep}
+          progress={runFlow.model.progress}
+          stopping={stopping}
+          onStop={() => commands.run("run.stop")}
+        />
+      </div>
+    ) : null;
+  const tabOrSelectionBar =
+    !compact || reviewOpen ? null : holding ? (
+      <SelectionActionBar
+        commands={commands}
+        name={heldCardName}
+        onMore={(ids) => openFromCompact(() => setMoreSheetIds(ids))}
+      />
+    ) : (
+      <CompactTabBar
+        open={panel.open}
+        view={panel.view}
+        onToggleView={togglePanelView}
+        onAdd={
+          canEditProject && localAuthoringEnabled
+            ? () =>
+                openFromCompact(() => {
+                  closeFloating();
+                  setAddSheetOpen(true);
+                })
+            : undefined
+        }
+        addOpen={addSheetOpen}
+        onReview={openReviewMode}
+        badgeState={{
+          running,
+          attention: stepsPanel.model.attention.length,
+          uploading: canvasUpload !== null,
+        }}
+      />
+    );
+  const bottomBar =
+    compact && !reviewOpen ? (
+      <>
+        {holding ? null : runStrip}
+        {tabOrSelectionBar}
+      </>
+    ) : null;
+
+  // The run outcome notice (§7.1 Finished, §7.4): only for your own Run, and
+  // not while Steps or Runs, which show the same thing, is open.
+  const runsInView = runOutcomeInView(panel);
+  React.useEffect(() => {
+    if (runOutcome && runsInView) clearRunOutcome();
+  }, [clearRunOutcome, runOutcome, runsInView]);
+  // Run finished: Review the last target's output, or compare it with the
+  // one before (§7.1, §8.1), when B7 has an earlier one.
+  const runReviewTarget = (() => {
+    if (runOutcome?.status !== "succeeded") return null;
+    // The last step of the Run that has something to review, and its first
+    // reviewable output (as the selection's Review picks).
+    const last = [...reviewOutputs]
+      .reverse()
+      .find((output) => progressSnapshot.includes(output.nodeId));
+    return last
+      ? (reviewOutputs.find((output) => output.nodeId === last.nodeId) ?? null)
       : null;
+  })();
+  const runTargetHistory = useOutputHistory({
+    workspaceId,
+    projectId,
+    graphId: openGraphId,
+    nodeId: runReviewTarget?.nodeId ?? null,
+    fingerprint: runReviewTarget
+      ? (nodeInstanceStates[runReviewTarget.nodeId]?.last_result_fingerprint ??
+        null)
+      : null,
+  });
+  const runCanCompare =
+    runReviewTarget !== null &&
+    canCompare(runTargetHistory.data?.entries ?? [], runReviewTarget.port);
+  const runNotice: Notice | null = (() => {
+    if (!runOutcome || running || runsInView || runOutcome.documentMoved) {
+      return null;
+    }
+    const key = noticeKey("run", runOutcome.runId);
+    const dismiss = {
+      dismissLabel: t("notice.dismiss"),
+      onDismiss: clearRunOutcome,
+    };
+    if (runOutcome.status === "succeeded") {
+      const done = progressSnapshot.filter(
+        (id) => runFlow.states[id]?.state === "fresh",
+      ).length;
+      return {
+        key,
+        channel: "run",
+        kind: "success",
+        title: t("notice.run.done", { count: done }),
+        actions: runReviewTarget
+          ? [
+              {
+                label: t("notice.run.review"),
+                onClick: () => {
+                  clearRunOutcome();
+                  openReviewAt(runReviewTarget.nodeId, runReviewTarget.port, {
+                    focusOwnsEntry: canvas.focus.ownsEntry(),
+                  });
+                },
+              },
+              ...(runCanCompare
+                ? [
+                    {
+                      label: t("notice.run.compare"),
+                      onClick: () => {
+                        clearRunOutcome();
+                        openReviewAt(
+                          runReviewTarget.nodeId,
+                          runReviewTarget.port,
+                          {
+                            focusOwnsEntry: canvas.focus.ownsEntry(),
+                            compare: COMPARE_PREVIOUS,
+                          },
+                        );
+                      },
+                    },
+                  ]
+                : []),
+            ]
+          : undefined,
+        ...dismiss,
+      };
+    }
+    if (runOutcome.status === "cancelled") {
+      return {
+        key,
+        channel: "run",
+        kind: "info",
+        title: t("run.stopped"),
+        ...dismiss,
+      };
+    }
+    if (runOutcome.status === "interrupted") {
+      return {
+        key,
+        channel: "run",
+        kind: "error",
+        title: t("failure.interruptedRun"),
+        actions: [
+          {
+            label: t("failure.action.runAgain"),
+            onClick: () => {
+              clearRunOutcome();
+              commands.run("run.outOfDate");
+            },
+          },
+        ],
+        ...dismiss,
+      };
+    }
+    const failedId =
+      progressSnapshot.find((id) => runFlow.states[id]?.state === "failed") ??
+      nodes.find((node) => nodeInstanceStates[node.id]?.state === "failed")?.id;
+    const failedNode = nodes.find((node) => node.id === failedId);
+    const copy = failedNode
+      ? readFailureCopy(
+          {
+            code: nodeInstanceStates[failedNode.id]?.error_code,
+            detail: nodeInstanceStates[failedNode.id]?.error_detail,
+            message: nodeInstanceStates[failedNode.id]?.error,
+          },
+          {
+            step: failedNode.data.spec.title,
+            nodeId: failedNode.id,
+            titleOf: (id) =>
+              nodes.find((node) => node.id === id)?.data.spec.title,
+            inputTitleOf: (id, portName) =>
+              nodes
+                .find((node) => node.id === id)
+                ?.data.spec.inputs.find((port) => port.name === portName)
+                ?.title ?? undefined,
+            engines: runFlow.enginesOf(failedNode.id),
+          },
+        )
+      : null;
+    const actions: NoticeAction[] = [];
+    const settingsSection = failureSettingsSection(copy?.action ?? null);
+    if (copy && failedNode) {
+      if (copy.action === "step.addKey") {
+        const engineId =
+          copy.engineNodeId ?? runFlow.enginesOf(failedNode.id)[0]?.id;
+        if (engineId)
+          actions.push({
+            label: t("failure.action.addKey"),
+            onClick: () => openAddKey(engineId),
+          });
+      } else if (settingsSection) {
+        actions.push({
+          label: copy.actionLabel ?? t("failure.action.checkKey"),
+          onClick: () => settingsRoute.open(settingsSection),
+        });
+      } else if (copy.action === "step.pickEngine") {
+        actions.push({
+          label: t("failure.action.pickEngine"),
+          onClick: () => pickEngineFor(failedNode.id),
+        });
+      } else if (copy.action === "run.retryFailed" && canStartRun) {
+        actions.push({
+          label: t("failure.action.retryFailed"),
+          onClick: () => runWorkflow("selected", [failedNode.id]),
+        });
+      }
+      actions.push({
+        label: t("failure.action.showStep"),
+        onClick: () => showStep(failedNode.id),
+      });
+    }
+    return {
+      key,
+      channel: "run",
+      kind: "error",
+      title: copy?.sentence ?? t("notice.run.failed", { count: 1 }),
+      actions,
+      ...dismiss,
+    };
+  })();
+  const bannerShown = roomBannerShown(projectReadiness.state);
+  const deleteNotice = canvas.deleteUndo.notice;
+  const notices: Notice[] = [
+    ...(viewerActivity
+      ? [
+          linkedViewNotice(viewerActivity, {
+            onRetry: viewerActivity.retry,
+            onDismiss:
+              viewerActivity.state === "warning" ||
+              viewerActivity.state === "error"
+                ? dismissLinkedView
+                : undefined,
+          }),
+        ]
+      : []),
+    ...standingIssues,
+    ...(runNotice ? [runNotice] : []),
+    ...(engineConnectNotice
+      ? [
+          undoNotice({
+            undo: "engineConnect",
+            key: engineConnectNotice.undoNodeId,
+            title: engineConnectNotice.lead,
+            onUndo: undoEngineConnect,
+            onDismiss: dismissEngineConnectNotice,
+          }),
+        ]
+      : []),
+    ...(cleanup.toast
+      ? [
+          undoNotice({
+            undo: "tidyUp",
+            key: cleanup.toast.key,
+            title: cleanup.toast.lead,
+            onUndo: cleanup.undo,
+            onDismiss: cleanup.dismissToast,
+          }),
+        ]
+      : []),
+    ...(deleteNotice
+      ? [
+          undoNotice({
+            undo: "delete",
+            key: deleteNotice.key,
+            title: deleteNotice.lead,
+            onUndo: canvas.deleteUndo.undo,
+            onDismiss: canvas.deleteUndo.dismiss,
+          }),
+        ]
+      : []),
+  ];
+
   return (
-    <main {...stylex.props(s.shell)}>
+    <WorkbenchLayout
+      bar={projectBar}
+      banner={
+        projectId ? (
+          <RoomBanner
+            readiness={projectReadiness.state}
+            status={projectRoom.status}
+            terminalReason={projectRoom.terminalReason}
+            onRetry={projectRoom.retry}
+            onReload={() => window.location.reload()}
+          />
+        ) : null
+      }
+      activityBar={activityBar}
+      bottomBar={bottomBar}
+      panel={panelHost}
+      canvas={canvasRegion}
+      review={
+        reviewOpen ? (
+          <ReviewMode
+            view={reviewView}
+            compact={compact}
+            onBack={closeReview}
+          />
+        ) : null
+      }
+    >
       <span
         role="status"
         aria-live="polite"
@@ -887,164 +2363,6 @@ function WorkbenchBody({
       >
         {executionAnnouncement}
       </span>
-      {projectId ? (
-        <GraphRoomRecoveryNotice
-          readiness={projectReadiness.state}
-          status={projectRoom.status}
-          failure={projectRoom.failure}
-          terminalReason={projectRoom.terminalReason}
-          onRetry={projectRoom.retry}
-          onReload={() => window.location.reload()}
-        />
-      ) : null}
-      <section
-        ref={canvasSectionRef}
-        {...stylex.props(s.canvas)}
-        aria-label="Workflow canvas"
-        onPointerDownCapture={canvasMenuTrigger.onPointerDownCapture}
-        onContextMenu={canvasMenuTrigger.onContextMenu}
-        onKeyDown={canvasMenuTrigger.onKeyDown}
-        onPointerMove={onCanvasPointerMove}
-        onPointerLeave={onCanvasPointerLeave}
-      >
-        {projectHasNoGraph ? (
-          <EmptyProjectPanel
-            canAdd={canSubmitRoomCommands}
-            onAddGraph={addProjectGraph}
-          />
-        ) : null}
-        {projectRoom.head && projectRoom.head.document.graphs.length > 0 ? (
-          <GraphSwitcher
-            graphs={projectRoom.head.document.graphs}
-            openGraphId={openGraphId}
-            canEdit={canSubmitRoomCommands && !running}
-            onOpen={openProjectGraph}
-            onAdd={addProjectGraph}
-            onDuplicate={duplicateProjectGraph}
-            onRename={renameProjectGraph}
-            onDelete={removeProjectGraph}
-            selectedCall={selectedCall}
-            onOpenCall={openCall}
-            callTrail={callTrail}
-            onBackFromCall={backFromCall}
-          />
-        ) : null}
-        <CanvasHost
-          canvas={canvas.canvasProps}
-          selectionLinks={selectionLinks.context}
-          discovery={canvas.discovery}
-          pipeInspector={canvas.pipeInspector}
-          overlays={
-            <SelectionBar
-              selectedNodeCount={selectedNodeCount}
-              authoringEnabled={localAuthoringEnabled}
-              collectionMode={collectSpec !== null}
-              collectionSourceCount={selectedCollectionSources.length}
-              collectionDisabledReason={collectionDisabledReason}
-              collectsIntoSequence={collectsIntoSequence}
-              sequenceValuesKnown={Boolean(collectedArtifactRefs)}
-              sequenceArtifactCount={selectedArtifactCards.length}
-              groupingDisabledReason={groupingDisabledReason}
-              onCollect={collectSelectedArtifacts}
-              connectCardId={connectCardId}
-              onConnect={(cardId) => cellCanvasHandle?.openPortChooser(cardId)}
-              selectedForegroundCount={selectedForegroundCount}
-              canTidySelection={canTidySelection}
-              onTidySelection={() => cleanup.run("selected")}
-            />
-          }
-        >
-          {canEditProject &&
-          localAuthoringEnabled &&
-          cellScene &&
-          cellScene.graph.cards.length === 0 ? (
-            <div {...stylex.props(s.emptyCanvas)}>
-              <EmptyCanvasStarter
-                status={canvasUpload}
-                onFiles={(files) => {
-                  void uploadFilesOntoCanvas(
-                    files,
-                    canvasCenter({ x: 80, y: 80 }),
-                  );
-                }}
-                onBrowseSteps={() => setLibraryOpen(true)}
-                onCreateArtifact={() => canvas.artifactEditor.openCreate()}
-              />
-            </div>
-          ) : canvasUpload ? (
-            <div {...stylex.props(s.emptyCanvas)} role="status">
-              {canvasUpload}
-            </div>
-          ) : null}
-          <ToolDock
-            registryReady={Boolean(registry)}
-            authoringEnabled={localAuthoringEnabled}
-            canvasReady={canvasReady}
-            projectId={projectId}
-            libraryOpen={libraryOpen}
-            onAddNode={() => {
-              setLabPanelOpen(false);
-              toggleLibrary();
-            }}
-            onCreateArtifact={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              canvas.artifactEditor.openCreate();
-            }}
-            shapesMenuOpen={shapesMenuOpen}
-            onToggleShapesMenu={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              toggleShapesMenu();
-            }}
-            onAddAnnotation={(kind) => addAnnotation(kind)}
-            onOpenRuns={(button) => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              executionHistoryReturnFocusRef.current = button;
-              openRuns({ nodeId: null, executionId: null });
-            }}
-            cleanupWrapRef={cleanupWrapRef}
-            cleanupPanelOpen={cleanupPanelOpen}
-            canCleanUpCanvas={canCleanUpCanvas}
-            foregroundCardCount={foregroundCardCount}
-            onToggleCleanupPanel={() => {
-              setLibraryOpen(false);
-              setLabPanelOpen(false);
-              closeCanvasPopovers(false);
-              setCleanupPanelOpen((open) => !open);
-            }}
-            cleanup={{
-              params: cleanup.params,
-              onChange: cleanup.setParams,
-              onReset: () => cleanup.setParams(DEFAULT_CELL_CLEANUP_PARAMS),
-              onApply: (scope) => cleanup.run(scope),
-              onUndo: cleanup.undo,
-              onRevertInitial: cleanup.revertToInitial,
-              onClose: () => setCleanupPanelOpen(false),
-              selectedCount: selectedForegroundCount,
-              undoCount: cleanup.undoCount,
-            }}
-            duplicateCount={selectedWorkflowCount + selectedViewerCount}
-            onDuplicate={canvas.duplicateSelectedNodes}
-            selectedNodeCount={selectedNodeCount}
-            selectedPipeCount={selectedEdgeIdSet.size}
-            onDelete={canvas.deleteSelection}
-          />
-          <CanvasZoomControls
-            zoom={viewportZoom}
-            disabled={!canvasReady}
-            onZoomIn={() => cellCanvasHandle?.zoomIn()}
-            onZoomOut={() => cellCanvasHandle?.zoomOut()}
-            onResetZoom={() => cellCanvasHandle?.resetZoom()}
-            onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
-          />
-        </CanvasHost>
-        <PresenceOverlay
-          store={projectRoom.presenceStore}
-          graphId={openGraphId}
-        />
-      </section>
 
       {canvasLabEnabled && labPanelOpen && (
         <CanvasLabPanel
@@ -1054,71 +2372,207 @@ function WorkbenchBody({
       )}
 
       <NoticeHost
-        viewerActivity={viewerActivity}
-        onDismissViewerActivity={
-          viewerActivity &&
-          (viewerActivity.state === "warning" ||
-            viewerActivity.state === "error")
-            ? dismissLinkedView
-            : undefined
-        }
         toastManager={toastManager}
-        globalIssues={globalIssues}
-        onDismissGlobalIssue={dismissGlobalIssue}
-        engineConnectLead={engineConnectNotice?.lead ?? null}
-        onUndoEngineConnect={undoEngineConnect}
-        onDismissEngineConnect={dismissEngineConnectNotice}
-        cleanupNotice={cleanup.toast}
-        onUndoCleanup={cleanup.undo}
-        onDismissCleanup={cleanup.dismissToast}
+        notices={notices}
+        bannerShown={projectId !== null && bannerShown}
       />
 
-      {runsTarget ? (
-        <ExecutionHistoryDrawer
-          key={`${projectId ?? "unsaved"}:${runsTarget.nodeId ?? "all"}:${runsTarget.executionId ?? "latest"}`}
-          workspaceId={workspaceId}
-          // A Run is a demand inside a Project: without this the drawer's read key
-          // never resolves and it can only ever say "open a saved project", which
-          // made the way to see Runs unreachable from the product while its own
-          // tests kept passing a projectId the caller never sent.
-          projectId={projectId}
-          graphId={openGraphId}
-          returnFocusRef={executionHistoryReturnFocusRef}
-          onClose={closeRuns}
-        />
-      ) : null}
-
       <CanvasContextMenu
-        request={canvasMenu}
-        registry={registry ?? null}
-        activeGraphId={openGraphId}
-        canEdit={localAuthoringEnabled}
-        managePacksHref={managePacksHref}
-        selection={canvasMenuSelection}
-        actions={canvasMenuActions}
+        request={canvasMenu?.touch ? null : canvasMenu}
+        commands={commands}
+        at={canvasMenuPoint}
+        onClose={closeContextMenu}
+      />
+      <CanvasActionSheet
+        request={canvasMenu?.touch ? canvasMenu : null}
+        commands={commands}
+        at={canvasMenuPoint}
         onClose={closeContextMenu}
       />
 
-      <WorkbenchSidePanel
-        workspaceId={workspaceId}
-        sidePanel={sidePanel}
-        projectId={projectId}
-        graphId={openGraphId}
-        nodeTitles={nodeTitles}
-        registry={registry ?? null}
-        canSave={canEditProject}
-        // A stored result belongs to an instance, and the room is what says one
-        // landed; that push is the panel's cue to read the list again.
-        generatedRefreshToken={projectRoom.instancesRevision}
-        onOpenInstance={(graphId) => {
-          if (graphId !== openGraphId) {
-            // A saved artifact can come from another Graph, and every Graph of
-            // this Project lives behind this address.
-            openProjectInNewTab();
-            return;
+      {compact ? (
+        <>
+          <AddSheet
+            open={addSheetOpen}
+            onOpenChange={setAddSheetOpen}
+            commands={commands}
+            onChooseFromLibrary={() => panel.openView("files")}
+          />
+          <MoreSheet
+            ids={holding ? moreSheetIds : null}
+            onClose={() => setMoreSheetIds(null)}
+            commands={commands}
+          />
+          <ProjectSheet
+            open={projectSheetOpen}
+            onOpenChange={setProjectSheetOpen}
+            projectName={projectName}
+            canRename={canRenameProject}
+            onRename={renameProject}
+            graphMenu={graphMenu}
+            onCopyLink={copyViewLink}
+            onExport={exportProject}
+            projectActions={projectActions}
+            crumb={projectCrumb}
+            onNavigate={navigateAway}
+            presenceStore={
+              projectId === null ? null : projectRoom.presenceStore
+            }
+            onOpenSettings={openSettings}
+            onShortcuts={() => setShortcutsOpen(true)}
+            onOpenReports={openReports}
+            helpExtraItems={helpExtraItems}
+            account={{
+              name: sessionDisplayName(authSession),
+              email: authSession.email ?? null,
+              onLogout: () => void logout(),
+            }}
+          />
+        </>
+      ) : null}
+
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      {projectActionDialogs}
+      {projectId !== null ? (
+        <VersionHistoryDialog
+          open={versionHistoryOpen}
+          onOpenChange={setVersionHistoryOpen}
+          workspaceId={workspaceId}
+          projectId={projectId}
+          projectName={projectName}
+          head={projectRoom.head}
+          canRestore={
+            canEditProject &&
+            workspace.capabilities.includes("checkpoint_project")
           }
-          executionHistoryReturnFocusRef.current = null;
-          openRuns({ nodeId: null, executionId: null });
+          runActive={running || (projectRoom.activeRuns?.length ?? 0) > 0}
+          onRestored={(message) =>
+            showToast({ title: message, type: "success" })
+          }
+        />
+      ) : null}
+
+      <BeforeYouRun
+        open={preflightOpen}
+        onOpenChange={setPreflightOpen}
+        preflight={runFlow.preflight}
+        compact={compact}
+        onFix={fixBlocker}
+        onRunReady={runReady}
+      />
+      <LargeRunDialog
+        run={largeRun}
+        onConfirm={() => runWorkflow("all")}
+        onOpenChange={(open) => {
+          if (!open) setLargeRun(null);
+        }}
+      />
+      <AddKeyDialog
+        target={addKeyTarget}
+        workspaceId={workspaceId}
+        workspaceName={workspaceCrumbLabel(workspace)}
+        credentials={credentials}
+        canManage={canManageSecrets}
+        onSaved={async (target, saved) => {
+          await refreshCredentialRows();
+          await selectCredential(target.engineNodeId, target.secretName, {
+            mode: "credential",
+            credential_id: saved.id,
+          });
+          showToast({
+            title: t("key.saved", { engine: target.engineTitle }),
+            type: "success",
+          });
+        }}
+        onOpenChange={(open) => {
+          if (!open) setAddKeyTarget(null);
+        }}
+      />
+
+      <CopyLinkDialog
+        href={manualCopyHref}
+        workspaceName={workspaceCrumbLabel(workspace)}
+        onClose={() => setManualCopyHref(null)}
+      />
+      <ConfirmDialog
+        open={leaveRequest !== null}
+        title={t("project.leave.leave")}
+        message={t("project.leave.confirm")}
+        confirmLabel={t("project.leave.leave")}
+        cancelLabel={t("project.leave.stay")}
+        onConfirm={() => resolveLeave(true)}
+        onOpenChange={(open) => {
+          if (!open) resolveLeave(false);
+        }}
+      />
+
+      <FeedbackControl workspaceId={workspaceId} />
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length === 0) return;
+          addFilesFrom(entriesFromFileList(files), fileDropAtRef.current);
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        {...{ webkitdirectory: "" }}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length === 0) return;
+          addFilesFrom(entriesFromFileList(files));
+        }}
+      />
+
+      <AddFilesDialog
+        request={fileDialogs.addFiles}
+        projectName={projectName}
+        folders={libraryTree.data?.folders ?? NO_FOLDERS}
+        onClose={fileDialogs.closeAddFiles}
+        onAdd={(choice) => {
+          void uploadFilesOntoCanvas(
+            choice.files,
+            fileDialogs.addFiles?.point ?? null,
+            { layout: choice.layout, folder: choice.folder },
+          );
+        }}
+      />
+      <UseInStepDialog
+        request={fileDialogs.useInStep}
+        context={fileDialogs.useInStepContext}
+        onClose={fileDialogs.closeUseInStep}
+        onUse={(choice) => {
+          const stepId = canvas.putFilesInStep(choice);
+          if (!stepId) return;
+          toastManager.add(
+            noticeToast({
+              key: noticeKey("authoring", "useInStep", stepId),
+              channel: "authoring",
+              kind: "info",
+              title: t("useIn.done", {
+                step: choice.target.stepTitle,
+                count: choice.added,
+              }),
+              actions: [
+                {
+                  label: t("run.button.plain"),
+                  onClick: () => runWorkflow("selected", [stepId]),
+                },
+              ],
+            }),
+          );
         }}
       />
 
@@ -1129,7 +2583,14 @@ function WorkbenchBody({
         registry={registry ?? null}
         canInsert={localAuthoringEnabled}
         insertDisabledReason={localAuthoringBlockedMessage}
-        managePacksHref={managePacksHref}
+        onManagePacks={
+          canManagePacks
+            ? () => {
+                setLibraryOpen(false);
+                settingsRoute.open("packs");
+              }
+            : undefined
+        }
         libraryOpen={libraryOpen}
         onLibraryOpenChange={(open) => setLibraryOpen(open, libraryInsertAt)}
         onAddCatalogNode={(spec) => addCatalogNode(spec)}
@@ -1148,6 +2609,43 @@ function WorkbenchBody({
         onAddWorkflowEdge={canvas.addWorkflowEdge}
         onCloseConnectionRoute={() => setPendingConnectionRoute(null)}
       />
-    </main>
+    </WorkbenchLayout>
   );
+}
+
+/**
+ * On a phone, picking a card brings it into the band above the selection
+ * action bar and any open sheet (§4 F11, tour P1): once the bar has drawn,
+ * the view moves by exactly as much as the card is hidden, at the same zoom.
+ */
+function useRevealHeldCard(
+  sectionRef: React.RefObject<HTMLElement | null>,
+  handle: CellCanvasHandle | null,
+  cardId: string | null,
+): void {
+  React.useEffect(() => {
+    if (!cardId || !handle) return;
+    const frame = window.requestAnimationFrame(() => {
+      const section = sectionRef.current;
+      const card = section?.querySelector(
+        `[data-card-id="${CSS.escape(cardId)}"]`,
+      );
+      if (!section || !card) return;
+      const box = section.getBoundingClientRect();
+      const band = visibleBand(
+        {
+          left: box.left,
+          top: box.top,
+          right: box.right,
+          bottom: box.bottom,
+        },
+        fitObstacles(),
+      );
+      const shift = revealShift(card.getBoundingClientRect(), band);
+      if (shift === 0) return;
+      const centre = handle.viewCenter();
+      handle.viewAt(centre.x, centre.y + shift / centre.zoom, centre.zoom);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [cardId, handle, sectionRef]);
 }

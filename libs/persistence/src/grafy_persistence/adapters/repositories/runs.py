@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from typing import cast, override
 from uuid import UUID
 
-from sqlalchemy import RowMapping, String, and_, delete, insert, select, update
+from sqlalchemy import RowMapping, String, and_, delete, insert, or_, select, update
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -237,6 +237,8 @@ class SqlRunRepository(RunRepositoryPort):
         project_id: UUID,
         *,
         active_only: bool = False,
+        graph_id: str | None = None,
+        before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
         table = schema.project_runs
@@ -251,6 +253,20 @@ class SqlRunRepository(RunRepositoryPort):
         )
         if active_only:
             statement = statement.where(table.c.status == RunStatus.RUNNING.value)
+        if graph_id is not None:
+            statement = statement.where(table.c.graph_id == graph_id)
+        if before is not None:
+            # The rows after the cursor in this very order: older, or as old
+            # with a greater id.
+            statement = statement.where(
+                or_(
+                    table.c.created_at < before.created_at,
+                    and_(
+                        table.c.created_at == before.created_at,
+                        table.c.id > before.id,
+                    ),
+                )
+            )
         rows = (await self._session.execute(statement)).mappings().all()
         return [_run_from_row(row) for row in rows]
 

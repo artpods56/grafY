@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from pydantic import SecretStr
 
-from grafy_api.catalog_packs import PACKS, CatalogPolicy
+from grafy_api.catalog_packs import PACKS, TASKS, CatalogPolicy, TaskLink
 from grafy_api.main import create_app
 from grafy_api.services.families import build_application_registry
 from grafy_api.settings import Settings
@@ -86,20 +86,94 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     ]
     with pytest.raises(ValueError, match="Duplicate catalog pack slug"):
         CatalogPolicy(registry, overrides, (*PACKS, PACKS[0]))
+    with pytest.raises(ValueError, match="unknown tasks"):
+        CatalogPolicy(registry, overrides, (replace(PACKS[0], tasks=("missing",)),))
+    with pytest.raises(ValueError, match="is in no catalog pack"):
+        CatalogPolicy(registry, overrides, PACKS[:-1])
+
+
+def test_task_assemblies_wire_only_listed_nodes_through_real_ports() -> None:
+    registry = build_application_registry()
+    overrides = CatalogOverrides()
+    read = TASKS[0]
+    assert read.assembly == ("ocr.read_document", "table.extract_from_markdown")
+
+    def refused(task: object, match: str) -> None:
+        with pytest.raises(ValueError, match=match):
+            CatalogPolicy(registry, overrides, PACKS, (task, *TASKS[1:]))  # type: ignore[arg-type]
+
+    refused(
+        replace(read, assembly=(*read.assembly, "text.input")),
+        "assembles nodes it does not list",
+    )
+    refused(
+        replace(
+            read,
+            links=(
+                TaskLink(
+                    "ocr.read_document",
+                    "nowhere",
+                    "table.extract_from_markdown",
+                    "markdown",
+                ),
+            ),
+        ),
+        "links an unknown port",
+    )
+    refused(
+        replace(
+            read,
+            assembly=("ocr.read_document",),
+            links=read.links,
+        ),
+        "links a node outside its assembly",
+    )
+
+
+def test_task_definitions_cover_every_listed_node_and_validate_references() -> None:
+    registry = build_application_registry()
+    overrides = CatalogOverrides()
+    policy = CatalogPolicy(registry, overrides)
+    assert [task.definition.slug for task in policy.tasks] == [
+        task.slug for task in TASKS
+    ]
+    by_id = {node.key[0]: node for node in registry.nodes}
+    assert policy.task_slugs_for(by_id["ocr.read_document"]) == ("read_document",)
+    assert policy.task_slugs_for(by_id["text.transliterate_cyrillic"]) == (
+        "read_document",
+        "read_map_labels",
+    )
+    # An engine joins the Task of its Service contract without being listed.
+    assert policy.task_slugs_for(by_id["mistral.ocr.provider"]) == ("read_document",)
+    assert policy.task_slugs_for(by_id["sequence.apply_corrections"]) == ()
+    reuse = next(t for t in policy.packs if t.definition.slug == "subgraphs")
+    assert reuse.includes_project_graphs
+    with pytest.raises(ValueError, match="Duplicate catalog task slug"):
+        CatalogPolicy(registry, overrides, PACKS, (*TASKS, TASKS[0]))
     with pytest.raises(ValueError, match="unknown operators"):
-        CatalogPolicy(registry, overrides, (replace(PACKS[0], operators=("missing",)),))
+        CatalogPolicy(
+            registry,
+            overrides,
+            PACKS,
+            (replace(TASKS[0], operators=("missing",)), *TASKS[1:]),
+        )
     with pytest.raises(ValueError, match="unknown service contract"):
         CatalogPolicy(
             registry,
             overrides,
+            PACKS,
             (
-                replace(
-                    PACKS[0], include_providers_for=(ServiceContractKey("missing", 1),)
-                ),
+                replace(TASKS[0], engines=(ServiceContractKey("missing", 1),)),
+                *TASKS[1:],
             ),
         )
-    with pytest.raises(ValueError, match="has no catalog pack"):
-        CatalogPolicy(registry, overrides, PACKS[:-1])
+    without_lists = tuple(t for t in TASKS if t.slug != "work_with_lists")
+    packs = tuple(
+        replace(pack, tasks=tuple(s for s in pack.tasks if s != "work_with_lists"))
+        for pack in PACKS
+    )
+    with pytest.raises(ValueError, match="has no catalog task"):
+        CatalogPolicy(registry, overrides, packs, without_lists)
 
 
 def test_pack_subscriptions_change_discovery_without_omitting_nodes(
@@ -165,6 +239,21 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
 
         before = get_nodes()
         assert len(before) == 63
+        assert before["text.input"]["task_slugs"] == [
+            "extract_structured",
+            "reuse_graphs",
+        ]
+        catalog = client.get(nodes_url).json()
+        assert catalog["areas"][0] == {"slug": "documents", "title": "Documents"}
+        tasks = {task["slug"]: task for task in catalog["tasks"]}
+        # A deployment-disabled pack takes its tasks out of the catalog.
+        assert "label_studio" not in tasks
+        assert tasks["read_document"]["catalog_visible"]
+        assert not tasks["extract_structured"]["catalog_visible"]
+        assert not tasks["score_results"]["catalog_visible"]
+        assert tasks["read_document"]["engine_contracts"] == [
+            {"id": "ocr.document", "version": 1}
+        ]
         assert not before["eval.text"]["catalog_visible"]
         # Review places a Corrections step; the step library does not offer it.
         assert not before["sequence.apply_corrections"]["catalog_visible"]

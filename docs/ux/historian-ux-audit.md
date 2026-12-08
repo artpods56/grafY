@@ -647,6 +647,7 @@ Tests: `apps/web/src/features/workbench/config-ui/NodeSelector.test.tsx`.
 
 ## HX-17 — Canvas dock and the selection toolbar
 
+- Status: done in the workbench shell rebuild. The canvas dock and the selection action bar replaced the old toolbar; Canvas lab moved to Help (operators and dev builds), and the run scope "With dependencies" is gone (Run runs what is out of date).
 - Severity: medium
 - Type: copy-only
 - Class: mechanical
@@ -677,6 +678,7 @@ Tests: search `Canvas lab` and `With dependencies` in `apps/web/src/features/wor
 
 ## HX-18 — Connection loss and “bind the type”
 
+- Status: the connection-loss half is done in the workbench shell rebuild: the room banner says "Showing the last saved version. Editing is paused." with Try again. The port-type half stays with the card (canvas core, out of scope).
 - Severity: medium
 - Type: copy-only
 - Class: mechanical
@@ -803,6 +805,7 @@ Tests: add a case in `WorkflowNode.test.tsx` if an optional port is already rend
 
 ## HX-23 — Empty canvas tells you what to do
 
+- Status: done in the workbench shell rebuild: the empty-canvas starter (drop files, or add a step) sits on an empty canvas.
 - Severity: medium
 - Type: behavior
 - Class: needs-design
@@ -823,6 +826,7 @@ Desired behavior: the spare socket stays visible on an editable collection, with
 
 ## HX-25 — Page and position numbers start at 1 on screen
 
+- Status: still open. The page and position fields live on the cards (canvas core), which the shell rebuild left as they are; Review shows 1-based item numbers.
 - Severity: medium
 - Type: behavior
 - Class: needs-design
@@ -843,6 +847,7 @@ Desired behavior: while the registry request is in flight, cards and ports show 
 
 ## HX-27 — A missing connection is visible before Run
 
+- Status: done in the workbench shell rebuild: Before you run lists a step with a missing input and shows it on the canvas before anything starts.
 - Severity: medium
 - Type: behavior
 - Class: needs-design

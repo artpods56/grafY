@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import * as React from "react";
-import { Toast } from "@base-ui/react/toast";
 import { createRoot } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { describe, expect, it, vi } from "vitest";
@@ -24,7 +23,7 @@ import { createWorkflowNodeData } from "../../authoring/types";
 import { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { ConvertSchemaBuilderDialog } from "../dialogs/ConvertSchemaBuilderDialog";
-import { GlobalIssueToastList } from "../GlobalIssueToastList";
+import { createNoticeManager, NoticeHost } from "../notices/NoticeHost";
 import { useSchemaBuilderConversion } from "./useSchemaBuilderConversion";
 
 const api = vi.hoisted(() => ({
@@ -139,7 +138,7 @@ describe("Schema Builder conversion on the canvas", () => {
       .mockResolvedValueOnce({ ...artifact, artifact_id: "customer-schema" })
       .mockResolvedValueOnce({ ...artifact, artifact_id: "item-schema" });
 
-    const toastManager = Toast.createToastManager();
+    const toastManager = createNoticeManager();
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -201,13 +200,13 @@ describe("Schema Builder conversion on the canvas", () => {
       });
       read = () => ({ document, viewers, selected: [...selected] });
       return (
-        <Toast.Provider toastManager={toastManager} timeout={0}>
+        <>
           <button onClick={() => conversion.open(original.id)}>
             Open conversion
           </button>
           <ConvertSchemaBuilderDialog {...conversion.dialog} />
-          <GlobalIssueToastList issues={[]} onDismiss={() => {}} />
-        </Toast.Provider>
+          <NoticeHost toastManager={toastManager} notices={[]} />
+        </>
       );
     }
     const click = async (label: string) =>

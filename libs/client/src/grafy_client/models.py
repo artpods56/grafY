@@ -108,6 +108,7 @@ class CatalogNode(ClientModel):
     operator_version: int
     plugin_slug: str
     pack_slugs: tuple[str, ...]
+    task_slugs: tuple[str, ...]
     title: str
     description: str
     config_schema: dict[str, object]
@@ -152,8 +153,40 @@ class CatalogPack(ClientModel):
     includes_project_graphs: bool
 
 
+class CatalogArea(ClientModel):
+    slug: str
+    title: str
+
+
+class CatalogTaskLink(ClientModel):
+    """One wire of a Task's assembly: an output port into an input port."""
+
+    source: str
+    source_port: str
+    target: str
+    target_port: str
+
+
+class CatalogTask(ClientModel):
+    """Something a user sets out to do: its nodes, in order, and its engines."""
+
+    slug: str
+    title: str
+    description: str
+    area: str
+    operator_ids: tuple[str, ...]
+    engine_contracts: tuple[ServiceContractKey, ...]
+    pack_slugs: tuple[str, ...]
+    includes_project_graphs: bool
+    catalog_visible: bool
+    assembly: tuple[str, ...]
+    links: tuple[CatalogTaskLink, ...]
+
+
 class NodeCatalog(ClientModel):
     packs: tuple[CatalogPack, ...]
+    areas: tuple[CatalogArea, ...]
+    tasks: tuple[CatalogTask, ...]
     plugins: tuple[dict[str, object], ...]
     artifact_types: tuple[dict[str, object], ...]
     service_contracts: tuple[ServiceContract, ...] = ()
@@ -355,6 +388,7 @@ class Run(ClientModel):
     graph_id: str
     targets: tuple[RunTarget, ...]
     started_by_user_id: UUID | None
+    started_by: RunStarter | None
     status: Literal["running", "succeeded", "failed", "cancelled", "interrupted"]
     created_at: datetime
     finished_at: datetime | None

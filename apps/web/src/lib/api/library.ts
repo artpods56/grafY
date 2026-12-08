@@ -2,6 +2,7 @@ import { ApiError, request } from "./client";
 import type {
   LibraryItem,
   LibraryList,
+  RenameLibraryArtifactRequest,
   SaveArtifactRequest,
   SaveInstanceArtifactRequest,
   SaveUploadedArtifactRequest,
@@ -79,6 +80,23 @@ export function saveUploadedArtifactToLibrary(
     {
       body,
     },
+  );
+}
+
+/**
+ * Rename one Library file. Only its Library name changes: its content and
+ * where it came from stay as they were, and names may repeat.
+ */
+export function renameLibraryArtifact(
+  workspaceId: string,
+  artifactId: string,
+  name: string,
+) {
+  const body: RenameLibraryArtifactRequest = { name };
+  return request<LibraryItem>(
+    "PATCH",
+    libraryPath(workspaceId, `/${encodeURIComponent(artifactId)}`),
+    { body },
   );
 }
 

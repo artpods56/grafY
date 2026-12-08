@@ -19,6 +19,7 @@ from grafy_api.library.models import (
     LibraryListResponse,
     MoveLibraryArtifactsRequest,
     MoveLibraryFolderRequest,
+    RenameLibraryArtifactRequest,
     RenameLibraryFolderRequest,
     SaveArtifactRequest,
     SaveInstanceArtifactRequest,
@@ -92,6 +93,21 @@ async def save_library_artifact_from_artifact(
     return await service.save_artifact(
         workspace_id=access.workspace_id,
         artifact_id=body.artifact_id,
+        name=body.name,
+    )
+
+
+@router.patch("/artifacts/{artifact_id}", response_model=LibraryItemResponse)
+async def rename_library_artifact(
+    artifact_id: UUID,
+    body: RenameLibraryArtifactRequest,
+    service: LibraryDependency,
+    access: EditProject,
+) -> LibraryItemResponse:
+    """Rename one Library item. Its content and provenance stay as they were."""
+    return await service.rename_artifact(
+        workspace_id=access.workspace_id,
+        artifact_id=artifact_id,
         name=body.name,
     )
 

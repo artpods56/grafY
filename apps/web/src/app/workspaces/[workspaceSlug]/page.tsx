@@ -6,5 +6,5 @@ interface WorkspacePageProps {
 
 export default async function WorkspacePage({ params }: WorkspacePageProps) {
   const { workspaceSlug } = await params;
-  redirect(`/workspaces/${encodeURIComponent(workspaceSlug)}/settings`);
+  redirect(`/workspaces/${encodeURIComponent(workspaceSlug)}/projects`);
 }

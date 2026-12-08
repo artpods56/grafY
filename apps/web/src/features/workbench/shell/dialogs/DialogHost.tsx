@@ -1,12 +1,13 @@
 "use client";
 
-import type * as React from "react";
+import * as React from "react";
 
 import type { NodeSpec, RunEdgeCollectionMode } from "@/lib/api";
 
 import { ArtifactFolderDropDialog } from "../../artifacts/ArtifactFolderDropDialog";
 import type { ArtifactDropPayload } from "../../artifacts/artifact-drop";
 import { ArtifactEditorDialog } from "../../artifacts/editors/ArtifactEditorDialog";
+import { typesFromDisabledPacks } from "../../artifacts/editors/registry";
 import type { ArtifactEditorSession } from "../../artifacts/editors/types";
 import {
   NodeLivePreviewModal,
@@ -47,7 +48,7 @@ export interface DialogHostProps {
   /** Whether this person may add to the open Graph now, and why not. */
   canInsert: boolean;
   insertDisabledReason: string | undefined;
-  managePacksHref: string | undefined;
+  onManagePacks: (() => void) | undefined;
 
   libraryOpen: boolean;
   onLibraryOpenChange: (open: boolean) => void;
@@ -85,7 +86,7 @@ export function DialogHost({
   registry,
   canInsert,
   insertDisabledReason,
-  managePacksHref,
+  onManagePacks,
   libraryOpen,
   onLibraryOpenChange,
   onAddCatalogNode,
@@ -104,6 +105,11 @@ export function DialogHost({
   onAddWorkflowEdge,
   onCloseConnectionRoute,
 }: DialogHostProps) {
+  // "Write text or a table…" offers no type only switched-off Packs use.
+  const hiddenTypeKeys = React.useMemo(
+    () => (registry ? typesFromDisabledPacks(registry) : undefined),
+    [registry],
+  );
   const chooseConnectionRoute = (route: ConnectionRoute) => {
     if (!pendingConnectionRoute) return;
     const refineEdgeId = pendingConnectionRoute.refineEdgeId;
@@ -141,7 +147,7 @@ export function DialogHost({
           insertDisabledReason={insertDisabledReason}
           onOpenChange={onLibraryOpenChange}
           onAddNode={(spec) => onAddCatalogNode(spec)}
-          managePacksHref={managePacksHref}
+          onManagePacks={onManagePacks}
         />
       ) : null}
 
@@ -149,6 +155,7 @@ export function DialogHost({
         session={artifactEditor}
         workspaceId={workspaceId}
         artifactTypes={registry?.artifact_types ?? []}
+        hiddenTypeKeys={hiddenTypeKeys}
         onSaved={onArtifactEditorSaved}
         onClose={onCloseArtifactEditor}
       />

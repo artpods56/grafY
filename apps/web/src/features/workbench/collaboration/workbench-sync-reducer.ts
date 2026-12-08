@@ -11,11 +11,30 @@ import type {
   ProjectRoomTerminalReason,
 } from "./graph-room-session";
 import type { ProjectCommandAcceptedMessage } from "./protocol";
+import { FIRST_GRAPH_NAME } from "./saved-graph-dirtiness";
 import {
   defaultGraphId,
   toLocalGraphCommand,
   type RoomProjectCommand,
 } from "./room-command-bridge";
+
+/** The `?notice=` value the Projects page reads after a revoked room. */
+export const REVOKED_NOTICE = "revoked";
+
+/**
+ * Where a closed room sends the person: the Workspace's Projects, never with a
+ * question (T4). A revoked room adds the notice "You no longer have access to
+ * that project."; a deleted Project lands there plainly.
+ */
+export function projectsPathAfterRoomClosed(
+  workspaceSlug: string,
+  reason: ProjectRoomTerminalReason,
+): string {
+  const path = `/workspaces/${encodeURIComponent(workspaceSlug)}/projects`;
+  return reason === "access_revoked"
+    ? `${path}?notice=${REVOKED_NOTICE}`
+    : path;
+}
 
 /** Delay before a failed collaborative-head fetch is tried again. */
 export const HEAD_REFRESH_RETRY_DELAY_MS = 1000;
@@ -154,7 +173,11 @@ export type WorkbenchSyncEffect =
   | { readonly kind: "cancelHeadRefreshRetry" }
   | { readonly kind: "reportError"; readonly message: string }
   | { readonly kind: "purgeLocalGraphState" }
-  | { readonly kind: "navigateToWorkspace"; readonly workspaceSlug: string }
+  | {
+      readonly kind: "navigateToWorkspace";
+      readonly workspaceSlug: string;
+      readonly reason: ProjectRoomTerminalReason;
+    }
   | {
       readonly kind: "openGraphInProject";
       readonly head: CollaborativeHead;
@@ -277,18 +300,13 @@ export function planRemoteCommandBatch(
 }
 
 /**
- * The name of a Graph added to this Project. The first Graph keeps the
- * document name. Later Graphs take the next free "Graph N".
+ * The name of a Graph added to this Project. The first Graph is "Main"; later
+ * Graphs take the next free "Graph N".
  */
 export function nextNewGraphName(
   graphs: readonly { readonly name: string }[],
-  currentDocumentName: string,
 ): string {
-  if (graphs.length === 0) {
-    const trimmed = currentDocumentName.trim();
-    if (trimmed.length > 0) return trimmed;
-    return "Untitled workflow";
-  }
+  if (graphs.length === 0) return FIRST_GRAPH_NAME;
   const taken = new Set<string>();
   for (const graph of graphs) taken.add(graph.name.toLowerCase());
   let suffix = graphs.length + 1;
@@ -475,7 +493,11 @@ function applyTerminalClosed(
   }
   stopHeadRefresh(state, exec);
   exec({ kind: "purgeLocalGraphState" });
-  exec({ kind: "navigateToWorkspace", workspaceSlug: action.workspaceSlug });
+  exec({
+    kind: "navigateToWorkspace",
+    workspaceSlug: action.workspaceSlug,
+    reason: action.reason,
+  });
   if (state.headRefreshPhase.kind === "idle") return state;
   return { ...state, headRefreshPhase: { kind: "idle" } };
 }

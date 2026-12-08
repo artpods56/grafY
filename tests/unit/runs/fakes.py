@@ -75,6 +75,8 @@ from grafy_core.plugins import (
     Plugin,
     PluginRegistry,
 )
+from grafy_core.runtime.in_memory.runs import listed_after
+from grafy_core.runtime.in_memory.store import newest_first
 from tests.unit.kernel.builders import make_edge, make_node, make_origin
 
 WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000a01")
@@ -534,6 +536,8 @@ class FakeRunRepository:
         project_id: UUID,
         *,
         active_only: bool = False,
+        graph_id: str | None = None,
+        before: Run | None = None,
         limit: int = 50,
     ) -> list[Run]:
         rows = [
@@ -543,7 +547,13 @@ class FakeRunRepository:
         ]
         if active_only:
             rows = [row for row in rows if row.is_active]
-        rows.sort(key=lambda row: (row.created_at, row.id), reverse=True)
+        if graph_id is not None:
+            rows = [row for row in rows if row.graph_id == graph_id]
+        if before is not None:
+            rows = [row for row in rows if listed_after(row, before)]
+        rows = newest_first(
+            rows, stamp=lambda row: row.created_at, ident=lambda row: row.id
+        )
         return [copy(row) for row in rows[:limit]]
 
     async def interrupt_unfinished(self, *, at: datetime, error: str) -> list[Run]:

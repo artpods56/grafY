@@ -1,0 +1,398 @@
+"use client";
+
+import * as React from "react";
+import useSWR from "swr";
+
+import {
+  libraryFoldersApi,
+  listGraphInstances,
+  renameLibraryArtifact,
+  type GraphDefinition,
+  type NodeRegistry,
+  type PlacedLibraryItem,
+  type SavedGraphOrigin,
+} from "@/lib/api";
+
+import {
+  cardArtifactRefs,
+  type ArtifactCardValue,
+} from "../../../artifacts/artifact-card";
+import type { ArtifactViewerNode } from "../../../artifacts/artifact-viewer";
+import {
+  libraryFileDisplayName,
+  libraryTypeTitles,
+} from "../../../artifacts/side-panel/library-tree";
+import { instancesByNode } from "../../../artifacts/use-graph-outputs";
+import { isProjectGraphCallSpec } from "../../../authoring/project-graphs";
+import type { WorkflowNode } from "../../../authoring/types";
+import type { RoomInstanceState } from "../../../collaboration";
+import type { FilesPanelContext } from "../panel-module";
+
+import {
+  projectFilesModel,
+  type FileUse,
+  type FilesCard,
+  type FilesGraphInput,
+  type FilesLibraryFacts,
+  type FilesOrigin,
+  type FilesStepState,
+  type ProjectFilesInput,
+} from "./project-files-model";
+
+export interface FilesPanelInput {
+  readonly workspaceId: string;
+  readonly projectId: string | null;
+  readonly projectName?: string | null;
+  readonly openGraphId: string | null;
+  /** Every Graph of the head document. */
+  readonly graphs: readonly GraphDefinition[];
+  /** The open Graph as the canvas holds it now (ahead of the head). */
+  readonly openNodes: readonly WorkflowNode[];
+  readonly openOrigins: readonly SavedGraphOrigin[];
+  readonly openCards: readonly ArtifactViewerNode[];
+  readonly instanceStates: Readonly<Record<string, RoomInstanceState>>;
+  readonly statesLoaded: boolean;
+  readonly itemsOf: (
+    nodeId: string,
+  ) => { readonly done: number; readonly total: number } | null;
+  readonly registry: NodeRegistry | null;
+  readonly refreshToken: number;
+  readonly canEdit: boolean;
+  /** The canvas upload's words ("Uploading 3 of 14…"), or null. */
+  readonly uploading: string | null;
+  readonly offline: boolean;
+  readonly placeItems: (items: readonly PlacedLibraryItem[]) => void;
+  /** Select a card on the open Graph and pan it into view. */
+  readonly showCard: (cardId: string) => void;
+  readonly showStep: (nodeId: string) => void;
+  /** Switch the canvas to another Graph of this Project (`?graph=`). */
+  readonly openGraph: (graphId: string) => void;
+  readonly addFiles: () => void;
+  /** Pick a folder to add, where the browser can (`webkitdirectory`). */
+  readonly addFolder: (() => void) | null;
+  /** Use in a step… for these files; the card they came from, if any. */
+  readonly useInStep: (
+    items: readonly PlacedLibraryItem[],
+    sourceCardId?: string | null,
+  ) => void;
+}
+
+type GraphStates = Readonly<
+  Record<string, Readonly<Record<string, FilesStepState>>>
+>;
+
+type OtherInstancesKey = readonly [
+  "project-files-instances",
+  string,
+  string,
+  ...string[],
+];
+
+async function loadOtherStates([
+  ,
+  workspaceId,
+  projectId,
+  ...graphIds
+]: OtherInstancesKey): Promise<GraphStates> {
+  const lists = await Promise.all(
+    graphIds.map((graphId) =>
+      listGraphInstances(workspaceId, projectId, graphId),
+    ),
+  );
+  const out: Record<string, Record<string, FilesStepState>> = {};
+  graphIds.forEach((graphId, index) => {
+    const list = lists[index];
+    if (!list) return;
+    const states: Record<string, FilesStepState> = {};
+    for (const [nodeId, instance] of instancesByNode(list)) {
+      states[nodeId] = {
+        state: instance.state,
+        lastResultFingerprint: instance.last_result_fingerprint,
+        errorCode: instance.error_code ?? null,
+        errorDetail: instance.error_detail ?? null,
+      };
+    }
+    out[graphId] = states;
+  });
+  return out;
+}
+
+function refIds(value: ArtifactCardValue | null | undefined): string[] {
+  return cardArtifactRefs(value).map((ref) => ref.artifact_id);
+}
+
+function refType(value: ArtifactCardValue | null | undefined): string {
+  return value?.artifact_type ?? "";
+}
+
+function originsOf(origins: readonly SavedGraphOrigin[]): FilesOrigin[] {
+  return origins.map((origin) => ({
+    toNode: origin.to_node,
+    sourceCardIds: origin.source_card_ids ?? null,
+    artifactIds: refIds(origin.value),
+    artifactType: refType(origin.value),
+    isList: "item_refs" in origin.value,
+  }));
+}
+
+function cardsOf(
+  cards: readonly {
+    readonly id: string;
+    readonly value: ArtifactCardValue | null | undefined;
+  }[],
+): FilesCard[] {
+  return cards
+    .filter((card) => card.value)
+    .map((card) => ({
+      id: card.id,
+      artifactIds: refIds(card.value),
+      artifactType: refType(card.value),
+      isList: Boolean(card.value && "item_refs" in card.value),
+    }));
+}
+
+/**
+ * The Files panel's context (§9.1): the inputs of *In this project* from the
+ * head document (the open Graph from the canvas itself), the Library tree for
+ * names, and each Graph's instance states (the room's for the open Graph, one
+ * instance list per other Graph); plus the row actions bound to the shell.
+ */
+export function useFilesPanel(input: FilesPanelInput): FilesPanelContext {
+  const {
+    workspaceId,
+    projectId,
+    openGraphId,
+    graphs,
+    openNodes,
+    openOrigins,
+    openCards,
+    instanceStates,
+    statesLoaded,
+    itemsOf,
+    registry,
+    refreshToken,
+  } = input;
+
+  // The same key the Library panel and the canvas read, so a rename lands
+  // everywhere at once.
+  const library = useSWR(["library-tree", workspaceId], () =>
+    libraryFoldersApi.listTree(workspaceId),
+  );
+
+  const otherGraphIds = graphs
+    .map((graph) => graph.id)
+    .filter((id) => id !== openGraphId);
+  const otherKey: OtherInstancesKey | null =
+    projectId && otherGraphIds.length > 0
+      ? ["project-files-instances", workspaceId, projectId, ...otherGraphIds]
+      : null;
+  const others = useSWR<GraphStates, Error, OtherInstancesKey | null>(
+    otherKey,
+    loadOtherStates,
+    { keepPreviousData: true },
+  );
+  const { mutate: mutateOthers } = others;
+  const firstToken = React.useRef(refreshToken);
+  React.useEffect(() => {
+    if (firstToken.current === refreshToken) return;
+    firstToken.current = refreshToken;
+    void mutateOthers();
+  }, [mutateOthers, refreshToken]);
+
+  const typeTitles = React.useMemo(
+    () => libraryTypeTitles(registry?.artifact_types ?? []),
+    [registry],
+  );
+  const items = React.useMemo(() => library.data?.items ?? [], [library.data]);
+  const itemsById = React.useMemo(
+    () => new Map(items.map((item) => [item.artifact.artifact_id, item])),
+    [items],
+  );
+  const facts = React.useMemo(() => {
+    const folders = new Map(
+      (library.data?.folders ?? []).map((folder) => [
+        folder.folder_id,
+        folder.name,
+      ]),
+    );
+    return new Map<string, FilesLibraryFacts>(
+      items.map((item) => [
+        item.artifact.artifact_id,
+        {
+          name: libraryFileDisplayName(item, typeTitles),
+          folderName: item.folder_id
+            ? (folders.get(item.folder_id) ?? null)
+            : null,
+          byteSize: item.artifact.byte_size ?? null,
+        },
+      ]),
+    );
+  }, [items, library.data?.folders, typeTitles]);
+
+  const operatorTitles = React.useMemo(
+    () =>
+      new Map(
+        (registry?.nodes ?? []).map((spec) => [spec.operator_id, spec.title]),
+      ),
+    [registry],
+  );
+  const graphNames = React.useMemo(
+    () => new Map(graphs.map((graph) => [graph.id, graph.name])),
+    [graphs],
+  );
+
+  const openStates = React.useMemo(() => {
+    if (!statesLoaded) return null;
+    const out: Record<string, FilesStepState> = {};
+    for (const [id, state] of Object.entries(instanceStates)) {
+      out[id] = {
+        state: state.state,
+        lastResultFingerprint: state.last_result_fingerprint,
+        errorCode: state.error_code ?? null,
+        errorDetail: state.error_detail ?? null,
+      };
+    }
+    return out;
+  }, [instanceStates, statesLoaded]);
+
+  const graphInputs = React.useMemo<FilesGraphInput[]>(() => {
+    const out: FilesGraphInput[] = [];
+    for (const graph of graphs) {
+      if (graph.id === openGraphId) continue;
+      const document = graph.document;
+      out.push({
+        id: graph.id,
+        name: graph.name,
+        stepTitles: Object.fromEntries(
+          document.nodes.map((node) => [
+            node.id,
+            node.kind === "call"
+              ? (graphNames.get(node.operator_id) ?? node.operator_id)
+              : (operatorTitles.get(node.operator_id) ?? node.operator_id),
+          ]),
+        ),
+        origins: originsOf(document.origins),
+        cards: cardsOf(
+          (document.presentation?.viewers ?? []).map((viewer) => ({
+            id: viewer.id,
+            value: viewer.artifact_ref,
+          })),
+        ),
+        states: others.data?.[graph.id] ?? null,
+      });
+    }
+    if (openGraphId !== null) {
+      out.unshift({
+        id: openGraphId,
+        name: graphNames.get(openGraphId) ?? "",
+        stepTitles: Object.fromEntries(
+          openNodes.map((node) => [
+            node.id,
+            isProjectGraphCallSpec(node.data.spec)
+              ? (graphNames.get(node.data.spec.operator_id) ??
+                node.data.spec.title)
+              : node.data.spec.title,
+          ]),
+        ),
+        origins: originsOf(openOrigins),
+        cards: cardsOf(
+          openCards.map((card) => ({
+            id: card.id,
+            value: card.data.artifactRef,
+          })),
+        ),
+        states: openStates,
+        itemsOf,
+      });
+    }
+    return out;
+  }, [
+    graphNames,
+    graphs,
+    itemsOf,
+    openCards,
+    openGraphId,
+    openNodes,
+    openOrigins,
+    openStates,
+    operatorTitles,
+    others.data,
+  ]);
+
+  const modelInput = React.useMemo<ProjectFilesInput>(
+    () => ({
+      graphs: graphInputs,
+      openGraphId,
+      projectName: input.projectName ?? null,
+      library: facts,
+      fallbackName: (type) =>
+        registry?.artifact_types.find((spec) => spec.key.id === type)?.title ??
+        type,
+    }),
+    [facts, graphInputs, input.projectName, openGraphId, registry],
+  );
+  const model = React.useMemo(
+    () => projectFilesModel(modelInput),
+    [modelInput],
+  );
+
+  // Show where it's used on another Graph: switch, then reveal once the
+  // canvas holds that Graph's cards.
+  const pending = React.useRef<FileUse | null>(null);
+  const { showCard, showStep } = input;
+  React.useEffect(() => {
+    const use = pending.current;
+    if (!use || use.graphId !== openGraphId) return;
+    const ready = use.cardId
+      ? openCards.some((card) => card.id === use.cardId)
+      : openNodes.some((node) => node.id === use.nodeId);
+    if (!ready) return;
+    pending.current = null;
+    if (use.cardId) showCard(use.cardId);
+    else if (use.nodeId) showStep(use.nodeId);
+  }, [openCards, openGraphId, openNodes, showCard, showStep]);
+
+  const showUse = (use: FileUse) => {
+    if (use.graphId !== openGraphId) {
+      pending.current = use;
+      input.openGraph(use.graphId);
+      return;
+    }
+    if (use.cardId) showCard(use.cardId);
+    else if (use.nodeId) showStep(use.nodeId);
+  };
+
+  return {
+    model,
+    modelInput,
+    itemsById,
+    loading: library.data === undefined && library.error === undefined,
+    canEdit: input.canEdit,
+    uploading: input.uploading,
+    offline: input.offline,
+    onShowUse: showUse,
+    onShowUses: (artifactId) => {
+      const [first] = model.uses.get(artifactId) ?? [];
+      if (first) showUse(first);
+    },
+    onPlace: (placed) => {
+      if (!input.canEdit || placed.length === 0) return;
+      input.placeItems(placed);
+    },
+    onRename: async (artifactId, name) => {
+      await renameLibraryArtifact(workspaceId, artifactId, name);
+      await library.mutate();
+    },
+    onAddFiles: input.addFiles,
+    onAddFolder: input.addFolder,
+    onUseInStep: (items, sourceCardId) => {
+      if (!input.canEdit || items.length === 0) return;
+      input.useInStep(
+        items,
+        sourceCardId && openCards.some((card) => card.id === sourceCardId)
+          ? sourceCardId
+          : null,
+      );
+    },
+  };
+}

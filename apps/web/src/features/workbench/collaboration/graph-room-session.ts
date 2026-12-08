@@ -103,6 +103,8 @@ export interface ProjectRoomSessionListeners {
   /** Session paused command drain until replaceHead supplies a full snapshot. */
   onCheckpointed?: (head: CollaborativeHead) => void;
   onPendingCommandsChange?: (pending: boolean) => void;
+  /** Unconfirmed batches, queued plus in flight, each time the number changes. */
+  onPendingCountChange?: (count: number) => void;
   onHeadRefreshRequired?: () => void;
   onCommandAccepted?: (
     message: ProjectCommandAcceptedMessage,
@@ -221,6 +223,7 @@ export class ProjectRoomSession {
       canSend: () => this.canSendCommand(),
       onHeadRefreshRequired: options.onHeadRefreshRequired,
       onPendingCommandsChange: options.onPendingCommandsChange,
+      onPendingCountChange: options.onPendingCountChange,
       onCommandRejected: options.onCommandRejected,
     });
   }

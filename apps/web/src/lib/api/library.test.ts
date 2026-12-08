@@ -4,6 +4,7 @@ import { ApiError } from "./client";
 import {
   deleteLibraryArtifact,
   LibraryArtifactInUseError,
+  renameLibraryArtifact,
   saveArtifactToLibrary,
 } from "./library";
 
@@ -69,6 +70,27 @@ describe("saveArtifactToLibrary", () => {
     expect(lastRequest().path).toBe(`${ARTIFACTS_PATH}/from-artifact`);
     expect(lastRequest().init.method).toBe("POST");
     expect(lastRequest().init.body).toBe(JSON.stringify(body));
+  });
+});
+
+describe("renameLibraryArtifact", () => {
+  it("renames one file at its own route with only the new name", async () => {
+    stubServer(() =>
+      jsonResponse({ artifact_id: "artifact/1", name: "Baptisms 1820" }),
+    );
+
+    const item = await renameLibraryArtifact(
+      WORKSPACE,
+      "artifact/1",
+      "Baptisms 1820",
+    );
+
+    expect(lastRequest().path).toBe(`${ARTIFACTS_PATH}/artifact%2F1`);
+    expect(lastRequest().init.method).toBe("PATCH");
+    expect(JSON.parse(String(lastRequest().init.body))).toEqual({
+      name: "Baptisms 1820",
+    });
+    expect(item.name).toBe("Baptisms 1820");
   });
 });
 

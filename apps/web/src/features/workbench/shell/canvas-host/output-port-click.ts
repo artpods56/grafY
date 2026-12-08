@@ -105,6 +105,16 @@ export type OutputPortClickDeps = {
    * and the card it reveals is on the canvas behind it.
    */
   readonly beforeReveal?: () => void;
+  /**
+   * Opens Review of a reviewable output (text, tables, scans: §8.1) and says
+   * whether it did. Review replaces an open focus view's history entry
+   * itself, so focus closes in the same write; other outputs keep reveal or
+   * place.
+   */
+  readonly openReview?: (
+    stepId: string,
+    output: CellExecutionAppendixOutput,
+  ) => boolean;
 };
 
 /** Padding around a revealed card, as a share of the canvas. */
@@ -112,8 +122,9 @@ const REVEAL_PADDING = 0.3;
 
 /**
  * The handler for a click on a step's output row (`onOutputPortClick`):
- * reveal the output card that shows that output, selected and centred, or
- * place one beside the step, selected, and bring it into view.
+ * open Review when the output is one Review reads; otherwise reveal the
+ * output card that shows that output, selected and centred, or place one
+ * beside the step, selected, and bring it into view.
  *
  * Centring keeps the zoom unless the card does not fit, so a second click on
  * the same row re-selects and re-centres the same card without a jump.
@@ -125,6 +136,7 @@ export function useOutputPortClick({
   cellCanvasHandle,
   placeOutputCard,
   beforeReveal,
+  openReview,
 }: OutputPortClickDeps): (
   stepId: string,
   output: CellExecutionAppendixOutput,
@@ -151,6 +163,7 @@ export function useOutputPortClick({
 
   return React.useCallback(
     (stepId: string, output: CellExecutionAppendixOutput) => {
+      if (openReview?.(stepId, output)) return;
       if (!cards) return;
       const plan = planOutputPortClick({
         stepId,
@@ -174,6 +187,7 @@ export function useOutputPortClick({
       canvasSelection,
       cards,
       centre,
+      openReview,
       placeOutputCard,
     ],
   );

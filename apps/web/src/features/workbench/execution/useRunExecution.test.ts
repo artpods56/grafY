@@ -80,6 +80,7 @@ function nodeSpec(
 ): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: operatorId,
     operator_version: 1,
@@ -170,7 +171,10 @@ function run(status: RunStatus, overrides: Partial<Run> = {}): Run {
     graph_id: GRAPH_ID,
     targets: [{ node_id: "a", call_path: [] }],
     started_by_user_id: null,
+    started_by: null,
     error: null,
+    error_code: null,
+    error_detail: null,
     project_id: PROJECT_ID,
     workspace_id: WORKSPACE_ID,
     created_at: "2026-07-20T08:00:00Z",
@@ -213,6 +217,8 @@ function instanceState(
         ? `result-${nodeId}`
         : overrides.fingerprint,
     error: overrides.error ?? null,
+    error_code: null,
+    error_detail: null,
   };
 }
 
@@ -608,7 +614,7 @@ describe("asking for a Run", () => {
     await hook.unmount();
   });
 
-  it("names every node of the Graph when the whole Graph is asked for", async () => {
+  it("names nothing when the whole Graph is asked for: the server runs every out-of-date root", async () => {
     const canvas = canvasState([
       workflowNode("a"),
       workflowNode("b", { spec: nodeSpec("test.other") }),
@@ -623,10 +629,7 @@ describe("asking for a Run", () => {
 
     expect(api.startRun).toHaveBeenCalledWith(WORKSPACE_ID, PROJECT_ID, {
       graph_id: GRAPH_ID,
-      targets: [
-        { node_id: "a", call_path: [] },
-        { node_id: "b", call_path: [] },
-      ],
+      targets: [],
     });
     expect(hook.result.current.running).toBe(true);
     expect(hook.result.current.runningScope).toBe("all");
@@ -1040,7 +1043,7 @@ describe("settling this tab's own Run", () => {
     await hook.unmount();
   });
 
-  it("reports a failed Run with the server's reason", async () => {
+  it("hands a failed Run to the outcome notice instead of a raw error", async () => {
     api.getRun.mockResolvedValue(
       run("failed", { error: "the operator raised ZeroDivisionError" }),
     );
@@ -1055,10 +1058,17 @@ describe("settling this tab's own Run", () => {
     await start(hook);
     await settle();
 
-    expect(setRunError).toHaveBeenCalledWith(
+    expect(setRunError).not.toHaveBeenCalledWith(
       "the operator raised ZeroDivisionError",
     );
-    expect(hook.result.current.announcement).toBe("Run failed.");
+    expect(hook.result.current.outcome).toMatchObject({
+      status: "failed",
+      error: "the operator raised ZeroDivisionError",
+      documentMoved: false,
+    });
+    expect(hook.result.current.announcement).toBe(
+      "the operator raised ZeroDivisionError",
+    );
     expect(hook.result.current.running).toBe(false);
     await hook.unmount();
   });
@@ -1079,9 +1089,10 @@ describe("settling this tab's own Run", () => {
     await start(hook);
     await settle();
 
-    expect(setRunError).toHaveBeenCalledWith(
+    expect(hook.result.current.announcement).toBe(
       "The Run was interrupted before it finished. Running it again resumes from what is already fresh.",
     );
+    expect(hook.result.current.outcome?.status).toBe("interrupted");
     await hook.unmount();
   });
 

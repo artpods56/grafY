@@ -5,6 +5,7 @@ import {
   artifactPortFixture,
   nodeSpecFixture,
   packFixture,
+  taskFixture,
 } from "../test-fixtures";
 import { portMetaForPort } from "./types";
 import {
@@ -20,7 +21,10 @@ import {
   filterAndSearchCatalogNodes,
   INPUT_NODES_FILTER,
   sortCatalogNodes,
-  packFilterId,
+  areaFilterId,
+  catalogTaskTree,
+  groupCatalogNodes,
+  visibleCatalogTasks,
   upstreamCandidatesFromInput,
 } from "./node-catalog";
 
@@ -56,6 +60,12 @@ function nodeSpec(
     operator_version: operatorVersion,
     plugin_slug: pluginSlug,
     pack_slugs: pluginSlug === "builtin" ? ["essentials"] : ["document_ocr"],
+    task_slugs:
+      pluginSlug === "builtin"
+        ? operatorId.startsWith("text.")
+          ? ["work_with_text"]
+          : ["reshape_data"]
+        : ["read_document"],
     title: options.title ?? operatorId,
     description: options.description ?? operatorId,
     inputs: options.inputs ?? [],
@@ -66,6 +76,35 @@ function nodeSpec(
 
 function registry(): NodeRegistry {
   return {
+    areas: [
+      { slug: "documents", title: "Documents" },
+      { slug: "tables", title: "Tables" },
+      { slug: "maps", title: "Maps & GIS" },
+    ],
+    tasks: [
+      taskFixture({
+        slug: "read_document",
+        title: "Read text from a document",
+        operator_ids: ["ocr.external"],
+        pack_slugs: ["document_ocr"],
+      }),
+      taskFixture({
+        operator_ids: ["text.transform", "text.input"],
+      }),
+      taskFixture({
+        slug: "reshape_data",
+        title: "Reshape data",
+        area: "tables",
+        operator_ids: ["table.batch", "generic.pass"],
+      }),
+      taskFixture({
+        slug: "compose_map",
+        title: "Compose a map",
+        area: "maps",
+        pack_slugs: ["maps"],
+        catalog_visible: false,
+      }),
+    ],
     packs: [
       packFixture(),
       packFixture({
@@ -298,17 +337,17 @@ describe("artifact catalog filters", () => {
     ).toEqual(["text.transform"]);
   });
 
-  it("builds All and subscribed Pack tabs in registry order", () => {
+  it("builds All and an area tab per area with a visible Task", () => {
     const sources = buildSourceFilters(registry());
 
     expect(sources.map((filter) => [filter.id, filter.title])).toEqual([
       ["all", "All"],
-      [packFilterId("essentials"), "Essentials"],
-      [packFilterId("document_ocr"), "Document OCR"],
+      [areaFilterId("documents"), "Documents"],
+      [areaFilterId("tables"), "Tables"],
     ]);
   });
 
-  it("matches Pack and input-node filters", () => {
+  it("matches area and input-node filters", () => {
     const nodes = catalogNodeSpecs(registry(), null);
     const sources = buildSourceFilters(registry());
     const byId = Object.fromEntries(
@@ -316,10 +355,10 @@ describe("artifact catalog filters", () => {
     );
 
     expect(
-      catalogNodesForFilter(nodes, byId[packFilterId("essentials")]!).map(
+      catalogNodesForFilter(nodes, byId[areaFilterId("documents")]!).map(
         (spec) => spec.operator_id,
       ),
-    ).toEqual(["text.input", "text.transform", "table.batch", "generic.pass"]);
+    ).toEqual(["text.input", "text.transform", "ocr.external"]);
 
     // Nodes that take no inputs because they are inputs themselves.
     expect(
@@ -329,10 +368,77 @@ describe("artifact catalog filters", () => {
     ).toEqual(["text.input", "ocr.external"]);
   });
 
-  it("intersects Pack, artifact, and input-node filters", () => {
+  it("groups the picker by Task, in each Task's own order", () => {
+    const groups = groupCatalogNodes(
+      catalogNodeSpecs(registry()),
+      visibleCatalogTasks(registry()),
+    );
+
+    expect(
+      groups.map((group) => [
+        group.key,
+        group.title,
+        group.nodes.map((spec) => spec.operator_id),
+      ]),
+    ).toEqual([
+      ["task:read_document", "Read text from a document", ["ocr.external"]],
+      [
+        "task:work_with_text",
+        "Work with text",
+        ["text.transform", "text.input"],
+      ],
+      ["task:reshape_data", "Reshape data", ["table.batch", "generic.pass"]],
+    ]);
+  });
+
+  it("lists a node two Tasks share once in the picker, and under both in the tree", () => {
+    const base = registry();
+    const shared = base.nodes.map((spec) =>
+      spec.operator_id === "text.input"
+        ? { ...spec, task_slugs: ["work_with_text", "reshape_data"] }
+        : spec,
+    );
+    const withShared = { ...base, nodes: shared };
+
+    const picker = groupCatalogNodes(shared, visibleCatalogTasks(withShared));
+    expect(
+      picker.flatMap((group) => group.nodes.map((spec) => spec.operator_id)),
+    ).toEqual([
+      "ocr.external",
+      "text.transform",
+      "text.input",
+      "table.batch",
+      "generic.pass",
+    ]);
+
+    const tree = catalogTaskTree(withShared, shared);
+    expect(
+      tree.map(({ area, tasks }) => [
+        area.slug,
+        tasks.map(({ task, operators }) => [
+          task.slug,
+          operators.map((spec) => spec.operator_id),
+        ]),
+      ]),
+    ).toEqual([
+      [
+        "documents",
+        [
+          ["read_document", ["ocr.external"]],
+          ["work_with_text", ["text.transform", "text.input"]],
+        ],
+      ],
+      [
+        "tables",
+        [["reshape_data", ["table.batch", "generic.pass", "text.input"]]],
+      ],
+    ]);
+  });
+
+  it("intersects area, artifact, and input-node filters", () => {
     const nodes = catalogNodeSpecs(registry(), null);
     const sources = buildSourceFilters(registry());
-    const builtin = sources.find((f) => f.id === packFilterId("essentials"))!;
+    const builtin = sources.find((f) => f.id === areaFilterId("documents"))!;
     const textArtifact = buildCatalogFilters(registry()).find(
       (candidate) =>
         candidate.id ===
