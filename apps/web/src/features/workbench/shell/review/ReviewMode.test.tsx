@@ -159,6 +159,31 @@ describe("ReviewMode", () => {
     expect(actions).toContainEqual({ type: "goTo", index: 2 });
   });
 
+  it("keeps the entry's number when its strip picture does not load", () => {
+    const { view, actions } = fixture({
+      thumbnailOf: (index) => `/api/v1/thumbnail/${index + 1}`,
+    });
+    render(<ReviewMode view={view} compact={false} onBack={() => undefined} />);
+    const slot = document.querySelector<HTMLButtonElement>(
+      '[data-review-strip-item="2"]',
+    );
+    const picture = slot?.querySelector("img");
+    expect(picture?.getAttribute("src")).toBe("/api/v1/thumbnail/2");
+
+    React.act(() => picture?.dispatchEvent(new Event("error")));
+
+    // The failed picture gives up its blank box for the number, and only its
+    // own: the strip keeps the pictures that did load.
+    expect(slot?.textContent).toBe("2");
+    expect(slot?.querySelector("img")).toBeNull();
+    expect(slot?.getAttribute("aria-label")).toBe("Page 2");
+    expect(
+      document.querySelectorAll("[data-review-strip-item] img").length,
+    ).toBe(4);
+    click(slot as HTMLButtonElement);
+    expect(actions).toContainEqual({ type: "goTo", index: 1 });
+  });
+
   it("says when there is no matching source", () => {
     const { view } = fixture({
       entryAt: () => ({
