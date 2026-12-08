@@ -122,6 +122,7 @@ describe("SettingsOverlay", () => {
       "API keys",
       "Tool packs",
       "Access tokens",
+      "MCP",
     ]);
     expect(nav?.querySelector("[aria-current='page']")?.textContent).toBe(
       "API keys",

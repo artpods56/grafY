@@ -23,9 +23,8 @@ just dev-pat --json --name 'Claude Code' \
 The JSON contains `token` and `workspace_id`. The requested lifetime must fit
 `GRAFY_PERSONAL_ACCESS_TOKEN_MAX_LIFETIME_SECONDS`.
 
-In a deployment, sign in to the Workbench and create the token under **Access tokens**
-on the Workspace's settings page (`/workspaces/{workspace_id}/settings`). That screen is
-the only way in: the token routes accept a browser session, not a token, so a PAT
+In a deployment, sign in to the Workbench and create the token under **Settings →
+Access tokens**. That screen is the only way in: the token routes accept a browser session, not a token, so a PAT
 cannot mint another PAT.
 
 Grant only the scopes a client needs. A token can hold any of:
@@ -44,6 +43,9 @@ the same **Access tokens** screen; anything using it stops at once. Tokens also 
 on their own.
 
 ## Connect a client
+
+**Settings → MCP** shows the endpoint for the page you are on and a copyable snippet for
+Claude Code, Codex and other clients; the steps below are the same thing.
 
 The endpoint is `/mcp` on the API, and `/api/mcp` behind the gateway:
 
