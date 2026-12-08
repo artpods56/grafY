@@ -16,6 +16,7 @@ import {
 
 import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import {
   fieldDisplayTitle,
@@ -571,23 +572,22 @@ function WorksWith({
         <Cable size={13} aria-hidden="true" {...stylex.props(s.sectionIcon)} />
         <h3 {...stylex.props(s.sectionTitle)}>Works with:</h3>
         {ports.length > 1 ? (
-          <select
+          <Select
+            block={false}
             aria-label="Works with port"
             value={portKey(activePort)}
-            onChange={(event) => {
-              const next = ports.find(
-                (port) => portKey(port) === event.currentTarget.value,
+            options={ports.map((port) => ({
+              value: portKey(port),
+              label: portScopeLabel(port),
+            }))}
+            xstyle={[s.worksWithPort, s.worksWithSelect]}
+            onValueChange={(next) => {
+              const port = ports.find(
+                (candidate) => portKey(candidate) === next,
               );
-              if (next) onSelectPort(next);
+              if (port) onSelectPort(port);
             }}
-            {...stylex.props(s.worksWithPort, s.worksWithSelect)}
-          >
-            {ports.map((port) => (
-              <option key={portKey(port)} value={portKey(port)}>
-                {portScopeLabel(port)}
-              </option>
-            ))}
-          </select>
+          />
         ) : (
           <span {...stylex.props(s.worksWithPort)}>
             {portScopeLabel(activePort)}

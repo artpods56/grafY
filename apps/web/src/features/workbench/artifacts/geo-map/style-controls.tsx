@@ -542,16 +542,17 @@ export function RasterControls({
         >
           <Select
             value={value.resampling}
-            onChange={(event) =>
+            options={[
+              { value: "linear", label: "linear" },
+              { value: "nearest", label: "nearest" },
+            ]}
+            onValueChange={(resampling) =>
               onChange({
                 ...value,
-                resampling: event.currentTarget.value as "linear" | "nearest",
+                resampling: resampling as "linear" | "nearest",
               })
             }
-          >
-            <option value="linear">linear</option>
-            <option value="nearest">nearest</option>
-          </Select>
+          />
         </Field>
       </div>
     </div>

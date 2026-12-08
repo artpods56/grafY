@@ -402,18 +402,16 @@ export function WorkspaceMembersSection() {
         >
           <Select
             value={role}
-            onChange={(event) => {
-              setRole(event.target.value as WorkspaceRole);
+            options={roles.map((option) => ({
+              value: option,
+              label: option,
+            }))}
+            onValueChange={(next) => {
+              setRole(next as WorkspaceRole);
               setCandidate(null);
             }}
             xstyle={phoneTouch.on}
-          >
-            {roles.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </Select>
+          />
         </Field>
         <Button
           variant="primary"
@@ -523,22 +521,20 @@ export function WorkspaceMembersSection() {
               <Select
                 aria-label={`Role for ${memberName(member)}`}
                 value={member.role}
+                options={roles.map((option) => ({
+                  value: option,
+                  label: option,
+                }))}
                 disabled={busyKey === member.user.id}
-                onChange={(event) =>
+                onValueChange={(next) =>
                   setMemberAction({
                     kind: "role",
                     member,
-                    role: event.target.value as WorkspaceRole,
+                    role: next as WorkspaceRole,
                   })
                 }
                 xstyle={[phoneTouch.on, s.memberRowSelect]}
-              >
-                {roles.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </Select>
+              />
               <Button
                 type="button"
                 variant="danger"

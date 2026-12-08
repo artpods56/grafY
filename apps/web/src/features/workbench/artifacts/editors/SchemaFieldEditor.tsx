@@ -221,39 +221,29 @@ function FieldRows({
             value={field.type}
             disabled={disabled}
             xstyle={s.input}
-            onChange={(event) => {
-              const choice = choices.find(
-                (type) => type === event.target.value,
-              );
+            options={[
+              ...choices
+                .filter((choice) => !choice.startsWith("list:"))
+                .map((choice) => ({
+                  value: choice,
+                  label: labels[choice],
+                  disabled: choice === "object" && depth >= SCHEMA_MAX_DEPTH,
+                })),
+              ...choices
+                .filter((choice) => choice.startsWith("list:"))
+                .map((choice) => ({
+                  value: choice,
+                  label: `List of ${labels[choice].toLowerCase()}`,
+                  disabled:
+                    choice === "list:object" && depth >= SCHEMA_MAX_DEPTH,
+                })),
+            ]}
+            onValueChange={(next) => {
+              const choice = choices.find((type) => type === next);
               if (choice)
                 dispatch({ type: "field-type", id: field.id, choice });
             }}
-          >
-            {choices
-              .filter((choice) => !choice.startsWith("list:"))
-              .map((choice) => (
-                <option
-                  key={choice}
-                  value={choice}
-                  disabled={choice === "object" && depth >= SCHEMA_MAX_DEPTH}
-                >
-                  {labels[choice]}
-                </option>
-              ))}
-            <optgroup label="List of">
-              {choices
-                .filter((choice) => choice.startsWith("list:"))
-                .map((choice) => (
-                  <option
-                    key={choice}
-                    value={choice}
-                    disabled={
-                      choice === "list:object" && depth >= SCHEMA_MAX_DEPTH
-                    }
-                  >{`List of ${labels[choice].toLowerCase()}`}</option>
-                ))}
-            </optgroup>
-          </Select>
+          />
           <Checkbox
             className="nodrag"
             size={dense ? "dense" : "sm"}

@@ -325,29 +325,27 @@ function CardLab() {
               <Select
                 aria-label="Zoom"
                 size="sm"
-                value={zoom ?? ""}
-                onChange={(event) =>
-                  setOption("zoom", event.currentTarget.value || null)
-                }
-              >
-                <option value="">Fit</option>
-                {[
-                  ...new Set([
-                    0.5,
-                    0.75,
-                    1,
-                    1.5,
-                    2,
-                    ...(zoom === null ? [] : [zoom]),
-                  ]),
-                ]
-                  .sort((a, b) => a - b)
-                  .map((value) => (
-                    <option key={value} value={value}>
-                      {Math.round(value * 100)}%
-                    </option>
-                  ))}
-              </Select>
+                value={zoom === null ? "" : String(zoom)}
+                options={[
+                  { value: "", label: "Fit" },
+                  ...[
+                    ...new Set([
+                      0.5,
+                      0.75,
+                      1,
+                      1.5,
+                      2,
+                      ...(zoom === null ? [] : [zoom]),
+                    ]),
+                  ]
+                    .sort((a, b) => a - b)
+                    .map((value) => ({
+                      value: String(value),
+                      label: `${Math.round(value * 100)}%`,
+                    })),
+                ]}
+                onValueChange={(value) => setOption("zoom", value || null)}
+              />
             </CanvasLabRow>
             <Switch
               label="Freeze motion"

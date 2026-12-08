@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
+import { pickSelectOption } from "@/components/ui/select.test-helpers";
 import {
   artifactPortFixture,
   nodeSpecFixture,
@@ -599,32 +600,23 @@ describe("NodeSelector", () => {
     expect(dialog().querySelector("aside")?.textContent).toContain(
       "Works with:",
     );
-    const portSelect = dialog().querySelector<HTMLSelectElement>(
-      '[aria-label="Works with port"]',
+    const portSelect = dialog().querySelector<HTMLElement>(
+      'button[aria-label="Works with port"]',
     );
-    expect(portSelect?.value).toBe("input:text");
-    expect(portSelect?.selectedOptions[0]?.textContent).toBe("Text input");
+    if (!portSelect) throw new Error("No Works with port picker");
+    expect(portSelect?.textContent).toBe("Text input");
     expect(dialog().querySelector("aside")?.textContent).toContain(
       "Enter text",
     );
 
-    await React.act(async () => {
-      if (!portSelect) return;
-      portSelect.value = "output:text";
-      portSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(portSelect?.value).toBe("output:text");
-    expect(portSelect?.selectedOptions[0]?.textContent).toBe("Text output");
+    await pickSelectOption(portSelect, "Text output");
+    expect(portSelect?.textContent).toBe("Text output");
     expect(dialog().querySelector("aside")?.textContent).toContain(
       "Transform text",
     );
 
     // Back to the input, where the suggestion comes from another node.
-    await React.act(async () => {
-      if (!portSelect) return;
-      portSelect.value = "input:text";
-      portSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    await pickSelectOption(portSelect, "Text input");
     await React.act(async () => buttonNamed("Inspect Enter text").click());
     expect(dialog().querySelector("aside")?.textContent).toContain(
       "Enter text description",

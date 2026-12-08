@@ -55,6 +55,10 @@ export type SelectProps = {
   | "aria-describedby"
   | "aria-keyshortcuts"
   | "title"
+  /** A canvas card keeps its type controls out of the tab order and points the
+   * card at the column being edited on focus, as its text inputs do. */
+  | "onFocus"
+  | "tabIndex"
 >;
 
 const select = stylex.create({
@@ -228,7 +232,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
       className,
       xstyle,
       "aria-invalid": ariaInvalid,
-      ...aria
+      ...trigger
     },
     ref,
   ) {
@@ -267,7 +271,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
           disabled={disabled}
           className={joinClassNames(triggerStyled.className, className)}
           style={triggerStyled.style}
-          {...aria}
+          {...trigger}
         >
           <BaseSelect.Value
             placeholder={placeholder}

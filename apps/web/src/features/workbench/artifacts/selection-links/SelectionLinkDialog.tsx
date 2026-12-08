@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
-import { Select } from "@/components/ui/select";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -43,6 +43,25 @@ const EFFECT_LABEL = {
   filter: "Show only matching",
   highlight: "Highlight it",
 } satisfies Record<ArtifactViewerEffect, string>;
+
+/**
+ * One mapping's field choices: the placeholder row, the card's own fields, and
+ * a saved field that has since left the card, so a draft never silently drops it.
+ */
+function mappingOptions(
+  placeholder: string,
+  cardFields: readonly ArtifactInteractionField[],
+  saved: string,
+): SelectOption[] {
+  const options: SelectOption[] = [
+    { value: "", label: placeholder },
+    ...cardFields.map((field) => ({ value: field.id, label: field.title })),
+  ];
+  if (saved !== "" && !cardFields.some((field) => field.id === saved)) {
+    options.push({ value: saved, label: saved });
+  }
+  return options;
+}
 
 const s = stylex.create({
   stack: {
@@ -128,26 +147,23 @@ export function SelectionLinkDialog({
               <Field label="Show it in">
                 <Select
                   value={editing.draft.targetCardId ?? ""}
-                  onChange={(event) =>
-                    dispatch({
-                      type: "target_chosen",
-                      targetCardId: event.target.value,
-                    })
+                  options={[
+                    { value: "", label: "Choose a card…" },
+                    ...cards
+                      .filter(
+                        (card) =>
+                          card.id !== source.id &&
+                          card.capability.effects.length > 0,
+                      )
+                      .map((card) => ({
+                        value: card.id,
+                        label: card.title,
+                      })),
+                  ]}
+                  onValueChange={(targetCardId) =>
+                    dispatch({ type: "target_chosen", targetCardId })
                   }
-                >
-                  <option value="">Choose a card…</option>
-                  {cards
-                    .filter(
-                      (card) =>
-                        card.id !== source.id &&
-                        card.capability.effects.length > 0,
-                    )
-                    .map((card) => (
-                      <option key={card.id} value={card.id}>
-                        {card.title}
-                      </option>
-                    ))}
-                </Select>
+                />
               </Field>
               <div {...stylex.props(s.section)}>
                 <h3 {...stylex.props(s.heading)}>Match on</h3>
@@ -169,32 +185,19 @@ export function SelectionLinkDialog({
                         <Select
                           aria-label={sourceName}
                           value={mapping.sourceField}
-                          onChange={(event) =>
+                          options={mappingOptions(
+                            `Field in ${source.title}`,
+                            sourceFields,
+                            mapping.sourceField,
+                          )}
+                          onValueChange={(sourceField) =>
                             dispatch({
                               type: "mapping_changed",
                               index,
-                              mapping: {
-                                ...mapping,
-                                sourceField: event.target.value,
-                              },
+                              mapping: { ...mapping, sourceField },
                             })
                           }
-                        >
-                          <option value="">{`Field in ${source.title}`}</option>
-                          {sourceFields.map((field) => (
-                            <option key={field.id} value={field.id}>
-                              {field.title}
-                            </option>
-                          ))}
-                          {mapping.sourceField !== "" &&
-                          !sourceFields.some(
-                            (field) => field.id === mapping.sourceField,
-                          ) ? (
-                            <option value={mapping.sourceField}>
-                              {mapping.sourceField}
-                            </option>
-                          ) : null}
-                        </Select>
+                        />
                         <span aria-hidden="true" {...stylex.props(s.arrow)}>
                           →
                         </span>
@@ -202,32 +205,19 @@ export function SelectionLinkDialog({
                           aria-label={targetName}
                           value={mapping.targetField}
                           disabled={targetId == null}
-                          onChange={(event) =>
+                          options={mappingOptions(
+                            `Field in ${targetTitle}`,
+                            targetFields,
+                            mapping.targetField,
+                          )}
+                          onValueChange={(targetField) =>
                             dispatch({
                               type: "mapping_changed",
                               index,
-                              mapping: {
-                                ...mapping,
-                                targetField: event.target.value,
-                              },
+                              mapping: { ...mapping, targetField },
                             })
                           }
-                        >
-                          <option value="">{`Field in ${targetTitle}`}</option>
-                          {targetFields.map((field) => (
-                            <option key={field.id} value={field.id}>
-                              {field.title}
-                            </option>
-                          ))}
-                          {mapping.targetField !== "" &&
-                          !targetFields.some(
-                            (field) => field.id === mapping.targetField,
-                          ) ? (
-                            <option value={mapping.targetField}>
-                              {mapping.targetField}
-                            </option>
-                          ) : null}
-                        </Select>
+                        />
                         {several ? (
                           <IconButton
                             type="button"

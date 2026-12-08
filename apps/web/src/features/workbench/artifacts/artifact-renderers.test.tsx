@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { pickSelectOption } from "@/components/ui/select.test-helpers";
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const maplibreMock = vi.hoisted(() => {
@@ -1338,15 +1340,14 @@ describe("GIS map artifact rendering", () => {
     );
     expect(resamplingLabel?.htmlFor, "Resampling label").toBeTruthy();
     const resampling = resamplingLabel?.htmlFor
-      ? container.querySelector<HTMLSelectElement>(
-          `select[id="${resamplingLabel.htmlFor}"]`,
+      ? container.querySelector<HTMLElement>(
+          `button[id="${resamplingLabel.htmlFor}"]`,
         )
       : null;
     expect(resampling).not.toBeNull();
     await act(async () => {
       if (resampling) {
-        resampling.value = "nearest";
-        resampling.dispatchEvent(new Event("change", { bubbles: true }));
+        await pickSelectOption(resampling, "nearest");
       }
       await new Promise((resolve) => setTimeout(resolve, 0));
     });

@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ColorWell } from "@/components/ui/color-field";
 import { Field, TextArea, TextInput } from "@/components/ui/field";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Select } from "@/components/ui/select";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
@@ -810,37 +810,40 @@ function ScalarControl({
       (typeof effective === "string" || typeof effective === "number"
         ? effective
         : "");
+    const options: SelectOption[] = [];
+    if (
+      saved !== null &&
+      !enumValues.some((option) => Object.is(option, saved))
+    ) {
+      options.push({
+        value: String(saved),
+        label: `Saved value: ${String(saved)}`,
+        disabled: true,
+      });
+    }
+    if (shown === "") {
+      options.push({ value: "", label: "Choose an option", disabled: true });
+    }
+    for (const option of enumValues) {
+      options.push({
+        value: String(option),
+        label: enumOptionLabel(field, option),
+      });
+    }
     control = (
       <Select
         size="dense"
-        value={shown}
+        value={String(shown)}
+        options={options}
         disabled={readOnly}
-        onChange={(event) => {
-          const selected = event.currentTarget.value;
+        onValueChange={(selected) => {
           onChange(
             field.type === "number" || field.type === "integer"
               ? Number(selected)
               : selected,
           );
         }}
-      >
-        {saved !== null &&
-        !enumValues.some((option) => Object.is(option, saved)) ? (
-          <option value={saved} disabled>
-            Saved value: {String(saved)}
-          </option>
-        ) : null}
-        {shown === "" ? (
-          <option value="" disabled>
-            Choose an option
-          </option>
-        ) : null}
-        {enumValues.map((option) => (
-          <option key={String(option)} value={option}>
-            {enumOptionLabel(field, option)}
-          </option>
-        ))}
-      </Select>
+      />
     );
   } else if (kind === "textarea") {
     const text = typeof value === "string" ? value : "";
@@ -1309,19 +1312,17 @@ function PrimitiveListControl({
             size="dense"
             aria-label={`${title} value type`}
             value={kind}
+            options={kinds.map((option) => ({
+              value: option,
+              label: PRIMITIVE_KIND_LABEL[option],
+            }))}
             disabled={readOnly}
-            onChange={(event) => {
-              const nextKind = event.currentTarget.value as PrimitiveKind;
+            onValueChange={(next) => {
+              const nextKind = next as PrimitiveKind;
               setKind(nextKind);
               commit(draft, nextKind);
             }}
-          >
-            {kinds.map((option) => (
-              <option key={option} value={option}>
-                {PRIMITIVE_KIND_LABEL[option]}
-              </option>
-            ))}
-          </Select>
+          />
           {input}
         </div>
       ) : (
@@ -1609,16 +1610,14 @@ function UnionControl({
             disabled={context.readOnly}
             block={false}
             value={branch.tag}
+            options={field.branches.map((option) => ({
+              value: option.tag,
+              label: option.label,
+            }))}
             title={branch.label}
             xstyle={s.selector}
-            onChange={(event) => selectBranch(event.currentTarget.value)}
-          >
-            {field.branches.map((option) => (
-              <option key={option.tag} value={option.tag}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
+            onValueChange={selectBranch}
+          />
         )}
       </div>
       <NestedFields
@@ -1883,14 +1882,12 @@ function PlainFieldControl({
           <Select
             size="dense"
             value={text}
-            onChange={(event) => onChange(event.target.value)}
-          >
-            {(field.options ?? []).map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
+            options={(field.options ?? []).map((option) => ({
+              value: option.value,
+              label: option.label,
+            }))}
+            onValueChange={onChange}
+          />
         </Field>
       );
     case "number":

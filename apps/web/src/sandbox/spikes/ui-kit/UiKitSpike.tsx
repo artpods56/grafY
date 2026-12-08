@@ -149,6 +149,7 @@ export function UiKitSpike() {
   const [noticeOpen, setNoticeOpen] = useState(true);
   const [menuFlags, setMenuFlags] = useState({ grid: true, guides: false });
   const [menuChoice, setMenuChoice] = useState("snap");
+  const [gateway, setGateway] = useState("team");
   const [dialog, setDialog] = useState<DialogSize | null>(null);
   const [formDialogOpen, setFormDialogOpen] = useState(false);
 
@@ -432,31 +433,48 @@ export function UiKitSpike() {
               key={size}
               label={`size: ${size} · ${CONTROL_SIZE_PX[size]}`}
             >
-              <Select defaultValue="team" size={size}>
-                <option value="personal">Personal · my laptop key</option>
-                <option value="team">Team gateway · ****1234</option>
-              </Select>
+              <Select
+                value={gateway}
+                size={size}
+                options={[
+                  { value: "personal", label: "Personal · my laptop key" },
+                  { value: "team", label: "Team gateway · ****1234" },
+                ]}
+                onValueChange={setGateway}
+              />
             </Field>
           ))}
           <Field
             label="invalid"
             error="That conversation is no longer in this workspace."
           >
-            <Select defaultValue="gone" invalid>
-              <option value="gone">gone</option>
-            </Select>
+            <Select
+              value="gone"
+              invalid
+              options={[{ value: "gone", label: "gone" }]}
+              onValueChange={() => {}}
+            />
           </Field>
           <Field label="block fills the row">
-            <Select block defaultValue="long">
-              <option value="long">
-                A long label that would otherwise size the control
-              </option>
-            </Select>
+            <Select
+              block
+              value="long"
+              options={[
+                {
+                  value: "long",
+                  label: "A long label that would otherwise size the control",
+                },
+              ]}
+              onValueChange={() => {}}
+            />
           </Field>
           <Field label="disabled">
-            <Select defaultValue="team" disabled>
-              <option value="team">Team gateway</option>
-            </Select>
+            <Select
+              value={gateway}
+              disabled
+              options={[{ value: "team", label: "Team gateway" }]}
+              onValueChange={setGateway}
+            />
           </Field>
         </div>
       </Section>
@@ -1113,6 +1131,7 @@ function CanvasCardFrame({
   const [opacity, setOpacity] = useState(0.42);
   const [labelOn, setLabelOn] = useState(true);
   const [guides, setGuides] = useState(false);
+  const [source, setSource] = useState("osm");
   return (
     <Surface
       tone="sunken"
@@ -1148,10 +1167,14 @@ function CanvasCardFrame({
           <TextInput defaultValue="Base map" />
         </Field>
         <Field label="Source" size="dense">
-          <Select defaultValue="osm">
-            <option value="osm">OpenStreetMap tiles</option>
-            <option value="local">Local GeoJSON</option>
-          </Select>
+          <Select
+            value={source}
+            options={[
+              { value: "osm", label: "OpenStreetMap tiles" },
+              { value: "local", label: "Local GeoJSON" },
+            ]}
+            onValueChange={setSource}
+          />
         </Field>
         <Slider
           label="Opacity"
@@ -1274,6 +1297,7 @@ function SidePanelFrame({
 function FormDialogFrame() {
   const [agree, setAgree] = useState(true);
   const [locked, setLocked] = useState(false);
+  const [scope, setScope] = useState("workspace");
   return (
     <Surface
       tone="floating"
@@ -1302,10 +1326,15 @@ function FormDialogFrame() {
           <TextInput type="password" placeholder="Paste key" />
         </Field>
         <Field label="Scope">
-          <Select size="md" defaultValue="workspace">
-            <option value="personal">Personal</option>
-            <option value="workspace">Workspace</option>
-          </Select>
+          <Select
+            size="md"
+            value={scope}
+            options={[
+              { value: "personal", label: "Personal" },
+              { value: "workspace", label: "Workspace" },
+            ]}
+            onValueChange={setScope}
+          />
         </Field>
         <div {...stylex.props(s.frameRow)}>
           <Checkbox

@@ -196,29 +196,38 @@ function UseInStepForm({
           block
           xstyle={phoneTouch.on}
           value={state.targetKey ?? ""}
-          onChange={(event) =>
-            dispatch({ type: "target", key: event.currentTarget.value })
-          }
-        >
-          {view.targets.length > 0 ? (
-            <optgroup label={t("useIn.onGraph")}>
-              {view.targets.map((entry) => (
-                <option key={entry.key} value={entry.key}>
-                  {targetLabel(entry)}
-                </option>
-              ))}
-            </optgroup>
-          ) : null}
-          {view.newSteps.length > 0 ? (
-            <optgroup label={t("useIn.newStep")}>
-              {view.newSteps.map((entry) => (
-                <option key={entry.key} value={entry.key}>
-                  {targetLabel(entry)}
-                </option>
-              ))}
-            </optgroup>
-          ) : null}
-        </Select>
+          options={[
+            // The two sections the option list was grouped into; the closed list
+            // is flat, so each heading travels as a row nobody can pick.
+            ...(view.targets.length > 0
+              ? [
+                  {
+                    value: "group:on-graph",
+                    label: t("useIn.onGraph"),
+                    disabled: true,
+                  },
+                  ...view.targets.map((entry) => ({
+                    value: entry.key,
+                    label: targetLabel(entry),
+                  })),
+                ]
+              : []),
+            ...(view.newSteps.length > 0
+              ? [
+                  {
+                    value: "group:new-step",
+                    label: t("useIn.newStep"),
+                    disabled: true,
+                  },
+                  ...view.newSteps.map((entry) => ({
+                    value: entry.key,
+                    label: targetLabel(entry),
+                  })),
+                ]
+              : []),
+          ]}
+          onValueChange={(key) => dispatch({ type: "target", key })}
+        />
       </Field>
 
       {target ? (

@@ -410,12 +410,16 @@ export function StudioThemeSpike() {
                 <Field label="Provider">
                   <Select
                     value={provider}
-                    onChange={(event) => setProvider(event.currentTarget.value)}
-                  >
-                    <option value="mistral">Mistral OCR · ocr-latest</option>
-                    <option value="reducto">Reducto · table-v2</option>
-                    <option value="gemini">Gemini 2.5 Pro · vision</option>
-                  </Select>
+                    options={[
+                      {
+                        value: "mistral",
+                        label: "Mistral OCR · ocr-latest",
+                      },
+                      { value: "reducto", label: "Reducto · table-v2" },
+                      { value: "gemini", label: "Gemini 2.5 Pro · vision" },
+                    ]}
+                    onValueChange={setProvider}
+                  />
                 </Field>
 
                 <Field

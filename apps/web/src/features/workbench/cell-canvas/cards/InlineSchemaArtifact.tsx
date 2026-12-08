@@ -252,7 +252,10 @@ export function InlineSchemaArtifact({
             event.key === "Escape" &&
             !event.defaultPrevented &&
             event.target instanceof Element &&
-            !event.target.closest("select") &&
+            // Escape belongs to an open option list first, and the kit Select
+            // draws that list in a portal: it is told apart by its roles,
+            // not by a `select` tag under this element.
+            !event.target.closest('[role="combobox"], [role="listbox"]') &&
             !saving
           ) {
             event.preventDefault();
