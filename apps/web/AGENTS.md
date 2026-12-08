@@ -31,7 +31,13 @@ This version has breaking changes — APIs, conventions, and file structure may 
   measuring the handle. Playwright trial clicks can scroll clipped ancestors
   and give stale target coordinates.
 - After changing canvas pointer/touch handlers, manually verify touch pan, pinch,
-  cancellation, deselection, node dragging, port wiring, and mouse selection.
+  cancellation, deselection, node dragging, port wiring, mouse marquee selection,
+  and the mouse pans (middle drag, Space+drag, the Hand tool, wheel).
+- A mouse press on empty canvas draws a marquee, never a pan: a Playwright
+  step pans with the middle button or the wheel. While Space is held or the
+  Hand tool is on, a pan cover (z 7, over the cards' overlays at 6) takes every
+  press on the canvas, so a control that must stay usable then belongs in the
+  canvas chrome (z 10).
 - The focus view (`cell-canvas/CellFocusView.tsx`) draws a card a second time
   through `renderCard(card, focusCells)`, at col/row 0 with the pane's size, held,
   and with no drag, wiring, resize or remove handlers; its ports still draw. Anything a card kind does

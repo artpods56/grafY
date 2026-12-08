@@ -312,6 +312,8 @@ export type CellCanvasGesturePhase =
       readonly pointerId: number;
       readonly start: WorldPoint;
       readonly current: WorldPoint;
+      /** What a Shift press held: the rect adds to it. Empty otherwise. */
+      readonly held: CellSelectionIds;
     }
   | DraggingCardsPhase
   | {
@@ -337,8 +339,20 @@ export type CellCanvasGesturePhase =
       readonly touchStartClient: WorldPoint | null;
     };
 
+/** Card and pipe ids, as a selection effect carries them. */
+export interface CellSelectionIds {
+  readonly cardIds: readonly string[];
+  readonly pipeIds: readonly string[];
+}
+
 export interface CellCanvasInteractionState {
   readonly phase: CellCanvasGesturePhase;
+  /**
+   * Space is held: a primary press pans instead of drawing a marquee, as
+   * the Hand tool does. Independent of the phase: a pan it started keeps
+   * going after Space is let go.
+   */
+  readonly spaceHeld: boolean;
   readonly dragFrame: DragFrameState | null;
   readonly lastConnectDropEmpty: CellConnectDropEmptyEvent | null;
   readonly rerouteCount: number;
@@ -362,13 +376,34 @@ export interface CellTouchDownAction {
   readonly maxZoom: number;
 }
 
+/**
+ * A mouse or pen press the canvas root sees: on the background, or anywhere
+ * while the pan cover is up (Space held, the Hand tool). A finger goes
+ * through {@link CellTouchDownAction} instead.
+ *
+ * The middle button, the Hand tool and a held Space pan; a plain primary
+ * press draws a marquee that replaces the selection, a Shift one adds to it.
+ */
+export interface CellCanvasPressAction {
+  readonly kind: "canvasPress";
+  readonly pointerId: number;
+  /** `PointerEvent.button`: 0 primary, 1 middle. Others are ignored. */
+  readonly button: number;
+  readonly shiftKey: boolean;
+  readonly handTool: boolean;
+  readonly clientPoint: WorldPoint;
+  readonly worldPoint: WorldPoint;
+  /** The selection at the press, which a Shift marquee keeps. */
+  readonly held: CellSelectionIds;
+  readonly foregroundCards: readonly CellCardModel[];
+  readonly routedPipes: ReadonlyMap<string, RoutedCellPipe>;
+}
+
 export type CellCanvasInteractionAction =
   | CellTouchDownAction
-  | {
-      readonly kind: "startPan";
-      readonly pointerId: number;
-      readonly clientPoint: WorldPoint;
-    }
+  | CellCanvasPressAction
+  | { readonly kind: "spaceDown" }
+  | { readonly kind: "spaceUp" }
   | {
       readonly kind: "panMove";
       readonly pointerId: number;
@@ -395,13 +430,6 @@ export type CellCanvasInteractionAction =
       readonly kind: "pinchEnd";
       readonly pointerId: number;
       readonly isCancel: boolean;
-    }
-  | {
-      readonly kind: "startMarquee";
-      readonly pointerId: number;
-      readonly worldPoint: WorldPoint;
-      readonly foregroundCards: readonly CellCardModel[];
-      readonly routedPipes: ReadonlyMap<string, RoutedCellPipe>;
     }
   | {
       readonly kind: "marqueeMove";
@@ -538,13 +566,7 @@ export type CellCanvasInteractionEffect =
   | { readonly kind: "panViewportBy"; readonly dx: number; readonly dy: number }
   | { readonly kind: "setViewport"; readonly viewport: CellViewportSnapshot }
   | { readonly kind: "setStoreMarquee"; readonly rect: CellMarqueeRect | null }
-  | {
-      readonly kind: "commitSelection";
-      readonly selection: {
-        readonly cardIds: readonly string[];
-        readonly pipeIds: readonly string[];
-      };
-    }
+  | { readonly kind: "commitSelection"; readonly selection: CellSelectionIds }
   | { readonly kind: "toggleCardSelection"; readonly cardId: string }
   | { readonly kind: "clearSelection" }
   | { readonly kind: "invokePaneClick" }
@@ -610,6 +632,7 @@ const IDLE_PHASE: CellCanvasGesturePhase = { kind: "idle" };
 export function createInitialCellCanvasInteractionState(): CellCanvasInteractionState {
   return {
     phase: IDLE_PHASE,
+    spaceHeld: false,
     dragFrame: null,
     lastConnectDropEmpty: null,
     rerouteCount: 0,
@@ -1304,25 +1327,36 @@ function cancelActive(state: State, exec: Exec): State {
   }
 }
 
-function onStartPan(
+const NOTHING_HELD: CellSelectionIds = { cardIds: [], pipeIds: [] };
+
+function onCanvasPress(
   state: State,
-  action: Extract<CellCanvasInteractionAction, { kind: "startPan" }>,
+  action: CellCanvasPressAction,
+  exec: Exec,
+): State {
+  const pans =
+    action.button === 1 ||
+    (action.button === 0 && (action.handTool || state.spaceHeld));
+  if (pans) return startPan(state, action.pointerId, action.clientPoint, exec);
+  if (action.button !== 0) return state;
+  return startMarquee(state, action, exec);
+}
+
+/** Panning only moves the camera: what is held stays held. */
+function startPan(
+  state: State,
+  pointerId: number,
+  clientPoint: WorldPoint,
   exec: Exec,
 ): State {
   const base = cancelActive(state, exec);
-  exec({ kind: "clearSelection" });
-  exec({ kind: "invokePaneClick" });
-  exec({
-    kind: "attachWindowGesture",
-    gesture: "pan",
-    pointerId: action.pointerId,
-  });
+  exec({ kind: "attachWindowGesture", gesture: "pan", pointerId });
   return {
     ...base,
     phase: {
       kind: "panning",
-      pointerId: action.pointerId,
-      lastClient: action.clientPoint,
+      pointerId,
+      lastClient: clientPoint,
       touch: false,
     },
   };
@@ -1364,12 +1398,15 @@ function onPanEnd(
   return { ...state, phase: IDLE_PHASE };
 }
 
-function onStartMarquee(
+/** A press on empty canvas: it lets go of what is held unless Shift adds to it. */
+function startMarquee(
   state: State,
-  action: Extract<CellCanvasInteractionAction, { kind: "startMarquee" }>,
+  action: CellCanvasPressAction,
   exec: Exec,
 ): State {
   const base = cancelActive(state, exec);
+  if (!action.shiftKey) exec({ kind: "clearSelection" });
+  exec({ kind: "invokePaneClick" });
   const rect = { start: action.worldPoint, current: action.worldPoint };
   exec({ kind: "setStoreMarquee", rect });
   exec({
@@ -1384,6 +1421,7 @@ function onStartMarquee(
       pointerId: action.pointerId,
       start: action.worldPoint,
       current: action.worldPoint,
+      held: action.shiftKey ? action.held : NOTHING_HELD,
     },
   };
 }
@@ -1400,12 +1438,23 @@ function onMarqueeMove(
     return state;
   }
   const rect = { start: state.phase.start, current: action.worldPoint };
+  const { held } = state.phase;
   exec({ kind: "setStoreMarquee", rect });
   exec({
     kind: "commitSelection",
     selection: {
-      cardIds: cardsInMarqueeRect(action.foregroundCards, rect),
-      pipeIds: pipesInMarqueeRect(action.routedPipes, rect),
+      cardIds: [
+        ...new Set([
+          ...held.cardIds,
+          ...cardsInMarqueeRect(action.foregroundCards, rect),
+        ]),
+      ],
+      pipeIds: [
+        ...new Set([
+          ...held.pipeIds,
+          ...pipesInMarqueeRect(action.routedPipes, rect),
+        ]),
+      ],
     },
   });
   return { ...state, phase: { ...state.phase, current: action.worldPoint } };
@@ -2417,8 +2466,13 @@ export const cellCanvasInteractionReducer: EffectReducer<
   CellCanvasInteractionEffect
 > = (state, action, exec) => {
   switch (action.kind) {
-    case "startPan":
-      return onStartPan(state, action, exec);
+    case "canvasPress":
+      return onCanvasPress(state, action, exec);
+    case "spaceDown":
+    case "spaceUp": {
+      const spaceHeld = action.kind === "spaceDown";
+      return state.spaceHeld === spaceHeld ? state : { ...state, spaceHeld };
+    }
     case "panMove":
       return onPanMove(state, action, exec);
     case "panEnd":
@@ -2433,8 +2487,6 @@ export const cellCanvasInteractionReducer: EffectReducer<
       return onPinchMove(state, action, exec);
     case "pinchEnd":
       return onPinchEnd(state, action, exec);
-    case "startMarquee":
-      return onStartMarquee(state, action, exec);
     case "marqueeMove":
       return onMarqueeMove(state, action, exec);
     case "marqueeEnd":

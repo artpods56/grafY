@@ -229,6 +229,12 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   onRemovePipes?: (pipeIds: readonly string[]) => void;
   onSelectionChange?: (selection: CellSelectionSnapshot) => void;
   onPaneClick?: () => void;
+  /**
+   * The Hand tool is on: a primary press anywhere on the canvas pans, as a
+   * held Space or the middle button does. Off, a primary press on empty
+   * canvas draws a marquee.
+   */
+  handTool?: boolean;
   onSelectEdgeAttachment?: (pipeId: string, anchor?: WorldPoint) => void;
   onOperatorRun?: (cardId: string) => void;
   /** A field's new value: a primitive, or a whole object or list. */
@@ -376,7 +382,14 @@ const s = stylex.create({
     WebkitUserSelect: "none",
     WebkitTouchCallout: "none",
   },
-  rootPanning: { cursor: "grabbing" },
+  // Over the cards and their overlays (6), under the canvas chrome (10).
+  panCover: {
+    position: "absolute",
+    inset: 0,
+    zIndex: 7,
+    cursor: "grab",
+  },
+  panCoverGrabbing: { cursor: "grabbing" },
   world: {
     position: "absolute",
     top: 0,
@@ -450,6 +463,30 @@ function detachGestureListeners(slot: {
   window.removeEventListener("pointercancel", listeners.up);
   slot.current = null;
 }
+
+/**
+ * Where Space is not the pan key: text entry, the controls Space presses,
+ * and any dialog or menu over the canvas.
+ */
+const SPACE_OWNED_SELECTOR = [
+  "input",
+  "textarea",
+  "select",
+  "button",
+  "a[href]",
+  "summary",
+  '[role="button"]',
+  '[role="checkbox"]',
+  '[role="switch"]',
+  '[role="radio"]',
+  '[role="tab"]',
+  '[role="option"]',
+  '[role="menuitem"]',
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+].join(", ");
 
 /**
  * What a finger on a card's plate leaves to the element under it: form
@@ -578,6 +615,7 @@ export function CellCanvas({
   onRemovePipes,
   onSelectionChange,
   onPaneClick,
+  handTool = false,
   onSelectEdgeAttachment,
   onOperatorRun,
   onOperatorConfigChange,
@@ -1053,7 +1091,10 @@ export function CellCanvas({
     phase.kind === "draggingCards" ? phase.spreadInsert : null;
   const rerouteCount = interaction.rerouteCount;
   const lastConnectDropEmpty = interaction.lastConnectDropEmpty;
-  const panning = phase.kind === "panning";
+  // A mouse pan, or Space or the Hand tool waiting for one: a cover over the
+  // cards takes the press and shows the hand.
+  const mousePanning = phase.kind === "panning" && !phase.touch;
+  const panCover = mousePanning || handTool || interaction.spaceHeld;
 
   const effectiveGraph = React.useMemo<CellGraph>(() => {
     if (!resizePreview) return graph;
@@ -1884,28 +1925,38 @@ export function CellCanvas({
         dispatch(touchDownAction(event, null));
         return;
       }
-      if (event.button === 1) event.preventDefault();
-      if (event.shiftKey && event.button === 0) {
-        event.preventDefault();
-        event.stopPropagation();
-        const layout = layoutRef.current;
-        if (!layout) return;
-        dispatch({
-          kind: "startMarquee",
-          pointerId: event.pointerId,
-          worldPoint: screenToWorld(event.clientX, event.clientY),
-          foregroundCards: foregroundCardsRef.current,
-          routedPipes: layout.pipes,
-        });
-        return;
-      }
+      const layout = layoutRef.current;
+      if (!layout) return;
+      // The middle button would start the browser's autoscroll, and a drag
+      // would select page text.
+      if (event.button === 1 || event.shiftKey) event.preventDefault();
+      const held = store.getSelection();
       dispatch({
-        kind: "startPan",
+        kind: "canvasPress",
         pointerId: event.pointerId,
+        button: event.button,
+        shiftKey: event.shiftKey,
+        handTool,
         clientPoint: { x: event.clientX, y: event.clientY },
+        worldPoint: screenToWorld(event.clientX, event.clientY),
+        held: { cardIds: [...held.cardIds], pipeIds: [...held.pipeIds] },
+        foregroundCards: foregroundCardsRef.current,
+        routedPipes: layout.pipes,
       });
     },
-    [dispatch, screenToWorld, touchDownAction],
+    [dispatch, handTool, screenToWorld, store, touchDownAction],
+  );
+
+  // The middle button pans from anywhere on the canvas, a card's own fields
+  // and buttons included: they stop the presses they handle before the root
+  // sees them, so it is taken on the way down.
+  const onRootPointerDownCapture = React.useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 1 || isTouch(event)) return;
+      event.stopPropagation();
+      onRootPointerDown(event);
+    },
+    [onRootPointerDown],
   );
 
   const wireDirection =
@@ -1945,6 +1996,35 @@ export function CellCanvas({
       cursor: end,
     };
   }, [wiring, index, punched, dropSocket]);
+
+  // Space held turns a primary press into a pan. A field, a control Space
+  // presses, or a dialog over the canvas keeps the key.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== " " || event.metaKey || event.ctrlKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest(SPACE_OWNED_SELECTOR))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (!event.repeat) dispatch({ kind: "spaceDown" });
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === " ") dispatch({ kind: "spaceUp" });
+    };
+    const onBlur = () => dispatch({ kind: "spaceUp" });
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [dispatch]);
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2413,7 +2493,9 @@ export function CellCanvas({
         data-graph={dataGraph}
         data-editable={editable ? "true" : "false"}
         data-connect-drop-empty={dropEmptyAttr}
-        {...stylex.props(s.root, panning && s.rootPanning)}
+        data-cell-pan-cover={panCover ? "true" : undefined}
+        {...stylex.props(s.root)}
+        onPointerDownCapture={onRootPointerDownCapture}
         onPointerDown={onRootPointerDown}
       >
         <CellGlassStage
@@ -2592,6 +2674,12 @@ export function CellCanvas({
           />
           <CellMarqueeOverlay marquee={marquee} />
         </CellViewportLayer>
+        {panCover ? (
+          <div
+            aria-hidden="true"
+            {...stylex.props(s.panCover, mousePanning && s.panCoverGrabbing)}
+          />
+        ) : null}
         {dropSlot && (
           <CellViewportLayer layer="over-cards" viewport={viewport}>
             <DiscoverySkeleton
