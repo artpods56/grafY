@@ -86,7 +86,10 @@ while the user picks a target. Releasing the original drag does not drop the
 item. The next click selects the target, and leaving the picker cancels the
 held gesture and resumes animations. The picker takes focus and keeps Tab in its
 toolbar. Escape cancels the picker or closes the report without dismissing the
-dialog underneath.
+dialog underneath. A transient surface the picker's focus grab would otherwise
+dismiss — the dynamic options combobox's dropdown — checks `isFeedbackFrozen`
+and keeps its state instead, so an open menu stays painted and its rows can be
+the marked target.
 
 The screenshot is taken before the dialog opens, and the picker bar, the report
 dialog, and the sent notice carry `data-feedback-ui` — unreadable as a target and

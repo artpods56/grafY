@@ -30,6 +30,16 @@ export function deferWhileFeedbackFrozen(resume: () => void): boolean {
   return true;
 }
 
+/**
+ * True while the feedback picker holds the page. A transient surface that
+ * would dismiss on the picker's focus grab — an open dropdown, for instance —
+ * checks this and keeps its state instead, so the thing a report is about
+ * stays on the page to be marked.
+ */
+export function isFeedbackFrozen(): boolean {
+  return document.documentElement.hasAttribute(FROZEN_ATTRIBUTE);
+}
+
 function isFeedbackInput(event: Event): boolean {
   return (
     event.target instanceof Element &&

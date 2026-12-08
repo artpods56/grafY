@@ -14,6 +14,7 @@ import {
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
+import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import type { NodeFieldOption, NodeFieldOptions } from "@/lib/api";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
 import { overlay } from "@/lib/stylex/overlay.stylex";
@@ -354,6 +355,10 @@ export function DynamicOptionsField({
     setHighlightedIndex(0);
   }, [open]);
   const closePicker = React.useCallback(() => {
+    // While the feedback picker holds the page, the menu it may be about is a
+    // target like any other: the blur and outside presses the picker causes
+    // must not dismiss it before its owner gets to mark a row.
+    if (isFeedbackFrozen()) return;
     setOpen(false);
     setAllOptionsScope(null);
     setFilterQuery("");

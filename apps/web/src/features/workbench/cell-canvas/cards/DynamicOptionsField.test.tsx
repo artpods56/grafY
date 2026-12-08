@@ -429,6 +429,51 @@ describe("DynamicOptionsField", () => {
     expect(input!.getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("keeps the open popup while the feedback picker holds the page", async () => {
+    const listOptions = vi.fn(async () => LISTING);
+    mount(listOptions);
+
+    await act(async () => {
+      triggerIn(container).click();
+    });
+    expect(optionRows()).toHaveLength(2);
+
+    const input = container.querySelector<HTMLInputElement>(
+      'input[role="combobox"]',
+    )!;
+    // The feedback picker marks `<html>` as frozen and grabs focus for its
+    // toolbar: neither that blur nor its overlay presses may dismiss the
+    // menu, or its rows could never be the thing a report is about.
+    document.documentElement.setAttribute("data-feedback-frozen", "");
+    await act(async () => {
+      input.dispatchEvent(
+        new FocusEvent("focusout", {
+          bubbles: true,
+          relatedTarget: document.body,
+        }),
+      );
+    });
+    expect(optionRows()).toHaveLength(2);
+
+    await act(async () => {
+      document.body.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true }),
+      );
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(optionRows()).toHaveLength(2);
+
+    // Once the picker is gone, the menu dismisses as before.
+    document.documentElement.removeAttribute("data-feedback-frozen");
+    await act(async () => {
+      document.body.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true }),
+      );
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(optionRows()).toHaveLength(0);
+  });
+
   it("places the dropdown trigger inside the input wrapper rather than the label aside", () => {
     const listOptions = vi.fn(async () => LISTING);
     act(() => {
