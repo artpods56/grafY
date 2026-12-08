@@ -32,12 +32,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
   and give stale target coordinates.
 - After changing canvas pointer/touch handlers, manually verify touch pan, pinch,
   cancellation, deselection, node dragging, port wiring, mouse marquee selection,
-  and the mouse pans (middle drag, Space+drag, the Hand tool, wheel).
+  and the mouse pans (right drag, middle drag, Space+drag, the Hand tool,
+  wheel), and that a right click without moving still opens the canvas menu.
 - A mouse press on empty canvas draws a marquee, never a pan: a Playwright
-  step pans with the middle button or the wheel. While Space is held or the
-  Hand tool is on, a pan cover (z 7, over the cards' overlays at 6) takes every
-  press on the canvas, so a control that must stay usable then belongs in the
-  canvas chrome (z 10).
+  step pans with the right or middle button or the wheel. A right drag moving
+  more than 5px opens no menu (`useCanvasMenuTrigger.ts`). While Space is held
+  or the Hand tool is on, a pan cover (z 7, over the cards' overlays at 6) takes
+  every press on the canvas, so a control that must stay usable then belongs in
+  the canvas chrome (z 10).
 - The focus view (`cell-canvas/CellFocusView.tsx`) draws a card a second time
   through `renderCard(card, focusCells)`, at col/row 0 with the pane's size, held,
   and with no drag, wiring, resize or remove handlers; its ports still draw. Anything a card kind does

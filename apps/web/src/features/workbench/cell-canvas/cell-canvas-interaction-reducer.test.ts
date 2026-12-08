@@ -268,8 +268,39 @@ describe("pan", () => {
     expect(next.phase.kind).toBe("marquee");
   });
 
+  it("pans from a right press, from anywhere and with Shift, keeping the selection", () => {
+    const started = act(
+      initial,
+      canvasPress({
+        pointerId: 8,
+        button: 2,
+        shiftKey: true,
+        clientPoint: { x: 4, y: 4 },
+        held: { cardIds: ["source"], pipeIds: [] },
+      }),
+    );
+    expect(started.state.phase).toEqual({
+      kind: "panning",
+      pointerId: 8,
+      lastClient: { x: 4, y: 4 },
+      touch: false,
+    });
+    expect(started.effects).toEqual([
+      { kind: "attachWindowGesture", gesture: "pan", pointerId: 8 },
+    ]);
+    const moved = act(started.state, {
+      kind: "panMove",
+      pointerId: 8,
+      clientPoint: { x: 34, y: 14 },
+    });
+    expect(moved.effects).toEqual([{ kind: "panViewportBy", dx: 30, dy: 10 }]);
+    // A right click that does not move pans nothing: the menu answers it.
+    const clicked = act(started.state, { kind: "panEnd", pointerId: 8 });
+    expect(clicked.effects).toEqual([{ kind: "detachWindowGesture" }]);
+  });
+
   it("ignores the other buttons", () => {
-    const pressed = act(initial, canvasPress({ button: 2 }));
+    const pressed = act(initial, canvasPress({ button: 3 }));
     expect(pressed.state).toBe(initial);
     expect(pressed.effects).toEqual([]);
   });

@@ -54,7 +54,7 @@ describe("gestureRows", () => {
     expect(gestureRows(true).map((row) => row.keys)).toEqual([
       "Drag on the canvas",
       "⇧+drag",
-      "Scroll, Space+drag or middle drag",
+      "Scroll, right drag or Space+drag",
       "⌘+scroll or pinch",
     ]);
     expect(gestureRows(false).at(-1)?.keys).toBe("Ctrl+scroll or pinch");

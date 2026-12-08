@@ -381,13 +381,15 @@ export interface CellTouchDownAction {
  * while the pan cover is up (Space held, the Hand tool). A finger goes
  * through {@link CellTouchDownAction} instead.
  *
- * The middle button, the Hand tool and a held Space pan; a plain primary
- * press draws a marquee that replaces the selection, a Shift one adds to it.
+ * The middle and right buttons, the Hand tool and a held Space pan; a plain
+ * primary press draws a marquee that replaces the selection, a Shift one adds
+ * to it. A right press that does not move still opens the canvas menu: the
+ * shell's menu trigger answers its release, beside this pan.
  */
 export interface CellCanvasPressAction {
   readonly kind: "canvasPress";
   readonly pointerId: number;
-  /** `PointerEvent.button`: 0 primary, 1 middle. Others are ignored. */
+  /** `PointerEvent.button`: 0 primary, 1 middle, 2 right. Others are ignored. */
   readonly button: number;
   readonly shiftKey: boolean;
   readonly handTool: boolean;
@@ -1336,6 +1338,7 @@ function onCanvasPress(
 ): State {
   const pans =
     action.button === 1 ||
+    action.button === 2 ||
     (action.button === 0 && (action.handTool || state.spaceHeld));
   if (pans) return startPan(state, action.pointerId, action.clientPoint, exec);
   if (action.button !== 0) return state;
