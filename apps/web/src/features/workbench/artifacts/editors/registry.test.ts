@@ -11,6 +11,7 @@ import {
   getDefaultPayloadForType,
   JSON_EDITOR,
   MARKDOWN_EDITOR,
+  SCHEMA_EDITOR,
   TABLE_EDITOR,
   TEXT_EDITOR,
   typesFromDisabledPacks,
@@ -29,11 +30,16 @@ describe("getArtifactEditor", () => {
     );
   });
 
+  it("registers Answer format with its own view toggle", () => {
+    expect(getArtifactEditor("json.schema", 1)).toBe(SCHEMA_EDITOR);
+    expect(SCHEMA_EDITOR.ownsViewToggle).toBe(true);
+    expect(getArtifactEditor("json.schema", 2)).toBe(JSON_EDITOR);
+  });
+
   it("falls back to raw JSON for an authorable type without a specialized editor", () => {
     expect(getArtifactEditor("scalar.integer", 1, { authorable: true })).toBe(
       JSON_EDITOR,
     );
-    expect(getArtifactEditor("json.schema", 1)).toBe(JSON_EDITOR);
     expect(getArtifactEditor("ocr.tiff_text_regions", 1)).toBe(JSON_EDITOR);
     expect(getArtifactEditor("ocr.tiff_recognized_text", 1)).toBe(JSON_EDITOR);
   });
@@ -85,21 +91,18 @@ describe("getDefaultPayloadForType", () => {
       pages: [{ index: 0, width: 1000, height: 1000 }],
       regions: [],
     });
-    expect(getDefaultPayloadForType("prompt.message", 2)).toEqual({
-      role: "user",
-      text: "",
-      image_refs: [],
-    });
-    expect(getDefaultPayloadForType("llm.completion", 1)).toEqual({
-      content: "",
-      model: "manual",
-      base_url: "manual",
-      message_count: 1,
-    });
+    expect(getDefaultPayloadForType("json.data", 1)).toEqual({});
   });
 
   it("falls back to an empty object", () => {
-    expect(getDefaultPayloadForType("prompt.message", 1)).toEqual({});
+    expect(getDefaultPayloadForType("json.raw", 1)).toEqual({});
+  });
+});
+
+describe("json.data editor", () => {
+  it("uses the raw JSON editor with an empty object starter", () => {
+    expect(getArtifactEditor("json.data", 1)).toBe(JSON_EDITOR);
+    expect(getDefaultPayloadForType("json.data", 1)).toEqual({});
   });
 });
 

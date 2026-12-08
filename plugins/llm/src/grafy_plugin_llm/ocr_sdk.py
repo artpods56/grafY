@@ -11,7 +11,11 @@ from grafy_core.domain.run_failures import (
     provider_status_failure,
     provider_unreachable_failure,
 )
-from grafy_core.egress import EgressPolicy, EgressRejectedError, PinnedPublicAddressTransport
+from grafy_core.egress import (
+    EgressPolicy,
+    EgressRejectedError,
+    PinnedPublicAddressTransport,
+)
 from grafy_core.nodes import active_node_context, emit_node_preview, emit_node_progress
 from openai import (
     APIConnectionError,
@@ -29,7 +33,9 @@ from openai.types.chat import (
     ChatCompletionSystemMessageParam,
     ChatCompletionUserMessageParam,
 )
-from openai.types.chat.completion_create_params import CompletionCreateParamsNonStreaming
+from openai.types.chat.completion_create_params import (
+    CompletionCreateParamsNonStreaming,
+)
 from PIL import Image
 from pydantic import SecretStr
 
@@ -43,8 +49,11 @@ from grafy_plugin_llm.ocr import (
     VisionLlmOcrProvider,
     VisionLlmOcrProviderError,
 )
-from grafy_plugin_llm.openai_compatible import DEFAULT_OPENAI_BASE_URL
-from grafy_plugin_llm.openai_compatible_sdk import egress_rejection, safe_default_headers
+from grafy_plugin_llm.openai_client import (
+    DEFAULT_OPENAI_BASE_URL,
+    egress_rejection,
+    safe_default_headers,
+)
 from grafy_plugin_llm.reasoning import reasoning_effort_param
 
 VISION_LLM_OCR_MAX_IMAGE_BYTES: Final = 20_000_000
@@ -79,9 +88,12 @@ def _png_bytes(image_bytes: bytes, label: str) -> bytes:
     return buffer.getvalue()
 
 
-def _data_url(mime: str, image_bytes: bytes) -> str:
+def data_url(mime: str, image_bytes: bytes) -> str:
     encoded = base64.b64encode(image_bytes).decode("ascii")
     return f"data:{mime};base64,{encoded}"
+
+
+_data_url = data_url
 
 
 async def _prepare_image(image: RasterImage) -> tuple[str, bytes]:
@@ -109,7 +121,12 @@ async def _prepare_image(image: RasterImage) -> tuple[str, bytes]:
     )
 
 
-def _messages(config: VisionLlmOcrConfig, data_url: str) -> list[ChatCompletionMessageParam]:
+prepare_image = _prepare_image
+
+
+def _messages(
+    config: VisionLlmOcrConfig, data_url: str
+) -> list[ChatCompletionMessageParam]:
     messages: list[ChatCompletionMessageParam] = []
     if config.system_prompt.strip():
         messages.append(
@@ -253,7 +270,9 @@ class VisionLlmOcrSdkProvider(VisionLlmOcrProvider):
                     base_url=base_url,
                     timeout=config.timeout_ms / 1_000,
                     max_retries=config.max_retries,
-                    default_headers=cast(dict[str, str], safe_default_headers(api_key_value)),
+                    default_headers=cast(
+                        dict[str, str], safe_default_headers(api_key_value)
+                    ),
                     # The SDK stub types this as httpx2; runtime accepts this httpx client.
                     http_client=http_client,  # pyright: ignore[reportArgumentType]
                 ) as client:

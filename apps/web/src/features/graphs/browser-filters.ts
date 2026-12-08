@@ -4,7 +4,8 @@
  * A filtered graph list is worth putting in the address because a person
  * reloads it, sends it to a teammate, and expects Back to give it back. Three
  * parameters own it, and each one leaves the address when it sits on its
- * default: `q` (search text), `view` (`recent`, or `all`), and `location` (a
+ * default: `q` (search text), `view` (`recent`, `starred`, `all` or
+ * `archived`), `folder` (a Project folder id), and `location` (a
  * workspace slug, read only by the `/` and `/graphs` entry routes that still
  * have to choose a workspace). Anything else in the address belongs to another
  * writer — an analytics tag, a return path — and travels through untouched.
@@ -14,7 +15,12 @@
  */
 
 /** The views this surface offers. The union is derived from the list. */
-export const GRAPH_BROWSER_VIEWS = ["recent", "all"] as const;
+export const GRAPH_BROWSER_VIEWS = [
+  "recent",
+  "starred",
+  "all",
+  "archived",
+] as const;
 
 export type GraphBrowserView = (typeof GRAPH_BROWSER_VIEWS)[number];
 
@@ -23,6 +29,7 @@ export const DEFAULT_GRAPH_BROWSER_VIEW: GraphBrowserView = "recent";
 export const GRAPH_BROWSER_QUERY_PARAM = "q";
 export const GRAPH_BROWSER_VIEW_PARAM = "view";
 export const GRAPH_BROWSER_LOCATION_PARAM = "location";
+export const GRAPH_BROWSER_FOLDER_PARAM = "folder";
 
 /** Search text is free-form, so it gets one bound rather than a choice list. */
 const MAX_QUERY_LENGTH = 200;
@@ -31,6 +38,8 @@ export interface GraphBrowserFilters {
   /** Graph search text, kept exactly as typed so the input can echo it back. */
   readonly query: string;
   readonly view: GraphBrowserView;
+  /** A Project folder id, or `null` for every folder. */
+  readonly folder: string | null;
 }
 
 function isGraphBrowserView(
@@ -63,6 +72,7 @@ export function readGraphBrowserFilters(
   return {
     query: parseGraphBrowserQuery(search.get(GRAPH_BROWSER_QUERY_PARAM)),
     view: parseGraphBrowserView(search.get(GRAPH_BROWSER_VIEW_PARAM)),
+    folder: search.get(GRAPH_BROWSER_FOLDER_PARAM)?.trim() || null,
   };
 }
 
@@ -84,7 +94,11 @@ export function patchGraphBrowserFilters(
   const view =
     patch.view === undefined ? current.view : parseGraphBrowserView(patch.view);
 
+  const folder = patch.folder === undefined ? current.folder : patch.folder;
+
   const next = new URLSearchParams(search.toString());
+  if (folder) next.set(GRAPH_BROWSER_FOLDER_PARAM, folder);
+  else next.delete(GRAPH_BROWSER_FOLDER_PARAM);
   if (query) next.set(GRAPH_BROWSER_QUERY_PARAM, query);
   else next.delete(GRAPH_BROWSER_QUERY_PARAM);
   if (view === DEFAULT_GRAPH_BROWSER_VIEW)
@@ -119,4 +133,48 @@ export function searchForChosenLocation(
   const next = new URLSearchParams(search.toString());
   next.delete(GRAPH_BROWSER_LOCATION_PARAM);
   return next;
+}
+
+/** What a Projects row needs to be filtered and sorted. */
+export interface BrowsableProject {
+  readonly name: string;
+  readonly updated_at: string;
+  readonly last_opened_at: string | null;
+  readonly starred: boolean;
+  readonly archived: boolean;
+  readonly folder: { readonly id: string } | null;
+}
+
+function time(value: string | null): number {
+  if (!value) return Number.NEGATIVE_INFINITY;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * The rows a view shows (W3), in its order. Recent sorts by when this person
+ * last opened each Project (a never-opened one falls back to its last edit),
+ * so it no longer equals All; All, Starred and Archived sort by last edit.
+ * Archived Projects show only in Archived.
+ */
+export function selectProjects<P extends BrowsableProject>(
+  projects: readonly P[],
+  filters: GraphBrowserFilters,
+): P[] {
+  const needle = filters.query.trim().toLowerCase();
+  const shown = projects.filter((project) => {
+    if (filters.view === "archived" ? !project.archived : project.archived) {
+      return false;
+    }
+    if (filters.view === "starred" && !project.starred) return false;
+    if (filters.folder !== null && project.folder?.id !== filters.folder) {
+      return false;
+    }
+    return !needle || project.name.toLowerCase().includes(needle);
+  });
+  const recency = (project: P) =>
+    filters.view === "recent"
+      ? Math.max(time(project.last_opened_at), time(project.updated_at))
+      : time(project.updated_at);
+  return shown.sort((left, right) => recency(right) - recency(left));
 }

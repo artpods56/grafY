@@ -100,6 +100,7 @@ function nodeSpec(
     catalog_visible: true,
     plugin_slug: "test",
     pack_slugs: [],
+    task_slugs: [],
     input_schema: {},
     output_schema: {},
     config_schema: {},
@@ -110,6 +111,8 @@ function nodeSpec(
 }
 
 const registry: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [],
   plugins: [],
   artifact_conversions: [],

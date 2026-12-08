@@ -530,7 +530,7 @@ The draft at `/projects/new` supports manual Save and a one-second autosave afte
 editing pauses. Creation writes the draft and its first checkpoint in one transaction.
 A retry of the same draft reuses the Project and command IDs for that creation.
 Once the Project exists, canvas edits are live-saved through room commands.
-The rail shows `Saving…` while commands await confirmation and `Saved` when synced.
+The project bar's sync word shows `Saving…` while commands await confirmation and `Saved` when synced.
 For a Project, dirtiness reflects unsynced edits, queued commands, in-flight commands
 and head recovery. Runs can start once the canvas is synced and authorized. They read
 the live head directly, even with an automatic checkpoint still pending.
@@ -550,7 +550,7 @@ the build on a module cycle or a feature reaching into a route module.
 | Active Runs, who started each                                                                                                                                                                                  | `RunService` rows; room frames announce              | Run records are durable; in-flight scheduling is not | Yes                                       |
 | Node instance state (fresh, queued, running, failed, stale)                                                                                                                                                    | derived from document + result store + in-flight set | Never stored                                         | Yes                                       |
 | Last result and last failure pointer per instance                                                                                                                                                              | result store plus the per-instance pointer           | Yes (append-only, no GC yet)                         | Yes                                       |
-| Viewport, zoom, local selection, open drawers, field drafts, outbox, private viewer interaction                                                                                                                | browser                                              | No                                                   | No                                        |
+| Viewport, zoom, local selection, open panels, field drafts, outbox, private viewer interaction                                                                                                                | browser                                              | No                                                   | No                                        |
 | Secret values                                                                                                                                                                                                  | encrypted Workspace credential store                          | Yes                                                  | Never                                     |
 | Secret configured/unconfigured metadata                                                                                                                                                                        | node-secret module over protected HTTP               | Yes                                                  | Refetched per Graph by authorized clients |
 

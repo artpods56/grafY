@@ -1,0 +1,447 @@
+"""LLM structured extractor provider: registration, wire schema, and provider errors."""
+
+import json
+from collections.abc import Callable, Mapping
+from io import BytesIO
+from typing import cast
+from uuid import UUID
+
+import httpx
+import pytest
+from PIL import Image
+from pydantic import SecretStr
+
+from grafy_core.contracts.extract import ExtractionRequest, StructuredExtractorFeature
+from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.nodes import ServiceContractKey
+from grafy_plugin_llm.openai_client import list_openai_compatible_models
+from grafy_plugin_llm.plugin import LLM
+from grafy_plugin_llm.structured_extractor import (
+    STRUCTURED_EXTRACTOR_API_KEY,
+    LlmStructuredExtractor,
+    LlmStructuredExtractorConfig,
+    LlmStructuredExtractorProviderError,
+    LlmStructuredExtractorProviderNode,
+)
+from grafy_plugin_llm.structured_extractor_sdk import (
+    LlmStructuredExtractorSdkProvider,
+    normalize_strict_schema,
+)
+from tests.support.egress import (
+    loopback_http_listener,
+    no_grants,
+    trusted_loopback_destination,
+)
+
+WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000931")
+API_KEY = "secret-provider-key"
+SCHEMA = json.dumps(
+    {
+        "type": "object",
+        "title": "person",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+    }
+)
+
+
+def _png_bytes() -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (2, 2), (12, 34, 56)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _image() -> RasterImage:
+    return RasterImage.from_content(
+        _png_bytes(),
+        content_type="image/png",
+        filename="page.png",
+    )
+
+
+class RequestRecorder:
+    def __init__(
+        self,
+        response: httpx.Response | Callable[[httpx.Request], httpx.Response],
+    ) -> None:
+        self._response = response
+        self.requests: list[httpx.Request] = []
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        recorder = self
+
+        async def send(
+            client: httpx.AsyncClient,
+            request: httpx.Request,
+            *,
+            stream: bool = False,
+            auth: object = None,
+            follow_redirects: object = None,
+        ) -> httpx.Response:
+            del stream, auth, follow_redirects
+            return recorder.respond(client, request)
+
+        monkeypatch.setattr(httpx.AsyncClient, "send", send)
+
+    def respond(
+        self, client: httpx.AsyncClient, request: httpx.Request
+    ) -> httpx.Response:
+        del client
+        self.requests.append(request)
+        response = (
+            self._response(request) if callable(self._response) else self._response
+        )
+        response.request = request
+        return response
+
+
+def _provider(
+    monkeypatch: pytest.MonkeyPatch,
+    recorder: RequestRecorder,
+) -> LlmStructuredExtractorSdkProvider:
+    recorder.install(monkeypatch)
+    return LlmStructuredExtractorSdkProvider()
+
+
+def completion(
+    content: str | None,
+    *,
+    refusal: str | None = None,
+) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "id": "chatcmpl-extract",
+            "object": "chat.completion",
+            "created": 1_700_000_000,
+            "model": "provider-model-2026-01",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "stop",
+                    "message": {
+                        "role": "assistant",
+                        "content": content,
+                        "refusal": refusal,
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14},
+        },
+    )
+
+
+def _payload(request: httpx.Request) -> dict[str, object]:
+    parsed = json.loads(request.content)
+    assert isinstance(parsed, dict)
+    return cast(dict[str, object], parsed)
+
+
+def test_provider_is_registered_with_a_curatable_model() -> None:
+    registration = next(
+        item
+        for item in LLM.nodes
+        if item.key == ("llm.structured_extractor.provider", 1)
+    )
+    assert registration.secret_inputs == (STRUCTURED_EXTRACTOR_API_KEY,)
+    assert registration.secret_inputs[0].curatable_fields == ("model",)
+    assert registration.field_options["model"] is list_openai_compatible_models
+    port = LlmStructuredExtractorProviderNode.output_contract.ports["extractor"]
+    assert port.service_contracts == (ServiceContractKey("extract.structured", 1),)
+    assert port.service_features[0].features == ("image", "multimodal", "text")
+    assert LlmStructuredExtractor.features == frozenset(
+        {
+            StructuredExtractorFeature.TEXT,
+            StructuredExtractorFeature.IMAGE,
+            StructuredExtractorFeature.MULTIMODAL,
+        }
+    )
+
+
+def test_cache_identity_and_concurrency_follow_the_config() -> None:
+    class Provider:
+        async def extract(self, **_kwargs: object) -> None:
+            return None
+
+    extractor = LlmStructuredExtractor(
+        config=LlmStructuredExtractorConfig(
+            model="gpt-4.1-mini",
+            temperature=0.2,
+            max_concurrency=3,
+            strict_schema=False,
+        ),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+        provider=Provider(),  # pyright: ignore[reportArgumentType]
+        base_url="https://api.openai.com/v1",
+    )
+    identity = extractor.cache_identity()
+    assert identity.deployment == "openai_compatible:https://api.openai.com/v1"
+    assert identity.revision == "gpt-4.1-mini"
+    assert extractor.max_concurrency() == 3
+    options = identity.options_payload()
+    assert options["temperature"] == 0.2
+    assert options["strict_schema"] is False
+    assert (
+        LlmStructuredExtractorConfig.model_validate(
+            {"base_url": "https://legacy.example/v1", "model": "gpt-4.1-mini"}
+        ).model
+        == "gpt-4.1-mini"
+    )
+
+
+def test_strict_schema_requires_every_property_and_nulls_optional_ones() -> None:
+    original: dict[str, object] = {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string"},
+            "age": {"type": "integer"},
+            "note": {"type": ["string", "null"]},
+            "address": {
+                "type": "object",
+                "properties": {"city": {"type": "string"}},
+            },
+            "tag": {"anyOf": [{"type": "string"}, {"type": "number"}]},
+        },
+        "required": ["name"],
+    }
+    wire = normalize_strict_schema(original)
+    assert "additionalProperties" not in original
+    assert wire["additionalProperties"] is False
+    assert wire["required"] == ["name", "age", "note", "address", "tag"]
+    properties = cast(dict[str, object], wire["properties"])
+    assert cast(dict[str, object], properties["name"])["type"] == "string"
+    assert cast(dict[str, object], properties["age"])["type"] == ["integer", "null"]
+    assert cast(dict[str, object], properties["note"])["type"] == ["string", "null"]
+    address = cast(dict[str, object], properties["address"])
+    assert address["additionalProperties"] is False
+    assert address["required"] == ["city"]
+    city = cast(
+        dict[str, object],
+        cast(dict[str, object], address["properties"])["city"],
+    )
+    assert city["type"] == ["string", "null"]
+    tag = cast(dict[str, object], properties["tag"])
+    options = cast(list[object], tag["anyOf"])
+    assert cast(dict[str, object], options[1]) == {"type": "null"}
+
+
+async def test_text_and_image_requests_use_strict_json_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = RequestRecorder(completion(content='{"name": "Ada"}'))
+    provider = _provider(monkeypatch, recorder)
+    request = ExtractionRequest(
+        text="Hello Ada",
+        document=_image(),
+        json_schema=SCHEMA,
+        instructions="Prefer the printed name.",
+        schema_name="person",
+    )
+    result = await provider.extract(
+        request=request,
+        config=LlmStructuredExtractorConfig(model="extract-model"),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+        base_url="https://gateway.example/v1",
+    )
+    assert result.data == {"name": "Ada"}
+    assert result.model == "provider-model-2026-01"
+    assert result.usage["total_tokens"] == 14
+    payload = _payload(recorder.requests[0])
+    assert payload["model"] == "extract-model"
+    assert "reasoning_effort" not in payload
+    messages = cast(list[object], payload["messages"])
+    system = cast(dict[str, object], messages[0])
+    assert system["role"] == "system"
+    assert "Prefer the printed name." in str(system["content"])
+    user = cast(dict[str, object], messages[1])
+    encoded = json.dumps(user)
+    assert "Hello Ada" in encoded
+    assert "data:image/png;base64," in encoded
+    response_format = cast(dict[str, object], payload["response_format"])
+    json_schema = cast(dict[str, object], response_format["json_schema"])
+    assert json_schema["name"] == "person"
+    assert json_schema["strict"] is True
+    schema = cast(dict[str, object], json_schema["schema"])
+    assert schema["additionalProperties"] is False
+    assert recorder.requests[0].headers["authorization"] == f"Bearer {API_KEY}"
+
+
+async def test_pdf_is_rejected_before_any_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = RequestRecorder(completion(content="{}"))
+    provider = _provider(monkeypatch, recorder)
+    document = PdfFile.from_content(
+        b"%PDF-1.4",
+        content_type="application/pdf",
+        filename="page.pdf",
+    )
+    with pytest.raises(
+        LlmStructuredExtractorProviderError,
+        match="does not support PDF documents yet",
+    ):
+        await provider.extract(
+            request=ExtractionRequest(document=document, json_schema=SCHEMA),
+            config=LlmStructuredExtractorConfig(),
+            api_key=SecretStr(API_KEY),
+            workspace_id=WORKSPACE_ID,
+        )
+    assert recorder.requests == []
+
+
+@pytest.mark.parametrize(
+    ("status_code", "guidance"),
+    [
+        (401, "configured API key"),
+        (429, "rate limit or account quota"),
+        (500, "currently unavailable"),
+    ],
+)
+async def test_status_errors_hide_the_provider_body(
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+    guidance: str,
+) -> None:
+    echoed = f"provider echoed {API_KEY} in an error"
+    recorder = RequestRecorder(httpx.Response(status_code, text=echoed))
+    provider = _provider(monkeypatch, recorder)
+    with pytest.raises(LlmStructuredExtractorProviderError, match=guidance) as captured:
+        await provider.extract(
+            request=ExtractionRequest(text="Ada", json_schema=SCHEMA),
+            config=LlmStructuredExtractorConfig(model="extract-model"),
+            api_key=SecretStr(API_KEY),
+            workspace_id=WORKSPACE_ID,
+        )
+    message = str(captured.value)
+    assert f"HTTP {status_code}" in message
+    assert "extract-model" in message
+    assert API_KEY not in message
+    assert echoed not in message
+    assert captured.value.__cause__ is None
+
+
+async def test_refusal_and_invalid_json_hide_the_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refusal = f"private refusal {API_KEY}"
+    recorder = RequestRecorder(completion(content="", refusal=refusal))
+    provider = _provider(monkeypatch, recorder)
+    with pytest.raises(
+        LlmStructuredExtractorProviderError, match="was refused"
+    ) as captured:
+        await provider.extract(
+            request=ExtractionRequest(text="Ada", json_schema=SCHEMA),
+            config=LlmStructuredExtractorConfig(),
+            api_key=SecretStr(API_KEY),
+            workspace_id=WORKSPACE_ID,
+        )
+    assert refusal not in str(captured.value)
+
+    invalid = f"not-json {API_KEY}"
+    recorder = RequestRecorder(completion(content=invalid))
+    provider = _provider(monkeypatch, recorder)
+    with pytest.raises(
+        LlmStructuredExtractorProviderError, match="invalid JSON"
+    ) as bad:
+        await provider.extract(
+            request=ExtractionRequest(text="Ada", json_schema=SCHEMA),
+            config=LlmStructuredExtractorConfig(),
+            api_key=SecretStr(API_KEY),
+            workspace_id=WORKSPACE_ID,
+        )
+    assert invalid not in str(bad.value)
+    assert bad.value.__cause__ is None
+
+    mismatched = json.dumps({"name": API_KEY})
+    recorder = RequestRecorder(completion(content=json.dumps({"name": 1})))
+    provider = _provider(monkeypatch, recorder)
+    with pytest.raises(
+        LlmStructuredExtractorProviderError, match="did not match"
+    ) as mismatch:
+        await provider.extract(
+            request=ExtractionRequest(text="Ada", json_schema=SCHEMA),
+            config=LlmStructuredExtractorConfig(),
+            api_key=SecretStr(API_KEY),
+            workspace_id=WORKSPACE_ID,
+        )
+    assert mismatched not in str(mismatch.value)
+    assert "1" not in str(mismatch.value).split("model")[0]
+
+
+async def test_local_server_is_dialed_only_when_egress_allows_it() -> None:
+    body = completion(content='{"name": "Ada"}').content
+    async with loopback_http_listener(body=body) as listener:
+        request = ExtractionRequest(text="Ada", json_schema=SCHEMA)
+        config = LlmStructuredExtractorConfig()
+
+        async def read(policy: object) -> Mapping[str, object]:
+            provider = LlmStructuredExtractorSdkProvider(
+                egress_policy=policy,  # pyright: ignore[reportArgumentType]
+            )
+            result = await provider.extract(
+                request=request,
+                config=config,
+                api_key=SecretStr(API_KEY),
+                workspace_id=WORKSPACE_ID,
+                base_url=f"{listener.base_url}/v1",
+            )
+            return result.data
+
+        assert await read(trusted_loopback_destination()) == {"name": "Ada"}
+        sent = listener.requests[0]
+        assert sent.path == "/v1/chat/completions"
+        assert sent.headers["authorization"] == f"Bearer {API_KEY}"
+
+        with pytest.raises(
+            LlmStructuredExtractorProviderError, match="may not be dialed"
+        ) as raised:
+            await read(no_grants())
+        assert "127.0.0.1" in str(raised.value)
+        assert API_KEY not in str(raised.value)
+        assert len(listener.requests) == 1
+
+
+async def test_strict_schema_strips_synthesized_nulls_for_optional_non_nullable_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schema_builder_style = json.dumps(
+        {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "subtitle": {"type": ["string", "null"]},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "meta": {
+                    "type": "object",
+                    "properties": {"year": {"type": "integer"}},
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["title"],
+            "additionalProperties": False,
+        }
+    )
+    recorder = RequestRecorder(
+        completion(
+            content=json.dumps(
+                {
+                    "title": "Warszawa",
+                    "subtitle": None,
+                    "tags": None,
+                    "meta": None,
+                }
+            )
+        )
+    )
+    provider = _provider(monkeypatch, recorder)
+
+    result = await provider.extract(
+        request=ExtractionRequest(text="Warszawa", json_schema=schema_builder_style),
+        config=LlmStructuredExtractorConfig(strict_schema=True),
+        api_key=SecretStr(API_KEY),
+        workspace_id=WORKSPACE_ID,
+    )
+
+    assert result.data == {"title": "Warszawa", "subtitle": None}

@@ -52,6 +52,7 @@ function nodeSpec(
 ): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role:
       outputs.length && outputs.every((port) => port.kind === "service")
         ? "provider"
@@ -598,5 +599,79 @@ describe("run targets", () => {
       nodeId: null,
       message: "Select a step to run.",
     });
+  });
+});
+
+describe("settings an edge or an origin fills", () => {
+  const promptSpec: NodeSpec = {
+    ...nodeSpec("summarize", [port("input", "input", { required: false })]),
+    title: "Summarize",
+    config_schema: {
+      type: "object",
+      properties: {
+        instructions: { type: "string", title: "Instructions", minLength: 1 },
+      },
+      required: ["instructions"],
+    },
+    config_input_ports: [
+      {
+        ...port("config.instructions", "input", { required: false }),
+        title: "Instructions",
+        config_field: "instructions",
+        artifact_type: { id: "scalar.text", schema_version: 1 },
+      },
+    ],
+  };
+
+  it("asks for a required setting nothing fills", () => {
+    const target = workflowNode("summarize", promptSpec, { config: {} });
+    expect(executionValidationIssue("all", [target], [])).toEqual({
+      nodeId: "summarize",
+      message: "Cannot run Summarize: This field is required.",
+    });
+  });
+
+  it("treats a required setting an edge fills as satisfied", () => {
+    const source = workflowNode("source");
+    const target = workflowNode("summarize", promptSpec, { config: {} });
+    const edge = workflowEdge("source", "summarize", {
+      targetPort: "config.instructions",
+    });
+    expect(
+      executionValidationIssue("all", [source, target], [edge]),
+    ).toBeNull();
+  });
+
+  it("does not count a disabled edge", () => {
+    const source = workflowNode("source");
+    const target = workflowNode("summarize", promptSpec, { config: {} });
+    const edge = workflowEdge("source", "summarize", {
+      targetPort: "config.instructions",
+      enabled: false,
+    });
+    expect(
+      executionValidationIssue("all", [source, target], [edge])?.nodeId,
+    ).toBe("summarize");
+  });
+
+  it("treats a required setting a Library origin fills as satisfied", () => {
+    const target = workflowNode("summarize", promptSpec, { config: {} });
+    expect(
+      executionValidationIssue(
+        "all",
+        [target],
+        [],
+        [
+          {
+            id: "origin-1",
+            to_node: "summarize",
+            to_port: "config.instructions",
+            collection_mode: "direct",
+            conversion_path: [],
+            value: { ...artifactValue, artifact_type: "scalar.text" },
+          },
+        ],
+      ),
+    ).toBeNull();
   });
 });

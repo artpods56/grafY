@@ -4,10 +4,10 @@ import { CELL_SIZE } from "@/features/workbench/cell-canvas/cell-model";
 import type { NodeRegistry } from "@/lib/api";
 import { askAModelRegistry } from "../ask-a-model-registry";
 import { canvasNodeRegistry } from "../canvas-node-registry";
-import { askAModelDocument, ASK_A_MODEL_CARD_ID } from "./ask-a-model";
+import { askAModelDocument, EXTRACT_STRUCTURED_CARD_ID } from "./ask-a-model";
 
 export const nodeFixtures = [
-  { id: ASK_A_MODEL_CARD_ID, title: "Ask a model" },
+  { id: EXTRACT_STRUCTURED_CARD_ID, title: "Extract structured data" },
   { id: "schema-builder", title: "Schema Builder" },
   { id: "text-input", title: "Text input" },
 ] as const;
@@ -23,7 +23,7 @@ export const nodeFixtureRegistry: NodeRegistry = {
 };
 
 export function readNodeIds(value: string | null): string[] {
-  const ids = new Set((value ?? ASK_A_MODEL_CARD_ID).split(","));
+  const ids = new Set((value ?? EXTRACT_STRUCTURED_CARD_ID).split(","));
   return nodeFixtures.filter(({ id }) => ids.has(id)).map(({ id }) => id);
 }
 
@@ -67,13 +67,13 @@ export function canvasNodesDocument(
     ...askAModelDocument,
     nodes,
     edges:
-      ids.includes("schema-builder") && ids.includes(ASK_A_MODEL_CARD_ID)
+      ids.includes("schema-builder") && ids.includes(EXTRACT_STRUCTURED_CARD_ID)
         ? [
             {
-              id: "schema-to-model",
+              id: "schema-to-extract",
               from_node: "schema-builder",
               from_port: "json_schema",
-              to_node: ASK_A_MODEL_CARD_ID,
+              to_node: EXTRACT_STRUCTURED_CARD_ID,
               to_port: "json_schema",
               to_plug: null,
               enabled: true,

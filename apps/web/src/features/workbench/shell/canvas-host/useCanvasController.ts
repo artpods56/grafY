@@ -5,6 +5,8 @@ import type { Toast } from "@base-ui/react/toast";
 import type { useSWRConfig } from "swr";
 
 import {
+  createArtifact,
+  createdArtifactToRef,
   listNodeFieldOptions,
   saveUploadedArtifactToLibrary,
   uploadFile,
@@ -23,7 +25,9 @@ import { formatArtifactTypeLabel } from "../../artifacts/artifact-type-label";
 import { duplicateArtifactViewers } from "../../artifacts/artifact-viewer-edits";
 import {
   DEFAULT_ARTIFACT_CARD_WIDTH,
+  DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
   DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
+  DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
   DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
   artifactCardContract,
   cardArtifactRefs,
@@ -106,6 +110,14 @@ import {
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../../authoring/node-catalog";
+import {
+  isAssemblyDrag,
+  isNodeDrag,
+  readAssemblyDrag,
+  readNodeDrag,
+} from "../../authoring/node-drag";
+import { taskAssembly, type TaskAssembly } from "../../authoring/task-assembly";
+import { SCHEMA_BUILDER_OPERATOR_ID } from "../../authoring/schema-builder";
 import { swapCandidates, type SwapLink } from "../../authoring/node-swap";
 import {
   GRAPH_INPUT_OPERATOR_ID,
@@ -138,16 +150,23 @@ import type {
   ContextualDiscoverySession,
   DiscoveryPlacement,
 } from "../../cell-canvas/ContextualNodeDiscovery";
+import {
+  discoveryValuesForPort,
+  type DiscoveryValueOption,
+} from "../../cell-canvas/discovery-values";
+import { getDefaultPayloadForType } from "../../artifacts/editors/registry";
 import type {
   CellInspectedPipe,
   CellPipeInspectorProps,
 } from "../../cell-canvas/CellPipeInspector";
 import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
 import { isUnderCardsFrame } from "../../cell-canvas/cell-canvas-interaction-reducer";
+import { graphCommandsFromConfigUnbind } from "../../cell-canvas/cell-operator-adapter";
 import {
   annotationHexFromToken,
   graphCommandsFromCellResizeForDocument,
 } from "../../cell-canvas/cell-document-adapter";
+import { DEFAULT_ARTIFACT_HEIGHT_CELLS } from "../../cell-canvas/cell-adapter-shared";
 import {
   CELL_SIZE,
   cellToWorldOrigin,
@@ -208,10 +227,12 @@ import type { UseInStepChoice } from "../dialogs/UseInStepDialog";
 import {
   NEW_STEP_FOOTPRINT_CELLS,
   planStepPlacement,
+  shiftOntoFreeCells,
   visibleCentre,
 } from "./placement";
 import { planUseInStep } from "./use-in-step-commands";
 import type { PresenceAwareCellCanvasProps } from "./PresenceAwareCellCanvas";
+import { useSchemaBuilderConversion } from "./useSchemaBuilderConversion";
 import { useCardCommands } from "./card-commands";
 import { t } from "@/lib/i18n";
 import {
@@ -224,6 +245,10 @@ import { useOutputPortClick } from "./output-port-click";
 import { useFocusRoute } from "./use-focus-route";
 import type { CanvasScene } from "./useCanvasScene";
 import type { ShellUi } from "../session/useShellUi";
+import {
+  configPortSectionKey,
+  findInputPort,
+} from "../../authoring/config-input-ports";
 
 type Authoring = ReturnType<typeof useWorkbenchAuthoringReducer>;
 type CanvasShellUi = ShellUi<ContextualDiscoverySession, CanvasMenuRequest>;
@@ -347,6 +372,9 @@ export interface CanvasControllerInput {
  * and the clean-up with its undo. It hands back the props the canvas takes and
  * the overlays drawn over it, plus the actions the rest of the shell reuses.
  */
+/** Canvas units between the corners of two nodes an assembly places side by side. */
+const ASSEMBLY_COLUMN_STEP = 360;
+
 export function useCanvasController({
   workspaceId,
   projectId,
@@ -438,6 +466,7 @@ export function useCanvasController({
     updateAnnotationLayout,
     updateArtifactViewerEdge,
     updateArtifactViewerLayout,
+    updateArtifactViewerTitle,
   } = viewerCommands;
   const {
     addArtifactCard,
@@ -469,6 +498,7 @@ export function useCanvasController({
     cellImageNaturalSizes,
     onCellArtifactImageLoad,
     cellScene,
+    libraryItemsByArtifactId,
   } = scene;
   /**
    * The artifact-card layer is replaced whole whenever the active graph
@@ -521,20 +551,52 @@ export function useCanvasController({
     [applyAuthoringCommands, edges],
   );
 
-  /** One card per group, laid side by side from `point` in one commit. */
+  /**
+   * One card per group, laid side by side from `point` in one commit. A drop
+   * lands where it was let go; `onFreeCells` (a button's placement at the
+   * visible centre) moves the row off the cards already there.
+   */
   const placeArtifactGroups = React.useCallback(
-    (groups: readonly ArtifactDropPayload[], point: XYPosition) => {
-      const positions = artifactCardDropPositions(
+    (
+      groups: readonly ArtifactDropPayload[],
+      point: XYPosition,
+      onFreeCells = false,
+    ) => {
+      const sizes = groups.map((group) =>
+        isTableArtifact(group.value)
+          ? {
+              width: DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
+              height: DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
+            }
+          : isGeoMapArtifact(group.value)
+            ? {
+                width: DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
+                height: DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
+              }
+            : {
+                width: DEFAULT_ARTIFACT_CARD_WIDTH,
+                height: DEFAULT_ARTIFACT_HEIGHT_CELLS * CELL_SIZE,
+              },
+      );
+      const dropped = artifactCardDropPositions(
         point,
-        groups.map((group) => ({
+        groups.map((group, index) => ({
           artifactCount: cardArtifactRefs(group.value).length,
-          width: isTableArtifact(group.value)
-            ? DEFAULT_ARTIFACT_TABLE_CARD_WIDTH
-            : isGeoMapArtifact(group.value)
-              ? DEFAULT_ARTIFACT_MAP_CARD_WIDTH
-              : DEFAULT_ARTIFACT_CARD_WIDTH,
+          width: sizes[index]?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
         })),
       );
+      const positions = onFreeCells
+        ? shiftOntoFreeCells(
+            dropped.map((position, index) => ({
+              ...position,
+              width: sizes[index]?.width ?? DEFAULT_ARTIFACT_CARD_WIDTH,
+              height:
+                sizes[index]?.height ??
+                DEFAULT_ARTIFACT_HEIGHT_CELLS * CELL_SIZE,
+            })),
+            cellScene?.graph.cards ?? [],
+          )
+        : dropped;
       addArtifactCards(
         groups.map((group, index) => ({
           value: group.value,
@@ -542,7 +604,7 @@ export function useCanvasController({
         })),
       );
     },
-    [addArtifactCards],
+    [addArtifactCards, cellScene],
   );
 
   /** The middle of the part of the canvas a person can see, in world space. */
@@ -651,6 +713,7 @@ export function useCanvasController({
               artifactDropPayload,
             ),
             point ?? visibleCanvasPoint(),
+            !point,
           );
         }
         setCanvasUpload(null);
@@ -775,9 +838,7 @@ export function useCanvasController({
         (candidate) => candidate.id === target.nodeId,
       );
       if (!node || !workflowNodeIsSupported(node.data)) return;
-      const port = node.data.spec.inputs.find(
-        (candidate) => candidate.name === target.portName,
-      );
+      const port = findInputPort(node.data.spec, target.portName);
       if (!port || !artifactDropTargetFitsNode(target, node.data, port)) return;
       const commands = artifactDropCommands(
         payload,
@@ -928,9 +989,7 @@ export function useCanvasController({
             ? node?.data.spec.outputs.find(
                 (candidate) => candidate.name === portName,
               )
-            : node?.data.spec.inputs.find(
-                (candidate) => candidate.name === portName,
-              );
+            : findInputPort(node?.data.spec, portName);
         const existingBinding =
           node?.data.artifactTypeBindings[binding.variable];
         if (
@@ -1131,8 +1190,9 @@ export function useCanvasController({
       const sourcePort = sourceNode.data.spec.outputs.find(
         (port) => port.name === endpoints.source.portName,
       );
-      const targetPort = targetNode.data.spec.inputs.find(
-        (port) => port.name === endpoints.target.portName,
+      const targetPort = findInputPort(
+        targetNode.data.spec,
+        endpoints.target.portName,
       );
       setPendingConnectionRoute({
         connection,
@@ -1348,6 +1408,7 @@ export function useCanvasController({
       placeArtifactGroups(
         artifactDropGroups(items).map(artifactDropPayload),
         visibleCanvasPoint(),
+        true,
       );
     },
     [localAuthoringEnabledRef, placeArtifactGroups, visibleCanvasPoint],
@@ -1534,6 +1595,118 @@ export function useCanvasController({
     ],
   );
 
+  /**
+   * Places a Task's assembly with its corner at `at`: every node and engine in
+   * a row, left to right in the order the Nodes tab stacks them, wired as it
+   * showed them. A file slot is left out, so its input stays open for a file.
+   */
+  const addTaskAssembly = React.useCallback(
+    (assembly: TaskAssembly, at?: XYPosition) => {
+      const origin = at ?? libraryInsertAt ?? newStepPosition();
+      const ids = new Map<string, string>();
+      const commands: GraphCommand[] = [];
+      let column = 0;
+      for (const part of assembly.parts) {
+        if (!part.spec) continue;
+        const id = `node-${createUuid()}`;
+        ids.set(part.key, id);
+        commands.push(
+          addNodeCommand(id, newCatalogNodeData(part.spec), {
+            x: origin.x + column * ASSEMBLY_COLUMN_STEP,
+            y: origin.y,
+          }),
+        );
+        column += 1;
+      }
+      for (const wire of assembly.wires) {
+        const source = ids.get(wire.source);
+        const target = ids.get(wire.target);
+        if (!source || !target) continue;
+        commands.push(
+          addEdgeCommand(
+            {
+              source,
+              sourcePort: wire.sourcePort,
+              target,
+              targetPort: wire.targetPort,
+              targetPlug: null,
+            },
+            { enabled: true, collectionMode: "direct" },
+            `edge-${createUuid()}`,
+          ),
+        );
+      }
+      if (commands.length === 0) return;
+      applyAuthoringCommands(commands);
+      canvasSelection.selectOnly({ nodeIds: [...ids.values()] });
+      setLibraryOpen(false);
+      closeContextualDiscovery();
+    },
+    [
+      applyAuthoringCommands,
+      canvasSelection,
+      closeContextualDiscovery,
+      libraryInsertAt,
+      newCatalogNodeData,
+      newStepPosition,
+      setLibraryOpen,
+    ],
+  );
+
+  // A node dragged from the Nodes tab lands where it is dropped. The listeners
+  // sit on the document, as the artifact drop's do, so a drop anywhere over
+  // the canvas is seen whichever layer is under the pointer.
+  React.useEffect(() => {
+    const overCanvas = (event: DragEvent) =>
+      event.dataTransfer !== null &&
+      (isNodeDrag(event.dataTransfer) || isAssemblyDrag(event.dataTransfer)) &&
+      localAuthoringEnabled &&
+      canvasAtPoint(event.clientX, event.clientY);
+    const onDragOver = (event: DragEvent) => {
+      if (!overCanvas(event)) return;
+      event.preventDefault();
+      event.dataTransfer!.dropEffect = "copy";
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!overCanvas(event)) return;
+      const point = screenToCanvasPoint({ x: event.clientX, y: event.clientY });
+      if (!point) return;
+      const carried = readAssemblyDrag(event.dataTransfer!);
+      if (carried) {
+        const task = registry?.tasks.find((t) => t.slug === carried.task);
+        const assembly =
+          task && registry
+            ? taskAssembly(
+                task,
+                catalogNodeSpecs(registry, openGraphId),
+                carried.engines,
+              )
+            : null;
+        if (!assembly) return;
+        event.preventDefault();
+        addTaskAssembly(assembly, point);
+        return;
+      }
+      const spec = readNodeDrag(event.dataTransfer!, registry?.nodes ?? []);
+      if (!spec) return;
+      event.preventDefault();
+      addCatalogNode(spec, point);
+    };
+    document.addEventListener("dragover", onDragOver);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("drop", onDrop);
+    };
+  }, [
+    addCatalogNode,
+    addTaskAssembly,
+    localAuthoringEnabled,
+    openGraphId,
+    registry,
+    screenToCanvasPoint,
+  ]);
+
   /** Places an output card fed by one port; its id once committed, else null. */
   const placeOutputCard = React.useCallback(
     (
@@ -1637,6 +1810,18 @@ export function useCanvasController({
               registry,
               nodes: catalogNodes,
             });
+      // An input also takes a value: a new one of its scalar type, or one
+      // from the Library, either placed as a card and wired in as an origin.
+      const values =
+        port.direction === "input" && !isServicePortMeta(meta)
+          ? discoveryValuesForPort({
+              port,
+              libraryItems: libraryItemsByArtifactId.values(),
+              bindings: fromNode.data.artifactTypeBindings,
+              conversions: registry.artifact_conversions,
+              catalog: registry.artifact_types,
+            })
+          : undefined;
       openContextualDiscovery({
         graphId: openGraphId,
         sourceNodeId: fromNode.id,
@@ -1652,9 +1837,123 @@ export function useCanvasController({
         slot,
         enterFrom,
         candidates,
+        ...(values ? { values } : {}),
       });
     },
-    [openGraphId, openContextualDiscovery, registry],
+    [libraryItemsByArtifactId, openGraphId, openContextualDiscovery, registry],
+  );
+
+  /**
+   * A value picked from a wire dropped off an input: its card lands in the
+   * drop slot, its right edge where the slot's is so it stays clear of the
+   * node, and an origin from that card fills the input. A new value is
+   * created first, from the starter its type's editor gives.
+   */
+  const pickDiscoveryValue = React.useCallback(
+    (option: DiscoveryValueOption) => {
+      const session = contextualDiscovery;
+      if (!session || !registry || !localAuthoringEnabled || running) return;
+      const endpoint = session.sourceEndpoint;
+      if (endpoint.kind !== "port" || endpoint.direction !== "input") return;
+      const target = {
+        nodeId: session.sourceNodeId,
+        portName: endpoint.portName,
+        plugId: endpoint.plugId ?? null,
+      };
+      const slotOrigin = cellToWorldOrigin(session.slot.col, session.slot.row);
+      const position = {
+        x:
+          slotOrigin.x +
+          session.slot.widthCells * CELL_SIZE -
+          DEFAULT_ARTIFACT_CARD_WIDTH,
+        y: slotOrigin.y,
+      };
+      closeContextualDiscovery();
+      const place = (value: Parameters<typeof artifactDropPayload>[0]) => {
+        const node = nodesRef.current.find(
+          (candidate) => candidate.id === target.nodeId,
+        );
+        if (!node || !workflowNodeIsSupported(node.data)) return;
+        const port = findInputPort(node.data.spec, target.portName);
+        const payload = artifactDropPayload(value);
+        const fits =
+          port &&
+          resolveArtifactDrop(
+            payload,
+            port,
+            node.data.artifactTypeBindings,
+            registry.artifact_conversions,
+          );
+        if (!port || !fits) {
+          setRunError(
+            "That input no longer takes this value: the port refuses the type, or two conversions tie.",
+          );
+          return;
+        }
+        const cardId = addArtifactCard(value, position);
+        if (!cardId) return;
+        const commands = artifactDropCommands(
+          payload,
+          target,
+          port,
+          node.data.artifactTypeBindings,
+          {
+            edges: edgesRef.current,
+            origins: authoredDocumentRef.current.origins,
+            conversions: registry.artifact_conversions,
+          },
+          cardId,
+        );
+        if (commands?.length) applyAuthoringCommands(commands);
+        clearRunError();
+      };
+      if (option.kind === "library") {
+        place(option.value);
+        return;
+      }
+      const initiating = canvasTargetRef.current;
+      const { id, schema_version } = option.artifactType;
+      void createArtifact(workspaceId, {
+        artifact_type: id,
+        schema_version,
+        payload: getDefaultPayloadForType(id, schema_version),
+      })
+        .then((created) => {
+          if (
+            !mayPlaceOnInitiatingCanvas({
+              authoringEnabled: localAuthoringEnabledRef.current,
+              active: canvasTargetRef.current,
+              initiating,
+            })
+          )
+            return;
+          place(createdArtifactToRef(created));
+        })
+        .catch((error: unknown) =>
+          setRunError(
+            error instanceof Error
+              ? error.message
+              : "The new value could not be created.",
+          ),
+        );
+    },
+    [
+      addArtifactCard,
+      applyAuthoringCommands,
+      authoredDocumentRef,
+      canvasTargetRef,
+      clearRunError,
+      closeContextualDiscovery,
+      contextualDiscovery,
+      edgesRef,
+      localAuthoringEnabled,
+      localAuthoringEnabledRef,
+      nodesRef,
+      registry,
+      running,
+      setRunError,
+      workspaceId,
+    ],
   );
 
   const handleArtifactCardConnectionDrop = React.useCallback(
@@ -2197,7 +2496,7 @@ export function useCanvasController({
   // A card's dynamic field asks the family that owns the node it stands for,
   // and only a saved node has a config and a bound key to answer from.
   const listCellFieldOptions = React.useCallback(
-    async (cardId: string, fieldName: string) => {
+    async (cardId: string, fieldName: string, includeAll: boolean) => {
       if (!projectId || !openGraphId)
         throw new Error("Save this Graph before listing field options.");
       return listNodeFieldOptions({
@@ -2206,6 +2505,7 @@ export function useCanvasController({
         graphId: openGraphId,
         nodeId: cardId,
         fieldName,
+        includeAll,
       });
     },
     [openGraphId, projectId, workspaceId],
@@ -2845,9 +3145,7 @@ export function useCanvasController({
     const sourceNode = nodes.find((node) => node.id === edge.source);
     const targetNode = nodes.find((node) => node.id === edge.target);
     if (!sourceNode || !targetNode) return null;
-    const targetPort = targetNode.data.spec.inputs.find(
-      (port) => port.name === edge.targetPort,
-    );
+    const targetPort = findInputPort(targetNode.data.spec, edge.targetPort);
     if (targetPort?.kind !== "service") return null;
     return {
       providerTitle: sourceNode.data.spec.title,
@@ -2881,6 +3179,29 @@ export function useCanvasController({
 
   const focusRoute = useFocusRoute();
   const { focusedCardIds, setFocusedCardIds } = focusRoute;
+  const schemaBuilderConversion = useSchemaBuilderConversion({
+    workspaceId,
+    spec: registry?.nodes.find(
+      (node) => node.operator_id === SCHEMA_BUILDER_OPERATOR_ID,
+    ),
+    document: authoredDocument,
+    authoredDocumentRef,
+    artifactViewers,
+    artifactViewersRef,
+    canvasTargetRef,
+    localAuthoringEnabled,
+    localAuthoringEnabledRef,
+    applyAuthoringCommands,
+    commitArtifactViewers,
+    selectOnly: canvasSelection.selectOnly,
+    onConverted: (cardId) => {
+      if (focusedCardIds.includes(cardId)) setFocusedCardIds([]);
+      setInlineEditingCardId((current) =>
+        current === cardId ? null : current,
+      );
+    },
+    toastManager,
+  });
   const sceneCards = cellScene?.graph.cards ?? null;
   // A row clicked while focus is open is the focused copy's: focus closes
   // (one Back over its entry) and the card it reveals is on the canvas.
@@ -2972,6 +3293,21 @@ export function useCanvasController({
         },
         onOperatorConfigChange: updateConfig,
         onOperatorListFieldOptions: listCellFieldOptions,
+        onOperatorPromoteConfigField: (cardId, fieldId) => {
+          if (!localAuthoringEnabled) return;
+          setConfigSection(cardId, configPortSectionKey(fieldId), true);
+        },
+        onOperatorUnbindConfigField: (cardId, fieldId) => {
+          if (!localAuthoringEnabled) return;
+          // Back inline: drop what fills it, and its promotion with it.
+          setConfigSection(cardId, configPortSectionKey(fieldId), false);
+          const commands = graphCommandsFromConfigUnbind(
+            authoredDocumentRef.current,
+            cardId,
+            fieldId,
+          );
+          if (commands.length > 0) applyAuthoringCommands(commands);
+        },
         onOperatorToggleConfigSection: setConfigSection,
         onOperatorAddPlug: addNodeInputPlug,
         onOperatorRemovePlug: (cardId, portName, plugId) =>
@@ -3002,6 +3338,10 @@ export function useCanvasController({
         onRemoveArtifactCardItem: removeArtifactCardItem,
         onUngroupArtifactCard: ungroupArtifacts,
         ...cardVerbs,
+        onConvertToSchemaBuilder: localAuthoringEnabled
+          ? schemaBuilderConversion.open
+          : undefined,
+        onArtifactRename: updateArtifactViewerTitle,
         inlineEditingCardId,
         onSetInlineEditingCardId: setInlineEditingCardId,
         onInlineArtifactSaved: handleInlineArtifactSaved,
@@ -3033,6 +3373,7 @@ export function useCanvasController({
             },
             onConfirm: confirmContextualDiscovery,
             onSwap: swapNode,
+            onPickValue: pickDiscoveryValue,
             onPlaceOutputCard:
               activeContextualDiscovery.sourceEndpoint.kind === "node"
                 ? undefined
@@ -3078,6 +3419,7 @@ export function useCanvasController({
     pipeInspector,
     canvasCenter,
     addCatalogNode,
+    addTaskAssembly,
     newStepBeside,
     addAnnotation,
     uploadFilesOntoCanvas,
@@ -3105,6 +3447,7 @@ export function useCanvasController({
       onSaved: handleArtifactEditorSaved,
       close: () => setArtifactEditor(null),
     },
+    schemaBuilderConversion: schemaBuilderConversion.dialog,
     livePreview: {
       target: livePreviewTarget,
       close: () => setLivePreviewTarget(null),

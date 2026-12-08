@@ -2,13 +2,11 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, ChevronRight, LayoutGrid, Users } from "lucide-react";
+import { Settings } from "lucide-react";
 
 import {
   Menu,
   MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
   MenuItem,
   MenuRadioGroup,
   MenuRadioItem,
@@ -18,6 +16,7 @@ import {
 import type { Workspace } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
+import { CrumbChevron } from "./CrumbChevron";
 import { projectBarStyles as s } from "./project-bar.styles";
 
 /** A Project the crumb menu lists under Recent. */
@@ -33,13 +32,15 @@ export interface WorkspaceCrumbMenuProps {
     Workspace,
     "id" | "slug" | "name" | "kind"
   >[];
-  /** The five most recent Projects of this Workspace, newest first. */
+  /** This Workspace's other Projects, newest first (eight at most). */
   readonly recent: readonly RecentProject[];
   readonly projectsHref: (slug: string) => string;
   /** Opens Settings › Teams over the Project. */
   readonly onOpenTeams: () => void;
   /** Leaves the Project through the leave guard. */
   readonly onNavigate: (href: string) => void;
+  /** Shows the crumb at every width, not only from 1280px (the Workspace bar). */
+  readonly alwaysShown?: boolean;
 }
 
 /** "Personal" for the personal Workspace, else its name. */
@@ -52,91 +53,54 @@ export function workspaceCrumbLabel(
 }
 
 /**
- * The Workspace crumb (`Personal ▾`), shown from 1280px: All projects ·
- * Recent (5) · Workspaces (radio) · Teams… (§4 F1).
+ * The Workspace crumb (`› Personal`), shown from 1280px: the Workspaces as a
+ * radio list, then Manage… (Settings › Teams). The chevron turns down while
+ * the menu is open, like every crumb in the bar (§4 F1).
  */
 export function WorkspaceCrumbMenu({
   workspace,
   workspaces,
-  recent,
   projectsHref,
   onOpenTeams,
   onNavigate,
+  alwaysShown = false,
 }: WorkspaceCrumbMenuProps) {
+  const [open, setOpen] = React.useState(false);
   const label = workspaceCrumbLabel(workspace);
   return (
-    <span {...stylex.props(s.crumb)}>
-      <Menu>
+    <span {...stylex.props(s.crumb, alwaysShown && s.crumbAlways)}>
+      <Menu open={open} onOpenChange={setOpen}>
         <MenuTrigger
           aria-label={t("project.crumb.label", { name: label })}
           {...stylex.props(s.trigger, s.touch)}
         >
+          <CrumbChevron open={open} />
           <span {...stylex.props(s.truncate)}>{label}</span>
-          <ChevronDown
-            size={14}
-            aria-hidden="true"
-            {...stylex.props(s.menuCaret)}
-          />
         </MenuTrigger>
         <MenuContent aria-label={t("project.crumb.label", { name: label })}>
-          <MenuItem
-            icon={<LayoutGrid size={13} />}
-            onClick={() => onNavigate(projectsHref(workspace.slug))}
+          <MenuRadioGroup
+            value={workspace.id}
+            onValueChange={(value: unknown) => {
+              const next = workspaces.find(
+                (candidate) => candidate.id === value,
+              );
+              if (next && next.id !== workspace.id) {
+                onNavigate(projectsHref(next.slug));
+              }
+            }}
           >
-            {t("project.home")}
-          </MenuItem>
-          {recent.length > 0 ? (
-            <>
-              <MenuSeparator />
-              <MenuGroup>
-                <MenuGroupLabel>{t("project.crumb.recent")}</MenuGroupLabel>
-                {recent.slice(0, 5).map((project) => (
-                  <MenuItem
-                    key={project.id}
-                    onClick={() => onNavigate(project.href)}
-                  >
-                    {project.name}
-                  </MenuItem>
-                ))}
-              </MenuGroup>
-            </>
-          ) : null}
-          {workspaces.length > 1 ? (
-            <>
-              <MenuSeparator />
-              <MenuGroup>
-                <MenuGroupLabel>{t("project.crumb.workspaces")}</MenuGroupLabel>
-                <MenuRadioGroup
-                  value={workspace.id}
-                  onValueChange={(value: unknown) => {
-                    const next = workspaces.find(
-                      (candidate) => candidate.id === value,
-                    );
-                    if (next && next.id !== workspace.id) {
-                      onNavigate(projectsHref(next.slug));
-                    }
-                  }}
-                >
-                  {workspaces.map((candidate) => (
-                    <MenuRadioItem key={candidate.id} value={candidate.id}>
-                      {workspaceCrumbLabel(candidate)}
-                    </MenuRadioItem>
-                  ))}
-                </MenuRadioGroup>
-              </MenuGroup>
-            </>
-          ) : null}
+            {workspaces.map((candidate) => (
+              <MenuRadioItem key={candidate.id} value={candidate.id}>
+                {workspaceCrumbLabel(candidate)}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
           <MenuSeparator />
-          <MenuItem icon={<Users size={13} />} onClick={onOpenTeams}>
-            {t("workspace.switcher.teams")}
+          <MenuItem icon={<Settings size={13} />} onClick={onOpenTeams}>
+            {t("project.crumb.manage")}
           </MenuItem>
         </MenuContent>
       </Menu>
-      <ChevronRight
-        size={14}
-        aria-hidden="true"
-        {...stylex.props(s.crumbSeparator)}
-      />
     </span>
   );
 }

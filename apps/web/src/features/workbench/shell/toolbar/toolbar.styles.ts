@@ -18,18 +18,23 @@ export const toolbarStyles = stylex.create({
         "max(12px, env(safe-area-inset-bottom))",
       "@media (max-height: 500px)": "max(8px, env(safe-area-inset-bottom))",
     },
-    // Centred, unless the canvas is too narrow for the centred dock to clear
-    // the zoom pill (195px from the right edge, plus a gap and half the widest
-    // dock, ~165px): then it slides left just enough. A docked side panel can
-    // narrow a desktop canvas to that width.
+    // Centred on the canvas the docked side panel leaves showing (the panel
+    // slides over the canvas's start edge, `--grafy-side-panel-width` wide),
+    // unless that is too narrow for the centred dock to clear the zoom pill
+    // (195px from the right edge, plus a gap and half the widest dock,
+    // ~165px): then it slides left just enough. It moves on the panel's clock.
     left: {
-      default: "min(50%, calc(100% - 368px))",
+      default:
+        "min(calc(50% + var(--grafy-side-panel-width, 0px) / 2), calc(100% - 368px))",
       "@media (max-width: 720px)":
         "calc(12px + env(safe-area-inset-left, 0px))",
       "@media (max-height: 500px)":
         "calc(12px + env(safe-area-inset-left, 0px))",
     },
     right: "auto",
+    transitionProperty: "left",
+    transitionDuration: "var(--grafy-side-panel-duration, 0ms)",
+    transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
     maxWidth: {
       default: "none",
       "@media (max-width: 720px) and (min-height: 501px)":

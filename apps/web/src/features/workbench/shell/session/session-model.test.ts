@@ -12,6 +12,8 @@ import {
 } from "./session-model";
 
 const API_REGISTRY: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [],
   plugins: [],
   artifact_types: [],

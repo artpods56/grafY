@@ -257,12 +257,12 @@ const CELL_GRID_PATTERN_ID = `${STAGE_PREFIX}grid-pattern`;
  * opacity, gentle perspective narrowing, and subtle overhead light falloff.
  */
 const DEPTH_BLUR_STEP = 0.35;
-const DEPTH_OPACITY = [1, 0.88, 0.76] as const;
-const DEPTH_GIRTH = [1, 0.92, 0.84] as const;
+export const DEPTH_OPACITY = [1, 0.88, 0.76] as const;
+export const DEPTH_GIRTH = [1, 0.92, 0.84] as const;
 const DEPTH_BRIGHTNESS = [1, 0.94, 0.88] as const;
 const DEPTHS_DEEPEST_FIRST = [2, 1, 0] as const;
 
-type Depth = 0 | 1 | 2;
+export type Depth = 0 | 1 | 2;
 
 const EXIT_VECTOR: Record<WellDirection, Point> = {
   left: { x: -1, y: 0 },
@@ -385,7 +385,7 @@ function planeTransform(x: number, y: number, zoom: number): string {
  * A CSS filter runs in the element's own units, so this blur is in flow units
  * and scales with zoom by itself.
  */
-function depthFilter(
+export function depthFilter(
   blur: number,
   liquid: boolean,
   depth: Depth,
@@ -400,7 +400,7 @@ function depthFilter(
   return filters.length > 0 ? filters.join(" ") : undefined;
 }
 
-function toDepth(depth: number): Depth {
+export function toDepth(depth: number): Depth {
   if (depth === 1 || depth === 2) return depth;
   return 0;
 }

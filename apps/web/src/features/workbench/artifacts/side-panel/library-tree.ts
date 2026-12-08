@@ -70,6 +70,8 @@ const ICON_BY_ARTIFACT_TYPE: Readonly<Record<string, LibraryFileIcon>> = {
 
   "text.txt": "text",
   "scalar.text": "text",
+  "scalar.number": "text",
+  "scalar.boolean": "text",
   "document.page": "text",
 
   "model.artifact": "model",
@@ -131,6 +133,20 @@ const BROWSER_IMAGE_TYPES = new Set([
 export function isBrowserRenderableImage(item: PlacedLibraryItem): boolean {
   const mime = contentTypeOf(item).split(";")[0]?.trim() ?? "";
   return BROWSER_IMAGE_TYPES.has(mime);
+}
+
+/** Image formats the thumbnail route resizes. Other browser images show their stored bytes. */
+const THUMBNAIL_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "image/bmp",
+]);
+
+export function isThumbnailableImage(item: PlacedLibraryItem): boolean {
+  const mime = contentTypeOf(item).split(";")[0]?.trim() ?? "";
+  return THUMBNAIL_IMAGE_TYPES.has(mime);
 }
 
 /** Bytes a browser can show as text: the preview reads the head of these. */
@@ -498,8 +514,8 @@ export function libraryProvenanceLine(item: PlacedLibraryItem): string {
   if (provenance.source === "authored") return "Saved from canvas";
   if (provenance.source === "upload") {
     return provenance.original_filename
-      ? `uploaded · ${provenance.original_filename}`
-      : "uploaded";
+      ? `Uploaded as ${provenance.original_filename}`
+      : "Uploaded";
   }
   // The item names the node it came from. It does not name a Run: the Run was
   // the demand that made that result fresh and is retired, while the result and
@@ -509,7 +525,7 @@ export function libraryProvenanceLine(item: PlacedLibraryItem): string {
     provenance.graph_title,
     provenance.node_title,
   ].filter((part): part is string => Boolean(part));
-  return parts.join(" · ");
+  return parts.join(" › ");
 }
 
 export function formatLibraryByteSize(
@@ -588,11 +604,14 @@ const LIBRARY_SOURCE_LABELS = {
   authored: "saved from canvas",
 } satisfies Record<PlacedLibraryItem["provenance"]["source"], string>;
 
-/** Compact 2-line row metadata for the subsidebar: size and format (e.g. `791 KB · JPEG`). */
-export function libraryFileRowMeta(item: PlacedLibraryItem): string {
+/**
+ * A file row's second line, format then size (`JPEG`, `791 KB`): the row sets
+ * them apart with space, not a separator.
+ */
+export function libraryFileRowMeta(item: PlacedLibraryItem): readonly string[] {
   const size = formatLibraryByteSize(item.artifact.byte_size);
   const { typeLabel } = libraryFileBadge(item);
-  return size ? `${size} · ${typeLabel}` : typeLabel;
+  return size ? [typeLabel, size] : [typeLabel];
 }
 
 /** "New folder", or the first "New folder N" no sibling already uses. */

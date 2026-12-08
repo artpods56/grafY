@@ -3,7 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Menu as BaseMenu } from "@base-ui/react/menu";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, MoreHorizontal } from "lucide-react";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
@@ -275,6 +275,51 @@ export const MenuSubmenuTrigger = React.forwardRef<
   );
 });
 
+/**
+ * A row that carries its own actions: the row's item (a `MenuRadioItem`, say)
+ * then a `MenuRowActions` at its end. The ⋯ stays out of sight until the row is
+ * hovered or focused, and always shows where there is no hover (touch).
+ */
+export function MenuRow({ children }: { children: React.ReactNode }) {
+  return (
+    <div {...stylex.props(menu.row, stylex.defaultMarker())}>{children}</div>
+  );
+}
+
+/**
+ * The ⋯ at the end of a `MenuRow`: a nested menu of that row's actions, opened
+ * by a click (or → from the keyboard), never by passing over it.
+ */
+export function MenuRowActions({
+  label,
+  children,
+}: {
+  /** The accessible name, e.g. "Actions for Parish registers". */
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <BaseMenu.SubmenuRoot>
+      <BaseMenu.SubmenuTrigger
+        aria-label={label}
+        title={label}
+        openOnHover={false}
+        {...stylex.props(menu.item, menu.rowActions)}
+      >
+        <MoreHorizontal size={14} aria-hidden="true" />
+      </BaseMenu.SubmenuTrigger>
+      <MenuContent
+        side="inline-end"
+        align="start"
+        sideOffset={-2}
+        alignOffset={-5}
+      >
+        {children}
+      </MenuContent>
+    </BaseMenu.SubmenuRoot>
+  );
+}
+
 /** A hairline between groups of rows. */
 export function MenuSeparator() {
   return <BaseMenu.Separator {...stylex.props(menu.separator)} />;
@@ -360,6 +405,29 @@ const menu = stylex.create({
       default: "transparent",
       ":is([data-highlighted])": tokens.colorHover,
       ":is([data-popup-open])": tokens.colorHover,
+    },
+  },
+  /** A `MenuRow`: the item fills it, the ⋯ sits at its end. */
+  row: {
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+  },
+  rowActions: {
+    flexShrink: 0,
+    justifyContent: "center",
+    width: { default: "28px", "@media (pointer: coarse)": "40px" },
+    padding: 0,
+    color: tokens.colorSubtle,
+    cursor: "pointer",
+    opacity: {
+      default: 1,
+      "@media (hover: hover) and (pointer: fine)": {
+        default: 0,
+        ":is([data-highlighted], [data-popup-open])": 1,
+        [stylex.when.ancestor(":hover")]: 1,
+        [stylex.when.ancestor(":focus-within")]: 1,
+      },
     },
   },
   danger: {

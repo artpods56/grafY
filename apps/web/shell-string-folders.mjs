@@ -26,6 +26,7 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workbench/shell/compact/**",
   "src/features/workbench/shell/run/**",
   "src/features/workbench/shell/review/**",
+  "src/features/workbench/shell/library-page/**",
   "src/features/workspaces/AccountMenu.tsx",
   "src/features/workspaces/HelpMenu.tsx",
   "src/features/workspaces/FeedbackControl.tsx",
@@ -33,4 +34,9 @@ export const SHELL_STRING_FOLDERS = [
   "src/features/workspaces/WorkspaceRail.tsx",
   "src/features/workspaces/WorkspaceSwitcher.tsx",
   "src/features/workspaces/AppHeader.tsx",
+  "src/features/workspaces/AppTabBar.tsx",
+  "src/features/workspaces/ProjectRowMenu.tsx",
+  "src/features/workspaces/project-action-dialogs.tsx",
+  "src/features/graphs/WorkspaceGraphBrowser.tsx",
+  "src/features/graphs/GraphViewToggle.tsx",
 ];

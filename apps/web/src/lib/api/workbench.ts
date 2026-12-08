@@ -1,5 +1,5 @@
 import { API_BASE, putUploadBytes, request } from "./client";
-import type { components } from "./generated/grafy";
+import type { components, paths } from "./generated/grafy";
 import type {
   GeoFeatureQuery,
   GeoRenderDescriptor,
@@ -69,6 +69,27 @@ export function artifactInlineContentUrl(
     workspaceId,
     `./artifacts/${encodeURIComponent(artifactId)}/content`,
   ) as string;
+}
+
+type ThumbnailRoute =
+  paths["/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/thumbnail"]["get"];
+
+/** Longest sides the thumbnail route renders; pick the smallest that covers the display size. */
+export type ThumbnailEdge = NonNullable<
+  NonNullable<ThumbnailRoute["parameters"]["query"]>["edge"]
+>;
+
+/**
+ * A small WebP of an image artifact or one PDF page, for anything that shows a
+ * picture smaller than the stored file. Pages are 0-based.
+ */
+export function artifactThumbnailUrl(
+  workspaceId: string,
+  artifactId: string,
+  edge: ThumbnailEdge,
+  page = 0,
+): string {
+  return `${API_BASE}/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/thumbnail?edge=${edge}&page=${page}`;
 }
 
 export function artifactDownloadUrl(
@@ -264,6 +285,7 @@ export interface NodeFieldAddress {
   graphId: string;
   nodeId: string;
   fieldName: string;
+  includeAll?: boolean;
 }
 
 /**
@@ -276,10 +298,12 @@ export function listNodeFieldOptions(
   address: NodeFieldAddress,
   signal?: AbortSignal,
 ) {
-  const { workspaceId, projectId, graphId, nodeId, fieldName } = address;
+  const { workspaceId, projectId, graphId, nodeId, fieldName, includeAll } =
+    address;
+  const query = includeAll ? "?include_all=true" : "";
   return request<NodeFieldOptions>(
     "GET",
-    `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/fields/${encodeURIComponent(fieldName)}/options`,
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/fields/${encodeURIComponent(fieldName)}/options${query}`,
     { signal },
   );
 }

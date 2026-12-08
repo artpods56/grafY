@@ -37,6 +37,7 @@ from grafy_core.artifacts import (
 from grafy_core.runtime.artifact_values import Artifact, ArtifactValues
 from grafy_core.declared_values import note_declaration
 from grafy_core.callable_nodes import callable_node_class, own_callable_doc
+from grafy_core.config_ports import ConfigInputPort, config_input_ports
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.field_options import NodeFieldOptionsProvider
 from grafy_core.provider_cache import ProviderCache
@@ -109,6 +110,7 @@ class NodeSecretInput:
     description: str | None = None
     provider_kind: str = "generic"
     verifier: CredentialVerifier | None = field(default=None, repr=False, compare=False)
+    curatable_fields: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if re.fullmatch(PROVIDER_KIND_PATTERN, self.provider_kind) is None:
@@ -237,6 +239,34 @@ class NodeRegistration:
         return (
             self.node_class.operator_id,
             self.node_class.operator_version,
+        )
+
+    @property
+    def config_input_ports(self) -> tuple[ConfigInputPort, ...]:
+        """The config settings an edge or an origin may set (``config.<field>``).
+
+        A field a credential lookup, an egress origin or a port shape reads stays
+        typed in: each decides what the node may reach or how it is wired before
+        any value arrives.
+        """
+
+        excluded: set[str] = set()
+        for secret in self.secret_inputs:
+            excluded.update(secret.config_dependencies)
+        if self.http_egress is not None:
+            excluded.update(
+                configured.config_field
+                for configured in self.http_egress.configured_inputs
+            )
+        for port in (
+            *self.node_class.input_contract.ports.values(),
+            *self.node_class.output_contract.ports.values(),
+        ):
+            if port.shape_field is not None:
+                excluded.add(port.shape_field)
+        return config_input_ports(
+            self.node_class.config_contract.model,
+            excluded_fields=excluded,
         )
 
 
@@ -382,6 +412,12 @@ class Plugin:
                     f"Plugin {self.slug!r} node {operator_id!r} field options "
                     f"reference missing config fields: {rendered}"
                 )
+            for secret in secret_inputs:
+                if set(secret.curatable_fields) - declared_field_options.keys():
+                    raise PluginRegistrationError(
+                        f"Plugin {self.slug!r} node {operator_id!r} declares "
+                        "credential curation without a matching field options callback"
+                    )
             normalized_capabilities = tuple(
                 sorted(
                     {

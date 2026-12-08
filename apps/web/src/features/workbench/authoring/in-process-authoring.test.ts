@@ -10,6 +10,7 @@ import { toRoomGraphCommand } from "../collaboration/room-command-bridge";
 
 const raster: NodeSpec = {
   pack_slugs: [],
+  task_slugs: [],
   role: "operator",
   operator_id: "gis.raster.import",
   operator_version: 1,
@@ -26,6 +27,8 @@ const raster: NodeSpec = {
   outputs: [],
 };
 const registry: NodeRegistry = {
+  areas: [],
+  tasks: [],
   packs: [],
   plugins: [],
   artifact_types: [],

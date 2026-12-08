@@ -25,19 +25,6 @@ export const tokens = stylex.defineVars({
   colorSurfaceElevated: "light-dark(#FFFFFF, #2A2F38)",
   colorSurfaceMuted: "light-dark(#F6F7F9, #15181D)",
   colorChrome: "light-dark(#FFFFFF, #171A1F)",
-  // primary dark rail (always dark charcoal; deepens in dark mode)
-  colorRailBg: "light-dark(#14171B, #0B0D10)",
-  colorRailSurface: "light-dark(#1D2128, #13161B)",
-  colorRailActive:
-    "light-dark(rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.09))",
-  colorRailHover:
-    "light-dark(rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.055))",
-  colorRailBorder:
-    "light-dark(rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.08))",
-  colorRailText: "light-dark(#E5E9F0, #E5E9F0)",
-  colorRailTextEmphasis: "light-dark(#FFFFFF, #FFFFFF)",
-  colorRailMuted: "light-dark(#949CA9, #87909E)",
-  colorRailSubtle: "light-dark(#6C7484, #636B7A)",
   // secondary subsidebar (gray in light mode, depth-1 slate in dark mode)
   colorSubrailBg: "light-dark(#F3F4F6, #12151A)",
   colorSubrailActive: "light-dark(#FFFFFF, #1F242D)",
@@ -142,4 +129,6 @@ export const tokens = stylex.defineVars({
   lineHeightTight: "1.25",
   /** Running text: rows with a sub-line, notices, dialog bodies. */
   lineHeightBody: "1.45",
+  /** Monospace stack for technical IDs, hosts, and tabular timing. */
+  fontMono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
 });

@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { Run } from "@/lib/api";
 
-import { changedSteps, runDuration, runsModel, runWhat } from "./runs-model";
+import {
+  changedSteps,
+  runDuration,
+  runsModel,
+  runWhat,
+  timelineTicks,
+} from "./runs-model";
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
 
@@ -43,9 +49,11 @@ describe("runsModel", () => {
       statusWord: "Done",
       what: "All out-of-date steps",
       by: "by you",
-      duration: "12 s",
+      duration: "12s",
+      durationMs: 12_000,
       graphName: null,
     });
+    expect(group?.maxDurationMs).toBe(12_000);
     expect(
       JSON.stringify([row?.statusWord, row?.what, row?.by, row?.when]),
     ).not.toContain("2d1f6a8e");
@@ -166,7 +174,7 @@ describe("runsModel", () => {
         step: "Read document",
         done: 57,
         total: 200,
-        label: "57 of 200 pages · 3 min",
+        label: "57 of 200 pages · 3m",
       },
     ]);
     // A finished Run shows no live count.
@@ -200,8 +208,29 @@ describe("row parts", () => {
     ).toBe("Read document and 2 more");
   });
 
-  it("has no duration while running", () => {
+  it("has no duration while running and formats sub-second/decimal durations", () => {
     expect(runDuration(run({ finished_at: null }))).toBeNull();
+    expect(
+      runDuration(
+        run({
+          created_at: "2026-12-04T11:58:00.000Z",
+          finished_at: "2026-12-04T11:58:00.765Z",
+        }),
+      ),
+    ).toBe("765ms");
+    expect(
+      runDuration(
+        run({
+          created_at: "2026-12-04T11:58:00.000Z",
+          finished_at: "2026-12-04T11:58:03.500Z",
+        }),
+      ),
+    ).toBe("3.5s");
+    expect(timelineTicks(12_400)).toEqual([
+      { label: "0s", pct: 0 },
+      { label: "6.2s", pct: 50 },
+      { label: "12s", pct: 100 },
+    ]);
   });
 });
 
@@ -215,7 +244,12 @@ describe("changedSteps", () => {
     const history = {
       read: [
         { id: "h2", run_id: "later", current: true },
-        { id: "h1", run_id: "run-1", current: false },
+        {
+          id: "h1",
+          run_id: "run-1",
+          current: false,
+          recorded_at: "2026-12-04T11:58:02.100Z",
+        },
       ],
       tables: [{ id: "t1", run_id: "run-1", current: true }],
       untouched: [{ id: "u1", run_id: null, current: true }],
@@ -232,6 +266,7 @@ describe("changedSteps", () => {
         entryId: "h1",
         current: false,
         port: "text",
+        recordedAtMs: Date.parse("2026-12-04T11:58:02.100Z"),
       },
       {
         nodeId: "tables",
@@ -239,6 +274,7 @@ describe("changedSteps", () => {
         entryId: "t1",
         current: true,
         port: null,
+        recordedAtMs: null,
       },
     ]);
   });

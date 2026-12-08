@@ -22,8 +22,9 @@ import {
 
 const SHORTCUTS: Readonly<Record<PanelView, string>> = {
   files: "Alt+1",
-  steps: "Alt+2",
-  runs: "Alt+3",
+  nodes: "Alt+2",
+  steps: "Alt+3",
+  runs: "Alt+4",
 };
 
 const s = stylex.create({
@@ -159,11 +160,14 @@ const s = stylex.create({
 });
 
 export interface ActivityBarProps {
+  /** The panels this bar offers; every one by default, none on a Workspace page. */
+  readonly views?: readonly PanelView[];
   readonly open: boolean;
   readonly view: PanelView;
   readonly onToggleView: (view: PanelView) => void;
   readonly badgeState: PanelBadgeState;
-  readonly onShortcuts: () => void;
+  /** Absent where the page has no shortcuts sheet (a Workspace page). */
+  readonly onShortcuts?: () => void;
   /** Present for Operators. */
   readonly onOpenReports?: () => void;
   readonly helpExtraItems?: readonly HelpMenuExtraItem[];
@@ -197,6 +201,7 @@ function Badge({ badge }: { badge: PanelBadge | null }) {
  * On compact the tab bar (`compact/CompactTabBar`) takes its place.
  */
 export function ActivityBar({
+  views = PANEL_VIEWS,
   open,
   view,
   onToggleView,
@@ -211,7 +216,7 @@ export function ActivityBar({
   const menuSide = "right";
   return (
     <nav aria-label={t("panel.bar")} {...stylex.props(s.bar)}>
-      {PANEL_VIEWS.map((id) => {
+      {views.map((id) => {
         const panel = PANEL_MODULES[id];
         const Icon = panel.icon;
         const active = open && view === id;

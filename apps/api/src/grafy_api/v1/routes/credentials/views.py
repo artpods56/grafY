@@ -25,6 +25,7 @@ from grafy_api.v1.routes.credentials.models import (
     VerifySavedCredentialRequest,
     verification_config,
 )
+from grafy_api.v1.routes.node_fields.models import NodeFieldOptionsResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["credentials"])
@@ -84,6 +85,7 @@ async def create_shared_credential(
         verify=body.verify,
         save_if_unverified=body.save_if_unverified,
         verify_config=verification_config(body.verify_config),
+        field_option_filters=body.field_option_filters,
     )
     return CredentialResponse.model_validate(row)
 
@@ -125,6 +127,47 @@ async def verify_saved_shared_credential(
     return CredentialResponse.model_validate(row)
 
 
+@router.post(_SHARED + "/field-options/{field_name}")
+async def list_candidate_credential_field_options(
+    field_name: str,
+    body: VerifyCandidateCredentialRequest,
+    service: CredentialDependency,
+    access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.MANAGE_SECRETS),
+    ],
+) -> NodeFieldOptionsResponse:
+    """List live options using an unsaved candidate credential."""
+    result = await service.list_candidate_field_options(
+        provider_kind=body.provider_kind,
+        value=body.value,
+        config=verification_config(body.config),
+        field_name=field_name,
+        actor_user_id=access.actor.user_id,
+    )
+    return NodeFieldOptionsResponse.from_result(result)
+
+
+@router.get(_SHARED + "/{credential_id}/field-options/{field_name}")
+async def list_saved_credential_field_options(
+    credential_id: UUID,
+    field_name: str,
+    service: CredentialDependency,
+    access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.MANAGE_SECRETS),
+    ],
+) -> NodeFieldOptionsResponse:
+    """List live options using the credential's saved provider settings."""
+    result = await service.list_saved_field_options(
+        workspace_id=access.workspace_id,
+        credential_id=credential_id,
+        field_name=field_name,
+        actor_user_id=access.actor.user_id,
+    )
+    return NodeFieldOptionsResponse.from_result(result)
+
+
 @router.patch(_SHARED + "/{credential_id}", responses=_VERIFICATION_FAILURE)
 async def update_shared_credential(
     request: Request,
@@ -148,6 +191,7 @@ async def update_shared_credential(
         verify_config=verification_config(body.verify_config)
         if body.verify_config is not None
         else None,
+        field_option_filters=body.field_option_filters,
     )
     if body.value is not None:
         await _publish_shared_change(request, access.workspace_id)

@@ -190,3 +190,63 @@ export function formatList(
 ): string {
   return new Intl.ListFormat(LOCALE, { style: "long", type }).format(items);
 }
+
+/**
+ * Compact precision duration: "0ms", "765ms", "3.5s", "42s", "2m 14s", "1h 3m".
+ * One decimal below 10s, integer seconds above.
+ */
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "0ms";
+  const roundedMs = Math.round(ms);
+  if (roundedMs < 1000) return `${roundedMs}ms`;
+  const tenths = Math.round(ms / 100) / 10;
+  if (tenths < 10) return `${tenths.toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remSeconds = seconds % 60;
+  if (minutes < 60) {
+    return remSeconds > 0 ? `${minutes}m ${remSeconds}s` : `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const remMinutes = minutes % 60;
+  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
+}
+
+/** Whole-second elapsed ticker ("0s", "12s", "3m", "1h 2m") for live runs. */
+export function formatElapsed(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "0s";
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remSeconds = seconds % 60;
+  if (minutes < 60) {
+    return remSeconds > 0 ? `${minutes}m ${remSeconds}s` : `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const remMinutes = minutes % 60;
+  return remMinutes > 0 ? `${hours}h ${remMinutes}m` : `${hours}h`;
+}
+
+/** Short relative age for dense table cells: "now", "5m", "3h", "2d". */
+export function formatCompactAge(
+  date: Date | number | string,
+  now: Date | number = Date.now(),
+): string {
+  const then = new Date(date).getTime();
+  const reference = new Date(now).getTime();
+  const distance = Math.abs(then - reference);
+  if (!Number.isFinite(distance) || distance < 45 * SECOND) return "now";
+  if (distance < 45 * MINUTE)
+    return `${Math.max(1, Math.round(distance / MINUTE))}m`;
+  if (distance < 22 * HOUR)
+    return `${Math.max(1, Math.round(distance / HOUR))}h`;
+  if (distance < 7 * DAY) return `${Math.max(1, Math.round(distance / DAY))}d`;
+  const sameYear =
+    new Date(then).getFullYear() === new Date(reference).getFullYear();
+  return new Intl.DateTimeFormat(LOCALE, {
+    month: "short",
+    day: "numeric",
+    year: sameYear ? undefined : "numeric",
+  }).format(then);
+}

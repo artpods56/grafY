@@ -29,6 +29,7 @@ import {
   portHasInstancePlugs,
   workflowNodeIsSupported,
 } from "../authoring/types";
+import { findInputPort } from "../authoring/config-input-ports";
 
 export const ARTIFACT_CARD_OUTPUT_HANDLE = "artifact-card-output";
 
@@ -131,9 +132,7 @@ export function resolveArtifactCardConnection(
   const card = cards.find((card) => card.id === connection.sourceCardId);
   const node = nodes.find((node) => node.id === connection.targetNodeId);
   if (!card || !node || !workflowNodeIsSupported(node.data)) return null;
-  const port = node.data.spec.inputs.find(
-    (port) => port.name === connection.targetPort,
-  );
+  const port = findInputPort(node.data.spec, connection.targetPort);
   if (!port || port.direction !== "input") return null;
   const plugId = connection.targetPlug ?? null;
   if (
@@ -185,9 +184,7 @@ export function artifactOriginConnections(
   const edges: ArtifactOriginEdge[] = [];
   for (const origin of origins) {
     const target = nodes.find((node) => node.id === origin.to_node);
-    const port = target?.data.spec.inputs.find(
-      (port) => port.name === origin.to_port,
-    );
+    const port = findInputPort(target?.data.spec, origin.to_port);
     if (!target || !port) continue;
     const resolvedOrigin = semantics?.origins.get(origin.id);
     const remaining = new Set(

@@ -42,19 +42,18 @@ export const layoutStyles = stylex.create({
     insetInlineEnd: 0,
     pointerEvents: "none",
   },
-  /** The canvas gives up the activity bar's and the docked panel's width. */
+  /**
+   * The canvas gives up only the activity bar's width. The panel slides over
+   * it rather than pushing it, so opening one never reflows the canvas; a fit
+   * keeps clear of the open panel instead (`fitObstacles`).
+   */
   canvas: {
     position: "absolute",
     // The compact bar sits under the notch and grows by its inset (0 elsewhere).
     top: "calc(var(--grafy-project-bar-height, 48px) + env(safe-area-inset-top, 0px))",
     bottom: "var(--grafy-bottom-bar-height, 0px)",
-    insetInlineStart:
-      "calc(var(--grafy-rail-width, 0px) + var(--grafy-side-panel-width, 0px))",
+    insetInlineStart: "var(--grafy-rail-width, 0px)",
     insetInlineEnd: 0,
-    // The canvas edge moves with the panel's edge, on the same clock.
-    transitionProperty: "inset-inline-start",
-    transitionDuration: "var(--grafy-side-panel-duration, 0ms)",
-    transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
     userSelect: "none",
     WebkitUserSelect: "none",
   },

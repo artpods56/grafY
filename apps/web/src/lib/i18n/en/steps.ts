@@ -60,4 +60,10 @@ export const steps = {
   "steps.remove.confirm": "Remove from the list",
   "steps.remove.cancel": "Cancel",
   "steps.remove.done": "Page {page} removed from the list.",
+  "steps.col.step": "Step",
+  "steps.col.status": "Status",
+  "steps.outputsToggle": "Show or hide outputs for {step}",
+  "steps.footer.runs": "Runs",
+  "steps.footer.working": "Working on {step}",
+  "steps.key.noKey": "No key",
 } as const satisfies Catalog;

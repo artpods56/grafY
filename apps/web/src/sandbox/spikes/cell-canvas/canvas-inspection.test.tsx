@@ -18,25 +18,28 @@ it("measures the real authored card and locates its ports and tabs", () => {
   root.innerHTML = renderToStaticMarkup(
     <CellCanvas {...scene} editable={false} />,
   );
-  const input = root.querySelector("[data-port-id='messages']");
-  if (!input) throw new Error("Ask a model has no Instructions port");
+  const input = root.querySelector("[data-port-id='text']");
+  if (!input) {
+    throw new Error("Extract structured data has no Text port");
+  }
   input.getBoundingClientRect = () => new DOMRect(35, 50, 30, 30);
 
   const cards = inspectCards(root);
   expect(cards).toHaveLength(1);
   expect(cards[0]).toMatchObject({
-    id: "ask-model",
+    id: "extract-structured",
     ports: expect.arrayContaining([
       {
-        id: "messages",
+        id: "text",
         direction: "input",
         centre: { x: 50, y: 65 },
         rect: { x: 35, y: 50, width: 30, height: 30 },
       },
-      expect.objectContaining({ id: "completion", direction: "output" }),
+      expect.objectContaining({ id: "data", direction: "output" }),
     ]),
     tabs: expect.arrayContaining([
-      expect.objectContaining({ id: "messages", row: "2" }),
+      expect.objectContaining({ id: "text", row: "1" }),
+      expect.objectContaining({ id: "json_schema", row: "3" }),
     ]),
   });
 });

@@ -47,14 +47,15 @@ window ────────────────────────�
 ```
 
 The two columns are siblings that share a contract: same surface token, same
-hairline divider, same row metrics, same hover and selection treatment, no
-shadow. A shadow means "floating above the work"; a docked pane must never have
-one.
+hairline divider, same row metrics, same hover and selection treatment. The
+panel alone carries a shadow at its end edge, because it floats over the
+canvas (§5).
 
-The panel is **docked on the wide tier**: the canvas is a real neighbour and
-loses width when the panel is open. Closed means not rendered, and the canvas
-takes the space back. Inside a Project the panel sits beside the 64px activity
-bar, which replaces the Workspace rail there (ADR 0026).
+On the wide tier the panel is **docked over the canvas edge**: it stays open
+until hidden, but the canvas keeps its full width under it, and a fit keeps
+clear of it. Closed means not rendered. Inside a Project the panel sits
+beside the 64px activity bar, which replaces the Workspace rail there
+(ADR 0026).
 
 ```
    --grafy-rail-width        --grafy-side-panel-width
@@ -72,47 +73,57 @@ bar, which replaces the Workspace rail there (ADR 0026).
 ```
 
 There is no first-visit rule: the panel starts closed at every width. From
-861px it docks; at 861–1023 it narrows toward 240 so the canvas keeps at least
-480 (`shell/layout/frame-layout.ts`). At 721–860 it is a non-modal overlay over
+861px it docks over the canvas edge; at 861–1023 it narrows toward 240 so at
+least 480 of the canvas shows beside it (`shell/layout/frame-layout.ts`). At 721–860 it is a non-modal overlay over
 the canvas edge, with no scrim, and Escape closes it. On the compact tier it is
 a full-width overlay until the compact frame's sheets replace it. The views are
-Files, Steps and Runs, one module each under `shell/panels/`.
+Files, Nodes, Steps and Runs, one module each under `shell/panels/`. Nodes is
+the catalog by Area and Task (ADR 0029): a row opens in place to say what the
+node takes, gives and runs on, Add places it where new nodes go, and a drag
+places it under the pointer (`authoring/node-drag.ts`).
 
 ## 3. Anatomy
 
 ```
-┌───────────────────────────────┐
-│ Library              ⊕  ⬆  │ ⇤ │  the view's title and tools · the shell's collapse
-│ ⌕ Filter the Library…      ↕  │  filter · sort
-├───────────────────────────────┤
-│ ▾ 📂 Fieldwork            2  ⋯│  the user's folders, nested to any depth
-│ │ ▾ 📂 September          1  ⋯│  a guide hangs each folder's contents
-│ │ │ ▣  core.png                 │  artifact row: thumbnail, size, origin
-│ │ │    2.6 MB · uploaded        │
-│ │ ▸ 📁 Reports            0  ⋯│  an empty folder renders, and deletes
-│ ▣  field-notes.txt            │  an unfiled artifact sits at the root
-│                               │  the empty space below is the root: a drop target
-├───────────────────────────────┤
-│ core.png                    × │  the tile under the browser: the artifact itself
-│ Library / Fieldwork / September · file.png@1 · 2.6 MB
-│ ┌───────────────────────────┐ │
-│ │   the image, or the head   │ │  image inline, text read from its URL,
-│ │   of the text file         │ │  nothing forced through a download
-│ └───────────────────────────┘ │
-│ PROVENANCE                    │
-│ uploaded · core.png           │
-│ [Open original] [Execution…]  │
-├───────────────────────────────┤
-│ 5 artifacts · 3 folders       │  or "2 of 5 artifacts" under a filter
-└───────────────────────────────┘
+┌────────────────────────────────────┐
+│ In this project 2  Library   ⇪ ⇡📁 ⇤│  the view's row (tabs, Add files, Add a folder) · Hide
+├────────────────────────────────────┤
+│ ⌕ Filter files…                A–Z │  filter · sort
+│ ▾ 📂 Fieldwork                   2 ⋯│  the user's folders, plain muted counts
+│ │ ▾ 📂 September                 1 ⋯│
+│ │ │ ▣  core.png                      │  artifact row: thumbnail, format, size,
+│ │ │    PNG  2.6 MB  ✓ In project     │  set apart by space; ✓ when the Project uses it
+│ ▣  field-notes.txt                 │  an unfiled artifact sits at the root
+│                                    │  the empty space below is the root: a drop
+│                                    │  target, and right-click for New folder / Upload
+├────────────────────────────────────┤
+│ ▣ core.png                       × │  the preview dock: the panel's own surface
+│ ┌────────────────────────────────┐ │
+│ │  the image, or the head of the  │ │  image inline, text read from its URL
+│ │  text file                      │ │
+│ └────────────────────────────────┘ │
+│ Folder  Library / Fieldwork        │  a labelled facts list, not a joined line
+│ Type    Image, 2.6 MB              │
+│ From    Uploaded as core.png       │
+│ Saved   7 Dec 2026, 19:59          │
+│ [Show where it's used] [Open original]  equal-width actions
+├────────────────────────────────────┤
+│ 5 artifacts · 3 folders            │  or "2 of 5 artifacts" under a filter
+└────────────────────────────────────┘
 ```
 
-The header belongs to the view: Library puts its title, new folder and upload
-there, and the shell adds only its collapse button at the end. Filter and sort
-sit on the row under it. `⋯` on a folder is new subfolder · rename · delete; on
-an artifact it is open original · copy link · delete. With a mouse the `⋯` stays
-hidden until its row is hovered or keyboard-focused; on touch it is always there.
-The row's own click still means fold or unfold.
+There is no title: the activity bar already names the view. Docked and
+overlaid, the host draws one 40px top row with Hide at its end, and the view
+fills the rest of it through `PanelHeader` (`shell/panels/panel-header.tsx`),
+which portals into that row. In the compact sheet there is no host row, so the
+view's row stays at the top of its body. The Files view's row is its scope tabs
+and its two add actions; a side rail was tried and dropped, as it cost 44px of
+width for three buttons. The Library's own New folder and Upload are in its
+list's right-click menu, so the panel offers one way to add files. `⋯` on a
+folder is new subfolder · rename · delete; on an artifact it is open original ·
+copy link · delete. With a mouse the `⋯` stays hidden until its row is hovered
+or keyboard-focused; on touch it is always there. The row's own click still
+means fold or unfold.
 
 ## 4. The seam
 
@@ -232,9 +243,14 @@ graph LR
 
 ## 5. Decisions
 
-- **Docked over overlay.** The panel takes layout space. Overlay chrome is for
-  transient context (Run history, dialogs); the Library is a standing work
-  surface and must be laid out like one.
+- **Over the canvas, not beside it.** The docked panel slides over the
+  canvas's start edge instead of taking layout space. Pushing the canvas made
+  every open and close reflow it, and the panel and the canvas edge never
+  quite moved as one. The canvas now keeps its size, only the panel moves,
+  and Fit and Show on canvas keep clear of the open panel (`fitObstacles`
+  counts it on every tier). The panel stays open until hidden, so the Library
+  is still a standing work surface. Review, the room banner and toasts still
+  clear it through `--grafy-side-panel-width`.
 - **Switch views in the panel header, not a third column.** An activity-bar
   strip would push the canvas past 400px of chrome before the first node. With
   one view there is no switcher at all; a tab strip of one tab is chrome that
@@ -276,11 +292,12 @@ graph LR
 - **The tile under the browser previews the artifact.** An image renders inline,
   a text-ish artifact has only its head read from the content URL (an error
   response is never shown as the artifact's text), and the tile states where it
-  is filed (`Library / Fieldwork / September · file.csv@1 · 1.0 KB`) so location
-  survives a deep tree. × or Escape closes it; it never takes more than about
-  half the column.
-- **The tools belong to the view.** The view renders its own header row; the
-  shell adds only collapse.
+  is filed (`Folder  Library / Fieldwork / September`) so location survives a
+  deep tree. × or Escape closes it; it never takes more than a little over half
+  the column, and only its middle scrolls.
+- **The tools belong to the view, the edge to the host.** The view renders its
+  own top row and decides its actions; the host decides where the row goes (its
+  header, or in place on the phone) and adds only Hide.
 - **Drag stays the contract.** Rows carry `application/x-grafy-artifact` through
   `writeArtifactDrop`; the drop still resolves the port row under the cursor with
   `document.elementsFromPoint`, skipping portals. A drag out of a selection carries
@@ -297,17 +314,17 @@ graph LR
   takes the run to it, and `Delete`/`Backspace` deletes what is selected. A file
   browser you cannot walk with the keyboard is a demo.
 - **Upload by click too.** Drag-and-drop alone excludes keyboard users; the
-  header upload button posts the same two calls.
+  header's Add files and the list's right-click Upload post the same two calls.
 - **Collapse is total.** Closed means the contents are unmounted and the column
   is parked behind the rail, hidden and inert. A 40px sliver that is neither
   open nor closed is the worst of both.
 - **It moves; it never blinks.** Docked, the column slides out from behind the
-  rail while the canvas edge eases over on the same clock
+  activity bar (which sits a layer above it, `layers.dockedPanel` under
+  `layers.frame`) over a canvas that does not move
   (`--grafy-side-panel-duration`, 200ms, and `--grafy-side-panel-ease`), and
   slides back when closed. The column's box stays mounted so it starts moving
-  in the same frame as the canvas; its contents stay for the exit and then
-  unmount. When the rail folds, the column's left edge follows it on the
-  rail's clock, and the canvas follows too. The drawer slides in over a fading
+  on the first frame; its contents stay for the exit and then unmount. Review's
+  edge follows the panel on the same clock. The drawer slides in over a fading
   backdrop and follows a swipe. Motion is off on first paint, during a resize
   drag, and under `prefers-reduced-motion`.
 

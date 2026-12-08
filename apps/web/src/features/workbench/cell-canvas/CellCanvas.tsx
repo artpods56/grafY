@@ -267,6 +267,13 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
    * stands for. Unset, every field stays the plain control its schema names.
    */
   onOperatorListFieldOptions?: CellFieldOptionsLister;
+  /** Moves one setting up into its card's input-port band (`config.<field>`). */
+  onOperatorPromoteConfigField?: (cardId: string, fieldId: string) => void;
+  /**
+   * Returns one setting from the input-port band to its inline editor,
+   * dropping what fills it, if anything.
+   */
+  onOperatorUnbindConfigField?: (cardId: string, fieldId: string) => void;
   onAnnotationColorChange?: (
     cardId: string,
     color: AnnotationColorToken,
@@ -274,8 +281,13 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   onArtifactInspect?: (cardId: string) => void;
   onArtifactDownload?: (cardId: string, format: string | null) => void;
   onArtifactSaveToLibrary?: (cardId: string) => void;
-  onArtifactEdit?: (cardId: string) => void;
+  onArtifactEdit?: (
+    cardId: string,
+    options?: { dialog?: boolean; focused?: boolean },
+  ) => void;
+  onConvertToSchemaBuilder?: (cardId: string) => void;
   onArtifactDuplicateAndEdit?: (cardId: string) => void;
+  onArtifactRename?: (cardId: string, title: string | null) => void;
   /** Whether one artifact card's items may join another's sequence. */
   canMergeArtifactCards?: (
     sourceCardId: string,
@@ -577,12 +589,16 @@ export function CellCanvas({
   activeServicePort,
   onPickServiceEngine,
   onOperatorListFieldOptions,
+  onOperatorPromoteConfigField,
+  onOperatorUnbindConfigField,
   onAnnotationColorChange,
   onArtifactInspect,
   onArtifactDownload,
   onArtifactSaveToLibrary,
   onArtifactEdit,
+  onConvertToSchemaBuilder,
   onArtifactDuplicateAndEdit,
+  onArtifactRename,
   canMergeArtifactCards,
   onMergeArtifactCards,
   onReorderArtifactCardItem,
@@ -2202,7 +2218,8 @@ export function CellCanvas({
     focusCells?: { widthCells: number; heightCells: number },
   ) => {
     const focused = focusCells !== undefined;
-    if (!focused && focusedCardIds.includes(card.id)) return null;
+    const hiddenByFocus = !focused && focusedCardIds.includes(card.id);
+    if (hiddenByFocus) return null;
     const isMoving = !focused && movingCardIds.has(card.id);
     const remotePosition = focused
       ? undefined
@@ -2312,6 +2329,12 @@ export function CellCanvas({
             onListFieldOptions={
               editable ? onOperatorListFieldOptions : undefined
             }
+            onPromoteConfigField={
+              editable ? onOperatorPromoteConfigField : undefined
+            }
+            onUnbindConfigField={
+              editable ? onOperatorUnbindConfigField : undefined
+            }
           />
         );
       case "artifact":
@@ -2335,15 +2358,21 @@ export function CellCanvas({
             onDownload={onArtifactDownload}
             onSaveToLibrary={onArtifactSaveToLibrary}
             onEdit={editable ? onArtifactEdit : undefined}
+            onConvertToSchemaBuilder={
+              editable ? onConvertToSchemaBuilder : undefined
+            }
             onDuplicateAndEdit={
               editable ? onArtifactDuplicateAndEdit : undefined
             }
+            onRename={editable ? onArtifactRename : undefined}
             // A sequence spreads on the canvas, behind the focus view.
             onExpandSequence={focused ? undefined : toggleSequence}
             onUngroup={editable ? onUngroupArtifactCard : undefined}
             onImageLoad={onArtifactImageLoad}
             inlineEditingCardId={
-              editable && inlineEditingCardId === card.id ? card.id : null
+              editable && !hiddenByFocus && inlineEditingCardId === card.id
+                ? card.id
+                : null
             }
             onSetInlineEditingCardId={
               editable ? onSetInlineEditingCardId : undefined

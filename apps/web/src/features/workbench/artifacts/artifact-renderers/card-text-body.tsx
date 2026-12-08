@@ -36,6 +36,7 @@ const s = stylex.create({
     whiteSpace: "normal",
   },
   textScrollable: { overflow: "auto" },
+  textUnwrapped: { whiteSpace: "pre", overflowWrap: "normal", tabSize: 2 },
 });
 
 const NO_TEXT_EDGES = { above: false, below: false, wide: false };
@@ -62,6 +63,7 @@ export function CardTextBody({
   height,
   rendered = false,
   interactive = false,
+  wrap = true,
   children,
 }: {
   /** The tallest the text may draw before it is reached by scrolling. */
@@ -70,6 +72,7 @@ export function CardTextBody({
   rendered?: boolean;
   /** The card is selected, so its own scrolling beats the canvas's. */
   interactive?: boolean;
+  wrap?: boolean;
   children: React.ReactNode;
 }) {
   const ref = React.useRef<HTMLElement>(null);
@@ -104,6 +107,7 @@ export function CardTextBody({
   const props = stylex.props(
     s.textContent,
     rendered ? s.textRendered : null,
+    !wrap && s.textUnwrapped,
     overflows && interactive ? s.textScrollable : null,
   );
 

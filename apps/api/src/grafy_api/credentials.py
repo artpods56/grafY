@@ -2,10 +2,11 @@ import json
 import os
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from time import monotonic
 from typing import NotRequired, TypedDict, Unpack, cast
+from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 import httpx
@@ -30,10 +31,18 @@ from grafy_core.egress import (
     EgressRejectedError,
     PinnedPublicAddressTransport,
 )
+from grafy_core.field_options import (
+    FieldOptionsContext,
+    FieldOptionsResult,
+    FieldOptionsStatus,
+    NodeFieldOptionsProvider,
+    redact_secrets,
+)
 from grafy_core.plugins import CredentialVerifier, PluginRegistry
 from grafy_core.ports.node_secrets import (
     NodeSecretUnavailableError,
     NodeSecretUnitOfWorkPort,
+    ResolvedNodeSecret,
 )
 from pydantic import SecretStr
 
@@ -42,6 +51,10 @@ from grafy_api.credential_keys import (
     CredentialKeyConfigurationError,
     resolve_credential_encryption_key,
 )
+
+MAX_CURATED_OPTIONS = 200
+MAX_CURATED_OPTION_LENGTH = 512
+_FIELD_OPTION_FILTERS = "field_option_filters"
 
 
 class CredentialValueError(ValueError):
@@ -81,21 +94,24 @@ class CredentialView:
     created_at: datetime
     updated_at: datetime
     base_url: str | None = None
+    curatable_fields: list[str] = field(default_factory=list)
+    field_option_filters: dict[str, list[str]] = field(default_factory=dict)
 
 
-class _VerificationOptions(TypedDict, total=False):
+class _SaveOptions(TypedDict, total=False):
     verify: bool
     save_if_unverified: bool
     verify_config: Mapping[str, JsonValue] | None
+    field_option_filters: Mapping[str, list[str]] | None
 
 
-class _CreateOptions(_VerificationOptions):
+class _CreateOptions(_SaveOptions):
     provider_kind: str
     label: str
     value: SecretStr
 
 
-class _UpdateOptions(_VerificationOptions):
+class _UpdateOptions(_SaveOptions):
     label: NotRequired[str | None]
     value: NotRequired[SecretStr | None]
 
@@ -125,6 +141,9 @@ class CredentialService:
         )
         self._verifiers: dict[str, CredentialVerifier | None] = {}
         self._dependencies: dict[str, set[str]] = {}
+        self._option_providers: dict[
+            str, dict[str, tuple[str, NodeFieldOptionsProvider]]
+        ] = {}
         for node in plugin_registry.nodes:
             for declaration in node.secret_inputs:
                 kind = declaration.provider_kind
@@ -133,6 +152,10 @@ class CredentialService:
                 )
                 if declaration.verifier is not None or kind not in self._verifiers:
                     self._verifiers[kind] = declaration.verifier
+                for name in declaration.curatable_fields:
+                    self._option_providers.setdefault(kind, {}).setdefault(
+                        name, (declaration.name, node.field_options[name])
+                    )
         self._verify_limit = verify_limit
         self._verify_window = verify_window_seconds
         self._clock = clock
@@ -159,13 +182,150 @@ class CredentialService:
     def supports_verification(self, provider_kind: str) -> bool:
         return self._verifiers.get(provider_kind) is not None
 
-    def create_egress_http_client(self) -> httpx.AsyncClient:
-        """One outbound client pinned by the deployment's egress policy.
+    def curatable_fields(self, provider_kind: str) -> list[str]:
+        return sorted(self._option_providers.get(provider_kind, ()))
 
-        Providers that call an upstream themselves share the same bounds,
-        timeout, and redirect policy as credential verification.
-        """
-        return self._http_client_factory()
+    def field_option_filters(self, record: EncryptedCredential) -> dict[str, list[str]]:
+        stored = record.preferences.get(_FIELD_OPTION_FILTERS)
+        if not isinstance(stored, dict):
+            return {}
+        filters: dict[str, list[str]] = {}
+        for name in self.curatable_fields(record.provider_kind):
+            values = stored.get(name)
+            if isinstance(values, list) and values:
+                filters[name] = [value for value in values if isinstance(value, str)]
+        return filters
+
+    def _normalize_filters(
+        self, provider_kind: str, filters: Mapping[str, list[str]]
+    ) -> dict[str, list[str]]:
+        supported = self._option_providers.get(provider_kind, {})
+        normalized: dict[str, list[str]] = {}
+        for name, entries in filters.items():
+            if name not in supported:
+                raise CredentialValueError(
+                    "This provider does not support curating that field"
+                )
+            if len(entries) > MAX_CURATED_OPTIONS:
+                raise CredentialValueError(
+                    f"A curated field accepts at most {MAX_CURATED_OPTIONS} options"
+                )
+            unique: dict[str, None] = {}
+            for entry in entries:
+                value = entry.strip()
+                if not value:
+                    continue
+                if not value.isprintable() or len(value) > MAX_CURATED_OPTION_LENGTH:
+                    raise CredentialValueError("Invalid curated option")
+                unique[value] = None
+            if unique:
+                normalized[name] = list(unique)
+        return normalized
+
+    @staticmethod
+    def _check_filter_secrets(
+        filters: Mapping[str, list[str]], value: SecretStr
+    ) -> None:
+        secret = value.get_secret_value().casefold()
+        for options in filters.values():
+            for option in options:
+                candidates = (option.casefold(), unquote(option).casefold())
+                if secret in candidates or (
+                    len(secret) >= 8
+                    and any(secret in candidate for candidate in candidates)
+                ):
+                    raise CredentialValueError(
+                        "Curated options cannot contain the credential value"
+                    )
+
+    @staticmethod
+    def _with_filters(
+        previous: Mapping[str, JsonValue], filters: Mapping[str, list[str]]
+    ) -> dict[str, JsonValue]:
+        preferences = dict(previous)
+        if filters:
+            preferences[_FIELD_OPTION_FILTERS] = {
+                name: [*values] for name, values in filters.items()
+            }
+        else:
+            preferences.pop(_FIELD_OPTION_FILTERS, None)
+        return preferences
+
+    async def list_provider_field_options(
+        self,
+        *,
+        provider: NodeFieldOptionsProvider,
+        config: Mapping[str, JsonValue],
+        secrets: Mapping[str, ResolvedNodeSecret],
+        actor_user_id: UUID,
+    ) -> FieldOptionsResult:
+        self.check_verify_rate(actor_user_id)
+        try:
+            async with self._http_client_factory() as client:
+                result = await provider(FieldOptionsContext(config, secrets, client))
+        except EgressRejectedError:
+            return FieldOptionsResult(
+                status=FieldOptionsStatus.EGRESS_BLOCKED,
+                message="Endpoint is blocked by deployment egress policy.",
+            )
+        except Exception:
+            # Provider exceptions may contain a request URL or credentials.
+            return FieldOptionsResult(
+                status=FieldOptionsStatus.UNREACHABLE,
+                message="Could not reach the provider for this field.",
+            )
+        return redact_secrets(
+            result, (secret.value.get_secret_value() for secret in secrets.values())
+        )
+
+    async def list_saved_field_options(
+        self,
+        *,
+        workspace_id: UUID,
+        credential_id: UUID,
+        field_name: str,
+        actor_user_id: UUID,
+    ) -> FieldOptionsResult:
+        async with self._uow_factory() as uow:
+            record = await self._owned(uow, workspace_id, credential_id)
+        registration = self._option_providers.get(record.provider_kind, {}).get(
+            field_name
+        )
+        if registration is None:
+            raise NotFoundError("Curatable field for credential", str(credential_id))
+        secret_name, provider = registration
+        value, config = self._unseal(record)
+        return await self.list_provider_field_options(
+            provider=provider,
+            config=config,
+            secrets={secret_name: ResolvedNodeSecret(value, config)},
+            actor_user_id=actor_user_id,
+        )
+
+    async def list_candidate_field_options(
+        self,
+        *,
+        provider_kind: str,
+        value: SecretStr,
+        config: Mapping[str, JsonValue] | None,
+        field_name: str,
+        actor_user_id: UUID,
+    ) -> FieldOptionsResult:
+        self._check_provider(provider_kind)
+        registration = self._option_providers.get(provider_kind, {}).get(field_name)
+        if registration is None:
+            raise CredentialValueError(
+                f"Provider {provider_kind!r} has no curatable {field_name!r} field"
+            )
+        secret_name, provider = registration
+        bound_config = self._bound_config(provider_kind, config or {})
+        plaintext = SecretStr(self._plaintext(value))
+        return await self.list_provider_field_options(
+            provider=provider,
+            config=bound_config,
+            secrets={secret_name: ResolvedNodeSecret(plaintext, bound_config)},
+            actor_user_id=actor_user_id,
+        )
 
     def _check_provider(self, provider_kind: str) -> None:
         if provider_kind not in self._verifiers:
@@ -261,11 +421,14 @@ class CredentialService:
         verify: bool = True,
         save_if_unverified: bool = False,
         verify_config: Mapping[str, JsonValue] | None = None,
+        field_option_filters: Mapping[str, list[str]] | None = None,
     ) -> CredentialView:
         self._check_provider(provider_kind)
         label = self._label(label)
         raw = self._plaintext(value)
         config = self._bound_config(provider_kind, verify_config or {})
+        filters = self._normalize_filters(provider_kind, field_option_filters or {})
+        self._check_filter_secrets(filters, value)
         key, key_id = resolve_credential_encryption_key(self._encryption_key)
         result = await self._verify_for_save(
             provider_kind, value, config, verify, save_if_unverified
@@ -291,6 +454,7 @@ class CredentialService:
             created_by_user_id=created_by_user_id,
             created_at=now,
             updated_at=now,
+            preferences=self._with_filters({}, filters),
         )
         async with self._uow_factory() as uow:
             await uow.credentials.insert(record)
@@ -307,13 +471,25 @@ class CredentialService:
         verify: bool = True,
         save_if_unverified: bool = False,
         verify_config: Mapping[str, JsonValue] | None = None,
+        field_option_filters: Mapping[str, list[str]] | None = None,
     ) -> CredentialView:
         async with self._uow_factory() as uow:
             record = await self._owned(uow, owner_id, credential_id)
         renamed = self._label(label) if label is not None else record.label
         updated = replace(record, label=renamed)
+        if field_option_filters is not None:
+            filters = self._normalize_filters(
+                record.provider_kind, field_option_filters
+            )
+            if filters and value is None:
+                stored_value, _ = self._unseal(record)
+                self._check_filter_secrets(filters, stored_value)
+            updated = replace(
+                updated, preferences=self._with_filters(record.preferences, filters)
+            )
         if value is not None:
             raw = self._plaintext(value)
+            self._check_filter_secrets(self.field_option_filters(updated), value)
             key, key_id = resolve_credential_encryption_key(self._encryption_key)
             config = verify_config
             if config is None and self.usable(record):
@@ -478,22 +654,22 @@ class CredentialService:
         # Authorize the endpoint at vault write time. Graph editors can select a
         # shared key but must never be able to change where a bearer key is sent.
         bound: dict[str, JsonValue] = {}
-        for field in sorted(self._bound_fields(provider_kind)):
-            value = config.get(field)
+        for field_name in sorted(self._bound_fields(provider_kind)):
+            value = config.get(field_name)
             if (
-                field == "base_url"
+                field_name == "base_url"
                 and value is None
                 and provider_kind == "openai_compatible"
             ):
                 value = "https://api.openai.com/v1"
-            if field.endswith("_url"):
+            if field_name.endswith("_url"):
                 try:
                     value = verification_endpoint(value)
                 except ValueError:
                     raise CredentialValueError(
-                        f"Provide a valid {field} for this credential"
+                        f"Provide a valid {field_name} for this credential"
                     ) from None
-            bound[field] = value
+            bound[field_name] = value
         return bound
 
     @staticmethod
@@ -593,4 +769,6 @@ class CredentialService:
             created_at=record.created_at,
             updated_at=record.updated_at,
             base_url=self._saved_base_url(record),
+            curatable_fields=self.curatable_fields(record.provider_kind),
+            field_option_filters=self.field_option_filters(record),
         )

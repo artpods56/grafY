@@ -4,6 +4,7 @@ import {
   artifactContentUrl,
   artifactDownloadUrl,
   artifactInlineContentUrl,
+  artifactThumbnailUrl,
   getArtifactGeoRender,
   getArtifactTableCell,
   getArtifactTablePage,
@@ -252,19 +253,32 @@ describe("artifact download URLs", () => {
   });
 });
 
+describe("artifact thumbnail URLs", () => {
+  it("names the edge and page under the workspace-scoped API base", () => {
+    expect(artifactThumbnailUrl(WORKSPACE_ID, "artifact-1", 256)).toBe(
+      "/api/v1/workspaces/workspace%2F1/artifacts/artifact-1/thumbnail?edge=256&page=0",
+    );
+    expect(artifactThumbnailUrl(WORKSPACE_ID, "artifact 2", 128, 3)).toBe(
+      "/api/v1/workspaces/workspace%2F1/artifacts/artifact%202/thumbnail?edge=128&page=3",
+    );
+  });
+});
+
 describe("node field options API", () => {
   it("asks the saved node's family for one field's choices", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          status: "ok",
-          options: [{ value: "gpt-4.1-mini", label: null }],
-          total_count: 1,
-          truncated: false,
-          message: null,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            status: "ok",
+            curated: false,
+            options: [{ value: "gpt-4.1-mini", label: null }],
+            total_count: 1,
+            truncated: false,
+            message: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -282,6 +296,19 @@ describe("node field options API", () => {
     );
     expect(result.status).toBe("ok");
     expect(result.options).toEqual([{ value: "gpt-4.1-mini", label: null }]);
+
+    await listNodeFieldOptions({
+      workspaceId: WORKSPACE_ID,
+      projectId: "project/1",
+      graphId: "main",
+      nodeId: "node/1",
+      fieldName: "model",
+      includeAll: true,
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/v1/workspaces/workspace%2F1/projects/project%2F1/graphs/main/nodes/node%2F1/fields/model/options?include_all=true",
+      expect.objectContaining({ method: "GET" }),
+    );
   });
 });
 

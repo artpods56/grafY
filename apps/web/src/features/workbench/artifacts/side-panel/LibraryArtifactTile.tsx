@@ -20,6 +20,7 @@ import {
 import { Button, ButtonLink, IconButton } from "@/components/ui/button";
 import {
   artifactContentUrl,
+  artifactThumbnailUrl,
   type LibraryFolder,
   type PlacedLibraryItem,
 } from "@/lib/api";
@@ -33,6 +34,7 @@ import { useArtifactTypeCatalog } from "../use-artifact-type-catalog";
 import {
   formatLibraryByteSize,
   isBrowserRenderableImage,
+  isThumbnailableImage,
   isItemText,
   libraryFileBadge,
   libraryFolderPath,
@@ -78,6 +80,11 @@ export function LibraryArtifactTile({
   onClose: () => void;
 }) {
   const contentUrl = artifactContentUrl(workspaceId, item.artifact.content_url);
+  const previewUrl = isThumbnailableImage(item)
+    ? artifactThumbnailUrl(workspaceId, item.artifact.artifact_id, 512)
+    : contentUrl;
+  // An item remembers the node instance it was saved from, not the Run that
+  // happened to make that result fresh: the Run is gone, the instance is not.
   const { provenance } = item;
   const location = ["Library", ...libraryFolderPath(folders, item.folder_id)];
   const size = formatLibraryByteSize(item.artifact.byte_size);
@@ -93,43 +100,34 @@ export function LibraryArtifactTile({
 
   return (
     <aside aria-label="Selected artifact" {...stylex.props(s.dock)}>
-      <div {...stylex.props(s.card)}>
-        <div {...stylex.props(s.header)}>
-          <span aria-hidden="true" {...stylex.props(s.typeBadge)}>
-            <TypeIcon size={12} strokeWidth={1.75} />
-          </span>
-          <span {...stylex.props(s.title)} title={name}>
-            {name}
-          </span>
-          <IconButton
-            label="Close preview"
-            size="xs"
-            xstyle={[panelStyles.iconButton, s.close]}
-            onClick={onClose}
-          >
-            <X size={13} />
-          </IconButton>
-        </div>
-
-        <span {...stylex.props(s.facts)}>
-          {location.join(" / ")}
-          {" · "}
-          <span
-            title={formatArtifactTypeTooltip(artifactType)}
-            {...stylex.props(s.mono)}
-          >
-            {formatArtifactTypeLabel(artifactType, artifactTypes)}
-          </span>
-          {size ? ` · ${size}` : null}
+      <div {...stylex.props(s.header)}>
+        <TypeIcon
+          size={15}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          {...stylex.props(s.typeIcon)}
+        />
+        <span {...stylex.props(s.title)} title={name}>
+          {name}
         </span>
+        <IconButton
+          label="Close preview"
+          size="sm"
+          xstyle={panelStyles.iconButton}
+          onClick={onClose}
+        >
+          <X size={14} />
+        </IconButton>
+      </div>
 
+      <div {...stylex.props(s.scroll)}>
         {isBrowserRenderableImage(item) &&
-        contentUrl !== null &&
+        previewUrl !== null &&
         !imageFailed ? (
           <span {...stylex.props(s.imageFrame)}>
             {/* eslint-disable-next-line @next/next/no-img-element -- artifact bytes have no predictable size for the image optimizer */}
             <img
-              src={contentUrl}
+              src={previewUrl}
               alt={`Preview of ${name}`}
               decoding="async"
               onError={() => setImageFailed(true)}
@@ -138,7 +136,7 @@ export function LibraryArtifactTile({
           </span>
         ) : null}
         {preview.loading ? (
-          <span role="status" {...stylex.props(s.text, s.reading)}>
+          <span role="status" {...stylex.props(s.reading)}>
             <LoaderCircle
               size={11}
               aria-hidden="true"
@@ -151,42 +149,54 @@ export function LibraryArtifactTile({
           <pre {...stylex.props(s.textPreview)}>{preview.text}</pre>
         ) : null}
 
-        <div {...stylex.props(s.provenance)}>
-          <span {...stylex.props(s.label)}>Provenance</span>
-          <span {...stylex.props(s.text)}>{libraryProvenanceLine(item)}</span>
-          <span {...stylex.props(s.dateText)}>
-            Saved {formatDateTime(provenance.saved_at)}
-          </span>
-        </div>
-
-        {contentUrl || onShowUses ? (
-          <span {...stylex.props(s.actions)}>
-            {contentUrl ? (
-              <ButtonLink
-                href={contentUrl}
-                target="_blank"
-                rel="noreferrer"
-                variant="secondary"
-                size="xs"
-              >
-                <Download size={11} aria-hidden="true" />
-                Open original
-              </ButtonLink>
-            ) : null}
-            {onShowUses ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                onClick={() => onShowUses(item.artifact.artifact_id)}
-              >
-                <Crosshair size={11} aria-hidden="true" />
-                {t("files.action.showUses")}
-              </Button>
-            ) : null}
-          </span>
-        ) : null}
+        <dl {...stylex.props(s.facts)}>
+          <dt {...stylex.props(s.factLabel)}>Folder</dt>
+          <dd {...stylex.props(s.factValue)}>{location.join(" / ")}</dd>
+          <dt {...stylex.props(s.factLabel)}>Type</dt>
+          <dd {...stylex.props(s.factValue)}>
+            <span title={formatArtifactTypeTooltip(artifactType)}>
+              {formatArtifactTypeLabel(artifactType, artifactTypes)}
+            </span>
+            {size ? `, ${size}` : null}
+          </dd>
+          <dt {...stylex.props(s.factLabel)}>From</dt>
+          <dd {...stylex.props(s.factValue)}>{libraryProvenanceLine(item)}</dd>
+          <dt {...stylex.props(s.factLabel)}>Saved</dt>
+          <dd {...stylex.props(s.factValue)}>
+            {formatDateTime(provenance.saved_at)}
+          </dd>
+        </dl>
       </div>
+
+      {contentUrl || onShowUses ? (
+        <span {...stylex.props(s.actions)}>
+          {onShowUses ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              xstyle={s.action}
+              onClick={() => onShowUses(item.artifact.artifact_id)}
+            >
+              <Crosshair size={13} aria-hidden="true" />
+              {t("files.action.showUses")}
+            </Button>
+          ) : null}
+          {contentUrl ? (
+            <ButtonLink
+              href={contentUrl}
+              target="_blank"
+              rel="noreferrer"
+              variant="secondary"
+              size="sm"
+              xstyle={s.action}
+            >
+              <Download size={13} aria-hidden="true" />
+              {t("files.action.openOriginal")}
+            </ButtonLink>
+          ) : null}
+        </span>
+      ) : null}
     </aside>
   );
 }
@@ -256,132 +266,95 @@ function clip(text: string): string {
 }
 
 const s = stylex.create({
+  /* A full-width dock under the list, the panel's own surface: no card in a
+   * card. It takes at most a little over half the panel, and only its middle
+   * scrolls, so the name and the actions stay put. */
   dock: {
     flexShrink: 0,
-    maxHeight: "48%",
+    maxHeight: "56%",
     display: "flex",
     flexDirection: "column",
-    padding: "8px 8px 6px",
+    gap: tokens.space2,
+    paddingBlock: tokens.space2,
+    paddingInline: tokens.space3,
     borderTopWidth: 1,
     borderTopStyle: "solid",
-    borderTopColor: tokens.colorSubrailBorder,
-  },
-  card: {
-    minHeight: 0,
-    overflowY: "auto",
-    display: "grid",
-    gap: "7px",
-    padding: "10px",
-    borderRadius: tokens.radiusMd,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens.colorBorder,
+    borderTopColor: tokens.colorDivider,
     backgroundColor: tokens.colorSurface,
-    boxShadow: tokens.shadowNode,
   },
   header: {
     minWidth: 0,
     display: "flex",
     alignItems: "center",
-    gap: "6px",
+    gap: tokens.space2,
   },
-  typeBadge: {
-    width: "20px",
-    height: "20px",
-    flexShrink: 0,
-    display: "grid",
-    placeItems: "center",
-    borderRadius: tokens.radiusSm,
-    backgroundColor: tokens.colorSurfaceRaised,
-    color: tokens.colorMuted,
-  },
+  typeIcon: { flexShrink: 0, color: tokens.colorMuted },
   title: {
     minWidth: 0,
     flex: 1,
     overflow: "hidden",
     color: tokens.colorTextEmphasis,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 620,
+    fontSize: tokens.fontSizeMd,
+    fontWeight: 600,
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  close: { marginRight: "-2px" },
-  facts: {
-    marginTop: "-3px",
-    color: tokens.colorMuted,
-    fontSize: "10.5px",
-    lineHeight: 1.4,
-    overflowWrap: "anywhere",
-  },
-  mono: {
-    fontFamily:
-      "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)",
+  scroll: {
+    minHeight: 0,
+    overflowY: "auto",
+    display: "grid",
+    gap: tokens.space3,
   },
   imageFrame: {
     display: "grid",
     placeItems: "center",
-    padding: "5px",
+    minHeight: "120px",
     borderRadius: tokens.radiusSm,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens.colorDivider,
     backgroundColor: tokens.colorSurfaceSunken,
   },
   image: {
     display: "block",
     maxWidth: "100%",
-    maxHeight: "140px",
+    maxHeight: "220px",
     objectFit: "contain",
-    borderRadius: "4px",
   },
   textPreview: {
-    maxHeight: "104px",
+    maxHeight: "160px",
     overflowY: "auto",
     margin: 0,
-    padding: "6px 8px",
+    paddingBlock: tokens.space2,
+    paddingInline: tokens.space3,
     borderRadius: tokens.radiusSm,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: tokens.colorDivider,
     backgroundColor: tokens.colorSurfaceSunken,
     color: tokens.colorText,
     fontFamily: "var(--font-mono, ui-monospace, monospace)",
-    fontSize: "10.5px",
-    lineHeight: 1.45,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: 1.5,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
   },
-  provenance: {
-    display: "grid",
-    gap: "2px",
-    paddingTop: "6px",
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
-  },
-  label: {
-    color: tokens.colorSubtle,
-    fontSize: "9.5px",
-    fontWeight: 640,
-    letterSpacing: "0.08em",
-    textTransform: "uppercase",
-  },
-  text: {
-    color: tokens.colorText,
+  reading: {
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    color: tokens.colorMuted,
     fontSize: tokens.fontSizeXs,
-    lineHeight: 1.35,
+  },
+  facts: {
+    display: "grid",
+    gridTemplateColumns: "56px minmax(0, 1fr)",
+    columnGap: tokens.space2,
+    rowGap: "4px",
+    margin: 0,
+    fontSize: tokens.fontSizeSm,
+    lineHeight: 1.4,
+  },
+  factLabel: { color: tokens.colorMuted },
+  factValue: {
+    margin: 0,
+    color: tokens.colorText,
     overflowWrap: "anywhere",
   },
-  dateText: {
-    color: tokens.colorMuted,
-    fontSize: "10.5px",
-    lineHeight: 1.35,
-  },
-  reading: { display: "flex", alignItems: "center", gap: "6px" },
-  actions: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: "6px",
-    marginTop: "1px",
-  },
+  actions: { display: "flex", gap: tokens.space2 },
+  action: { flex: 1, minWidth: 0 },
 });

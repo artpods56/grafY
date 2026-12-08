@@ -41,8 +41,11 @@ can move behind the tiler the way TIFF tiles did, without a web change.
 
 `file.pdf@1` declares the `pdf` preview kind, so a dropped PDF renders its
 first page through `ImageCardPreview` (auto-fitting the page aspect ratio and
-using the zoom/pan viewport in focus view). When `/pdf/info` reports more than
-one page, the card presents the remaining pages through the same stacked backs
+using the zoom/pan viewport in focus view). The card plate and the stacked
+backs show thumbnails of the pages (`docs/design/artifact-thumbnails.md`); the
+focus view loads the full page rasters from the routes above. When `/pdf/info`
+reports more than one page, the card presents the remaining pages through the
+same stacked backs
 (`ArtifactStackBacks`) and in-place spread (`CellArtifactSequenceSpread`) used
 for sequences of raster artifacts, and the focus view adds page stepping beside
 its zoom controls.

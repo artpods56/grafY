@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { FolderUp, Search, Upload } from "lucide-react";
+import { FolderUp, Plus, Search, Upload } from "lucide-react";
 
-import { Button, IconButton } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { Select } from "@/components/ui/select";
 import { phoneTouch } from "@/components/ui/touch-target";
 import type { PlacedLibraryItem } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -13,6 +14,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { LibraryPanel } from "../../../artifacts/side-panel/LibraryPanel";
 import { RenameDialog } from "../../dialogs/RenameDialog";
+import { PanelHeader, PanelHeaderTab, PanelHeaderTabs } from "../panel-header";
 import type { PanelContext } from "../panel-module";
 import { PanelMessage } from "../PanelMessage";
 import { usePanelSheet } from "../panel-sheet";
@@ -65,24 +67,17 @@ const s = stylex.create({
     flexDirection: "column",
     color: tokens.colorText,
   },
-  toolbar: {
-    display: "grid",
+  findRow: {
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
     gap: tokens.space2,
     paddingBlock: tokens.space2,
     paddingInline: tokens.space3,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
   },
-  scopeRow: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    gridAutoFlow: "column",
-    gridAutoColumns: "auto",
-    alignItems: "center",
-    gap: tokens.space2,
-  },
+  filter: { flexShrink: 0, width: "auto" },
   search: {
+    flex: 1,
     minWidth: 0,
     height: "28px",
     display: "flex",
@@ -199,86 +194,105 @@ export function FilesPanel(panel: PanelContext) {
   const empty = files !== undefined && files.model.count === 0;
   const nothingShown =
     filtered !== null && filtered.sections.every(sectionIsEmpty);
+  const showFindRow = files !== undefined && scope === "project" && !empty;
 
   return (
     <div {...stylex.props(s.root)} data-files-scope={effectiveScope}>
       {files ? (
-        <div {...stylex.props(s.toolbar)}>
-          <div {...stylex.props(s.scopeRow)}>
-            <SegmentedControl<FilesScope>
-              aria-label={t("files.scope.label")}
-              size="sm"
-              value={scope}
-              onValueChange={setScope}
-              options={[
-                {
-                  value: "project",
-                  label: t("files.scope.projectCount", {
-                    count: files.model.count,
-                  }),
-                },
-                { value: "library", label: t("files.scope.library") },
-              ]}
+        <PanelHeader>
+          <PanelHeaderTabs label={t("files.scope.label")}>
+            <PanelHeaderTab
+              selected={scope === "project"}
+              onSelect={() => setScope("project")}
+              label={t("files.scope.project")}
+              count={files.model.count}
             />
-            {files.canEdit ? (
+            <PanelHeaderTab
+              selected={scope === "library"}
+              onSelect={() => setScope("library")}
+              label={t("files.scope.library")}
+            />
+          </PanelHeaderTabs>
+          {files.canEdit ? (
+            files.onAddFolder ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      xstyle={phoneTouch.on}
+                    />
+                  }
+                >
+                  <Plus size={12} aria-hidden="true" />
+                  {t("files.action.add")}
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem
+                    icon={<Upload size={13} aria-hidden="true" />}
+                    onClick={files.onAddFiles}
+                  >
+                    {t("files.action.addFiles")}
+                  </MenuItem>
+                  <MenuItem
+                    icon={<FolderUp size={13} aria-hidden="true" />}
+                    onClick={files.onAddFolder}
+                  >
+                    {t("upload.addFolder")}
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            ) : (
               <Button
                 variant="secondary"
-                size="sm"
+                size="xs"
                 xstyle={phoneTouch.on}
                 onClick={files.onAddFiles}
               >
-                <Upload size={13} aria-hidden="true" />
+                <Plus size={12} aria-hidden="true" />
                 {t("files.action.add")}
               </Button>
-            ) : null}
-            {files.canEdit && files.onAddFolder ? (
-              <IconButton
-                label={t("upload.addFolder")}
-                size="sm"
-                xstyle={phoneTouch.square}
-                onClick={files.onAddFolder}
-              >
-                <FolderUp size={13} aria-hidden="true" />
-              </IconButton>
-            ) : null}
-          </div>
-          {scope === "project" && !empty ? (
-            <>
-              <label {...stylex.props(s.search)}>
-                <Search size={12} aria-hidden="true" />
-                <input
-                  type="search"
-                  value={query}
-                  placeholder={t("files.filter.placeholder")}
-                  aria-label={t("files.filter.field")}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && query !== "") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setQuery("");
-                    }
-                  }}
-                  {...stylex.props(s.searchInput)}
-                />
-              </label>
-              <SegmentedControl<FilesFilter>
-                aria-label={t("files.filter.label")}
-                size="sm"
-                value={filter}
-                onValueChange={setFilter}
-                options={[
-                  { value: "all", label: t("files.filter.all") },
-                  {
-                    value: "notProcessed",
-                    label: t("files.filter.notProcessed"),
-                  },
-                  { value: "failed", label: t("files.filter.failed") },
-                  { value: "notUsed", label: t("files.filter.notUsed") },
-                ]}
-              />
-            </>
+            )
           ) : null}
+        </PanelHeader>
+      ) : null}
+      {showFindRow ? (
+        <div {...stylex.props(s.findRow)}>
+          <label {...stylex.props(s.search)}>
+            <Search size={12} aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              placeholder={t("files.filter.placeholder")}
+              aria-label={t("files.filter.field")}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query !== "") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setQuery("");
+                }
+              }}
+              {...stylex.props(s.searchInput)}
+            />
+          </label>
+          <Select
+            aria-label={t("files.filter.label")}
+            size="sm"
+            value={filter}
+            onChange={(event) =>
+              setFilter(parseFilesFilter(event.target.value))
+            }
+            xstyle={s.filter}
+          >
+            <option value="all">{t("files.filter.all")}</option>
+            <option value="notProcessed">
+              {t("files.filter.notProcessed")}
+            </option>
+            <option value="failed">{t("files.filter.failed")}</option>
+            <option value="notUsed">{t("files.filter.notUsed")}</option>
+          </Select>
         </div>
       ) : null}
 
@@ -367,7 +381,17 @@ export function FilesPanel(panel: PanelContext) {
   );
 }
 
-/** The name *In this project* shows for a Library item. */
+function parseFilesFilter(value: string): FilesFilter {
+  if (
+    value === "all" ||
+    value === "notProcessed" ||
+    value === "failed" ||
+    value === "notUsed"
+  ) {
+    return value;
+  }
+  return "all";
+}
 function nameOf(files: PanelContext["files"], item: PlacedLibraryItem): string {
   return (
     files?.modelInput.library.get(item.artifact.artifact_id)?.name ?? item.name

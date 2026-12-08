@@ -14,6 +14,7 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { AppHeader } from "./AppHeader";
+import { WorkspaceActivityBar } from "./WorkspaceActivityBar";
 import { FeedbackControl } from "./FeedbackControl";
 import { SettingsOverlay } from "./settings-overlay/SettingsOverlay";
 import { useSettingsRouteActions } from "./settings-overlay/use-settings-route";
@@ -24,7 +25,6 @@ import {
   workspaceRouteAccessState,
 } from "./workspace-context";
 import { railStyles } from "./workspace-rail.stylex";
-import { WorkspaceRail } from "./WorkspaceRail";
 
 export {
   WorkspaceContextScope,
@@ -54,14 +54,14 @@ const s = stylex.create({
 });
 
 /**
- * Marks `<html>` with `data-frame="project"` while a Project is open, so the
- * frame's CSS (`--grafy-rail-width` 64, 0 on compact) applies before paint.
+ * Marks `<html>` with `data-frame` ("project" while a Project is open,
+ * "workspace" on the Workspace pages), so the frame's CSS
+ * (`--grafy-rail-width` 64, 0 on compact) applies before paint.
  */
-function useProjectFrameMark(projectFrame: boolean): void {
+function useFrameMark(projectFrame: boolean): void {
   React.useLayoutEffect(() => {
-    if (!projectFrame) return;
     const root = document.documentElement;
-    root.dataset.frame = "project";
+    root.dataset.frame = projectFrame ? "project" : "workspace";
     return () => {
       delete root.dataset.frame;
     };
@@ -116,7 +116,8 @@ function WorkspaceRouteStatus({
 /**
  * Every `/workspaces/{slug}/…` screen: the Workspace context, the Settings
  * overlay over whatever is mounted (the Workbench is never unmounted by it,
- * R4), and, on Workspace pages, the rail, or the app header on compact (≤ 720 wide or ≤ 500 tall).
+ * R4), and, on Workspace pages, the breadcrumb bar along the top and the
+ * Project frame's activity bar down the start edge (none on compact).
  * Inside a Project the Project frame draws its own chrome (ADR 0026).
  */
 export default function WorkspaceLayout({
@@ -127,7 +128,7 @@ export default function WorkspaceLayout({
   const { workspaceSlug } = useParams<{ workspaceSlug: string }>();
   const pathname = usePathname() ?? "";
   const projectFrame = isProjectFrameRoute(pathname);
-  useProjectFrameMark(projectFrame);
+  useFrameMark(projectFrame);
   const { session, logout } = useAuthSession();
   const { data, error, mutate } = useWorkspaces(session.user_id);
   const settings = useSettingsRouteActions();
@@ -197,9 +198,7 @@ export default function WorkspaceLayout({
             onLogout={logout}
             onOpenSettings={settings.open}
           />
-          <WorkspaceRail
-            workspaces={data}
-            activeSlug={workspace.slug}
+          <WorkspaceActivityBar
             session={session}
             onLogout={logout}
             onOpenSettings={settings.open}

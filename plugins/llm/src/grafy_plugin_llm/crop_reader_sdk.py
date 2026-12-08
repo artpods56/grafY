@@ -40,7 +40,14 @@ from openai.types.chat import (
     ChatCompletionSystemMessageParam,
     ChatCompletionUserMessageParam,
 )
-from pydantic import BaseModel, ConfigDict, SecretStr, StrictInt, StrictStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SecretStr,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+)
 
 from grafy_plugin_llm.completion_response import (
     check_choice_error,
@@ -51,9 +58,16 @@ from grafy_plugin_llm.crop_reader import (
     VisionLlmCropReaderError,
     VisionLlmCropReaderProvider,
 )
-from grafy_plugin_llm.crop_sheet import CropSheetError, PackedCropSheet, pack_crop_sheets
-from grafy_plugin_llm.openai_compatible import DEFAULT_OPENAI_BASE_URL
-from grafy_plugin_llm.openai_compatible_sdk import egress_rejection, safe_default_headers
+from grafy_plugin_llm.crop_sheet import (
+    CropSheetError,
+    PackedCropSheet,
+    pack_crop_sheets,
+)
+from grafy_plugin_llm.openai_client import (
+    DEFAULT_OPENAI_BASE_URL,
+    egress_rejection,
+    safe_default_headers,
+)
 from grafy_plugin_llm.reasoning import ReasoningEffortLevel, reasoning_effort_param
 
 # What a failure names as the provider: the key's provider kind.
@@ -315,9 +329,7 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
 
         async with httpx.AsyncClient(
             timeout=config.timeout_ms / 1_000,
-            limits=httpx.Limits(
-                max_connections=1000, max_keepalive_connections=100
-            ),
+            limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
             follow_redirects=False,
             transport=PinnedPublicAddressTransport(policy=self._egress_policy),
         ) as http_client:
@@ -330,7 +342,9 @@ class VisionLlmCropReaderSdkProvider(VisionLlmCropReaderProvider):
                 base_url=base_url,
                 timeout=config.timeout_ms / 1_000,
                 max_retries=config.max_retries,
-                default_headers=cast(dict[str, str], safe_default_headers(api_key_value)),
+                default_headers=cast(
+                    dict[str, str], safe_default_headers(api_key_value)
+                ),
                 # The SDK stub types this as httpx2; runtime accepts this httpx client.
                 http_client=http_client,  # pyright: ignore[reportArgumentType]
             ) as client:

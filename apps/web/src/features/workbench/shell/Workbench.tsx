@@ -83,7 +83,7 @@ import { t } from "@/lib/i18n";
 import { ConfirmDialog } from "./dialogs/ConfirmDialog";
 import { CopyLinkDialog } from "./dialogs/CopyLinkDialog";
 import { ProjectBar } from "./project-bar/ProjectBar";
-import { downloadProjectFile } from "./project-bar/export-project-file";
+import { VersionHistoryDialog } from "./project-bar/VersionHistoryDialog";
 import { syncStatus } from "./project-bar/sync-status-model";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
@@ -111,10 +111,17 @@ import {
 import { workbenchProjectPath, workspaceProjectsPath } from "../routes";
 import { useSettingsRouteActions } from "@/features/workspaces/settings-overlay/use-settings-route";
 import {
+  useMyProjects,
   useMyWorkspaceInvitations,
   useOperatorStatus,
+  useProjectSummaryRefresh,
   useWorkspaceProjects,
 } from "@/hooks/use-api";
+import { useProjectActions } from "@/features/workspaces/project-action-dialogs";
+import {
+  downloadProjectFile,
+  projectActionPermissions,
+} from "@/features/workspaces/project-actions";
 import {
   useAuthSession,
   useOptionalAuthSession,
@@ -495,7 +502,7 @@ function WorkbenchBody({
           (left, right) =>
             Date.parse(right.updated_at) - Date.parse(left.updated_at),
         )
-        .slice(0, 5)
+        .slice(0, 8)
         .map((project) => ({
           id: project.id,
           name: project.name,
@@ -944,6 +951,7 @@ function WorkbenchBody({
   const {
     addAnnotation,
     addCatalogNode,
+    addTaskAssembly,
     cleanup,
     uploadFilesOntoCanvas,
     addFilesFrom,
@@ -1274,6 +1282,7 @@ function WorkbenchBody({
   const filesPanel = useFilesPanel({
     workspaceId,
     projectId,
+    projectName,
     openGraphId,
     graphs: projectRoom.head?.document.graphs ?? NO_GRAPHS,
     openNodes: nodes,
@@ -1418,6 +1427,7 @@ function WorkbenchBody({
       }),
     "project.copyLink": () => copyViewLink?.(),
     "panel.files": () => togglePanelView("files"),
+    "panel.nodes": () => togglePanelView("nodes"),
     "panel.steps": () => togglePanelView("steps"),
     "panel.runs": () => togglePanelView("runs"),
     "panel.toggle": () => {
@@ -1710,6 +1720,80 @@ function WorkbenchBody({
               ),
           );
         };
+  // The rest of the Project menu (F2): the same actions and dialogs as a
+  // Projects row. Deleting the open Project replaces this page with the list
+  // (R7), so Back does not land on a Project that is gone.
+  const [versionHistoryOpen, setVersionHistoryOpen] = React.useState(false);
+  const { data: myProjects } = useMyProjects(projectId !== null);
+  const refreshProjectLists = useProjectSummaryRefresh();
+  const openProjectEntry =
+    projectId === null
+      ? null
+      : (myProjects?.projects.find((entry) => entry.id === projectId) ?? null);
+  const { act: actOnProject, dialogs: projectActionDialogs } =
+    useProjectActions({
+      workspace,
+      workspaces,
+      onChanged: () => refreshProjectLists(workspace.id),
+      notify: (notice) =>
+        showToast({
+          title: notice.message,
+          type: notice.tone === "error" ? "error" : "success",
+          ...(notice.action
+            ? {
+                data: {
+                  channel: null,
+                  kind: "success",
+                  tone: "success",
+                  actions: [
+                    {
+                      label: notice.action.label,
+                      onClick: notice.action.onSelect,
+                    },
+                  ],
+                },
+              }
+            : {}),
+        }),
+      onOpen: (slug, id) => navigateAway(workbenchProjectPath(slug, id)),
+      openProjectId: projectId,
+      onDeleted: () => router.replace(workspaceProjectsPath(workspaceSlug)),
+      onRename: renameProject,
+    });
+  const projectActions =
+    projectId === null
+      ? null
+      : {
+          act: (action: Parameters<typeof actOnProject>[0]) =>
+            actOnProject(action, {
+              id: projectId,
+              name: projectName,
+              starred: openProjectEntry?.starred ?? false,
+              archived: openProjectEntry?.archived ?? false,
+              folderId: openProjectEntry?.folder?.id ?? null,
+            }),
+          actOn: (action: Parameters<typeof actOnProject>[0], id: string) => {
+            const entry = myProjects?.projects.find(
+              (candidate) => candidate.id === id,
+            );
+            const summary = workspaceProjects?.projects.find(
+              (candidate) => candidate.id === id,
+            );
+            actOnProject(action, {
+              id,
+              name: entry?.name ?? summary?.name ?? "",
+              starred: entry?.starred ?? false,
+              archived: entry?.archived ?? false,
+              folderId: entry?.folder?.id ?? null,
+            });
+          },
+          archivedOf: (id: string) =>
+            myProjects?.projects.find((candidate) => candidate.id === id)
+              ?.archived ?? false,
+          permissions: projectActionPermissions(workspace.capabilities),
+          archived: openProjectEntry?.archived ?? false,
+          onVersionHistory: () => setVersionHistoryOpen(true),
+        };
   // Settings opens over the mounted canvas (`?settings=`), never by leaving
   // the Project, so the viewport, selection, panel and room survive it.
   const openSettings = () => settingsRoute.open();
@@ -1726,6 +1810,7 @@ function WorkbenchBody({
       onRename={renameProject}
       onCopyLink={copyViewLink}
       onExport={exportProject}
+      projectActions={projectActions}
       graphMenu={graphMenu}
       sync={projectSyncStatus}
       presenceStore={projectId === null ? null : projectRoom.presenceStore}
@@ -1801,6 +1886,15 @@ function WorkbenchBody({
         // one landed; that push is the panel's cue to read the list again.
         refreshToken: projectRoom.instancesRevision,
         files: filesPanel,
+        nodes: {
+          canInsert: localAuthoringEnabled,
+          insertDisabledReason: localAuthoringBlockedMessage,
+          onAddNode: (spec) => addCatalogNode(spec),
+          onPlaceAssembly: (assembly) => addTaskAssembly(assembly),
+          onManagePacks: canManagePacks
+            ? () => settingsRoute.open("packs")
+            : undefined,
+        },
         steps: stepsPanel,
         runs: {
           revision: projectRoom.runsRevision,
@@ -2318,6 +2412,7 @@ function WorkbenchBody({
             graphMenu={graphMenu}
             onCopyLink={copyViewLink}
             onExport={exportProject}
+            projectActions={projectActions}
             crumb={projectCrumb}
             onNavigate={navigateAway}
             presenceStore={
@@ -2337,6 +2432,25 @@ function WorkbenchBody({
       ) : null}
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      {projectActionDialogs}
+      {projectId !== null ? (
+        <VersionHistoryDialog
+          open={versionHistoryOpen}
+          onOpenChange={setVersionHistoryOpen}
+          workspaceId={workspaceId}
+          projectId={projectId}
+          projectName={projectName}
+          head={projectRoom.head}
+          canRestore={
+            canEditProject &&
+            workspace.capabilities.includes("checkpoint_project")
+          }
+          runActive={running || (projectRoom.activeRuns?.length ?? 0) > 0}
+          onRestored={(message) =>
+            showToast({ title: message, type: "success" })
+          }
+        />
+      ) : null}
 
       <BeforeYouRun
         open={preflightOpen}
@@ -2357,6 +2471,7 @@ function WorkbenchBody({
         target={addKeyTarget}
         workspaceId={workspaceId}
         workspaceName={workspaceCrumbLabel(workspace)}
+        credentials={credentials}
         canManage={canManageSecrets}
         onSaved={async (target, saved) => {
           await refreshCredentialRows();
@@ -2482,6 +2597,7 @@ function WorkbenchBody({
         artifactEditor={canvas.artifactEditor.session}
         onArtifactEditorSaved={canvas.artifactEditor.onSaved}
         onCloseArtifactEditor={canvas.artifactEditor.close}
+        schemaBuilderConversion={canvas.schemaBuilderConversion}
         selectionLinks={selectionLinks}
         livePreviewTarget={canvas.livePreview.target}
         onCloseLivePreview={canvas.livePreview.close}

@@ -143,6 +143,23 @@ describe("Sheet", () => {
     expect(sheet.querySelector(".handle")).toBeNull();
   });
 
+  it("keeps a hidden title as the accessible name", async () => {
+    await mount(
+      <Sheet open hideTitle onOpenChange={() => undefined} title="Runs">
+        <p>Body</p>
+      </Sheet>,
+    );
+
+    const sheet = popup();
+    const title = sheet.querySelector("h2");
+    expect(title?.textContent).toBe("Runs");
+    expect(title?.className).toBe("titleHidden");
+    expect(sheet.getAttribute("aria-labelledby")).toBe(title?.id);
+    expect(sheet.querySelector("[data-cell-canvas-chrome]")?.className).toBe(
+      "header headerTitleHidden",
+    );
+  });
+
   it("asks to close from its close button, with the label it is given", async () => {
     const onOpenChange = vi.fn();
     await mount(

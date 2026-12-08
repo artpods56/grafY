@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   deleteCredential: vi.fn(),
   reverifyCredential: vi.fn(),
   updateCredential: vi.fn(),
+  listCredentialFieldOptions: vi.fn(),
   createToken: vi.fn(),
   listTokens: vi.fn(),
   revokeToken: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("@/lib/api", () => ({
   deleteCredential: mocks.deleteCredential,
   reverifyCredential: mocks.reverifyCredential,
   updateCredential: mocks.updateCredential,
+  listCredentialFieldOptions: mocks.listCredentialFieldOptions,
   createPersonalAccessToken: mocks.createToken,
   listPersonalAccessTokens: mocks.listTokens,
   revokePersonalAccessToken: mocks.revokeToken,
@@ -317,12 +319,16 @@ describe("WorkspaceSettings", () => {
   });
 
   it("adds a credential from provider tiles built from the node registry", async () => {
-    const secret = (provider_kind: string) => ({
+    const secret = (
+      provider_kind: string,
+      curatable_fields: string[] = [],
+    ) => ({
       name: "api_key",
       title: "API key",
       provider_kind,
       config_dependencies: [],
       supports_verification: true,
+      curatable_fields,
     });
     const cache = new Map<string, { data?: unknown }>();
     cache.set("/v1/workspaces/workspace-1/nodes", {
@@ -332,7 +338,7 @@ describe("WorkspaceSettings", () => {
         nodes: [
           {
             operator_id: "llm.ask",
-            secret_inputs: [secret("openai_compatible")],
+            secret_inputs: [secret("openai_compatible", ["model"])],
           },
           { operator_id: "ocr.mistral", secret_inputs: [secret("mistral")] },
         ],
@@ -383,6 +389,7 @@ describe("WorkspaceSettings", () => {
     );
     const form = shared.querySelector('form[aria-label="Add credential"]');
     expect(form?.getAttribute("data-provider-preset")).toBe("openrouter");
+    expect(form?.textContent).toContain("Curated models");
     // A key made in a Workspace belongs to it: no "who can use it" choice.
     expect(
       form?.querySelector('[aria-label="Who can use this key"]'),
@@ -468,6 +475,71 @@ describe("WorkspaceSettings", () => {
     );
     expect(panel.textContent).toContain("Rotated and verified.");
     expect(panel.querySelector('form[aria-label="Edit Team key"]')).toBeNull();
+  });
+
+  it("searches a saved credential's provider catalog and saves a cleared selection", async () => {
+    mocks.listCredentials.mockResolvedValue([
+      credential({
+        curatable_fields: ["model"],
+        field_option_filters: { model: ["custom/legacy"] },
+      }),
+    ]);
+    mocks.listCredentialFieldOptions.mockResolvedValue({
+      status: "ok",
+      options: [
+        { value: "model-a", label: "Alpha" },
+        { value: "model-b", label: "Beta" },
+      ],
+      total_count: 2,
+      truncated: false,
+      curated: false,
+    });
+    mocks.updateCredential.mockResolvedValue(credential());
+    const container = await renderSettings();
+    const panel = container.querySelector("#keys")!;
+    await React.act(async () =>
+      panel
+        .querySelector<HTMLButtonElement>('[aria-label="Edit Team key"]')
+        ?.click(),
+    );
+    const form = panel.querySelector<HTMLFormElement>("form");
+    if (!form) throw new Error("Missing credential edit form");
+    const button = (text: string) =>
+      [...form.querySelectorAll("button")].find(
+        (item) => item.textContent === text,
+      );
+    await React.act(async () => button("Load provider catalog")?.click());
+    expect(mocks.listCredentialFieldOptions).toHaveBeenCalledWith(
+      "workspace-1",
+      "team-key",
+      "model",
+    );
+    const search = form.querySelector<HTMLInputElement>(
+      'input[aria-label="Search models"]',
+    );
+    if (!search) throw new Error("Missing catalog search");
+    await React.act(async () => setInputValue(search, "Beta"));
+    expect(form.textContent).not.toContain("Alpha");
+    expect(form.textContent).toContain("Beta · model-b");
+    const option = form.querySelector<HTMLElement>('[role="checkbox"]');
+    await React.act(async () => option?.click());
+    expect(option?.getAttribute("aria-checked")).toBe("true");
+    expect(form.textContent).toContain("2 selected");
+    await React.act(async () => button("Use all models")?.click());
+    expect(form.textContent).toContain("All models");
+    await React.act(async () => button("Save changes")?.click());
+    expect(mocks.updateCredential).toHaveBeenCalledWith(
+      "workspace-1",
+      "team-key",
+      {
+        label: null,
+        value: null,
+        verify: true,
+        save_if_unverified: false,
+        field_option_filters: {},
+      },
+    );
+    expect(panel.textContent).toContain("Curated options saved.");
   });
 
   it("says so when no credential is saved yet", async () => {

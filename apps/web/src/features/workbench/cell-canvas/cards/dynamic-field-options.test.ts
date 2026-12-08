@@ -11,6 +11,7 @@ import {
 } from "./dynamic-field-options";
 
 const LISTING: NodeFieldOptions = {
+  curated: false,
   status: "ok",
   options: [{ value: "model-a" }, { value: "model-b", label: "Model B" }],
   total_count: 2,

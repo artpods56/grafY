@@ -34,6 +34,7 @@ vi.mock("@/lib/api", () => ({
 function nodeSpec(): NodeSpec {
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: "test.operator",
     operator_version: 1,

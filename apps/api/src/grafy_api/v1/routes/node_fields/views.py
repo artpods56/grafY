@@ -34,11 +34,12 @@ async def list_node_field_options(
         WorkspaceAccess,
         require_workspace_capability_dependency(WorkspaceCapability.EDIT_PROJECT),
     ],
+    include_all: bool = False,
 ) -> NodeFieldOptionsResponse:
     """Choices one field of the node could hold, read from the live head.
 
-    Listing costs an outbound call, so it asks for the same right as editing the
-    node rather than for merely viewing the Project.
+    Listing requires permission to edit the node because it can call a provider.
+    Set include_all to request the live catalog when the credential curates it.
     """
 
     try:
@@ -49,6 +50,7 @@ async def list_node_field_options(
             node_id=node_id,
             field_name=field_name,
             actor_user_id=access.actor.user_id,
+            include_all=include_all,
         )
     except NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

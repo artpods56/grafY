@@ -60,9 +60,10 @@ export interface GraphMenuModel {
   readonly dialog: GraphMenuDialog | null;
   readonly switchTo: (graphId: string) => void;
   readonly add: () => void;
-  readonly duplicate: () => void;
-  readonly requestRename: () => void;
-  readonly requestDelete: () => void;
+  /** These act on the open Graph, or on `graphId` (a row's ⋯ in the menu). */
+  readonly duplicate: (graphId?: string) => void;
+  readonly requestRename: (graphId?: string) => void;
+  readonly requestDelete: (graphId?: string) => void;
   readonly openSelectedCall: () => void;
   readonly back: () => void;
   readonly closeDialog: () => void;
@@ -105,20 +106,26 @@ export function useGraphMenu({
         })
       : null;
 
-  const requestDelete = () => {
-    if (!openGraph || !canEdit) return;
-    const callers = graphDeleteCallers(graphs, openGraph.id);
+  const graphFor = (graphId?: string) =>
+    graphId === undefined
+      ? openGraph
+      : (graphs.find((graph) => graph.id === graphId) ?? null);
+
+  const requestDelete = (graphId?: string) => {
+    const target = graphFor(graphId);
+    if (!target || !canEdit) return;
+    const callers = graphDeleteCallers(graphs, target.id);
     if (callers.length > 0) {
       setDialog({
         kind: "refused",
         message: t("graph.delete.refused", {
-          name: openGraph.name,
+          name: target.name,
           callers: formatList(callers.map((caller) => `“${caller}”`)),
         }),
       });
       return;
     }
-    setDialog({ kind: "delete", graphId: openGraph.id, name: openGraph.name });
+    setDialog({ kind: "delete", graphId: target.id, name: target.name });
   };
 
   return {
@@ -143,16 +150,14 @@ export function useGraphMenu({
     add: () => {
       if (canEdit) addGraph();
     },
-    duplicate: () => {
-      if (canEdit && openGraph) duplicateGraph(openGraph.id);
+    duplicate: (graphId) => {
+      const target = graphFor(graphId);
+      if (canEdit && target) duplicateGraph(target.id);
     },
-    requestRename: () => {
-      if (!canEdit || !openGraph) return;
-      setDialog({
-        kind: "rename",
-        graphId: openGraph.id,
-        name: openGraph.name,
-      });
+    requestRename: (graphId) => {
+      const target = graphFor(graphId);
+      if (!canEdit || !target) return;
+      setDialog({ kind: "rename", graphId: target.id, name: target.name });
     },
     requestDelete,
     openSelectedCall: () => {

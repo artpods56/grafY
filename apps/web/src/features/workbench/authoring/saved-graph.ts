@@ -25,6 +25,7 @@ import {
   workflowNodeIsSupported,
 } from "./types";
 import { createGraphDraft, type AuthoredGraphDocument } from "./graph-document";
+import { findInputPort } from "./config-input-ports";
 
 export type SavedGraphWorkflowNode = WorkflowNode;
 
@@ -90,6 +91,7 @@ function unavailableNodeSpec(savedNode: SavedGraphNode): NodeSpec {
   );
   return {
     pack_slugs: [],
+    task_slugs: [],
     role: "operator",
     operator_id: savedNode.operator_id,
     operator_version: savedNode.operator_version,
@@ -212,9 +214,7 @@ function connectionRouteIsValid(
   const sourcePort = sourceNode.data.spec.outputs.find(
     (port) => port.name === edge.from_port,
   );
-  const targetPort = targetNode.data.spec.inputs.find(
-    (port) => port.name === edge.to_port,
-  );
+  const targetPort = findInputPort(targetNode.data.spec, edge.to_port);
   if (!sourcePort || !targetPort) return false;
 
   return (
@@ -333,9 +333,7 @@ export function hydrateSavedGraph(
         )
       : undefined;
     const targetPort = targetSupported
-      ? targetNode.data.spec.inputs.find(
-          (port) => port.name === savedEdge.to_port,
-        )
+      ? findInputPort(targetNode.data.spec, savedEdge.to_port)
       : undefined;
     const compatibilityIssues: string[] = [];
     if (!sourceSupported || !targetSupported) {

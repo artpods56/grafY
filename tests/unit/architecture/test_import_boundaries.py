@@ -25,6 +25,7 @@ WORKBENCH_FAMILIES = (
     "value",
     "text",
     "schema",
+    "extract",
     "table",
     "ocr",
     "eval",

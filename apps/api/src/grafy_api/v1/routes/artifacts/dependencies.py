@@ -10,6 +10,7 @@ from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
 from grafy_api.artifacts.pdfs import ArtifactPdfService
 from grafy_api.artifacts.tables import ArtifactTableService
+from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
 
 
 def artifact_content_service(request: Request) -> ArtifactContentService:
@@ -40,12 +41,20 @@ def artifact_pdf_service(request: Request) -> ArtifactPdfService:
     return get_resources(request.app).workbench.artifact_pdfs
 
 
+def artifact_thumbnail_service(request: Request) -> ArtifactThumbnailService:
+    return get_resources(request.app).workbench.artifact_thumbnails
+
+
 ArtifactImageDependency = Annotated[
     ArtifactImageService, Depends(artifact_image_service)
 ]
 
 ArtifactPdfDependency = Annotated[
     ArtifactPdfService, Depends(artifact_pdf_service)
+]
+
+ArtifactThumbnailDependency = Annotated[
+    ArtifactThumbnailService, Depends(artifact_thumbnail_service)
 ]
 
 ArtifactContentDependency = Annotated[
@@ -73,7 +82,9 @@ __all__ = [
     "ArtifactContentDependency",
     "ArtifactImageDependency",
     "ArtifactPdfDependency",
+    "ArtifactThumbnailDependency",
     "artifact_image_service",
+    "artifact_thumbnail_service",
     "artifact_pdf_service",
     "ArtifactGeoDependency",
     "ArtifactGeoTileDependency",

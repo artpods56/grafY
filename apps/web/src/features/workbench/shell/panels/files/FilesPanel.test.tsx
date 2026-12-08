@@ -102,21 +102,27 @@ function context(files: FilesPanelContext | undefined): PanelContext {
 }
 
 describe("FilesPanel", () => {
-  it("lists the Project's files with what each reading step made of them", () => {
+  it("lists the Project's files grouped into In use and Not connected", () => {
     const html = renderToStaticMarkup(
       <FilesPanel {...context(filesContext(modelInput({})))} />,
     );
-    expect(html).toContain("In this project (15)");
+    expect(html).toMatch(
+      /role="tab" aria-selected="true"[^>]*>In this project<span[^>]*>15</,
+    );
+    expect(html).toContain("In use");
     expect(html).toContain("Parish 1843");
     expect(html).toContain("14 pages");
+    expect(html).toContain("14 KB");
     expect(html).toContain("Read document");
+    expect(html).toContain('data-flow-mark="step:notRun"');
     expect(html).toContain("Not processed yet");
-    expect(html).toContain("On the canvas, not used yet");
+    expect(html).toContain("Not connected");
     expect(html).toContain("baptisms-1843.csv");
-    expect(html).toContain("Not used in a step");
+    expect(html).toContain("2.0 KB");
+    expect(html).not.toContain("Not used in a step");
   });
 
-  it("says a list was processed, and which page failed", () => {
+  it("keeps healthy rows calm and surfaces failure details with the failed page", () => {
     const processed = renderToStaticMarkup(
       <FilesPanel
         {...context(
@@ -128,7 +134,9 @@ describe("FilesPanel", () => {
         )}
       />,
     );
-    expect(processed).toContain("Processed");
+    expect(processed).toContain("Read document");
+    expect(processed).toContain('data-flow-mark="step:upToDate"');
+    expect(processed).not.toContain(">Processed<");
 
     const failed = renderToStaticMarkup(
       <FilesPanel
@@ -146,6 +154,8 @@ describe("FilesPanel", () => {
         )}
       />,
     );
+    expect(failed).toContain('data-file-chip="failed"');
+    expect(failed).toContain('data-flow-mark="step:failed"');
     expect(failed).toContain("Failed (page 7)");
   });
 

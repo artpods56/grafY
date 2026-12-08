@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { ContextMenu } from "@base-ui/react/context-menu";
 import { ScrollArea } from "@base-ui/react/scroll-area";
 import useSWR from "swr";
 import {
@@ -38,6 +39,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button, IconButton } from "@/components/ui/button";
+import { MenuContent, MenuItem } from "@/components/ui/menu";
+import { Sheet } from "@/components/ui/sheet";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import { COMPACT_QUERY } from "@/lib/breakpoints";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 import { useArtifactTypeCatalog } from "../use-artifact-type-catalog";
@@ -154,15 +159,21 @@ export function LibraryPanel({
   onShowUses,
   onUseInStep,
   usedArtifactIds,
+  layout = "panel",
 }: {
   workspaceId: string;
+  /**
+   * "page" (the Library page, W5): the selected file's tile sits beside the
+   * list on wide screens and in a sheet on compact.
+   */
+  layout?: "panel" | "page";
   /** The capability behind every Library change. Read-only members are told, not refused later. */
   canEdit?: boolean;
   headerStart?: React.ReactNode;
   headerEnd?: React.ReactNode;
   /**
-   * Inside the Files panel, whose header names it: no header row of its own,
-   * and New folder and Upload sit beside the filter.
+   * Inside the Files panel: no header row of its own, and New folder and
+   * Upload are in the list's right-click menu.
    */
   embedded?: boolean;
   /**
@@ -182,6 +193,7 @@ export function LibraryPanel({
     libraryFoldersApi.listTree(workspaceId),
   );
   const folders = React.useMemo(() => data?.folders ?? [], [data]);
+  const compactPage = useMediaQuery(COMPACT_QUERY) && layout === "page";
   const items = React.useMemo(() => data?.items ?? [], [data]);
 
   const [query, setQuery] = React.useState("");
@@ -614,22 +626,161 @@ export function LibraryPanel({
           <Upload size={14} />
         )}
       </IconButton>
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        hidden
-        tabIndex={-1}
-        onChange={(event) => {
-          const picked = Array.from(event.target.files ?? []);
-          event.target.value = "";
-          void uploadFiles(picked, null);
-        }}
-      />
     </>
+  ) : null;
+  const fileInput = canEdit ? (
+    <input
+      ref={fileInputRef}
+      type="file"
+      multiple
+      hidden
+      tabIndex={-1}
+      onChange={(event) => {
+        const picked = Array.from(event.target.files ?? []);
+        event.target.value = "";
+        void uploadFiles(picked, null);
+      }}
+    />
   ) : null;
   const selectedItems = itemsFor(
     orderedLibrarySelection(selection, visibleArtifactIds),
+  );
+
+  const tileElement = selected ? (
+    <LibraryArtifactTile
+      key={selected.artifact.artifact_id}
+      workspaceId={workspaceId}
+      item={selected}
+      folders={folders}
+      name={displayName(selected)}
+      {...(onShowUses && usedArtifactIds?.has(selected.artifact.artifact_id)
+        ? { onShowUses }
+        : {})}
+      onClose={() => setPicked(emptyLibrarySelection)}
+    />
+  ) : null;
+
+  const dropRegion = (
+    <div
+      role="region"
+      aria-label="Workspace Library files"
+      // The background is the root of the tree: it takes uploads, artifacts
+      // and folders, and a drop over a row never reaches it.
+      onDragOver={(event) => {
+        const kind = libraryDragKind(event.dataTransfer);
+        if (kind === null || !canEdit) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = dropEffectFor(kind);
+        setDropTarget({ folderId: null, kind });
+      }}
+      onDragLeave={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+        setDropTarget(null);
+      }}
+      onDrop={(event) => {
+        const dropped = readLibraryDrop(event.dataTransfer);
+        if (libraryDragKind(event.dataTransfer) === null || !canEdit) return;
+        event.preventDefault();
+        setDropTarget(null);
+        if (dropped) drop(dropped, null);
+      }}
+      {...stylex.props(s.dropRegion, rootDrag ? s.dropRegionActive : null)}
+    >
+      <ScrollArea.Root {...stylex.props(s.scrollRoot)}>
+        <ScrollArea.Viewport {...stylex.props(s.scrollViewport)}>
+          <ScrollArea.Content {...stylex.props(s.scrollContent)}>
+            {loading ? (
+              <span role="status" {...stylex.props(s.notice, s.loading)}>
+                <LoaderCircle
+                  size={12}
+                  aria-hidden="true"
+                  {...stylex.props(panelStyles.spinner)}
+                />
+                Loading the Library…
+              </span>
+            ) : null}
+            {error && data === undefined ? (
+              <p role="alert" {...stylex.props(s.notice, s.error)}>
+                The Library could not be loaded.
+                <button
+                  type="button"
+                  onClick={() => void mutate()}
+                  {...stylex.props(s.inlineAction)}
+                >
+                  <RotateCw size={11} aria-hidden="true" />
+                  Try again
+                </button>
+              </p>
+            ) : null}
+            {message ? (
+              <p role="alert" {...stylex.props(s.notice, s.error)}>
+                <span {...stylex.props(s.messageText)}>{message}</span>
+                <IconButton
+                  label="Dismiss"
+                  size="xs"
+                  xstyle={[panelStyles.iconButton, s.dismiss]}
+                  onClick={() => setMessage(null)}
+                >
+                  <X size={12} />
+                </IconButton>
+              </p>
+            ) : null}
+            {emptyLibrary ? (
+              <p {...stylex.props(s.notice)}>
+                {layout === "page" ? (
+                  t("library.empty")
+                ) : (
+                  <>
+                    The Library is empty. Drop a file anywhere in this panel, or
+                    right-click it for a new folder.
+                  </>
+                )}
+              </p>
+            ) : null}
+            {data && filtering && tree.length === 0 && !emptyLibrary ? (
+              <p {...stylex.props(s.notice)}>
+                {query.trim() !== "" ? (
+                  `Nothing in the Library matches “${query.trim()}”.`
+                ) : (
+                  <>
+                    No files in this category.{" "}
+                    <button
+                      type="button"
+                      onClick={() => setTypeFilter("all")}
+                      {...stylex.props(s.inlineAction)}
+                    >
+                      Show all
+                    </button>
+                  </>
+                )}
+              </p>
+            ) : null}
+            <LibraryTree
+              nodes={tree}
+              workspaceId={workspaceId}
+              canEdit={canEdit}
+              collapsed={collapsed}
+              filtering={filtering}
+              selection={selection}
+              renamingFolderId={renamingFolderId}
+              renamingArtifactId={renamingArtifactId}
+              dropTarget={dropTarget}
+              actions={actions}
+              displayName={displayName}
+              {...(usedArtifactIds ? { usedIds: usedArtifactIds } : {})}
+            />
+          </ScrollArea.Content>
+        </ScrollArea.Viewport>
+        <ScrollArea.Scrollbar {...stylex.props(s.scrollbar)}>
+          <ScrollArea.Thumb {...stylex.props(s.thumb)} />
+        </ScrollArea.Scrollbar>
+      </ScrollArea.Root>
+      {rootDrag?.kind === "upload" ? (
+        <span {...stylex.props(s.dropHint)}>
+          Drop to add to the Workspace Library
+        </span>
+      ) : null}
+    </div>
   );
 
   return (
@@ -641,6 +792,7 @@ export function LibraryPanel({
           </div>
           <div {...stylex.props(s.headerActions)}>
             {libraryActions}
+            {fileInput}
             {headerEnd ? (
               <>
                 <span aria-hidden="true" {...stylex.props(s.headerDivider)} />
@@ -704,7 +856,6 @@ export function LibraryPanel({
               </>
             )}
           </button>
-          {embedded ? libraryActions : null}
         </div>
 
         {availableCategories.length >= 2 ? (
@@ -742,134 +893,56 @@ export function LibraryPanel({
         ) : null}
       </div>
 
-      <div
-        role="region"
-        aria-label="Workspace Library files"
-        // The background is the root of the tree: it takes uploads, artifacts
-        // and folders, and a drop over a row never reaches it.
-        onDragOver={(event) => {
-          const kind = libraryDragKind(event.dataTransfer);
-          if (kind === null || !canEdit) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = dropEffectFor(kind);
-          setDropTarget({ folderId: null, kind });
-        }}
-        onDragLeave={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget as Node)) return;
-          setDropTarget(null);
-        }}
-        onDrop={(event) => {
-          const dropped = readLibraryDrop(event.dataTransfer);
-          if (libraryDragKind(event.dataTransfer) === null || !canEdit) return;
-          event.preventDefault();
-          setDropTarget(null);
-          if (dropped) drop(dropped, null);
-        }}
-        {...stylex.props(s.dropRegion, rootDrag ? s.dropRegionActive : null)}
-      >
-        <ScrollArea.Root {...stylex.props(s.scrollRoot)}>
-          <ScrollArea.Viewport {...stylex.props(s.scrollViewport)}>
-            <ScrollArea.Content {...stylex.props(s.scrollContent)}>
-              {loading ? (
-                <span role="status" {...stylex.props(s.notice, s.loading)}>
-                  <LoaderCircle
-                    size={12}
-                    aria-hidden="true"
-                    {...stylex.props(panelStyles.spinner)}
-                  />
-                  Loading the Library…
-                </span>
-              ) : null}
-              {error && data === undefined ? (
-                <p role="alert" {...stylex.props(s.notice, s.error)}>
-                  The Library could not be loaded.
-                  <button
-                    type="button"
-                    onClick={() => void mutate()}
-                    {...stylex.props(s.inlineAction)}
-                  >
-                    <RotateCw size={11} aria-hidden="true" />
-                    Try again
-                  </button>
-                </p>
-              ) : null}
-              {message ? (
-                <p role="alert" {...stylex.props(s.notice, s.error)}>
-                  <span {...stylex.props(s.messageText)}>{message}</span>
-                  <IconButton
-                    label="Dismiss"
-                    size="xs"
-                    xstyle={[panelStyles.iconButton, s.dismiss]}
-                    onClick={() => setMessage(null)}
-                  >
-                    <X size={12} />
-                  </IconButton>
-                </p>
-              ) : null}
-              {emptyLibrary ? (
-                <p {...stylex.props(s.notice)}>
-                  The Library is empty. Drop a file anywhere in this panel, use
-                  Upload, or make a folder to file things in.
-                </p>
-              ) : null}
-              {data && filtering && tree.length === 0 && !emptyLibrary ? (
-                <p {...stylex.props(s.notice)}>
-                  {query.trim() !== "" ? (
-                    `Nothing in the Library matches “${query.trim()}”.`
-                  ) : (
-                    <>
-                      No files in this category.{" "}
-                      <button
-                        type="button"
-                        onClick={() => setTypeFilter("all")}
-                        {...stylex.props(s.inlineAction)}
-                      >
-                        Show all
-                      </button>
-                    </>
-                  )}
-                </p>
-              ) : null}
-              <LibraryTree
-                nodes={tree}
-                workspaceId={workspaceId}
-                canEdit={canEdit}
-                collapsed={collapsed}
-                filtering={filtering}
-                selection={selection}
-                renamingFolderId={renamingFolderId}
-                renamingArtifactId={renamingArtifactId}
-                dropTarget={dropTarget}
-                actions={actions}
-                displayName={displayName}
-                {...(usedArtifactIds ? { usedIds: usedArtifactIds } : {})}
-              />
-            </ScrollArea.Content>
-          </ScrollArea.Viewport>
-          <ScrollArea.Scrollbar {...stylex.props(s.scrollbar)}>
-            <ScrollArea.Thumb {...stylex.props(s.thumb)} />
-          </ScrollArea.Scrollbar>
-        </ScrollArea.Root>
-        {rootDrag?.kind === "upload" ? (
-          <span {...stylex.props(s.dropHint)}>
-            Drop to add to the Workspace Library
-          </span>
-        ) : null}
-      </div>
-
-      {selected ? (
-        <LibraryArtifactTile
-          key={selected.artifact.artifact_id}
-          workspaceId={workspaceId}
-          item={selected}
-          folders={folders}
-          name={displayName(selected)}
-          {...(onShowUses && usedArtifactIds?.has(selected.artifact.artifact_id)
-            ? { onShowUses }
-            : {})}
-          onClose={() => setPicked(emptyLibrarySelection)}
-        />
-      ) : null}
+      {layout === "page" ? (
+        <div {...stylex.props(s.pageBody)}>
+          {dropRegion}
+          {compactPage ? (
+            <Sheet
+              open={selected !== undefined && selected !== null}
+              onOpenChange={(open) => {
+                if (!open) setPicked(emptyLibrarySelection);
+              }}
+              title={selected ? displayName(selected) : ""}
+              closeLabel={t("app.dialog.close")}
+            >
+              {tileElement}
+            </Sheet>
+          ) : tileElement ? (
+            <div {...stylex.props(s.pageTile)}>{tileElement}</div>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          {embedded && canEdit ? (
+            // Embedded, the Library's own New folder and Upload live in its
+            // right-click menu: the Files panel's rail already adds files.
+            <ContextMenu.Root>
+              <ContextMenu.Trigger {...stylex.props(s.contextArea)}>
+                {dropRegion}
+              </ContextMenu.Trigger>
+              <MenuContent>
+                <MenuItem
+                  icon={<FolderPlus size={13} />}
+                  onClick={() => void createFolder(null)}
+                >
+                  New folder
+                </MenuItem>
+                <MenuItem
+                  icon={<Upload size={13} />}
+                  disabled={upload !== null}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Upload files to the Library
+                </MenuItem>
+              </MenuContent>
+            </ContextMenu.Root>
+          ) : (
+            dropRegion
+          )}
+          {embedded ? fileInput : null}
+          {tileElement}
+        </>
+      )}
 
       {selectedItems.length > 0 && (onPlace || onUseInStep) ? (
         <div {...stylex.props(s.selectionBar)}>
@@ -1016,6 +1089,21 @@ export function LibraryPanel({
 }
 
 const s = stylex.create({
+  pageBody: {
+    minHeight: 0,
+    flex: 1,
+    display: "flex",
+  },
+  pageTile: {
+    flexShrink: 0,
+    width: "320px",
+    display: "flex",
+    flexDirection: "column",
+    overflowY: "auto",
+    borderLeftWidth: 1,
+    borderLeftStyle: "solid",
+    borderLeftColor: tokens.colorDivider,
+  },
   view: {
     minHeight: 0,
     flex: 1,
@@ -1190,6 +1278,12 @@ const s = stylex.create({
     boxShadow: `0 1px 2px light-dark(rgba(15, 23, 42, 0.04), rgba(0, 0, 0, 0.25))`,
   },
   /** The drop area: the positioned parent of the drop hint. */
+  contextArea: {
+    minHeight: 0,
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+  },
   dropRegion: {
     position: "relative",
     minHeight: 0,

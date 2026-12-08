@@ -8,6 +8,7 @@ import {
   flattenLibraryRows,
   formatLibraryByteSize,
   isBrowserRenderableImage,
+  isThumbnailableImage,
   libraryArtifactCategory,
   libraryFileBadge,
   libraryFileDisplayName,
@@ -414,7 +415,7 @@ describe("the rows keep the Library's file naming", () => {
     // or a Run: the Run retired once the result was stored, and the artifact
     // outlives both.
     expect(libraryProvenanceLine(runItem)).toBe(
-      "Field ops · Site survey · GeoTIFF scan",
+      "Field ops › Site survey › GeoTIFF scan",
     );
   });
 
@@ -427,6 +428,28 @@ describe("the rows keep the Library's file naming", () => {
 });
 
 describe("file-type badges, renderable images, and category filtering", () => {
+  it("resizes only the image formats the thumbnail route reads", () => {
+    for (const contentType of [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "image/bmp",
+      "image/png; charset=binary",
+    ]) {
+      expect(
+        isThumbnailableImage(item("a", { content_type: contentType })),
+      ).toBe(true);
+    }
+    // A browser paints these, but the route does not resize them, so the row
+    // keeps showing the stored bytes.
+    for (const contentType of ["image/svg+xml", "image/avif", "image/tiff"]) {
+      expect(
+        isThumbnailableImage(item("a", { content_type: contentType })),
+      ).toBe(false);
+    }
+  });
+
   it("distinguishes browser-renderable images from archival TIFF/JP2 scans", () => {
     expect(
       isBrowserRenderableImage(
@@ -458,7 +481,7 @@ describe("file-type badges, renderable images, and category filtering", () => {
       ext: "TIF",
       typeLabel: "TIFF",
     });
-    expect(libraryFileRowMeta(tiff)).toBe("52 MB · TIFF");
+    expect(libraryFileRowMeta(tiff)).toEqual(["TIFF", "52 MB"]);
 
     const geo = item("map", {
       artifact_type: "geo.feature_collection@1",

@@ -187,6 +187,58 @@ describe("useCanvasMenuTrigger", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it("prevents a trailing contextmenu fired after pointerup on a body portal", () => {
+    const { onOpen } = renderTrigger();
+
+    // Windows and Linux browsers fire contextmenu after pointerup, by which
+    // time the opened menu's portal backdrop sits under the cursor outside the
+    // canvas section.
+    pointer(el(".viewport"), "pointerdown", { x: 100, y: 80 });
+    pointer(document.body, "pointerup", { x: 100, y: 80 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    const lateContextMenu = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      el(".outside").dispatchEvent(lateContextMenu);
+    });
+    expect(lateContextMenu.defaultPrevented).toBe(true);
+
+    // A later right-click in a text field still gets the native menu.
+    pointer(el("input"), "pointerdown", { x: 10, y: 10 });
+    const nativeInField = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      el("input").dispatchEvent(nativeInField);
+    });
+    expect(nativeInField.defaultPrevented).toBe(false);
+  });
+
+  it("cancels the trailing suppressor when the next press starts in a text field", () => {
+    renderTrigger();
+
+    pointer(el(".viewport"), "pointerdown", { x: 100, y: 80 });
+    pointer(document.body, "pointerup", { x: 100, y: 80 });
+
+    // No trailing contextmenu arrived; the next right-press is in an input.
+    pointer(el("input"), "pointerdown", { x: 10, y: 10 });
+    const nativeInField = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      el("input").dispatchEvent(nativeInField);
+    });
+    expect(nativeInField.defaultPrevented).toBe(false);
+  });
+
   it("keeps the browser's menu in text fields and on chrome over the canvas", () => {
     const { onOpen } = renderTrigger();
 
@@ -387,13 +439,28 @@ describe("CanvasContextMenu", () => {
       "Fit to screen",
       "Copy link to this view",
     ]);
-    expect(labels.some((label) => /Search nodes|Add node/.test(label))).toBe(
-      false,
-    );
     React.act(() => menuItem("Add step…").click());
     expect(handlers["canvas.addStep"]).toHaveBeenCalledWith({
       at: { x: 40, y: 60 },
     });
+  });
+
+  it("prevents the browser context menu on the popup and modal backdrop", () => {
+    renderMenu(pane, testContext());
+
+    for (const selector of ['[role="menu"]', "[data-base-ui-inert]"]) {
+      const target = document.querySelector(selector);
+      if (!target) throw new Error(`Missing canvas menu element ${selector}`);
+      const event = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      });
+      React.act(() => {
+        target.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(true);
+    }
   });
 
   it("keeps Layout settings and the Canvas lab for Operators and dev builds", () => {

@@ -157,19 +157,31 @@ class ArtifactContentService:
         finally:
             stream.close()
 
+    @staticmethod
+    def _streams_stored_payload_directly(artifact: ArtifactObject) -> bool:
+        """Whether the response is the stored bytes, not a rendering of them."""
+        return artifact.inline_payload is None and not (
+            artifact.artifact_type == TABLE_DATA.key.id
+            and artifact.schema_version == TABLE_DATA.key.schema_version
+            or artifact.artifact_type == GEO_FEATURE_COLLECTION_ARTIFACT_TYPE
+            and artifact.schema_version == 1
+            and artifact.metadata.get("storage_format")
+            == JSON_COLLECTIONS_STORAGE_FORMAT
+        )
+
+    def content_etag(self, artifact: ArtifactObject) -> str | None:
+        """Validator for `open_content`, or None when the body is derived.
+
+        The stored digest names the bytes the response streams, so it is only
+        a validator when the response is those bytes.
+        """
+        if artifact.sha256 and self._streams_stored_payload_directly(artifact):
+            return f'"{artifact.sha256}"'
+        return None
+
     async def open_content(self, artifact: ArtifactObject) -> ArtifactContentRead:
-        streams_stored_payload_directly = (
-            artifact.inline_payload is None
-            and not (
-                artifact.artifact_type == TABLE_DATA.key.id
-                and artifact.schema_version == TABLE_DATA.key.schema_version
-            )
-            and not (
-                artifact.artifact_type == GEO_FEATURE_COLLECTION_ARTIFACT_TYPE
-                and artifact.schema_version == 1
-                and artifact.metadata.get("storage_format")
-                == JSON_COLLECTIONS_STORAGE_FORMAT
-            )
+        streams_stored_payload_directly = self._streams_stored_payload_directly(
+            artifact
         )
         if streams_stored_payload_directly:
             if artifact.bucket is None or artifact.object_key is None:

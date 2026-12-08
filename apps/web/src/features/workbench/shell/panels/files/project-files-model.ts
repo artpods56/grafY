@@ -62,6 +62,8 @@ export type FilesFilter = "all" | "notProcessed" | "failed" | "notUsed";
 export interface ProjectFilesInput {
   readonly graphs: readonly FilesGraphInput[];
   readonly openGraphId: string | null;
+  /** The open Project's name; auto-created project folders don't name file stacks. */
+  readonly projectName?: string | null;
   readonly library: ReadonlyMap<string, FilesLibraryFacts>;
   /** The name of an artifact the Library doesn't hold (its type's title). */
   readonly fallbackName: (artifactType: string) => string;
@@ -81,6 +83,13 @@ export interface FileChip {
   readonly label: string;
 }
 
+/** One individual file inside an expandable list stack. */
+export interface FileStackPage {
+  readonly id: string;
+  readonly name: string;
+  readonly sizeLabel: string | null;
+}
+
 export interface FileEntry {
   readonly key: string;
   readonly graphId: string;
@@ -92,6 +101,12 @@ export interface FileEntry {
   readonly name: string;
   /** "14 pages" for a list; the size for a file, when known. */
   readonly detail: string | null;
+  /** Primary right-column value: summed/single byte size, or page count when bytes aren't all known. */
+  readonly sizeLabel: string | null;
+  /** Secondary right-column value: page count under summed bytes for lists. */
+  readonly countLabel: string | null;
+  /** Individual pages for expandable list stacks (empty for single files). */
+  readonly pages: readonly FileStackPage[];
   readonly chips: readonly FileChip[];
 }
 
@@ -206,6 +221,23 @@ function readersOfCard(
   return readers;
 }
 
+/**
+ * Uploads into a Project auto-create a Library folder named after the Project
+ * (often "Untitled project" before the user renames it). Library facts carry
+ * only folder names, not a project-folder id, so we match against the current
+ * Project name and the default untitled name.
+ */
+function isProjectAutoFolder(
+  folder: string | null | undefined,
+  projectName: string | null | undefined,
+): boolean {
+  if (!folder) return false;
+  const normalized = folder.trim().toLowerCase();
+  if (normalized === t("project.untitled").trim().toLowerCase()) return true;
+  if (!projectName) return false;
+  return normalized === projectName.trim().toLowerCase();
+}
+
 function entryName(
   input: ProjectFilesInput,
   kind: "list" | "file",
@@ -217,20 +249,62 @@ function entryName(
   if (kind === "file") return first;
   const folders = new Set(facts.map((fact) => fact?.folderName ?? null));
   const [folder] = folders;
-  if (folders.size === 1 && folder) return folder;
+  if (
+    folders.size === 1 &&
+    folder &&
+    !isProjectAutoFolder(folder, input.projectName)
+  ) {
+    return folder;
+  }
   return artifactIds.length > 1
     ? t("files.listName", { first, count: artifactIds.length - 1 })
     : first;
 }
 
-function entryDetail(
+function entrySizes(
   input: ProjectFilesInput,
   kind: "list" | "file",
   artifactIds: readonly string[],
-): string | null {
-  if (kind === "list") return t("files.list", { count: artifactIds.length });
-  const bytes = input.library.get(artifactIds[0] ?? "")?.byteSize;
-  return bytes == null ? null : formatBytes(bytes);
+): {
+  readonly detail: string | null;
+  readonly sizeLabel: string | null;
+  readonly countLabel: string | null;
+  readonly pages: readonly FileStackPage[];
+} {
+  if (kind === "file") {
+    const bytes = input.library.get(artifactIds[0] ?? "")?.byteSize;
+    const formatted = bytes == null ? null : formatBytes(bytes);
+    return {
+      detail: formatted,
+      sizeLabel: formatted,
+      countLabel: null,
+      pages: [],
+    };
+  }
+  const countLabel = t("files.list", { count: artifactIds.length });
+  const pages: FileStackPage[] = [];
+  let sumBytes = 0;
+  let allSized = artifactIds.length > 0;
+  for (let index = 0; index < artifactIds.length; index += 1) {
+    const id = artifactIds[index] ?? "";
+    const fact = input.library.get(id);
+    if (fact?.byteSize == null) {
+      allSized = false;
+    } else {
+      sumBytes += fact.byteSize;
+    }
+    pages.push({
+      id,
+      name: fact?.name ?? t("files.stack.pageFallback", { index: index + 1 }),
+      sizeLabel: fact?.byteSize == null ? null : formatBytes(fact.byteSize),
+    });
+  }
+  return {
+    detail: countLabel,
+    sizeLabel: allSized ? formatBytes(sumBytes) : countLabel,
+    countLabel: allSized ? countLabel : null,
+    pages,
+  };
 }
 
 /** "791 KB", "2.4 MB": the row's size. */
@@ -277,6 +351,7 @@ function graphEntries(
     if (card.artifactIds.length === 0) continue;
     const kind = card.isList ? "list" : "file";
     const readers = readersOfCard(card, graph.origins, claimed);
+    const sizes = entrySizes(input, kind, card.artifactIds);
     entries.push({
       key: `${graph.id}:card:${card.id}`,
       graphId: graph.id,
@@ -285,7 +360,10 @@ function graphEntries(
       artifactIds: card.artifactIds,
       artifactType: card.artifactType,
       name: entryName(input, kind, card.artifactIds, card.artifactType),
-      detail: entryDetail(input, kind, card.artifactIds),
+      detail: sizes.detail,
+      sizeLabel: sizes.sizeLabel,
+      countLabel: sizes.countLabel,
+      pages: sizes.pages,
       chips: sortChips(readers.map((nodeId) => fileChip(graph, nodeId))),
     });
   }
@@ -303,6 +381,7 @@ function graphEntries(
   }
   for (const [key, { origin, readers }] of loose) {
     const kind = origin.isList ? "list" : "file";
+    const sizes = entrySizes(input, kind, origin.artifactIds);
     entries.push({
       key: `${graph.id}:origin:${key}`,
       graphId: graph.id,
@@ -311,7 +390,10 @@ function graphEntries(
       artifactIds: origin.artifactIds,
       artifactType: origin.artifactType,
       name: entryName(input, kind, origin.artifactIds, origin.artifactType),
-      detail: entryDetail(input, kind, origin.artifactIds),
+      detail: sizes.detail,
+      sizeLabel: sizes.sizeLabel,
+      countLabel: sizes.countLabel,
+      pages: sizes.pages,
       chips: sortChips(readers.map((nodeId) => fileChip(graph, nodeId))),
     });
   }

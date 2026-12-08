@@ -284,13 +284,15 @@ _Avoid_: execution, workflow run
 ### Provider credential
 
 A Provider credential belongs to exactly one Workspace. Workspace members with
-`manage_secrets` can create, rotate, verify, and delete credentials; members
-with `view_project` can list them. A node secret binding selects a Workspace
+`manage_secrets` can create, rotate, verify, and delete credentials and curate
+field suggestions for supported providers. Members with `view_project` can
+list credentials. A node secret binding selects a Workspace
 credential or an explicitly selected deployment default. An unbound slot has
 no usable key. Members with `edit_project` can change the binding, and members
 with `start_run` can run using it. There are
 no personal credential scopes or per-user node overrides. A Personal Workspace
-keeps its credentials private through Workspace membership.
+keeps its credentials private through Workspace membership. Curated suggestions
+are optional. A Graph editor can still ask for all live provider options.
 
 ### Library artifact
 
@@ -324,8 +326,8 @@ _Avoid_: directory, collection
 
 ### Run artifact
 
-An output a node instance's result holds, shown in the Generated drawer. The drawer
-is a view of the Project's stored results (the last result of each instance), so an
+An output a node instance's result holds, shown as an Outputs row under its step in
+the Steps panel (and opened in Review). The panel is a view of the Project's stored results (the last result of each instance), so an
 item stays visible after the node goes stale and one reaches the Library only through
 an explicit save. Saving into the Library adds a reference to the same identity
 rather than moving or copying it.
@@ -473,12 +475,6 @@ secrets, arbitrary proxy targets, redirects, and browser-forwarded credentials
 are outside this contract. Attribution remains attached to the source and is
 carried into the renderer.
 
-### Prompt message
-
-A provider-neutral conversation message containing a `system` or `identity.py` role,
-text, and optional ordered image artifact references. It never embeds or copies
-image bytes. System messages cannot carry images.
-
 ### JSON Schema
 
 A provider-neutral Draft 2020-12 object schema stored as serialized JSON text in
@@ -490,6 +486,21 @@ the parent, so canvas composition occurs at reusable object boundaries rather
 than exposing every JSON Schema token as a node. A runtime schema does not create
 a new artifact type or dynamic output ports; provider results remain fixed typed
 envelopes containing schema-governed JSON objects.
+
+### Structured data
+
+`json.data@1` is one JSON object stored directly as the artifact's inline payload.
+There is no `value` wrapper. The type declares no export format of its own; the
+artifact HTTP adapter already offers `json` for every inline payload.
+
+### Structured extractor
+
+`extract.structured@1` reads text, an image, a PDF, or text together with a
+document and returns one JSON object checked against a JSON Schema. A `None`
+cache revision bypasses ProviderCache. The builtin `extract.structured` node
+calls one extractor once. `extract.from_table` calls it once per source row,
+with a concurrency limit and an optional provider cache. Provider engines stay
+in the `external.llm` Plugin.
 
 ### Node
 
@@ -567,39 +578,63 @@ unreachable from a graph. A trusted private destination comes from operator
 configuration only; a node, a graph and a Workspace can never widen it.
 _Avoid_: egress broker, network policy, sandbox network
 
+### Task
+
+Something a person sets out to do, named the way they would say it: `Read
+text from a document`, `Extract structured data`, `Put place names on the
+map`. A Task lists the nodes that do it, in the order a Graph usually uses
+them, and the Service contracts whose Provider nodes are its engines, so a new
+engine Plugin joins its Task without an edit. Tasks are code-defined in
+`apps/api/src/grafy_api/catalog_packs.py`; a Plugin never declares one. A node
+may belong to several Tasks, and every listed node belongs to at least one.
+A Task may also name an assembly: some of its nodes and the wires between
+them, checked against the nodes' real ports at startup. The Nodes tab draws
+the assembly with an engine and a file slot in front of each open required
+input, lets a person drag one node out or place the whole assembly wired, and
+`list_tasks` returns its wiring.
+The Nodes tab and Add node browse by Task. Tasks govern discovery only: they
+never enter a Graph document, a fingerprint or a result.
+_Avoid_: job, recipe, use case, workflow
+
+### Area
+
+One of a short fixed list that Tasks sit in for browsing: Documents, AI, Maps
+& GIS, Tables, Images, Quality, Graph building. An Area is a field on a Task,
+not a grouping of its own; only app code adds one.
+_Avoid_: category, domain, section
+
 ### Pack
 
-A code-defined, task-oriented discovery bundle, shown in the Workbench as a
-Tool pack: a curated set of steps and engines managed per Workspace (for
-example `Essentials`, `Document OCR`, `Maps & GIS`, or `Historical Map
-Toponyms`). A Pack groups explicit node operator ids across one or more
-builtin families and Plugins and may automatically include every enabled
-Provider node satisfying declared Service contracts. Deployment configuration
-(`GRAFY_CATALOG_CONFIG`) sets the default subscriptions for new Workspaces and
-deployment-wide Pack or operator-id disablement. Only Workspace owners
-subscribe or unsubscribe Packs through `manage_packs`, except `always_on`
-Packs (`Essentials` is always on). Packs govern discovery only: hiding a node
-or unsubscribing a Pack sets `catalog_visible: false` without removing the
-node from the registry. Subscriptions change the picker and leave stored
-Graphs, execution, and result identity intact; they never break existing saved
-Projects and never enter node fingerprints.
+A code-defined bundle of Tasks, shown in the Workbench as a Tool pack: the
+switch a Workspace turns on to see them (for example `Essentials`, `Document
+OCR`, `Maps & GIS`, or `Historical Map Toponyms`). A Pack groups nothing by
+itself; its nodes are its Tasks' nodes and engines, from any builtin families
+and Plugins. Deployment configuration (`GRAFY_CATALOG_CONFIG`) sets the
+default subscriptions for new Workspaces and deployment-wide Pack or
+operator-id disablement. Only Workspace owners subscribe or unsubscribe Packs
+through `manage_packs`, except `always_on` Packs (`Essentials` is always on).
+Packs govern discovery only: hiding a node or unsubscribing a Pack sets
+`catalog_visible: false` without removing the node from the registry, and a
+Task whose Packs are all off is not offered. Subscriptions change the picker
+and leave stored Graphs, execution, and result identity intact; they never
+break existing saved Projects and never enter node fingerprints.
 _Avoid_: plugin bundle, plugin marketplace, artifact bundle contract
 
 ### Node catalog / Add node
 
 The node registry describes every installed operator by id and version. The
 catalog lists every registered node from the builtin families and Plugins
-installed in this deployment, grouped for browsing into the Workspace's
-subscribed Packs, plus client-synthesized sibling Graph call nodes and Graph
-boundary nodes (`Graph input` / `Graph output`, gated by the `subgraphs`
-Pack). Saved Graphs resolve their nodes against that registry, including steps
+installed in this deployment, grouped for browsing by Area and Task over the
+Workspace's subscribed Packs, plus client-synthesized sibling Graph call nodes
+and Graph boundary nodes (`Graph input` / `Graph output`, gated by the
+`subgraphs` Pack and filed under the Task that offers reusing Graphs). Saved Graphs resolve their nodes against that registry, including steps
 hidden from Add node. Every registered node remains present in the Workspace
 catalog response even when hidden by deployment configuration or Pack
 subscriptions (`catalog_visible: false`), so existing saved Projects hydrate
 and run cleanly. An operator id absent from the deployment registry is a
 compile error.
 
-Grafy's builtin families contain broadly reusable, dependency-light, vendor-neutral operations: Image, Sequence, Value, Text, Schema, Table, File, and OCR. A builtin artifact type must have precise, producer-neutral meaning and be independently reusable. A builtin node must be broadly reusable, deterministic, dependency-light, and must not duplicate projection, conversion, mapping, or other edge/runtime behavior.
+Grafy's builtin families contain broadly reusable, dependency-light, vendor-neutral operations: Image, Sequence, Value, Text, Schema, Extract, Table, File, and OCR. A builtin artifact type must have precise, producer-neutral meaning and be independently reusable. A builtin node must be broadly reusable, deterministic, dependency-light, and must not duplicate projection, conversion, mapping, or other edge/runtime behavior.
 Image owns the producer-neutral `image.raster@1` artifact, its storage writer, and the deterministic decode that turns a `file.png@1` or `file.tiff@1` artifact into a raster. Table owns
 the producer-neutral `table.data@1` artifact: stable ordered columns with
 duplicate-friendly display titles, declared value types, and rectangular rows
@@ -607,15 +642,15 @@ keyed by column id, plus generic Markdown table extraction (`table.extract_from_
 
 Sequence provides `Collect<T>`, Count, Slice, and Pick item; image- and
 text-specific collectors are not separate builtin nodes. Schema provides one
-recursive JSON Schema Builder, and the LLM Plugin provides deterministic
-prompt-message construction; provider-backed execution stays in the
+recursive JSON Schema Builder. Extract turns text, images, PDFs, and table
+rows into schema-checked JSON; provider-backed execution stays in the
 `external.llm` Plugin. Plugin families provide vendor/gateway providers, heavy
 native-dependency domains, and experimental project-specific vertical pipelines
 through the same registry as the builtin families.
 
 ### Service contract
 
-A nominal protocol under `grafy_core.contracts` registered with an id, version and title (such as `DocumentOcr` / `ocr.document@1`, `TextBoxDetector` / `ocr.box_detector@1`, and `CropTextReader` / `ocr.crop_reader@1`). A class implements the contract only by subclassing it; a matching method name is not enough. The object that satisfies it is built while a consumer runs and is gone when that computation ends. It is never an artifact: it is never stored, never logged, and never part of metadata. Contracts whose consumers cache per-tile or per-crop calls expose `cache_identity()` returning deployment, optional immutable revision, and request options; a `None` revision bypasses the provider cache.
+A nominal protocol under `grafy_core.contracts` registered with an id, version and title (such as `DocumentOcr` / `ocr.document@1`, `TextBoxDetector` / `ocr.box_detector@1`, `CropTextReader` / `ocr.crop_reader@1`, and `StructuredExtractor` / `extract.structured@1`). A class implements the contract only by subclassing it; a matching method name is not enough. The object that satisfies it is built while a consumer runs and is gone when that computation ends. It is never an artifact: it is never stored, never logged, and never part of metadata. Contracts whose consumers cache per-tile or per-crop calls expose `cache_identity()` returning deployment, optional immutable revision, and request options; a `None` revision bypasses the provider cache.
 _Avoid_: DI service, capability provider object
 
 ### Service port
@@ -624,22 +659,39 @@ A node input or output typed as a service contract (or, on an output, a class
 that subclasses one). It carries contract keys, not an artifact type, and on a
 service output carries contract-scoped declared features. Its type identity is
 a service contract key. A service output feeds only a compatible service
-input, and the reverse. A node with a service output has no input ports,
-exactly one service output port, and implements one service contract in v1.
-The planner never plans a service node; the consumer's runner builds the
-connected provider in-process and validates any `RequiresServiceFeature`
-optional outputs generically. An Agent tool never offers a service input to
-the model; it leaves that input to the Graph.
+input, and the reverse. A node with a service output declares no artifact input
+ports, has exactly one service output port, and implements one service contract
+in v1; its scalar settings may still be fed through derived `config.<field>`
+ports. The planner never plans a service node itself, though it walks through
+one to schedule any stale upstream node feeding its `config.<field>` settings;
+the consumer's runner builds the connected provider in-process and validates
+any `RequiresServiceFeature` optional outputs generically. An Agent tool never
+offers a service input to the model; it leaves that input to the Graph.
 _Avoid_: OutPort/InPort for services
 
 ### Provider node
 
-A node with no input ports and a single service output implementing one
-contract in v1. It has no artifact inputs. Its config and node-scoped secrets
-shape the live object the consumer's runner builds in-process. The planner
-never schedules it. Its config and key enter the consumer's fingerprint
-through `upstream_fingerprints`.
+A node with no declared input ports and a single service output implementing one
+contract in v1. Its scalar config fields may be bound as single-value
+`config.<field>` inputs from an upstream node or a Library `Origin`. Its
+resolved config and node-scoped secrets shape the live object the consumer's
+runner builds in-process. The planner never schedules it, but walks through its
+`config.<field>` connections when planning a consumer. Its config, wired
+settings, and key enter the consumer's fingerprint through
+`upstream_fingerprints`.
 _Avoid_: capability node, OCR vendor node as a synonym for every provider
+
+### Config input port
+
+A derived single-value optional input port (`config.<field>`) automatically
+exposed from a node's scalar `NodeConfig` fields (`scalar.text@1`,
+`scalar.integer@1`, `scalar.number@1`, `scalar.boolean@1`), excluding secrets,
+credential dependencies, egress-affecting fields, shape-driving fields, and
+hidden/complex fields. It works identically on operator nodes and provider
+nodes, accepts either an upstream edge or a Library `Origin` (never `MAP`),
+and overlays the materialized scalar onto the saved config before Pydantic
+validation. Config input ports stay separate from declared `input_ports` and
+are never exposed as Agent tool arguments.
 
 ### TIFF text regions
 
@@ -721,9 +773,9 @@ the contract.
 
 Ordered sequence consumers that need cross-item context receive a `direct` MANY
 input and execute once. `map` is reserved for invocations whose items are
-independent; it never assembles items into one value, so mapping prompt messages
-into a completion runs one single-message conversation per message rather than
-building one conversation. Node results are whole-node entries in the result
+independent; it never assembles items into one value. Mapping a sequence of
+pages into one reader runs one read per page rather than handing the reader
+the whole sequence at once. Node results are whole-node entries in the result
 store; each finished item is also remembered on its own (see Result store), so a
 mapped step that stopped or failed part way reads only its unfinished items when
 it runs again.

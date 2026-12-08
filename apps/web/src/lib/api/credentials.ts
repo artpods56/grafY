@@ -51,6 +51,29 @@ export function updateCredential(
   );
 }
 
+export function listCredentialFieldOptions(
+  workspaceId: string,
+  id: string,
+  fieldName: string,
+) {
+  return request<Schemas["NodeFieldOptionsResponse"]>(
+    "GET",
+    `${credentialsPath(workspaceId)}/${encodeURIComponent(id)}/field-options/${encodeURIComponent(fieldName)}`,
+  );
+}
+
+export function listCandidateCredentialFieldOptions(
+  workspaceId: string,
+  fieldName: string,
+  body: Schemas["VerifyCandidateCredentialRequest"],
+) {
+  return request<Schemas["NodeFieldOptionsResponse"]>(
+    "POST",
+    `${credentialsPath(workspaceId)}/field-options/${encodeURIComponent(fieldName)}`,
+    { body },
+  );
+}
+
 export function deleteCredential(workspaceId: string, id: string) {
   return request<void>(
     "DELETE",

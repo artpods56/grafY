@@ -18,7 +18,9 @@ export const workbenchStyles = stylex.create({
   },
   emptyCanvas: {
     position: "absolute",
+    // The open docked panel covers the canvas's start edge: centre in the rest.
     inset: 0,
+    insetInlineStart: "var(--grafy-side-panel-width, 0px)",
     display: "grid",
     placeItems: "center",
     pointerEvents: "none",

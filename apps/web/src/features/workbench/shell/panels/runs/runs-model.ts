@@ -1,4 +1,11 @@
-import { formatDate, formatRelative, t, type MessageKey } from "@/lib/i18n";
+import {
+  formatDate,
+  formatDuration,
+  formatElapsed,
+  formatRelative,
+  t,
+  type MessageKey,
+} from "@/lib/i18n";
 import type { Run, RunStatus } from "@/lib/api";
 
 import { failureCopy, type FailureCopy } from "../../run/failure-copy";
@@ -42,6 +49,12 @@ export interface RunRow {
   readonly by: string;
   readonly when: string;
   readonly duration: string | null;
+  /** Exact finished duration in ms (null while active or invalid timestamps). */
+  readonly durationMs: number | null;
+  /** Live elapsed duration string while active, null once finished. */
+  readonly elapsed: string | null;
+  readonly startedAtMs: number;
+  readonly finishedAtMs: number | null;
   /** The day an Earlier row is grouped under. */
   readonly day: string;
   /** The steps it asked for (empty = all out of date). */
@@ -78,6 +91,7 @@ export interface RunsModel {
   /** Earlier rows, by day, newest first. */
   readonly earlier: readonly {
     readonly day: string;
+    readonly maxDurationMs: number;
     readonly rows: readonly RunRow[];
   }[];
   readonly empty: boolean;
@@ -145,28 +159,28 @@ export function runFailure(
   );
 }
 
-/** "12 s", "3 min", "2 h"; null while still running. */
-export function runDuration(
+/** Exact finished duration in ms; null while still running or invalid. */
+export function runDurationMs(
   run: Pick<Run, "created_at" | "finished_at">,
-): string | null {
+): number | null {
   if (run.finished_at === null) return null;
   const ms = Date.parse(run.finished_at) - Date.parse(run.created_at);
   if (!Number.isFinite(ms) || ms < 0) return null;
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) return t("runs.duration.seconds", { count: seconds });
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return t("runs.duration.minutes", { count: minutes });
-  return t("runs.duration.hours", { count: Math.round(minutes / 60) });
+  return ms;
 }
 
-/** How long an active Run has been going: "12 s", "3 min" (no ETA). */
+/** "765ms", "3.5s", "12s", "2m 14s", "1h 3m"; null while still running. */
+export function runDuration(
+  run: Pick<Run, "created_at" | "finished_at">,
+): string | null {
+  const ms = runDurationMs(run);
+  return ms === null ? null : formatDuration(ms);
+}
+
+/** How long an active Run has been going in whole seconds: "0s", "12s", "3m". */
 export function runElapsed(run: Pick<Run, "created_at">, now: number): string {
   const ms = now - Date.parse(run.created_at);
-  const seconds = Number.isFinite(ms) ? Math.max(1, Math.round(ms / 1000)) : 1;
-  if (seconds < 60) return t("runs.duration.seconds", { count: seconds });
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return t("runs.duration.minutes", { count: minutes });
-  return t("runs.duration.hours", { count: Math.round(minutes / 60) });
+  return formatElapsed(Number.isFinite(ms) && ms > 0 ? ms : 0);
 }
 
 /** "57 of 200 pages · 3 min" for each working mapped step of an active Run. */
@@ -186,9 +200,13 @@ export function runItems(
 
 export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
   const status = STATUS[run.status as RunStatusName] ?? STATUS.failed;
+  const active = isActiveRun(run);
+  const startedAtMs = Date.parse(run.created_at);
+  const finishedAtMs = run.finished_at ? Date.parse(run.finished_at) : null;
+  const durationMs = runDurationMs(run);
   return {
     id: run.id,
-    active: isActiveRun(run),
+    active,
     tone: status.tone,
     statusWord: t(status.key),
     what: runWhat(run, input.nodeTitles),
@@ -198,7 +216,14 @@ export function runRow(run: Run, input: Omit<RunsModelInput, "runs">): RunRow {
         : null,
     by: runBy(run, input.currentUserId),
     when: formatRelative(run.created_at, input.now),
-    duration: runDuration(run),
+    duration: durationMs === null ? null : formatDuration(durationMs),
+    durationMs,
+    elapsed: active ? runElapsed(run, input.now) : null,
+    startedAtMs: Number.isFinite(startedAtMs) ? startedAtMs : input.now,
+    finishedAtMs:
+      finishedAtMs !== null && Number.isFinite(finishedAtMs)
+        ? finishedAtMs
+        : null,
     day: formatDate(run.created_at),
     targetIds: run.targets
       .filter((target) => target.call_path.length === 0)
@@ -223,12 +248,17 @@ export function runsModel(input: RunsModelInput): RunsModel {
       : input.runs;
   const rows = runs.map((run) => runRow(run, input));
   const now = rows.filter((row) => row.active);
-  const earlier: { day: string; rows: RunRow[] }[] = [];
+  const earlier: { day: string; maxDurationMs: number; rows: RunRow[] }[] = [];
   for (const row of rows) {
     if (row.active) continue;
+    const ms = row.durationMs ?? 0;
     const last = earlier.at(-1);
-    if (last && last.day === row.day) last.rows.push(row);
-    else earlier.push({ day: row.day, rows: [row] });
+    if (last && last.day === row.day) {
+      last.rows.push(row);
+      if (ms > last.maxDurationMs) last.maxDurationMs = ms;
+    } else {
+      earlier.push({ day: row.day, maxDurationMs: ms, rows: [row] });
+    }
   }
   return { now, earlier, empty: rows.length === 0 };
 }
@@ -243,11 +273,15 @@ export interface ChangedStep {
   readonly current: boolean;
   /** The output Review opens; null when it has no reviewable output. */
   readonly port: string | null;
+  /** Completion timestamp in ms (`recorded_at`), when returned by history. */
+  readonly recordedAtMs: number | null;
 }
 
 /**
  * The steps whose output a Run changed (§7.3 Expand): each step's newest
  * history entry recorded by that Run, in the order the steps are given.
+ * Note: `created_at` includes queue time, history keeps at most 20 entries per
+ * step, and already up-to-date steps record no entry.
  */
 export function changedSteps(
   runId: string,
@@ -262,6 +296,7 @@ export function changedSteps(
         readonly id: string;
         readonly run_id: string | null;
         readonly current: boolean;
+        readonly recorded_at?: string;
       }[]
     >
   >,
@@ -272,6 +307,9 @@ export function changedSteps(
       (candidate) => candidate.run_id === runId,
     );
     if (!entry) return [];
+    const parsed = entry.recorded_at
+      ? Date.parse(entry.recorded_at)
+      : Number.NaN;
     return [
       {
         nodeId: step.nodeId,
@@ -279,7 +317,22 @@ export function changedSteps(
         entryId: entry.id,
         current: entry.current,
         port: step.reviewPort,
+        recordedAtMs: Number.isFinite(parsed) ? parsed : null,
       },
     ];
   });
+}
+
+/** Three crisp axis ticks for a run's completion timeline (0s, mid, end). */
+export function timelineTicks(
+  spanMs: number,
+): readonly { readonly label: string; readonly pct: number }[] {
+  if (!Number.isFinite(spanMs) || spanMs <= 0) {
+    return [{ label: "0s", pct: 0 }];
+  }
+  return [
+    { label: "0s", pct: 0 },
+    { label: formatDuration(spanMs / 2), pct: 50 },
+    { label: formatDuration(spanMs), pct: 100 },
+  ];
 }

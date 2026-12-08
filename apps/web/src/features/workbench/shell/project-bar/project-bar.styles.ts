@@ -112,13 +112,15 @@ export const projectBarStyles = stylex.create({
     display: "flex",
     alignItems: "center",
   },
+  /* The Y's box: 2px less on its end, so the first chevron sits as far from
+   * it as every crumb's chevron sits from its own name (see `trigger`). */
   home: {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
-    width: "40px",
     height: "32px",
+    paddingInline: "4px 2px",
     borderRadius: tokens.radiusSm,
     color: tokens.colorTextEmphasis,
     textDecoration: "none",
@@ -142,14 +144,28 @@ export const projectBarStyles = stylex.create({
     alignItems: "center",
     gap: tokens.space1,
   },
+  crumbAlways: { display: "inline-flex" },
+  /** The row's item fills a `MenuRow`, leaving the ⋯ its end. */
+  rowItem: { flex: 1, minWidth: 0 },
+  /*
+   * A crumb: `› Name`. Even rhythm along the bar: the chevron's own ~4.5px of
+   * empty box plus the 8px gap puts its name ~12.5px away, and the bar's 4px
+   * gap plus the 4px net end spacing plus that same ~4.5px puts the next
+   * chevron ~12.5px away too. The hover/focus plate bleeds outward via
+   * negative inline margins (`-4px` start, `-2px` end) so the chevron has
+   * breathing room inside the plate (even when rotated to `v`) without
+   * disturbing the resting rhythm.
+   */
   trigger: {
     display: "inline-flex",
     alignItems: "center",
-    gap: tokens.space1,
+    gap: tokens.space2,
     minWidth: 0,
     height: "32px",
-    paddingInline: tokens.space2,
-    margin: 0,
+    paddingInline: "4px 6px",
+    marginBlock: 0,
+    marginInlineStart: "-4px",
+    marginInlineEnd: "-2px",
     borderWidth: 0,
     borderRadius: tokens.radiusSm,
     backgroundColor: {
@@ -176,17 +192,48 @@ export const projectBarStyles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
-  nameField: {
-    width: "min(320px, 40vw)",
-  },
   truncate: {
     overflow: "hidden",
     textOverflow: "ellipsis",
     maxWidth: "200px",
   },
+  crumbChevron: {
+    flexShrink: 0,
+    color: tokens.colorSubtle,
+    transitionProperty: "transform",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  crumbChevronOpen: {
+    transform: "rotate(90deg)",
+    color: tokens.colorText,
+  },
   menuCaret: {
     flexShrink: 0,
     color: tokens.colorMuted,
+  },
+  /*
+   * The breadcrumbs reach at least to the side panel's edge, and the
+   * Canvas | Review switch ends there (4px short of it, inside the panel's
+   * column). The bar's 8px start padding plus this width lands on that edge;
+   * longer crumbs push the switch right instead of overlapping it.
+   */
+  crumbs: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    minWidth:
+      "calc(var(--grafy-rail-width, 0px) + var(--grafy-side-panel-width, 0px) - 12px)",
+    transitionProperty: "min-width",
+    transitionDuration: "var(--grafy-side-panel-duration, 0ms)",
+    transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
+  },
+  modeSlot: {
+    display: "flex",
+    marginInlineStart: "auto",
+    paddingInlineStart: tokens.space2,
   },
   spacer: {
     flex: 1,

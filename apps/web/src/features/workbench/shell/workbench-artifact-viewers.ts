@@ -16,6 +16,7 @@ import {
   withViewerEdgeRoute,
   withViewerLayout,
   withViewerMode,
+  withViewerTitle,
   withoutViewer,
   withoutViewerBinding,
 } from "../artifacts/artifact-viewer-edits";
@@ -172,6 +173,15 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
     [commitArtifactViewers],
   );
 
+  const updateArtifactViewerTitle = React.useCallback(
+    (nodeId: string, title: string | null) => {
+      commitArtifactViewers((current) =>
+        withViewerTitle(current, nodeId, title),
+      );
+    },
+    [commitArtifactViewers],
+  );
+
   const updateArtifactViewerActivity = React.useCallback(
     (nodeId: string, activity: ArtifactViewerActivity | null) => {
       if (!activity) {
@@ -308,5 +318,6 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
     updateArtifactViewerEdgeRoute,
     updateArtifactViewerLayout,
     updateArtifactViewerMode,
+    updateArtifactViewerTitle,
   };
 }

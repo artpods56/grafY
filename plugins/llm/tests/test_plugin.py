@@ -15,7 +15,7 @@ from grafy_core.plugins import (
     PluginRegistry,
 )
 from grafy_core.ports.node_secrets import ResolvedNodeSecret
-from grafy_plugin_llm.openai_compatible import (
+from grafy_plugin_llm.openai_client import (
     list_openai_compatible_models,
     list_openai_compatible_vision_models,
 )
@@ -33,8 +33,7 @@ def test_manifest_loader_target_preserves_system_identity_and_freezes() -> None:
     assert {registration.key for registration in LLM.nodes} == {
         ("llm.crop_reader.provider", 1),
         ("llm.ocr.provider", 1),
-        ("llm.openai_compatible.chat_completion", 1),
-        ("prompt.message.create", 2),
+        ("llm.structured_extractor.provider", 1),
     }
     assert "grafy-core==0.1.0" in (requires("grafy-plugin-llm") or [])
 
@@ -44,7 +43,7 @@ def test_llm_nodes_offer_their_model_field_as_dynamic_options() -> None:
     expected_providers = {
         "llm.ocr.provider": list_openai_compatible_vision_models,
         "llm.crop_reader.provider": list_openai_compatible_vision_models,
-        "llm.openai_compatible.chat_completion": list_openai_compatible_models,
+        "llm.structured_extractor.provider": list_openai_compatible_models,
     }
     for operator_id, expected_provider in expected_providers.items():
         registration = nodes_by_id[operator_id]

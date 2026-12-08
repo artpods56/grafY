@@ -22,7 +22,7 @@ export function rememberFieldOptions(
   key: string,
   result: NodeFieldOptions,
 ): void {
-  if (result.status !== "ok") return;
+  if (result.status !== "ok" || result.curated) return;
   if (optionCache.has(key)) {
     optionCache.delete(key);
   } else if (optionCache.size >= MAX_CACHED_FIELDS) {
@@ -35,6 +35,46 @@ export function rememberFieldOptions(
 /** Test hook: the cache outlives one mount, so cases have to separate. */
 export function clearFieldOptionCache(): void {
   optionCache.clear();
+}
+
+type ListingRequest = {
+  key: string;
+  includeAll: boolean;
+  useCache: boolean;
+  refresh: boolean;
+};
+
+type ListingState =
+  | { kind: "idle" }
+  | { kind: "loading"; request: ListingRequest }
+  | { kind: "loaded"; request: ListingRequest; result: NodeFieldOptions }
+  | { kind: "error"; request: ListingRequest; message: string };
+
+type ListingAction =
+  | { kind: "reset" }
+  | { kind: "load"; request: ListingRequest }
+  | { kind: "loaded"; request: ListingRequest; result: NodeFieldOptions }
+  | { kind: "error"; request: ListingRequest; message: string };
+
+type ListingEffect = { kind: "list"; request: ListingRequest };
+
+export function fieldOptionsListingReducer(
+  state: ListingState,
+  action: ListingAction,
+  exec: (effect: ListingEffect) => void,
+): ListingState {
+  switch (action.kind) {
+    case "reset":
+      return { kind: "idle" };
+    case "load":
+      exec({ kind: "list", request: action.request });
+      return { kind: "loading", request: action.request };
+    case "loaded":
+    case "error":
+      return state.kind === "loading" && state.request === action.request
+        ? action
+        : state;
+  }
 }
 
 /**
