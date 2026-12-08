@@ -31,6 +31,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
+import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -1432,6 +1433,9 @@ export function CellCardShell({
                 titleCancelRef.current = false;
                 return;
               }
+              // The feedback picker's focus grab is not a person leaving the
+              // title: keep the draft uncommitted so it can be the target.
+              if (isFeedbackFrozen()) return;
               titleEditor.onCommit();
             }}
             {...stylex.props(s.titleInput)}

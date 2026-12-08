@@ -12,6 +12,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { createUuid } from "../../authoring/uuid";
@@ -1280,7 +1281,12 @@ function PrimitiveListControl({
         setDraft(event.currentTarget.value);
         setInvalid(false);
       }}
-      onBlur={() => commit(draft, kind)}
+      onBlur={() => {
+        // The feedback picker's focus grab is not a person leaving the
+        // field: keep the draft uncommitted so it can be the target.
+        if (isFeedbackFrozen()) return;
+        commit(draft, kind);
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();

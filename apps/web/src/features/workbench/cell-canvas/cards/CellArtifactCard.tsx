@@ -24,6 +24,7 @@ import {
 import useSWR from "swr";
 
 import { IconButton } from "@/components/ui/button";
+import { isFeedbackFrozen } from "@/features/feedback/use-feedback-freeze";
 import { artifactTypeColor } from "@/features/workbench/config-ui/nodes.css";
 import { COLLECTION_PORT } from "@/features/workbench/authoring/collection-spec";
 import {
@@ -1607,6 +1608,9 @@ function LiveCardText({
             skipNextBlurRef.current = false;
             return;
           }
+          // The feedback picker's focus grab is not a person leaving the
+          // editor: keep the draft uncommitted so it can be the target.
+          if (isFeedbackFrozen()) return;
           const next = event.relatedTarget;
           if (
             event.currentTarget.contains(next) ||
