@@ -184,7 +184,7 @@ export const shell = {
   "help.gesture.addArea": "Add an area to the selection",
   "help.gesture.addArea.keys": "{shift}+drag",
   "help.gesture.pan": "Pan",
-  "help.gesture.pan.keys": "Scroll, Space+drag or middle drag",
+  "help.gesture.pan.keys": "Scroll, right drag or Space+drag",
   "help.gesture.zoom": "Zoom",
   "help.gesture.zoom.keys": "{mod}+scroll or pinch",
 

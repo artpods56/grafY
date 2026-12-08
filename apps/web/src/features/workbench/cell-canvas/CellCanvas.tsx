@@ -465,6 +465,14 @@ function detachGestureListeners(slot: {
 }
 
 /**
+ * Text a person can copy, paste or spell-check: the right button keeps the
+ * browser's menu there and does not pan. The canvas menu trigger
+ * (`shell/canvas-menu/canvas-menu-target.ts`) uses the same list.
+ */
+const NATIVE_MENU_SELECTOR =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+
+/**
  * Where Space is not the pan key: text entry, the controls Space presses,
  * and any dialog or menu over the canvas.
  */
@@ -1919,7 +1927,9 @@ export function CellCanvas({
 
   const onRootPointerDown = React.useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0 && event.button !== 1) return;
+      if (event.button !== 0 && event.button !== 1 && event.button !== 2) {
+        return;
+      }
       if (isTouch(event)) {
         // Selection survives a finger pan; only a tap clears it.
         dispatch(touchDownAction(event, null));
@@ -1928,8 +1938,8 @@ export function CellCanvas({
       const layout = layoutRef.current;
       if (!layout) return;
       // The middle button would start the browser's autoscroll, and a drag
-      // would select page text.
-      if (event.button === 1 || event.shiftKey) event.preventDefault();
+      // with either side button or Shift would select page text.
+      if (event.button !== 0 || event.shiftKey) event.preventDefault();
       const held = store.getSelection();
       dispatch({
         kind: "canvasPress",
@@ -1947,12 +1957,21 @@ export function CellCanvas({
     [dispatch, handTool, screenToWorld, store, touchDownAction],
   );
 
-  // The middle button pans from anywhere on the canvas, a card's own fields
-  // and buttons included: they stop the presses they handle before the root
-  // sees them, so it is taken on the way down.
+  // The middle and right buttons pan from anywhere on the canvas, a card's
+  // own buttons included: they stop the presses they handle before the root
+  // sees them, so these are taken on the way down. A text field keeps the
+  // right button for the browser's own menu.
   const onRootPointerDownCapture = React.useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (event.button !== 1 || isTouch(event)) return;
+      if (isTouch(event)) return;
+      if (event.button !== 1 && event.button !== 2) return;
+      if (
+        event.button === 2 &&
+        event.target instanceof Element &&
+        event.target.closest(NATIVE_MENU_SELECTOR)
+      ) {
+        return;
+      }
       event.stopPropagation();
       onRootPointerDown(event);
     },

@@ -276,6 +276,59 @@ describe("CellCanvas", () => {
     ]);
   });
 
+  it.each([
+    [
+      "a control that keeps its presses",
+      "button",
+      "translate3d(25px, 5px, 0) scale(1)",
+    ],
+    [
+      "a text field, which keeps its own menu",
+      "textarea",
+      "translate3d(0px, 0px, 0) scale(1)",
+    ],
+  ])("right-drags from %s", (_name, selector, expected) => {
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      children: (
+        <>
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            field
+          </button>
+          <textarea onPointerDown={(event) => event.stopPropagation()} />
+        </>
+      ),
+    });
+    const target = container.querySelector(selector)!;
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    const down = new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 11,
+      button: 2,
+    });
+    React.act(() => {
+      target.dispatchEvent(down);
+    });
+    React.act(() => {
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 11,
+          clientX: 25,
+          clientY: 5,
+        }),
+      );
+    });
+    React.act(() => {
+      window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 11 }));
+    });
+    expect(world.style.transform).toBe(expected);
+    expect(down.defaultPrevented).toBe(selector === "button");
+  });
+
   it("pans with the middle button from a control that keeps its presses", () => {
     const { container } = mountCanvas({
       autoFitOnMount: false,

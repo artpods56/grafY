@@ -187,6 +187,22 @@ describe("useCanvasMenuTrigger", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it("opens nothing after a right drag and eats the contextmenu that trails it", () => {
+    const { onOpen } = renderTrigger();
+    pointer(el(".viewport"), "pointerdown", { x: 100, y: 80 });
+    pointer(document.body, "pointerup", { x: 180, y: 120 });
+    const late = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    React.act(() => {
+      el(".outside").dispatchEvent(late);
+    });
+    expect(late.defaultPrevented).toBe(true);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("prevents a trailing contextmenu fired after pointerup on a body portal", () => {
     const { onOpen } = renderTrigger();
 
