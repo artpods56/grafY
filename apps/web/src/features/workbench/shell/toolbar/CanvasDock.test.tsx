@@ -24,7 +24,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function renderDock(context: CommandContext) {
+function renderDock(context: CommandContext, handTool = false) {
   const handlers: Record<string, ReturnType<typeof vi.fn>> = {};
   const spy = new Proxy(handlers, {
     get: (target, key: string) => (target[key] ??= vi.fn()),
@@ -38,6 +38,7 @@ function renderDock(context: CommandContext) {
     root.render(
       <CanvasDock
         commands={commands}
+        handTool={handTool}
         pickerOpen={false}
         cleanupWrapRef={React.createRef()}
       />,
@@ -70,6 +71,7 @@ describe("CanvasDock", () => {
   it("adds and arranges with nothing held", () => {
     const { dock, handlers } = renderDock(testContext());
     expect(buttonNames(dock)).toEqual([
+      "Hand tool",
       "Add step",
       "Add files",
       "Note and shapes",
@@ -77,6 +79,23 @@ describe("CanvasDock", () => {
     ]);
     React.act(() => button(dock, "Add step").click());
     expect(handlers["canvas.addStep"]).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns the Hand tool on, and off again while it is pressed", () => {
+    const off = renderDock(testContext());
+    const hand = button(off.dock, "Hand tool");
+    expect(hand.getAttribute("aria-pressed")).toBe("false");
+    React.act(() => hand.click());
+    expect(off.handlers["canvas.handTool"]).toHaveBeenCalledTimes(1);
+
+    document.body.replaceChildren();
+    const on = renderDock(testContext(), true);
+    const pressed = button(on.dock, "Hand tool");
+    expect(pressed.getAttribute("aria-pressed")).toBe("true");
+    React.act(() => pressed.click());
+    expect(on.handlers["canvas.selectTool"]).toHaveBeenCalledTimes(1);
+    // Handlers are made when first run: Hand tool never was.
+    expect(on.handlers["canvas.handTool"]).toBeUndefined();
   });
 
   it("disables the adds on a read-only Graph and says why", () => {
@@ -91,6 +110,7 @@ describe("CanvasDock", () => {
     );
     expect(dock.textContent).toContain("2 selected");
     expect(buttonNames(dock)).toEqual([
+      "Hand tool",
       "Run 2 steps",
       "Group into a list",
       "Tidy up",
@@ -106,7 +126,8 @@ describe("CanvasDock", () => {
     const { dock } = renderDock(
       testContext([cardFacts({ kind: "file", downloadable: true })]),
     );
-    expect(buttonNames(dock).slice(0, 3)).toEqual([
+    expect(buttonNames(dock).slice(0, 4)).toEqual([
+      "Hand tool",
       "Add next step",
       "Use in a step…",
       "Open large",
