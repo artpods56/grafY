@@ -4,6 +4,8 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { NodeRegistry, NodeSpec } from "@/lib/api";
+import { nodeSpecFixture, packFixture, taskFixture } from "../../test-fixtures";
 import { canvasMenuTarget, wantsNativeMenu } from "./canvas-menu-target";
 import type { CanvasMenuRequest } from "./canvas-menu-target";
 import { CanvasContextMenu, selectionMenuIds } from "./CanvasContextMenu";
@@ -399,14 +401,95 @@ describe("useCanvasMenuTrigger", () => {
   });
 });
 
+function testRegistry(): NodeRegistry {
+  return {
+    areas: [
+      { slug: "documents", title: "Documents" },
+      { slug: "tables", title: "Tables" },
+    ],
+    tasks: [
+      taskFixture({
+        slug: "read_document",
+        area: "documents",
+        title: "Read text from a document",
+        operator_ids: ["ocr.read"],
+        pack_slugs: ["document_ocr"],
+      }),
+      taskFixture({
+        slug: "reshape_data",
+        area: "tables",
+        title: "Reshape data",
+        operator_ids: ["table.filter", "table.blocked"],
+        pack_slugs: ["essentials"],
+      }),
+    ],
+    packs: [
+      packFixture({ slug: "essentials", title: "Essentials" }),
+      packFixture({ slug: "document_ocr", title: "Document OCR" }),
+    ],
+    plugins: [
+      {
+        slug: "builtin",
+        title: "Built-in",
+        origin: "builtin",
+        entry_kind: "plugin",
+      },
+      {
+        slug: "ocr",
+        title: "OCR",
+        origin: "builtin",
+        entry_kind: "plugin",
+      },
+    ],
+    nodes: [
+      nodeSpecFixture({
+        operator_id: "ocr.read",
+        plugin_slug: "ocr",
+        pack_slugs: ["document_ocr"],
+        task_slugs: ["read_document"],
+        title: "Read document",
+        description: "Extract text from a scan",
+      }),
+      nodeSpecFixture({
+        operator_id: "table.filter",
+        plugin_slug: "builtin",
+        pack_slugs: ["essentials"],
+        task_slugs: ["reshape_data"],
+        title: "Filter rows",
+        description: "Keep matching rows",
+      }),
+      nodeSpecFixture({
+        operator_id: "table.blocked",
+        plugin_slug: "builtin",
+        pack_slugs: ["essentials"],
+        task_slugs: ["reshape_data"],
+        title: "Disabled step",
+        description: "Unavailable right now",
+        runnable: false,
+      }),
+    ],
+    artifact_types: [],
+    artifact_conversions: [],
+  };
+}
+
 function renderMenu(
   request: CanvasMenuRequest,
   context: CommandContext,
-): { handlers: Record<string, ReturnType<typeof vi.fn>>; labels: string[] } {
+  options: { registry?: NodeRegistry | null } = {},
+): {
+  handlers: Record<string, ReturnType<typeof vi.fn>>;
+  onAddNode: ReturnType<
+    typeof vi.fn<(spec: NodeSpec, at?: { x: number; y: number }) => void>
+  >;
+  labels: string[];
+} {
   const handlers: Record<string, ReturnType<typeof vi.fn>> = {};
   const spy = new Proxy(handlers, {
     get: (target, key: string) => (target[key] ??= vi.fn()),
   }) as CommandHandlers;
+  const onAddNode =
+    vi.fn<(spec: NodeSpec, at?: { x: number; y: number }) => void>();
   const commands = buildCommands(context, spy);
   const container = document.createElement("div");
   document.body.append(container);
@@ -417,12 +500,16 @@ function renderMenu(
       <CanvasContextMenu
         request={request}
         commands={commands}
+        registry={
+          options.registry === undefined ? testRegistry() : options.registry
+        }
         at={{ x: 40, y: 60 }}
+        onAddNode={onAddNode}
         onClose={() => undefined}
       />,
     );
   });
-  return { handlers, labels: menuLabels() };
+  return { handlers, onAddNode, labels: menuLabels() };
 }
 
 function menuLabels(): string[] {
@@ -445,20 +532,49 @@ const pane: CanvasMenuRequest = {
 };
 
 describe("CanvasContextMenu", () => {
-  it("offers the pane commands and adds a step where it was opened", () => {
-    const { handlers, labels } = renderMenu(pane, testContext());
+  it("offers the pane commands with a nested node selector that places a step where opened", () => {
+    const { onAddNode, labels } = renderMenu(pane, testContext());
     expect(labels).toEqual([
-      "Add step…",
+      "Add step",
       "Note",
       "Select all",
       "Tidy up",
       "Fit to screen",
       "Copy link to this view",
     ]);
-    React.act(() => menuItem("Add step…").click());
-    expect(handlers["canvas.addStep"]).toHaveBeenCalledWith({
-      at: { x: 40, y: 60 },
+
+    // Open Add step -> Tables -> Filter rows.
+    const addStep = menuItem("Add step");
+    expect(addStep.getAttribute("aria-haspopup")).toBe("menu");
+    React.act(() => addStep.click());
+    expect(menuLabels()).toEqual(
+      expect.arrayContaining(["All", "Documents", "Tables"]),
+    );
+
+    React.act(() => menuItem("Tables").click());
+    expect(menuLabels()).toEqual(
+      expect.arrayContaining(["Filter rows", "Disabled step"]),
+    );
+    expect(menuItem("Disabled step").getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+
+    React.act(() => menuItem("Filter rows").click());
+    expect(onAddNode).toHaveBeenCalledTimes(1);
+    expect(onAddNode).toHaveBeenCalledWith(
+      expect.objectContaining({ operator_id: "table.filter" }),
+      { x: 40, y: 60 },
+    );
+  });
+
+  it("disables Add step when the catalog is missing or editing is blocked", () => {
+    renderMenu(pane, testContext([], { registryReady: false }), {
+      registry: null,
     });
+    expect(menuItem("Add step").getAttribute("aria-disabled")).toBe("true");
+    expect(menuItem("Add step").getAttribute("title")).toBe(
+      "Wait until the steps have loaded.",
+    );
   });
 
   it("prevents the browser context menu on the popup and modal backdrop", () => {
