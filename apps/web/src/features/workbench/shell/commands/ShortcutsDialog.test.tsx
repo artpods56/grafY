@@ -4,7 +4,7 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ShortcutsDialog, shortcutRows } from "./ShortcutsDialog";
+import { ShortcutsDialog, gestureRows, shortcutRows } from "./ShortcutsDialog";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -26,6 +26,8 @@ describe("shortcutRows", () => {
         { id: "canvas.addStep", label: "Add step", keys: "A" },
         { id: "canvas.tidyUp", label: "Tidy up", keys: "⇧T" },
         { id: "canvas.zoomReset", label: "Zoom to 100%", keys: "⇧0" },
+        { id: "canvas.selectTool", label: "Select tool", keys: "V" },
+        { id: "canvas.handTool", label: "Hand tool", keys: "H" },
       ]),
     );
     const selection = sections.find((section) => section.group === "selection");
@@ -47,6 +49,18 @@ describe("shortcutRows", () => {
   });
 });
 
+describe("gestureRows", () => {
+  it("names the pointer gestures with this platform's keys", () => {
+    expect(gestureRows(true).map((row) => row.keys)).toEqual([
+      "Drag on the canvas",
+      "⇧+drag",
+      "Scroll, Space+drag or middle drag",
+      "⌘+scroll or pinch",
+    ]);
+    expect(gestureRows(false).at(-1)?.keys).toBe("Ctrl+scroll or pinch");
+  });
+});
+
 describe("ShortcutsDialog", () => {
   it("says there is no undo beyond the 10-second notices", () => {
     const container = document.createElement("div");
@@ -62,5 +76,6 @@ describe("ShortcutsDialog", () => {
       "There is no undo for canvas edits yet. Deleting and tidying offer Undo for 10 seconds.",
     );
     expect(text).toContain("Group into a list");
+    expect(text).toContain("Mouse and trackpad");
   });
 });

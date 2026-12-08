@@ -274,6 +274,8 @@ function canvasCommandStates(
     "canvas.tidyUp":
       tidyWhole || sel.cardCount > 1 ? shown(tidyEnabled, tidyReason) : HIDDEN,
     "canvas.selectAll": shown(ctx.cardCount > 0, "canvas.reason.noCards"),
+    "canvas.selectTool": shown(ctx.canvasReady),
+    "canvas.handTool": shown(ctx.canvasReady),
     "canvas.fit": shown(ctx.canvasReady),
     "canvas.zoomIn": shown(ctx.canvasReady),
     "canvas.zoomOut": shown(ctx.canvasReady),

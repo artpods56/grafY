@@ -53,6 +53,39 @@ export function shortcutRows(mac: boolean): readonly {
   })).filter((section) => section.rows.length > 0);
 }
 
+/**
+ * What the pointer does on the canvas. These are gestures, not commands, so
+ * the registry does not hold them; the dialog lists them after Canvas.
+ */
+export function gestureRows(
+  mac: boolean,
+): readonly { id: string; label: string; keys: string }[] {
+  const shift = mac ? "⇧" : t("help.key.shift");
+  const mod = mac ? "⌘" : t("help.key.ctrl");
+  return [
+    {
+      id: "select",
+      label: t("help.gesture.select"),
+      keys: t("help.gesture.select.keys"),
+    },
+    {
+      id: "addArea",
+      label: t("help.gesture.addArea"),
+      keys: t("help.gesture.addArea.keys", { shift }),
+    },
+    {
+      id: "pan",
+      label: t("help.gesture.pan"),
+      keys: t("help.gesture.pan.keys"),
+    },
+    {
+      id: "zoom",
+      label: t("help.gesture.zoom"),
+      keys: t("help.gesture.zoom.keys", { mod }),
+    },
+  ];
+}
+
 /** The keyboard shortcuts, generated from the registry (§6.1 rule 2). */
 export function ShortcutsDialog({
   open,
@@ -62,7 +95,18 @@ export function ShortcutsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const mac = useMacPlatform();
-  const sections = shortcutRows(mac);
+  const sections = shortcutRows(mac).flatMap((section) =>
+    section.group === "canvas"
+      ? [
+          section,
+          {
+            group: "pointer",
+            titleKey: "help.group.pointer" as MessageKey,
+            rows: gestureRows(mac),
+          },
+        ]
+      : [section],
+  );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="form">

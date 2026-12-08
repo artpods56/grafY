@@ -1059,6 +1059,8 @@ function WorkbenchBody({
   // --- Commands: one registry for the dock, the menu and the keys (§6) ------
 
   const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
+  /** The Hand tool: a primary press pans the canvas (H on, V off). */
+  const [handTool, setHandTool] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
   const folderInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -1414,6 +1416,8 @@ function WorkbenchBody({
         ),
       );
     },
+    "canvas.selectTool": () => setHandTool(false),
+    "canvas.handTool": () => setHandTool(true),
     "canvas.fit": () => fitCanvasView(WORKBENCH_FIT_VIEW),
     "canvas.zoomIn": () => cellCanvasHandle?.zoomIn(),
     "canvas.zoomOut": () => cellCanvasHandle?.zoomOut(),
@@ -1972,9 +1976,14 @@ function WorkbenchBody({
       ) : null}
       <CanvasHost
         canvas={
-          reviewOpen && canvas.canvasProps
-            ? { ...canvas.canvasProps, editable: false }
-            : canvas.canvasProps
+          canvas.canvasProps
+            ? {
+                ...canvas.canvasProps,
+                ...(reviewOpen ? { editable: false } : null),
+                // The phone frame has no dock to show or leave the tool.
+                handTool: handTool && !compact,
+              }
+            : null
         }
         selectionLinks={selectionLinks.context}
         discovery={canvas.discovery}
@@ -2000,6 +2009,7 @@ function WorkbenchBody({
         {compact ? null : (
           <CanvasDock
             commands={commands}
+            handTool={handTool}
             pickerOpen={libraryOpen}
             cleanupWrapRef={cleanupWrapRef}
             cleanupPopover={
