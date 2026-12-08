@@ -563,7 +563,7 @@ describe("CellOperatorCard", () => {
     expect(html).toMatch(/data-config-field="notes"[^>]*grid-row:4 \/ span 3/);
     expect(html).toContain('value="out_"');
     expect(html).toContain('type="number"');
-    expect(html).toContain("<select");
+    expect(html).toContain('role="combobox"');
     expect(html).toContain("<textarea");
     expect(html).toContain("keep it short");
     expect(html).toContain('role="switch"');

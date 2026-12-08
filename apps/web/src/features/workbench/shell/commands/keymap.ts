@@ -32,7 +32,7 @@ export function isShortcutTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return true;
   if (target.isContentEditable) return false;
   return !target.closest(
-    'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+    'input, textarea, select, [role="combobox"], [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
   );
 }
 

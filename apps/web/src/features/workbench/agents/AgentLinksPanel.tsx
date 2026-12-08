@@ -6,6 +6,7 @@ import { Trash2 } from "lucide-react";
 
 import { IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
 import { artifactTypeTitle } from "../artifacts/artifact-type-label";
 import type {
   NodeRegistry,
@@ -389,14 +390,22 @@ export function AgentLinksPanel({
             </fieldset>
           );
         })}
-        <select
+        <Select
+          block
           aria-label="Add a node as a tool"
           value=""
           disabled={disabled}
-          {...stylex.props(s.select)}
-          onChange={(event) => {
+          xstyle={s.select}
+          options={[
+            { value: "", label: "Add a tool…" },
+            ...toolOptions.map((entry) => ({
+              value: entry.node.id,
+              label: entry.label,
+            })),
+          ]}
+          onValueChange={(nodeId) => {
             const chosen = toolOptions.find(
-              (entry) => entry.node.id === event.currentTarget.value,
+              (entry) => entry.node.id === nodeId,
             );
             if (!chosen) return;
             onChange(
@@ -406,14 +415,7 @@ export function AgentLinksPanel({
               ),
             );
           }}
-        >
-          <option value="">Add a tool…</option>
-          {toolOptions.map((entry) => (
-            <option key={entry.node.id} value={entry.node.id}>
-              {entry.label}
-            </option>
-          ))}
-        </select>
+        />
       </section>
       <section
         aria-label="Context"
@@ -474,13 +476,38 @@ export function AgentLinksPanel({
             </div>
           );
         })}
-        <select
+        <Select
+          block
           aria-label="Add context"
           value=""
           disabled={disabled}
-          {...stylex.props(s.select)}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
+          xstyle={s.select}
+          options={[
+            { value: "", label: "Add context…" },
+            // The two groups the native list drew as headings, now rows nobody
+            // can pick.
+            ...(outputChoices.length > 0
+              ? [
+                  {
+                    value: "group:outputs",
+                    label: "Node outputs",
+                    disabled: true,
+                  },
+                ]
+              : []),
+            ...outputChoices.map((choice) => ({
+              value: `output:${choice.node.id}:${choice.port}`,
+              label: choice.label,
+            })),
+            ...(cardChoices.length > 0
+              ? [{ value: "group:cards", label: "Cards", disabled: true }]
+              : []),
+            ...cardChoices.map((choice) => ({
+              value: `card:${choice.viewer.id}`,
+              label: `Card · ${choice.artifactType}`,
+            })),
+          ]}
+          onValueChange={(value) => {
             if (!value) return;
             const [kind, ...parts] = value.split(":");
             if (kind === "output") {
@@ -497,26 +524,7 @@ export function AgentLinksPanel({
               onChange(withContext(agent, cardContext(parts.join(":"))));
             }
           }}
-        >
-          <option value="">Add context…</option>
-          <optgroup label="Node outputs">
-            {outputChoices.map((choice) => (
-              <option
-                key={`${choice.node.id}:${choice.port}`}
-                value={`output:${choice.node.id}:${choice.port}`}
-              >
-                {choice.label}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Cards">
-            {cardChoices.map((choice) => (
-              <option key={choice.viewer.id} value={`card:${choice.viewer.id}`}>
-                {`Card · ${choice.artifactType}`}
-              </option>
-            ))}
-          </optgroup>
-        </select>
+        />
         <span {...stylex.props(s.hint)}>
           Drop an artifact here to connect it
         </span>

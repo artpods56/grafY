@@ -5,6 +5,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  pickSelectOption,
+  selectTriggerByLabel,
+} from "@/components/ui/select.test-helpers";
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const mocks = vi.hoisted(() => ({
@@ -190,14 +195,15 @@ describe("WorkspaceMembersSection invitation behavior", () => {
     await act(async () => root.render(<WorkspaceMembersSection />));
     await openDialog(container);
 
-    const select =
-      document.body.querySelector<HTMLSelectElement>("form select");
-    expect(select).toBeInstanceOf(HTMLSelectElement);
-    const label = document.body.querySelector(`label[for="${select?.id}"]`);
+    const trigger = document.body.querySelector<HTMLButtonElement>(
+      'form button[role="combobox"]',
+    );
+    expect(trigger).toBeInstanceOf(HTMLButtonElement);
+    const label = document.body.querySelector(`label[for="${trigger?.id}"]`);
     expect(label?.textContent).toContain("Requested role");
     // The role description is now the control's own description, not a stray
     // span inside the label.
-    const describedBy = select?.getAttribute("aria-describedby");
+    const describedBy = trigger?.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     expect(
       [...describedBy!.split(" ")]
@@ -213,18 +219,8 @@ describe("WorkspaceMembersSection invitation behavior", () => {
     await act(async () => root.render(<WorkspaceMembersSection />));
     await openDialog(container);
 
-    const select = document.body.querySelector(
-      'select[aria-label="Role for Second User"]',
-    );
-    expect(select).toBeInstanceOf(HTMLSelectElement);
-    Object.getOwnPropertyDescriptor(
-      HTMLSelectElement.prototype,
-      "value",
-    )?.set?.call(select, "editor");
-    await act(async () => {
-      select?.dispatchEvent(new Event("change", { bubbles: true }));
-      await Promise.resolve();
-    });
+    const trigger = selectTriggerByLabel(document.body, "Role for Second User");
+    await pickSelectOption(trigger, "editor");
 
     expect(mocks.changeRole).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(

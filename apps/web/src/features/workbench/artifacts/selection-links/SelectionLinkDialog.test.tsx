@@ -5,6 +5,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactInteractionField } from "../artifact-interactions";
+import {
+  pickSelectOption,
+  selectTriggerByLabel,
+} from "@/components/ui/select.test-helpers";
 import { SelectionLinkDialog } from "./SelectionLinkDialog";
 import {
   MAX_SELECTION_LINK_MAPPINGS,
@@ -112,32 +116,27 @@ function requireButton(label: string): HTMLButtonElement {
   return found;
 }
 
-function selectByLabel(label: string): HTMLSelectElement {
-  const found = document.querySelector<HTMLSelectElement>(
-    `select[aria-label="${label}"]`,
+/** The dialog's card picker: the one control the "Show it in" field draws. */
+function cardSelect(): HTMLElement {
+  const trigger = document.querySelector<HTMLElement>(
+    '[role="dialog"] [role="combobox"]',
   );
-  if (found == null) {
-    const names = Array.from(document.querySelectorAll("select"), (select) =>
-      select.getAttribute("aria-label"),
-    );
-    throw new Error(`no select labelled ${label}; saw ${names.join(", ")}`);
-  }
-  return found;
+  if (trigger == null) throw new Error("no card select");
+  return trigger;
 }
 
-function selectWithOption(label: string): HTMLSelectElement {
-  const found = Array.from(document.querySelectorAll("select")).find((select) =>
-    Array.from(select.options).some((option) => option.text === label),
-  );
-  if (found == null) throw new Error(`no select with option ${label}`);
-  return found;
-}
-
-async function choose(select: HTMLSelectElement, value: string) {
+/** The choices a select draws, read by opening its list and closing it again. */
+async function optionTexts(trigger: HTMLElement): Promise<string[]> {
   await act(async () => {
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
+  const texts = Array.from(
+    document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+  ).map((option) => option.textContent?.trim() ?? "");
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  return texts;
 }
 
 async function clickButton(label: string) {
@@ -164,21 +163,14 @@ describe("SelectionLinkDialog", () => {
     expect(document.body.textContent).toContain(
       "Selecting a row or feature in “Parcels” shows it in another card.",
     );
-    const target = selectWithOption("Choose a card…");
-    expect(target.value).toBe("");
-    expect(Array.from(target.options, (option) => option.value)).toEqual([
-      "",
-      map.id,
-    ]);
-    expect(Array.from(target.options, (option) => option.text)).toEqual([
-      "Choose a card…",
-      "Map",
-    ]);
+    const target = cardSelect();
+    expect(target.textContent).toBe("Choose a card…");
+    expect(await optionTexts(target)).toEqual(["Choose a card…", "Map"]);
   });
 
   it("dispatches target_chosen when a card is chosen", async () => {
     const dispatch = await renderDialog(editing());
-    await choose(selectWithOption("Choose a card…"), map.id);
+    await pickSelectOption(cardSelect(), "Map");
     expect(dispatch).toHaveBeenCalledWith({
       type: "target_chosen",
       targetCardId: map.id,
@@ -192,7 +184,10 @@ describe("SelectionLinkDialog", () => {
         mappings: [{ sourceField: "parcel_id", targetField: "feature_id" }],
       }),
     );
-    await choose(selectByLabel("Field in Parcels"), "owner");
+    await pickSelectOption(
+      selectTriggerByLabel(document.body, "Field in Parcels"),
+      "Owner",
+    );
     expect(dispatch).toHaveBeenCalledWith({
       type: "mapping_changed",
       index: 0,
@@ -200,7 +195,10 @@ describe("SelectionLinkDialog", () => {
     });
 
     dispatch.mockClear();
-    await choose(selectByLabel("Field in Map"), "name");
+    await pickSelectOption(
+      selectTriggerByLabel(document.body, "Field in Map"),
+      "Name",
+    );
     expect(dispatch).toHaveBeenCalledWith({
       type: "mapping_changed",
       index: 0,
@@ -225,8 +223,13 @@ describe("SelectionLinkDialog", () => {
         ],
       }),
     );
-    expect(selectByLabel("Field in Parcels, pair 2").value).toBe("owner");
-    expect(selectByLabel("Field in Map, pair 2").value).toBe("name");
+    expect(
+      selectTriggerByLabel(document.body, "Field in Parcels, pair 2")
+        .textContent,
+    ).toBe("Owner");
+    expect(
+      selectTriggerByLabel(document.body, "Field in Map, pair 2").textContent,
+    ).toBe("Name");
     const remove = Array.from(
       document.querySelectorAll<HTMLButtonElement>(
         'button[aria-label="Remove field pair"]',
@@ -349,16 +352,12 @@ describe("SelectionLinkDialog", () => {
         mappings: [{ sourceField: "legacy_id", targetField: "legacy_geom" }],
       }),
     );
-    const source = selectByLabel("Field in Parcels");
-    const target = selectByLabel("Field in Map");
-    expect(source.value).toBe("legacy_id");
-    expect(Array.from(source.options, (option) => option.value)).toContain(
-      "legacy_id",
-    );
-    expect(target.value).toBe("legacy_geom");
-    expect(Array.from(target.options, (option) => option.value)).toContain(
-      "legacy_geom",
-    );
+    const source = selectTriggerByLabel(document.body, "Field in Parcels");
+    const target = selectTriggerByLabel(document.body, "Field in Map");
+    expect(source.textContent).toBe("legacy_id");
+    expect(await optionTexts(source)).toContain("legacy_id");
+    expect(target.textContent).toBe("legacy_geom");
+    expect(await optionTexts(target)).toContain("legacy_geom");
   });
 
   it("says when a card has not published fields yet", async () => {

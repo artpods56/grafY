@@ -700,12 +700,12 @@ describe("WorkspaceSettings", () => {
     );
     const form = submit?.closest("form");
     const selects = [
-      ...(form?.querySelectorAll<HTMLSelectElement>("select") ?? []),
+      ...(form?.querySelectorAll<HTMLButtonElement>('[role="combobox"]') ?? []),
     ];
     expect(selects).toHaveLength(1);
     const label = container.querySelector(`label[for="${selects[0]?.id}"]`);
     expect(label?.textContent?.trim()).toContain("Expires in");
-    expect(selects[0]?.value).toBe("7");
+    expect(selects[0]?.textContent).toBe("7 days");
     expect(container.textContent).not.toContain("Module publishing");
   });
 

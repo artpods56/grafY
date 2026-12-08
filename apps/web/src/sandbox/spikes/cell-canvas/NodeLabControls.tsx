@@ -80,21 +80,20 @@ export function NodeLabControls({
               aria-label="Selected node"
               size="sm"
               value={selectedId ?? ""}
-              onChange={(event) => {
-                const value = event.currentTarget.value;
+              options={[
+                { value: "", label: "None" },
+                ...cards.map((card) => ({
+                  value: card.id,
+                  label: card.title,
+                })),
+              ]}
+              onValueChange={(value) => {
                 replaceLabQuery((query) => {
                   if (value) query.set("sel", value);
                   else query.delete("sel");
                 });
               }}
-            >
-              <option value="">None</option>
-              {cards.map((card) => (
-                <option key={card.id} value={card.id}>
-                  {card.title}
-                </option>
-              ))}
-            </Select>
+            />
           </CanvasLabRow>
           {portsByCard.length > 0 && (
             <CanvasLabRow label="Highlighted port">
@@ -102,29 +101,32 @@ export function NodeLabControls({
                 aria-label="Highlighted port"
                 size="sm"
                 value={highlight ?? ""}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
+                options={[
+                  { value: "", label: "None" },
+                  // Each card's ports keep their heading as a row nobody can pick.
+                  ...portsByCard.flatMap((card) => [
+                    {
+                      value: `group:${card.id}`,
+                      label: card.title,
+                      disabled: true,
+                    },
+                    ...card.ports.map((port) => {
+                      const address = cardPortAddress(card.id, port);
+                      return {
+                        value: address,
+                        label: `${port.name} · ${port.direction}`,
+                      };
+                    }),
+                  ]),
+                ]}
+                onValueChange={(value) => {
                   replaceLabQuery((query) => {
                     query.delete("hover");
                     if (value) query.set("hot", value);
                     else query.delete("hot");
                   });
                 }}
-              >
-                <option value="">None</option>
-                {portsByCard.map((card) => (
-                  <optgroup key={card.id} label={card.title}>
-                    {card.ports.map((port) => {
-                      const address = cardPortAddress(card.id, port);
-                      return (
-                        <option key={address} value={address}>
-                          {port.name} · {port.direction}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                ))}
-              </Select>
+              />
             </CanvasLabRow>
           )}
         </>

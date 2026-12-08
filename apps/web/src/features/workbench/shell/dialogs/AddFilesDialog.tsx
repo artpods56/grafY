@@ -252,8 +252,8 @@ function AddFilesForm({
           block
           xstyle={phoneTouch.on}
           value={folderValue(state.folder)}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
+          options={folderOptions}
+          onValueChange={(value) => {
             const folder: AddFilesFolder =
               value === "none"
                 ? { kind: "none" }
@@ -262,29 +262,21 @@ function AddFilesForm({
                   : { kind: "named", name: value.slice(5) };
             dispatch({ type: "folder", folder });
           }}
-        >
-          {folderOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
+        />
       </Field>
       <Field label={t("upload.order")}>
         <Select
           block
           xstyle={phoneTouch.on}
           value={state.order}
-          onChange={(event) =>
-            dispatch({
-              type: "order",
-              order: event.currentTarget.value as AddFilesOrder,
-            })
+          options={[
+            { value: "name", label: t("upload.order.name") },
+            { value: "selected", label: t("upload.order.selected") },
+          ]}
+          onValueChange={(order) =>
+            dispatch({ type: "order", order: order as AddFilesOrder })
           }
-        >
-          <option value="name">{t("upload.order.name")}</option>
-          <option value="selected">{t("upload.order.selected")}</option>
-        </Select>
+        />
       </Field>
       <div {...stylex.props(frame.actions)}>
         <Button
