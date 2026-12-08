@@ -361,6 +361,7 @@ function WorkbenchBody({
     running,
     announcement: executionAnnouncement,
     runError,
+    runErrorNodeId,
     dismissRunError,
     runWorkflow,
     nodeInstanceStates,
@@ -519,23 +520,6 @@ function WorkbenchBody({
     if (projectId === null) return;
     markProjectOpened(workspaceId, projectId).catch(() => undefined);
   }, [projectId, workspaceId]);
-  const standingIssues = React.useMemo(
-    () =>
-      issueNotices(
-        { registryError, persistenceError, runError },
-        {
-          onDismissSave: dismissPersistenceError,
-          onDismissRun: dismissRunError,
-        },
-      ),
-    [
-      dismissPersistenceError,
-      dismissRunError,
-      persistenceError,
-      registryError,
-      runError,
-    ],
-  );
   const cardCommands = useArtifactCardCommands({
     applyAuthoringCommands,
     artifactViewers,
@@ -1153,10 +1137,13 @@ function WorkbenchBody({
   const [addKeyTarget, setAddKeyTarget] = React.useState<AddKeyTarget | null>(
     null,
   );
-  const showStep = (nodeId: string) => {
-    canvasSelection.selectOnly({ nodeIds: [nodeId] });
-    fitCanvasView({ nodes: [{ id: nodeId }], padding: 0.3, maxZoom: 1.2 });
-  };
+  const showStep = React.useCallback(
+    (nodeId: string) => {
+      canvasSelection.selectOnly({ nodeIds: [nodeId] });
+      fitCanvasView({ nodes: [{ id: nodeId }], padding: 0.3, maxZoom: 1.2 });
+    },
+    [canvasSelection, fitCanvasView],
+  );
   const showCard = (cardId: string) => {
     canvasSelection.selectOnly({ viewerIds: [cardId] });
     fitCanvasView({ nodes: [{ id: cardId }], padding: 0.3, maxZoom: 1.2 });
@@ -2285,6 +2272,26 @@ function WorkbenchBody({
       ...dismiss,
     };
   })();
+  const standingIssues = React.useMemo(
+    () =>
+      issueNotices(
+        { registryError, persistenceError, runError, runErrorNodeId },
+        {
+          onDismissSave: dismissPersistenceError,
+          onDismissRun: dismissRunError,
+          onShowStep: showStep,
+        },
+      ),
+    [
+      dismissPersistenceError,
+      dismissRunError,
+      persistenceError,
+      registryError,
+      runError,
+      runErrorNodeId,
+      showStep,
+    ],
+  );
   const bannerShown = roomBannerShown(projectReadiness.state);
   const deleteNotice = canvas.deleteUndo.notice;
   const notices: Notice[] = [

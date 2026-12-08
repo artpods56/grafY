@@ -72,7 +72,7 @@ interface UseRunExecutionOptions {
   /** Bumped by the room on `instances.changed`. */
   roomInstancesRevision?: number;
   setNodes: React.Dispatch<React.SetStateAction<WorkflowNode[]>>;
-  setRunError: (message: string | null) => void;
+  setRunError: (message: string | null, nodeId?: string | null) => void;
 }
 
 /** How this tab's last Run ended, for the outcome notice (§7.1 Finished). */
@@ -555,13 +555,20 @@ export function useRunExecution({
         });
       } catch (error) {
         if (!mountedRef.current) return;
-        setRunError(
-          error instanceof ApiError
-            ? runRejectionMessage(error)
-            : error instanceof Error
+        if (error instanceof ApiError) {
+          const rejection = runRejection(error, nodes);
+          if (rejection.nodeId) {
+            setRunError(rejection.message, rejection.nodeId);
+          } else {
+            setRunError(rejection.message);
+          }
+        } else {
+          setRunError(
+            error instanceof Error
               ? error.message
               : "The Run could not be started.",
-        );
+          );
+        }
         return;
       }
       if (!mountedRef.current) return;
@@ -684,6 +691,125 @@ export function useRunExecution({
   };
 }
 
+export interface RunRejection {
+  readonly message: string;
+  /** The step on the current canvas that caused the rejection, when known. */
+  readonly nodeId: string | null;
+}
+
+function configFieldTitle(rawSchema: unknown, fieldName: string): string {
+  if (rawSchema && typeof rawSchema === "object") {
+    const properties = (rawSchema as Record<string, unknown>)["properties"];
+    if (properties && typeof properties === "object") {
+      const property = (properties as Record<string, unknown>)[fieldName];
+      if (property && typeof property === "object") {
+        const title = (property as Record<string, unknown>)["title"];
+        if (typeof title === "string" && title.trim() !== "") {
+          return title.trim();
+        }
+      }
+    }
+  }
+  return fieldName;
+}
+
+function fieldReasonFromDetail(
+  detail: string | null,
+  fieldName: string,
+): string | null {
+  if (!detail) return null;
+  const marker = `${fieldName}: `;
+  const index = detail.indexOf(marker);
+  if (index === -1) return null;
+  const raw = detail.slice(index + marker.length).trim();
+  if (!raw) return null;
+  return raw.replace(/\.+$/, "");
+}
+
+function formatInvalidNodeMessage(node: WorkflowNode, error: ApiError): string {
+  const stepTitle = node.data.spec.title;
+  if (error.field) {
+    const fieldTitle = configFieldTitle(
+      node.data.spec.config_schema,
+      error.field,
+    );
+    const reason = fieldReasonFromDetail(error.detail || null, error.field);
+    if (!reason) {
+      return `${stepTitle}: check the “${fieldTitle}” setting.`;
+    }
+    if (/^(cannot|must|should|is|needs)\b/i.test(reason)) {
+      return `${stepTitle}: “${fieldTitle}” ${reason}.`;
+    }
+    return `${stepTitle}: “${fieldTitle}” — ${reason}.`;
+  }
+  const detail = error.detail?.trim();
+  if (!detail) {
+    return `${stepTitle} cannot be run as it is configured.`;
+  }
+  const colonPrefix = detail.match(
+    /^Node\s+'[^']+'\s+config does not satisfy operator\s+[^:]+:\s*(.+)$/,
+  );
+  if (colonPrefix?.[1]) {
+    const summary = colonPrefix[1].trim().replace(/\.+$/, "");
+    return `${stepTitle}: ${summary}.`;
+  }
+  return `${stepTitle}: ${detail}`;
+}
+
+/**
+ * A rejected Run, in the words a person can act on, together with the canvas
+ * node id when the rejection points at a step on the current canvas.
+ */
+export function runRejection(
+  error: ApiError,
+  nodes?: readonly WorkflowNode[],
+): RunRejection {
+  const code = typeof error.code === "string" ? error.code : null;
+  const message = error.detail ? error.detail : null;
+  const matchedNode =
+    error.nodeId && nodes
+      ? (nodes.find((candidate) => candidate.id === error.nodeId) ?? null)
+      : null;
+
+  switch (code) {
+    case "unknown_graph":
+      return {
+        message:
+          "This canvas is no longer in the project. Reload before running.",
+        nodeId: null,
+      };
+    case "unknown_target":
+      return {
+        message:
+          "A step in this run is no longer on the canvas. Select the steps again.",
+        nodeId: null,
+      };
+    case "unknown_operator":
+      return {
+        message:
+          message ??
+          "A step in this run is not available. Remove it, or restore the plugin it came from.",
+        nodeId: matchedNode?.id ?? null,
+      };
+    case "invalid_document":
+      if (matchedNode) {
+        return {
+          message: formatInvalidNodeMessage(matchedNode, error),
+          nodeId: matchedNode.id,
+        };
+      }
+      return {
+        message: message ?? "This canvas cannot be run as it is saved.",
+        nodeId: null,
+      };
+    default:
+      return {
+        message: message ?? error.message,
+        nodeId: matchedNode?.id ?? null,
+      };
+  }
+}
+
 /**
  * A rejected Run, in the words a person can act on.
  *
@@ -691,24 +817,11 @@ export function useRunExecution({
  * rewrite — so the codes a caller can do something about get their own sentence,
  * and the rest fall back to what the server actually said.
  */
-export function runRejectionMessage(error: ApiError): string {
-  const code = typeof error.code === "string" ? error.code : null;
-  const message = error.detail ? error.detail : null;
-  switch (code) {
-    case "unknown_graph":
-      return "This canvas is no longer in the project. Reload before running.";
-    case "unknown_target":
-      return "A step in this run is no longer on the canvas. Select the steps again.";
-    case "unknown_operator":
-      return (
-        message ??
-        "A step in this run is not available. Remove it, or restore the plugin it came from."
-      );
-    case "invalid_document":
-      return message ?? "This canvas cannot be run as it is saved.";
-    default:
-      return message ?? error.message;
-  }
+export function runRejectionMessage(
+  error: ApiError,
+  nodes?: readonly WorkflowNode[],
+): string {
+  return runRejection(error, nodes).message;
 }
 
 export type { InstanceState };

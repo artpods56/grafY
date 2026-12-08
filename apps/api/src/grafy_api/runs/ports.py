@@ -25,11 +25,22 @@ class RunRejectedError(ValueError):
 
     ``code`` is a stable machine-readable slug: ``unknown_graph``,
     ``unknown_target``, ``unknown_operator``, ``invalid_document``.
+    ``node_id`` and ``field`` identify the offending node and config field
+    when a rejection is tied to a specific node in the document.
     """
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        node_id: str | None = None,
+        field: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
+        self.node_id = node_id
+        self.field = field
 
 
 class ToolCallFailedError(RuntimeError):

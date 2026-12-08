@@ -118,6 +118,41 @@ describe("browser API transport", () => {
     expect((error as ApiError).detail.length).toBeLessThanOrEqual(2_048);
   });
 
+  it("unwraps structured FastAPI detail objects into detail, code, nodeId, and field", async () => {
+    const responseBody = JSON.stringify({
+      detail: {
+        code: "invalid_document",
+        message:
+          "Node 'n1' config does not satisfy operator op@1: model: cannot be empty",
+        node_id: "n1",
+        field: "model",
+      },
+    });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(responseBody, {
+        status: 422,
+        statusText: "Unprocessable Entity",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    let error: unknown;
+    try {
+      await request("POST", "/v1/runs", { body: {} });
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ApiError);
+    const apiError = error as ApiError;
+    expect(apiError.code).toBe("invalid_document");
+    expect(apiError.detail).toBe(
+      "Node 'n1' config does not satisfy operator op@1: model: cannot be empty",
+    );
+    expect(apiError.nodeId).toBe("n1");
+    expect(apiError.field).toBe("model");
+  });
+
   it("reads only a bounded error prefix and cancels the remaining body", async () => {
     let bytesRead = 0;
     let cancelled = false;

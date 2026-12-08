@@ -126,6 +126,7 @@ describe("workbenchRunReducer", () => {
     );
     expect(state).toEqual({
       error: "Run error",
+      errorNodeId: null,
       cancellingRunIds: [],
       running: true,
       runningScope: "selected",
