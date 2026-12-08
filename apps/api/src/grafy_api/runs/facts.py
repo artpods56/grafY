@@ -96,7 +96,27 @@ def _catalog_registration(
         raise RunRejectedError(
             "unknown_operator",
             f"No registration for operator {_operator_named(node)}",
+            node_id=node.id,
         ) from None
+
+
+def _config_validation_summary(exc: ValidationError) -> tuple[str | None, str]:
+    """Return ``(top_level_field, summary)`` for a Pydantic ``ValidationError``."""
+    errors = exc.errors(include_url=False)
+    if not errors:
+        return None, "invalid configuration"
+    first = errors[0]
+    loc = first.get("loc", ())
+    field = str(loc[0]) if loc else None
+    err_type = first.get("type")
+    ctx = first.get("ctx") or {}
+    if err_type == "string_too_short" and ctx.get("min_length") == 1:
+        reason = "cannot be empty"
+    else:
+        reason = str(first.get("msg") or "invalid value")
+    if field is not None:
+        return field, f"{field}: {reason}"
+    return None, reason
 
 
 def _effective_config(
@@ -113,10 +133,13 @@ def _effective_config(
     try:
         validated = model.model_validate(node.config)
     except ValidationError as exc:
+        field, summary = _config_validation_summary(exc)
         raise RunRejectedError(
             "invalid_document",
             f"Node {node.id!r} config does not satisfy operator "
-            f"{_operator_named(node)}: {exc}",
+            f"{_operator_named(node)}: {summary}",
+            node_id=node.id,
+            field=field,
         ) from exc
     dumped: dict[str, JsonValue] = validated.model_dump(mode="json")
     return dumped
@@ -158,6 +181,7 @@ class ApplicationFacts:
             raise RunRejectedError(
                 "unknown_operator",
                 f"No implementation digest for operator {_operator_named(node)}",
+                node_id=node.id,
             ) from None
 
     def cache_policy(self, node: GraphNode) -> NodeCachePolicy:
@@ -265,6 +289,8 @@ class ApplicationFactsFactory:
                 "invalid_document",
                 f"Node {node_id!r} of graph {graph_id!r} cannot resolve the "
                 f"dependencies of secret {secret_input.name!r}: " + ", ".join(missing),
+                node_id=node_id,
+                field=missing[0],
             )
         dependencies = {
             dependency: effective_config[dependency]

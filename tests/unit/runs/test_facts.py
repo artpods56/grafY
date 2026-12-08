@@ -269,7 +269,47 @@ async def test_a_config_the_operator_contract_refuses_is_an_invalid_document(
         await facts_for(catalog, document(graph("child", [impossible])))
 
     assert raised.value.code == "invalid_document"
+    assert raised.value.node_id == "f"
+    assert raised.value.field == "credential"
     assert "'f'" in str(raised.value)
+    assert "errors.pydantic.dev" not in str(raised.value)
+
+
+async def test_an_empty_nonempty_config_field_reports_cannot_be_empty() -> None:
+    from pydantic import BaseModel, Field, ValidationError
+
+    from grafy_api.runs.facts import (
+        _config_validation_summary,  # pyright: ignore[reportPrivateUsage]
+    )
+    from grafy_api.v1.routes.runs.views import (
+        _rejected,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    class RequiredFieldConfig(BaseModel):
+        model: str = Field(min_length=1)
+
+    with pytest.raises(ValidationError) as raised:
+        RequiredFieldConfig.model_validate({"model": ""})
+
+    field, summary = _config_validation_summary(raised.value)
+    assert field == "model"
+    assert summary == "model: cannot be empty"
+
+    exc = _rejected(
+        RunRejectedError(
+            "invalid_document",
+            "Node 'n1' config does not satisfy operator op@1: model: cannot be empty",
+            node_id="n1",
+            field="model",
+        )
+    )
+    assert exc.status_code == 422
+    assert exc.detail == {
+        "code": "invalid_document",
+        "message": "Node 'n1' config does not satisfy operator op@1: model: cannot be empty",
+        "node_id": "n1",
+        "field": "model",
+    }
 
 
 # --- Secret revisions --------------------------------------------------------

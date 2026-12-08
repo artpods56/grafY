@@ -408,9 +408,8 @@ def _collect_import_warnings(
                         operator_id=node.operator_id,
                         operator_version=node.operator_version,
                         message=(
-                            f"Node '{node.id}' ({registration.title}) in graph "
-                            f"'{graph.name}' requires credentials to be configured "
-                            "in this workspace."
+                            f"{registration.title} in graph '{graph.name}' requires "
+                            "credentials to be configured in this workspace."
                         ),
                     )
                 )

@@ -27,6 +27,7 @@ import { renderHook } from "../test/renderHook";
 import type { ActiveSavedGraph } from "../collaboration/useSavedGraphLifecycle";
 import {
   RUN_SURFACE_POLL_INTERVAL_MS,
+  runRejection,
   runRejectionMessage,
   savedGraphRunBlockedReason,
   useRunExecution,
@@ -989,6 +990,111 @@ describe("the words for a Run that was refused", () => {
     expect(
       runRejectionMessage(rejection("too many demands", "rate_limited")),
     ).toBe("too many demands");
+  });
+
+  it("names the step, field title, and nodeId when invalid_document points at a canvas node", () => {
+    const node = workflowNode("ocr-engine", {
+      spec: {
+        ...workflowNode("ocr-engine").data.spec,
+        title: "Vision OCR",
+        config_schema: {
+          type: "object",
+          properties: {
+            model: { type: "string", title: "Model", minLength: 1 },
+          },
+        },
+      },
+    });
+    const error = new ApiError(
+      422,
+      "Node 'ocr-engine' config does not satisfy operator llm.ocr.provider@1: model: cannot be empty",
+      "invalid_document",
+      { nodeId: "ocr-engine", field: "model" },
+    );
+
+    expect(runRejection(error, [node])).toEqual({
+      message: "Vision OCR: “Model” cannot be empty.",
+      nodeId: "ocr-engine",
+    });
+  });
+
+  it("omits nodeId when the offending node is not on the current canvas", () => {
+    const error = new ApiError(
+      422,
+      "Node 'other-node' config does not satisfy operator op@1: model: cannot be empty",
+      "invalid_document",
+      { nodeId: "other-node", field: "model" },
+    );
+
+    expect(runRejection(error, [workflowNode("a")])).toEqual({
+      message:
+        "A step in another graph has an invalid setting: model: cannot be empty.",
+      nodeId: null,
+    });
+  });
+
+  it("never shows a raw node id for a step in another graph", () => {
+    const rawId = "7c0e9a52-0000-4000-8000-0000000000aa";
+    const canvas = [workflowNode("a")];
+    const config = new ApiError(
+      422,
+      `Node '${rawId}' config does not satisfy operator op@1: model: cannot be empty`,
+      "invalid_document",
+      { nodeId: rawId, field: "model" },
+    );
+    const secret = new ApiError(
+      422,
+      `Node '${rawId}' of graph 'other' cannot resolve the dependencies of secret 'key': model`,
+      "invalid_document",
+      { nodeId: rawId, field: "model" },
+    );
+    const bare = new ApiError(
+      422,
+      `Node '${rawId}' is not usable`,
+      "invalid_document",
+      { nodeId: rawId },
+    );
+
+    const messages = [config, secret, bare].map(
+      (error) => runRejection(error, canvas).message,
+    );
+    expect(messages).toEqual([
+      "A step in another graph has an invalid setting: model: cannot be empty.",
+      "A step in another graph cannot resolve the dependencies of secret 'key': model.",
+      "A step in another graph cannot be run as it is configured.",
+    ]);
+    for (const error of [config, secret, bare]) {
+      expect(runRejection(error, canvas).nodeId).toBeNull();
+    }
+  });
+
+  it("explains an engine rejection with the step's title and links the step", () => {
+    const node = workflowNode("engine-1", {
+      spec: { ...workflowNode("engine-1").data.spec, title: "Vision OCR" },
+    });
+    const detail =
+      "node 'engine-1' is a service node; there is nothing to compute";
+
+    for (const code of ["nothing_to_compute", "invalid_document"]) {
+      expect(
+        runRejection(new ApiError(422, detail, code, { nodeId: "engine-1" }), [
+          node,
+        ]),
+      ).toEqual({
+        message:
+          "Vision OCR is an engine and runs through the step connected to it.",
+        nodeId: "engine-1",
+      });
+    }
+    expect(
+      runRejection(
+        new ApiError(422, detail, "nothing_to_compute", { nodeId: "engine-1" }),
+        [workflowNode("a")],
+      ),
+    ).toEqual({
+      message: "An engine in this run runs through the step connected to it.",
+      nodeId: null,
+    });
   });
 });
 

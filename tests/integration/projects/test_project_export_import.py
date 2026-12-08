@@ -308,6 +308,15 @@ def test_import_emits_warnings_for_unknown_operators_credentials_agents_and_sani
         "stripped_legacy_config_keys",
     }
 
+    credentials = next(
+        warning
+        for warning in imported.warnings
+        if warning.code == "credentials_required"
+    )
+    assert credentials.node_id is not None
+    assert credentials.node_id not in credentials.message
+    assert "requires credentials to be configured" in credentials.message
+
     # Defense in depth: persisted head has none of the workspace-local state.
     head = (
         GrafyApi(builtin_client)

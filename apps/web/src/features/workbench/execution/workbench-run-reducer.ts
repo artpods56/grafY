@@ -4,6 +4,8 @@ import type { RunScope } from "./execution-plan";
 
 export interface WorkbenchRunState {
   readonly error: string | null;
+  /** The step a run rejection points at, when one is on the canvas. */
+  readonly errorNodeId: string | null;
   /** Run ids with a cancel request in flight. Two nodes can cancel at once. */
   readonly cancellingRunIds: readonly string[];
   readonly running: boolean;
@@ -12,7 +14,11 @@ export interface WorkbenchRunState {
 }
 
 export type WorkbenchRunAction =
-  | { readonly kind: "setError"; readonly message: string | null }
+  | {
+      readonly kind: "setError";
+      readonly message: string | null;
+      readonly nodeId?: string | null;
+    }
   | { readonly kind: "clearError" }
   | { readonly kind: "dismissError"; readonly message: string }
   | {
@@ -56,6 +62,7 @@ export type WorkbenchRunEffect =
 export function initialWorkbenchRunState(): WorkbenchRunState {
   return {
     error: null,
+    errorNodeId: null,
     cancellingRunIds: [],
     running: false,
     runningScope: null,
@@ -69,19 +76,26 @@ export const workbenchRunReducer: EffectReducer<
   WorkbenchRunEffect
 > = (state, action, exec) => {
   switch (action.kind) {
-    case "setError":
-      return state.error === action.message
+    case "setError": {
+      const nextNodeId =
+        action.message === null ? null : (action.nodeId ?? null);
+      return state.error === action.message && state.errorNodeId === nextNodeId
         ? state
-        : { ...state, error: action.message };
+        : { ...state, error: action.message, errorNodeId: nextNodeId };
+    }
     case "clearError":
       exec({ kind: "clearAuthoringError" });
-      return state.error === null ? state : { ...state, error: null };
+      return state.error === null && state.errorNodeId === null
+        ? state
+        : { ...state, error: null, errorNodeId: null };
     case "dismissError":
       exec({
         kind: "clearAuthoringErrorIfMatches",
         message: action.message,
       });
-      return state.error === action.message ? { ...state, error: null } : state;
+      return state.error === action.message
+        ? { ...state, error: null, errorNodeId: null }
+        : state;
     case "requestRun":
       if (state.running) return state;
       exec({
@@ -126,12 +140,18 @@ export const workbenchRunReducer: EffectReducer<
           (runId) => runId !== action.runId,
         ),
         error: action.kind === "cancelRunFailed" ? action.message : state.error,
+        errorNodeId:
+          action.kind === "cancelRunFailed" ? null : state.errorNodeId,
       };
     case "resetForProject":
       void action.projectId;
-      if (state.error === null && state.cancellingRunIds.length === 0) {
+      if (
+        state.error === null &&
+        state.errorNodeId === null &&
+        state.cancellingRunIds.length === 0
+      ) {
         return state;
       }
-      return { ...state, error: null, cancellingRunIds: [] };
+      return { ...state, error: null, errorNodeId: null, cancellingRunIds: [] };
   }
 };

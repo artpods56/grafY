@@ -198,6 +198,7 @@ export interface WorkbenchIssues {
   readonly registryError: unknown;
   readonly persistenceError: string | null;
   readonly runError: string | null;
+  readonly runErrorNodeId?: string | null;
 }
 
 /**
@@ -206,10 +207,16 @@ export interface WorkbenchIssues {
  * message, so the same failure twice shows one notice.
  */
 export function issueNotices(
-  { registryError, persistenceError, runError }: WorkbenchIssues,
+  {
+    registryError,
+    persistenceError,
+    runError,
+    runErrorNodeId = null,
+  }: WorkbenchIssues,
   handlers: {
     readonly onDismissSave: (message: string) => void;
     readonly onDismissRun: (message: string) => void;
+    readonly onShowStep?: (nodeId: string) => void;
   },
 ): Notice[] {
   const notices: Notice[] = [];
@@ -241,6 +248,15 @@ export function issueNotices(
       channel: "run",
       kind: "error",
       title: runError,
+      actions:
+        runErrorNodeId && handlers.onShowStep
+          ? [
+              {
+                label: t("failure.action.showStep"),
+                onClick: () => handlers.onShowStep?.(runErrorNodeId),
+              },
+            ]
+          : undefined,
       dismissLabel: t("notice.dismiss"),
       onDismiss: () => handlers.onDismissRun(runError),
     });

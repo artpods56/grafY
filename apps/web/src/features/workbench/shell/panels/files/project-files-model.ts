@@ -155,7 +155,7 @@ function failedPage(state: FilesStepState): number | null {
 
 /** One reading step's chip for a file (§9.2 table). */
 export function fileChip(graph: FilesGraphInput, nodeId: string): FileChip {
-  const step = graph.stepTitles[nodeId] ?? nodeId;
+  const step = graph.stepTitles[nodeId] ?? t("runs.what.unknown");
   const make = (state: FileChipState, label: string): FileChip => ({
     nodeId,
     step,

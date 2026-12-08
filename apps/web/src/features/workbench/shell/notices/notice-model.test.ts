@@ -94,6 +94,24 @@ describe("issue notices", () => {
     notice?.onDismiss?.();
     expect(onDismissRun).toHaveBeenCalledWith("Failed.");
   });
+
+  it("offers Show step when a run failure points at a node on the canvas", () => {
+    const onShowStep = vi.fn();
+    const [notice] = issueNotices(
+      {
+        registryError: null,
+        persistenceError: null,
+        runError: "Vision OCR: “Model” cannot be empty.",
+        runErrorNodeId: "ocr-engine",
+      },
+      { onDismissSave: noop, onDismissRun: noop, onShowStep },
+    );
+    expect(notice?.actions?.map((action) => action.label)).toEqual([
+      "Show step",
+    ]);
+    notice?.actions?.[0]?.onClick();
+    expect(onShowStep).toHaveBeenCalledWith("ocr-engine");
+  });
 });
 
 describe("Undo notices", () => {

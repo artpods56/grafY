@@ -759,6 +759,37 @@ async def test_a_target_that_is_not_an_instance_is_rejected(
     await service.close()
 
 
+async def test_a_service_node_target_is_rejected_with_its_node_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(
+        tmp_path,
+        monkeypatch,
+        project=document(main_graph()),
+        service_operators=[(VALUE_OPERATOR, 1)],
+    )
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.start(targets=[target("value")])
+
+    assert raised.value.code == "nothing_to_compute"
+    assert raised.value.node_id == "value"
+    assert service.rows.added == []
+    await service.close()
+
+
+async def test_a_target_that_is_not_an_instance_names_its_node_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(tmp_path, monkeypatch, project=document(main_graph()))
+
+    with pytest.raises(RunRejectedError) as raised:
+        await service.start(targets=[target("nowhere")])
+
+    assert raised.value.node_id == "nowhere"
+    await service.close()
+
+
 async def test_an_operator_this_build_does_not_register_rejects_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1001,6 +1032,24 @@ async def test_a_tool_call_for_a_node_the_project_does_not_hold_is_rejected(
         await call_sink(service, "argument", node_id="ghost")
 
     assert raised.value.code == "unknown_target"
+    await service.close()
+
+
+async def test_a_tool_call_on_a_service_node_is_rejected_with_its_node_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = harness(
+        tmp_path,
+        monkeypatch,
+        project=document(main_graph()),
+        service_operators=[(VALUE_OPERATOR, 1)],
+    )
+
+    with pytest.raises(RunRejectedError) as raised:
+        await call_sink(service, "argument", node_id="value")
+
+    assert raised.value.code == "nothing_to_compute"
+    assert raised.value.node_id == "value"
     await service.close()
 
 

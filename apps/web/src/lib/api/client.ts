@@ -104,6 +104,10 @@ type ResponseFailure = {
   detail: string;
   /** The server's machine-readable failure code, when it sent one. */
   code?: string;
+  /** The offending node id when a rejection points at one step. */
+  nodeId?: string;
+  /** The offending config field name when a rejection points at one setting. */
+  field?: string;
 };
 
 const MAX_ERROR_CODE_CHARACTERS = 120;
@@ -123,39 +127,79 @@ async function responseFailure(
 
     let detail = body;
     let code: string | undefined;
+    let nodeId: string | undefined;
+    let field: string | undefined;
     try {
       const payload: unknown = JSON.parse(body);
       if (typeof payload === "string") {
         detail = payload;
       } else if (isFailurePayload(payload)) {
-        // The app's failure envelope is { detail, code, error_id }; a proxy that
-        // answers with FastAPI's plain { detail } simply carries no code.
+        // The app's failure envelope is { detail, code, error_id }; FastAPI
+        // structured rejections wrap { detail: { code, message, node_id, field } };
+        // a proxy answering with plain { detail } simply carries no code.
         const payloadDetail = payload["detail"];
         const payloadCode = payload["code"];
-        if (typeof payloadDetail === "string") detail = payloadDetail;
         if (typeof payloadCode === "string") {
           code = payloadCode.slice(0, MAX_ERROR_CODE_CHARACTERS);
+        }
+        if (typeof payloadDetail === "string") {
+          detail = payloadDetail;
+        } else if (isFailurePayload(payloadDetail)) {
+          if (typeof payloadDetail["message"] === "string") {
+            detail = payloadDetail["message"];
+          }
+          if (!code && typeof payloadDetail["code"] === "string") {
+            code = payloadDetail["code"].slice(0, MAX_ERROR_CODE_CHARACTERS);
+          }
+          if (typeof payloadDetail["node_id"] === "string") {
+            nodeId = payloadDetail["node_id"].slice(
+              0,
+              MAX_ERROR_CODE_CHARACTERS,
+            );
+          }
+          if (typeof payloadDetail["field"] === "string") {
+            field = payloadDetail["field"].slice(0, MAX_ERROR_CODE_CHARACTERS);
+          }
         }
       }
     } catch {
       // Keep the bounded response text when it is not JSON.
     }
-    return { detail: boundedDetail(detail, csrfToken), code };
+    return {
+      detail: boundedDetail(detail, csrfToken),
+      code,
+      nodeId,
+      field,
+    };
   } catch {
     return { detail: fallback };
   }
+}
+
+export interface ApiErrorOptions {
+  readonly nodeId?: string;
+  readonly field?: string;
 }
 
 export class ApiError extends Error {
   status: number;
   detail: string;
   code?: string;
-  constructor(status: number, detail: string, code?: string) {
+  nodeId?: string;
+  field?: string;
+  constructor(
+    status: number,
+    detail: string,
+    code?: string,
+    options?: ApiErrorOptions,
+  ) {
     super(`API error ${status}: ${detail}`);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
     this.code = code;
+    this.nodeId = options?.nodeId;
+    this.field = options?.field;
   }
 }
 
@@ -201,7 +245,10 @@ export async function putUploadBytes(
     });
     if (!response.ok) {
       const failure = await responseFailure(response, csrfToken);
-      throw new ApiError(response.status, failure.detail, failure.code);
+      throw new ApiError(response.status, failure.detail, failure.code, {
+        nodeId: failure.nodeId,
+        field: failure.field,
+      });
     }
     return;
   }
@@ -216,7 +263,10 @@ export async function putUploadBytes(
   });
   if (!response.ok) {
     const failure = await responseFailure(response, undefined);
-    throw new ApiError(response.status, failure.detail, failure.code);
+    throw new ApiError(response.status, failure.detail, failure.code, {
+      nodeId: failure.nodeId,
+      field: failure.field,
+    });
   }
 }
 
@@ -253,7 +303,10 @@ export async function request<T>(
       notifyUnauthorized();
     }
     const failure = await responseFailure(res, csrfToken);
-    throw new ApiError(res.status, failure.detail, failure.code);
+    throw new ApiError(res.status, failure.detail, failure.code, {
+      nodeId: failure.nodeId,
+      field: failure.field,
+    });
   }
   if (res.status === 204) {
     return undefined as T;

@@ -445,9 +445,12 @@ export function AgentLinksPanel({
           const node = link.node_id
             ? graph.nodes.find((candidate) => candidate.id === link.node_id)
             : undefined;
+          const stepTitle = (node && specOf(node)?.title) || "Unavailable step";
           const label =
             link.kind === "node_output"
-              ? `${node ? (specOf(node)?.title ?? node.id) : (link.node_id ?? link.id)} · ${link.port ?? ""}`
+              ? link.port
+                ? `${stepTitle} · ${link.port}`
+                : stepTitle
               : link.kind === "card"
                 ? "Card"
                 : "Library item";

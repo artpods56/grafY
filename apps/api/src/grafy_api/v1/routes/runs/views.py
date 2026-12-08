@@ -64,12 +64,19 @@ def _rejected(exc: RunRejectedError) -> HTTPException:
 
     ``code`` is the stable half: ``unknown_graph``, ``unknown_target``,
     ``unknown_operator``, ``invalid_document``. The message is for a human and may
-    be reworded, so a client branches on the code alone.
+    be reworded, so a client branches on the code alone. When a rejection points
+    at one node (and optionally one config field), ``node_id`` and ``field`` are
+    included so the client can link directly to that step.
     """
 
+    detail: dict[str, object] = {"code": exc.code, "message": str(exc)}
+    if exc.node_id is not None:
+        detail["node_id"] = exc.node_id
+    if exc.field is not None:
+        detail["field"] = exc.field
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        detail={"code": exc.code, "message": str(exc)},
+        detail=detail,
     )
 
 

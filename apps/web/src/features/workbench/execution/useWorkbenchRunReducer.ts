@@ -126,7 +126,14 @@ export function useWorkbenchRunReducer({
       const message =
         typeof value === "function" ? value(errorRef.current) : value;
       errorRef.current = message;
-      dispatch({ kind: "setError", message });
+      dispatch({ kind: "setError", message, nodeId: null });
+    },
+    [dispatch],
+  );
+  const setExecutionError = React.useCallback(
+    (message: string | null, nodeId?: string | null) => {
+      errorRef.current = message;
+      dispatch({ kind: "setError", message, nodeId: nodeId ?? null });
     },
     [dispatch],
   );
@@ -146,7 +153,7 @@ export function useWorkbenchRunReducer({
     outcome,
     clearOutcome,
     stopping,
-  } = useRunExecution({ ...executionOptions, setRunError });
+  } = useRunExecution({ ...executionOptions, setRunError: setExecutionError });
 
   React.useLayoutEffect(() => {
     startRunWorkflowRef.current = startRunWorkflow;
@@ -261,6 +268,7 @@ export function useWorkbenchRunReducer({
     dispatch,
     transientRunError: state.error,
     runError: authoringError ?? state.error,
+    runErrorNodeId: authoringError ? null : state.errorNodeId,
     setRunError,
     clearRunError,
     dismissRunError,
