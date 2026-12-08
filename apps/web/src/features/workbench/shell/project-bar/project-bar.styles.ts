@@ -214,6 +214,27 @@ export const projectBarStyles = stylex.create({
     flexShrink: 0,
     color: tokens.colorMuted,
   },
+  /*
+   * The breadcrumbs reach at least to the side panel's edge, and the
+   * Canvas | Review switch ends there (4px short of it, inside the panel's
+   * column). The bar's 8px start padding plus this width lands on that edge;
+   * longer crumbs push the switch right instead of overlapping it.
+   */
+  crumbs: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    minWidth:
+      "calc(var(--grafy-rail-width, 0px) + var(--grafy-side-panel-width, 0px) - 12px)",
+    transitionProperty: "min-width",
+    transitionDuration: "var(--grafy-side-panel-duration, 0ms)",
+    transitionTimingFunction: "var(--grafy-side-panel-ease, ease)",
+  },
+  modeSlot: {
+    display: "flex",
+    marginInlineStart: "auto",
+    paddingInlineStart: tokens.space2,
+  },
   spacer: {
     flex: 1,
     minWidth: tokens.space2,

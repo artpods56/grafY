@@ -154,37 +154,41 @@ export function ProjectBar({
   }
   return (
     <header aria-label={t("project.bar")} {...stylex.props(s.bar)}>
-      <a
-        href={homeHref}
-        aria-label={t("project.home")}
-        title={t("project.home")}
-        {...stylex.props(s.home)}
-        onClick={(event) => {
-          if (!plainClick(event)) return;
-          event.preventDefault();
-          onNavigate(homeHref);
-        }}
-      >
-        <BrandIcon size={24} alt="" />
-      </a>
-      <WorkspaceCrumbMenu {...crumb} onNavigate={onNavigate} />
-      <ProjectSwitcherMenu
-        projectName={projectName}
-        recent={crumb.recent}
-        newProjectHref={workbenchProjectPath(
-          crumb.workspace.slug,
-          NEW_PROJECT_ROUTE_ID,
-        )}
-        allProjectsHref={homeHref}
-        onNavigate={onNavigate}
-        canRename={canRename}
-        onRename={() => setRenaming(true)}
-        onCopyLink={onCopyLink}
-        onExport={onExport}
-        actions={projectActions}
-      />
-      {graphMenu ? <GraphMenu menu={graphMenu} /> : null}
-      {modeSwitch}
+      <div {...stylex.props(s.crumbs)}>
+        <a
+          href={homeHref}
+          aria-label={t("project.home")}
+          title={t("project.home")}
+          {...stylex.props(s.home)}
+          onClick={(event) => {
+            if (!plainClick(event)) return;
+            event.preventDefault();
+            onNavigate(homeHref);
+          }}
+        >
+          <BrandIcon size={24} alt="" />
+        </a>
+        <WorkspaceCrumbMenu {...crumb} onNavigate={onNavigate} />
+        <ProjectSwitcherMenu
+          projectName={projectName}
+          recent={crumb.recent}
+          newProjectHref={workbenchProjectPath(
+            crumb.workspace.slug,
+            NEW_PROJECT_ROUTE_ID,
+          )}
+          allProjectsHref={homeHref}
+          onNavigate={onNavigate}
+          canRename={canRename}
+          onRename={() => setRenaming(true)}
+          onCopyLink={onCopyLink}
+          onExport={onExport}
+          actions={projectActions}
+        />
+        {graphMenu ? <GraphMenu menu={graphMenu} /> : null}
+        {modeSwitch ? (
+          <span {...stylex.props(s.modeSlot)}>{modeSwitch}</span>
+        ) : null}
+      </div>
       <span {...stylex.props(s.spacer)} />
       <SyncStatus status={sync} />
       {presenceStore ? <PresenceAvatars store={presenceStore} /> : null}
