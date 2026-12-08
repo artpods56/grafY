@@ -1,135 +1,142 @@
 // @vitest-environment jsdom
-
 import * as React from "react";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Field } from "./field";
+import type { SelectOption } from "./select";
 import { Select } from "./select";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const OPTIONS: ReadonlyArray<SelectOption> = [
+  { value: "text", label: "Text" },
+  { value: "number", label: "Number" },
+  { value: "image", label: "Image", disabled: true },
+];
 
-const mountedRoots = new Set<ReturnType<typeof createRoot>>();
+let container: HTMLDivElement;
+let root: Root;
 
-afterEach(async () => {
-  await act(async () => {
-    for (const root of mountedRoots) root.unmount();
-  });
-  mountedRoots.clear();
-  document.body.replaceChildren();
+beforeEach(() => {
+  (
+    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
 });
 
-async function mount(element: React.ReactElement) {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  mountedRoots.add(root);
-  await act(async () => root.render(element));
-  return container;
+afterEach(() => {
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+});
+
+function mount(props: {
+  value: string | null;
+  onValueChange?: (value: string) => void;
+  placeholder?: React.ReactNode;
+}): void {
+  const onValueChange = props.onValueChange ?? vi.fn();
+  act(() => {
+    root.render(
+      <Select
+        aria-label="Value type"
+        value={props.value}
+        options={OPTIONS}
+        placeholder={props.placeholder}
+        onValueChange={onValueChange}
+      />,
+    );
+  });
 }
 
-function selectEl(container: HTMLElement): HTMLSelectElement {
-  const el = container.querySelector("select");
-  if (!el) throw new Error("expected a select");
-  return el;
+function trigger(): HTMLButtonElement {
+  const element = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Value type"]',
+  );
+  if (!element) throw new Error("no select trigger");
+  return element;
 }
 
-const options = (
-  <>
-    <option value="nearest">Nearest</option>
-    <option value="linear">Linear</option>
-  </>
-);
+function options(): HTMLElement[] {
+  return Array.from(
+    document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+  );
+}
 
 describe("Select", () => {
-  it("is a native select holding the caller's options", async () => {
-    const container = await mount(
-      <Select value="linear" onChange={() => {}} aria-label="Resampling">
-        {options}
-      </Select>,
-    );
-    const control = selectEl(container);
-    expect(control.options).toHaveLength(2);
-    expect(control.value).toBe("linear");
-    // The platform popup stays: no wrapper element between the field and the control.
-    expect(control.parentElement?.querySelectorAll("select")).toHaveLength(1);
+  it("draws the chosen option's label, and a placeholder when nothing is chosen", () => {
+    mount({ value: "number" });
+    expect(trigger().textContent).toContain("Number");
+
+    mount({ value: null, placeholder: "Choose a type…" });
+    expect(trigger().textContent).toContain("Choose a type…");
   });
 
-  it("reports a chosen option as the value the caller asked for", async () => {
-    const picked: string[] = [];
-    const onChange = vi.fn((event: React.ChangeEvent<HTMLSelectElement>) => {
-      picked.push(event.currentTarget.value);
-    });
-    const container = await mount(
-      <Select value="nearest" onChange={onChange} aria-label="Resampling">
-        {options}
-      </Select>,
-    );
-    const control = selectEl(container);
+  it("opens the list, marks the chosen option, and picks through onValueChange", async () => {
+    const onValueChange = vi.fn();
+    mount({ value: "number", onValueChange });
+
     await act(async () => {
-      control.value = "linear";
-      control.dispatchEvent(new Event("change", { bubbles: true }));
+      trigger().dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(picked).toEqual(["linear"]);
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    const rows = options();
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Text",
+      "Number",
+      "Image",
+    ]);
+    expect(
+      rows
+        .find((row) => row.textContent === "Number")
+        ?.hasAttribute("data-selected"),
+    ).toBe(true);
+
+    await act(async () => {
+      const pick = rows.find((row) => row.textContent === "Text");
+      if (!pick) throw new Error("no Text option");
+      // Base UI commits the pick on a full press-release, not a bare click.
+      pick.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerId: 1, bubbles: true }),
+      );
+      pick.dispatchEvent(
+        new PointerEvent("pointerup", { pointerId: 1, bubbles: true }),
+      );
+      pick.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("text");
+    expect(options()).toHaveLength(0);
   });
 
-  it("takes its name and its error from the surrounding Field", async () => {
-    const container = await mount(
-      <Field label="Rows per page" description="How many rows a page holds">
-        <Select defaultValue="25" aria-label="Rows per page">
-          <option value="25">25</option>
-        </Select>
-      </Field>,
-    );
-    const control = selectEl(container);
-    const label = container.querySelector("label");
-    expect(label?.htmlFor).toBeTruthy();
-    expect(label?.htmlFor).toBe(control.id);
-    const describedBy = control.getAttribute("aria-describedby");
-    expect(describedBy).toBeTruthy();
-    for (const id of describedBy?.split(" ") ?? []) {
-      expect(document.getElementById(id)).not.toBeNull();
-    }
-    expect(container.textContent).toContain("How many rows a page holds");
-  });
+  it("keeps the open list while the feedback picker holds the page", async () => {
+    mount({ value: "number" });
+    await act(async () => {
+      trigger().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(options()).toHaveLength(3);
 
-  it("marks the control invalid when the Field has an error", async () => {
-    const container = await mount(
-      <Field label="Value type" error="That type is not in the schema">
-        <Select defaultValue="text">
-          <option value="text">text</option>
-        </Select>
-      </Field>,
-    );
-    expect(selectEl(container).getAttribute("aria-invalid")).toBe("true");
-    expect(container.textContent).toContain("That type is not in the schema");
-  });
+    // The picker marks <html> as frozen and grabs focus for its toolbar: the
+    // list it may be about stays open, and closes normally once it is gone.
+    document.documentElement.setAttribute("data-feedback-frozen", "");
+    await act(async () => {
+      trigger().dispatchEvent(
+        new FocusEvent("focusout", {
+          bubbles: true,
+          relatedTarget: document.body,
+        }),
+      );
+    });
+    expect(options()).toHaveLength(3);
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
 
-  it("marks the control invalid when the caller says so directly", async () => {
-    const container = await mount(
-      <Select value="x" onChange={() => {}} invalid aria-label="Column">
-        <option value="x">x</option>
-      </Select>,
-    );
-    expect(selectEl(container).getAttribute("aria-invalid")).toBe("true");
-  });
-
-  it("is inert when disabled and keeps canvas pointer classes", async () => {
-    const container = await mount(
-      <Select
-        value="x"
-        onChange={() => {}}
-        disabled
-        className="nodrag nopan"
-        aria-label="Column"
-      >
-        <option value="x">x</option>
-      </Select>,
-    );
-    expect(selectEl(container).disabled).toBe(true);
-    expect(selectEl(container).className).toContain("nodrag");
-    expect(selectEl(container).className).toContain("nopan");
+    document.documentElement.removeAttribute("data-feedback-frozen");
+    await act(async () => {
+      document.body.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true }),
+      );
+    });
+    expect(options()).toHaveLength(0);
   });
 });

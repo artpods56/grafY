@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Menu, MenuContent, MenuTrigger } from "@/components/ui/menu";
 import { Popover as BasePopover } from "@base-ui/react/popover";
+import { Select } from "@/components/ui/select";
 
 import {
   FeedbackControl,
@@ -486,6 +487,52 @@ describe("FeedbackProvider with an open modal", () => {
     expect(
       document.querySelector('[data-testid="popover-popup"]'),
     ).not.toBeNull();
+  });
+
+  it("keeps an open kit select list under the picker", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    mountedRoots.add(root);
+    await act(async () => {
+      root.render(
+        <FeedbackProvider>
+          <Select
+            aria-label="Value type"
+            value="number"
+            options={[
+              { value: "text", label: "Text" },
+              { value: "number", label: "Number" },
+            ]}
+            onValueChange={() => {}}
+          />
+        </FeedbackProvider>,
+      );
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Value type"]',
+    )!;
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(document.body.querySelectorAll('[role="option"]').length).toBe(2);
+
+    await act(async () => shortcut(window));
+
+    // An open option list is a target like any other: the picker's focus
+    // grab must not close it, and Escape cancels only the picker.
+    expect(document.body.querySelectorAll('[role="option"]').length).toBe(2);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(findButtonByText("Whole page")).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(findButtonByText("Whole page")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("holds an active pointer gesture through release and capture, then cancels it", async () => {
