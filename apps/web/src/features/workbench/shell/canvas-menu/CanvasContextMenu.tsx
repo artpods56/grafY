@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { StickyNote } from "lucide-react";
+import { Plus, StickyNote } from "lucide-react";
 
+import type { NodeRegistry, NodeSpec } from "@/lib/api";
 import {
   Menu,
   MenuContent,
@@ -17,6 +18,15 @@ import {
 } from "@/components/ui/menu";
 import { t } from "@/lib/i18n";
 
+import {
+  buildSourceFilters,
+  catalogNodeKey,
+  catalogNodesForFilter,
+  catalogNodeSpecs,
+  groupCatalogNodes,
+  sortCatalogNodes,
+  visibleCatalogTasks,
+} from "../../authoring/node-catalog";
 import type { XYPosition } from "../../authoring/types";
 import { commandSpec, type CommandId } from "../commands/registry";
 import type { WorkbenchCommands } from "../commands/useWorkbenchCommands";
@@ -64,20 +74,26 @@ export function selectionMenuIds(commands: WorkbenchCommands): CommandId[] {
 
 /**
  * The canvas right-click menu (§4 F13), drawn from the command registry: on
- * the empty canvas it adds things where it was opened; on a card, a pipe or a
- * selection it lists the same commands as the dock's selection section. At
- * most one submenu level.
+ * the empty canvas it adds nodes (through nested catalog submenus) and shapes
+ * where it was opened; on a card, a pipe or a selection it lists the same
+ * commands as the dock's selection section.
  */
 export function CanvasContextMenu({
   request,
   commands,
+  registry,
+  activeGraphId,
   at,
+  onAddNode,
   onClose,
 }: {
   request: CanvasMenuRequest | null;
   commands: WorkbenchCommands;
+  registry: NodeRegistry | null;
+  activeGraphId?: string | null;
   /** The world point the menu was opened at: "here" for the add items. */
   at: XYPosition | null;
+  onAddNode: (spec: NodeSpec, at?: XYPosition) => void;
   onClose: () => void;
 }) {
   // The last request stays on screen while the menu animates out.
@@ -121,6 +137,22 @@ export function CanvasContextMenu({
   );
   const here = at ?? undefined;
   const runHere = (id: CommandId) => commands.run(id, { at: here });
+  const addStepState = commands.states["canvas.addStep"];
+  const sources = React.useMemo(() => {
+    if (!registry) return [];
+    const nodes = catalogNodeSpecs(registry, activeGraphId);
+    const filters = buildSourceFilters(registry);
+    const tasks = visibleCatalogTasks(registry);
+    return filters.map((source) => ({
+      id: source.id,
+      title: source.title,
+      groups: groupCatalogNodes(
+        sortCatalogNodes(catalogNodesForFilter(nodes, source)),
+        tasks,
+      ),
+    }));
+  }, [activeGraphId, registry]);
+  const hasNodes = sources.some((source) => source.groups.length > 0);
 
   return (
     <Menu
@@ -158,12 +190,55 @@ export function CanvasContextMenu({
       >
         {target?.kind === "pane" ? (
           <>
-            <CommandItem
-              id="canvas.addStep"
-              commands={commands}
-              label={t("canvas.addStepHere")}
-              onRun={() => runHere("canvas.addStep")}
-            />
+            {addStepState.visible ? (
+              <MenuSubmenu disabled={!addStepState.enabled || !hasNodes}>
+                <MenuSubmenuTrigger
+                  icon={<Plus size={13} aria-hidden="true" />}
+                  title={commands.reason("canvas.addStep")}
+                >
+                  {commands.label("canvas.addStep")}
+                </MenuSubmenuTrigger>
+                <MenuContent
+                  side="inline-end"
+                  align="start"
+                  sideOffset={-2}
+                  alignOffset={-5}
+                >
+                  {sources.map((source) => (
+                    <MenuSubmenu
+                      key={source.id}
+                      disabled={source.groups.length === 0}
+                    >
+                      <MenuSubmenuTrigger>{source.title}</MenuSubmenuTrigger>
+                      <MenuContent
+                        side="inline-end"
+                        align="start"
+                        sideOffset={-2}
+                        alignOffset={-5}
+                      >
+                        {source.groups.map((group) => (
+                          <MenuGroup key={group.key}>
+                            {group.title ? (
+                              <MenuLabel>{group.title}</MenuLabel>
+                            ) : null}
+                            {group.nodes.map((spec) => (
+                              <MenuItem
+                                key={catalogNodeKey(spec)}
+                                title={spec.description || undefined}
+                                disabled={spec.runnable === false}
+                                onClick={() => onAddNode(spec, here)}
+                              >
+                                {spec.title}
+                              </MenuItem>
+                            ))}
+                          </MenuGroup>
+                        ))}
+                      </MenuContent>
+                    </MenuSubmenu>
+                  ))}
+                </MenuContent>
+              </MenuSubmenu>
+            ) : null}
             <MenuSubmenu
               disabled={!NOTE_ITEMS.some((id) => commands.states[id].enabled)}
             >

@@ -148,7 +148,6 @@ export const shell = {
   "canvas.handTool.hint":
     "Hand tool: drag to pan. Hold Space to pan with any tool.",
   "canvas.showOnCanvas": "Show on canvas",
-  "canvas.addStepHere": "Add step…",
   "canvas.noteMenu": "Note and shapes",
   "canvas.selectAll": "Select all",
   "canvas.menu": "Canvas menu",

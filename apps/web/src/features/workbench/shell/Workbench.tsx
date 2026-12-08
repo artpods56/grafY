@@ -2397,7 +2397,10 @@ function WorkbenchBody({
       <CanvasContextMenu
         request={canvasMenu?.touch ? null : canvasMenu}
         commands={commands}
+        registry={registry ?? null}
+        activeGraphId={openGraphId}
         at={canvasMenuPoint}
+        onAddNode={addCatalogNode}
         onClose={closeContextMenu}
       />
       <CanvasActionSheet
