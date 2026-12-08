@@ -4377,8 +4377,7 @@
           "kind": {
             "enum": [
               "text",
-              "rectangle",
-              "ellipse"
+              "section"
             ],
             "title": "Kind",
             "type": "string"
@@ -4393,6 +4392,12 @@
             "default": "",
             "maxLength": 8000,
             "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Title",
             "type": "string"
           }
         },

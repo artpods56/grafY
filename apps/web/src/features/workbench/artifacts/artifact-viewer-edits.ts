@@ -196,6 +196,19 @@ export function withAnnotationText(
   };
 }
 
+export function withAnnotationTitle(
+  state: ArtifactViewerCanvasState,
+  nodeId: string,
+  title: string,
+): ArtifactViewerCanvasState {
+  return {
+    ...state,
+    annotations: state.annotations.map((node) =>
+      node.id === nodeId ? { ...node, data: { ...node.data, title } } : node,
+    ),
+  };
+}
+
 export function withAnnotationColor(
   state: ArtifactViewerCanvasState,
   nodeId: string,

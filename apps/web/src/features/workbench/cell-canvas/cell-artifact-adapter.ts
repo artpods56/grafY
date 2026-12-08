@@ -7,6 +7,7 @@
  * agent by its own box, so each keeps its own bounds and its own way back to
  * the saved document.
  */
+import { annotationColor } from "./annotation-palette";
 import type {
   ArtifactRef,
   ArtifactTypeKey,
@@ -34,7 +35,7 @@ import type { AuthoredGraphDocument } from "../authoring/graph-document";
 import { numericConfigProperty } from "../config-ui/config-schema";
 
 import type {
-  AnnotationColorToken,
+  AnnotationVariant,
   ArtifactCardSurfaceData,
   ArtifactPreviewKind,
   ArtifactStackItem,
@@ -216,45 +217,6 @@ export function cellArtifactImageCells(
     widthCells,
     heightCells: MAX_AUTO_ARTIFACT_HEIGHT_CELLS,
   };
-}
-
-function annotationColor(color: string): AnnotationColorToken {
-  switch (color.toLowerCase()) {
-    case "blue":
-    case "#0369a1":
-      return "blue";
-    case "emerald":
-    case "#047857":
-      return "emerald";
-    case "amber":
-    case "#b45309":
-      return "amber";
-    case "violet":
-    case "#6d28d9":
-      return "violet";
-    case "rose":
-    case "#be123c":
-      return "rose";
-    default:
-      return "slate";
-  }
-}
-
-export function annotationHexFromToken(color: AnnotationColorToken): string {
-  switch (color) {
-    case "blue":
-      return "#0369a1";
-    case "emerald":
-      return "#047857";
-    case "amber":
-      return "#b45309";
-    case "violet":
-      return "#6d28d9";
-    case "rose":
-      return "#be123c";
-    case "slate":
-      return "#475569";
-  }
 }
 
 function previewKindFor(
@@ -633,14 +595,27 @@ export function buildViewerCardsAndSurfaces(
   return { cards, surfaces };
 }
 
-/** Notes and frames: the author's sticky layer, drawn under every card. */
+const ANNOTATION_VARIANT: Readonly<
+  Record<"text" | "section", AnnotationVariant>
+> = {
+  text: "note",
+  section: "section",
+};
+
+const ANNOTATION_TITLE: Readonly<Record<AnnotationVariant, string>> = {
+  note: "Note",
+  section: "Section",
+};
+
+/** Notes and sections: the author's layer, drawn under every card. */
 export function buildAnnotationCardsAndSurfaces(
   annotations: PresentationAnnotations,
 ): { cards: CellCardModel[]; surfaces: Map<string, CellCardSurfaceData> } {
   const cards: CellCardModel[] = [];
   const surfaces = new Map<string, CellCardSurfaceData>();
   for (const annotation of annotations) {
-    const isNote = annotation.kind === "text";
+    const variant = ANNOTATION_VARIANT[annotation.kind];
+    const title = annotation.title ?? "";
     const widthCells = Math.max(
       MIN_ANNOTATION_WIDTH_CELLS,
       snapPixelsToCell(annotation.layout.width),
@@ -652,7 +627,7 @@ export function buildAnnotationCardsAndSurfaces(
     cards.push({
       id: annotation.id,
       kind: "annotation",
-      title: isNote ? "Note" : "Frame",
+      title: title || ANNOTATION_TITLE[variant],
       subtitle: annotation.kind,
       ...cellOriginFromWorld(annotation.position),
       widthCells,
@@ -661,22 +636,30 @@ export function buildAnnotationCardsAndSurfaces(
       resizable: true,
       resizeBounds: {
         minWidthCells: MIN_ANNOTATION_WIDTH_CELLS,
-        maxWidthCells: Math.min(
-          MAX_SCHEMA_LAYOUT_CELLS,
-          Math.max(DEFAULT_FREE_MAX_CELLS, widthCells),
-        ),
+        // A section spans a pipeline, so it is not held to a card's ceiling.
+        maxWidthCells:
+          variant === "section"
+            ? MAX_SCHEMA_LAYOUT_CELLS
+            : Math.min(
+                MAX_SCHEMA_LAYOUT_CELLS,
+                Math.max(DEFAULT_FREE_MAX_CELLS, widthCells),
+              ),
         minHeightCells: MIN_ANNOTATION_HEIGHT_CELLS,
-        maxHeightCells: Math.min(
-          MAX_SCHEMA_LAYOUT_CELLS,
-          Math.max(DEFAULT_FREE_MAX_CELLS, heightCells),
-        ),
+        maxHeightCells:
+          variant === "section"
+            ? MAX_SCHEMA_LAYOUT_CELLS
+            : Math.min(
+                MAX_SCHEMA_LAYOUT_CELLS,
+                Math.max(DEFAULT_FREE_MAX_CELLS, heightCells),
+              ),
       },
     });
     surfaces.set(annotation.id, {
       kind: "annotation",
-      variant: isNote ? "note" : "frame",
+      variant,
       color: annotationColor(annotation.color),
-      bodyText: annotation.text ?? "",
+      title,
+      bodyText: variant === "note" ? (annotation.text ?? "") : "",
       layer: "under-cards",
     });
   }

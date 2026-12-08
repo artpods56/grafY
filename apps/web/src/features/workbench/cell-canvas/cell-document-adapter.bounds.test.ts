@@ -232,10 +232,11 @@ const SCENE_PRESENTATION: Presentation = {
   annotations: [
     {
       id: "note",
-      kind: "rectangle",
+      kind: "section",
       position: { x: 0, y: 400 },
       layout: { width: 200, height: 150 },
       text: "",
+      title: "",
       color: "slate",
     },
   ],

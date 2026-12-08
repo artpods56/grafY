@@ -223,14 +223,16 @@ const presentation: NonNullable<SavedGraphDocument["presentation"]> = {
       position: { x: 149, y: -49 },
       layout: { width: 100, height: 50 },
       text: "Read this",
+      title: "",
       color: "#B45309",
     },
     {
       id: "frame",
-      kind: "ellipse",
+      kind: "section",
       position: { x: 201, y: 147 },
       layout: { width: 260, height: 243 },
       text: "",
+      title: "",
       color: "#010203",
     },
   ],
@@ -583,18 +585,20 @@ describe("cell document adapter", () => {
       kind: "annotation",
       variant: "note",
       color: "amber",
+      title: "",
       bodyText: "Read this",
       layer: "under-cards",
     });
     expect(frame).toMatchObject({
-      title: "Frame",
-      subtitle: "ellipse",
+      title: "Section",
+      subtitle: "section",
       widthCells: 10,
       heightCells: 10,
     });
+    // A colour the palette does not name is drawn as written, not as slate.
     expect(surfaceById.frame).toMatchObject({
-      variant: "frame",
-      color: "slate",
+      variant: "section",
+      color: "#010203",
     });
     expect(graph.pipes).toEqual([
       {

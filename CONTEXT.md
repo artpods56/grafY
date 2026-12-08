@@ -220,6 +220,18 @@ callers cannot be removed. Changing a Graph's interface surfaces the broken
 connections at its call sites as connection issues instead of rejecting the edit.
 A call node never becomes an instance; expansion inlines the callee.
 
+### Canvas annotation
+
+Presentation on a Graph's canvas that nothing runs, wires or authorizes by: a
+**note** (bare text) or a **section**. A **Section** is a
+named region that holds cards. The document stores no membership: a card belongs
+to a Section when its centre is inside it, and a Section carries its members when
+it moves. A card is wholly inside a Section or wholly outside it, so a Section
+grows to take in a card dropped with its centre inside, and a card is moved clear
+of an edge it would otherwise straddle. A Section is not a grouping aggregate: it
+has no id other than its annotation id, no ACL and no meaning to a run.
+_Avoid_: group, frame, zone, lane
+
 ### Node instance
 
 `(project, graph, call path, node id[, map index])`: the unit that owns a

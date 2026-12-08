@@ -344,7 +344,7 @@ class GraphPresentationViewer(GraphValue):
         return value
 
 
-AnnotationKind = Literal["text", "rectangle", "ellipse"]
+AnnotationKind = Literal["text", "section"]
 AnnotationColor = Annotated[
     str,
     StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$"),
@@ -367,6 +367,8 @@ class GraphPresentationAnnotation(GraphValue):
     position: GraphPoint
     layout: GraphAnnotationLayout
     text: str = Field(default="", max_length=8_000)
+    # A Section's name. Presentation only: nothing executes or authorizes by it.
+    title: str = Field(default="", max_length=200)
     color: AnnotationColor = DEFAULT_ANNOTATION_COLOR
 
     @field_validator("id")
@@ -384,12 +386,17 @@ class GraphPresentationAnnotation(GraphValue):
         return value
 
     @model_validator(mode="after")
-    def validate_text_for_kind(self) -> Self:
-        if self.kind != "text" and self.text.strip() != "":
-            # Non-text shapes may carry an empty caption placeholder only.
+    def validate_words_for_kind(self) -> Self:
+        if self.kind != "text" and self.text != "":
+            # Only a note carries a body, and not even blank space.
             raise ValueError(
                 f"Presentation annotation {self.id} of kind {self.kind!r} "
                 "must not carry text"
+            )
+        if self.kind != "section" and self.title != "":
+            raise ValueError(
+                f"Presentation annotation {self.id} of kind {self.kind!r} "
+                "must not carry a title"
             )
         return self
 

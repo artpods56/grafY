@@ -36,6 +36,7 @@ function note(id: string, selected: boolean): AnnotationNode {
       kind: "text",
       layout: { width: 10, height: 10 },
       text: "",
+      title: "",
       color: "#000000",
     },
   };

@@ -308,6 +308,30 @@ def test_annotations_and_removal(tmp_path: Path) -> None:
             },
             token=token,
         )
+        section = cast(
+            dict[str, Any],
+            stage.ok(
+                "add_annotation",
+                {
+                    "project_id": project_id,
+                    "graph_id": "main",
+                    "kind": "section",
+                    "title": "Ingestion",
+                },
+                token=token,
+            ),
+        )
+        section_id = str(section["annotation_id"])
+        _ = stage.ok(
+            "edit_annotation",
+            {
+                "project_id": project_id,
+                "graph_id": "main",
+                "annotation_id": section_id,
+                "title": "Sources",
+            },
+            token=token,
+        )
         _ = stage.ok(
             "remove_items",
             {"project_id": project_id, "graph_id": "main", "ids": ["three"]},
@@ -330,8 +354,10 @@ def test_annotations_and_removal(tmp_path: Path) -> None:
     annotations = cast(list[dict[str, Any]], canvas["annotations"])
     nodes = cast(list[dict[str, Any]], canvas["nodes"])
     connections = cast(list[dict[str, Any]], canvas["connections"])
-    assert [ann["id"] for ann in annotations] == [annotation_id]
+    assert [ann["id"] for ann in annotations] == [annotation_id, section_id]
     assert annotations[0]["text"] == "Sources"
+    assert annotations[1]["kind"] == "section"
+    assert annotations[1]["title"] == "Sources"
     assert "three" not in [node["id"] for node in nodes]
     assert all(not str(conn["from"]).startswith("three.") for conn in connections)
     assert len(connections) == 2

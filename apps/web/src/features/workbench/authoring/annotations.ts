@@ -1,7 +1,7 @@
 import { createUuid } from "@/features/workbench/authoring/uuid";
 import type { XYPosition } from "./types";
 
-export type AnnotationKind = "text" | "rectangle" | "ellipse";
+export type AnnotationKind = "text" | "section";
 /** `#RRGGBB` stroke/text color for an annotation. */
 export type AnnotationColor = string;
 
@@ -41,6 +41,8 @@ export interface SerializedAnnotation {
   position: { x: number; y: number };
   layout: AnnotationLayout;
   text: string;
+  /** A section's name. */
+  title: string;
   color: AnnotationColor;
 }
 
@@ -48,6 +50,7 @@ export interface AnnotationNodeData {
   kind: AnnotationKind;
   layout: AnnotationLayout;
   text: string;
+  title: string;
   color: AnnotationColor;
 }
 
@@ -65,13 +68,18 @@ export const DEFAULT_ANNOTATION_LAYOUT: Record<
   AnnotationLayout
 > = {
   text: { width: 240, height: 120 },
-  rectangle: { width: 160, height: 120 },
-  ellipse: { width: 160, height: 160 },
+  section: { width: 640, height: 400 },
 };
+
+const ANNOTATION_KINDS: ReadonlySet<string> = new Set<AnnotationKind>([
+  "text",
+  "section",
+]);
 
 const LAYOUT_MIN = 24;
 const LAYOUT_MAX = 16_384;
 const TEXT_MAX = 8_000;
+const TITLE_MAX = 200;
 
 export function normalizeAnnotationColor(
   value: string | null | undefined,
@@ -102,13 +110,7 @@ export function annotationsFromPresentation(
   const seen = new Set<string>();
   for (const annotation of presentation?.annotations ?? []) {
     if (!annotation?.id || seen.has(annotation.id)) continue;
-    if (
-      annotation.kind !== "text" &&
-      annotation.kind !== "rectangle" &&
-      annotation.kind !== "ellipse"
-    ) {
-      continue;
-    }
+    if (!ANNOTATION_KINDS.has(annotation.kind)) continue;
     const x = annotation.position?.x;
     const y = annotation.position?.y;
     const width = annotation.layout?.width;
@@ -135,6 +137,7 @@ export function annotationsFromPresentation(
         kind: annotation.kind,
         layout: clampAnnotationLayout({ width, height }),
         text: annotation.kind === "text" ? (annotation.text ?? "") : "",
+        title: annotation.kind === "section" ? (annotation.title ?? "") : "",
         color: normalizeAnnotationColor(annotation.color),
       },
     });
@@ -149,12 +152,15 @@ export function serializeAnnotations(
     const layout = clampAnnotationLayout(node.data.layout);
     const text =
       node.data.kind === "text" ? node.data.text.slice(0, TEXT_MAX) : "";
+    const title =
+      node.data.kind === "section" ? node.data.title.slice(0, TITLE_MAX) : "";
     return {
       id: node.id,
       kind: node.data.kind,
       position: { x: node.position.x, y: node.position.y },
       layout: { width: layout.width, height: layout.height },
       text,
+      title,
       color: normalizeAnnotationColor(node.data.color),
     };
   });
@@ -174,8 +180,9 @@ export function createAnnotationNode(
     data: {
       kind,
       layout: { ...DEFAULT_ANNOTATION_LAYOUT[kind] },
-      text:
-        kind === "text" ? "## Note\n\nDescribe this part of the graph." : "",
+      // Born empty, and opened for typing: a note is written where it lands.
+      text: "",
+      title: "",
       color: DEFAULT_ANNOTATION_COLOR,
     },
   };

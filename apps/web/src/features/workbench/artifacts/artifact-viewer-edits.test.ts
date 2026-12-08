@@ -68,6 +68,7 @@ function annotation(id: string): AnnotationNode {
       kind: "text",
       layout: { width: 200, height: 100 },
       text: "note",
+      title: "",
       color: DEFAULT_ANNOTATION_COLOR,
     },
   };

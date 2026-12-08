@@ -32,8 +32,7 @@ export const DOCK_LABEL_WIDTH = 760;
 
 const NOTE_MENU: readonly CommandId[] = [
   "canvas.addNote",
-  "canvas.addRectangle",
-  "canvas.addEllipse",
+  "canvas.addSection",
   "canvas.writeValue",
 ];
 
@@ -269,7 +268,7 @@ function CommandMenuItem({
   );
 }
 
-/** Note ▾: Note, Rectangle, Ellipse, Write text or a table…. */
+/** Note ▾: Note, Section, Write text or a table…. */
 function NoteMenu({ commands }: { commands: WorkbenchCommands }) {
   const enabled = NOTE_MENU.some((id) => commands.states[id].enabled);
   return (

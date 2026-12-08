@@ -10,6 +10,7 @@ import {
   withAnnotationColor,
   withAnnotationLayout,
   withAnnotationText,
+  withAnnotationTitle,
   withoutAnnotation,
   withViewerBindingSaved,
   withViewerEdge,
@@ -287,6 +288,15 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
     [commitArtifactViewers],
   );
 
+  const updateAnnotationTitle = React.useCallback(
+    (nodeId: string, title: string) => {
+      commitArtifactViewers((current) =>
+        withAnnotationTitle(current, nodeId, title),
+      );
+    },
+    [commitArtifactViewers],
+  );
+
   const updateAnnotationColor = React.useCallback(
     (nodeId: string, color: AnnotationColor) => {
       commitArtifactViewers((current) =>
@@ -311,6 +321,7 @@ export function useArtifactViewerCommands(deps: ArtifactViewerCommandDeps) {
     updateAnnotationColor,
     updateAnnotationLayout,
     updateAnnotationText,
+    updateAnnotationTitle,
     removeArtifactViewerBinding,
     saveArtifactViewerBinding,
     updateArtifactViewerActivity,

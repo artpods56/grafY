@@ -226,6 +226,7 @@ def canvas_view(head: ProjectHead, graph_id: str) -> dict[str, Any]:
                 "width": annotation.layout.width,
                 "height": annotation.layout.height,
                 "text": annotation.text,
+                "title": annotation.title,
                 "color": annotation.color,
             }
             for annotation in document.presentation.annotations
@@ -937,8 +938,9 @@ async def bind_cards(
 async def add_annotation(
     project_id: UUID,
     graph_id: str,
-    kind: Literal["text", "rectangle", "ellipse"] = "text",
+    kind: Literal["text", "section"] = "text",
     text: Annotated[str, Field(max_length=8_000)] = "",
+    title: Annotated[str, Field(max_length=200)] = "",
     x: float | None = None,
     y: float | None = None,
     width: Annotated[float, Field(ge=24)] = 240.0,
@@ -947,8 +949,10 @@ async def add_annotation(
         str, Field(pattern=r"^#[0-9A-Fa-f]{6}$", description="Hex colour")
     ] = "#475569",
 ) -> dict[str, Any]:
-    """Draw a note or shape on the canvas to document the Graph. Only `text`
-    annotations carry text; use a rectangle behind nodes to group them."""
+    """Draw a note or a named section on the canvas to document the
+    Graph. A `text` note carries `text`; a `section` carries a `title` and is
+    drawn behind nodes to name a region, so size it to fit every node it should
+    hold: a node is wholly inside a section or wholly outside it."""
     created: list[str] = []
 
     def transform(document: GraphDocument) -> GraphDocument:
@@ -963,6 +967,7 @@ async def add_annotation(
             position=point(x, y) or _free_point(document),
             layout=GraphAnnotationLayout(width=width, height=height),
             text=text,
+            title=title,
             color=color,
         )
         created.append(annotation.id)
@@ -981,10 +986,11 @@ async def edit_annotation(
     graph_id: str,
     annotation_id: str,
     text: Annotated[str | None, Field(max_length=8_000)] = None,
+    title: Annotated[str | None, Field(max_length=200)] = None,
     color: Annotated[str | None, Field(pattern=r"^#[0-9A-Fa-f]{6}$")] = None,
 ) -> dict[str, Any]:
-    """Change an annotation's text or colour (move and resize have their own
-    tools)."""
+    """Change a note's text, a section's title, or an annotation's colour (move
+    and resize have their own tools)."""
 
     def transform(document: GraphDocument) -> GraphDocument:
         presentation = document.presentation
@@ -997,6 +1003,7 @@ async def edit_annotation(
                     {
                         **annotation.model_dump(),
                         **({} if text is None else {"text": text}),
+                        **({} if title is None else {"title": title}),
                         **({} if color is None else {"color": color}),
                     }
                 )

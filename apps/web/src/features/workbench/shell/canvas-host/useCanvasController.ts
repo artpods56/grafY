@@ -160,12 +160,9 @@ import type {
   CellPipeInspectorProps,
 } from "../../cell-canvas/CellPipeInspector";
 import type { CellExecutionAppendixOutput } from "../../cell-canvas/cell-contracts";
-import { isUnderCardsFrame } from "../../cell-canvas/cell-canvas-interaction-reducer";
+import { isAnnotationCard } from "../../cell-canvas/section-containment";
 import { graphCommandsFromConfigUnbind } from "../../cell-canvas/cell-operator-adapter";
-import {
-  annotationHexFromToken,
-  graphCommandsFromCellResizeForDocument,
-} from "../../cell-canvas/cell-document-adapter";
+import { graphCommandsFromCellResizeForDocument } from "../../cell-canvas/cell-document-adapter";
 import { DEFAULT_ARTIFACT_HEIGHT_CELLS } from "../../cell-canvas/cell-adapter-shared";
 import {
   CELL_SIZE,
@@ -464,6 +461,8 @@ export function useCanvasController({
     removeArtifactViewer,
     updateAnnotationColor,
     updateAnnotationLayout,
+    updateAnnotationText,
+    updateAnnotationTitle,
     updateArtifactViewerEdge,
     updateArtifactViewerLayout,
     updateArtifactViewerTitle,
@@ -2227,7 +2226,13 @@ export function useCanvasController({
           annotations: [...cleared.annotations, annotation],
         };
       });
-      if (committed) canvasSelection.clearWorkflowSelection();
+      if (committed) {
+        canvasSelection.clearWorkflowSelection();
+        // A note and a section are written where they land.
+        if (kind === "text" || kind === "section") {
+          setInlineEditingCardId(annotation.id);
+        }
+      }
       setShapesMenuOpen(false);
       setLibraryOpen(false);
     },
@@ -2235,6 +2240,7 @@ export function useCanvasController({
       canvasCenter,
       canvasSelection,
       commitArtifactViewers,
+      setInlineEditingCardId,
       setLibraryOpen,
       setShapesMenuOpen,
     ],
@@ -2516,7 +2522,7 @@ export function useCanvasController({
   const discoveryObstacles = React.useMemo(
     () =>
       cellScene?.graph.cards.filter(
-        (card) => !isUnderCardsFrame(card.id, cellScene.surfaceById),
+        (card) => !isAnnotationCard(card.id, cellScene.surfaceById),
       ),
     [cellScene],
   );
@@ -3327,8 +3333,9 @@ export function useCanvasController({
               }
             }
           : undefined,
-        onAnnotationColorChange: (cardId, color) =>
-          updateAnnotationColor(cardId, annotationHexFromToken(color)),
+        onAnnotationColorChange: updateAnnotationColor,
+        onAnnotationTextChange: updateAnnotationText,
+        onAnnotationTitleChange: updateAnnotationTitle,
         canMergeArtifactCards,
         onMergeArtifactCards: mergeArtifactCards,
         onReorderArtifactCardItem: reorderArtifactCardItem,

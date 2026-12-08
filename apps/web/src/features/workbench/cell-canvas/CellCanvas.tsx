@@ -28,10 +28,8 @@ import {
   CellMarqueeOverlay,
   CellRemotePresenceLayer,
 } from "./CellGlassOverlays";
-import {
-  CellAgentCard,
-  CellAnnotationCard,
-} from "./cards/CellAnnotationAndAgentCards";
+import { CellAgentCard } from "./cards/CellAnnotationAndAgentCards";
+import { CellAnnotationCard } from "./cards/CellAnnotationCard";
 import { CellArtifactCard, CellCollectionCard } from "./cards/CellArtifactCard";
 import { CellArtifactSequenceSpread } from "./cards/CellArtifactSequenceSpread";
 import { CellOperatorCard } from "./cards/CellOperatorCard";
@@ -50,7 +48,6 @@ import {
   type OpenSequenceSpreadLayout,
 } from "./cell-artifact-stacking";
 import type {
-  AnnotationColorToken,
   ArtifactCardSurfaceData,
   CellCardSurfaceData,
   CellConnectDropEmptyEvent,
@@ -68,7 +65,6 @@ import {
   cellCanvasInteractionReducer,
   createInitialCellCanvasInteractionState,
   indexGraph,
-  isUnderCardsFrame,
   portColor,
   previewPoints,
   resolvePortColor,
@@ -83,6 +79,8 @@ import {
   type OpenSpreadSnapshot,
   type StackTuckJoin,
 } from "./cell-canvas-interaction-reducer";
+import { isAnnotationCard } from "./section-containment";
+import { planSectionFit, type CellLayoutChange } from "./section-fit";
 import { detectCellDockedJoins } from "./cell-docking";
 import {
   CellConnectionPreview,
@@ -280,10 +278,10 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
    * dropping what fills it, if anything.
    */
   onOperatorUnbindConfigField?: (cardId: string, fieldId: string) => void;
-  onAnnotationColorChange?: (
-    cardId: string,
-    color: AnnotationColorToken,
-  ) => void;
+  onAnnotationTextChange?: (cardId: string, text: string) => void;
+  onAnnotationTitleChange?: (cardId: string, title: string) => void;
+  /** `#rrggbb`, as the document stores it. */
+  onAnnotationColorChange?: (cardId: string, color: string) => void;
   onArtifactInspect?: (cardId: string) => void;
   onArtifactDownload?: (cardId: string, format: string | null) => void;
   onArtifactSaveToLibrary?: (cardId: string) => void;
@@ -638,6 +636,8 @@ export function CellCanvas({
   onOperatorPromoteConfigField,
   onOperatorUnbindConfigField,
   onAnnotationColorChange,
+  onAnnotationTextChange,
+  onAnnotationTitleChange,
   onArtifactInspect,
   onArtifactDownload,
   onArtifactSaveToLibrary,
@@ -820,6 +820,17 @@ export function CellCanvas({
       effect: CellCanvasInteractionEffect,
       dispatchAction: React.Dispatch<CellCanvasInteractionAction>,
     ) => {
+      // A card is wholly inside a section or wholly outside it: after a move or
+      // a resize, any section it now hangs over grows around it.
+      const growSectionsAround = (change: CellLayoutChange) => {
+        const fit = planSectionFit(
+          graphRef.current.cards,
+          surfaceByIdRef.current,
+          change,
+        );
+        if (fit.moves.length) onMoveCardsRef.current?.(fit.moves);
+        for (const resize of fit.resizes) onResizeCardRef.current?.(resize);
+      };
       switch (effect.kind) {
         case "attachWindowGesture": {
           detachGestureListeners(gestureListenersRef);
@@ -1005,6 +1016,7 @@ export function CellCanvas({
           return;
         case "commitMoveCards":
           onMoveCardsRef.current?.(effect.moves);
+          growSectionsAround({ moves: effect.moves });
           return;
         case "setMergeTarget":
         case "setSpreadInsertTarget":
@@ -1031,6 +1043,7 @@ export function CellCanvas({
           return;
         case "commitResizeCard":
           onResizeCardRef.current?.(effect.commit);
+          growSectionsAround({ resize: effect.commit });
           return;
         case "setStoreActivePortKey":
           store.setActivePortKey(effect.key);
@@ -1165,17 +1178,17 @@ export function CellCanvas({
     ],
   );
 
-  const { underCardsFrames, foregroundCards } = React.useMemo(() => {
+  const { underCardsAnnotations, foregroundCards } = React.useMemo(() => {
     const frames: CellCardModel[] = [];
     const foreground: CellCardModel[] = [];
     for (const card of effectiveGraph.cards) {
-      if (isUnderCardsFrame(card.id, surfaceById)) {
+      if (isAnnotationCard(card.id, surfaceById)) {
         frames.push(card);
       } else {
         foreground.push(card);
       }
     }
-    return { underCardsFrames: frames, foregroundCards: foreground };
+    return { underCardsAnnotations: frames, foregroundCards: foreground };
   }, [effectiveGraph.cards, surfaceById]);
 
   const docking = React.useMemo(
@@ -1503,7 +1516,7 @@ export function CellCanvas({
         slot: nearestFreeRect(
           skeletonRectForDrop(worldPoint, direction, punchedRef.current),
           graphRef.current.cards.filter(
-            ({ id }) => !isUnderCardsFrame(id, surfaceByIdRef.current),
+            ({ id }) => !isAnnotationCard(id, surfaceByIdRef.current),
           ),
         ),
         sourceCardId: card.id,
@@ -2502,6 +2515,16 @@ export function CellCanvas({
             {...baseProps}
             surface={surface}
             onColorChange={editable ? onAnnotationColorChange : undefined}
+            onTextChange={editable ? onAnnotationTextChange : undefined}
+            onTitleChange={editable ? onAnnotationTitleChange : undefined}
+            inlineEditingCardId={
+              editable && !hiddenByFocus && inlineEditingCardId === card.id
+                ? card.id
+                : null
+            }
+            onSetInlineEditingCardId={
+              editable ? onSetInlineEditingCardId : undefined
+            }
           />
         );
       case "agent":
@@ -2536,9 +2559,9 @@ export function CellCanvas({
           onPipeHover={onPipeHover}
           onPipeSelect={onPipeSelect}
         />
-        {underCardsFrames.length > 0 ? (
+        {underCardsAnnotations.length > 0 ? (
           <CellViewportLayer layer="under-cards" viewport={viewport}>
-            {underCardsFrames.map((card) => renderCard(card))}
+            {underCardsAnnotations.map((card) => renderCard(card))}
           </CellViewportLayer>
         ) : null}
         {/* After the frames, before the cards: a pipe being wired lies over

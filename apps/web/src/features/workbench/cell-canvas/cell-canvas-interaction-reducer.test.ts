@@ -26,7 +26,6 @@ import {
   cellCanvasInteractionReducer,
   createInitialCellCanvasInteractionState,
   indexGraph,
-  isUnderCardsFrame,
   type CellCanvasInteractionAction,
   type CellCanvasInteractionEffect,
   type CellCanvasInteractionState,
@@ -34,6 +33,7 @@ import {
   type CellTouchDownAction,
   type OpenSpreadSnapshot,
 } from "./cell-canvas-interaction-reducer";
+import { isAnnotationCard } from "./section-containment";
 
 const initial = createInitialCellCanvasInteractionState();
 
@@ -98,7 +98,7 @@ function sceneOf(
   const graph: CellGraph = { cards: [...cards], pipes };
   const index = indexGraph(graph, surfaces);
   const foreground = cards.filter(
-    (item) => !isUnderCardsFrame(item.id, surfaces),
+    (item) => !isAnnotationCard(item.id, surfaces),
   );
   const docking = detectCellDockedJoins(
     { cards: [...foreground], pipes },
@@ -414,8 +414,9 @@ describe("card press and drag", () => {
       stack: artifact(3),
       frame: {
         kind: "annotation",
-        variant: "frame",
+        variant: "section",
         color: "slate",
+        title: "",
         bodyText: "",
         layer: "under-cards",
       },
@@ -514,18 +515,142 @@ describe("card press and drag", () => {
     ).not.toContain("commitSelection");
   });
 
-  it("drags a frame by itself", () => {
-    const pressed = act(
-      initial,
-      press(board, "frame", {
-        wasSelectedBefore: true,
-        selectedCardIds: new Set(["frame", "loose"]),
-      }),
-    );
+  it("drags an empty section by itself, with nothing to collide with", () => {
+    const pressed = act(initial, press(board, "frame"));
     expect([...dragPhase(pressed.state).session.movingCardIds]).toEqual([
       "frame",
     ]);
-    expect(dragPhase(pressed.state).draggingFrame).toBe(true);
+    expect(dragPhase(pressed.state).annotationsOnly).toBe(true);
+  });
+
+  describe("sections", () => {
+    const section: CellCardSurfaceData = {
+      kind: "annotation",
+      variant: "section",
+      color: "slate",
+      title: "Ingest",
+      bodyText: "",
+      layer: "under-cards",
+    };
+    const land = (scene: Scene, cardId: string, cells: number) => {
+      const pressed = act(
+        initial,
+        press(scene, cardId, { worldPoint: { x: 0, y: 0 } }),
+      );
+      const moved = act(pressed.state, {
+        kind: "dragMove",
+        pointerId: 1,
+        clientPoint: { x: DRAG_THRESHOLD_PX + 1, y: 0 },
+        worldPoint: { x: cells * CELL_SIZE, y: 0 },
+        now: 100,
+        openSpread: null,
+      });
+      return dragPhase(moved.state);
+    };
+    const scene = sceneOf(
+      [
+        card("section", 0, 20, {
+          widthCells: 30,
+          heightCells: 20,
+          kind: "annotation",
+        }),
+        card("held", 3, 23),
+        card("away", 40, 22),
+      ],
+      { section, held: artifact(1), away: artifact(1) },
+    );
+
+    it("carries the cards whose centre is inside it", () => {
+      const phase = dragPhase(act(initial, press(scene, "section")).state);
+      expect([...phase.session.movingCardIds].sort()).toEqual([
+        "held",
+        "section",
+      ]);
+      expect(phase.annotationsOnly).toBe(false);
+    });
+
+    it("carries a card by itself when the card is pressed, not the section", () => {
+      const phase = dragPhase(act(initial, press(scene, "held")).state);
+      expect([...phase.session.movingCardIds]).toEqual(["held"]);
+    });
+
+    it("moves a selected note along with the cards selected beside it", () => {
+      const withNote = sceneOf(
+        [card("held", 3, 23), card("note", 0, 0, { kind: "annotation" })],
+        {
+          held: artifact(1),
+          note: { ...section, variant: "note" },
+        },
+      );
+      const phase = dragPhase(
+        act(
+          initial,
+          press(withNote, "held", {
+            wasSelectedBefore: true,
+            selectedCardIds: new Set(["held", "note"]),
+          }),
+        ).state,
+      );
+      expect([...phase.session.movingCardIds].sort()).toEqual(["held", "note"]);
+    });
+
+    it("lets a note keep straddling a section edge when it travels with a node", () => {
+      const mixed = sceneOf(
+        [
+          card("stat", 0, 0, {
+            widthCells: 20,
+            heightCells: 16,
+            kind: "annotation",
+          }),
+          card("mov", 40, 0, {
+            widthCells: 20,
+            heightCells: 16,
+            kind: "annotation",
+          }),
+          card("n", 42, 2, { widthCells: 6, heightCells: 4 }),
+          card("note", 36, 4, {
+            widthCells: 10,
+            heightCells: 2,
+            kind: "annotation",
+          }),
+        ],
+        {
+          stat: section,
+          mov: section,
+          n: artifact(1),
+          note: { ...section, variant: "note" },
+        },
+      );
+      const phase = land(mixed, "mov", -20);
+      // The note lands across the stationary edge and nothing shoves the group.
+      expect([...phase.session.movingCardIds].sort()).toEqual([
+        "mov",
+        "n",
+        "note",
+      ]);
+      expect(phase.landingDelta).toEqual({ col: -20, row: 0 });
+    });
+
+    it("lands a card that would straddle a section's edge clear of it", () => {
+      // `away` spans cols 40..50. Twelve cells left puts it on cols 28..38: it
+      // overlaps the section (cols 0..30) with its centre outside.
+      const phase = land(scene, "away", -12);
+      expect(phase.landingDelta).toEqual({ col: -10, row: 0 });
+    });
+
+    it("lets a card land with its centre inside, for the section to grow around", () => {
+      // Twenty cells left puts it on cols 20..30: wholly inside.
+      expect(land(scene, "away", -20).landingDelta).toEqual({
+        col: -20,
+        row: 0,
+      });
+      // Sixteen cells left puts it on cols 24..34 with its centre at 29: the
+      // section grows to take it in.
+      expect(land(scene, "away", -16).landingDelta).toEqual({
+        col: -16,
+        row: 0,
+      });
+    });
   });
 
   it("keeps a punched pipe on the seam while staggered cards settle", () => {
