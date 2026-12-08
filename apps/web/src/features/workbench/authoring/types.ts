@@ -73,6 +73,12 @@ export interface GraphConnection {
 export interface CanvasFitViewOptions {
   padding: number;
   maxZoom: number;
+  /**
+   * A readable floor for the view a graph opens at: a whole-graph fit that
+   * lands below it opens at the floor instead. The manual Fit view has none,
+   * so it still shows the whole graph at any zoom.
+   */
+  minZoom?: number;
   nodes?: readonly { id: string }[];
 }
 

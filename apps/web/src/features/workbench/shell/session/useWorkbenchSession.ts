@@ -325,7 +325,7 @@ export function useWorkbenchSession({
     [cellCanvasHandle],
   );
   const fitCanvasView = React.useCallback(
-    ({ nodes, padding, maxZoom }: CanvasFitViewOptions) => {
+    ({ nodes, padding, maxZoom, minZoom }: CanvasFitViewOptions) => {
       if (nodes) {
         cellCanvasHandle?.fitCards(
           nodes.map(({ id }) => id),
@@ -333,7 +333,7 @@ export function useWorkbenchSession({
           maxZoom,
         );
       } else {
-        cellCanvasHandle?.fitGraph(padding, maxZoom);
+        cellCanvasHandle?.fitGraph(padding, maxZoom, minZoom);
       }
     },
     [cellCanvasHandle],

@@ -174,6 +174,17 @@ const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   maxZoom: 0.88,
 };
 
+/**
+ * The view a graph opens at: the same fit, but never below half zoom. A graph
+ * too tall for that (a long chain of cards) would otherwise open at a
+ * floor-clamped minimum zoom, where none of its cards can be read. Fit view
+ * (Shift+1) still zooms out to show the whole graph.
+ */
+const WORKBENCH_OPEN_FIT_VIEW: CanvasFitViewOptions = {
+  ...WORKBENCH_FIT_VIEW,
+  minZoom: 0.5,
+};
+
 interface WorkbenchProps {
   workspaceId: string;
   workspaceSlug: string;
@@ -385,7 +396,7 @@ function WorkbenchBody({
     // Refit when the graph or canvas changes, leaving the camera alone during edits.
     if (!canvasReady) return;
     const frame = window.requestAnimationFrame(() =>
-      fitCanvasView(WORKBENCH_FIT_VIEW),
+      fitCanvasView(WORKBENCH_OPEN_FIT_VIEW),
     );
     return () => window.cancelAnimationFrame(frame);
   }, [canvasReady, fitCanvasView, fitRevision]);

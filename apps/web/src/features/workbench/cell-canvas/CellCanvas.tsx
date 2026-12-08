@@ -171,7 +171,7 @@ export interface CellCanvasViewportHandle {
 
 export interface CellCanvasHandle {
   viewportHandle: CellCanvasViewportHandle;
-  fitGraph(paddingRatio?: number, maxZoom?: number): void;
+  fitGraph(paddingRatio?: number, maxZoom?: number, minZoom?: number): void;
   fitCards(
     cardIds: readonly string[],
     paddingRatio?: number,
@@ -1439,8 +1439,13 @@ export function CellCanvas({
   }, [remotePeers, store]);
 
   const fitGraph = React.useCallback(
-    (paddingRatio?: number, maxZoom?: number) => {
-      fitRect(cellGraphBounds(graphRef.current.cards), paddingRatio, maxZoom);
+    (paddingRatio?: number, maxZoom?: number, minZoom?: number) => {
+      fitRect(
+        cellGraphBounds(graphRef.current.cards),
+        paddingRatio,
+        maxZoom,
+        minZoom,
+      );
     },
     [fitRect],
   );
