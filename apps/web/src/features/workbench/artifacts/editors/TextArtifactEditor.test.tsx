@@ -98,4 +98,55 @@ describe("TextArtifactEditor", () => {
     });
     expect(onSave).toHaveBeenCalledWith({ markdown: "" });
   });
+
+  it("draws the reading surface filling the pane at reading size", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    act(() => {
+      root.render(
+        <TextArtifactEditor
+          workspaceId="ws"
+          artifactType="scalar.text"
+          schemaVersion={1}
+          surface="reading"
+          initialPayload={{ value: "Draft" }}
+          onSave={() => {}}
+          onCancel={() => {}}
+        />,
+      );
+    });
+    const rootDiv = container.firstElementChild as HTMLElement;
+    // The reading pane hands the editor the pane's full height at reading
+    // size; the dialog stays a self-sizing form (root, editor).
+    expect(rootDiv.className).toBe("rootReading");
+    const textarea = container.querySelector("textarea");
+    if (!textarea) throw new Error("missing textarea");
+    expect(textarea.className).toBe("control textarea editorReading");
+  });
+
+  it("keeps the dialog surface as the self-sizing form", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    act(() => {
+      root.render(
+        <TextArtifactEditor
+          workspaceId="ws"
+          artifactType="scalar.text"
+          schemaVersion={1}
+          initialPayload={{ value: "Draft" }}
+          onSave={() => {}}
+          onCancel={() => {}}
+        />,
+      );
+    });
+    const rootDiv = container.firstElementChild as HTMLElement;
+    expect(rootDiv.className).toBe("root");
+    const textarea = container.querySelector("textarea");
+    if (!textarea) throw new Error("missing textarea");
+    expect(textarea.className).toBe("control textarea editor");
+  });
 });

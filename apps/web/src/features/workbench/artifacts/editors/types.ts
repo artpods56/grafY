@@ -2,10 +2,19 @@ import type { ComponentType } from "react";
 
 import type { ArtifactRef, ArtifactTypeSpec } from "@/lib/api";
 
+/**
+ * Where the editor is mounted. A dialog draws a compact form; the Review
+ * reading pane shows the artifact at reading size and expects an editor that
+ * keeps that presentation instead of collapsing into a small form field.
+ */
+export type ArtifactEditorSurface = "dialog" | "reading";
+
 export interface ArtifactEditorProps {
   workspaceId: string;
   artifactType: string;
   schemaVersion: number;
+  /** Defaults to `"dialog"`. */
+  surface?: ArtifactEditorSurface;
   initialPayload: Record<string, unknown>;
   saving?: boolean;
   error?: string | null;

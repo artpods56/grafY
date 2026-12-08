@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import * as stylex from "@stylexjs/stylex";
 import useSWR from "swr";
 
 import { fetchArtifactJsonPayload, type ArtifactRef } from "@/lib/api";
@@ -21,6 +22,15 @@ export function reviewEditorFor(
 }
 
 type PayloadKey = readonly ["review-edit-payload", string, string];
+
+const s = stylex.create({
+  // The pane body has a definite height; hand it down so a `reading`-surface
+  // editor can fill the pane instead of sizing itself to its content.
+  editor: {
+    height: "100%",
+    minHeight: 0,
+  },
+});
 
 function loadPayload([, workspaceId, artifactId]: PayloadKey) {
   return fetchArtifactJsonPayload(workspaceId, artifactId);
@@ -81,12 +91,13 @@ export function ReviewEditor({
   if (!initial) return <PaneMessage>{t("review.loading")}</PaneMessage>;
   const Editor = editor.Component;
   return (
-    <div data-review-editor="">
+    <div data-review-editor="" {...stylex.props(s.editor)}>
       <Editor
         key={artifact.artifact_id}
         workspaceId={workspaceId}
         artifactType={artifact.artifact_type}
         schemaVersion={artifact.schema_version}
+        surface="reading"
         initialPayload={initial}
         saving={saving}
         error={error}
