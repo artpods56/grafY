@@ -23,6 +23,12 @@ function chord(key: string, extra: Partial<KeyChord> = {}): KeyChord {
 }
 
 describe("commandForChord", () => {
+  it("picks the Hand tool with H and the Select tool with V, without modifiers", () => {
+    expect(commandForChord(chord("h"), true)).toBe("canvas.handTool");
+    expect(commandForChord(chord("v"), false)).toBe("canvas.selectTool");
+    expect(commandForChord(chord("v", { metaKey: true }), true)).toBe(null);
+  });
+
   it("maps the run shortcuts: ⌘↵, ⇧⌘↵ and ⌘.", () => {
     expect(commandForChord(chord("Enter", { metaKey: true }), true)).toBe(
       "run.outOfDate",

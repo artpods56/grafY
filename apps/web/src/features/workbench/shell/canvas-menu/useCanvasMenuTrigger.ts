@@ -16,7 +16,7 @@ import {
   type CanvasMenuRequest,
 } from "./canvas-menu-target";
 
-/** A right button that moves further than this was a pan, not a click. */
+/** A right button that moves further than this panned the canvas: no menu. */
 const CLICK_SLOP_PX = 5;
 
 /**
@@ -60,11 +60,13 @@ function swallowTapMouseEvents(): void {
 /**
  * Opens the canvas menu without taking the right button away from panning.
  *
- * The canvas pans on a right-drag, and the browser's `contextmenu` event comes
+ * A right drag pans the canvas (`CellCanvas` takes the press on its way down,
+ * as it does the middle button), and the browser's `contextmenu` event comes
  * too early on macOS (at press) to tell a click from a drag. So the menu opens
- * when the right button is released close to where it went down. A Mac
- * Ctrl-click, Shift+F10 or the Menu key, and a long press on touch open it too.
- * Text fields keep the browser's own menu.
+ * when the right button is released close to where it went down, and the
+ * `contextmenu` Windows and Linux send after the release is eaten either way.
+ * A Mac Ctrl-click, Shift+F10 or the Menu key, and a long press on touch open
+ * it too. Text fields keep the browser's own menu.
  */
 export function useCanvasMenuTrigger(
   onOpen: (request: CanvasMenuRequest) => void,

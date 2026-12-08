@@ -11,7 +11,8 @@ const canvas = vi.hoisted(() => ({
   props: [] as Array<Record<string, unknown>>,
 }));
 
-// The canvas root pans on every press it sees; this stand-in records them.
+// The canvas root takes every press it sees (a marquee or a pan); this
+// stand-in records them.
 vi.mock("./PresenceAwareCellCanvas", () => ({
   PresenceAwareCellCanvas: ({
     children,

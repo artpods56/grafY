@@ -30,6 +30,7 @@ import {
   type CellCanvasInteractionAction,
   type CellCanvasInteractionEffect,
   type CellCanvasInteractionState,
+  type CellCanvasPressAction,
   type CellTouchDownAction,
   type OpenSpreadSnapshot,
 } from "./cell-canvas-interaction-reducer";
@@ -160,25 +161,41 @@ function dragPhase(state: CellCanvasInteractionState) {
   return state.phase;
 }
 
+/** A mouse press on the canvas root; the middle button pans. */
+function canvasPress(
+  patch: Partial<CellCanvasPressAction> = {},
+): CellCanvasPressAction {
+  return {
+    kind: "canvasPress",
+    pointerId: 1,
+    button: 0,
+    shiftKey: false,
+    handTool: false,
+    clientPoint: { x: 0, y: 0 },
+    worldPoint: { x: 0, y: 0 },
+    held: { cardIds: [], pipeIds: [] },
+    foregroundCards: [],
+    routedPipes: new Map(),
+    ...patch,
+  };
+}
+
+const middlePress = (pointerId: number, x = 0, y = 0) =>
+  canvasPress({ pointerId, button: 1, clientPoint: { x, y } });
+
 describe("pan", () => {
   it("attaches, accumulates client deltas, and detaches", () => {
-    const started = act(initial, {
-      kind: "startPan",
-      pointerId: 7,
-      clientPoint: { x: 0, y: 0 },
-    });
+    const started = act(initial, middlePress(7));
     expect(started.state.phase).toEqual({
       kind: "panning",
       pointerId: 7,
       lastClient: { x: 0, y: 0 },
       touch: false,
     });
-    expect(kinds(started.effects)).toEqual([
-      "clearSelection",
-      "invokePaneClick",
-      "attachWindowGesture",
+    // A pan moves the camera only: the selection stays held.
+    expect(started.effects).toEqual([
+      { kind: "attachWindowGesture", gesture: "pan", pointerId: 7 },
     ]);
-    expect(started.effects[2]).toMatchObject({ gesture: "pan", pointerId: 7 });
 
     const moved = runEffectSequence(
       cellCanvasInteractionReducer,
@@ -209,42 +226,108 @@ describe("pan", () => {
   });
 
   it("cancels an in-flight pan before a new one", () => {
-    const started = act(initial, {
-      kind: "startPan",
-      pointerId: 1,
-      clientPoint: { x: 3, y: 4 },
-    });
-    const again = act(started.state, {
-      kind: "startPan",
-      pointerId: 2,
-      clientPoint: { x: 8, y: 9 },
-    });
+    const started = act(initial, middlePress(1, 3, 4));
+    const again = act(started.state, middlePress(2, 8, 9));
     expect(kinds(again.effects)).toEqual([
       "detachWindowGesture",
-      "clearSelection",
-      "invokePaneClick",
       "attachWindowGesture",
     ]);
     expect(again.state.phase).toMatchObject({ pointerId: 2 });
+  });
+
+  it("pans from a primary press with the Hand tool", () => {
+    const started = act(
+      initial,
+      canvasPress({ handTool: true, shiftKey: true }),
+    );
+    expect(started.state.phase).toMatchObject({ kind: "panning" });
+    expect(kinds(started.effects)).toEqual(["attachWindowGesture"]);
+  });
+
+  it("pans from a primary press while Space is held, and keeps panning after it is let go", () => {
+    const held = act(initial, { kind: "spaceDown" }).state;
+    expect(held.spaceHeld).toBe(true);
+    expect(act(held, { kind: "spaceDown" }).state).toBe(held);
+
+    const started = act(held, canvasPress({ pointerId: 4 }));
+    expect(started.state.phase).toMatchObject({ kind: "panning" });
+    const released = act(started.state, { kind: "spaceUp" });
+    expect(released.effects).toEqual([]);
+    expect(released.state).toMatchObject({
+      spaceHeld: false,
+      phase: { kind: "panning", pointerId: 4 },
+    });
+    const moved = act(released.state, {
+      kind: "panMove",
+      pointerId: 4,
+      clientPoint: { x: 6, y: 2 },
+    });
+    expect(moved.effects).toEqual([{ kind: "panViewportBy", dx: 6, dy: 2 }]);
+
+    const next = act(initial, canvasPress()).state;
+    expect(next.phase.kind).toBe("marquee");
+  });
+
+  it("pans from a right press, from anywhere and with Shift, keeping the selection", () => {
+    const started = act(
+      initial,
+      canvasPress({
+        pointerId: 8,
+        button: 2,
+        shiftKey: true,
+        clientPoint: { x: 4, y: 4 },
+        held: { cardIds: ["source"], pipeIds: [] },
+      }),
+    );
+    expect(started.state.phase).toEqual({
+      kind: "panning",
+      pointerId: 8,
+      lastClient: { x: 4, y: 4 },
+      touch: false,
+    });
+    expect(started.effects).toEqual([
+      { kind: "attachWindowGesture", gesture: "pan", pointerId: 8 },
+    ]);
+    const moved = act(started.state, {
+      kind: "panMove",
+      pointerId: 8,
+      clientPoint: { x: 34, y: 14 },
+    });
+    expect(moved.effects).toEqual([{ kind: "panViewportBy", dx: 30, dy: 10 }]);
+    // A right click that does not move pans nothing: the menu answers it.
+    const clicked = act(started.state, { kind: "panEnd", pointerId: 8 });
+    expect(clicked.effects).toEqual([{ kind: "detachWindowGesture" }]);
+  });
+
+  it("ignores the other buttons", () => {
+    const pressed = act(initial, canvasPress({ button: 3 }));
+    expect(pressed.state).toBe(initial);
+    expect(pressed.effects).toEqual([]);
   });
 });
 
 describe("marquee", () => {
   const lone = sceneOf([card("source", 0, 0)]);
+  const pair = sceneOf([card("source", 0, 0), card("far", 40, 0)]);
 
-  it("selects cards the rect hits and clears the rect on release", () => {
-    const started = act(initial, {
-      kind: "startMarquee",
-      pointerId: 3,
-      worldPoint: { x: -1, y: -1 },
-      foregroundCards: lone.graph.cards,
-      routedPipes: lone.layout.pipes,
-    });
+  it("lets go of the selection, selects cards the rect hits and clears the rect on release", () => {
+    const started = act(
+      initial,
+      canvasPress({
+        pointerId: 3,
+        worldPoint: { x: -1, y: -1 },
+        held: { cardIds: ["far"], pipeIds: [] },
+        foregroundCards: lone.graph.cards,
+        routedPipes: lone.layout.pipes,
+      }),
+    );
     expect(kinds(started.effects)).toEqual([
+      "clearSelection",
+      "invokePaneClick",
       "setStoreMarquee",
       "attachWindowGesture",
     ]);
-    expect(started.effects[0]).toMatchObject({
+    expect(started.effects[2]).toMatchObject({
       rect: { start: { x: -1, y: -1 }, current: { x: -1, y: -1 } },
     });
 
@@ -275,6 +358,51 @@ describe("marquee", () => {
         routedPipes: lone.layout.pipes,
       }).state,
     ).toBe(ended.state);
+  });
+
+  it("is a deselecting click when the pointer does not move", () => {
+    const started = act(
+      initial,
+      canvasPress({ held: { cardIds: ["source"], pipeIds: ["p"] } }),
+    );
+    const ended = act(started.state, { kind: "marqueeEnd", pointerId: 1 });
+    expect(kinds([...started.effects, ...ended.effects])).toEqual([
+      "clearSelection",
+      "invokePaneClick",
+      "setStoreMarquee",
+      "attachWindowGesture",
+      "detachWindowGesture",
+      "setStoreMarquee",
+    ]);
+  });
+
+  it("adds to what was held with Shift", () => {
+    const started = act(
+      initial,
+      canvasPress({
+        shiftKey: true,
+        worldPoint: { x: -1, y: -1 },
+        held: { cardIds: ["far"], pipeIds: ["kept"] },
+        foregroundCards: pair.graph.cards,
+        routedPipes: pair.layout.pipes,
+      }),
+    );
+    expect(kinds(started.effects)).toEqual([
+      "invokePaneClick",
+      "setStoreMarquee",
+      "attachWindowGesture",
+    ]);
+    const moved = act(started.state, {
+      kind: "marqueeMove",
+      pointerId: 1,
+      worldPoint: { x: 100, y: 100 },
+      foregroundCards: pair.graph.cards,
+      routedPipes: pair.layout.pipes,
+    });
+    expect(moved.effects[1]).toEqual({
+      kind: "commitSelection",
+      selection: { cardIds: ["far", "source"], pipeIds: ["kept"] },
+    });
   });
 });
 
@@ -323,11 +451,7 @@ describe("card press and drag", () => {
   });
 
   it("does not select a missing card, and cancels the gesture already running", () => {
-    const panning = act(initial, {
-      kind: "startPan",
-      pointerId: 1,
-      clientPoint: { x: 0, y: 0 },
-    });
+    const panning = act(initial, middlePress(1));
     const missing = act(
       panning.state,
       press(board, "missing", {
@@ -1410,11 +1534,7 @@ describe("touch", () => {
   });
 
   it("does not pinch from a mouse pan", () => {
-    const mousePan = act(initial, {
-      kind: "startPan",
-      pointerId: 1,
-      clientPoint: { x: 0, y: 0 },
-    }).state;
+    const mousePan = act(initial, middlePress(1)).state;
     expect(act(mousePan, finger(2, 10, 10)).state).toBe(mousePan);
   });
 

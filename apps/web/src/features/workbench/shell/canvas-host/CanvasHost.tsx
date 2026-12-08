@@ -70,8 +70,9 @@ export function interceptedSettingsSection(
 /**
  * The cell canvas with what is drawn over it.
  *
- * The canvas pans on any press its root sees, and React carries a press inside
- * a portal (a menu the dock opens) up the component tree to that root. So the
+ * The canvas takes any press its root sees (a marquee, or a pan), and React
+ * carries a press inside a portal (a menu the dock opens) up the component
+ * tree to that root. So the
  * chrome in `children` sits in one wrapper that stops the press, tells the
  * shell's hit-tests it is not canvas, and keeps the wheel from panning. The
  * wrapper adds no box: the chrome lays out against the canvas as before.
