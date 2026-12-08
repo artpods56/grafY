@@ -18,6 +18,7 @@ import type {
 import {
   ARTIFACT_CARD_INPUT_PORT_ID,
   ARTIFACT_CARD_OUTPUT_PORT_ID,
+  CELL_SIZE,
   artifactCardOutputRow,
   portAnchorCenter,
   punchedPipePoints,
@@ -196,7 +197,11 @@ describe("CellCanvas", () => {
 
         React.act(() => {
           canvas.dispatchEvent(
-            new PointerEvent("pointerdown", { bubbles: true, pointerId: 7 }),
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              pointerId: 7,
+              button: 1,
+            }),
           );
         });
         move(10, 5);
@@ -230,6 +235,152 @@ describe("CellCanvas", () => {
       }
     },
   );
+
+  it("draws a marquee with a primary drag and selects what it touches", () => {
+    const onSelectionChange = vi.fn();
+    const onPaneClick = vi.fn();
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      onSelectionChange,
+      onPaneClick,
+    });
+    const canvas = container.querySelector("[data-cell-canvas]")!;
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    const before = world.style.transform;
+    const corner = CELL_SIZE * 2 + 4;
+    React.act(() => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 3,
+          button: 0,
+        }),
+      );
+    });
+    expect(onPaneClick).toHaveBeenCalledTimes(1);
+    React.act(() => {
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 3,
+          clientX: corner,
+          clientY: corner,
+        }),
+      );
+    });
+    React.act(() => {
+      window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 3 }));
+    });
+    expect(world.style.transform).toBe(before);
+    expect([...onSelectionChange.mock.lastCall![0].cardIds]).toEqual([
+      "source",
+    ]);
+  });
+
+  it("pans with the middle button from a control that keeps its presses", () => {
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      children: (
+        <button
+          type="button"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          field
+        </button>
+      ),
+    });
+    const control = container.querySelector("button")!;
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    React.act(() => {
+      control.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          pointerId: 9,
+          button: 1,
+        }),
+      );
+    });
+    React.act(() => {
+      window.dispatchEvent(
+        new PointerEvent("pointermove", {
+          pointerId: 9,
+          clientX: 25,
+          clientY: 5,
+        }),
+      );
+    });
+    React.act(() => {
+      window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 9 }));
+    });
+    expect(world.style.transform).toBe("translate3d(25px, 5px, 0) scale(1)");
+  });
+
+  it("pans from a primary press while Space is held or the Hand tool is on", () => {
+    const onSelectionChange = vi.fn();
+    const { container, render } = mountCanvas({
+      autoFitOnMount: false,
+      selectedCardIds: new Set(["source"]),
+      selectedPipeIds: new Set(),
+      onSelectionChange,
+    });
+    const canvas = container.querySelector<HTMLElement>("[data-cell-canvas]")!;
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    const drag = (pointerId: number, dx: number) => {
+      React.act(() => {
+        canvas.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerId,
+            button: 0,
+          }),
+        );
+      });
+      React.act(() => {
+        window.dispatchEvent(
+          new PointerEvent("pointermove", { pointerId, clientX: dx }),
+        );
+      });
+      React.act(() => {
+        window.dispatchEvent(
+          new PointerEvent("pointerup", { pointerId, clientX: dx }),
+        );
+      });
+    };
+
+    // A field keeps Space.
+    const field = document.createElement("input");
+    document.body.append(field);
+    React.act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+      );
+    });
+    expect(canvas.dataset.cellPanCover).toBeUndefined();
+
+    React.act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+      );
+    });
+    expect(canvas.dataset.cellPanCover).toBe("true");
+    drag(5, 30);
+    expect(world.style.transform).toBe("translate3d(30px, 0px, 0) scale(1)");
+    React.act(() => {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: " " }));
+    });
+    expect(canvas.dataset.cellPanCover).toBeUndefined();
+
+    render({
+      autoFitOnMount: false,
+      selectedCardIds: new Set(["source"]),
+      selectedPipeIds: new Set(),
+      onSelectionChange,
+      handTool: true,
+    });
+    expect(canvas.dataset.cellPanCover).toBe("true");
+    drag(6, 20);
+    expect(world.style.transform).toBe("translate3d(50px, 0px, 0) scale(1)");
+    expect(onSelectionChange).not.toHaveBeenCalled();
+  });
 
   it("keeps a peer's outline mounted while it fades out", () => {
     vi.useFakeTimers();
@@ -1276,7 +1427,7 @@ describe("CellCanvas", () => {
         canvas.dispatchEvent(
           new PointerEvent("pointerdown", {
             bubbles: true,
-            button: 0,
+            button: 1,
             pointerId: 24,
             clientX: 0,
             clientY: 0,
