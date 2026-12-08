@@ -223,6 +223,32 @@ async def test_a_send_without_the_screenshot_passes_none(
     assert screenshot is None
 
 
+async def test_a_send_appends_the_operator_instructions_section(
+    database: Database, tmp_path: Path
+) -> None:
+    tracker = FakeIssueTracker()
+    service, report = await _service_with_report(database, tmp_path, tracker)
+
+    await service.send_to_issue_tracker(
+        report_id=report.id,
+        title="Broken",
+        body="Steps",
+        include_screenshot=False,
+        operator_instructions="Run the tiler tests too.",
+    )
+
+    [(_title, body, _screenshot)] = tracker.calls
+    assert body == (
+        "Steps\n"
+        "\n"
+        "### Operator instructions\n"
+        "\n"
+        "Written by the operator who sent this report.\n"
+        "\n"
+        "Run the tiler tests too.\n"
+    )
+
+
 async def test_two_concurrent_sends_file_exactly_one_issue(
     database: Database, tmp_path: Path
 ) -> None:

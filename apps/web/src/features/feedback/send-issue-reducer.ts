@@ -9,6 +9,8 @@ export interface SendIssueDraft {
   readonly title: string;
   readonly body: string;
   readonly includeScreenshot: boolean;
+  /** Sent separately; the server appends it below the issue text. */
+  readonly operatorInstructions: string;
 }
 
 export type SendIssueState =
@@ -53,6 +55,7 @@ export function sendIssueReducer(
         title: action.title,
         body: action.body,
         includeScreenshot: action.includeScreenshot,
+        operatorInstructions: action.operatorInstructions,
         error: null,
       };
     case "edit":
@@ -67,6 +70,7 @@ export function sendIssueReducer(
           title: state.title,
           body: state.body,
           include_screenshot: state.includeScreenshot,
+          operator_instructions: state.operatorInstructions,
         },
       });
       return {
@@ -74,6 +78,7 @@ export function sendIssueReducer(
         title: state.title,
         body: state.body,
         includeScreenshot: state.includeScreenshot,
+        operatorInstructions: state.operatorInstructions,
       };
     }
     case "sent":
@@ -86,6 +91,7 @@ export function sendIssueReducer(
         title: state.title,
         body: state.body,
         includeScreenshot: state.includeScreenshot,
+        operatorInstructions: state.operatorInstructions,
         error: action.message,
       };
     case "cancel":

@@ -125,6 +125,21 @@ export function SendIssueDialog({
                   disabled={sending}
                 />
               </Field>
+              <Field label="Operator instructions">
+                <TextArea
+                  rows={4}
+                  maxLength={4000}
+                  value={shown.operatorInstructions}
+                  onChange={(event) =>
+                    onEdit({ operatorInstructions: event.currentTarget.value })
+                  }
+                  disabled={sending}
+                />
+              </Field>
+              <p {...stylex.props(s.hint)}>
+                Added below the issue text. The agent may follow what you write
+                here; the report itself stays a description.
+              </p>
 
               {report.screenshot ? (
                 <figure {...stylex.props(s.shot)}>

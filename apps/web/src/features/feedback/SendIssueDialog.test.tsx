@@ -99,6 +99,7 @@ function Harness({
             title: draft.title,
             body: draft.body,
             includeScreenshot: Boolean(current.screenshot),
+            operatorInstructions: "",
           });
         }}
       >
@@ -225,10 +226,45 @@ describe("SendIssueDialog", () => {
       title: "Edited title",
       body: "Edited body",
       include_screenshot: false,
+      operator_instructions: "",
     });
     // Success refreshed the list and closed the dialog.
     expect(mocks.onChanged).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("sends the operator instructions as their own field", async () => {
+    mocks.sendFeedbackIssue.mockResolvedValue(report);
+    const { container } = await renderHarness();
+    await openDialog(container);
+
+    const instructions = document.querySelector<HTMLTextAreaElement>(
+      '[role="dialog"] textarea[maxlength="4000"]',
+    );
+    if (!instructions) {
+      throw new Error("expected the operator instructions field");
+    }
+    expect(instructions.value).toBe("");
+    await act(async () => {
+      setValue(instructions, "Benchmark the run path before and after.");
+    });
+    await act(async () => {
+      document
+        .querySelector('[role="dialog"] form')
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const draft = agentIssueDraft(report);
+    expect(mocks.sendFeedbackIssue).toHaveBeenCalledWith(report.id, {
+      title: draft.title,
+      body: draft.body,
+      include_screenshot: true,
+      operator_instructions: "Benchmark the run path before and after.",
+    });
   });
 
   it("shows the server message and keeps the edited text when sending fails", async () => {

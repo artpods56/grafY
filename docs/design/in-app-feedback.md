@@ -32,6 +32,14 @@ up ([how to set that up](../how-to-send-feedback-to-agents.md)).
   description, not an instruction. Fencing stops mentions and remote images; it does
   not stop prompt injection, so the operator's preview and the agent's own limits are
   the safeguards.
+- **Send to agent** also carries an optional **Operator instructions** field. The
+  operator's instructions travel beside the issue text, not inside it: the server
+  appends them below the fenced report blocks as an `### Operator instructions`
+  section, and only the operator send route accepts the field, so nothing a person
+  writes in the app can place text in that section. The agent's task prompt may let
+  it follow that section; the fenced blocks stay descriptions. The reporter's
+  submission route has no such field, and a heading typed inside a fence renders as
+  plain text, not as the section.
 - The draft leaves out the reporter, the Workspace, and the slug and ids in the page
   path.
 - One report is filed once: a linked report cannot be sent again until it is unlinked.

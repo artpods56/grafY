@@ -461,6 +461,7 @@ function FeedbackReportRow({
                         title: draft.title,
                         body: draft.body,
                         includeScreenshot: Boolean(report.screenshot),
+                        operatorInstructions: "",
                       });
                     }}
                   >

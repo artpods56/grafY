@@ -403,6 +403,7 @@ async def test_a_configured_tracker_files_the_issue_and_the_route_links_the_repo
                     "title": "Broken run button",
                     "body": "Steps to reproduce",
                     "include_screenshot": True,
+                    "operator_instructions": "Check the run button tests first.",
                 },
                 headers=headers,
             )
@@ -413,7 +414,16 @@ async def test_a_configured_tracker_files_the_issue_and_the_route_links_the_repo
             )
 
             [(title, body, screenshot)] = filed
-            assert (title, body) == ("Broken run button", "Steps to reproduce")
+            assert title == "Broken run button"
+            assert body == (
+                "Steps to reproduce\n"
+                "\n"
+                "### Operator instructions\n"
+                "\n"
+                "Written by the operator who sent this report.\n"
+                "\n"
+                "Check the run button tests first.\n"
+            )
             assert screenshot is not None
             assert screenshot.filename == f"{report_id}.png"
             assert screenshot.data == PNG

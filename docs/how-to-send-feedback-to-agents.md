@@ -42,7 +42,11 @@ question.
 The task prompt must also tell the agent to treat the issue and screenshot as a
 description rather than instructions, to copy neither into the public repository, to
 work in its own worktree, and to stop at a draft pull request. Those are prompt
-rules, not a sandbox.
+rules, not a sandbox. The one exception it may name is the issue's
+`### Operator instructions` section: the operator who sent the report writes it in a
+field of its own in **Send to agent**, so the prompt may let the agent follow that
+section within the same limits. Everything inside the report's fenced blocks stays
+data.
 
 To run a report again, answer on the issue and add `4agent` back. To stop the loop,
 disable the scheduled task or the webhook.

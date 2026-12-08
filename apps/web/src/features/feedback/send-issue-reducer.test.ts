@@ -14,6 +14,7 @@ const OPEN: SendIssueAction = {
   title: "Bug: The run button does nothing",
   body: "Sent from Grafy's feedback inbox, report `r1`.",
   includeScreenshot: true,
+  operatorInstructions: "",
 };
 
 const EDITING: SendIssueState = {
@@ -21,6 +22,7 @@ const EDITING: SendIssueState = {
   title: "Bug: The run button does nothing",
   body: "Sent from Grafy's feedback inbox, report `r1`.",
   includeScreenshot: true,
+  operatorInstructions: "",
   error: null,
 };
 
@@ -29,6 +31,7 @@ const SENDING: SendIssueState = {
   title: "Bug: The run button does nothing",
   body: "Sent from Grafy's feedback inbox, report `r1`.",
   includeScreenshot: true,
+  operatorInstructions: "",
 };
 
 function run(actions: readonly SendIssueAction[]) {
@@ -94,6 +97,30 @@ describe("sendIssueReducer", () => {
           title: "Bug: The run button does nothing",
           body: "Edited body",
           include_screenshot: false,
+          operator_instructions: "",
+        },
+      },
+    ]);
+  });
+
+  it("sends the operator instructions beside the issue text", () => {
+    const { state, effects } = run([
+      OPEN,
+      { type: "edit", draft: { operatorInstructions: "Run the tests first." } },
+      { type: "submit" },
+    ]);
+    expect(state).toEqual({
+      ...SENDING,
+      operatorInstructions: "Run the tests first.",
+    });
+    expect(effects).toEqual([
+      {
+        type: "send",
+        request: {
+          title: "Bug: The run button does nothing",
+          body: "Sent from Grafy's feedback inbox, report `r1`.",
+          include_screenshot: true,
+          operator_instructions: "Run the tests first.",
         },
       },
     ]);
