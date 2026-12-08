@@ -1132,6 +1132,7 @@ def harness(
     secrets: FakeSecretRevisionResolver | None = None,
     concurrency: int = 4,
     registers: Sequence[str] = (VALUE_OPERATOR, NEVER_OPERATOR, SECRET_OPERATOR),
+    service_operators: Sequence[tuple[str, int]] = (),
 ) -> RunServiceHarness:
     """A Run service over fakes, with a real catalog and a real in-memory store."""
     catalog = build_catalog(tmp_path, monkeypatch, registers=registers)
@@ -1150,6 +1151,7 @@ def harness(
         runners=builder,
         events=events,
         concurrency=concurrency,
+        service_operators=service_operators,
     )
     return RunServiceHarness(
         documents=documents,

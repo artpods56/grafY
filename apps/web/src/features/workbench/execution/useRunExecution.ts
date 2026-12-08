@@ -756,6 +756,39 @@ function formatInvalidNodeMessage(node: WorkflowNode, error: ApiError): string {
   return `${stepTitle}: ${detail}`;
 }
 
+const SERVICE_NODE_DETAIL = /\bis a service node\b/;
+
+/**
+ * The server's `invalid_document` sentence for a step that is not on this
+ * canvas, without the raw node id it opens with. Such a step belongs to another
+ * graph of the Project, so the id means nothing to a person here.
+ */
+function formatOffCanvasInvalidMessage(error: ApiError): string | null {
+  const detail = error.detail?.trim();
+  const otherGraphStep = "A step in another graph";
+  if (detail) {
+    const config = detail.match(
+      /^Node\s+'[^']+'\s+config does not satisfy operator\s+[^:]+:\s*(.+)$/,
+    );
+    if (config?.[1]) {
+      const summary = config[1].trim().replace(/\.+$/, "");
+      return error.nodeId
+        ? `${otherGraphStep} has an invalid setting: ${summary}.`
+        : `${summary}.`;
+    }
+    const ofGraph = detail.match(
+      /^Node\s+'[^']+'\s+of graph\s+'[^']+'\s+(.+)$/,
+    );
+    if (ofGraph?.[1]) {
+      return `${otherGraphStep} ${ofGraph[1].trim().replace(/\.+$/, "")}.`;
+    }
+  }
+  if (error.nodeId && (!detail || detail.includes(error.nodeId))) {
+    return `${otherGraphStep} cannot be run as it is configured.`;
+  }
+  return detail || null;
+}
+
 /**
  * A rejected Run, in the words a person can act on, together with the canvas
  * node id when the rejection points at a step on the current canvas.
@@ -770,6 +803,19 @@ export function runRejection(
     error.nodeId && nodes
       ? (nodes.find((candidate) => candidate.id === error.nodeId) ?? null)
       : null;
+
+  if (error.detail && SERVICE_NODE_DETAIL.test(error.detail)) {
+    return matchedNode
+      ? {
+          message: `${matchedNode.data.spec.title} is an engine and runs through the step connected to it.`,
+          nodeId: matchedNode.id,
+        }
+      : {
+          message:
+            "An engine in this run runs through the step connected to it.",
+          nodeId: null,
+        };
+  }
 
   switch (code) {
     case "unknown_graph":
@@ -799,7 +845,9 @@ export function runRejection(
         };
       }
       return {
-        message: message ?? "This canvas cannot be run as it is saved.",
+        message:
+          formatOffCanvasInvalidMessage(error) ??
+          "This canvas cannot be run as it is saved.",
         nodeId: null,
       };
     default:

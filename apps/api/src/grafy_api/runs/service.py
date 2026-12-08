@@ -316,7 +316,7 @@ class RunService:
         try:
             called = with_arguments(expanded, key, arguments)
         except UnknownToolInstanceError as exc:
-            raise RunRejectedError("unknown_target", str(exc)) from exc
+            raise RunRejectedError("unknown_target", str(exc), node_id=node_id) from exc
         facts = await self._facts.for_project(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -332,6 +332,7 @@ class RunService:
             raise RunRejectedError(
                 "nothing_to_compute",
                 f"node {node_id!r} is a service node; there is nothing to compute",
+                node_id=node_id,
             )
         runtime = self._runtime(workspace_id, project_id)
         plan = without_pointer(
@@ -598,6 +599,7 @@ class RunService:
             raise RunRejectedError(
                 "unknown_target",
                 f"{_describe_key(key)} is not an instance of project {project_id}",
+                node_id=key.node_id,
             )
         result_fingerprint = snapshot.last_result_fingerprint
         if result_fingerprint is None:
@@ -631,6 +633,7 @@ class RunService:
             raise RunRejectedError(
                 "unknown_target",
                 f"{_describe_key(key)} is not an instance of project {project_id}",
+                node_id=key.node_id,
             )
         store = self._result_store_factory(workspace_id)
         entries = await store.get_history(key, limit=limit)
@@ -1043,6 +1046,7 @@ def _resolve_targets(
                 f"target node={target.node_id!r} "
                 f"call_path={'/'.join(target.call_path) or '(root)'} is not an "
                 f"instance of graph {expanded.graph_id!r}",
+                node_id=target.node_id,
             )
         key = matches[0]
         node = expanded.instances[key].node
@@ -1051,6 +1055,7 @@ def _resolve_targets(
                 "nothing_to_compute",
                 f"target node={target.node_id!r} is a service node; "
                 "there is nothing to compute",
+                node_id=target.node_id,
             )
         keys.append(key)
     return keys

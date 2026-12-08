@@ -81,6 +81,30 @@ describe("projectFilesModel", () => {
     ]);
   });
 
+  it('calls a step with no known title "A step" and never shows its node id', () => {
+    const rawId = "b6c1f7d2-0000-4000-8000-000000001234";
+    const [section] = model({
+      graphs: [
+        graph({
+          stepTitles: {},
+          origins: [
+            {
+              toNode: rawId,
+              sourceCardIds: ["card-list"],
+              artifactIds: PAGES,
+              artifactType: "file.jpeg",
+              isList: true,
+            },
+          ],
+        }),
+      ],
+    }).sections;
+    const [chip] = section?.lists[0]?.chips ?? [];
+    expect(chip?.nodeId).toBe(rawId);
+    expect(chip?.step).toBe("A step");
+    expect(chip?.step).not.toContain(rawId);
+  });
+
   it("does not name a file list after the auto-created project folder", () => {
     const autoLibrary = new Map<string, FilesLibraryFacts>([
       ["p1", { name: "7.jpg", folderName: "Untitled project", byteSize: 1024 }],

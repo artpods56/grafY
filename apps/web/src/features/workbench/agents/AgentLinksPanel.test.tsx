@@ -457,6 +457,39 @@ describe("the context of an Agent", () => {
     expect(removeChange.mock.calls[0]?.[0].context).toEqual([]);
   });
 
+  it("never shows a node id for a context link whose step is missing or unknown", async () => {
+    const missingId = "9f1c2b7e-0000-4000-8000-00000000abcd";
+    const unknownId = "5d3a8c1f-0000-4000-8000-00000000dcba";
+    const unknownNode: SavedGraphNode = {
+      ...node(unknownId),
+      operator_id: "not.installed",
+    };
+    const agent = withContext(
+      withContext(
+        withContext(plain, nodeOutputContext(missingId, "markdown")),
+        nodeOutputContext(unknownId, "markdown"),
+      ),
+      nodeOutputContext(missingId, ""),
+    );
+    const { container } = await mount(
+      panel({
+        agent,
+        onChange: vi.fn(),
+        document: graphDocument([unknownNode]),
+      }),
+    );
+
+    expect(
+      container.querySelectorAll(
+        '[aria-label="Context Unavailable step · markdown"]',
+      ),
+    ).toHaveLength(2);
+    named(container, "Context Unavailable step");
+    named(container, "Remove context Unavailable step · markdown");
+    expect(container.innerHTML).not.toContain(missingId);
+    expect(container.innerHTML).not.toContain(unknownId);
+  });
+
   it("connects a Library artifact dropped on the section, and none while disabled", async () => {
     const artifact = {
       artifact_id: "11111111-1111-4111-8111-111111111111",
