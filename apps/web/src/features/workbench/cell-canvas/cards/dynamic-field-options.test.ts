@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { NodeFieldOptions } from "@/lib/api";
 
 import {
-  MAX_VISIBLE_FIELD_OPTIONS,
   cachedFieldOptions,
   fieldOptionCacheScope,
   filterFieldOptions,
@@ -86,12 +85,11 @@ describe("filterFieldOptions", () => {
     value: `vendor/model-${index + 1}`,
   }));
 
-  it("caps visible rows and reports what it hid", () => {
-    const result = filterFieldOptions(options, "", MAX_VISIBLE_FIELD_OPTIONS);
+  it("keeps every match in the list, so the popup scrolls instead of hiding rows", () => {
+    const result = filterFieldOptions(options, "");
 
-    expect(result.visible).toHaveLength(MAX_VISIBLE_FIELD_OPTIONS);
-    expect(result.matchCount).toBe(12);
-    expect(result.hiddenCount).toBe(4);
+    expect(result).toHaveLength(12);
+    expect(result).toEqual(options);
   });
 
   it("matches a label as well as a value, prefix first", () => {
@@ -102,11 +100,9 @@ describe("filterFieldOptions", () => {
         { value: "beta-vision-mini" },
       ],
       "vision",
-      8,
-      true,
     );
 
-    expect(result.visible.map((option) => option.value)).toEqual([
+    expect(result.map((option) => option.value)).toEqual([
       "x-1",
       "gpt-vision",
       "beta-vision-mini",
@@ -114,8 +110,8 @@ describe("filterFieldOptions", () => {
   });
 
   it("shows everything while the box still holds an unedited pick", () => {
-    const result = filterFieldOptions(options, "vendor/model-12", 4, false);
+    const result = filterFieldOptions(options, "vendor/model-12", false);
 
-    expect(result.visible).toEqual(options.slice(0, 4));
+    expect(result).toEqual(options);
   });
 });

@@ -63,19 +63,6 @@ function isFeedbackShortcut(event: KeyboardEvent): boolean {
   );
 }
 
-/** Text being written, including an IME candidate and a contenteditable field. */
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  if (
-    target.closest(
-      "input, textarea, select, [contenteditable='true'], [role='textbox']",
-    )
-  ) {
-    return true;
-  }
-  return target instanceof HTMLElement && target.isContentEditable;
-}
-
 const s = stylex.create({
   sent: {
     position: "fixed",
@@ -200,8 +187,11 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     if (!canStart) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isFeedbackShortcut(event)) return;
-      if (event.repeat || event.isComposing || isEditableTarget(event.target))
-        return;
+      // An IME candidate still belongs to the field it is composing in.
+      if (event.repeat || event.isComposing) return;
+      // The shortcut owns Alt+Shift+F everywhere, fields included: cancelling
+      // the keydown keeps option-key layouts (macOS inserts "ž") from
+      // typing a character into the focused field instead.
       event.preventDefault();
       event.stopImmediatePropagation();
       freeze();

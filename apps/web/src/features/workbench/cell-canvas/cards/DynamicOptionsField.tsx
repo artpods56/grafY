@@ -21,7 +21,6 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { ScalarSchemaField } from "../../config-ui/config-schema";
 import {
-  MAX_VISIBLE_FIELD_OPTIONS,
   cachedFieldOptions,
   fieldOptionsListingReducer,
   filterFieldOptions,
@@ -234,6 +233,17 @@ function optionText(option: NodeFieldOption): string {
   return option.label ?? option.value;
 }
 
+const LIST_FADE_PX = 8;
+const NO_LIST_EDGES = { above: false, below: false };
+
+/** The listbox fades out at each edge that has more rows beyond it. */
+function listFadeMask({ above, below }: typeof NO_LIST_EDGES) {
+  if (!above && !below) return undefined;
+  return `linear-gradient(to bottom, ${
+    above ? `transparent, black ${LIST_FADE_PX}px` : "black"
+  }, ${below ? `black calc(100% - ${LIST_FADE_PX}px), transparent` : "black"})`;
+}
+
 /**
  * A text field whose family offers suggestions, typed freely in any case.
  *
@@ -358,16 +368,46 @@ export function DynamicOptionsField({
   const hasPopoverFilter = filterQuery.trim().length > 0;
   const effectiveQuery = hasPopoverFilter ? filterQuery : textValue;
   const isFiltering = hasPopoverFilter || filterDirty;
-  const filtered = filterFieldOptions(
-    options,
-    effectiveQuery,
-    MAX_VISIBLE_FIELD_OPTIONS,
-    isFiltering,
-  );
+  const filtered = filterFieldOptions(options, effectiveQuery, isFiltering);
   const activeIndex =
-    filtered.visible.length === 0
-      ? 0
-      : Math.min(highlightedIndex, filtered.visible.length - 1);
+    filtered.length === 0 ? 0 : Math.min(highlightedIndex, filtered.length - 1);
+
+  const listboxRef = React.useRef<HTMLDivElement>(null);
+  const [listEdges, setListEdges] = React.useState(NO_LIST_EDGES);
+  const measureListEdges = React.useCallback(() => {
+    const element = listboxRef.current;
+    const next = element
+      ? {
+          above: element.scrollTop > 1,
+          below:
+            element.scrollTop + element.clientHeight < element.scrollHeight - 1,
+        }
+      : NO_LIST_EDGES;
+    setListEdges((current) =>
+      current.above === next.above && current.below === next.below
+        ? current
+        : next,
+    );
+  }, []);
+  // The fades follow the list actually overflowing, which a row count cannot
+  // promise: measure it whenever the rows change, and on every scroll.
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    measureListEdges();
+    const element = listboxRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measureListEdges);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, measureListEdges, filtered.length, loadState.kind]);
+  // A highlighted row that left the viewport has to come back into view now
+  // that the list can be taller than the popup shows at once.
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    document
+      .getElementById(`${listboxId}-opt-${activeIndex}`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, filtered.length, listboxId, open]);
 
   const selectOption = React.useCallback(
     (option: NodeFieldOption) => {
@@ -387,17 +427,17 @@ export function DynamicOptionsField({
         openPicker();
         return;
       }
-      if (filtered.visible.length > 0) {
-        setHighlightedIndex((activeIndex + 1) % filtered.visible.length);
+      if (filtered.length > 0) {
+        setHighlightedIndex((activeIndex + 1) % filtered.length);
       }
-    } else if (event.key === "ArrowUp" && open && filtered.visible.length > 0) {
+    } else if (event.key === "ArrowUp" && open && filtered.length > 0) {
       event.preventDefault();
       setHighlightedIndex(
-        (activeIndex - 1 + filtered.visible.length) % filtered.visible.length,
+        (activeIndex - 1 + filtered.length) % filtered.length,
       );
     } else if (event.key === "Enter" && open) {
       event.preventDefault();
-      const highlighted = filtered.visible[activeIndex];
+      const highlighted = filtered[activeIndex];
       if (highlighted) {
         selectOption(highlighted);
       } else if (closeOnEmptyEnter) {
@@ -410,6 +450,7 @@ export function DynamicOptionsField({
   };
 
   const popupStyled = stylex.props(overlay.popup, s.popup);
+  const listProps = stylex.props(s.list);
   const statusMessage =
     loadState.kind === "loaded" ? loadState.result.message : null;
   const showFilterInput =
@@ -448,11 +489,9 @@ export function DynamicOptionsField({
           aria-expanded={open}
           aria-haspopup="listbox"
           aria-autocomplete="list"
-          aria-controls={
-            open && filtered.visible.length > 0 ? listboxId : undefined
-          }
+          aria-controls={open && filtered.length > 0 ? listboxId : undefined}
           aria-activedescendant={
-            open && filtered.visible[activeIndex]
+            open && filtered[activeIndex]
               ? `${listboxId}-opt-${activeIndex}`
               : undefined
           }
@@ -574,10 +613,10 @@ export function DynamicOptionsField({
                       placeholder={`Filter ${field.title.toLowerCase()}s…`}
                       aria-label={`Filter ${field.title.toLowerCase()}s`}
                       aria-controls={
-                        filtered.visible.length > 0 ? listboxId : undefined
+                        filtered.length > 0 ? listboxId : undefined
                       }
                       aria-activedescendant={
-                        filtered.visible[activeIndex]
+                        filtered[activeIndex]
                           ? `${listboxId}-opt-${activeIndex}`
                           : undefined
                       }
@@ -625,7 +664,7 @@ export function DynamicOptionsField({
                     </div>
                     <div {...stylex.props(s.hint)}>or type a value</div>
                   </>
-                ) : filtered.visible.length === 0 ? (
+                ) : filtered.length === 0 ? (
                   <div {...stylex.props(s.status)}>
                     {options.length === 0
                       ? "Nothing to offer. Type any value."
@@ -639,9 +678,15 @@ export function DynamicOptionsField({
                       id={listboxId}
                       role="listbox"
                       aria-label={`${field.title} suggestions`}
-                      {...stylex.props(s.list)}
+                      ref={listboxRef}
+                      onScroll={measureListEdges}
+                      {...listProps}
+                      style={{
+                        ...listProps.style,
+                        maskImage: listFadeMask(listEdges),
+                      }}
                     >
-                      {filtered.visible.map((option, index) => {
+                      {filtered.map((option, index) => {
                         const selected = option.value === textValue;
                         return (
                           <button
@@ -678,14 +723,13 @@ export function DynamicOptionsField({
                         );
                       })}
                     </div>
-                    {filtered.hiddenCount > 0 ||
-                    (loadState.kind === "loaded" &&
-                      loadState.result.truncated) ? (
+                    {loadState.kind === "loaded" &&
+                    loadState.result.truncated ? (
                       <div {...stylex.props(s.footer)}>
-                        {`Showing ${filtered.visible.length} of ${
-                          loadState.kind === "loaded" && !isFiltering
-                            ? loadState.result.total_count
-                            : filtered.matchCount
+                        {`Showing ${filtered.length} of ${
+                          isFiltering
+                            ? filtered.length
+                            : loadState.result.total_count
                         } — filter above to narrow`}
                       </div>
                     ) : null}

@@ -240,8 +240,10 @@ describe("DynamicOptionsField", () => {
     const filterInput = filterInputInBody();
     expect(filterInput).not.toBeNull();
     expect(document.activeElement).toBe(filterInput);
-    expect(optionRows()).toHaveLength(8);
-    expect(document.body.textContent).toContain("Showing 8 of 12");
+    // The whole catalog is in the listbox; the popup scrolls to the rest
+    // instead of hiding rows behind a count.
+    expect(optionRows()).toHaveLength(12);
+    expect(document.body.textContent).not.toContain("Showing");
 
     await act(async () => {
       setInputValue(filterInput!, "target");
@@ -261,7 +263,7 @@ describe("DynamicOptionsField", () => {
     await act(async () => {
       clearButton!.click();
     });
-    expect(optionRows()).toHaveLength(8);
+    expect(optionRows()).toHaveLength(12);
     expect(document.activeElement).toBe(filterInput);
 
     // Filter again and commit the highlighted option with Enter.
@@ -275,6 +277,70 @@ describe("DynamicOptionsField", () => {
     });
     expect(onChange).toHaveBeenCalledWith("vendor/target-model");
     expect(filterInputInBody()).toBeNull();
+  });
+
+  it("fades the list at each edge that has more rows beyond it", async () => {
+    const manyOptions = Array.from({ length: 24 }, (_unused, index) => ({
+      value: `vendor/model-${String(index + 1).padStart(2, "0")}`,
+    }));
+    const listOptions = vi.fn(async () => ({
+      curated: false,
+      status: "ok" as const,
+      options: manyOptions,
+      total_count: manyOptions.length,
+      truncated: false,
+      message: null,
+    }));
+    mount(listOptions);
+
+    await act(async () => {
+      triggerIn(container).click();
+    });
+
+    const listbox =
+      document.body.querySelector<HTMLElement>('[role="listbox"]')!;
+    // The whole catalog renders; the popup's listbox is the scroller.
+    expect(optionRows()).toHaveLength(24);
+
+    Object.defineProperties(listbox, {
+      scrollHeight: { value: 600 },
+      clientHeight: { value: 200 },
+    });
+    // Scrolled into the middle: both edges fade.
+    await act(async () => {
+      listbox.scrollTop = 40;
+      listbox.dispatchEvent(new Event("scroll"));
+    });
+    expect(listbox.style.maskImage).toContain("transparent, black 8px");
+    expect(listbox.style.maskImage).toContain("calc(100% - 8px), transparent");
+
+    // At the very top: only the bottom edge fades.
+    await act(async () => {
+      listbox.scrollTop = 0;
+      listbox.dispatchEvent(new Event("scroll"));
+    });
+    expect(listbox.style.maskImage).not.toContain("transparent, black 8px");
+    expect(listbox.style.maskImage).toContain("calc(100% - 8px), transparent");
+  });
+
+  it("still counts a server-truncated catalog in the popup footer", async () => {
+    const listOptions = vi.fn(async () => ({
+      curated: false,
+      status: "ok" as const,
+      options: [{ value: "model-a" }, { value: "model-b" }],
+      total_count: 7,
+      truncated: true,
+      message: null,
+    }));
+    mount(listOptions);
+
+    await act(async () => {
+      triggerIn(container).click();
+    });
+
+    expect(document.body.textContent).toContain(
+      "Showing 2 of 7 — filter above to narrow",
+    );
   });
 
   it("keeps the popover open on Enter with no filter match and closes cleanly on Escape", async () => {
