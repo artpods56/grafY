@@ -1,5 +1,9 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { NodeRegistry, NodeSpec } from "@/lib/api";
 
@@ -45,6 +49,7 @@ function registry(): NodeRegistry {
         title: "Read text from a document",
         description: "Turn scanned pages into text.",
         operator_ids: ["ocr.read_document", "text.transliterate"],
+        assembly: ["ocr.read_document"],
         engine_contracts: [OCR],
       }),
       taskFixture({
@@ -186,15 +191,13 @@ describe("NodesPanel", () => {
     return renderToStaticMarkup(<NodesPanel {...context} />);
   }
 
-  it("draws areas, Tasks, draggable rows and the engines with their marks", () => {
+  it("draws areas and folded Tasks, without the hidden ones", () => {
     const html = render({ canInsert: true, onAddNode: () => undefined });
 
     expect(html).toContain("Documents");
     expect(html).toContain("Read text from a document");
-    expect(html).toContain("Turn scanned pages into text.");
-    expect(html).toContain('data-node-key="ocr.read_document@1"');
-    expect(html).toContain('draggable="true"');
-    expect(html).toContain("data-provider-icon");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('data-node-key="ocr.read_document@1"');
     expect(html).not.toContain("Evaluate text");
   });
 
@@ -205,5 +208,94 @@ describe("NodesPanel", () => {
       onAddNode: () => undefined,
     });
     expect(html).not.toContain('draggable="true"');
+  });
+});
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+describe("NodesPanel clusters", () => {
+  let container: HTMLDivElement | null = null;
+  let root: ReturnType<typeof createRoot> | null = null;
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+  });
+
+  function mount(nodes: PanelContext["nodes"]) {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() =>
+      root!.render(
+        <NodesPanel
+          workspaceId="w"
+          projectId="p"
+          graphId="g"
+          nodeTitles={{}}
+          registry={registry()}
+          canSave
+          refreshToken={0}
+          nodes={nodes}
+        />,
+      ),
+    );
+    return container;
+  }
+
+  function open(host: HTMLElement, slug: string) {
+    const button = host.querySelector<HTMLButtonElement>(
+      `[data-task="${slug}"] > button`,
+    )!;
+    act(() => button.click());
+  }
+
+  it("unfolds a Task with an assembly into its cluster, the rest below", () => {
+    const onPlaceAssembly = vi.fn();
+    const host = mount({
+      canInsert: true,
+      onAddNode: () => undefined,
+      onPlaceAssembly,
+    });
+    open(host, "read_document");
+
+    const cards = [...host.querySelectorAll("[data-cluster-card]")].map(
+      (card) => card.getAttribute("data-cluster-card"),
+    );
+    expect(cards).toEqual(["ocr.read_document:engine", "ocr.read_document"]);
+    expect(host.querySelectorAll("[data-cluster-pipe]")).toHaveLength(1);
+    expect(host.textContent).toContain("Also in this task");
+    expect(host.textContent).toContain("Transliterate Cyrillic");
+
+    const place = [...host.querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith("Place all"),
+    )!;
+    expect(place.getAttribute("draggable")).toBe("true");
+    act(() => place.click());
+    expect(onPlaceAssembly).toHaveBeenCalledOnce();
+    expect(
+      onPlaceAssembly.mock.calls[0]![0].parts.map(
+        (part: { key: string }) => part.key,
+      ),
+    ).toEqual(["ocr.read_document:engine", "ocr.read_document"]);
+  });
+
+  it("keeps the rows for a Task without an assembly", () => {
+    const host = mount({ canInsert: true, onAddNode: () => undefined });
+    open(host, "read_map_labels");
+    expect(host.querySelector("[data-task-cluster]")).toBeNull();
+    expect(
+      host.querySelector('[data-node-key="text.transliterate@1"]'),
+    ).not.toBeNull();
+  });
+
+  it("offers nothing to drag or place to a person who can't edit", () => {
+    const host = mount({
+      canInsert: false,
+      insertDisabledReason: "View only",
+      onAddNode: () => undefined,
+      onPlaceAssembly: () => undefined,
+    });
+    open(host, "read_document");
+    expect(host.querySelector('[draggable="true"]')).toBeNull();
   });
 });

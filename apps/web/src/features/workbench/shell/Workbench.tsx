@@ -951,6 +951,7 @@ function WorkbenchBody({
   const {
     addAnnotation,
     addCatalogNode,
+    addTaskAssembly,
     cleanup,
     uploadFilesOntoCanvas,
     addFilesFrom,
@@ -1889,6 +1890,7 @@ function WorkbenchBody({
           canInsert: localAuthoringEnabled,
           insertDisabledReason: localAuthoringBlockedMessage,
           onAddNode: (spec) => addCatalogNode(spec),
+          onPlaceAssembly: (assembly) => addTaskAssembly(assembly),
           onManagePacks: canManagePacks
             ? () => settingsRoute.open("packs")
             : undefined,

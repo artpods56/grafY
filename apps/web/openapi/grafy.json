@@ -1415,12 +1415,49 @@
         "title": "CatalogPackResponse",
         "type": "object"
       },
+      "CatalogTaskLinkResponse": {
+        "additionalProperties": false,
+        "description": "One wire of a Task's assembly: an output port into an input port.",
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "source_port": {
+            "title": "Source Port",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "target_port": {
+            "title": "Target Port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "source_port",
+          "target",
+          "target_port"
+        ],
+        "title": "CatalogTaskLinkResponse",
+        "type": "object"
+      },
       "CatalogTaskResponse": {
         "additionalProperties": false,
         "description": "Something a user sets out to do: its nodes, in order, and its engines.",
         "properties": {
           "area": {
             "$ref": "#/components/schemas/CatalogArea"
+          },
+          "assembly": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assembly",
+            "type": "array"
           },
           "catalog_visible": {
             "title": "Catalog Visible",
@@ -1440,6 +1477,13 @@
           "includes_project_graphs": {
             "title": "Includes Project Graphs",
             "type": "boolean"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogTaskLinkResponse"
+            },
+            "title": "Links",
+            "type": "array"
           },
           "operator_ids": {
             "items": {
@@ -1473,7 +1517,9 @@
           "engine_contracts",
           "pack_slugs",
           "includes_project_graphs",
-          "catalog_visible"
+          "catalog_visible",
+          "assembly",
+          "links"
         ],
         "title": "CatalogTaskResponse",
         "type": "object"

@@ -2596,11 +2596,27 @@ export interface components {
             readonly title: string;
         };
         /**
+         * CatalogTaskLinkResponse
+         * @description One wire of a Task's assembly: an output port into an input port.
+         */
+        readonly CatalogTaskLinkResponse: {
+            /** Source */
+            readonly source: string;
+            /** Source Port */
+            readonly source_port: string;
+            /** Target */
+            readonly target: string;
+            /** Target Port */
+            readonly target_port: string;
+        };
+        /**
          * CatalogTaskResponse
          * @description Something a user sets out to do: its nodes, in order, and its engines.
          */
         readonly CatalogTaskResponse: {
             readonly area: components["schemas"]["CatalogArea"];
+            /** Assembly */
+            readonly assembly: readonly string[];
             /** Catalog Visible */
             readonly catalog_visible: boolean;
             /** Description */
@@ -2609,6 +2625,8 @@ export interface components {
             readonly engine_contracts: readonly components["schemas"]["ServiceContractKeyResponse"][];
             /** Includes Project Graphs */
             readonly includes_project_graphs: boolean;
+            /** Links */
+            readonly links: readonly components["schemas"]["CatalogTaskLinkResponse"][];
             /** Operator Ids */
             readonly operator_ids: readonly string[];
             /** Pack Slugs */

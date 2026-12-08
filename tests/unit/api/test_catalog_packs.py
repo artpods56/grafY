@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from pydantic import SecretStr
 
-from grafy_api.catalog_packs import PACKS, TASKS, CatalogPolicy
+from grafy_api.catalog_packs import PACKS, TASKS, CatalogPolicy, TaskLink
 from grafy_api.main import create_app
 from grafy_api.services.families import build_application_registry
 from grafy_api.settings import Settings
@@ -90,6 +90,44 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         CatalogPolicy(registry, overrides, (replace(PACKS[0], tasks=("missing",)),))
     with pytest.raises(ValueError, match="is in no catalog pack"):
         CatalogPolicy(registry, overrides, PACKS[:-1])
+
+
+def test_task_assemblies_wire_only_listed_nodes_through_real_ports() -> None:
+    registry = build_application_registry()
+    overrides = CatalogOverrides()
+    read = TASKS[0]
+    assert read.assembly == ("ocr.read_document", "table.extract_from_markdown")
+
+    def refused(task: object, match: str) -> None:
+        with pytest.raises(ValueError, match=match):
+            CatalogPolicy(registry, overrides, PACKS, (task, *TASKS[1:]))  # type: ignore[arg-type]
+
+    refused(
+        replace(read, assembly=(*read.assembly, "text.input")),
+        "assembles nodes it does not list",
+    )
+    refused(
+        replace(
+            read,
+            links=(
+                TaskLink(
+                    "ocr.read_document",
+                    "nowhere",
+                    "table.extract_from_markdown",
+                    "markdown",
+                ),
+            ),
+        ),
+        "links an unknown port",
+    )
+    refused(
+        replace(
+            read,
+            assembly=("ocr.read_document",),
+            links=read.links,
+        ),
+        "links a node outside its assembly",
+    )
 
 
 def test_task_definitions_cover_every_listed_node_and_validate_references() -> None:

@@ -158,6 +158,15 @@ class CatalogArea(ClientModel):
     title: str
 
 
+class CatalogTaskLink(ClientModel):
+    """One wire of a Task's assembly: an output port into an input port."""
+
+    source: str
+    source_port: str
+    target: str
+    target_port: str
+
+
 class CatalogTask(ClientModel):
     """Something a user sets out to do: its nodes, in order, and its engines."""
 
@@ -170,6 +179,8 @@ class CatalogTask(ClientModel):
     pack_slugs: tuple[str, ...]
     includes_project_graphs: bool
     catalog_visible: bool
+    assembly: tuple[str, ...]
+    links: tuple[CatalogTaskLink, ...]
 
 
 class NodeCatalog(ClientModel):

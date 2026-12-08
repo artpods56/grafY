@@ -24,3 +24,44 @@ export function readNodeDrag(
   if (!key) return null;
   return nodes.find((spec) => catalogNodeKey(spec) === key) ?? null;
 }
+
+/** A Task's whole assembly carried from the Nodes tab: placed wired. */
+export const ASSEMBLY_DRAG_DATA_TYPE = "application/x-grafy-assembly";
+
+export interface AssemblyDrag {
+  readonly task: string;
+  /** The engine picked per service slot, as the Nodes tab showed it. */
+  readonly engines: Readonly<Record<string, string>>;
+}
+
+export function writeAssemblyDrag(
+  dataTransfer: DataTransfer,
+  drag: AssemblyDrag,
+) {
+  dataTransfer.setData(ASSEMBLY_DRAG_DATA_TYPE, JSON.stringify(drag));
+  dataTransfer.effectAllowed = "copy";
+}
+
+export function isAssemblyDrag(dataTransfer: DataTransfer): boolean {
+  return Array.from(dataTransfer.types).includes(ASSEMBLY_DRAG_DATA_TYPE);
+}
+
+export function readAssemblyDrag(
+  dataTransfer: DataTransfer,
+): AssemblyDrag | null {
+  const raw = dataTransfer.getData(ASSEMBLY_DRAG_DATA_TYPE);
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (typeof value !== "object" || value === null) return null;
+    const { task, engines } = value as Partial<AssemblyDrag>;
+    if (typeof task !== "string") return null;
+    const picked: Record<string, string> = {};
+    for (const [slot, id] of Object.entries(engines ?? {})) {
+      if (typeof id === "string") picked[slot] = id;
+    }
+    return { task, engines: picked };
+  } catch {
+    return null;
+  }
+}

@@ -43,6 +43,8 @@ def _catalog_payload() -> dict[str, object]:
                 "pack_slugs": ["document_ocr"],
                 "includes_project_graphs": False,
                 "catalog_visible": False,
+                "assembly": [],
+                "links": [],
             }
         ],
         "packs": [

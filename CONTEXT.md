@@ -587,6 +587,11 @@ them, and the Service contracts whose Provider nodes are its engines, so a new
 engine Plugin joins its Task without an edit. Tasks are code-defined in
 `apps/api/src/grafy_api/catalog_packs.py`; a Plugin never declares one. A node
 may belong to several Tasks, and every listed node belongs to at least one.
+A Task may also name an assembly: some of its nodes and the wires between
+them, checked against the nodes' real ports at startup. The Nodes tab draws
+the assembly with an engine and a file slot in front of each open required
+input, lets a person drag one node out or place the whole assembly wired, and
+`list_tasks` returns its wiring.
 The Nodes tab and Add node browse by Task. Tasks govern discovery only: they
 never enter a Graph document, a fingerprint or a result.
 _Avoid_: job, recipe, use case, workflow

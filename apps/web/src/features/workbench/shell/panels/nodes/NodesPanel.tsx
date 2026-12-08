@@ -14,8 +14,12 @@ import {
   formatArtifactTypeLabel,
   formatArtifactTypeSequence,
 } from "../../../artifacts/artifact-type-label";
-import { catalogNodeKey } from "../../../authoring/node-catalog";
-import { writeNodeDrag } from "../../../authoring/node-drag";
+import {
+  catalogNodeKey,
+  catalogNodeSpecs,
+} from "../../../authoring/node-catalog";
+import { writeAssemblyDrag, writeNodeDrag } from "../../../authoring/node-drag";
+import { taskAssembly } from "../../../authoring/task-assembly";
 import { artifactTypeColor } from "../../../config-ui/nodes.css";
 import { PanelFooter } from "../flow/PanelFooter";
 import { PanelHeader, PanelHeaderTitle } from "../panel-header";
@@ -24,6 +28,7 @@ import { PanelMessage } from "../PanelMessage";
 import { providerIconForEngine } from "../steps/StepRow";
 
 import { enginesFor, nodesPanelModel, rowPorts } from "./nodes-panel-model";
+import { TaskCluster } from "./TaskCluster";
 
 /** How many port marks a row draws on each side before it stops counting. */
 const MARKS_PER_SIDE = 3;
@@ -73,6 +78,7 @@ const s = stylex.create({
     flex: 1,
     minHeight: 0,
     overflowY: "auto",
+    scrollbarWidth: "none",
     paddingBottom: tokens.space4,
   },
   area: {
@@ -250,6 +256,14 @@ const s = stylex.create({
     textAlign: "center",
     cursor: "pointer",
   },
+  placeAll: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    paddingInlineStart: "26px",
+    paddingBottom: tokens.space2,
+    fontSize: tokens.fontSizeXs,
+  },
   enginesLabel: {
     margin: 0,
     paddingTop: "4px",
@@ -409,12 +423,18 @@ export function NodesPanel(context: PanelContext) {
   const { registry, nodes } = context;
   const [query, setQuery] = React.useState("");
   const [openKey, setOpenKey] = React.useState<string | null>(null);
-  const [folded, setFolded] = React.useState<ReadonlySet<string>>(
+  const [unfolded, setUnfolded] = React.useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  // The engine picked per service slot in a cluster, by slot key.
+  const [engines, setEngines] = React.useState<Record<string, string>>({});
   const model = React.useMemo(
     () => (registry ? nodesPanelModel(registry, query) : null),
     [registry, query],
+  );
+  const catalogNodes = React.useMemo(
+    () => (registry ? catalogNodeSpecs(registry) : []),
+    [registry],
   );
 
   if (!registry || !model) {
@@ -422,7 +442,7 @@ export function NodesPanel(context: PanelContext) {
   }
   const searching = query.trim() !== "";
   const toggleTask = (slug: string) =>
-    setFolded((current) => {
+    setUnfolded((current) => {
       const next = new Set(current);
       if (next.has(slug)) next.delete(slug);
       else next.add(slug);
@@ -474,9 +494,14 @@ export function NodesPanel(context: PanelContext) {
             <h3 {...stylex.props(s.area)}>{area.title}</h3>
             {tasks.map((group) => {
               const slug = group.task.slug;
-              // A search shows every Task it found, folded or not.
-              const expanded = searching || !folded.has(slug);
+              // Tasks start folded; a search shows every Task it found.
+              const expanded = searching || unfolded.has(slug);
               const count = group.operators.length + group.engines.length;
+              // Searching lists what matched; browsing shows the Task built.
+              const assembly =
+                expanded && !searching
+                  ? taskAssembly(group.task, catalogNodes, engines)
+                  : null;
               return (
                 <div key={slug} data-task={slug}>
                   <button
@@ -500,7 +525,75 @@ export function NodesPanel(context: PanelContext) {
                       </span>
                     ) : null}
                   </button>
-                  {expanded ? (
+                  {assembly ? (
+                    <>
+                      <TaskCluster
+                        assembly={assembly}
+                        canInsert={nodes?.canInsert ?? false}
+                        onSwapEngine={(slot, engine) =>
+                          setEngines((current) => ({
+                            ...current,
+                            [slot]: engine.operator_id,
+                          }))
+                        }
+                      />
+                      <div {...stylex.props(s.placeAll)}>
+                        <Button
+                          size="sm"
+                          draggable={nodes?.canInsert ?? false}
+                          disabled={!nodes?.canInsert || !nodes.onPlaceAssembly}
+                          title={
+                            nodes?.canInsert
+                              ? undefined
+                              : nodes?.insertDisabledReason
+                          }
+                          onClick={() => nodes?.onPlaceAssembly?.(assembly)}
+                          onDragStart={(event) =>
+                            writeAssemblyDrag(event.dataTransfer, {
+                              task: slug,
+                              engines,
+                            })
+                          }
+                        >
+                          <Plus size={12} aria-hidden="true" />
+                          {t("nodes.placeAll", {
+                            count: assembly.parts.filter((part) => part.spec)
+                              .length,
+                          })}
+                        </Button>
+                        {nodes?.canInsert ? (
+                          <span {...stylex.props(s.hint)}>
+                            {t("nodes.placeAllHint")}
+                          </span>
+                        ) : null}
+                      </div>
+                      {assembly.others.length ? (
+                        <>
+                          <p {...stylex.props(s.enginesLabel)}>
+                            {t("nodes.also")}
+                          </p>
+                          <div {...stylex.props(s.rows)}>
+                            {assembly.others.map((spec) => {
+                              const key = `${slug}:${catalogNodeKey(spec)}`;
+                              return (
+                                <NodeRow
+                                  key={key}
+                                  spec={spec}
+                                  open={openKey === key}
+                                  onToggle={() =>
+                                    setOpenKey((current) =>
+                                      current === key ? null : key,
+                                    )
+                                  }
+                                  context={context}
+                                />
+                              );
+                            })}
+                          </div>
+                        </>
+                      ) : null}
+                    </>
+                  ) : expanded ? (
                     <>
                       <div {...stylex.props(s.rows)}>
                         {group.operators.map((spec) => {

@@ -6,6 +6,7 @@ import type { MessageKey } from "@/lib/i18n";
 
 import type { FailureAction } from "../run/failure-copy";
 import type { StoredOutput } from "../../artifacts/use-graph-outputs";
+import type { TaskAssembly } from "../../authoring/task-assembly";
 import type { AttentionItem, StepsModel } from "./steps/steps-model";
 import type {
   FileUse,
@@ -42,6 +43,8 @@ export interface NodesPanelContext {
   readonly insertDisabledReason?: string;
   /** Places the node where the canvas places new nodes, and selects it. */
   readonly onAddNode: (spec: NodeSpec) => void;
+  /** Places a Task's whole assembly, wired, and selects it. */
+  readonly onPlaceAssembly?: (assembly: TaskAssembly) => void;
   /** Opens Settings › Tool packs; absent for a person who can't manage them. */
   readonly onManagePacks?: () => void;
 }

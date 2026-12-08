@@ -264,6 +264,17 @@ export const shell = {
   "nodes.dragHint": "or drag it",
   "nodes.engines": "Engines",
   "nodes.footer": "Tool packs decide what shows here",
+  "nodes.placeAll": {
+    one: "Place it",
+    other: "Place all {count}",
+  },
+  "nodes.placeAllHint": "or drag them in, wired",
+  "nodes.also": "Also in this task",
+  "nodes.cluster.dragOne": "Drag to place just this one",
+  "nodes.cluster.yourFile": "Your {name}",
+  "nodes.cluster.fromFiles": "from Files",
+  "nodes.cluster.swap": "or run it on",
+  "nodes.cluster.or": "or",
 
   "notice.deleted": {
     one: "Deleted {count} card.",

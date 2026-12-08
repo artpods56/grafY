@@ -499,6 +499,17 @@ class CatalogAreaResponse(ApiResponse):
     title: str
 
 
+class CatalogTaskLinkResponse(ApiResponse):
+    """One wire of a Task's assembly: an output port into an input port."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: str
+    source_port: str
+    target: str
+    target_port: str
+
+
 class CatalogTaskResponse(ApiResponse):
     """Something a user sets out to do: its nodes, in order, and its engines."""
 
@@ -513,6 +524,9 @@ class CatalogTaskResponse(ApiResponse):
     pack_slugs: list[str]
     includes_project_graphs: bool
     catalog_visible: bool
+    assembly: list[str]
+    """The Task put together, top to bottom; empty for a Task of separate tools."""
+    links: list[CatalogTaskLinkResponse]
 
     @classmethod
     def from_task(cls, task: CatalogTask, *, catalog_visible: bool) -> Self:
@@ -529,6 +543,16 @@ class CatalogTaskResponse(ApiResponse):
             pack_slugs=list(task.pack_slugs),
             includes_project_graphs=definition.includes_project_graphs,
             catalog_visible=catalog_visible,
+            assembly=list(definition.assembly),
+            links=[
+                CatalogTaskLinkResponse(
+                    source=link.source,
+                    source_port=link.source_port,
+                    target=link.target,
+                    target_port=link.target_port,
+                )
+                for link in definition.links
+            ],
         )
 
 

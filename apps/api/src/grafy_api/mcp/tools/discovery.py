@@ -104,7 +104,8 @@ async def list_tasks() -> list[dict[str, Any]]:
     """What a user can set out to do here, grouped by area.
 
     Each task names its nodes in the order a graph usually uses them, and the
-    service contracts whose providers are its engines. Pass a task slug to
+    service contracts whose providers are its engines. `assembly` and `wiring`
+    show one way to put the task together, ready for `author_graph`. Pass a task slug to
     `list_nodes` to see only its nodes. Tasks of unsubscribed packs are left out.
     """
     async with grafy() as (client, workspace_id):
@@ -118,6 +119,11 @@ async def list_tasks() -> list[dict[str, Any]]:
             "description": task.description,
             "operator_ids": list(task.operator_ids),
             "engines": [f"{key.id}@{key.version}" for key in task.engine_contracts],
+            "assembly": list(task.assembly),
+            "wiring": [
+                f"{link.source}.{link.source_port} -> {link.target}.{link.target_port}"
+                for link in task.links
+            ],
         }
         for task in catalog.tasks
         if task.catalog_visible

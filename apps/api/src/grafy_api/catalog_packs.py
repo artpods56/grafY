@@ -25,12 +25,26 @@ AREAS: tuple[tuple[CatalogArea, str], ...] = (
 
 
 @dataclass(frozen=True, slots=True)
+class TaskLink:
+    """One wire of a Task's assembly: an output port into an input port."""
+
+    source: str
+    source_port: str
+    target: str
+    target_port: str
+
+
+@dataclass(frozen=True, slots=True)
 class TaskDefinition:
     """Something a user sets out to do, and the nodes and engines that do it.
 
     ``operators`` are ordered, the node a user usually starts from first.
     ``engines`` name Service contracts: every Provider node implementing one is
     an engine of this Task, so a new engine Plugin joins it without an edit.
+
+    ``assembly`` is the Task shown already put together: some of its
+    ``operators``, top to bottom, wired by ``links``. It is one way to do the
+    Task, not every way; a Task of separate tools has none.
     """
 
     slug: str
@@ -40,6 +54,8 @@ class TaskDefinition:
     operators: tuple[str, ...] = ()
     engines: tuple[ServiceContractKey, ...] = ()
     includes_project_graphs: bool = False
+    assembly: tuple[str, ...] = ()
+    links: tuple[TaskLink, ...] = ()
 
 
 TASKS = (
@@ -54,6 +70,15 @@ TASKS = (
             "text.transliterate_cyrillic",
         ),
         engines=(ServiceContractKey("ocr.document", 1),),
+        assembly=("ocr.read_document", "table.extract_from_markdown"),
+        links=(
+            TaskLink(
+                "ocr.read_document",
+                "markdown",
+                "table.extract_from_markdown",
+                "markdown",
+            ),
+        ),
     ),
     TaskDefinition(
         "extract_structured",
@@ -67,6 +92,13 @@ TASKS = (
             "text.input",
         ),
         engines=(ServiceContractKey("extract.structured", 1),),
+        assembly=("text.input", "schema.builder", "extract.structured"),
+        links=(
+            TaskLink("text.input", "text", "extract.structured", "text"),
+            TaskLink(
+                "schema.builder", "json_schema", "extract.structured", "json_schema"
+            ),
+        ),
     ),
     TaskDefinition(
         "import_geo_data",
@@ -78,6 +110,12 @@ TASKS = (
             "gis.geojson.parse",
             "gis.table.to_features",
             "gis.features.to_table",
+        ),
+        assembly=("gis.geojson.parse", "gis.features.to_table"),
+        links=(
+            TaskLink(
+                "gis.geojson.parse", "features", "gis.features.to_table", "features"
+            ),
         ),
     ),
     TaskDefinition(
@@ -106,6 +144,12 @@ TASKS = (
             "ocr.filter_tiff_jev",
         ),
         engines=(ServiceContractKey("ocr.box_detector", 1),),
+        assembly=("ocr.detect_tiff_text", "ocr.prepare_tiff_labels"),
+        links=(
+            TaskLink(
+                "ocr.detect_tiff_text", "regions", "ocr.prepare_tiff_labels", "regions"
+            ),
+        ),
     ),
     TaskDefinition(
         "read_map_labels",
@@ -119,6 +163,22 @@ TASKS = (
             "table.transliterate_cyrillic",
         ),
         engines=(ServiceContractKey("ocr.crop_reader", 1),),
+        assembly=(
+            "ocr.recognize_tiff_text",
+            "ocr.filter_tiff_readings",
+            "text.transliterate_cyrillic",
+        ),
+        links=(
+            TaskLink(
+                "ocr.recognize_tiff_text", "text", "ocr.filter_tiff_readings", "text"
+            ),
+            TaskLink(
+                "ocr.filter_tiff_readings",
+                "text",
+                "text.transliterate_cyrillic",
+                "recognized",
+            ),
+        ),
     ),
     TaskDefinition(
         "georeference_places",
@@ -296,6 +356,25 @@ class CatalogPack:
     includes_project_graphs: bool
 
 
+def _check_assembly(task: TaskDefinition, nodes: dict[str, NodeRegistration]) -> None:
+    """Refuse an assembly that names a node or a port the Task cannot wire."""
+    strangers = set(task.assembly) - set(task.operators)
+    if strangers:
+        raise ValueError(
+            f"Task {task.slug!r} assembles nodes it does not list: {sorted(strangers)}"
+        )
+    for link in task.links:
+        if link.source not in task.assembly or link.target not in task.assembly:
+            raise ValueError(f"Task {task.slug!r} links a node outside its assembly")
+        outputs = nodes[link.source].node_class.output_contract.ports
+        inputs = nodes[link.target].node_class.input_contract.ports
+        if link.source_port not in outputs or link.target_port not in inputs:
+            raise ValueError(
+                f"Task {task.slug!r} links an unknown port: "
+                f"{link.source}.{link.source_port} -> {link.target}.{link.target_port}"
+            )
+
+
 class CatalogPolicy:
     """Resolve discovery metadata without changing the execution registry."""
 
@@ -307,6 +386,7 @@ class CatalogPolicy:
         tasks: tuple[TaskDefinition, ...] = TASKS,
     ) -> None:
         operator_ids = {node.key[0] for node in registry.nodes}
+        nodes_by_id = {node.key[0]: node for node in registry.nodes}
         contract_keys = {contract.key for contract in registry.service_contracts}
         task_slugs = {task.slug for task in tasks}
         if len(task_slugs) != len(tasks):
@@ -322,6 +402,7 @@ class CatalogPolicy:
                     raise ValueError(
                         f"Task {task.slug!r} has an unknown service contract: {key}"
                     )
+            _check_assembly(task, nodes_by_id)
         slugs = {pack.slug for pack in definitions}
         if len(slugs) != len(definitions):
             raise ValueError("Duplicate catalog pack slug")

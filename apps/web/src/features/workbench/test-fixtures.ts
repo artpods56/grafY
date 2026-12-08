@@ -86,6 +86,8 @@ export function taskFixture(overrides: Partial<CatalogTask> = {}): CatalogTask {
     description: "Enter and change text.",
     area: "documents",
     operator_ids: [],
+    assembly: [],
+    links: [],
     engine_contracts: [],
     pack_slugs: ["essentials"],
     includes_project_graphs: false,

@@ -110,7 +110,13 @@ import {
   type ContextualCandidate,
   type ContextualRouteChoice,
 } from "../../authoring/node-catalog";
-import { isNodeDrag, readNodeDrag } from "../../authoring/node-drag";
+import {
+  isAssemblyDrag,
+  isNodeDrag,
+  readAssemblyDrag,
+  readNodeDrag,
+} from "../../authoring/node-drag";
+import { taskAssembly, type TaskAssembly } from "../../authoring/task-assembly";
 import { SCHEMA_BUILDER_OPERATOR_ID } from "../../authoring/schema-builder";
 import { swapCandidates, type SwapLink } from "../../authoring/node-swap";
 import {
@@ -366,6 +372,9 @@ export interface CanvasControllerInput {
  * and the clean-up with its undo. It hands back the props the canvas takes and
  * the overlays drawn over it, plus the actions the rest of the shell reuses.
  */
+/** Canvas units between the corners of two nodes an assembly places side by side. */
+const ASSEMBLY_COLUMN_STEP = 360;
+
 export function useCanvasController({
   workspaceId,
   projectId,
@@ -1586,13 +1595,71 @@ export function useCanvasController({
     ],
   );
 
+  /**
+   * Places a Task's assembly with its corner at `at`: every node and engine in
+   * a row, left to right in the order the Nodes tab stacks them, wired as it
+   * showed them. A file slot is left out, so its input stays open for a file.
+   */
+  const addTaskAssembly = React.useCallback(
+    (assembly: TaskAssembly, at?: XYPosition) => {
+      const origin = at ?? libraryInsertAt ?? newStepPosition();
+      const ids = new Map<string, string>();
+      const commands: GraphCommand[] = [];
+      let column = 0;
+      for (const part of assembly.parts) {
+        if (!part.spec) continue;
+        const id = `node-${createUuid()}`;
+        ids.set(part.key, id);
+        commands.push(
+          addNodeCommand(id, newCatalogNodeData(part.spec), {
+            x: origin.x + column * ASSEMBLY_COLUMN_STEP,
+            y: origin.y,
+          }),
+        );
+        column += 1;
+      }
+      for (const wire of assembly.wires) {
+        const source = ids.get(wire.source);
+        const target = ids.get(wire.target);
+        if (!source || !target) continue;
+        commands.push(
+          addEdgeCommand(
+            {
+              source,
+              sourcePort: wire.sourcePort,
+              target,
+              targetPort: wire.targetPort,
+              targetPlug: null,
+            },
+            { enabled: true, collectionMode: "direct" },
+            `edge-${createUuid()}`,
+          ),
+        );
+      }
+      if (commands.length === 0) return;
+      applyAuthoringCommands(commands);
+      canvasSelection.selectOnly({ nodeIds: [...ids.values()] });
+      setLibraryOpen(false);
+      closeContextualDiscovery();
+    },
+    [
+      applyAuthoringCommands,
+      canvasSelection,
+      closeContextualDiscovery,
+      libraryInsertAt,
+      newCatalogNodeData,
+      newStepPosition,
+      setLibraryOpen,
+    ],
+  );
+
   // A node dragged from the Nodes tab lands where it is dropped. The listeners
   // sit on the document, as the artifact drop's do, so a drop anywhere over
   // the canvas is seen whichever layer is under the pointer.
   React.useEffect(() => {
     const overCanvas = (event: DragEvent) =>
       event.dataTransfer !== null &&
-      isNodeDrag(event.dataTransfer) &&
+      (isNodeDrag(event.dataTransfer) || isAssemblyDrag(event.dataTransfer)) &&
       localAuthoringEnabled &&
       canvasAtPoint(event.clientX, event.clientY);
     const onDragOver = (event: DragEvent) => {
@@ -1602,9 +1669,26 @@ export function useCanvasController({
     };
     const onDrop = (event: DragEvent) => {
       if (!overCanvas(event)) return;
-      const spec = readNodeDrag(event.dataTransfer!, registry?.nodes ?? []);
       const point = screenToCanvasPoint({ x: event.clientX, y: event.clientY });
-      if (!spec || !point) return;
+      if (!point) return;
+      const carried = readAssemblyDrag(event.dataTransfer!);
+      if (carried) {
+        const task = registry?.tasks.find((t) => t.slug === carried.task);
+        const assembly =
+          task && registry
+            ? taskAssembly(
+                task,
+                catalogNodeSpecs(registry, openGraphId),
+                carried.engines,
+              )
+            : null;
+        if (!assembly) return;
+        event.preventDefault();
+        addTaskAssembly(assembly, point);
+        return;
+      }
+      const spec = readNodeDrag(event.dataTransfer!, registry?.nodes ?? []);
+      if (!spec) return;
       event.preventDefault();
       addCatalogNode(spec, point);
     };
@@ -1614,7 +1698,14 @@ export function useCanvasController({
       document.removeEventListener("dragover", onDragOver);
       document.removeEventListener("drop", onDrop);
     };
-  }, [addCatalogNode, localAuthoringEnabled, registry, screenToCanvasPoint]);
+  }, [
+    addCatalogNode,
+    addTaskAssembly,
+    localAuthoringEnabled,
+    openGraphId,
+    registry,
+    screenToCanvasPoint,
+  ]);
 
   /** Places an output card fed by one port; its id once committed, else null. */
   const placeOutputCard = React.useCallback(
@@ -3328,6 +3419,7 @@ export function useCanvasController({
     pipeInspector,
     canvasCenter,
     addCatalogNode,
+    addTaskAssembly,
     newStepBeside,
     addAnnotation,
     uploadFilesOntoCanvas,
