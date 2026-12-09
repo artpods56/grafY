@@ -1509,7 +1509,7 @@ const COLLECTION_CARD: CellCardModel = {
   })),
 };
 
-describe("artifact card viewport culling", () => {
+describe("artifact card live preview gating", () => {
   const workspace: Workspace = {
     id: "ws",
     name: "Personal workspace",
@@ -1560,19 +1560,19 @@ describe("artifact card viewport culling", () => {
     );
   }
 
-  it("mounts the live scan and map viewers on a card near the viewport", () => {
+  it("mounts the live scan and map viewers on a card allowed to go live", () => {
     const tiff = renderArtifact(liveTiff);
     expect(tiff).toContain("data-tiff-viewport");
     const map = renderMapArtifact();
     expect(map).toContain('data-cell-interactive-viewport="true"');
   });
 
-  it("keeps a far-off card on its static preview, live viewers unmounted", () => {
-    const tiff = renderArtifact(liveTiff, { nearViewport: false });
+  it("keeps a card the person can neither read nor act on on its static preview", () => {
+    const tiff = renderArtifact(liveTiff, { livePreview: false });
     expect(tiff).toContain('data-artifact-preview="tiff"');
     expect(tiff).not.toContain("data-tiff-viewport");
     expect(tiff).toContain('alt="scan.tif"');
-    const map = renderMapArtifact({ nearViewport: false });
+    const map = renderMapArtifact({ livePreview: false });
     expect(map).toContain('data-artifact-preview="map"');
     expect(map).not.toContain('data-cell-interactive-viewport="true"');
     for (const text of PREVIEW_TEXT.map) expect(map).toContain(text);

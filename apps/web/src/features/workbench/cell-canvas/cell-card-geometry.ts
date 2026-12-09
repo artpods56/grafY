@@ -293,3 +293,63 @@ export function cardNearViewport(
     rect.y <= viewBottom
   );
 }
+
+/**
+ * The smallest on-screen plate width a live viewer is worth mounting for.
+ * Below it a map or scan plate is a tile in the crowd: its static preview
+ * says as much as its live drawing would, so the viewer waits until the
+ * person zooms in, holds or focuses the card. A default map plate (450px)
+ * stays live down to two-thirds zoom; a default scan plate (250px) waits
+ * for a deliberate zoom past 1.2 or a hold.
+ */
+export const LIVE_PREVIEW_MIN_SCREEN_WIDTH = 300;
+
+/**
+ * Whether a card's plate is wide enough on screen, at this zoom, for its
+ * live content to be worth reading.
+ */
+export function cardLegibleAtZoom(
+  card: Pick<CellCardModel, "widthCells">,
+  zoom: number,
+): boolean {
+  return card.widthCells * CELL_SIZE * zoom >= LIVE_PREVIEW_MIN_SCREEN_WIDTH;
+}
+
+/** The ways a person can be acting on a card right now. */
+export interface CardLivePreviewEngagement {
+  /** Rendered as the focus view's held copy. */
+  focused: boolean;
+  /** Held by a click or a marquee: the person is acting on it. */
+  selected: boolean;
+  /** Being dragged right now. */
+  moving: boolean;
+  /** A remote peer is dragging it. */
+  remote: boolean;
+}
+
+/**
+ * Whether a card may mount its heavy live preview (an interactive map, a
+ * tile-served scan). Engagement keeps it live whatever the geometry says;
+ * otherwise it must sit inside the viewport's cull margin and be wide
+ * enough on screen to be worth reading. Pure, so the whole rule stays
+ * testable without a canvas.
+ */
+export function cardLivePreview(
+  card: Pick<CellCardModel, "col" | "row" | "widthCells" | "heightCells">,
+  engagement: CardLivePreviewEngagement,
+  viewport: { x: number; y: number; zoom: number },
+  viewSize: { width: number; height: number },
+): boolean {
+  if (
+    engagement.focused ||
+    engagement.selected ||
+    engagement.moving ||
+    engagement.remote
+  ) {
+    return true;
+  }
+  return (
+    cardNearViewport(card, viewport, viewSize) &&
+    cardLegibleAtZoom(card, viewport.zoom)
+  );
+}

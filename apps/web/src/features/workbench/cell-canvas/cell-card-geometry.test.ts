@@ -8,6 +8,8 @@ import type {
 } from "./cell-contracts";
 import {
   annotationColorVars,
+  cardLegibleAtZoom,
+  cardLivePreview,
   cardNearViewport,
   computeOperatorCardLayout,
   countConfigShelfCells,
@@ -316,5 +318,88 @@ describe("cardNearViewport", () => {
     expect(cardNearViewport(below, { x: 0, y: -5000, zoom: 1 }, viewSize)).toBe(
       true,
     );
+  });
+});
+
+describe("cardLegibleAtZoom", () => {
+  // A default map plate: 18 cells, 450 px wide.
+  const mapCard = { col: 0, row: 0, widthCells: 18, heightCells: 12 };
+  // A default scan plate: 10 cells, 250 px wide.
+  const scanCard = { col: 0, row: 0, widthCells: 10, heightCells: 8 };
+
+  it("keeps a default map plate legible down to two-thirds zoom", () => {
+    expect(cardLegibleAtZoom(mapCard, 1)).toBe(true);
+    expect(cardLegibleAtZoom(mapCard, 0.67)).toBe(true);
+    expect(cardLegibleAtZoom(mapCard, 0.66)).toBe(false);
+    expect(cardLegibleAtZoom(mapCard, 0.5)).toBe(false);
+  });
+
+  it("lets a default scan plate wait for a deliberate zoom or a hold", () => {
+    expect(cardLegibleAtZoom(scanCard, 1)).toBe(false);
+    expect(cardLegibleAtZoom(scanCard, 1.25)).toBe(true);
+  });
+
+  it("reads a card someone resized large even while zoomed out", () => {
+    expect(cardLegibleAtZoom({ widthCells: 40 }, 0.3)).toBe(true);
+    expect(cardLegibleAtZoom({ widthCells: 10 }, 0.3)).toBe(false);
+  });
+});
+
+describe("cardLivePreview", () => {
+  const card = { col: 0, row: 0, widthCells: 18, heightCells: 12 };
+  const viewSize = { width: 1000, height: 600 };
+  const idle = {
+    focused: false,
+    selected: false,
+    moving: false,
+    remote: false,
+  };
+
+  it("mounts for a card near the viewport and legible at its zoom", () => {
+    expect(cardLivePreview(card, idle, { x: 0, y: 0, zoom: 1 }, viewSize)).toBe(
+      true,
+    );
+  });
+
+  it("keeps an engaged card live however far away or small it is", () => {
+    for (const engagement of [
+      { ...idle, focused: true },
+      { ...idle, selected: true },
+      { ...idle, moving: true },
+      { ...idle, remote: true },
+    ]) {
+      expect(
+        cardLivePreview(
+          // 5000 px away and shrunken by a 0.15 zoom: geometry says no.
+          { col: 200, row: 0, widthCells: 10, heightCells: 8 },
+          engagement,
+          { x: 0, y: 0, zoom: 0.15 },
+          viewSize,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("stays static in view but zoomed out past legibility", () => {
+    // The card is centred in the view; the zoom leaves its 450 px plate
+    // at 112 px on screen.
+    expect(
+      cardLivePreview(card, idle, { x: 0, y: 0, zoom: 0.25 }, viewSize),
+    ).toBe(false);
+    // The same view with the card held goes live.
+    expect(
+      cardLivePreview(
+        card,
+        { ...idle, selected: true },
+        { x: 0, y: 0, zoom: 0.25 },
+        viewSize,
+      ),
+    ).toBe(true);
+  });
+
+  it("stays static when legible but far outside the viewport", () => {
+    expect(
+      cardLivePreview(card, idle, { x: -5000, y: 0, zoom: 1 }, viewSize),
+    ).toBe(false);
   });
 });

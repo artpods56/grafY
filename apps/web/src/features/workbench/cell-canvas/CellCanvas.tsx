@@ -80,7 +80,7 @@ import {
   type StackTuckJoin,
 } from "./cell-canvas-interaction-reducer";
 import { isAnnotationCard } from "./section-containment";
-import { cardNearViewport } from "./cell-card-geometry";
+import { cardLivePreview } from "./cell-card-geometry";
 import { planSectionFit, type CellLayoutChange } from "./section-fit";
 import { detectCellDockedJoins } from "./cell-docking";
 import {
@@ -687,8 +687,8 @@ export function CellCanvas({
     worldToScreen,
   } = useCellViewport(containerRef, { fitLeftClearance, getFitObstacles });
 
-  // The canvas's own size, for culling cards that no live viewer needs to
-  // mount. Unknown until the first observation, and `cardNearViewport`
+  // The canvas's own size, for deciding which cards may mount a live
+  // viewer. Unknown until the first observation, and the live-preview rule
   // culls nothing then.
   const [viewSize, setViewSize] = React.useState({ width: 0, height: 0 });
   React.useEffect(() => {
@@ -2366,17 +2366,22 @@ export function CellCanvas({
         : undefined;
     }
     const isSelected = selection.cardIds.has(card.id);
-    // A held, dragged or remotely dragged card is being worked with, and a
-    // focused copy renders in the focus view: those stay live whatever their
-    // cell coordinates say. Everything else keeps its heavy live previews
-    // mounted only while it sits in or near the visible canvas viewport, so
-    // a canvas of many map and scan cards does not draw them all at once.
-    const nearViewport =
-      focused ||
-      isSelected ||
-      isMoving ||
-      remotePosition !== undefined ||
-      cardNearViewport(card, viewport, viewSize);
+    // A heavy live preview (an interactive map, a tile-served scan) mounts
+    // only for a card the person can be reading or acting on: engaged cards
+    // stay live whatever their geometry says, and everything else must sit
+    // in or near the visible canvas viewport at a zoom that makes its plate
+    // legible. A zoomed-out canvas of many heavy cards draws none of them.
+    const livePreview = cardLivePreview(
+      card,
+      {
+        focused,
+        selected: isSelected,
+        moving: isMoving,
+        remote: remotePosition !== undefined,
+      },
+      viewport,
+      viewSize,
+    );
     const laidPortIds =
       index.connectedPortIdsByCardId.get(card.id) ?? EMPTY_PORT_IDS;
     // Punched, the port a pipe is being wired from already has its pipe in
@@ -2492,7 +2497,7 @@ export function CellCanvas({
             key={card.id}
             {...baseProps}
             surface={surface}
-            nearViewport={nearViewport}
+            livePreview={livePreview}
             stackStyle={look.stackStyle}
             mergeHover={!focused && mergeTarget?.cardId === card.id}
             merging={
