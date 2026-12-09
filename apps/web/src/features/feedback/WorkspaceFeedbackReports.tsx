@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
+import { t } from "@/lib/i18n";
 
 import { FeedbackInbox } from "./FeedbackInbox";
 import { feedbackReportsStyles as s } from "./WorkspaceFeedbackReports.styles";
@@ -15,16 +16,17 @@ import { feedbackReportsStyles as s } from "./WorkspaceFeedbackReports.styles";
  */
 export function WorkspaceFeedbackReports() {
   const { workspace } = useWorkspaceContext();
+  const title = t("help.reports");
 
   React.useEffect(() => {
-    document.title = `Feedback reports — ${workspace.name}`;
-  }, [workspace.name]);
+    document.title = `${title} — ${workspace.name}`;
+  }, [title, workspace.name]);
 
   return (
     <div {...stylex.props(s.root)}>
       <div {...stylex.props(s.content)}>
         <header {...stylex.props(s.header)}>
-          <h1 {...stylex.props(s.title)}>Feedback reports</h1>
+          <h1 {...stylex.props(s.title)}>{title}</h1>
           <span {...stylex.props(s.badge)}>Operators</span>
         </header>
         <FeedbackInbox />

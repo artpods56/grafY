@@ -14,6 +14,7 @@ import {
   sessionInitials,
   workspaceCanManageMembers,
   workspaceDisplayName,
+  workspaceFramePageLabel,
   workspaceRouteAccessState,
   workspaceRouteGraphId,
   workspaceSelectorLabel,
@@ -176,6 +177,21 @@ describe("workspace route and capability state", () => {
     expect(workspaceDisplayName(workspace([], { name: "Operations" }))).toBe(
       "Operations",
     );
+  });
+
+  it("names the frame's page crumb for the Workspace pages, none elsewhere", () => {
+    expect(workspaceFramePageLabel("/workspaces/me/projects")).toBe("Projects");
+    expect(workspaceFramePageLabel("/workspaces/me/projects/")).toBe(
+      "Projects",
+    );
+    expect(workspaceFramePageLabel("/workspaces/atlas/admin/feedback")).toBe(
+      "Feedback reports",
+    );
+    expect(
+      workspaceFramePageLabel("/workspaces/me/projects/new"),
+    ).toBeUndefined();
+    expect(workspaceFramePageLabel("/workspaces/me/settings")).toBeUndefined();
+    expect(workspaceFramePageLabel("/admin/feedback")).toBeUndefined();
   });
 
   it("labels the workspace switcher as Personal by default", () => {

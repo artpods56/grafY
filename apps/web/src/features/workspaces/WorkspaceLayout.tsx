@@ -22,6 +22,7 @@ import { useWorkspaceCommands } from "./workspace-commands";
 import {
   WorkspaceContextScope,
   isProjectFrameRoute,
+  workspaceFramePageLabel,
   workspaceRouteAccessState,
 } from "./workspace-context";
 import { railStyles } from "./workspace-rail.stylex";
@@ -36,6 +37,7 @@ export {
   useWorkspaceContext,
   workspaceCanManageMembers,
   workspaceDisplayName,
+  workspaceFramePageLabel,
   workspaceRouteAccessState,
   workspaceRouteGraphId,
   workspaceSelectorLabel,
@@ -197,6 +199,7 @@ export default function WorkspaceLayout({
             session={session}
             onLogout={logout}
             onOpenSettings={settings.open}
+            pageLabel={workspaceFramePageLabel(pathname)}
           />
           <WorkspaceActivityBar
             session={session}
