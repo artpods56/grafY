@@ -308,7 +308,87 @@ describe("Table artifact rendering", () => {
     expect(markup).toContain("MULTIPOLYGON (((preview…");
     expect(markup).toContain("Preview truncated; click to inspect");
     expect(markup).not.toContain("125000");
-    expect(markup).toContain("Download JSON");
+    expect(markup).toContain(">Download<");
+    expect(markup).not.toContain("Download JSON");
+  });
+
+  it("downloads the complete table as CSV or JSON from one menu", async () => {
+    const page: TablePage = {
+      columns: [{ id: "column_1", title: "name", value_type: "text" }],
+      rows: [
+        {
+          column_1: {
+            display: "Invoice",
+            truncated: false,
+            original_length: null,
+          },
+        },
+      ],
+      offset: 0,
+      limit: 50,
+      total_rows: 1,
+      column_offset: 0,
+      column_limit: 25,
+      total_columns: 1,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(page))),
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          createElement(
+            SWRConfig,
+            { value: { provider: () => new Map(), shouldRetryOnError: false } },
+            createElement(TableArtifactRenderer, {
+              artifact: TABLE_ARTIFACT,
+              mode: "table",
+            }),
+          ),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      const trigger = [...container.querySelectorAll("button")].find(
+        (element) => element.textContent === "Download",
+      );
+      if (!trigger) throw new Error("No download trigger in the table toolbar");
+      await act(async () => {
+        trigger.click();
+      });
+      const items = [
+        ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ];
+      expect(items.map((item) => item.textContent)).toEqual([
+        "Download CSV",
+        "Download JSON",
+      ]);
+      const downloads: string[] = [];
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(function (this: HTMLAnchorElement) {
+          expect(this.hasAttribute("download")).toBe(true);
+          downloads.push(this.getAttribute("href") ?? "");
+        });
+      try {
+        await act(async () => {
+          items[0]!.click();
+        });
+        expect(downloads).toEqual([
+          "/api/v1/workspaces/workspace-1/artifacts/table-artifact/download?format=csv",
+        ]);
+      } finally {
+        click.mockRestore();
+      }
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
   });
 
   it("keeps row navigation and column visibility available in raw mode", async () => {
