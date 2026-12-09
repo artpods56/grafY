@@ -16,6 +16,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
+import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type {
   ArtifactViewerEdge,
   ArtifactViewerNode,
@@ -440,7 +441,14 @@ function CardBody({
   const viewer = data.viewers.find((item) => item.id === cardId);
   if (!viewer)
     return <PaneNotice>This card is no longer on the canvas.</PaneNotice>;
-  const artifact = cardArtifactRefs(viewer.data.artifactRef)[0] ?? null;
+  // A card that follows a step's output keeps no ref of its own; like the
+  // canvas, the pane reads the value the producer's run answers with.
+  const value = artifactCardConnectionValue(
+    viewer,
+    data.viewerEdges,
+    data.nodes,
+  );
+  const artifact = cardArtifactRefs(value)[0] ?? null;
   if (!artifact) return <PaneNotice>This card is empty.</PaneNotice>;
   const previewKind = previewKindOfType(
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
