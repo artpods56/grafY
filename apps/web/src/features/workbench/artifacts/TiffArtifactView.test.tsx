@@ -270,6 +270,52 @@ async function openedTiffView(georeferenced?: boolean) {
   return { root, surface, sizes, fetchMock, geoRenderUrl };
 }
 
+describe("loading shine", () => {
+  it("crosses the scan until its first tile draws, then stops", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        width: 800,
+        height: 600,
+        page_count: 1,
+        tile_size: 256,
+        min_level: 8,
+        max_level: 10,
+        tile_format: "png",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          <TiffArtifactView
+            workspaceId="test-space"
+            artifactId="shiny-tiff"
+            name="Scan"
+          />,
+        );
+      });
+      expect(host.querySelector("[data-plate-shine]")).not.toBeNull();
+
+      await act(async () => {
+        host.querySelector("img")?.dispatchEvent(new Event("load"));
+      });
+      await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+      expect(host.querySelector("[data-plate-shine]")).not.toBeNull();
+
+      await act(async () => {
+        open.handlers.get("open")?.();
+        open.handlers.get("tile-loaded")?.();
+      });
+      expect(host.querySelector("[data-plate-shine]")).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+});
+
 describe("TIFF map mode", () => {
   it.each([false, undefined])(
     "only offers image controls when georeferenced is %s",

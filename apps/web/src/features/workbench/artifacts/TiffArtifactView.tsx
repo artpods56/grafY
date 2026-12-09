@@ -43,6 +43,7 @@ import {
 } from "./tiff-reading-label";
 import { GeoMapArtifactRenderer } from "./geo-map-artifact-renderer";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
+import { PlateShine } from "./plate-shine";
 
 const CONTROL_HEIGHT = 20; // IconButton's 2xs size.
 const CONTROL_INSET = 4;
@@ -644,6 +645,9 @@ function TiffPage({
           style={{ ...viewport.style, zIndex: 0 }}
         />
       )}
+      {/* The scan's live tiles have not drawn yet: the loading shine crosses
+          the page over its thumbnail until the first tile arrives. */}
+      {!showMap && !loaded && !error ? <PlateShine /> : null}
       {!showMap &&
         opened &&
         info &&

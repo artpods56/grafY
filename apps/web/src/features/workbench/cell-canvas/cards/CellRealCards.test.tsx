@@ -1565,6 +1565,9 @@ describe("artifact card live preview gating", () => {
     expect(tiff).toContain("data-tiff-viewport");
     const map = renderMapArtifact();
     expect(map).toContain('data-cell-interactive-viewport="true"');
+    // The descriptor is still loading in static markup: the loading shine
+    // crosses the body while its content is on its way.
+    expect(map).toContain('data-plate-shine="true"');
   });
 
   it("keeps a card the person can neither read nor act on on its static preview", () => {
