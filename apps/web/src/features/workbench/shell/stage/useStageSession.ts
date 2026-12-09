@@ -45,6 +45,9 @@ export interface SequenceReviewTarget {
   readonly history?: string | null;
 }
 
+/** The queue's share of a row split: wide enough to read a record in. */
+const DECISION_QUEUE_SPLIT_RATIO = 0.42;
+
 export interface StageSession {
   readonly view: StageView | null;
   readonly lastView: StageView | null;
@@ -56,6 +59,11 @@ export interface StageSession {
     options?: OpenPairOptions,
   ): void;
   openSequenceReview(target: SequenceReviewTarget): void;
+  /**
+   * The decision queue of one `table.apply_decisions` step, beside a map when
+   * the Graph has one to open. One view, one URL write, one reload.
+   */
+  openDecisionQueue(nodeId: string, companionSource?: PaneSource | null): void;
   openCardsOrNodes(sources: readonly PaneSource[]): void;
   splitPane(targetPaneId: string, axis: SplitAxis, newSource: PaneSource): void;
   closePane(paneId: string): void;
@@ -286,6 +294,40 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     [dispatch],
   );
 
+  const openDecisionQueue = React.useCallback(
+    (nodeId: string, companionSource?: PaneSource | null) => {
+      const source: PaneSource = { kind: "decision-queue", nodeId };
+      const coordinator = { kind: "decision-queue", nodeId } as const;
+      if (!companionSource) {
+        const paneId = createUuid();
+        dispatch({
+          kind: "open_view",
+          view: {
+            id: createUuid(),
+            root: { kind: "leaf", paneId },
+            panes: { [paneId]: { id: paneId, source } },
+            activePaneId: paneId,
+            maximizedPaneId: null,
+            coordinator,
+          },
+        });
+        return;
+      }
+      dispatch({
+        kind: "open_pair",
+        first: source,
+        second: companionSource,
+        axis: "row",
+        ratio: DECISION_QUEUE_SPLIT_RATIO,
+        coordinator,
+        paneIds: [createUuid(), createUuid()],
+        splitId: createUuid(),
+        viewId: createUuid(),
+      });
+    },
+    [dispatch],
+  );
+
   const splitPane = React.useCallback(
     (targetPaneId: string, axis: SplitAxis, newSource: PaneSource) => {
       dispatch({
@@ -399,6 +441,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     openSingle,
     openPair,
     openSequenceReview,
+    openDecisionQueue,
     openCardsOrNodes,
     splitPane,
     closePane,

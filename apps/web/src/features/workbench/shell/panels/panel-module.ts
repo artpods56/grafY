@@ -87,6 +87,10 @@ export interface StepsPanelContext {
     port: string | null,
     options?: { readonly failed?: boolean },
   ) => void;
+  /** Whether this step is a `table.apply_decisions` queue the Stage can open. */
+  readonly canReviewDecisions?: (nodeId: string) => boolean;
+  /** Opens the step's decision queue in the Stage. */
+  readonly onReviewDecisions?: (nodeId: string) => void;
   /** `output.saveToLibrary` for a single stored output, auto-named. */
   readonly onSaveOutput: (nodeId: string, output: StoredOutput) => void;
   readonly onAddStep: () => void;

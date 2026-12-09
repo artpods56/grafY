@@ -12,6 +12,7 @@ import { Notice } from "@/components/ui/notice";
 
 import type { ArtifactViewerInteractionContext } from "./artifact-interactions";
 
+import type { GeoMapEditOverlay } from "./geo-map/edit-overlay";
 import { GeoMapPreview } from "./geo-map/GeoMapPreview";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
 import { MapWheelRoot } from "./geo-map/use-map-surface-wheel";
@@ -25,6 +26,7 @@ type GeoMapRendererProps = {
   interaction?: ArtifactViewerInteractionContext;
   autoLoad?: boolean;
   presentation?: "inspector" | "canvas";
+  editOverlay?: GeoMapEditOverlay;
 };
 
 function GeoMapRendererState({
@@ -34,6 +36,7 @@ function GeoMapRendererState({
   interaction,
   autoLoad = false,
   presentation = autoLoad ? "canvas" : "inspector",
+  editOverlay,
 }: GeoMapRendererProps) {
   const { workspace } = useWorkspaceContext();
   const [loadRequested, setLoadRequested] = React.useState(
@@ -157,6 +160,7 @@ function GeoMapRendererState({
       availableHeight={availableHeight}
       onUnload={onUnload}
       interaction={interaction}
+      editOverlay={editOverlay}
     />
   );
 }

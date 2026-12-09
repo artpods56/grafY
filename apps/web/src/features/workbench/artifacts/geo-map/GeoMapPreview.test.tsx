@@ -9,6 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GeoRenderDescriptor } from "@/lib/api";
 
 import { GeoMapArtifactRenderer } from "../geo-map-artifact-renderer";
+import { PaneShell } from "../presentation/PaneShell";
+import {
+  EDIT_OVERLAY_LAYER_IDS,
+  EDIT_OVERLAY_SOURCE_ID,
+  type GeoMapEditOverlay,
+} from "./edit-overlay";
 import { GeoMapPreview } from "./GeoMapPreview";
 
 const map = vi.hoisted(() => {
@@ -28,6 +34,18 @@ const map = vi.hoisted(() => {
     on: vi.fn(),
     getLayer: vi.fn(() => undefined),
     isStyleLoaded: vi.fn(() => false),
+    addSource: vi.fn(),
+    addLayer: vi.fn(),
+    getSource: vi.fn(() => undefined),
+    removeLayer: vi.fn(),
+    removeSource: vi.fn(),
+    queryRenderedFeatures: vi.fn(
+      (): Array<{
+        properties: Record<string, unknown>;
+        layer: { id: string };
+        geometry: { type: string };
+      }> => [],
+    ),
   };
 });
 
@@ -48,6 +66,12 @@ vi.mock("maplibre-gl", () => ({
       on = map.on;
       getLayer = map.getLayer;
       isStyleLoaded = map.isStyleLoaded;
+      addSource = map.addSource;
+      addLayer = map.addLayer;
+      getSource = map.getSource;
+      removeLayer = map.removeLayer;
+      removeSource = map.removeSource;
+      queryRenderedFeatures = map.queryRenderedFeatures;
       getCanvasContainer = () => document.createElement("div");
     },
     AttributionControl: class {
@@ -137,6 +161,73 @@ async function click(name: string, scope?: Element) {
   const control = button(name, scope);
   if (!control) throw new Error(`Missing button "${name}"`);
   await act(async () => control.click());
+}
+
+function isVoidFunction(value: unknown): value is () => void {
+  return typeof value === "function";
+}
+
+async function fireMapLoad() {
+  const handler = map.on.mock.calls.find((call) => call[0] === "load")?.[1];
+  if (!isVoidFunction(handler)) throw new Error('Missing "load" handler');
+  await act(async () => {
+    handler();
+  });
+}
+
+function featureKinds(source: unknown): string[] {
+  if (typeof source !== "object" || source === null || !("data" in source)) {
+    throw new Error("Missing overlay source");
+  }
+  const data = source.data;
+  if (
+    typeof data !== "object" ||
+    data === null ||
+    !("features" in data) ||
+    !Array.isArray(data.features)
+  ) {
+    throw new Error("Missing overlay features");
+  }
+  return data.features.map((feature: unknown) => {
+    if (
+      typeof feature !== "object" ||
+      feature === null ||
+      !("properties" in feature)
+    ) {
+      return "";
+    }
+    const properties = feature.properties;
+    if (
+      typeof properties !== "object" ||
+      properties === null ||
+      !("kind" in properties)
+    ) {
+      return "";
+    }
+    return typeof properties.kind === "string" ? properties.kind : "";
+  });
+}
+
+type PinPointerEvent = {
+  preventDefault: () => void;
+  lngLat: { lng: number; lat: number };
+};
+
+function isPinPointerHandler(
+  value: unknown,
+): value is (event: PinPointerEvent) => void {
+  return typeof value === "function";
+}
+
+type MapClickEvent = {
+  point: { x: number; y: number };
+  lngLat: { lng: number; lat: number };
+};
+
+function isMapClickHandler(
+  value: unknown,
+): value is (event: MapClickEvent) => void {
+  return typeof value === "function";
 }
 
 function mockDescriptorFetch() {
@@ -365,6 +456,187 @@ describe("GeoMapPreview", () => {
     expect(
       typeof style === "object" && style?.sources["grafy-geo-source-points"],
     ).toEqual({ type: "geojson", data: `/api${pointsSource.data_url}` });
+  });
+
+  it("keeps the card controls and skips the edit source when no overlay is set", async () => {
+    await mount(<GeoMapPreview descriptor={DESCRIPTOR} />);
+    await fireMapLoad();
+    expect(map.addSource).not.toHaveBeenCalled();
+    expect(button("Zoom in")).toBeDefined();
+    expect(button("Select")).toBeUndefined();
+  });
+
+  it("publishes pin tools, a radius switch, and the edit source in a pane", async () => {
+    const onToolModeChange = vi.fn();
+    const onRadiusKmChange = vi.fn();
+    const onMoveOrDropPin = vi.fn();
+    const onPickCandidate = vi.fn();
+    const editOverlay: GeoMapEditOverlay = {
+      activeKey: "12",
+      toolMode: "select",
+      onToolModeChange,
+      activePin: { lon: 30.6262, lat: 53.9507 },
+      originalPin: { lon: 30.5, lat: 53.9 },
+      candidates: [
+        {
+          id: "geonames",
+          label: "Mahilyow",
+          source: "geonames",
+          lon: 30.35,
+          lat: 53.92,
+          selected: true,
+        },
+      ],
+      radiusKm: 15,
+      onRadiusKmChange,
+      onMoveOrDropPin,
+      onPickCandidate,
+    };
+    await mount(
+      <PaneShell headerLeading="Map" ariaLabel="Map pane">
+        <GeoMapPreview descriptor={DESCRIPTOR} editOverlay={editOverlay} />
+      </PaneShell>,
+    );
+    await fireMapLoad();
+
+    expect(container.querySelector('[aria-label="Map controls"]')).toBeNull();
+    expect(button("Select")?.getAttribute("aria-keyshortcuts")).toBe("V");
+    expect(button("Move pin")?.getAttribute("aria-keyshortcuts")).toBe("M");
+    expect(button("Drop pin")?.getAttribute("aria-keyshortcuts")).toBe("P");
+    await click("Move pin");
+    expect(onToolModeChange).toHaveBeenCalledWith("move-pin");
+
+    const radius = container.querySelector('[aria-label="Radius circle"]');
+    expect(radius?.textContent).toContain("Off");
+    expect(radius?.textContent).toContain("15 km");
+    const fifteen = [
+      ...(radius?.querySelectorAll('[role="radio"]') ?? []),
+    ].find((node) => node.textContent === "15 km");
+    expect(fifteen?.getAttribute("aria-checked")).toBe("true");
+    const three = [...(radius?.querySelectorAll('[role="radio"]') ?? [])].find(
+      (node) => node.textContent === "3 km",
+    );
+    if (!(three instanceof HTMLElement)) throw new Error("Missing 3 km");
+    await act(async () => three.click());
+    expect(onRadiusKmChange).toHaveBeenCalledWith(3);
+
+    expect(
+      container.querySelector("[data-pane-slot='viewport-bar']")?.textContent,
+    ).toContain("Moved");
+    expect(
+      container.querySelector("[data-pane-slot='viewport-bar']")?.textContent,
+    ).toContain("53.95070, 30.62620");
+
+    expect(map.addSource).toHaveBeenCalledWith(
+      EDIT_OVERLAY_SOURCE_ID,
+      expect.objectContaining({ type: "geojson" }),
+    );
+    expect(map.addLayer.mock.calls.map((call) => call[0]?.id)).toEqual([
+      ...EDIT_OVERLAY_LAYER_IDS,
+    ]);
+    expect(featureKinds(map.addSource.mock.calls[0]?.[1])).toEqual([
+      "radius-circle",
+      "displacement-line",
+      "candidate",
+      "active-pin",
+    ]);
+
+    const preventDefault = vi.fn();
+    const down = map.on.mock.calls.find(
+      (call) => call[0] === "mousedown" && call[1] === "grafy-edit-active-pin",
+    )?.[2];
+    if (!isPinPointerHandler(down)) throw new Error("Missing pin drag handler");
+    down({ preventDefault, lngLat: { lng: 30.1, lat: 54.2 } });
+    expect(preventDefault).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.render(
+        <SWRConfig
+          value={{ provider: () => new Map(), shouldRetryOnError: false }}
+        >
+          <PaneShell headerLeading="Map" ariaLabel="Map pane">
+            <GeoMapPreview
+              descriptor={DESCRIPTOR}
+              editOverlay={{ ...editOverlay, toolMode: "move-pin" }}
+            />
+          </PaneShell>
+        </SWRConfig>,
+      );
+    });
+    down({ preventDefault, lngLat: { lng: 30.1, lat: 54.2 } });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+
+    map.queryRenderedFeatures.mockReturnValueOnce([
+      {
+        properties: { candidateId: "geonames" },
+        layer: { id: "grafy-edit-candidates" },
+        geometry: { type: "Point" },
+      },
+    ]);
+    const clickMap = map.on.mock.calls.find((call) => call[0] === "click")?.[1];
+    if (!isMapClickHandler(clickMap)) {
+      throw new Error("Missing map click handler");
+    }
+    await act(async () => {
+      root.render(
+        <SWRConfig
+          value={{ provider: () => new Map(), shouldRetryOnError: false }}
+        >
+          <PaneShell headerLeading="Map" ariaLabel="Map pane">
+            <GeoMapPreview
+              descriptor={DESCRIPTOR}
+              editOverlay={{ ...editOverlay, toolMode: "select" }}
+            />
+          </PaneShell>
+        </SWRConfig>,
+      );
+    });
+    await act(async () =>
+      clickMap({ point: { x: 4, y: 5 }, lngLat: { lng: 31, lat: 55 } }),
+    );
+    expect(onPickCandidate).toHaveBeenCalledWith("geonames");
+
+    await act(async () => {
+      root.render(
+        <SWRConfig
+          value={{ provider: () => new Map(), shouldRetryOnError: false }}
+        >
+          <PaneShell headerLeading="Map" ariaLabel="Map pane">
+            <GeoMapPreview
+              descriptor={DESCRIPTOR}
+              editOverlay={{ ...editOverlay, toolMode: "drop-pin" }}
+            />
+          </PaneShell>
+        </SWRConfig>,
+      );
+    });
+    await act(async () =>
+      clickMap({ point: { x: 4, y: 5 }, lngLat: { lng: 31.5, lat: 55.5 } }),
+    );
+    expect(onMoveOrDropPin).toHaveBeenCalledWith(31.5, 55.5);
+  });
+
+  it("survives a map double that throws while installing the edit source", async () => {
+    map.addSource.mockImplementation(() => {
+      throw new Error("style not ready");
+    });
+    await mount(
+      <GeoMapPreview
+        descriptor={DESCRIPTOR}
+        editOverlay={{
+          activeKey: null,
+          toolMode: "select",
+          onToolModeChange: () => {},
+          activePin: null,
+          originalPin: null,
+          candidates: [],
+          radiusKm: null,
+          onMoveOrDropPin: () => {},
+        }}
+      />,
+    );
+    await fireMapLoad();
+    expect(container.querySelector("[data-grafy-geo-map]")).not.toBeNull();
   });
 });
 

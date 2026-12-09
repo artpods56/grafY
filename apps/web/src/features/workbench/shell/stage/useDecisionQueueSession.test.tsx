@@ -1,0 +1,371 @@
+// @vitest-environment jsdom
+
+import * as React from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { SWRConfig } from "swr";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { ArtifactRef } from "@/lib/api";
+
+import {
+  computeRowSnapshotHash,
+  decisionsToTablePayload,
+  type RecordDecision,
+} from "../../artifacts/presentation/shared-record-edit-reducer";
+import {
+  useDecisionQueueSession,
+  type UseDecisionQueueSessionResult,
+} from "./useDecisionQueueSession";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const api = vi.hoisted(() => ({
+  fetchArtifactJsonPayload: vi.fn(),
+  createArtifact: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+    createArtifact: api.createArtifact,
+  };
+});
+
+const payloads = new Map<string, Record<string, unknown>>();
+
+function artifact(id: string): ArtifactRef {
+  return {
+    artifact_id: id,
+    artifact_type: "table.data",
+    schema_version: 1,
+    content_hash: null,
+  };
+}
+
+function decision(
+  key: string,
+  overrides: Partial<RecordDecision> = {},
+): RecordDecision {
+  return {
+    key,
+    status: "approved",
+    pickedCandidate: null,
+    lon: null,
+    lat: null,
+    note: null,
+    fieldOverrides: {},
+    basedOnHash: "hash",
+    decidedBy: "Ada",
+    decidedAt: "2026-12-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+const rowA = { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 };
+const rowB = { seat_id: "b", name: "Beta", longitude: 3, latitude: 4 };
+const hashA = computeRowSnapshotHash([rowA]);
+
+const itemsPayload = {
+  columns: [
+    { id: "seat_id", title: "Seat", value_type: "text" },
+    { id: "name", title: "Name", value_type: "text" },
+    { id: "longitude", title: "Longitude", value_type: "number" },
+    { id: "latitude", title: "Latitude", value_type: "number" },
+  ],
+  rows: [rowA, rowB],
+};
+
+function publish(id: string, decisions: Record<string, RecordDecision>) {
+  const table = decisionsToTablePayload(decisions);
+  payloads.set(id, {
+    columns: table.columns.map((column) => ({ ...column })),
+    rows: table.rows.map((row) => ({ ...row })),
+  });
+}
+
+interface HarnessProps {
+  decisionsId: string | null;
+  originId?: string;
+}
+
+function SessionProbe({
+  decisionsId,
+  originId = "origin-1",
+  onSession,
+  commitCommands,
+}: HarnessProps & {
+  onSession: (session: UseDecisionQueueSessionResult) => void;
+  commitCommands: (commands: readonly unknown[]) => Promise<void>;
+}) {
+  const session = useDecisionQueueSession({
+    workspaceId: "ws",
+    nodeId: "step-1",
+    nodeConfig: {
+      key_column: "seat_id",
+      label_column: "name",
+      lon_column: "longitude",
+      lat_column: "latitude",
+    },
+    itemsArtifactRef: artifact("items-1"),
+    decisionsOrigin: decisionsId
+      ? { id: originId, artifactRef: artifact(decisionsId) }
+      : null,
+    canEdit: true,
+    actorName: "Ada",
+    commitCommands,
+  });
+  onSession(session);
+  return null;
+}
+
+describe("useDecisionQueueSession", () => {
+  let container: HTMLDivElement | null = null;
+  let root: Root | null = null;
+
+  afterEach(async () => {
+    if (root) {
+      const mounted = root;
+      await React.act(async () => mounted.unmount());
+    }
+    container?.remove();
+    container = null;
+    root = null;
+    payloads.clear();
+    vi.clearAllMocks();
+  });
+
+  async function mount(initial: HarnessProps) {
+    payloads.set("items-1", itemsPayload);
+    api.fetchArtifactJsonPayload.mockImplementation(
+      async (_workspace: string, id: string) => {
+        const payload = payloads.get(id);
+        if (!payload) throw new Error(`missing ${id}`);
+        return payload;
+      },
+    );
+    api.createArtifact.mockImplementation(
+      async (
+        _workspace: string,
+        body: {
+          artifact_type: string;
+          schema_version: number;
+          derived_from_artifact_id?: string | null;
+        },
+      ) => ({
+        artifact_id: "art-new",
+        artifact_type: body.artifact_type,
+        schema_version: body.schema_version,
+        content_hash: "hashed",
+        created_at: "2026-12-09T00:00:00.000Z",
+        derived_from_artifact_id: body.derived_from_artifact_id ?? null,
+      }),
+    );
+    const commitCommands = vi.fn(async (_commands: readonly unknown[]) => {});
+    let latest: UseDecisionQueueSessionResult | null = null;
+    const cache = new Map();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    const render = (props: HarnessProps) => {
+      const mounted = root;
+      if (!mounted) return;
+      React.act(() => {
+        mounted.render(
+          <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+            <SessionProbe
+              {...props}
+              commitCommands={commitCommands}
+              onSession={(session) => {
+                latest = session;
+              }}
+            />
+          </SWRConfig>,
+        );
+      });
+    };
+    render(initial);
+    await settle(
+      () =>
+        latest != null && latest.loading === false && latest.items.length > 0,
+    );
+    if (!latest) throw new Error("session did not mount");
+    return {
+      commitCommands,
+      render,
+      session: () => {
+        if (!latest) throw new Error("session is gone");
+        return latest;
+      },
+    };
+  }
+
+  async function settle(ready: () => boolean) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (ready()) return;
+      await React.act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    throw new Error("session did not settle");
+  }
+
+  it("hydrates decisions, then saves a field edit and a pin as one update", async () => {
+    publish("dec-1", {
+      a: decision("a", { basedOnHash: hashA, note: "checked" }),
+    });
+    const harness = await mount({ decisionsId: "dec-1" });
+    const hydrated = harness.session();
+    expect(hydrated.radiusKm).toBe(15);
+    expect(hydrated.filter).toBe("pending");
+    expect(hydrated.visibleItems.map((item) => item.key)).toEqual(["b"]);
+    expect(
+      hydrated.items.find((item) => item.key === "a")?.decision,
+    ).toMatchObject({
+      status: "approved",
+      note: "checked",
+    });
+    expect(hydrated.conflict).toBeNull();
+
+    await React.act(async () => {
+      harness.session().selectKey("a");
+      harness.session().editField("name", "Alpha edited");
+      harness.session().moveOrDropPin(21, 22);
+    });
+    const edited = harness.session().items.find((item) => item.key === "a");
+    expect(edited?.isDirty).toBe(true);
+    expect(edited?.decision).toMatchObject({
+      status: "manual_pin",
+      fieldOverrides: { name: "Alpha edited" },
+      lon: 21,
+      lat: 22,
+    });
+    expect(edited?.effectivePin).toEqual({ lon: 21, lat: 22 });
+
+    await React.act(async () => {
+      await harness.session().saveAll();
+    });
+
+    expect(api.createArtifact).toHaveBeenCalledTimes(1);
+    const body = api.createArtifact.mock.calls[0]?.[1] as {
+      artifact_type: string;
+      schema_version: number;
+      derived_from_artifact_id: string | null;
+      payload: { rows: Record<string, unknown>[] };
+    };
+    expect(body).toMatchObject({
+      artifact_type: "table.data",
+      schema_version: 1,
+      derived_from_artifact_id: "dec-1",
+    });
+    expect(body.payload.rows).toEqual([
+      expect.objectContaining({
+        record_key: "a",
+        decision_status: "manual_pin",
+        decision_lon: 21,
+        decision_lat: 22,
+        field_overrides: { name: "Alpha edited" },
+        based_on_hash: hashA,
+        decided_by: "Ada",
+      }),
+    ]);
+    expect(harness.commitCommands).toHaveBeenCalledTimes(1);
+    expect(harness.commitCommands.mock.calls[0]?.[0]).toEqual([
+      {
+        kind: "update_origin",
+        origin_id: "origin-1",
+        update: {
+          source_card_ids: null,
+          value: {
+            artifact_id: "art-new",
+            artifact_type: "table.data",
+            schema_version: 1,
+            content_hash: "hashed",
+          },
+        },
+      },
+    ]);
+    expect(harness.session().saving).toBe(false);
+    expect(harness.session().dirtyCount).toBe(0);
+    expect(harness.session().saveError).toBeNull();
+  });
+
+  it("adds a decisions origin when the port has none", async () => {
+    const harness = await mount({ decisionsId: null });
+    await React.act(async () => {
+      harness.session().selectKey("b");
+      harness.session().editField("name", "Beta edited");
+      await harness.session().saveAll();
+    });
+    const body = api.createArtifact.mock.calls[0]?.[1] as {
+      derived_from_artifact_id: string | null;
+    };
+    expect(body.derived_from_artifact_id).toBeNull();
+    expect(harness.commitCommands.mock.calls[0]?.[0]).toMatchObject([
+      {
+        kind: "add_origin",
+        origin: {
+          to_node: "step-1",
+          to_port: "decisions",
+          source_card_ids: null,
+          value: expect.objectContaining({ artifact_id: "art-new" }),
+        },
+      },
+    ]);
+  });
+
+  it("merges a remote change on another key and conflicts on the same key", async () => {
+    publish("dec-1", {
+      a: decision("a", { basedOnHash: hashA, note: "old" }),
+    });
+    const harness = await mount({ decisionsId: "dec-1" });
+    await React.act(async () => {
+      harness.session().selectKey("b");
+      harness.session().editField("name", "Beta local");
+    });
+
+    publish("dec-2", {
+      a: decision("a", { basedOnHash: hashA, note: "from a teammate" }),
+    });
+    harness.render({ decisionsId: "dec-2" });
+    await settle(
+      () =>
+        harness.session().items.find((item) => item.key === "a")?.decision
+          ?.note === "from a teammate",
+    );
+
+    expect(harness.session().conflict).toBeNull();
+    expect(
+      harness.session().items.find((item) => item.key === "b"),
+    ).toMatchObject({
+      isDirty: true,
+      decision: { fieldOverrides: { name: "Beta local" } },
+    });
+
+    await React.act(async () => {
+      harness.session().selectKey("a");
+      harness.session().editField("name", "Alpha local");
+    });
+    publish("dec-3", {
+      a: decision("a", {
+        status: "rejected",
+        basedOnHash: hashA,
+        note: "rejected remotely",
+      }),
+    });
+    harness.render({ decisionsId: "dec-3" });
+    await settle(() => harness.session().conflict?.key === "a");
+
+    expect(harness.session().conflict?.theirs.status).toBe("rejected");
+    expect(
+      harness.session().items.find((item) => item.key === "a"),
+    ).toMatchObject({
+      isDirty: true,
+      decision: { fieldOverrides: { name: "Alpha local" } },
+    });
+    expect(
+      harness.session().items.find((item) => item.key === "b")?.isDirty,
+    ).toBe(true);
+  });
+});

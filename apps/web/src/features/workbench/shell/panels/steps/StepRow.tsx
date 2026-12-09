@@ -317,6 +317,13 @@ export function StepRow({
       label: t("selection.openLarge"),
       run: () => steps.onOpenLarge(row.id),
     },
+    steps.canReviewDecisions?.(row.id) && steps.onReviewDecisions
+      ? {
+          key: "decisions",
+          label: t("steps.action.reviewDecisions"),
+          run: () => steps.onReviewDecisions?.(row.id),
+        }
+      : null,
     row.needsEngine && steps.canEdit
       ? {
           key: "engine",

@@ -36,9 +36,15 @@ import {
 } from "./stage/SequenceReviewBridge";
 import { samePaneSource } from "./stage/PaneSourcePicker";
 import { StageHost } from "./stage/StageHost";
+import { DecisionQueueBridge } from "./stage/DecisionQueueBridge";
 import { StagePaneHost, StagePaneProvider } from "./stage/StagePaneHost";
 import type { StagePaneData } from "./stage/StagePaneHost";
-import { stageSourceOptions } from "./stage/stage-sources";
+import {
+  findCompanionMapSourceForDecisionNode,
+  stageSourceOptions,
+  TABLE_APPLY_DECISIONS_OPERATOR_ID,
+} from "./stage/stage-sources";
+import { useDecisionQueueInputs } from "./stage/useDecisionQueueInputs";
 import type { PaneSource } from "./stage/stage-types";
 import { useStageSession } from "./stage/useStageSession";
 import type { PanelView } from "./panels/panel-views";
@@ -892,6 +898,68 @@ function WorkbenchBody({
     },
     [isReviewable, openReviewAt],
   );
+  // A `table.apply_decisions` step is a queue the Stage opens on its own, with
+  // the Graph's map beside it so a pin lands where the record is.
+  const isDecisionStep = React.useCallback(
+    (nodeId: string) =>
+      nodes.some(
+        (node) =>
+          node.id === nodeId &&
+          node.data.spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID,
+      ),
+    [nodes],
+  );
+  const openStageDecisionQueue = stageSession.openDecisionQueue;
+  const openDecisionQueue = React.useCallback(
+    (nodeId: string) => {
+      setEmptyReviewGraph(null);
+      openStageDecisionQueue(
+        nodeId,
+        findCompanionMapSourceForDecisionNode({
+          nodeId,
+          nodes,
+          edges,
+          viewers: artifactViewers.nodes,
+          viewerEdges: artifactViewers.edges,
+          registry: registry
+            ? { artifact_types: registry.artifact_types }
+            : null,
+        }),
+      );
+    },
+    [
+      artifactViewers.edges,
+      artifactViewers.nodes,
+      edges,
+      nodes,
+      openStageDecisionQueue,
+      registry,
+    ],
+  );
+  // A queue opens as a coordinator, and a pane switched to "Review decisions"
+  // names the same thing without one. Either way the bridge draws it; a view
+  // that holds no queue pane draws none, so the header never floats over nothing.
+  const decisionQueueNodeId = React.useMemo(() => {
+    if (!stageView) return null;
+    const panes = Object.values(stageView.panes);
+    const queued = panes.find((pane) => pane.source.kind === "decision-queue");
+    if (!queued || queued.source.kind !== "decision-queue") return null;
+    const coordinator = stageView.coordinator;
+    return coordinator?.kind === "decision-queue"
+      ? coordinator.nodeId
+      : queued.source.nodeId;
+  }, [stageView]);
+  const decisionQueueInputs = useDecisionQueueInputs({
+    workspaceId,
+    projectId,
+    graphId: openGraphId,
+    refreshToken: projectRoom.instancesRevision,
+    nodeId: decisionQueueNodeId,
+    edges,
+    origins: authoredDocument.origins,
+    instanceStates: nodeInstanceStates,
+  });
+
   const closeReview = React.useCallback(() => {
     setEmptyReviewGraph(null);
     closeStage();
@@ -1318,6 +1386,8 @@ function WorkbenchBody({
         artifactIds: [],
       }),
     canReview: isReviewable,
+    canReviewDecisions: isDecisionStep,
+    reviewDecisions: openDecisionQueue,
     reviewOutput: (nodeId, port, options) => {
       const output = port
         ? { nodeId, port }
@@ -2446,6 +2516,7 @@ function WorkbenchBody({
       closeReview();
       showStep(nodeId);
     },
+    onOpenDecisionQueue: openDecisionQueue,
     onSplitBeside: (paneId, source) => {
       stageSession.splitPane(paneId, "row", source);
     },
@@ -2458,8 +2529,48 @@ function WorkbenchBody({
   const openSources = stageView
     ? Object.values(stageView.panes).map((pane) => pane.source)
     : [];
+  // The queue is its own coordinator, so it takes the same slot Review holds
+  // and keeps the Stage's split, maximize and close under it.
+  const decisionQueueNode = decisionQueueNodeId
+    ? nodes.find((node) => node.id === decisionQueueNodeId)
+    : undefined;
+  const commitDecisionCommands = React.useCallback(
+    async (commands: Parameters<typeof applyAuthoringCommands>[0]) => {
+      applyAuthoringCommands(commands);
+    },
+    [applyAuthoringCommands],
+  );
   const stageReview =
-    reviewCoordinator && stageView ? (
+    stageView && decisionQueueNodeId && decisionQueueNode ? (
+      <StagePaneProvider value={stagePaneData}>
+        <DecisionQueueBridge
+          stageView={stageView}
+          compact={compact}
+          workspaceId={workspaceId}
+          nodeId={decisionQueueNodeId}
+          nodeTitle={decisionQueueNode.data.spec.title}
+          nodeConfig={decisionQueueNode.data.config}
+          itemsArtifactRef={decisionQueueInputs.itemsArtifactRef}
+          decisionsOrigin={decisionQueueInputs.decisionsOrigin}
+          canEdit={canEditProject && localAuthoringEnabled}
+          actorName={sessionDisplayName(authSession)}
+          commitCommands={commitDecisionCommands}
+          options={stageOptions}
+          onBack={closeReview}
+          onShowOnCanvas={() => {
+            closeReview();
+            showStep(decisionQueueNodeId);
+          }}
+          onOpenNodeSettings={() => openInStage([decisionQueueNodeId])}
+          onToggleMaximize={stageSession.toggleMaximize}
+          onActivatePane={stageSession.activatePane}
+          onResizeSplit={stageSession.setSplitRatio}
+          onSplitPane={stageSession.splitPane}
+          onClosePane={stageSession.closePane}
+          onSetSource={stageSession.setPaneSource}
+        />
+      </StagePaneProvider>
+    ) : reviewCoordinator && stageView ? (
       <StagePaneProvider value={stagePaneData}>
         <SequenceReviewBridge
           reviewView={reviewView}

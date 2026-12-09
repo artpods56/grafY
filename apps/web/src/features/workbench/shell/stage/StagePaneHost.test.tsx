@@ -243,6 +243,32 @@ describe("StagePaneHost", () => {
     ).not.toBeNull();
   });
 
+  it("hands a decision queue pane to the bridge, provider or not", () => {
+    // The queue draws its own PaneShell and reads no Graph data, so a test can
+    // mount it without a provider at all.
+    const container = mount(
+      <StagePaneHost
+        pane={hostPane({ kind: "decision-queue", nodeId: "step-1" })}
+        meta={meta()}
+        options={[outputOption]}
+        openSources={[]}
+        onSplit={() => undefined}
+        onClosePane={() => undefined}
+        onToggleMaximize={() => undefined}
+        onSetSource={() => undefined}
+        renderDecisionQueueSlot={(_pane, _meta, windowControls) => (
+          <div data-queue-slot="">{windowControls}</div>
+        )}
+      />,
+    );
+    const slot = container.querySelector("[data-queue-slot]");
+    expect(slot).not.toBeNull();
+    expect(
+      slot?.querySelector("button[aria-label='Close pane']"),
+    ).not.toBeNull();
+    expect(container.textContent).not.toContain("This step is no longer");
+  });
+
   it("splits, maximizes and closes the pane", () => {
     const onSplit =
       vi.fn<(paneId: string, axis: SplitAxis, source: PaneSource) => void>();

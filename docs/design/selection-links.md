@@ -45,3 +45,31 @@ Previews republish their fields whenever their interaction context changes, and
 the context changes whenever any selection does. The reducer therefore returns
 the identical state for equal fields or an equal selection, so the adapter does
 not re-render and the loop stops after one round.
+
+## Shared record editing in Stage
+
+A selection link stays read-only. It highlights and focuses rows or features
+between cards and panes. It does not write an artifact.
+
+A `decision-queue` coordinator in Stage, opened on a `table.apply_decisions@1`
+step, shares one pure draft between the left `DecisionQueuePane` and the right
+`GeoMapPreview`. That draft is the `SharedRecordEditSession` in
+`artifacts/presentation/shared-record-edit-reducer.ts` (`reduceSharedEdit`).
+Field edits and the map pin for one `record_key` sit in it together.
+`GeoMapPreview`'s `editOverlay` draws the active pin, candidate pins, and a
+geodesic radius ring. Its tools are Select, Move pin, and Drop pin, and those
+tools write the draft. The map still publishes a selection for a selection
+link. Placing a pin or picking a candidate leaves that published selection
+as it was.
+
+Save authors a new immutable `table.data@1` artifact.
+`derived_from_artifact_id` names the decision table the draft started from,
+when there was one. One graph command then retargets the step's cardless
+`decisions` origin at that artifact: `add_origin`, or `update_origin` when
+the port already has one.
+
+A later table from another collaborator is merged deterministically per
+`record_key`, against the artifact the draft started from. A key only one
+person changed is kept. A key both people changed keeps the local draft and
+records a conflict for that key. When several keys collide, the conflict
+shown is the active key. The same artifact id is ignored.

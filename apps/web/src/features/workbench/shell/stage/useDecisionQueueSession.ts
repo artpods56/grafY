@@ -1,0 +1,764 @@
+"use client";
+
+/**
+ * Live editing for one `table.apply_decisions` step.
+ *
+ * The items table and the decisions origin load through SWR. Edits stay in
+ * `reduceSharedEdit` until Save writes a new `table.data@1` artifact and one
+ * `add_origin` or `update_origin` command.
+ */
+
+import * as React from "react";
+import useSWR from "swr";
+
+import {
+  createArtifact,
+  createdArtifactToRef,
+  fetchArtifactJsonPayload,
+  type ArtifactRef,
+} from "@/lib/api";
+
+import type { GraphCommand } from "../../authoring/graph-document";
+import type {
+  GeoMapEditOverlay,
+  GeoMapToolMode,
+} from "../../artifacts/geo-map/edit-overlay";
+import {
+  decisionsFromTablePayload,
+  decisionsToTablePayload,
+  dirtyDecisionKeys,
+  INITIAL_SHARED_EDIT_STATE,
+  reduceSharedEdit,
+  type RecordDecision,
+  type SharedEditAction,
+  type SharedEditConflict,
+  type SharedEditEffect,
+  type SharedEditState,
+} from "../../artifacts/presentation/shared-record-edit-reducer";
+import {
+  buildDecisionQueueRows,
+  buildMapEditOverlayForItem,
+  buildDecisionOriginCommands,
+  filterItems,
+  parseDecisionQueueConfig,
+  parseTablePayload,
+  type DecisionQueueColumnView,
+  type DecisionQueueConfig,
+  type DecisionQueueCounts,
+  type DecisionQueueFilter,
+  type DecisionQueueItem,
+  type DecisionQueueRows,
+  type TablePayload,
+} from "./decision-queue-model";
+
+export type { DecisionQueueFilter, DecisionQueueCounts, DecisionQueueItem };
+
+export type DecisionQueueRadiusKm = null | 3 | 15 | 30;
+
+/** Stand-ins so the pure overlay builder is not handed ref-backed handlers. */
+const INERT_OVERLAY_CALLBACKS = {
+  onToolModeChange: () => {},
+  onRadiusKmChange: () => {},
+  onMoveOrDropPin: () => {},
+  onPickCandidate: () => {},
+};
+
+export interface DecisionOriginInput {
+  readonly id: string;
+  readonly artifactRef: ArtifactRef | null;
+}
+
+export interface UseDecisionQueueSessionInput {
+  readonly workspaceId: string;
+  readonly nodeId: string;
+  readonly nodeConfig: Readonly<Record<string, unknown>>;
+  readonly itemsArtifactRef: ArtifactRef | null;
+  readonly decisionsOrigin: DecisionOriginInput | null;
+  readonly canEdit: boolean;
+  readonly actorName: string | null;
+  readonly commitCommands: (commands: GraphCommand[]) => Promise<void>;
+  readonly onSaved?: (artifactRef: ArtifactRef) => void;
+}
+
+export interface UseDecisionQueueSessionResult {
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly config: DecisionQueueConfig | null;
+  readonly columns: readonly DecisionQueueColumnView[];
+  readonly items: readonly DecisionQueueItem[];
+  readonly visibleItems: readonly DecisionQueueItem[];
+  readonly activeItem: DecisionQueueItem | null;
+  readonly activeIndex: number;
+  readonly counts: DecisionQueueCounts;
+  readonly orphanKeys: readonly string[];
+  readonly dirtyCount: number;
+  readonly saving: boolean;
+  readonly saveError: string | null;
+  readonly conflict: SharedEditConflict | null;
+  readonly filter: DecisionQueueFilter;
+  readonly setFilter: (filter: DecisionQueueFilter) => void;
+  readonly searchQuery: string;
+  readonly setSearchQuery: (query: string) => void;
+  readonly toolMode: GeoMapToolMode;
+  readonly setToolMode: (mode: GeoMapToolMode) => void;
+  readonly radiusKm: DecisionQueueRadiusKm;
+  readonly setRadiusKm: (km: DecisionQueueRadiusKm) => void;
+  readonly editOverlay: GeoMapEditOverlay | null;
+  readonly selectKey: (key: string | null) => void;
+  readonly selectNext: () => void;
+  readonly selectPrev: () => void;
+  readonly pickCandidate: (candidateId: string) => void;
+  readonly moveOrDropPin: (lon: number, lat: number) => void;
+  readonly editField: (columnId: string, value: unknown) => void;
+  readonly setNote: (note: string | null) => void;
+  readonly approveItem: () => void;
+  readonly approveAndNext: () => void;
+  readonly rejectItem: () => void;
+  readonly revertDecision: () => void;
+  readonly discardDraft: () => void;
+  readonly pruneOrphans: () => void;
+  readonly keepDecisionForNewData: () => void;
+  readonly saveAll: () => Promise<void>;
+  readonly resolveConflict: (choice: "keep_mine" | "use_theirs") => void;
+}
+
+const ARTIFACT_KEY = "decision-queue-artifact";
+
+type ArtifactKey = readonly [typeof ARTIFACT_KEY, string, string];
+
+const EMPTY_DECISIONS: Readonly<Record<string, RecordDecision>> = {};
+
+const NO_TABLE: TablePayload = { columns: [], rows: [] };
+
+const EMPTY_ROWS: DecisionQueueRows = {
+  items: [],
+  orphanKeys: [],
+  counts: { pending: 0, verified: 0, rejected: 0, newData: 0, all: 0 },
+};
+
+interface QueueUi {
+  readonly scope: string;
+  readonly filter: DecisionQueueFilter;
+  readonly searchQuery: string;
+  readonly toolMode: GeoMapToolMode;
+  readonly radiusKm: DecisionQueueRadiusKm | undefined;
+}
+
+interface QueueSession {
+  readonly scope: string;
+  readonly seenRemoteId: string | null | undefined;
+  readonly edit: SharedEditState;
+}
+
+interface RemoteSnapshot {
+  readonly ready: boolean;
+  readonly id: string | null;
+  readonly decisions: Readonly<Record<string, RecordDecision>>;
+}
+
+interface SessionHost {
+  readonly scope: string;
+  readonly canEdit: boolean;
+  readonly workspaceId: string;
+  readonly nodeId: string;
+  readonly actorName: string | null;
+  readonly commitCommands: (commands: GraphCommand[]) => Promise<void>;
+  readonly onSaved?: (artifactRef: ArtifactRef) => void;
+  readonly decisionsOrigin: DecisionOriginInput | null;
+}
+
+function loadDecisionArtifact([, workspaceId, artifactId]: ArtifactKey) {
+  return fetchArtifactJsonPayload(workspaceId, artifactId);
+}
+
+function initialUi(scope: string): QueueUi {
+  return {
+    scope,
+    filter: "pending",
+    searchQuery: "",
+    toolMode: "select",
+    radiusKm: undefined,
+  };
+}
+
+function initialSession(scope: string): QueueSession {
+  return {
+    scope,
+    seenRemoteId: undefined,
+    edit: INITIAL_SHARED_EDIT_STATE,
+  };
+}
+
+function applyRemote(
+  session: QueueSession,
+  scope: string,
+  remote: RemoteSnapshot,
+): QueueSession {
+  const scoped = session.scope === scope ? session : initialSession(scope);
+  if (!remote.ready || scoped.seenRemoteId === remote.id) return scoped;
+  const edit = reduceSharedEdit(
+    scoped.edit,
+    {
+      type: "hydrate_remote",
+      artifactId: remote.id,
+      decisions: remote.decisions,
+    },
+    () => {},
+  );
+  return { scope, seenRemoteId: remote.id, edit };
+}
+
+function errorText(error: unknown): string | null {
+  if (!error) return null;
+  if (error instanceof Error && error.message) return error.message;
+  return "The table could not be loaded.";
+}
+
+function isRadius(km: number | null): km is DecisionQueueRadiusKm {
+  return km === null || km === 3 || km === 15 || km === 30;
+}
+
+function payloadRecord(
+  decisions: Readonly<Record<string, RecordDecision>>,
+): Record<string, unknown> {
+  const table = decisionsToTablePayload(decisions);
+  const payload: Record<string, unknown> = {};
+  payload.columns = table.columns.map((column) => ({
+    id: column.id,
+    title: column.title,
+    value_type: column.value_type,
+  }));
+  payload.rows = table.rows.map((row) => ({ ...row }));
+  return payload;
+}
+
+function stampDecisions(
+  decisions: Readonly<Record<string, RecordDecision>>,
+  dirtyKeys: ReadonlySet<string>,
+  actorName: string | null,
+  decidedAt: string,
+): Record<string, RecordDecision> {
+  const stamped: Record<string, RecordDecision> = {};
+  for (const [key, decision] of Object.entries(decisions)) {
+    if (!dirtyKeys.has(key)) {
+      stamped[key] = decision;
+      continue;
+    }
+    stamped[key] = { ...decision, decidedBy: actorName, decidedAt };
+  }
+  return stamped;
+}
+
+function columnViews(
+  table: TablePayload | null,
+  config: DecisionQueueConfig | null,
+): DecisionQueueColumnView[] {
+  if (!table) return [];
+  const keyId = config
+    ? table.columns.find(
+        (column) =>
+          column.id === config.keyColumn || column.title === config.keyColumn,
+      )?.id
+    : undefined;
+  return table.columns.map((column) => ({
+    id: column.id,
+    title: column.title,
+    value_type: column.value_type,
+    valueType: column.value_type,
+    editable: column.id !== keyId,
+  }));
+}
+
+/**
+ * The queue, the map overlay, and the commands that publish a decisions table.
+ * Remote decisions hydrate when their artifact id changes. A draft on another
+ * key is kept. A draft on the same key becomes `conflict`.
+ */
+export function useDecisionQueueSession(
+  input: UseDecisionQueueSessionInput,
+): UseDecisionQueueSessionResult {
+  const {
+    workspaceId,
+    nodeId,
+    nodeConfig,
+    itemsArtifactRef,
+    decisionsOrigin,
+    canEdit,
+    actorName,
+    commitCommands,
+    onSaved,
+  } = input;
+  const scope = `${workspaceId}\n${nodeId}`;
+  const config = React.useMemo(
+    () => parseDecisionQueueConfig(nodeConfig),
+    [nodeConfig],
+  );
+  const remoteId = decisionsOrigin?.artifactRef?.artifact_id ?? null;
+  const itemsKey: ArtifactKey | null = itemsArtifactRef
+    ? [ARTIFACT_KEY, workspaceId, itemsArtifactRef.artifact_id]
+    : null;
+  const decisionsKey: ArtifactKey | null = remoteId
+    ? [ARTIFACT_KEY, workspaceId, remoteId]
+    : null;
+  const itemsSwr = useSWR(itemsKey, loadDecisionArtifact, {
+    revalidateOnFocus: false,
+  });
+  const decisionsSwr = useSWR(decisionsKey, loadDecisionArtifact, {
+    revalidateOnFocus: false,
+  });
+
+  const itemsTable = React.useMemo(
+    () => (itemsSwr.data ? parseTablePayload(itemsSwr.data) : null),
+    [itemsSwr.data],
+  );
+  const decisionsReady = remoteId === null || decisionsSwr.data !== undefined;
+  const decisions = React.useMemo(
+    () =>
+      decisionsReady && decisionsSwr.data
+        ? decisionsFromTablePayload(decisionsSwr.data)
+        : EMPTY_DECISIONS,
+    [decisionsReady, decisionsSwr.data],
+  );
+  const remote = React.useMemo<RemoteSnapshot>(
+    () => ({ ready: decisionsReady, id: remoteId, decisions }),
+    [decisionsReady, remoteId, decisions],
+  );
+
+  const [session, setSession] = React.useState<QueueSession>(() =>
+    initialSession(scope),
+  );
+  const [ui, setUi] = React.useState<QueueUi>(() => initialUi(scope));
+  const projected = applyRemote(session, scope, remote);
+  if (projected !== session) setSession(projected);
+  const shownUi = ui.scope === scope ? ui : initialUi(scope);
+  if (shownUi !== ui) setUi(shownUi);
+
+  const edit = projected.edit;
+  const loadedTable = itemsArtifactRef ? itemsTable : NO_TABLE;
+  const model =
+    itemsArtifactRef && !itemsSwr.data
+      ? EMPTY_ROWS
+      : buildDecisionQueueRows(loadedTable, config, edit);
+  const visibleItems = filterItems(
+    model.items,
+    shownUi.filter,
+    shownUi.searchQuery,
+  );
+  const activeItem =
+    model.items.find((item) => item.key === edit.activeKey) ?? null;
+  const activeIndex = activeItem
+    ? visibleItems.findIndex((item) => item.key === activeItem.key)
+    : -1;
+  const radiusDefault: DecisionQueueRadiusKm =
+    config?.lonColumn && config.latColumn ? 15 : null;
+  const radiusKm = shownUi.radiusKm ?? radiusDefault;
+
+  const sessionRef = React.useRef(projected);
+  const uiRef = React.useRef(shownUi);
+  const tableRef = React.useRef<TablePayload | null>(loadedTable);
+  const configRef = React.useRef(config);
+  const remoteRef = React.useRef(remote);
+  const hostRef = React.useRef<SessionHost>({
+    scope,
+    canEdit,
+    workspaceId,
+    nodeId,
+    actorName,
+    commitCommands,
+    onSaved,
+    decisionsOrigin,
+  });
+  const dispatchRef = React.useRef<(action: SharedEditAction) => Promise<void>>(
+    async () => {},
+  );
+
+  React.useLayoutEffect(() => {
+    sessionRef.current = projected;
+    uiRef.current = shownUi;
+    tableRef.current = loadedTable;
+    configRef.current = config;
+    remoteRef.current = remote;
+    hostRef.current = {
+      scope,
+      canEdit,
+      workspaceId,
+      nodeId,
+      actorName,
+      commitCommands,
+      onSaved,
+      decisionsOrigin,
+    };
+  });
+
+  const rowsFor = React.useCallback((state: SharedEditState) => {
+    return buildDecisionQueueRows(tableRef.current, configRef.current, state);
+  }, []);
+
+  const dispatch = React.useCallback(
+    (action: SharedEditAction): Promise<void> => {
+      const host = hostRef.current;
+      const finishing =
+        action.type === "commit_succeeded" || action.type === "commit_failed";
+      if (!host.canEdit && action.type !== "select_key" && !finishing) {
+        return Promise.resolve();
+      }
+      const current = applyRemote(
+        sessionRef.current,
+        host.scope,
+        remoteRef.current,
+      );
+      const dirty = new Set(dirtyDecisionKeys(current.edit));
+      const effects: SharedEditEffect[] = [];
+      const editNext = reduceSharedEdit(current.edit, action, (effect) => {
+        effects.push(effect);
+      });
+      const next: QueueSession = { ...current, edit: editNext };
+      sessionRef.current = next;
+      setSession(next);
+      if (effects.length === 0) return Promise.resolve();
+      return persistEffects(effects, dirty, host, (followUp) =>
+        dispatchRef.current(followUp),
+      );
+    },
+    [],
+  );
+
+  React.useLayoutEffect(() => {
+    dispatchRef.current = dispatch;
+  });
+
+  const itemFor = React.useCallback(
+    (key: string | null): DecisionQueueItem | null => {
+      if (!key) return null;
+      const rows = rowsFor(sessionRef.current.edit);
+      return rows.items.find((item) => item.key === key) ?? null;
+    },
+    [rowsFor],
+  );
+
+  const activeFromRef = React.useCallback(() => {
+    return itemFor(sessionRef.current.edit.activeKey);
+  }, [itemFor]);
+
+  const visibleFromRef = React.useCallback(() => {
+    const currentUi = uiRef.current;
+    const rows = rowsFor(sessionRef.current.edit);
+    return filterItems(rows.items, currentUi.filter, currentUi.searchQuery);
+  }, [rowsFor]);
+
+  const selectKey = React.useCallback(
+    (key: string | null) => {
+      void dispatch({ type: "select_key", key });
+    },
+    [dispatch],
+  );
+
+  const moveSelection = React.useCallback(
+    (offset: -1 | 1) => {
+      const visible = visibleFromRef();
+      if (visible.length === 0) return;
+      const current = sessionRef.current.edit.activeKey;
+      const index = visible.findIndex((item) => item.key === current);
+      const nextIndex =
+        index < 0 ? (offset > 0 ? 0 : visible.length - 1) : index + offset;
+      const next = visible[nextIndex];
+      if (!next) return;
+      void dispatch({ type: "select_key", key: next.key });
+    },
+    [dispatch, visibleFromRef],
+  );
+
+  const selectNext = React.useCallback(() => moveSelection(1), [moveSelection]);
+  const selectPrev = React.useCallback(
+    () => moveSelection(-1),
+    [moveSelection],
+  );
+
+  const pickCandidate = React.useCallback(
+    (candidateId: string) => {
+      const item = activeFromRef();
+      if (!item) return;
+      const candidate = item.candidates.find(
+        (entry) => entry.id === candidateId,
+      );
+      if (!candidate) return;
+      void dispatch({
+        type: "pick_candidate",
+        key: item.key,
+        candidateId,
+        lon: candidate.lon,
+        lat: candidate.lat,
+        basedOnHash: item.currentHash,
+      });
+    },
+    [activeFromRef, dispatch],
+  );
+
+  const moveOrDropPin = React.useCallback(
+    (lon: number, lat: number) => {
+      const item = activeFromRef();
+      if (!item) return;
+      void dispatch({
+        type: "set_pin",
+        key: item.key,
+        lon,
+        lat,
+        basedOnHash: item.currentHash,
+      });
+    },
+    [activeFromRef, dispatch],
+  );
+
+  const editField = React.useCallback(
+    (columnId: string, value: unknown) => {
+      const item = activeFromRef();
+      if (!item) return;
+      void dispatch({
+        type: "edit_field",
+        key: item.key,
+        columnId,
+        value,
+        basedOnHash: item.currentHash,
+      });
+    },
+    [activeFromRef, dispatch],
+  );
+
+  const setNote = React.useCallback(
+    (note: string | null) => {
+      const item = activeFromRef();
+      if (!item) return;
+      void dispatch({
+        type: "set_note",
+        key: item.key,
+        note,
+        basedOnHash: item.currentHash,
+      });
+    },
+    [activeFromRef, dispatch],
+  );
+
+  const approveItem = React.useCallback(() => {
+    const item = activeFromRef();
+    if (!item) return;
+    void dispatch({
+      type: "approve_current",
+      key: item.key,
+      basedOnHash: item.currentHash,
+    });
+  }, [activeFromRef, dispatch]);
+
+  const approveAndNext = React.useCallback(() => {
+    const item = activeFromRef();
+    if (!item) return;
+    const visible = visibleFromRef();
+    const index = visible.findIndex((entry) => entry.key === item.key);
+    const following = index >= 0 ? visible[index + 1] : undefined;
+    void dispatch({
+      type: "approve_current",
+      key: item.key,
+      basedOnHash: item.currentHash,
+    });
+    if (following) void dispatch({ type: "select_key", key: following.key });
+  }, [activeFromRef, dispatch, visibleFromRef]);
+
+  const rejectItem = React.useCallback(() => {
+    const item = activeFromRef();
+    if (!item) return;
+    void dispatch({
+      type: "reject",
+      key: item.key,
+      basedOnHash: item.currentHash,
+    });
+  }, [activeFromRef, dispatch]);
+
+  const revertDecision = React.useCallback(() => {
+    const key = sessionRef.current.edit.activeKey;
+    if (!key) return;
+    void dispatch({ type: "revert_decision", key });
+  }, [dispatch]);
+
+  const discardDraft = React.useCallback(() => {
+    const key = sessionRef.current.edit.activeKey;
+    if (!key) return;
+    void dispatch({ type: "discard_draft", key });
+  }, [dispatch]);
+
+  const pruneOrphans = React.useCallback(() => {
+    const rows = rowsFor(sessionRef.current.edit);
+    void dispatch({
+      type: "prune_orphans",
+      liveKeys: rows.items.map((item) => item.key),
+    });
+  }, [dispatch, rowsFor]);
+
+  const keepDecisionForNewData = React.useCallback(() => {
+    const item = activeFromRef();
+    if (!item) return;
+    void dispatch({
+      type: "accept_new_data_keep_decision",
+      key: item.key,
+      basedOnHash: item.currentHash,
+    });
+  }, [activeFromRef, dispatch]);
+
+  const saveAll = React.useCallback(() => {
+    return dispatch({ type: "commit_requested" });
+  }, [dispatch]);
+
+  const resolveConflict = React.useCallback(
+    (choice: "keep_mine" | "use_theirs") => {
+      void dispatch({ type: "resolve_conflict", choice });
+    },
+    [dispatch],
+  );
+
+  const setFilter = React.useCallback((filter: DecisionQueueFilter) => {
+    const next = { ...uiRef.current, filter };
+    uiRef.current = next;
+    setUi(next);
+  }, []);
+
+  const setSearchQuery = React.useCallback((searchQuery: string) => {
+    const next = { ...uiRef.current, searchQuery };
+    uiRef.current = next;
+    setUi(next);
+  }, []);
+
+  const setToolMode = React.useCallback((toolMode: GeoMapToolMode) => {
+    const next = { ...uiRef.current, toolMode };
+    uiRef.current = next;
+    setUi(next);
+  }, []);
+
+  const setRadiusKm = React.useCallback((km: DecisionQueueRadiusKm) => {
+    if (!isRadius(km)) return;
+    const next = { ...uiRef.current, radiusKm: km };
+    uiRef.current = next;
+    setUi(next);
+  }, []);
+
+  const editOverlay = React.useMemo(() => {
+    if (!activeItem) return null;
+    const built = buildMapEditOverlayForItem(
+      activeItem,
+      shownUi.toolMode,
+      radiusKm,
+      INERT_OVERLAY_CALLBACKS,
+    );
+    return {
+      ...built,
+      onToolModeChange: setToolMode,
+      onRadiusKmChange: (km: number | null) => {
+        if (isRadius(km)) setRadiusKm(km);
+      },
+      onMoveOrDropPin: moveOrDropPin,
+      onPickCandidate: pickCandidate,
+    };
+  }, [
+    activeItem,
+    shownUi.toolMode,
+    radiusKm,
+    setToolMode,
+    setRadiusKm,
+    moveOrDropPin,
+    pickCandidate,
+  ]);
+
+  const failure = errorText(itemsSwr.error) ?? errorText(decisionsSwr.error);
+
+  return {
+    loading: itemsSwr.isLoading || decisionsSwr.isLoading,
+    error: failure,
+    config,
+    columns: columnViews(loadedTable, config),
+    items: model.items,
+    visibleItems,
+    activeItem,
+    activeIndex,
+    counts: model.counts,
+    orphanKeys: model.orphanKeys,
+    dirtyCount: dirtyDecisionKeys(edit).length,
+    saving: edit.saving,
+    saveError: edit.saveError,
+    conflict: edit.conflict,
+    filter: shownUi.filter,
+    setFilter,
+    searchQuery: shownUi.searchQuery,
+    setSearchQuery,
+    toolMode: shownUi.toolMode,
+    setToolMode,
+    radiusKm,
+    setRadiusKm,
+    editOverlay,
+    selectKey,
+    selectNext,
+    selectPrev,
+    pickCandidate,
+    moveOrDropPin,
+    editField,
+    setNote,
+    approveItem,
+    approveAndNext,
+    rejectItem,
+    revertDecision,
+    discardDraft,
+    pruneOrphans,
+    keepDecisionForNewData,
+    saveAll,
+    resolveConflict,
+  };
+}
+
+async function persistEffects(
+  effects: readonly SharedEditEffect[],
+  dirtyKeys: ReadonlySet<string>,
+  host: SessionHost,
+  followUp: (action: SharedEditAction) => Promise<void>,
+): Promise<void> {
+  for (const effect of effects) {
+    if (effect.kind !== "persist_decisions_table") continue;
+    await persistDecisions(effect, dirtyKeys, host, followUp);
+  }
+}
+
+async function persistDecisions(
+  effect: SharedEditEffect & { kind: "persist_decisions_table" },
+  dirtyKeys: ReadonlySet<string>,
+  host: SessionHost,
+  followUp: (action: SharedEditAction) => Promise<void>,
+): Promise<void> {
+  try {
+    const stamped = stampDecisions(
+      effect.decisions,
+      dirtyKeys,
+      host.actorName,
+      new Date().toISOString(),
+    );
+    const created = await createArtifact(host.workspaceId, {
+      artifact_type: "table.data",
+      schema_version: 1,
+      payload: payloadRecord(stamped),
+      derived_from_artifact_id: effect.derivedFromArtifactId,
+    });
+    const artifactRef = createdArtifactToRef(created);
+    const commands = buildDecisionOriginCommands(
+      host.nodeId,
+      host.decisionsOrigin,
+      artifactRef,
+    );
+    await host.commitCommands(commands);
+    host.onSaved?.(artifactRef);
+    await followUp({
+      type: "commit_succeeded",
+      artifactId: created.artifact_id,
+      saved: stamped,
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : "The decisions could not be saved.";
+    await followUp({ type: "commit_failed", message });
+  }
+}

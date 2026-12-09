@@ -96,6 +96,11 @@ export interface NodeConfigPaneProps {
   readonly failureMessage?: string | null;
 
   readonly onShowOnCanvas?: () => void;
+  /**
+   * Opens the decision queue of a `table.apply_decisions` step, so the person
+   * can read the records instead of only their settings. Absent elsewhere.
+   */
+  readonly onOpenDecisionQueue?: () => void;
 }
 
 // --- Styles ------------------------------------------------------------------
@@ -1105,14 +1110,27 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
     onCancelRun,
     failureMessage,
     onShowOnCanvas,
+    onOpenDecisionQueue,
   } = props;
   const catalog = registry?.artifact_types ?? null;
 
   const runVisible = runState !== "fresh" && runState !== "idle";
   const headerTools = React.useMemo(() => {
-    if (!runVisible && !onShowOnCanvas) return undefined;
+    if (!runVisible && !onShowOnCanvas && !onOpenDecisionQueue) {
+      return undefined;
+    }
     return (
       <>
+        {onOpenDecisionQueue ? (
+          <Button
+            size="xs"
+            variant="secondary"
+            data-open-decision-queue=""
+            onClick={onOpenDecisionQueue}
+          >
+            Review decisions
+          </Button>
+        ) : null}
         <PaneRunStatusControl
           state={runState}
           progress={progress}
@@ -1143,6 +1161,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
     onRunNode,
     onCancelRun,
     onShowOnCanvas,
+    onOpenDecisionQueue,
   ]);
   const slots = React.useMemo(() => ({ headerTools }), [headerTools]);
   const hosted = usePaneChrome(slots);

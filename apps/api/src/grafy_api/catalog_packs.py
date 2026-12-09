@@ -195,9 +195,9 @@ TASKS = (
     TaskDefinition(
         "work_with_tables",
         "Work with tables",
-        "Read spreadsheets and join tables together.",
+        "Read spreadsheets, join tables, and apply review decisions.",
         "tables",
-        operators=("table.import", "table.concat"),
+        operators=("table.import", "table.concat", "table.apply_decisions"),
     ),
     TaskDefinition(
         "mark_up_images",

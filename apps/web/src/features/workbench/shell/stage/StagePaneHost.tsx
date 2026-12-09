@@ -20,6 +20,7 @@ import type {
   ArtifactViewerNode,
 } from "../../artifacts/artifact-viewer";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
+import type { GeoMapEditOverlay } from "../../artifacts/geo-map/edit-overlay";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import { paneWindowControls } from "../../artifacts/presentation/pane-window-controls";
 import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
@@ -47,7 +48,10 @@ import {
 } from "./PaneRunStatusControl";
 import { PaneSourcePicker, type PaneSourceOption } from "./PaneSourcePicker";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
-import { complementaryPaneSource } from "./stage-sources";
+import {
+  complementaryPaneSource,
+  TABLE_APPLY_DECISIONS_OPERATOR_ID,
+} from "./stage-sources";
 import type { PaneSource, SplitAxis, StagePane } from "./stage-types";
 
 const s = stylex.create({
@@ -107,6 +111,11 @@ export interface StagePaneData {
   readonly onRunNode: (nodeId: string) => void;
   readonly onCancelRun: (nodeId: string) => void;
   readonly onShowOnCanvas: (nodeId: string) => void;
+  /**
+   * Opens the decision queue of a `table.apply_decisions` step from its own
+   * config pane. Absent where no queue is wired to that step.
+   */
+  readonly onOpenDecisionQueue?: (nodeId: string) => void;
   /** Split `paneId` to the right, showing `source`. */
   readonly onSplitBeside: (paneId: string, source: PaneSource) => void;
   readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
@@ -147,6 +156,11 @@ export interface StagePaneHostProps {
   readonly meta: SplitPaneRenderMeta;
   readonly options: readonly PaneSourceOption[];
   readonly openSources: readonly PaneSource[];
+  /**
+   * The decision queue's live pin, candidate and radius drawing. Any Map pane
+   * gets it, so the map beside the queue moves with the record in hand.
+   */
+  readonly mapEditOverlay?: GeoMapEditOverlay;
   readonly onSplit: (
     paneId: string,
     axis: SplitAxis,
@@ -160,6 +174,15 @@ export interface StagePaneHostProps {
    * draws them here and receives the same window controls every other pane has.
    */
   readonly renderReviewSlot?: (
+    pane: StagePane,
+    meta: SplitPaneRenderMeta,
+    windowControls: React.ReactNode,
+  ) => React.ReactNode;
+  /**
+   * The decision queue's own list pane, drawn by `DecisionQueueBridge`. It owns
+   * its `PaneShell`, like Review's panes do, and so needs the window controls.
+   */
+  readonly renderDecisionQueueSlot?: (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
     windowControls: React.ReactNode,
@@ -268,6 +291,7 @@ function Presented({
   mode,
   canEdit,
   active,
+  mapEditOverlay,
 }: {
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
@@ -276,6 +300,7 @@ function Presented({
   readonly mode?: string | null;
   readonly canEdit: boolean;
   readonly active: boolean;
+  readonly mapEditOverlay?: GeoMapEditOverlay;
 }) {
   const entry = defaultPresentationRegistry.resolve({ artifact, previewKind });
   const Renderer = entry.PaneRenderer;
@@ -289,11 +314,20 @@ function Presented({
       canEdit={canEdit}
       editing={false}
       active={active}
+      mapEditOverlay={mapEditOverlay}
     />
   );
 }
 
-function CardBody({ cardId, active }: { cardId: string; active: boolean }) {
+function CardBody({
+  cardId,
+  active,
+  mapEditOverlay,
+}: {
+  cardId: string;
+  active: boolean;
+  readonly mapEditOverlay?: GeoMapEditOverlay;
+}) {
   const data = useStagePaneData();
   const viewer = data.viewers.find((item) => item.id === cardId);
   if (!viewer)
@@ -313,6 +347,7 @@ function CardBody({ cardId, active }: { cardId: string; active: boolean }) {
       mode={viewer.data.mode}
       canEdit={data.canEdit}
       active={active}
+      mapEditOverlay={mapEditOverlay}
     />
   );
 }
@@ -322,11 +357,13 @@ function ArtifactBody({
   title,
   mode,
   active,
+  mapEditOverlay,
 }: {
   readonly artifact: ArtifactRef;
   readonly title?: string;
   readonly mode?: string | null;
   readonly active: boolean;
+  readonly mapEditOverlay?: GeoMapEditOverlay;
 }) {
   const data = useStagePaneData();
   const previewKind = previewKindOfType(
@@ -342,6 +379,7 @@ function ArtifactBody({
       mode={mode}
       canEdit={data.canEdit}
       active={active}
+      mapEditOverlay={mapEditOverlay}
     />
   );
 }
@@ -414,11 +452,13 @@ function OutputBody({
   port,
   historyId,
   active,
+  mapEditOverlay,
 }: {
   readonly nodeId: string;
   readonly port: string;
   readonly historyId?: string | null;
   readonly active: boolean;
+  readonly mapEditOverlay?: GeoMapEditOverlay;
 }) {
   const data = useStagePaneData();
   const instance = data.instanceStates[nodeId];
@@ -499,6 +539,7 @@ function OutputBody({
           title={portTitle}
           active={active}
           canEdit={data.canEdit}
+          mapEditOverlay={mapEditOverlay}
         />
       ) : (
         <PaneNotice>
@@ -621,6 +662,12 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
         }
       }}
       servicePortPrompts={operator?.servicePortPrompts}
+      onOpenDecisionQueue={
+        node.data.spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID &&
+        data.onOpenDecisionQueue
+          ? () => data.onOpenDecisionQueue?.(nodeId)
+          : undefined
+      }
       onPickServiceEngine={
         data.onPickServiceEngine
           ? (portName) => data.onPickServiceEngine?.(nodeId, portName)
@@ -650,14 +697,22 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
 function PaneBody({
   pane,
   active,
+  mapEditOverlay,
 }: {
   readonly pane: StagePane;
   readonly active: boolean;
+  readonly mapEditOverlay?: GeoMapEditOverlay;
 }) {
   const source = pane.source;
   switch (source.kind) {
     case "card":
-      return <CardBody cardId={source.cardId} active={active} />;
+      return (
+        <CardBody
+          cardId={source.cardId}
+          active={active}
+          mapEditOverlay={mapEditOverlay}
+        />
+      );
     case "output":
       return (
         <OutputBody
@@ -665,6 +720,7 @@ function PaneBody({
           port={source.port}
           historyId={source.historyId}
           active={active}
+          mapEditOverlay={mapEditOverlay}
         />
       );
     case "artifact":
@@ -674,13 +730,14 @@ function PaneBody({
           title={source.title}
           mode={pane.mode}
           active={active}
+          mapEditOverlay={mapEditOverlay}
         />
       );
     case "node":
       return <NodeBody paneId={pane.id} nodeId={source.nodeId} />;
     case "decision-queue":
       return (
-        <PaneNotice>Decisions open here once that queue is ready.</PaneNotice>
+        <PaneNotice>This pane follows the open decision queue.</PaneNotice>
       );
     case "review-slot":
       return null;
@@ -701,11 +758,13 @@ export function StagePaneHost({
   meta,
   options,
   openSources,
+  mapEditOverlay,
   onSplit,
   onClosePane,
   onToggleMaximize,
   onSetSource,
   renderReviewSlot,
+  renderDecisionQueueSlot,
 }: StagePaneHostProps) {
   const split = (axis: SplitAxis) =>
     onSplit(
@@ -737,11 +796,25 @@ export function StagePaneHost({
       </>
     );
   }
+  // The queue, like Review's panes, owns its `PaneShell` and needs no Graph
+  // data, so it is drawn before the provider is read and stands alone in a test.
+  if (pane.source.kind === "decision-queue" && renderDecisionQueueSlot) {
+    return (
+      <>
+        {renderDecisionQueueSlot(
+          pane,
+          meta,
+          paneWindowControls(windowControls),
+        )}
+      </>
+    );
+  }
   return (
     <StageDataPaneHost
       pane={pane}
       meta={meta}
       options={options}
+      mapEditOverlay={mapEditOverlay}
       windowControls={windowControls}
       onSetSource={onSetSource}
     />
@@ -752,12 +825,14 @@ function StageDataPaneHost({
   pane,
   meta,
   options,
+  mapEditOverlay,
   windowControls,
   onSetSource,
 }: {
   readonly pane: StagePane;
   readonly meta: SplitPaneRenderMeta;
   readonly options: readonly PaneSourceOption[];
+  readonly mapEditOverlay?: GeoMapEditOverlay;
   readonly windowControls: Parameters<typeof paneWindowControls>[0];
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
 }) {
@@ -784,7 +859,11 @@ function StageDataPaneHost({
       }
       {...windowControls}
     >
-      <PaneBody pane={pane} active={meta.isActive} />
+      <PaneBody
+        pane={pane}
+        active={meta.isActive}
+        mapEditOverlay={mapEditOverlay}
+      />
     </PaneShell>
   );
 }

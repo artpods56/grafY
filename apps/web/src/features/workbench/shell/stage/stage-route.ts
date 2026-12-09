@@ -83,7 +83,7 @@ export function parseStageUrl(
         ? (parseLayout(rawLayout, sources.length) ??
           defaultLayout(sources.length))
         : defaultLayout(sources.length);
-    return buildView(sources, layout, null);
+    return buildView(sources, layout, decisionQueueCoordinator(sources));
   }
   return legacyFocusView(params, resolveLegacyFocusKind);
 }
@@ -208,6 +208,22 @@ function legacySource(
     return { kind: "node", nodeId: id };
   }
   return { kind: "card", cardId: id };
+}
+
+/**
+ * A `?pane=` holding a decision queue is that queue's own coordinator, so a
+ * reload or a shared link comes back with the header, the shortcuts and the
+ * save. A view can hold one queue, and the first pane names it.
+ */
+function decisionQueueCoordinator(
+  sources: readonly PaneSource[],
+): StageCoordinator | null {
+  for (const source of sources) {
+    if (source.kind === "decision-queue") {
+      return { kind: "decision-queue", nodeId: source.nodeId };
+    }
+  }
+  return null;
 }
 
 function buildView(

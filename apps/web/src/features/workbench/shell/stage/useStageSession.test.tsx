@@ -134,6 +134,54 @@ describe("useStageSession", () => {
     expect(params.get("history")).toBe("h1");
   });
 
+  it("opens a decision queue alone, or beside a map, in one URL write", () => {
+    const push = vi.spyOn(window.history, "pushState");
+    render({
+      knownNodeIds: new Set(["decide"]),
+      knownCardIds: new Set(["map-card"]),
+    });
+
+    React.act(() => {
+      session.openDecisionQueue("decide");
+    });
+    expect(sourcesOf(session.view!)).toEqual([
+      { kind: "decision-queue", nodeId: "decide" },
+    ]);
+    expect(session.view?.coordinator).toEqual({
+      kind: "decision-queue",
+      nodeId: "decide",
+    });
+    expect(new URLSearchParams(window.location.search).get("pane")).toBe(
+      "decision-queue:decide",
+    );
+    expect(push).toHaveBeenCalledTimes(1);
+
+    const map = card("map-card");
+    React.act(() => {
+      session.openDecisionQueue("decide", map);
+    });
+    expect(sourcesOf(session.view!)).toEqual([
+      { kind: "decision-queue", nodeId: "decide" },
+      map,
+    ]);
+    // The queue keeps the narrower share, and the map stays readable.
+    expect(session.view?.root).toMatchObject({
+      kind: "split",
+      axis: "row",
+      ratio: 0.42,
+    });
+    expect(session.view?.coordinator).toEqual({
+      kind: "decision-queue",
+      nodeId: "decide",
+    });
+    // Re-opening replaces the entry Stage already pushed, so Back leaves the
+    // whole queue-and-map view in one step.
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(new URLSearchParams(window.location.search).get("pane")).toBe(
+      "decision-queue:decide,card:map-card",
+    );
+  });
+
   it("splits up to four panes and ignores a fifth", () => {
     render({ knownCardIds: new Set(["a", "b", "c", "d", "e"]) });
     React.act(() => {
