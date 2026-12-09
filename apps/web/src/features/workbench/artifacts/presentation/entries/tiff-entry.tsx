@@ -1,14 +1,21 @@
 "use client";
 
+import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
-import { artifactInlineContentUrl } from "@/lib/api";
+import { artifactInlineContentUrl, type ArtifactRef } from "@/lib/api";
 
 import { TiffTextArtifact } from "../../artifact-renderers/tiff-text-renderer";
 import { TiffArtifactView } from "../../TiffArtifactView";
+import type { TiffWindow } from "../../TiffWindowSelector";
+import { PaneLiveToolDock } from "../pane-live-tools";
+import type { PaneSelection, PaneToolResultPreview } from "../selection-tools";
+import { useLiveNodeTool } from "../useLiveNodeTool";
+import { useTiffLiveToolOutput } from "../tiff-live-tools";
 import type {
   ArtifactPaneRendererProps,
   ArtifactPresentationEntry,
+  PaneLiveToolHost,
 } from "../types";
 import { presentationMetadata } from "./metadata-by-id";
 
@@ -26,6 +33,100 @@ function isTiffText(props: ArtifactPaneRendererProps): boolean {
   return (
     props.artifact.artifact_type === "ocr.tiff_text_regions" ||
     props.artifact.artifact_type === "ocr.tiff_recognized_text"
+  );
+}
+
+/**
+ * A scan shown on its own gets a detection window: the whole page to start, and
+ * whatever the person draws with the pane's crop tool. It is the area a live
+ * tool call is pointed at, so a plain TIFF pane can run a step too.
+ */
+function PlainTiffPane({
+  workspaceId,
+  artifact,
+  title,
+  liveTools,
+}: {
+  readonly workspaceId: string;
+  readonly artifact: ArtifactRef;
+  readonly title: string;
+  readonly liveTools?: PaneLiveToolHost;
+}) {
+  const [window, setWindow] = React.useState<TiffWindow | null>(null);
+  const onSize = React.useCallback((width: number, height: number) => {
+    setWindow(
+      (current) => current ?? { page: 0, col: 0, row: 0, width, height },
+    );
+  }, []);
+  const selection = React.useMemo<PaneSelection | null>(
+    () =>
+      liveTools === undefined || window === null
+        ? null
+        : { kind: "tiff-window", tiffRef: artifact, window },
+    [artifact, liveTools, window],
+  );
+  const liveTool = useLiveNodeTool({
+    workspaceId,
+    projectId: liveTools?.projectId ?? null,
+    graphId: liveTools?.graphId ?? null,
+    selection:
+      selection ??
+      (liveTools === undefined
+        ? null
+        : { kind: "artifact-value", ref: artifact }),
+    nodes: liveTools?.nodes ?? [],
+    edges: liveTools?.edges ?? [],
+    registry: liveTools?.registry ?? null,
+    canStartRun: liveTools?.canStartRun ?? false,
+    scopeKey: `${artifact.artifact_id}:${window?.page ?? 0}`,
+  });
+  // Nothing to merge into here: the regions a call found are an artifact to
+  // open, and the pane that holds them is where they join a draft.
+  const output = useTiffLiveToolOutput(workspaceId, liveTool.result, null);
+  const { result: liveResult, dismiss } = liveTool;
+  const preview = React.useMemo<PaneToolResultPreview | null>(() => {
+    const primaryRef = liveResult?.primaryRef;
+    if (!liveResult || !primaryRef || !liveTools) return null;
+    const count = output?.kind === "regions" ? output.regions.length : null;
+    return {
+      summary:
+        count === null
+          ? `${liveResult.tool.title} finished`
+          : `Detected ${count} ${count === 1 ? "region" : "regions"}`,
+      actions: [
+        {
+          id: "open-beside",
+          label: "Open beside",
+          primary: true,
+          onSelect: () => {
+            liveTools.onOpenArtifactBeside(primaryRef, liveResult.tool.title);
+            dismiss();
+          },
+        },
+      ],
+      onDismiss: dismiss,
+    };
+  }, [dismiss, liveResult, liveTools, output]);
+
+  return (
+    <>
+      <TiffArtifactView
+        workspaceId={workspaceId}
+        artifactId={artifact.artifact_id}
+        name={title}
+        selection={
+          window ? { window, onChange: (next) => setWindow(next) } : undefined
+        }
+        onSize={onSize}
+      />
+      {liveTools ? (
+        <PaneLiveToolDock
+          liveTool={liveTool}
+          canStartRun={liveTools.canStartRun}
+          preview={preview}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -47,16 +148,18 @@ function TiffPaneRenderer(props: ArtifactPaneRendererProps) {
           editing={props.editing}
           onEditingChange={props.onEditingChange}
           onSaveArtifact={props.onSaveArtifact}
+          liveTools={props.liveTools}
         />
       </div>
     );
   }
   return (
     <div {...stylex.props(s.fill)}>
-      <TiffArtifactView
+      <PlainTiffPane
         workspaceId={props.workspaceId}
-        artifactId={props.artifact.artifact_id}
-        name={props.title}
+        artifact={props.artifact}
+        title={props.title}
+        liveTools={props.liveTools}
       />
     </div>
   );

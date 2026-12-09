@@ -6,11 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef } from "@/lib/api";
 
+import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { createWorkflowNodeData } from "../../authoring/types";
 import type { ArtifactViewerNode } from "../../artifacts/artifact-viewer";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { RoomInstanceState } from "../../collaboration/protocol";
-import { nodeSpecFixture } from "../../test-fixtures";
 
 import type { PaneSourceOption } from "./PaneSourcePicker";
 import {
@@ -23,6 +23,35 @@ import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import type { PaneSource, SplitAxis, StagePane } from "./stage-types";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const api = vi.hoisted(() => ({
+  callNodeTool: vi.fn(),
+  fetchArtifactJsonPayload: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    callNodeTool: api.callNodeTool,
+    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+  };
+});
+
+/** One macrotask, with React's effects and the mock's promise chain inside it. */
+async function flush(): Promise<void> {
+  return React.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }) as unknown as Promise<void>;
+}
+
+async function settle(ready: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (ready()) return;
+    await flush();
+  }
+  throw new Error("the live call never settled");
+}
 
 const roots: ReturnType<typeof createRoot>[] = [];
 
@@ -203,6 +232,87 @@ function renderHost(
   );
 }
 
+/** A step that takes exactly one artifact, so any pane value can run it. */
+const transcriber = {
+  id: "step-live",
+  position: { x: 0, y: 0 },
+  data: createWorkflowNodeData(
+    nodeSpecFixture({
+      operator_id: "ocr.transcribe",
+      title: "Transcribe pages",
+      inputs: [
+        artifactPortFixture({
+          name: "scan",
+          direction: "input",
+          required: true,
+          artifact_type: { id: "file.bin", schema_version: 1 },
+        }),
+      ],
+      outputs: [
+        artifactPortFixture({
+          name: "transcript",
+          direction: "output",
+          required: false,
+          artifact_type: { id: "scalar.text", schema_version: 1 },
+        }),
+      ],
+    }),
+  ),
+};
+
+const catalog = {
+  areas: [],
+  artifact_conversions: [],
+  artifact_types: [],
+  nodes: [],
+  packs: [],
+  plugins: [],
+  tasks: [],
+};
+
+const liveOutput: ArtifactRef = {
+  artifact_id: "art-out",
+  artifact_type: "scalar.text",
+  schema_version: 1,
+};
+
+function liveData(overrides: Partial<StagePaneData> = {}): StagePaneData {
+  return data({
+    projectId: "project",
+    graphId: "graph",
+    registry: catalog,
+    nodes: [transcriber],
+    ...overrides,
+  });
+}
+
+function buttonNamed(root: ParentNode, name: string): HTMLButtonElement {
+  const button = [...root.querySelectorAll("button")].find(
+    (element) =>
+      element.getAttribute("aria-label") === name ||
+      element.textContent?.trim() === name,
+  );
+  if (!(button instanceof HTMLButtonElement)) {
+    throw new Error(`no control named ${name}`);
+  }
+  return button;
+}
+
+async function click(root: ParentNode, name: string): Promise<void> {
+  const button = buttonNamed(root, name);
+  await React.act(async () => {
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+/** The open runner menu, which Base UI draws in a portal outside the pane. */
+function openMenu(): HTMLElement {
+  const menu = document.body.querySelector<HTMLElement>('[role="menu"]');
+  if (!menu) throw new Error("the runner menu did not open");
+  return menu;
+}
+
 describe("StagePaneHost", () => {
   it("draws a card through the presentation registry", () => {
     const container = renderHost({ kind: "card", cardId: "card-1" }, data(), [
@@ -311,5 +421,76 @@ describe("StagePaneHost", () => {
     expect(
       container.querySelector("button[aria-label='Close pane']"),
     ).not.toBeNull();
+  });
+
+  it("runs a matching Graph step on the pane's artifact", async () => {
+    api.callNodeTool.mockResolvedValue({
+      fingerprint: "fp-1",
+      outputs: { transcript: liveOutput },
+    });
+    const onSplitBeside = vi.fn();
+    const container = renderHost(
+      { kind: "artifact", ref: fileRef, title: "Register" },
+      liveData({ onSplitBeside }),
+      [cardOption],
+    );
+
+    await click(container, "Run on selection");
+    const items = [
+      ...openMenu().querySelectorAll<HTMLElement>("[data-live-tool-node]"),
+    ];
+    expect(items.map((item) => item.textContent)).toContain("Transcribe pages");
+    await React.act(async () => {
+      items[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+    const [workspace, project, graph, nodeId, body] =
+      api.callNodeTool.mock.calls[0] ?? [];
+    expect([workspace, project, graph, nodeId]).toEqual([
+      "workspace",
+      "project",
+      "graph",
+      "step-live",
+    ]);
+    expect(body).toMatchObject({
+      arguments: [{ to_port: "scan", value: fileRef, conversion_path: [] }],
+    });
+
+    // The pane's line under the header, not a notice inside the body.
+    await settle(() =>
+      Boolean(container.querySelector("[data-live-tool-bar='preview']")),
+    );
+    const bar = container.querySelector("[data-pane-slot='sub-header']");
+    expect(bar?.textContent).toContain("Transcribe pages finished");
+
+    await click(bar ?? container, "Open beside");
+    expect(onSplitBeside).toHaveBeenCalledExactlyOnceWith("pane-a", {
+      kind: "artifact",
+      ref: liveOutput,
+      title: "Transcribe pages",
+    });
+    expect(container.querySelector("[data-live-tool-bar]")).toBeNull();
+  });
+
+  it("offers nothing when no Graph step takes the pane's artifact", () => {
+    const container = renderHost(
+      { kind: "artifact", ref: fileRef, title: "Register" },
+      liveData({ registry: catalog, nodes: [] }),
+      [cardOption],
+    );
+    expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
+    expect(container.querySelector("[data-pane-slot='sub-header']")).toBeNull();
+  });
+
+  it("asks for run permission before it offers a step", () => {
+    const container = renderHost(
+      { kind: "artifact", ref: fileRef, title: "Register" },
+      liveData({ canStartRun: false }),
+      [cardOption],
+    );
+    const trigger = buttonNamed(container, "Run on selection");
+    expect(trigger.disabled).toBe(true);
   });
 });

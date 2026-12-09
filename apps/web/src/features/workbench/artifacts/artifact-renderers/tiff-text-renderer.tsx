@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import useSWR from "swr";
 
 import {
@@ -17,6 +17,7 @@ import {
 } from "../TiffArtifactView";
 import {
   readTiffWindow,
+  type TiffWindow,
   type TiffWindowSelection,
 } from "../TiffWindowSelector";
 import {
@@ -25,9 +26,18 @@ import {
 } from "../editors/tiff-text-regions/TiffRegionsEditControls";
 import {
   parseTiffTextRegionsPayload,
+  serializeTiffTextRegionsPayload,
   type TiffTextRegionsPayload,
 } from "../editors/tiff-text-regions/types";
 import type { TiffTextRegionsEditorAction } from "../editors/tiff-text-regions/tiff-text-regions-editor-reducer";
+import { PaneLiveToolDock } from "../presentation/pane-live-tools";
+import type {
+  PaneSelection,
+  PaneToolResultPreview,
+} from "../presentation/selection-tools";
+import type { PaneLiveToolHost } from "../presentation/types";
+import { useTiffLiveToolOutput } from "../presentation/tiff-live-tools";
+import { useLiveNodeTool } from "../presentation/useLiveNodeTool";
 import { record } from "./payload";
 import { reduceTiffTextEditSession } from "./tiff-text-edit-session";
 
@@ -107,6 +117,32 @@ async function fetchOverlay(url: string) {
   return { url, rawPayload, overlay };
 }
 
+/** The scan a set of regions was detected on, as a call argument. */
+function scanRefOf(artifactId: string | null): ArtifactRef | null {
+  if (artifactId === null) return null;
+  return {
+    artifact_id: artifactId,
+    artifact_type: "file.tiff",
+    schema_version: 1,
+  };
+}
+
+const NO_PENDING_ACTIONS: readonly TiffTextRegionsEditorAction[] = [];
+
+/**
+ * The page area these regions were detected in. A linked scan's own window wins;
+ * otherwise the payload's `window` is the area its producer was pointed at.
+ */
+function windowOf(
+  linked: TiffWindow | undefined,
+  payload: TiffTextRegionsPayload["window"] | undefined,
+): TiffWindow | null {
+  const source = linked ?? payload;
+  if (!source) return null;
+  const { page, col, row, width, height } = source;
+  return { page, col, row, width, height };
+}
+
 export function TiffTextArtifact({
   url,
   workspaceId,
@@ -123,6 +159,7 @@ export function TiffTextArtifact({
   placeholder,
   viewportProps,
   onRequestOpenInStage,
+  liveTools,
 }: {
   /** The result to draw, or null while its producer has none that is current. */
   url: string | null;
@@ -147,10 +184,15 @@ export function TiffTextArtifact({
   };
   /** Opens the scan in the Stage. A pane leaves this unset. */
   onRequestOpenInStage?: () => void;
+  /** The Graph whose steps may run on the window or regions selected here. */
+  liveTools?: PaneLiveToolHost;
 }) {
   // The previous result keeps the scan, and so the zoom and pan, while the next
   // one is on its way.
   const { data, error } = useSWR(url, fetchOverlay, { keepPreviousData: true });
+  // A live tool's merge asked for while the editor is not open yet: the pane is
+  // still reading the artifact it runs on, so the action waits for `start`.
+  const pendingEdit = useRef<readonly TiffTextRegionsEditorAction[]>([]);
   const [session, dispatch] = useEffectReducer(
     reduceTiffTextEditSession,
     { kind: "inactive" },
@@ -191,8 +233,11 @@ export function TiffTextArtifact({
         url,
         payload: parsed.payload,
         readingField: recognized ? "reading" : "text",
+        apply: pendingEdit.current,
       });
+      pendingEdit.current = NO_PENDING_ACTIONS;
     } else {
+      pendingEdit.current = NO_PENDING_ACTIONS;
       dispatch({ type: "stop" });
     }
   }, [dispatch, parsed, recognized, url]);
@@ -214,32 +259,225 @@ export function TiffTextArtifact({
   const artifactId =
     (activeSession ? undefined : linkedWindow?.artifactId) ??
     liveOverlay?.artifactId;
-  const regionEditor: TiffRegionEditorSession | undefined =
-    canEdit && artifactRef && onEditingChange && onSaveArtifact
-      ? {
-          active: state !== null,
-          canEdit: Boolean(data && data.url === url),
-          state,
-          dispatch: dispatchEdit,
-          onStartEdit: () => onEditingChange(true),
-          renderControls: ({ shortcutsActive }) =>
-            state && (
-              <EditControls
-                state={state}
-                dispatch={dispatchEdit}
-                shortcutsActive={shortcutsActive}
-                saving={activeSession?.kind === "saving"}
-                error={
-                  activeSession?.kind === "editing" ? activeSession.error : null
-                }
-                onSave={() =>
-                  dispatch({ type: "save", workspaceId, artifact: artifactRef })
-                }
-                onClose={() => onEditingChange(false)}
-              />
-            ),
-        }
-      : undefined;
+  // The editor's own failure line: the save in flight has nothing to say yet.
+  const sessionError =
+    activeSession?.kind === "editing" ? activeSession.error : null;
+  const regionEditor: TiffRegionEditorSession | undefined = useMemo(
+    () =>
+      canEdit && artifactRef && onEditingChange && onSaveArtifact
+        ? {
+            active: state !== null,
+            canEdit: Boolean(data && data.url === url),
+            state,
+            dispatch: dispatchEdit,
+            onStartEdit: () => onEditingChange(true),
+            renderControls: ({ shortcutsActive }) =>
+              state && (
+                <EditControls
+                  state={state}
+                  dispatch={dispatchEdit}
+                  shortcutsActive={shortcutsActive}
+                  saving={activeSession?.kind === "saving"}
+                  error={sessionError}
+                  onSave={() =>
+                    dispatch({
+                      type: "save",
+                      workspaceId,
+                      artifact: artifactRef,
+                    })
+                  }
+                  onClose={() => onEditingChange(false)}
+                />
+              ),
+          }
+        : undefined,
+    [
+      activeSession?.kind,
+      sessionError,
+      artifactRef,
+      canEdit,
+      data,
+      dispatch,
+      dispatchEdit,
+      EditControls,
+      onEditingChange,
+      onSaveArtifact,
+      state,
+      url,
+      workspaceId,
+    ],
+  );
+
+  // --- live tools ------------------------------------------------------------
+  const host = liveTools !== undefined;
+  const scanRef = scanRefOf(
+    liveOverlay?.artifactId ?? linkedWindow?.artifactId ?? null,
+  );
+  const window = useMemo(
+    () => windowOf(linkedWindow?.selection.window, liveOverlay?.bounds),
+    [linkedWindow?.selection.window, liveOverlay],
+  );
+  const selectedRegions = useMemo(() => {
+    if (!state) return null;
+    const regions = state.payload.regions;
+    const chosen = state.selectedRegions.filter(
+      (index) => regions[index] !== undefined,
+    );
+    return chosen.length > 0 ? chosen : null;
+  }, [state]);
+
+  const selection = useMemo<PaneSelection | null>(() => {
+    if (scanRef && state && selectedRegions) {
+      // The subset goes out as a whole `ocr.tiff_text_regions@1` payload, so the
+      // node sees exactly what the person had selected.
+      const regions = state.payload.regions;
+      return {
+        kind: "tiff-regions-subset",
+        tiffRef: scanRef,
+        regionsPayload: serializeTiffTextRegionsPayload({
+          ...state.payload,
+          regions: selectedRegions.flatMap((index) => {
+            const region = regions[index];
+            return region ? [region] : [];
+          }),
+        }),
+        regionCount: selectedRegions.length,
+      };
+    }
+    if (scanRef && window) {
+      return { kind: "tiff-window", tiffRef: scanRef, window };
+    }
+    return artifactRef ? { kind: "artifact-value", ref: artifactRef } : null;
+  }, [artifactRef, scanRef, selectedRegions, state, window]);
+
+  const liveTool = useLiveNodeTool({
+    workspaceId,
+    projectId: liveTools?.projectId ?? null,
+    graphId: liveTools?.graphId ?? null,
+    selection: host ? selection : null,
+    nodes: liveTools?.nodes ?? [],
+    edges: liveTools?.edges ?? [],
+    registry: liveTools?.registry ?? null,
+    canStartRun: liveTools?.canStartRun ?? false,
+    scopeKey: `${scanRef?.artifact_id ?? artifactRef?.artifact_id ?? "tiff"}:${window?.page ?? 0}`,
+  });
+  const output = useTiffLiveToolOutput(
+    workspaceId,
+    liveTool.result,
+    selection?.kind === "tiff-regions-subset" ? selectedRegions : null,
+  );
+  const { result: liveResult, dismiss: dismissResult } = liveTool;
+  const previewRegions =
+    output?.kind === "regions" ? output.regions : undefined;
+
+  /** Runs an editing action, opening the region editor first when it is closed. */
+  const editRegions = useCallback(
+    (action: TiffTextRegionsEditorAction) => {
+      if (state) {
+        dispatchEdit(action);
+        return;
+      }
+      if (!regionEditor?.canEdit) return;
+      pendingEdit.current = [action];
+      regionEditor.onStartEdit();
+    },
+    [dispatchEdit, regionEditor, state],
+  );
+
+  const preview = useMemo<PaneToolResultPreview | null>(() => {
+    const primaryRef = liveResult?.primaryRef;
+    if (!liveResult || !primaryRef || !liveTools) return null;
+    const openBeside = {
+      id: "open-beside",
+      label: "Open beside",
+      onSelect: () => {
+        liveTools.onOpenArtifactBeside(primaryRef, liveResult.tool.title);
+        dismissResult();
+      },
+    };
+    if (output?.kind === "regions") {
+      const { regions } = output;
+      const canMerge = canEdit && regionEditor !== undefined;
+      const actions = [
+        ...(canMerge
+          ? [
+              {
+                id: "merge",
+                label: "Add to draft",
+                primary: true,
+                onSelect: () => {
+                  editRegions({ type: "merge_regions", regions });
+                  dismissResult();
+                },
+              },
+            ]
+          : []),
+        ...(canMerge && window
+          ? [
+              {
+                id: "replace",
+                label: "Replace in window",
+                onSelect: () => {
+                  editRegions({
+                    type: "replace_regions_in_window",
+                    window: { ...window },
+                    regions,
+                  });
+                  dismissResult();
+                },
+              },
+            ]
+          : []),
+        openBeside,
+      ];
+      return {
+        summary: `Detected ${regions.length} ${regions.length === 1 ? "region" : "regions"}`,
+        actions,
+        onDismiss: dismissResult,
+      };
+    }
+    if (output?.kind === "readings") {
+      const { readings } = output;
+      return {
+        summary: `Read text for ${readings.length} ${readings.length === 1 ? "region" : "regions"}`,
+        actions: [
+          ...(canEdit && regionEditor !== undefined
+            ? [
+                {
+                  id: "apply-readings",
+                  label: "Apply readings",
+                  primary: true,
+                  onSelect: () => {
+                    editRegions({
+                      type: "apply_recognized_readings",
+                      readings,
+                    });
+                    dismissResult();
+                  },
+                },
+              ]
+            : []),
+          openBeside,
+        ],
+        onDismiss: dismissResult,
+      };
+    }
+    return {
+      summary: `${liveResult.tool.title} finished`,
+      actions: [{ ...openBeside, primary: true }],
+      onDismiss: dismissResult,
+    };
+  }, [
+    canEdit,
+    dismissResult,
+    editRegions,
+    liveResult,
+    liveTools,
+    output,
+    regionEditor,
+    window,
+  ]);
+
   if (!artifactId) {
     if (url === null) return placeholder;
     return (
@@ -274,7 +512,20 @@ export function TiffTextArtifact({
         regionEditor={regionEditor}
         onSize={onSize}
         onRequestOpenInStage={onRequestOpenInStage}
+        previewRegions={previewRegions}
       />
+      {liveTools ? (
+        <PaneLiveToolDock
+          liveTool={liveTool}
+          canStartRun={liveTools.canStartRun}
+          label={
+            selection?.kind === "tiff-regions-subset"
+              ? `Run on ${selection.regionCount} ${selection.regionCount === 1 ? "region" : "regions"}`
+              : undefined
+          }
+          preview={preview}
+        />
+      ) : null}
     </div>
   );
 }

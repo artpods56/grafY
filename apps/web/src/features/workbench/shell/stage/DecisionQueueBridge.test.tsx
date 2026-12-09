@@ -8,8 +8,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactRef } from "@/lib/api";
 
 import type { GraphCommand } from "../../authoring/graph-document";
+import { createWorkflowNodeData } from "../../authoring/types";
+import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import type {
+  GeoMapCandidatePin,
+  GeoMapEditOverlay,
+} from "../../artifacts/geo-map/edit-overlay";
 
-import { DecisionQueueBridge } from "./DecisionQueueBridge";
+import { DecisionQueueBridge, withLiveLookupPins } from "./DecisionQueueBridge";
+import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import type { PaneSourceOption } from "./PaneSourcePicker";
 import type { StageView } from "./stage-types";
 
@@ -18,6 +25,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const api = vi.hoisted(() => ({
   fetchArtifactJsonPayload: vi.fn(),
   createArtifact: vi.fn(),
+  callNodeTool: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -26,6 +34,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
     createArtifact: api.createArtifact,
+    callNodeTool: api.callNodeTool,
   };
 });
 
@@ -118,12 +127,14 @@ interface MountOptions {
     artifactRef: ArtifactRef | null;
   } | null;
   readonly canEdit?: boolean;
+  readonly liveGraph?: PaneLiveToolGraph;
 }
 
 function mount(options: MountOptions = {}) {
   const commitCommands = vi.fn(async (_commands: GraphCommand[]) => {});
   const onOpenNodeSettings = vi.fn();
   const onBack = vi.fn();
+  const onSplitPane = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -150,10 +161,11 @@ function mount(options: MountOptions = {}) {
           options={OPTIONS}
           onBack={onBack}
           onOpenNodeSettings={onOpenNodeSettings}
+          liveGraph={options.liveGraph}
           onToggleMaximize={() => undefined}
           onActivatePane={() => undefined}
           onResizeSplit={() => undefined}
-          onSplitPane={() => undefined}
+          onSplitPane={onSplitPane}
           onClosePane={() => undefined}
           onSetSource={() => undefined}
         />
@@ -166,6 +178,7 @@ function mount(options: MountOptions = {}) {
     commitCommands,
     onOpenNodeSettings,
     onBack,
+    onSplitPane,
     canEdit,
   };
 }
@@ -420,5 +433,257 @@ describe("DecisionQueueBridge", () => {
     const { container } = mount({ nodeConfig: {} });
     await settle(() => text(container).includes("needs a key column"));
     expect(await click(container, "Open step settings")).toBeUndefined();
+  });
+});
+
+// --- a place-name lookup run on the record in hand -----------------------------
+
+const lookupStep = {
+  id: "step-lookup",
+  position: { x: 0, y: 0 },
+  data: createWorkflowNodeData(
+    nodeSpecFixture({
+      operator_id: "geo.names_lookup",
+      title: "Place-name lookup",
+      config_schema: {
+        type: "object",
+        properties: {
+          lon: { type: "number" },
+          lat: { type: "number" },
+          radius_km: { type: "number" },
+        },
+      },
+      inputs: [
+        artifactPortFixture({
+          name: "query",
+          direction: "input",
+          required: true,
+          artifact_type: { id: "scalar.text", schema_version: 1 },
+        }),
+      ],
+      outputs: [
+        artifactPortFixture({
+          name: "matches",
+          direction: "output",
+          required: false,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+      ],
+    }),
+  ),
+};
+
+const liveGraph: PaneLiveToolGraph = {
+  projectId: "project",
+  graphId: "graph",
+  nodes: [lookupStep],
+  edges: [],
+  registry: {
+    areas: [],
+    artifact_conversions: [],
+    artifact_types: [],
+    nodes: [],
+    packs: [],
+    plugins: [],
+    tasks: [],
+  },
+  canStartRun: true,
+};
+
+/** What the lookup answers with: two places, one of them unusable. */
+const lookupPayload = {
+  columns: [
+    { id: "geoname_id", title: "id", value_type: "text" },
+    { id: "name", title: "Name", value_type: "text" },
+    { id: "lon", title: "Longitude", value_type: "number" },
+    { id: "lat", title: "Latitude", value_type: "number" },
+    { id: "distance_km", title: "Distance", value_type: "number" },
+  ],
+  rows: [
+    {
+      geoname_id: "g1",
+      name: "Mahilow",
+      lon: 30.33,
+      lat: 53.9,
+      distance_km: 12,
+    },
+    // A row the map cannot place is dropped, not drawn at (0, 0).
+    { geoname_id: "g2", name: "Nowhere", lon: null, lat: null },
+    { geoname_id: "g3", name: "Babruysk", lon: 29.68, lat: 53.14 },
+  ],
+};
+
+function mockLookup() {
+  mockArtifacts();
+  api.fetchArtifactJsonPayload.mockImplementation(
+    async (_workspace: string, id: string) => {
+      if (id === "items-1") return itemsPayload;
+      if (id === "lookup-1") return lookupPayload;
+      return { columns: [], rows: [] };
+    },
+  );
+  api.callNodeTool.mockResolvedValue({
+    fingerprint: "fp-lookup",
+    outputs: { matches: artifact("lookup-1") },
+  });
+}
+
+/** The runner menu Base UI draws in a portal, outside the mounted tree. */
+function openLookup(container: ParentNode): Promise<void> {
+  return click(container, "Lookup");
+}
+
+async function runLookup(container: ParentNode, title: string): Promise<void> {
+  await openLookup(container);
+  const item = document.body.querySelector<HTMLElement>(
+    `[data-live-tool-node='${title}']`,
+  );
+  if (!item) throw new Error(`the lookup menu has no ${title}`);
+  await React.act(async () => {
+    item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+describe("DecisionQueueBridge lookup", () => {
+  it("offers no lookup until a record is in hand", async () => {
+    mockLookup();
+    const { container } = mount({ liveGraph });
+    await settle(() => text(container).includes("Alpha"));
+    // The queue opens with no record selected, so there is nothing to look up.
+    expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
+
+    await press(window, { key: "j" });
+    expect(
+      container.querySelector("[data-live-tool-menu]")?.textContent,
+    ).toContain("Lookup");
+  });
+
+  it("runs the lookup the record's words allow", async () => {
+    mockLookup();
+    const { container } = mount({ liveGraph });
+    await settle(() => text(container).includes("Alpha"));
+    await press(window, { key: "j" });
+
+    await runLookup(container, "step-lookup");
+
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+    const [workspace, project, graph, nodeId, body] =
+      api.callNodeTool.mock.calls[0] ?? [];
+    expect([workspace, project, graph, nodeId]).toEqual([
+      "ws",
+      "project",
+      "graph",
+      "step-lookup",
+    ]);
+    // The record's own name goes out as a temporary `scalar.text@1` argument.
+    expect(api.createArtifact).toHaveBeenCalledWith(
+      "ws",
+      expect.objectContaining({
+        artifact_type: "scalar.text",
+        payload: { value: "Alpha" },
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(body).toMatchObject({
+      arguments: [{ to_port: "query", value: { artifact_id: "dec-new" } }],
+      config_overrides: { lon: 1, lat: 2 },
+    });
+  });
+
+  it("shows what it found and uses the first match as the pin", async () => {
+    mockLookup();
+    const { container } = mount({ liveGraph });
+    await settle(() => text(container).includes("Alpha"));
+    await press(window, { key: "j" });
+    await runLookup(container, "step-lookup");
+
+    await settle(() =>
+      Boolean(container.querySelector("[data-live-tool-bar='preview']")),
+    );
+    const bar = container.querySelector("[data-live-tool-bar='preview']");
+    // The unplaceable row is gone: two candidates, not three.
+    expect(bar?.textContent).toContain("Found 2 lookup candidates");
+
+    await click(container, "Use first match");
+    // A pin is a decision: the record is now unsaved, and the preview is over.
+    expect(
+      container.querySelector("[data-decision-dirty]")?.textContent,
+    ).toContain("1 unsaved");
+    expect(container.querySelector("[data-live-tool-bar]")).toBeNull();
+  });
+
+  it("opens the lookup's own artifact in a pane beside", async () => {
+    mockLookup();
+    const { container, onSplitPane } = mount({ liveGraph });
+    await settle(() => text(container).includes("Alpha"));
+    await press(window, { key: "j" });
+    await runLookup(container, "step-lookup");
+    await settle(() =>
+      Boolean(container.querySelector("[data-live-tool-bar='preview']")),
+    );
+
+    await click(container, "Open beside");
+    expect(onSplitPane).toHaveBeenCalledWith(
+      "p0",
+      "row",
+      expect.objectContaining({
+        kind: "artifact",
+        ref: expect.objectContaining({ artifact_id: "lookup-1" }),
+      }),
+    );
+  });
+});
+
+describe("withLiveLookupPins", () => {
+  const overlay = (overrides: Partial<GeoMapEditOverlay> = {}) =>
+    ({
+      activeKey: "a",
+      toolMode: "select" as const,
+      onToolModeChange: () => undefined,
+      activePin: null,
+      originalPin: null,
+      candidates: [{ id: "c1", label: "One", source: "table", lon: 1, lat: 1 }],
+      radiusKm: null,
+      onMoveOrDropPin: () => undefined,
+      ...overrides,
+    }) as GeoMapEditOverlay;
+
+  const pin: GeoMapCandidatePin = {
+    id: "live:g1",
+    label: "Mahilow",
+    source: "Place-name lookup",
+    lon: 30.33,
+    lat: 53.9,
+  };
+
+  it("adds temporary pins without touching the table's own", () => {
+    const picked: string[] = [];
+    const next = withLiveLookupPins(
+      overlay({ onPickCandidate: (id) => picked.push(`table:${id}`) }),
+      [pin],
+      () => undefined,
+    );
+    expect(next.candidates.map((entry) => entry.id)).toEqual(["c1", "live:g1"]);
+    next.onPickCandidate?.("c1");
+    expect(picked).toEqual(["table:c1"]);
+  });
+
+  it("takes a live pin as a hand move, not as a picked candidate", () => {
+    const moved: number[] = [];
+    const picked: string[] = [];
+    const next = withLiveLookupPins(
+      overlay({ onPickCandidate: (id) => picked.push(id) }),
+      [pin],
+      (entry) => moved.push(entry.lon, entry.lat),
+    );
+    next.onPickCandidate?.("live:g1");
+    expect(moved).toEqual([30.33, 53.9]);
+    expect(picked).toEqual([]);
+  });
+
+  it("hands back the same overlay while the lookup found nothing", () => {
+    const base = overlay();
+    expect(withLiveLookupPins(base, [], () => undefined)).toBe(base);
   });
 });

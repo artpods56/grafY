@@ -4,7 +4,8 @@
 - **Related:** [ADR 0026](0026-workbench-project-frame.md) (the Project frame
   and its compact tier), [ADR 0028](0028-corrections-are-a-step.md) (Review
   writes a Correction), `CONTEXT.md` (Workspace, Project, Graph, Node,
-  Origin, Run, Artifact, artifact card, selection link, Correction, Review),
+  Origin, Run, Artifact, artifact card, selection link, live tool call,
+  Correction, Review),
   `apps/web/src/features/workbench/shell/stage/`,
   `apps/web/src/features/workbench/artifacts/presentation/`
 
@@ -80,7 +81,29 @@ a scan beside its regions and a table.
 
    `F`, Inspect, and fullscreen open the artifact card or the step here.
 
-4. **The other hosts are retired.** `CellFocusView`, `card-focus`,
+4. **A selection can run a Graph step.** These calls are implemented in
+   `artifacts/presentation/`, over
+   `POST .../graphs/{graph_id}/nodes/{node_id}/call`
+   (`CONTEXT.md`: live tool call). `selection-tools.ts` is the policy with no React,
+   DOM, or fetch: a `PaneSelection` (a drawn TIFF window, a subset of its text
+   regions, a geo-query, or one artifact value) becomes the configured nodes that can
+   take it. `matchingGraphNodesForSelection` matches an artifact input port over the
+   catalog's canonical conversions plus the config fields the selection fills, and
+   leaves out service-provider nodes, graph boundary nodes, and a node whose required
+   service input has no enabled edge. `useLiveNodeTool.ts` owns one live call per
+   scope key: a second run, a Stop, or the pane moving to another page or record
+   aborts the previous call and drops whatever it answers later, so a window on page
+   2 can never paint over page 3. `LiveToolRunnerMenu` is a `headerTools` control and
+   `LiveToolResultBar` is the `subHeader` line, so neither adds a row or a host.
+
+   What a result means is the viewer's business, so a pane builds its own
+   `PaneToolResultPreview`. The TIFF text editor previews returned regions and offers
+   merge into the page, replace the window, or apply the readings, each as one Undo
+   step. Map and the DecisionQueue turn a geo lookup's table or feature collection
+   into temporary pins on the edit overlay. A viewer that reads the output type
+   otherwise opens it in a pane beside.
+
+5. **The other hosts are retired.** `CellFocusView`, `card-focus`,
    `use-card-focus`, `use-focus-route`, and the private fullscreen
    `WorkbenchModal` in `TiffArtifactView` are deleted. A TIFF uses the same
    Stage as every other Artifact.
@@ -89,9 +112,12 @@ a scan beside its regions and a table.
 
 - A later review flow plugs into `ArtifactPresentationRegistry` and, when
   several panes move together, a Stage coordinator. A keyed table-and-map
-  queue uses the `decision-queue` coordinator. Live tool calls on the
-  selected pane, and a named view stored on `GraphPresentationDocument`,
-  use the same Stage. None of them adds a fullscreen host.
+  queue uses the `decision-queue` coordinator. A named view stored on
+  `GraphPresentationDocument` uses the same Stage. None of them adds a
+  fullscreen host.
+- A live call on a selection stores its result and moves no instance pointer, so a
+  pane can run a step without changing what that step's card shows. It needs
+  `view_project` and `start_run`, and the menu is disabled without them.
 - `apps/web/src/architecture.test.ts` still allows exactly the nine workbench
   slices (`agents`, `artifacts`, `authoring`, `cell-canvas`,
   `collaboration`, `config-ui`, `execution`, `shell`, `test`). There is no

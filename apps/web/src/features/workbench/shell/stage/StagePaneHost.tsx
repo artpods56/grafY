@@ -9,6 +9,7 @@ import type {
   ArtifactPreviewKind,
   ArtifactRef,
   ArtifactTypeSpec,
+  NodeRegistry,
   SavedGraphOrigin,
 } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -24,6 +25,13 @@ import type { GeoMapEditOverlay } from "../../artifacts/geo-map/edit-overlay";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import { paneWindowControls } from "../../artifacts/presentation/pane-window-controls";
 import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
+import { PaneLiveToolDock } from "../../artifacts/presentation/pane-live-tools";
+import type {
+  PaneSelection,
+  PaneToolResultPreview,
+} from "../../artifacts/presentation/selection-tools";
+import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
+import type { PaneLiveToolHost } from "../../artifacts/presentation/types";
 import type { PaneChromeSlots } from "../../artifacts/presentation/chrome-types";
 import {
   useInstanceOutputs,
@@ -91,9 +99,8 @@ export interface StagePaneData {
   readonly graphId: string | null;
   readonly refreshToken: number;
   readonly artifactTypes: readonly ArtifactTypeSpec[];
-  readonly registry: {
-    readonly artifact_types: readonly ArtifactTypeSpec[];
-  } | null;
+  /** The catalog: artifact types for the config pane, conversions for live calls. */
+  readonly registry: NodeRegistry | null;
   readonly viewers: readonly ArtifactViewerNode[];
   readonly viewerEdges: readonly ArtifactViewerEdge[];
   readonly nodes: readonly WorkflowNode[];
@@ -118,6 +125,15 @@ export interface StagePaneData {
   readonly onOpenDecisionQueue?: (nodeId: string) => void;
   /** Split `paneId` to the right, showing `source`. */
   readonly onSplitBeside: (paneId: string, source: PaneSource) => void;
+  /**
+   * Makes `paneId` show an artifact the pane just wrote, so a save in a pane
+   * lands on what it saved instead of leaving the pane on the older artifact.
+   */
+  readonly onAdoptPaneArtifact?: (
+    paneId: string,
+    ref: ArtifactRef,
+    title?: string,
+  ) => void;
   readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
   /**
    * When set, an output pane draws this artifact and skips the instance read.
@@ -292,6 +308,10 @@ function Presented({
   canEdit,
   active,
   mapEditOverlay,
+  liveTools,
+  editing = false,
+  onEditingChange,
+  onSaveArtifact,
 }: {
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
@@ -301,20 +321,106 @@ function Presented({
   readonly canEdit: boolean;
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
+  readonly liveTools?: PaneLiveToolHost;
+  readonly editing?: boolean;
+  readonly onEditingChange?: (editing: boolean) => void;
+  readonly onSaveArtifact?: (nextRef: ArtifactRef) => void;
 }) {
   const entry = defaultPresentationRegistry.resolve({ artifact, previewKind });
   const Renderer = entry.PaneRenderer;
+  const presentationRunsLiveTools =
+    isTiffPreview(previewKind) || liveTools === undefined;
   return (
-    <Renderer
-      workspaceId={workspaceId}
-      artifact={artifact}
-      previewKind={previewKind ?? "file"}
-      title={title}
-      mode={mode}
-      canEdit={canEdit}
-      editing={false}
-      active={active}
-      mapEditOverlay={mapEditOverlay}
+    <>
+      <Renderer
+        workspaceId={workspaceId}
+        artifact={artifact}
+        previewKind={previewKind ?? "file"}
+        title={title}
+        mode={mode}
+        canEdit={canEdit}
+        editing={editing}
+        active={active}
+        mapEditOverlay={mapEditOverlay}
+        liveTools={liveTools}
+        onEditingChange={onEditingChange}
+        onSaveArtifact={onSaveArtifact}
+      />
+      {/* A TIFF decides for itself what a call's output means. Every other
+          presentation gets the one thing that is always true of an output: it can
+          be opened in a pane beside this one. */}
+      {presentationRunsLiveTools ? null : (
+        <DefaultPaneLiveTools
+          artifact={artifact}
+          workspaceId={workspaceId}
+          liveTools={liveTools}
+        />
+      )}
+    </>
+  );
+}
+
+/** Kinds whose own presentation runs live tools, so the pane adds no second menu. */
+function isTiffPreview(previewKind: ArtifactPreviewKind | null): boolean {
+  return previewKind === "tiff" || previewKind === "tiff-text";
+}
+
+/**
+ * The fallback every other artifact pane offers: run a Graph step that takes one
+ * artifact of this type, and open whatever it answers with in a pane beside.
+ *
+ * It publishes only chrome, and the runner menu hides itself while no step
+ * matches, so a pane whose Graph has nothing to run looks as it did before.
+ */
+function DefaultPaneLiveTools({
+  artifact,
+  workspaceId,
+  liveTools,
+}: {
+  readonly artifact: ArtifactRef;
+  readonly workspaceId: string;
+  readonly liveTools: PaneLiveToolHost;
+}) {
+  const selection = React.useMemo<PaneSelection>(
+    () => ({ kind: "artifact-value", ref: artifact }),
+    [artifact],
+  );
+  const liveTool = useLiveNodeTool({
+    workspaceId,
+    projectId: liveTools.projectId,
+    graphId: liveTools.graphId,
+    selection,
+    nodes: liveTools.nodes,
+    edges: liveTools.edges,
+    registry: liveTools.registry,
+    canStartRun: liveTools.canStartRun,
+    scopeKey: artifact.artifact_id,
+  });
+  const { result, dismiss } = liveTool;
+  const preview = React.useMemo<PaneToolResultPreview | null>(() => {
+    const primaryRef = result?.primaryRef;
+    if (!result || !primaryRef) return null;
+    return {
+      summary: `${result.tool.title} finished`,
+      actions: [
+        {
+          id: "open-beside",
+          label: "Open beside",
+          primary: true,
+          onSelect: () => {
+            liveTools.onOpenArtifactBeside(primaryRef, result.tool.title);
+            dismiss();
+          },
+        },
+      ],
+      onDismiss: dismiss,
+    };
+  }, [dismiss, liveTools, result]);
+  return (
+    <PaneLiveToolDock
+      liveTool={liveTool}
+      canStartRun={liveTools.canStartRun}
+      preview={preview}
     />
   );
 }
@@ -323,10 +429,12 @@ function CardBody({
   cardId,
   active,
   mapEditOverlay,
+  liveTools,
 }: {
   cardId: string;
   active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
+  readonly liveTools?: PaneLiveToolHost;
 }) {
   const data = useStagePaneData();
   const viewer = data.viewers.find((item) => item.id === cardId);
@@ -348,28 +456,45 @@ function CardBody({
       canEdit={data.canEdit}
       active={active}
       mapEditOverlay={mapEditOverlay}
+      liveTools={liveTools}
     />
   );
 }
 
 function ArtifactBody({
+  paneId,
   artifact,
   title,
   mode,
   active,
   mapEditOverlay,
+  liveTools,
 }: {
+  readonly paneId: string;
   readonly artifact: ArtifactRef;
   readonly title?: string;
   readonly mode?: string | null;
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
+  readonly liveTools?: PaneLiveToolHost;
 }) {
   const data = useStagePaneData();
   const previewKind = previewKindOfType(
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
     data.artifactTypes,
   );
+  // A pane can hold an editor, so it owns the two things the card's host owns
+  // there: whether it is being edited, and what the pane shows once a save has
+  // written a new artifact over the one it was opened on.
+  const [editing, setEditing] = React.useState(false);
+  const canAdopt = data.canEdit && data.onAdoptPaneArtifact !== undefined;
+  const onSaveArtifact =
+    canAdopt && data.onAdoptPaneArtifact
+      ? (nextRef: ArtifactRef) => {
+          setEditing(false);
+          data.onAdoptPaneArtifact?.(paneId, nextRef, title);
+        }
+      : undefined;
   return (
     <Presented
       workspaceId={data.workspaceId}
@@ -380,6 +505,10 @@ function ArtifactBody({
       canEdit={data.canEdit}
       active={active}
       mapEditOverlay={mapEditOverlay}
+      liveTools={liveTools}
+      editing={canAdopt && editing}
+      onEditingChange={canAdopt ? setEditing : undefined}
+      onSaveArtifact={onSaveArtifact}
     />
   );
 }
@@ -453,12 +582,14 @@ function OutputBody({
   historyId,
   active,
   mapEditOverlay,
+  liveTools,
 }: {
   readonly nodeId: string;
   readonly port: string;
   readonly historyId?: string | null;
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
+  readonly liveTools?: PaneLiveToolHost;
 }) {
   const data = useStagePaneData();
   const instance = data.instanceStates[nodeId];
@@ -540,6 +671,7 @@ function OutputBody({
           active={active}
           canEdit={data.canEdit}
           mapEditOverlay={mapEditOverlay}
+          liveTools={liveTools}
         />
       ) : (
         <PaneNotice>
@@ -698,10 +830,12 @@ function PaneBody({
   pane,
   active,
   mapEditOverlay,
+  liveTools,
 }: {
   readonly pane: StagePane;
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
+  readonly liveTools?: PaneLiveToolHost;
 }) {
   const source = pane.source;
   switch (source.kind) {
@@ -711,6 +845,7 @@ function PaneBody({
           cardId={source.cardId}
           active={active}
           mapEditOverlay={mapEditOverlay}
+          liveTools={liveTools}
         />
       );
     case "output":
@@ -721,16 +856,20 @@ function PaneBody({
           historyId={source.historyId}
           active={active}
           mapEditOverlay={mapEditOverlay}
+          liveTools={liveTools}
         />
       );
     case "artifact":
       return (
         <ArtifactBody
+          key={source.ref.artifact_id}
+          paneId={pane.id}
           artifact={source.ref}
           title={source.title}
           mode={pane.mode}
           active={active}
           mapEditOverlay={mapEditOverlay}
+          liveTools={liveTools}
         />
       );
     case "node":
@@ -838,6 +977,35 @@ function StageDataPaneHost({
 }) {
   const data = useStagePaneData();
   const title = titleFor(pane, data);
+  const { onSplitBeside } = data;
+  // The Graph this pane may run a step of. It is one object per pane because the
+  // pane, not the Graph, is what a result comes back to.
+  const liveTools = React.useMemo<PaneLiveToolHost>(
+    () => ({
+      projectId: data.projectId,
+      graphId: data.graphId,
+      nodes: data.nodes,
+      edges: data.edges,
+      registry: data.registry,
+      canStartRun: data.canStartRun,
+      onOpenArtifactBeside: (ref, toolTitle) =>
+        onSplitBeside(pane.id, {
+          kind: "artifact",
+          ref,
+          title: toolTitle,
+        }),
+    }),
+    [
+      data.canStartRun,
+      data.edges,
+      data.graphId,
+      data.nodes,
+      data.projectId,
+      data.registry,
+      onSplitBeside,
+      pane.id,
+    ],
+  );
   return (
     <PaneShell
       ariaLabel={title}
@@ -863,6 +1031,7 @@ function StageDataPaneHost({
         pane={pane}
         active={meta.isActive}
         mapEditOverlay={mapEditOverlay}
+        liveTools={liveTools}
       />
     </PaneShell>
   );
