@@ -24,7 +24,8 @@ class RunRejectedError(ValueError):
     """A Run cannot be started or a request names something that does not exist.
 
     ``code`` is a stable machine-readable slug: ``unknown_graph``,
-    ``unknown_target``, ``unknown_operator``, ``invalid_document``.
+    ``unknown_target``, ``unknown_operator``, ``invalid_document``,
+    ``invalid_config_override``.
     ``node_id`` and ``field`` identify the offending node and config field
     when a rejection is tied to a specific node in the document.
     """

@@ -15,7 +15,7 @@ document wires to it) keep theirs, because those results *are* what those nodes
 currently compute.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
 
@@ -32,6 +32,8 @@ def with_arguments(
     graph: ExpandedGraph,
     key: InstanceKey,
     arguments: Sequence[GraphOrigin],
+    *,
+    config_overrides: Mapping[str, object] = MappingProxyType({}),
 ) -> ExpandedGraph:
     """The graph with ``key``'s instance reading ``arguments`` on their ports.
 
@@ -39,6 +41,9 @@ def with_arguments(
     connection or an origin the document held. Every other slot is untouched, so
     inputs wired from upstream stay fixed. Removing a connection cannot break the
     topological order, so ``order`` is kept as it is.
+
+    ``config_overrides`` is merged onto a copy of the node's config. An empty
+    mapping leaves the node object itself in place.
     """
     instance = graph.instances.get(key)
     if instance is None:
@@ -57,8 +62,14 @@ def with_arguments(
         for origin in instance.origins
         if (origin.to_port, origin.to_plug) not in slots
     )
+    node = instance.node
+    if config_overrides:
+        node = node.model_copy(
+            update={"config": {**node.config_dict(), **config_overrides}}
+        )
     called: ExpandedInstance = replace(
         instance,
+        node=node,
         connections=kept_connections,
         origins=(*kept_origins, *arguments),
     )

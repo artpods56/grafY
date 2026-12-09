@@ -56,6 +56,16 @@ flight, and it takes a slot of the Project's one concurrency budget. Cancelling 
 awaiting task withdraws the demand. The upstream computations the node's wired inputs
 need keep their pointers, because those results are what those nodes currently compute.
 
+`config_overrides` merges onto the copy before fingerprinting, so the Result store
+caches the overridden call and the live pointer still does not move. Only fields
+`NodeRegistration.config_input_ports` publishes are accepted: secret dependencies,
+HTTP egress origins, port shape fields, hidden or auto-id settings, and
+non-scalars stay on the saved node. A call node accepts arguments (they land on
+the callee's inputs) and rejects a non-empty override. The HTTP route is
+`POST /v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call`.
+It requires `view_project` and `start_run`, and every artifact id in the
+arguments must belong to that Workspace.
+
 ## Decisions that bind this package
 
 - Fingerprints exclude node ids, the instance key and layout; identical content with

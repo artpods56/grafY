@@ -1316,6 +1316,114 @@
         "title": "Body_submit_feedback_v1_feedback_post",
         "type": "object"
       },
+      "CallNodeToolArgument": {
+        "additionalProperties": false,
+        "description": "One input value supplied to a node called as a tool.",
+        "properties": {
+          "conversion_path": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphConversion"
+            },
+            "maxItems": 8,
+            "title": "Conversion Path",
+            "type": "array"
+          },
+          "to_plug": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Plug"
+          },
+          "to_port": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "To Port",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactRef"
+              },
+              {
+                "$ref": "#/components/schemas/ArtifactRefSequence"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "to_port",
+          "value"
+        ],
+        "title": "CallNodeToolArgument",
+        "type": "object"
+      },
+      "CallNodeToolRequest": {
+        "additionalProperties": false,
+        "description": "Arguments and scalar config for one node, computed without a Run.",
+        "properties": {
+          "arguments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CallNodeToolArgument"
+            },
+            "title": "Arguments",
+            "type": "array"
+          },
+          "call_path": {
+            "default": [],
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Call Path",
+            "type": "array"
+          },
+          "config_overrides": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "Scalar config fields the node publishes as config inputs. Secret dependencies, egress origins, shape fields and hidden settings are rejected.",
+            "title": "Config Overrides",
+            "type": "object"
+          }
+        },
+        "title": "CallNodeToolRequest",
+        "type": "object"
+      },
+      "CallNodeToolResponse": {
+        "additionalProperties": false,
+        "description": "The stored result of one tool call, addressed by its fingerprint.",
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "outputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ArtifactOutputValue"
+            },
+            "title": "Outputs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "outputs"
+        ],
+        "title": "CallNodeToolResponse",
+        "type": "object"
+      },
       "CancelAgentTurnRequest": {
         "additionalProperties": false,
         "description": "Stop the conversation's turn. With no `turn_id`, whatever is running now.",
@@ -17873,6 +17981,96 @@
           }
         ],
         "summary": "List Graph Instances",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call": {
+      "post": {
+        "description": "Compute one node with arguments and scalar config, and record no instance.\n\nBoth ``view_project`` and ``start_run`` are required. Every artifact the\narguments name is read in this Workspace first: a missing id and an id that\nbelongs to another Workspace are the same 404.",
+        "operationId": "call_node_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__call_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallNodeToolRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallNodeToolResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Call Node Tool",
         "tags": [
           "runs"
         ]
