@@ -130,7 +130,11 @@ import {
   isServiceProviderNode,
   type CanvasFitViewOptions,
 } from "../authoring/types";
-import { workbenchProjectPath, workspaceProjectsPath } from "../routes";
+import {
+  workbenchProjectPath,
+  workspaceFeedbackReportsPath,
+  workspaceProjectsPath,
+} from "../routes";
 import { useSettingsRouteActions } from "@/features/workspaces/settings-overlay/use-settings-route";
 import {
   useMyProjects,
@@ -1943,7 +1947,7 @@ function WorkbenchBody({
   // the Project, so the viewport, selection, panel and room survive it.
   const openSettings = () => settingsRoute.open();
   const openReports = operator
-    ? () => navigateAway("/admin/feedback")
+    ? () => navigateAway(workspaceFeedbackReportsPath(workspaceSlug))
     : undefined;
 
   const projectBar = (

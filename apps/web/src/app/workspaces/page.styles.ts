@@ -4,8 +4,8 @@ import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 /**
- * The page frame `/admin/feedback` and the no-Workspace `/workspaces` fallback
- * share (top bar, main column). The Teams list's own rules moved to
+ * The page frame the no-Workspace `/workspaces` fallback uses (top bar, main
+ * column). The Teams list's own rules moved to
  * `features/workspaces/settings-overlay/TeamsSection.tsx`.
  */
 export const workspacesPageStyles = stylex.create({

@@ -8,6 +8,7 @@ import {
   settingsSectionOfLink,
   withSettingsParam,
   workbenchProjectPath,
+  workspaceFeedbackReportsPath,
   workspaceProjectsPath,
 } from "./routes";
 
@@ -48,6 +49,12 @@ describe("workbench routes", () => {
     ).toBe(PROJECT);
     expect(isSupportedWorkbenchProjectRoute("a", "new")).toBe(true);
     expect(isSupportedWorkbenchProjectRoute("a", "nope")).toBe(false);
+  });
+
+  it("hosts the operator Feedback reports inbox in a Workspace's frame", () => {
+    expect(workspaceFeedbackReportsPath("my team")).toBe(
+      "/workspaces/my%20team/admin/feedback",
+    );
   });
 
   it("names the Settings sections and reads an unknown one as general", () => {

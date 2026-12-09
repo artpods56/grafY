@@ -281,7 +281,7 @@ describe("the Workspace rail", () => {
   });
 
   it("links Settings to the Projects page where no overlay is hosted", async () => {
-    testState.pathname = "/admin/feedback";
+    testState.pathname = "/workspaces";
     const container = await renderRail({
       activeSlug: undefined,
       workspaces: [workspace([], { kind: "personal", slug: "operations" })],
