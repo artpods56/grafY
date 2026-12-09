@@ -15,6 +15,7 @@ import type { ArtifactViewerInteractionContext } from "./artifact-interactions";
 import { GeoMapPreview } from "./geo-map/GeoMapPreview";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
 import { MapWheelRoot } from "./geo-map/use-map-surface-wheel";
+import { PlateShine } from "./plate-shine";
 import { s } from "./geo-map/styles";
 
 type GeoMapRendererProps = {
@@ -122,6 +123,7 @@ function GeoMapRendererState({
     return (
       <MapWheelRoot {...mapInteractionProps(stylex.props(s.shell))}>
         <div {...stylex.props(s.placeholder)}>
+          <PlateShine />
           <Notice tone="neutral">Loading GIS render descriptor…</Notice>
         </div>
       </MapWheelRoot>

@@ -1,7 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { tokens } from "@/lib/stylex/tokens.stylex";
-
+import { PlateShine } from "../artifacts/plate-shine";
 import { cellCardMarks, styled } from "./cards/CellOperatorCard";
 import {
   cardPlateCornerRadius,
@@ -21,34 +20,11 @@ import {
 import { skeletonSocket, type DiscoveryDirection } from "./discovery-slot";
 import { PunchedPortSocket } from "./punched-port";
 
-// A soft band of light crosses the plate, then rests before the next pass.
-const sweep = stylex.keyframes({
-  "0%": { transform: "translateX(-100%)" },
-  "55%": { transform: "translateX(250%)" },
-  "100%": { transform: "translateX(250%)" },
-});
-
 const s = stylex.create({
   root: { pointerEvents: "none" },
   card: { position: "absolute", top: 0, left: 0, pointerEvents: "none" },
   header: { boxSizing: "border-box" },
   plate: { pointerEvents: "none" },
-  shine: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: "45%",
-    backgroundImage: `linear-gradient(100deg, transparent 0%, color-mix(in srgb, ${tokens.colorAccent} 9%, transparent) 50%, transparent 100%)`,
-    animationName: {
-      default: sweep,
-      "@media (prefers-reduced-motion: reduce)": "none",
-    },
-    animationDuration: "1.8s",
-    animationTimingFunction: "cubic-bezier(0.45, 0, 0.25, 1)",
-    animationIterationCount: "infinite",
-    opacity: { default: 1, "@media (prefers-reduced-motion: reduce)": 0 },
-  },
   socket: {
     position: "absolute",
     transform: "translate(-50%, -50%)",
@@ -129,7 +105,7 @@ export function DiscoverySkeleton({
             s.plate,
           )}
         >
-          <span data-discovery-shine="true" {...stylex.props(s.shine)} />
+          <PlateShine data-discovery-shine="true" />
         </div>
         {punched ? (
           <span

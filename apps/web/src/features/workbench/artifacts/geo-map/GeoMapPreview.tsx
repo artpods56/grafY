@@ -34,6 +34,7 @@ import {
   applyInteractionOverrides,
   applyLayerOverrides,
 } from "./layer-overrides";
+import { PlateShine } from "../plate-shine";
 import {
   categoryLayerId,
   cloneLayer,
@@ -506,6 +507,9 @@ export function GeoMapPreview({
         aria-label="Interactive GIS map. Click a feature to inspect its properties."
         {...mapInteractionProps(stylex.props(s.map))}
       />
+      {/* The map's first tiles have not drawn yet: the loading shine crosses
+          the body until MapLibre finishes its first render. */}
+      {!mapReady && !mapError ? <PlateShine /> : null}
       <Surface
         tone="floating"
         shape="pill"

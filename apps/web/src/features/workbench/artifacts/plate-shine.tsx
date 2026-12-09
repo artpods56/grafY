@@ -1,0 +1,53 @@
+import * as React from "react";
+import * as stylex from "@stylexjs/stylex";
+
+import { tokens } from "@/lib/stylex/tokens.stylex";
+
+// A soft band of light crosses the surface, then rests before the next pass.
+const sweep = stylex.keyframes({
+  "0%": { transform: "translateX(-100%)" },
+  "55%": { transform: "translateX(250%)" },
+  "100%": { transform: "translateX(250%)" },
+});
+
+const s = stylex.create({
+  host: {
+    position: "absolute",
+    inset: 0,
+    overflow: "hidden",
+    pointerEvents: "none",
+  },
+  band: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: "45%",
+    backgroundImage: `linear-gradient(100deg, transparent 0%, color-mix(in srgb, ${tokens.colorAccent} 9%, transparent) 50%, transparent 100%)`,
+    animationName: {
+      default: sweep,
+      "@media (prefers-reduced-motion: reduce)": "none",
+    },
+    animationDuration: "1.8s",
+    animationTimingFunction: "cubic-bezier(0.45, 0, 0.25, 1)",
+    animationIterationCount: "infinite",
+    opacity: { default: 1, "@media (prefers-reduced-motion: reduce)": 0 },
+  },
+});
+
+/**
+ * A soft band of light crossing a surface whose content is on its way. Born
+ * as the discovery skeleton's plate shine — the card a wire drop is about to
+ * become — and reused wherever a card is still loading what it will show: a
+ * render descriptor, a map's first tiles, a scan's first page. The host fills
+ * the nearest positioned ancestor, and the band sweeps inside it.
+ */
+export function PlateShine({
+  ...rest
+}: React.ComponentPropsWithoutRef<"span">) {
+  return (
+    <span aria-hidden="true" data-plate-shine="true" {...stylex.props(s.host)}>
+      <span {...stylex.props(s.band)} {...rest} />
+    </span>
+  );
+}

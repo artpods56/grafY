@@ -14,6 +14,7 @@ import {
   CELL_SIZE,
   FIRST_PORT_ROW,
   PORT_ROW_PITCH,
+  cardWorldRect,
   type CellCardModel,
 } from "./cell-model";
 
@@ -252,4 +253,103 @@ export function schemaInlineFits(
   const height =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
   return width >= 200 && height >= 126;
+}
+
+/**
+ * How far beyond the visible viewport a card still counts as near it, as a
+ * share of the viewport's own world size: a live preview mounts one
+ * half-screen before its card scrolls in and stays mounted one half-screen
+ * after it leaves, so a pan does not flip viewers on and off at the edge.
+ */
+export const CARD_CULL_MARGIN_RATIO = 0.5;
+
+/**
+ * Whether a card's cell rectangle can touch the canvas viewport, grown by
+ * the margin above. The canvas pans by translating and scaling the world
+ * plane (`screen = viewport offset + world * zoom`), so the visible world
+ * rectangle is the container's size divided by the zoom, offset by the pan.
+ * A viewport whose size is not known yet culls nothing.
+ */
+export function cardNearViewport(
+  card: Pick<CellCardModel, "col" | "row" | "widthCells" | "heightCells">,
+  viewport: { x: number; y: number; zoom: number },
+  viewSize: { width: number; height: number },
+): boolean {
+  if (viewSize.width <= 0 || viewSize.height <= 0) return true;
+  const rect = cardWorldRect(card);
+  const zoom = viewport.zoom;
+  const viewWorldWidth = viewSize.width / zoom;
+  const viewWorldHeight = viewSize.height / zoom;
+  const viewLeft = -viewport.x / zoom - viewWorldWidth * CARD_CULL_MARGIN_RATIO;
+  const viewTop = -viewport.y / zoom - viewWorldHeight * CARD_CULL_MARGIN_RATIO;
+  const viewRight =
+    viewLeft + viewWorldWidth * (1 + 2 * CARD_CULL_MARGIN_RATIO);
+  const viewBottom =
+    viewTop + viewWorldHeight * (1 + 2 * CARD_CULL_MARGIN_RATIO);
+  return (
+    rect.x + rect.width >= viewLeft &&
+    rect.y + rect.height >= viewTop &&
+    rect.x <= viewRight &&
+    rect.y <= viewBottom
+  );
+}
+
+/**
+ * The smallest on-screen plate width a live viewer is worth mounting for.
+ * Below it a map or scan plate is a tile in the crowd: its static preview
+ * says as much as its live drawing would, so the viewer waits until the
+ * person zooms in, holds or focuses the card. A default map plate (450px)
+ * stays live down to two-thirds zoom; a default scan plate (250px) waits
+ * for a deliberate zoom past 1.2 or a hold.
+ */
+export const LIVE_PREVIEW_MIN_SCREEN_WIDTH = 300;
+
+/**
+ * Whether a card's plate is wide enough on screen, at this zoom, for its
+ * live content to be worth reading.
+ */
+export function cardLegibleAtZoom(
+  card: Pick<CellCardModel, "widthCells">,
+  zoom: number,
+): boolean {
+  return card.widthCells * CELL_SIZE * zoom >= LIVE_PREVIEW_MIN_SCREEN_WIDTH;
+}
+
+/** The ways a person can be acting on a card right now. */
+export interface CardLivePreviewEngagement {
+  /** Rendered as the focus view's held copy. */
+  focused: boolean;
+  /** Held by a click or a marquee: the person is acting on it. */
+  selected: boolean;
+  /** Being dragged right now. */
+  moving: boolean;
+  /** A remote peer is dragging it. */
+  remote: boolean;
+}
+
+/**
+ * Whether a card may mount its heavy live preview (an interactive map, a
+ * tile-served scan). Engagement keeps it live whatever the geometry says;
+ * otherwise it must sit inside the viewport's cull margin and be wide
+ * enough on screen to be worth reading. Pure, so the whole rule stays
+ * testable without a canvas.
+ */
+export function cardLivePreview(
+  card: Pick<CellCardModel, "col" | "row" | "widthCells" | "heightCells">,
+  engagement: CardLivePreviewEngagement,
+  viewport: { x: number; y: number; zoom: number },
+  viewSize: { width: number; height: number },
+): boolean {
+  if (
+    engagement.focused ||
+    engagement.selected ||
+    engagement.moving ||
+    engagement.remote
+  ) {
+    return true;
+  }
+  return (
+    cardNearViewport(card, viewport, viewSize) &&
+    cardLegibleAtZoom(card, viewport.zoom)
+  );
 }

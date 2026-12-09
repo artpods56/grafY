@@ -25,6 +25,9 @@ const map = vi.hoisted(() => {
     zoomOut: vi.fn(),
     resetNorthPitch: vi.fn(),
     getCanvas: () => canvas,
+    on: vi.fn(),
+    getLayer: vi.fn(() => undefined),
+    isStyleLoaded: vi.fn(() => false),
   };
 });
 
@@ -42,7 +45,9 @@ vi.mock("maplibre-gl", () => ({
       zoomOut = map.zoomOut;
       resetNorthPitch = map.resetNorthPitch;
       getCanvas = map.getCanvas;
-      on = vi.fn();
+      on = map.on;
+      getLayer = map.getLayer;
+      isStyleLoaded = map.isStyleLoaded;
       getCanvasContainer = () => document.createElement("div");
     },
     AttributionControl: class {
@@ -412,5 +417,31 @@ describe("GeoMapArtifactRenderer", () => {
     });
     gate.dispatchEvent(wheel);
     expect(wheel.defaultPrevented).toBe(true);
+  });
+
+  it("crosses its blank body with the loading shine until the first render", async () => {
+    await mount(<GeoMapPreview descriptor={DESCRIPTOR} />);
+
+    expect(container.querySelector("[data-plate-shine]")).not.toBeNull();
+    const onLoad = map.on.mock.calls.find(
+      (call) => call[0] === "load",
+    )?.[1] as unknown as (() => void) | undefined;
+    if (!onLoad) throw new Error('Missing "load" handler');
+
+    await act(async () => onLoad());
+    expect(container.querySelector("[data-plate-shine]")).toBeNull();
+  });
+
+  it("shows the loading shine while the render descriptor is on its way", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    await mount(
+      <GeoMapArtifactRenderer artifact={DESCRIPTOR} mode="map" autoLoad />,
+    );
+
+    expect(container.textContent).toContain("Loading GIS render descriptor");
+    expect(container.querySelector("[data-plate-shine]")).not.toBeNull();
   });
 });
