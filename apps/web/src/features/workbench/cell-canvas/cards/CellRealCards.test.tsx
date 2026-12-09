@@ -2070,9 +2070,7 @@ describe("CellEdgeSelectorPill", () => {
     expect(box).toContain("width:150px");
     expect(box).toContain("height:25px");
     expect(box).toContain('data-hovered="false"');
-    expect(html).toMatch(
-      /data-edge-selector-color="true"[^>]*background-color:var\(--artifact-table\)/,
-    );
+    expect(html).not.toContain("data-edge-selector-color");
     expect(html).toMatch(/data-edge-selector-label="true"[^>]*>rows</);
     expect(html).toMatch(
       /data-edge-selector-conversion="true"[^>]*>csv → table</,

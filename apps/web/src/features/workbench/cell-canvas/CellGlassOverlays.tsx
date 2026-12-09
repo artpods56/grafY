@@ -130,20 +130,16 @@ const s = stylex.create({
       "@media (prefers-reduced-motion: reduce)": "0ms",
     },
   },
+  // Hovered or selected, the capsule takes the same very light accent edge a
+  // card plate wears (plateActive), not the ink-filled accent itself.
   capsuleActive: {
     borderColor: {
-      default: tokens.colorAccent,
-      ":hover:not(:disabled)": tokens.colorAccent,
+      default: `color-mix(in srgb, ${tokens.colorAccent} 20%, transparent)`,
+      ":hover:not(:disabled)": `color-mix(in srgb, ${tokens.colorAccent} 20%, transparent)`,
     },
   },
   capsuleDisabled: { color: tokens.colorSubtle },
   capsuleNoActions: { paddingInlineEnd: "8px" },
-  colorDot: {
-    flexShrink: 0,
-    width: "7px",
-    height: "7px",
-    borderRadius: "9999px",
-  },
   pillLabel: {
     minWidth: 0,
     overflow: "hidden",
@@ -558,11 +554,6 @@ export function CellEdgeSelectorPill({
           !hasActions && s.capsuleNoActions,
         ]}
       >
-        <span
-          aria-hidden="true"
-          data-edge-selector-color="true"
-          {...placed({ backgroundColor: attachment.color }, s.colorDot)}
-        />
         <span
           data-edge-selector-label="true"
           title={attachment.label}

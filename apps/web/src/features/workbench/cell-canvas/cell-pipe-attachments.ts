@@ -168,6 +168,13 @@ function pipeAttachmentLabel(pipe: CellPipeModel): string {
   return pipe.sourcePortLabel ?? "";
 }
 
+/**
+ * A pipe's label pill, anchored on a clear stretch of its route. The pill is
+ * interest-driven: it appears when the pipe is hovered, selected, or inspected
+ * (`activePipeIds`), or when it needs attention (disabled, incompatible).
+ * Purely informational labels — projections, conversions, "each item" — no
+ * longer claim canvas space on their own. `includeAll` opts every pipe in.
+ */
 export function solvePipeAttachmentAnchors({
   cards,
   pipes,
@@ -189,9 +196,6 @@ export function solvePipeAttachmentAnchors({
     .filter(
       (pipe) =>
         includeAll === true ||
-        pipe.projectionLabel ||
-        pipe.conversionLabel ||
-        pipe.collectionMode === "map" ||
         pipe.enabled === false ||
         pipe.incompatible === true ||
         activePipeIds?.has(pipe.id),
