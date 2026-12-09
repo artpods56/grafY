@@ -6,15 +6,27 @@ import { X } from "lucide-react";
 
 import { IconButton } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
+import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { PaneInspectorModel } from "./chrome-types";
 
-const s = stylex.create({
+/** The drawer slides in over the body's inline end when it opens. */
+const slideIn = stylex.keyframes({
+  from: { transform: "translateX(100%)" },
+  to: { transform: "none" },
+});
+
+export const s = stylex.create({
   drawer: {
+    // Over the body, not beside it: the map or table being inspected keeps
+    // its size, instead of being squeezed by the drawer.
+    position: "absolute",
+    insetBlock: 0,
+    insetInlineEnd: 0,
+    zIndex: layers.dockedPanel,
     display: "grid",
     gridTemplateRows: "36px minmax(0, 1fr)",
-    flexShrink: 0,
     width: "min(300px, 42%)",
     minWidth: 0,
     minHeight: 0,
@@ -22,6 +34,13 @@ const s = stylex.create({
     borderLeftWidth: 1,
     borderLeftStyle: "solid",
     borderLeftColor: tokens.colorDivider,
+    boxShadow: tokens.shadowNodeRaised,
+    animationName: slideIn,
+    animationDuration: {
+      default: "160ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+    animationTimingFunction: "ease-out",
   },
   head: {
     display: "flex",
@@ -63,8 +82,10 @@ const s = stylex.create({
 });
 
 /**
- * The drawer on the right of a pane's workspace. Its body scrolls on its own, so
- * a long reading never pushes the header or the close button out of reach.
+ * The inspector drawer, sliding over the pane workspace's inline end: the body
+ * it inspects (a map, a table) keeps its size underneath it. Its body scrolls on
+ * its own, so a long reading never pushes the header or the close button out of
+ * reach.
  */
 export function PaneInspectorDrawer({
   inspector,
