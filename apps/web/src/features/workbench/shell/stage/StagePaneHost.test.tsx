@@ -31,6 +31,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const api = vi.hoisted(() => ({
   callNodeTool: vi.fn(),
   fetchArtifactJsonPayload: vi.fn(),
+  createArtifact: vi.fn(),
+  getArtifactTableSchema: vi.fn(),
+  getArtifactTablePage: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -39,8 +42,15 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     callNodeTool: api.callNodeTool,
     fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+    createArtifact: api.createArtifact,
+    getArtifactTableSchema: api.getArtifactTableSchema,
+    getArtifactTablePage: api.getArtifactTablePage,
   };
 });
+
+vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
+  useWorkspaceContext: () => ({ workspace: { id: "workspace" } }),
+}));
 
 /** One macrotask, with React's effects and the mock's promise chain inside it. */
 async function flush(): Promise<void> {
@@ -329,6 +339,181 @@ describe("StagePaneHost", () => {
     expect(
       container.querySelector("button[aria-label='Parish register']"),
     ).not.toBeNull();
+  });
+
+  const tableRef: ArtifactRef = {
+    artifact_id: "table-original",
+    artifact_type: "table.data",
+    schema_version: 1,
+  };
+  const tableCreated = {
+    ...tableRef,
+    artifact_id: "table-derived",
+    content_hash: "derived-hash",
+    created_at: "2026-12-07T08:00:00Z",
+    derived_from_artifact_id: "table-original",
+  };
+  const tablePayload = {
+    columns: [
+      { id: "name", title: "Name", value_type: "text" },
+      { id: "count", title: "Count", value_type: "integer" },
+    ],
+    rows: [
+      { name: "Alpha", count: 1 },
+      { name: "Beta", count: 2 },
+    ],
+  };
+  const tablePage = {
+    columns: tablePayload.columns,
+    rows: [
+      {
+        name: { display: "Alpha", truncated: false },
+        count: { display: 1, truncated: false },
+      },
+    ],
+    offset: 0,
+    limit: 50,
+    column_offset: 0,
+    column_limit: 25,
+    row_indices: [0],
+    total_rows: 2,
+    total_columns: 2,
+  };
+  const tableViewer: ArtifactViewerNode = {
+    id: "card-1",
+    position: { x: 0, y: 0 },
+    data: {
+      layout: null,
+      mode: null,
+      title: "Review decisions",
+      artifactRef: tableRef,
+    },
+  };
+  const tableSurface: CellCardSurfaceData = {
+    kind: "artifact",
+    previewKind: "table",
+    artifactTypeId: "table.data",
+    typeLabel: "Table",
+    workspaceId: "workspace",
+    artifact: tableRef,
+    authorable: true,
+    itemCount: 1,
+  };
+
+  /** The native value setter, so React's onChange sees a real edit. */
+  function changeValue(
+    element: HTMLInputElement | HTMLTextAreaElement,
+    value: string,
+  ) {
+    const prototype =
+      element instanceof HTMLInputElement
+        ? HTMLInputElement.prototype
+        : HTMLTextAreaElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+    if (!setter) throw new Error("Missing native value setter");
+    setter.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  it("edits a table card in the pane and writes the save back to the card", async () => {
+    api.getArtifactTableSchema.mockResolvedValue({
+      columns: tablePayload.columns,
+      total_rows: 2,
+    });
+    api.getArtifactTablePage.mockResolvedValue(tablePage);
+    api.fetchArtifactJsonPayload.mockResolvedValue(tablePayload);
+    api.createArtifact.mockResolvedValue(tableCreated);
+    const onCardArtifactSaved = vi.fn();
+    const container = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({
+        viewers: [tableViewer],
+        surfaces: { "card-1": tableSurface },
+        onCardArtifactSaved,
+      }),
+      [cardOption],
+    );
+    await settle(
+      () => container.querySelector('div[aria-label="Table preview"]') !== null,
+    );
+    const cell = container.querySelector<HTMLTableCellElement>(
+      "tbody td:nth-of-type(2)",
+    );
+    if (!cell) throw new Error("the table did not draw its rows");
+    await React.act(async () => {
+      cell.dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true, detail: 2 }),
+      );
+    });
+    await settle(() => container.querySelector('[role="grid"]') !== null);
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Count, row 1"]',
+    );
+    if (!input) throw new Error("the cell did not open its draft");
+    await React.act(async () => changeValue(input, "7"));
+    await React.act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "Enter",
+        }),
+      );
+    });
+    await click(container, "Save");
+    await settle(() => onCardArtifactSaved.mock.calls.length > 0);
+    expect(api.createArtifact).toHaveBeenCalledExactlyOnceWith(
+      "workspace",
+      expect.objectContaining({
+        artifact_type: "table.data",
+        schema_version: 1,
+        derived_from_artifact_id: "table-original",
+        payload: expect.objectContaining({
+          rows: [{ name: "Alpha", count: 7 }, tablePayload.rows[1]],
+        }),
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(onCardArtifactSaved).toHaveBeenCalledExactlyOnceWith("card-1", {
+      artifact_type: "table.data",
+      schema_version: 1,
+      artifact_id: "table-derived",
+      content_hash: "derived-hash",
+    });
+  });
+
+  it("keeps a producer-linked table card read-only in the pane", async () => {
+    api.getArtifactTableSchema.mockResolvedValue({
+      columns: tablePayload.columns,
+      total_rows: 2,
+    });
+    api.getArtifactTablePage.mockResolvedValue(tablePage);
+    api.fetchArtifactJsonPayload.mockClear();
+    const container = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({
+        viewers: [tableViewer],
+        surfaces: {
+          "card-1": { ...tableSurface, producerLinked: true },
+        },
+      }),
+      [cardOption],
+    );
+    await settle(
+      () => container.querySelector('div[aria-label="Table preview"]') !== null,
+    );
+    const cell = container.querySelector<HTMLTableCellElement>(
+      "tbody td:nth-of-type(2)",
+    );
+    if (!cell) throw new Error("the table did not draw its rows");
+    await React.act(async () => {
+      cell.dispatchEvent(
+        new MouseEvent("dblclick", { bubbles: true, detail: 2 }),
+      );
+    });
+    await flush();
+    expect(container.querySelector("[data-inline-table-editor]")).toBeNull();
+    expect(api.fetchArtifactJsonPayload).not.toHaveBeenCalled();
   });
 
   it("draws the output a following card presents, not the empty notice", () => {

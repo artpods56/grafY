@@ -135,6 +135,12 @@ export interface StagePaneData {
     ref: ArtifactRef,
     title?: string,
   ) => void;
+  /**
+   * Writes an artifact a card pane just saved back to the card it came from,
+   * so the canvas card follows a save made in the Stage. Absent where the host
+   * cannot write the canvas document.
+   */
+  readonly onCardArtifactSaved?: (cardId: string, ref: ArtifactRef) => void;
   readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
   /**
    * When set, an output pane draws this artifact and skips the instance read.
@@ -438,6 +444,9 @@ function CardBody({
   readonly liveTools?: PaneLiveToolHost;
 }) {
   const data = useStagePaneData();
+  // A card pane is the canvas card's own host for editing, like the canvas is:
+  // it owns whether an edit session is open and where a save lands.
+  const [editing, setEditing] = React.useState(false);
   const viewer = data.viewers.find((item) => item.id === cardId);
   if (!viewer)
     return <PaneNotice>This card is no longer on the canvas.</PaneNotice>;
@@ -454,6 +463,17 @@ function CardBody({
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
     data.artifactTypes,
   );
+  // The same contract the canvas card asks of inline editing: an authorable
+  // single artifact the card holds itself, and a host that can write the save.
+  const surface = data.surfaces[cardId];
+  const canEditCard = Boolean(
+    data.canEdit &&
+    data.onCardArtifactSaved &&
+    surface?.kind === "artifact" &&
+    surface.authorable === true &&
+    surface.producerLinked !== true &&
+    (surface.itemCount ?? 1) === 1,
+  );
   return (
     <Presented
       workspaceId={data.workspaceId}
@@ -465,6 +485,13 @@ function CardBody({
       active={active}
       mapEditOverlay={mapEditOverlay}
       liveTools={liveTools}
+      editing={canEditCard && editing}
+      onEditingChange={canEditCard ? setEditing : undefined}
+      onSaveArtifact={
+        canEditCard
+          ? (nextRef) => data.onCardArtifactSaved?.(cardId, nextRef)
+          : undefined
+      }
     />
   );
 }
