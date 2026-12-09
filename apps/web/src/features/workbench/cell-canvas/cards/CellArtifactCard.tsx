@@ -762,6 +762,13 @@ export interface CellArtifactCardProps
     imageUrl: string,
     size: { width: number; height: number },
   ) => void;
+  /**
+   * False when the card sits outside the canvas viewport and its margin: the
+   * heavy live previews (an interactive map, a tile-served scan) stay
+   * unmounted and the plate draws its static preview instead. Defaults to
+   * true; the focus view and spread faces always render live.
+   */
+  nearViewport?: boolean;
 }
 
 const BOXED_IN_HINT = "Move card into open space to spread";
@@ -954,6 +961,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         surface={surface}
         selected={state.selected}
         focused={props.focused}
+        nearViewport={props.nearViewport ?? true}
         punched={props.well === "punched"}
         interaction={
           (surface.itemCount ?? 1) <= 1
@@ -1783,6 +1791,7 @@ export function ArtifactPlatePreview({
   focused = false,
   punched = false,
   interactive = true,
+  nearViewport = true,
   interaction,
   onImageLoad,
   inlineEditingCardId,
@@ -1808,6 +1817,11 @@ export function ArtifactPlatePreview({
    * control or animation owns every interaction.
    */
   interactive?: boolean;
+  /**
+   * False when the card sits outside the canvas viewport: heavy live previews
+   * stay unmounted and the static preview draws instead. Defaults to true.
+   */
+  nearViewport?: boolean;
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
@@ -1850,6 +1864,7 @@ export function ArtifactPlatePreview({
           focused={interactive && focused}
           punched={punched}
           interactive={interactive}
+          nearViewport={nearViewport}
           interaction={interaction}
           onImageLoad={onImageLoad}
           inlineEditingCardId={inlineEditingCardId}
@@ -1879,6 +1894,7 @@ function ArtifactPreview({
   focused = false,
   punched = false,
   interactive = true,
+  nearViewport = true,
   interaction,
   onImageLoad,
   inlineEditingCardId,
@@ -1896,6 +1912,11 @@ function ArtifactPreview({
   focused?: boolean;
   punched?: boolean;
   interactive?: boolean;
+  /**
+   * False when the card sits outside the canvas viewport: heavy live previews
+   * stay unmounted and the static preview draws instead. Defaults to true.
+   */
+  nearViewport?: boolean;
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
@@ -1944,7 +1965,7 @@ function ArtifactPreview({
       );
     case "tiff": {
       const { workspaceId, artifact } = surface;
-      if (interactive && workspaceId && artifact) {
+      if (interactive && nearViewport && workspaceId && artifact) {
         return (
           <div
             data-cell-interactive-viewport="true"
@@ -2135,7 +2156,7 @@ function ArtifactPreview({
     }
     case "map": {
       const { workspaceId, artifact } = surface;
-      if (workspaceId && artifact) {
+      if (nearViewport && workspaceId && artifact) {
         return (
           <div
             data-cell-interactive-viewport={interactive ? "true" : undefined}

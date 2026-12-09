@@ -226,7 +226,9 @@ export function worldToCell(x: number, y: number): CellCoord {
   return { col: Math.floor(x / CELL_SIZE), row: Math.floor(y / CELL_SIZE) };
 }
 
-export function cardWorldRect(card: CellCardModel): {
+export function cardWorldRect(
+  card: Pick<CellCardModel, "col" | "row" | "widthCells" | "heightCells">,
+): {
   x: number;
   y: number;
   width: number;

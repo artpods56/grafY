@@ -6,7 +6,8 @@ import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type { NodeRegistry, NodeSpec, Port } from "@/lib/api";
+import type { NodeRegistry, NodeSpec, Port, Workspace } from "@/lib/api";
+import { WorkspaceContextScope } from "@/features/workspaces/WorkspaceLayout";
 import {
   artifactPortFixture,
   nodeSpecFixture,
@@ -1507,6 +1508,76 @@ const COLLECTION_CARD: CellCardModel = {
     shape: "one" as const,
   })),
 };
+
+describe("artifact card viewport culling", () => {
+  const workspace: Workspace = {
+    id: "ws",
+    name: "Personal workspace",
+    slug: "ws",
+    kind: "personal",
+    role: "owner",
+    capabilities: [],
+  };
+  const liveTiff: ArtifactCardSurfaceData = {
+    ...PREVIEWS.tiff,
+    workspaceId: "ws",
+    artifact: {
+      artifact_id: "scan",
+      artifact_type: "file.tiff",
+      schema_version: 1,
+    },
+  };
+  const liveMap: ArtifactCardSurfaceData = {
+    ...PREVIEWS.map,
+    workspaceId: "ws",
+    artifact: {
+      artifact_id: "parcels",
+      artifact_type: "gis.vector",
+      schema_version: 1,
+    },
+  };
+
+  function renderMapArtifact(
+    extra: Partial<ComponentProps<typeof CellArtifactCard>> = {},
+  ): string {
+    return renderToStaticMarkup(
+      <WorkspaceContextScope
+        value={{
+          workspace,
+          workspaces: [workspace],
+          refreshWorkspaces: async () => [workspace],
+        }}
+      >
+        <CellArtifactCard
+          card={ARTIFACT_CARD}
+          surface={liveMap}
+          selected={false}
+          dragging={false}
+          connectedPortIds={new Set(["out"])}
+          {...extra}
+        />
+      </WorkspaceContextScope>,
+    );
+  }
+
+  it("mounts the live scan and map viewers on a card near the viewport", () => {
+    const tiff = renderArtifact(liveTiff);
+    expect(tiff).toContain("data-tiff-viewport");
+    const map = renderMapArtifact();
+    expect(map).toContain('data-cell-interactive-viewport="true"');
+  });
+
+  it("keeps a far-off card on its static preview, live viewers unmounted", () => {
+    const tiff = renderArtifact(liveTiff, { nearViewport: false });
+    expect(tiff).toContain('data-artifact-preview="tiff"');
+    expect(tiff).not.toContain("data-tiff-viewport");
+    expect(tiff).toContain('alt="scan.tif"');
+    const map = renderMapArtifact({ nearViewport: false });
+    expect(map).toContain('data-artifact-preview="map"');
+    expect(map).not.toContain('data-cell-interactive-viewport="true"');
+    for (const text of PREVIEW_TEXT.map) expect(map).toContain(text);
+  });
+});
 
 describe("CellCollectionCard", () => {
   it("puts each member on its own cell row beside its port, then a spare plug", () => {

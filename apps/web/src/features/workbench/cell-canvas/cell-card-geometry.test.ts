@@ -8,6 +8,7 @@ import type {
 } from "./cell-contracts";
 import {
   annotationColorVars,
+  cardNearViewport,
   computeOperatorCardLayout,
   countConfigShelfCells,
 } from "./cell-card-geometry";
@@ -244,5 +245,76 @@ describe("annotationColorVars", () => {
       }
     }
     expect(seen.size).toBe(colors.length * 3);
+  });
+});
+
+describe("cardNearViewport", () => {
+  // A 40x24 cell card (1000x600 px) at the canvas origin.
+  const card = { col: 0, row: 0, widthCells: 40, heightCells: 24 };
+  const viewSize = { width: 1000, height: 600 };
+
+  it("keeps every card live while the canvas size is unknown", () => {
+    expect(
+      cardNearViewport(card, { x: 0, y: 0, zoom: 1 }, { width: 0, height: 0 }),
+    ).toBe(true);
+  });
+
+  it("sees a card inside the viewport", () => {
+    expect(cardNearViewport(card, { x: 0, y: 0, zoom: 1 }, viewSize)).toBe(
+      true,
+    );
+  });
+
+  it("sees a card inside the cull margin beyond the viewport", () => {
+    // 1200 px right of the origin: past the 1000 px view, inside its
+    // half-view 500 px margin.
+    const offscreen = { col: 48, row: 0, widthCells: 8, heightCells: 8 };
+    expect(cardNearViewport(offscreen, { x: 0, y: 0, zoom: 1 }, viewSize)).toBe(
+      true,
+    );
+  });
+
+  it("culls a card beyond the cull margin", () => {
+    // 5000 px right of the origin: past the view and its 500 px margin.
+    const far = { col: 200, row: 0, widthCells: 8, heightCells: 8 };
+    expect(cardNearViewport(far, { x: 0, y: 0, zoom: 1 }, viewSize)).toBe(
+      false,
+    );
+  });
+
+  it("follows a pan: the same far card becomes near after the view moves to it", () => {
+    const far = { col: 200, row: 0, widthCells: 8, heightCells: 8 };
+    expect(cardNearViewport(far, { x: 0, y: 0, zoom: 1 }, viewSize)).toBe(
+      false,
+    );
+    expect(cardNearViewport(far, { x: -5000, y: 0, zoom: 1 }, viewSize)).toBe(
+      true,
+    );
+  });
+
+  it("covers more world per view at a lower zoom", () => {
+    // Zoom 0.5 shows 2000 px of world in the same 1000 px view, with a
+    // 1000 px margin: a card at 2500 px is near again.
+    const distant = { col: 100, row: 0, widthCells: 8, heightCells: 8 };
+    expect(cardNearViewport(distant, { x: 0, y: 0, zoom: 1 }, viewSize)).toBe(
+      false,
+    );
+    expect(cardNearViewport(distant, { x: 0, y: 0, zoom: 0.5 }, viewSize)).toBe(
+      true,
+    );
+    const farther = { col: 160, row: 0, widthCells: 8, heightCells: 8 };
+    expect(cardNearViewport(farther, { x: 0, y: 0, zoom: 0.5 }, viewSize)).toBe(
+      false,
+    );
+  });
+
+  it("culls vertically as well", () => {
+    const below = { col: 0, row: 200, widthCells: 8, heightCells: 8 };
+    expect(cardNearViewport(below, { x: 0, y: 0, zoom: 1 }, viewSize)).toBe(
+      false,
+    );
+    expect(cardNearViewport(below, { x: 0, y: -5000, zoom: 1 }, viewSize)).toBe(
+      true,
+    );
   });
 });

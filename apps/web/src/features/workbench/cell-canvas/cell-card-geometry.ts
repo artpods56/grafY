@@ -14,6 +14,7 @@ import {
   CELL_SIZE,
   FIRST_PORT_ROW,
   PORT_ROW_PITCH,
+  cardWorldRect,
   type CellCardModel,
 } from "./cell-model";
 
@@ -252,4 +253,43 @@ export function schemaInlineFits(
   const height =
     card.heightCells * CELL_SIZE - CARD_PLATE_TOP - CARD_PLATE_BOTTOM_INSET;
   return width >= 200 && height >= 126;
+}
+
+/**
+ * How far beyond the visible viewport a card still counts as near it, as a
+ * share of the viewport's own world size: a live preview mounts one
+ * half-screen before its card scrolls in and stays mounted one half-screen
+ * after it leaves, so a pan does not flip viewers on and off at the edge.
+ */
+export const CARD_CULL_MARGIN_RATIO = 0.5;
+
+/**
+ * Whether a card's cell rectangle can touch the canvas viewport, grown by
+ * the margin above. The canvas pans by translating and scaling the world
+ * plane (`screen = viewport offset + world * zoom`), so the visible world
+ * rectangle is the container's size divided by the zoom, offset by the pan.
+ * A viewport whose size is not known yet culls nothing.
+ */
+export function cardNearViewport(
+  card: Pick<CellCardModel, "col" | "row" | "widthCells" | "heightCells">,
+  viewport: { x: number; y: number; zoom: number },
+  viewSize: { width: number; height: number },
+): boolean {
+  if (viewSize.width <= 0 || viewSize.height <= 0) return true;
+  const rect = cardWorldRect(card);
+  const zoom = viewport.zoom;
+  const viewWorldWidth = viewSize.width / zoom;
+  const viewWorldHeight = viewSize.height / zoom;
+  const viewLeft = -viewport.x / zoom - viewWorldWidth * CARD_CULL_MARGIN_RATIO;
+  const viewTop = -viewport.y / zoom - viewWorldHeight * CARD_CULL_MARGIN_RATIO;
+  const viewRight =
+    viewLeft + viewWorldWidth * (1 + 2 * CARD_CULL_MARGIN_RATIO);
+  const viewBottom =
+    viewTop + viewWorldHeight * (1 + 2 * CARD_CULL_MARGIN_RATIO);
+  return (
+    rect.x + rect.width >= viewLeft &&
+    rect.y + rect.height >= viewTop &&
+    rect.x <= viewRight &&
+    rect.y <= viewBottom
+  );
 }
