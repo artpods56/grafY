@@ -94,6 +94,7 @@ export const SETTINGS_SECTIONS = [
   "keys",
   "packs",
   "tokens",
+  "mcp",
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];

@@ -72,6 +72,7 @@ const ALL_SECTIONS: readonly WorkspaceSettingsSection[] = [
   "keys",
   "members",
   "tokens",
+  "mcp",
 ];
 
 const roots = new Set<Root>();

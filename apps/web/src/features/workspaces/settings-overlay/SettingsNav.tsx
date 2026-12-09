@@ -18,6 +18,7 @@ const SECTION_LABEL = {
   keys: "settings.section.keys",
   packs: "settings.section.packs",
   tokens: "settings.section.tokens",
+  mcp: "settings.section.mcp",
 } as const satisfies Record<SettingsSectionId, string>;
 
 export function settingsSectionLabel(section: SettingsSectionId): string {

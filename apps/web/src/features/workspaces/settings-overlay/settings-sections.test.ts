@@ -19,6 +19,7 @@ describe("settings sections", () => {
       "keys",
       "packs",
       "tokens",
+      "mcp",
     ]);
   });
 

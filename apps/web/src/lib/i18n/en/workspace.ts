@@ -195,6 +195,34 @@ export const workspace = {
   "settings.section.keys": "API keys",
   "settings.section.packs": "Tool packs",
   "settings.section.tokens": "Access tokens",
+  "settings.section.mcp": "MCP",
+  "settings.mcp.title": "Connect an MCP client",
+  "settings.mcp.intro":
+    "Let an AI client such as Claude Code or Codex work in this workspace: find nodes, build and edit projects, run them and read the results.",
+  "settings.mcp.prompt.title": "Let your agent connect itself",
+  "settings.mcp.prompt.text":
+    "Copy this prompt and paste it into Claude Code, Codex or any agent that supports MCP. It adds this server for you and checks the connection. The prompt holds no token.",
+  "settings.mcp.prompt.copy": "Copy prompt for your agent",
+  "settings.mcp.prompt.copied": "Prompt copied",
+  "settings.mcp.manual": "Or set it up yourself",
+  "settings.mcp.step.token": "1. Create an access token",
+  "settings.mcp.token.text":
+    "The client signs in with a token, and can do only what the token and your role allow here. A token is shown once, so keep it in an environment variable named GRAFY_PAT.",
+  "settings.mcp.token.open": "Open access tokens",
+  "settings.mcp.step.endpoint": "2. Use this address",
+  "settings.mcp.copyEndpoint": "Copy address",
+  "settings.mcp.step.client": "3. Add it to your client",
+  "settings.mcp.clients": "Client",
+  "settings.mcp.client.claude": "Claude Code",
+  "settings.mcp.client.codex": "Codex",
+  "settings.mcp.client.json": "Other clients",
+  "settings.mcp.hint.claude-code": "Run this in a terminal.",
+  "settings.mcp.hint.codex": "Add this to ~/.codex/config.toml.",
+  "settings.mcp.hint.json":
+    "Add this to the client's MCP servers file, for example .cursor/mcp.json.",
+  "settings.mcp.copySnippet": "Copy snippet",
+  "settings.mcp.footer":
+    "Revoke a token under Access tokens and every client using it stops at once. Signing in to the browser does not sign in a client.",
   "settings.keys.intro":
     "Keys let steps such as Read document use online services. Everyone in this workspace can use them; only owners can change them.",
   "settings.ownerOnly": "Only owners can change this.",

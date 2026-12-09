@@ -31,6 +31,7 @@ import {
   workspaceCanManageMembers,
   workspaceDisplayName,
 } from "./workspace-context";
+import { WorkspaceMcp } from "./WorkspaceMcp";
 import { WorkspacePacks } from "./WorkspacePacks";
 import { WorkspaceCredentials } from "./WorkspaceCredentials";
 import { WorkspaceMembersSection } from "./WorkspaceMembersDialog";
@@ -41,7 +42,7 @@ type TokenPurpose = "graph-automation";
 
 /** The sections whose bodies live here; Teams and Invitations live in `settings-overlay/`. */
 export type WorkspaceSettingsSection =
-  "general" | "members" | "keys" | "packs" | "tokens";
+  "general" | "members" | "keys" | "packs" | "tokens" | "mcp";
 
 type TokenPurposeOption = {
   id: TokenPurpose;
@@ -125,6 +126,8 @@ export function WorkspaceSettings({
       return <WorkspacePacks key={workspace.id} workspace={workspace} />;
     case "tokens":
       return <TokensSection />;
+    case "mcp":
+      return <WorkspaceMcp />;
   }
 }
 
