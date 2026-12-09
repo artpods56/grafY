@@ -138,6 +138,29 @@ export type TiffTextRegionsEditorAction =
   | { readonly type: "delete_region"; readonly index: number }
   | { readonly type: "merge_selected_regions" }
   | {
+      readonly type: "merge_regions";
+      /** Regions a live detect call found. A polygon under three vertices is dropped. */
+      readonly regions: readonly EditableTextRegion[];
+    }
+  | {
+      readonly type: "replace_regions_in_window";
+      /** Page pixels. A region whose centroid lies in this box is replaced. */
+      readonly window: {
+        readonly col: number;
+        readonly row: number;
+        readonly width: number;
+        readonly height: number;
+      };
+      readonly regions: readonly EditableTextRegion[];
+    }
+  | {
+      readonly type: "apply_recognized_readings";
+      readonly readings: readonly {
+        readonly index: number;
+        readonly text: string;
+      }[];
+    }
+  | {
       readonly type: "set_filter";
       readonly filter: TiffTextRegionsEditorFilter;
     }
@@ -198,6 +221,79 @@ function clampPoint(
 ): PixelPoint {
   const page = pageSizeOf(state);
   return [clampAxis(x, page.width), clampAxis(y, page.height)];
+}
+
+/**
+ * A region arriving from a live call, or null when the contract would refuse it.
+ *
+ * Coordinates clamp only once the page size is known. Without it, a 0,0 clamp
+ * would invent a page the scan has not described.
+ */
+function regionToInsert(
+  state: TiffTextRegionsEditorState,
+  region: EditableTextRegion,
+): EditableTextRegion | null {
+  if (region.polygon.length < MIN_POLYGON_VERTICES) return null;
+  if (!state.pageSize) return region;
+  return {
+    ...region,
+    polygon: region.polygon.map(([x, y]) => clampPoint(state, x, y)),
+  };
+}
+
+function regionsToInsert(
+  state: TiffTextRegionsEditorState,
+  regions: readonly EditableTextRegion[],
+): EditableTextRegion[] {
+  const incoming: EditableTextRegion[] = [];
+  for (const region of regions) {
+    const accepted = regionToInsert(state, region);
+    if (accepted) incoming.push(accepted);
+  }
+  return incoming;
+}
+
+/** Mean of the vertices. The bounding box is a different point, and not this one. */
+function polygonCentroid(polygon: readonly PixelPoint[]): PixelPoint | null {
+  if (polygon.length === 0) return null;
+  let x = 0;
+  let y = 0;
+  for (const [px, py] of polygon) {
+    x += px;
+    y += py;
+  }
+  return [x / polygon.length, y / polygon.length];
+}
+
+function centroidInsideWindow(
+  polygon: readonly PixelPoint[],
+  window: {
+    readonly col: number;
+    readonly row: number;
+    readonly width: number;
+    readonly height: number;
+  },
+): boolean {
+  const center = polygonCentroid(polygon);
+  if (!center) return false;
+  const [x, y] = center;
+  return (
+    x >= window.col &&
+    x <= window.col + window.width &&
+    y >= window.row &&
+    y <= window.row + window.height
+  );
+}
+
+function selectionOfInserted(start: number, count: number): RegionSelection {
+  if (count <= 0) return { selection: null, selectedRegions: [] };
+  const selectedRegions: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    selectedRegions.push(start + index);
+  }
+  const region = selectedRegions[selectedRegions.length - 1];
+  if (region === undefined) return { selection: null, selectedRegions: [] };
+  return { selection: { region, vertex: null }, selectedRegions };
 }
 
 function polygonBounds(polygon: readonly PixelPoint[]) {
@@ -352,6 +448,39 @@ function updatedReading(
   reading: RegionReading | null,
 ): EditableTextRegion {
   return { ...region, reading };
+}
+
+/**
+ * Readings applied onto a copy of the regions, or null when no text changes.
+ *
+ * Each region keeps the wire shape it already has. A detector region stays
+ * `text`/`score`, a recognizer region stays `reading` (model included), and a
+ * region this editor drew keeps the `newRegionReadingField` it was created
+ * with. An index that is not a region is skipped. The last reading for one
+ * index wins, and a sequence that lands back on the original text is not an
+ * edit.
+ */
+function payloadWithReadings(
+  state: TiffTextRegionsEditorState,
+  readings: readonly { readonly index: number; readonly text: string }[],
+): TiffTextRegionsPayload | null {
+  const regions = state.payload.regions.slice();
+  let changed = false;
+  for (const reading of readings) {
+    if (!Number.isInteger(reading.index) || reading.index < 0) continue;
+    const region = regions[reading.index];
+    if (!region) continue;
+    if (region.reading !== null && region.reading.text === reading.text) {
+      continue;
+    }
+    regions[reading.index] = updatedReading(region, {
+      text: reading.text,
+      confidence: region.reading?.confidence ?? null,
+    });
+    changed = true;
+  }
+  if (!changed || sameTiffRegions(state.payload.regions, regions)) return null;
+  return withRegions(state, regions);
 }
 
 function selectionAfterDelete(
@@ -753,6 +882,39 @@ export function tiffTextRegionsEditorReducer(
         null,
         singleSelection(target),
       );
+    }
+
+    case "merge_regions": {
+      const incoming = regionsToInsert(state, action.regions);
+      if (incoming.length === 0) return state;
+      const start = state.payload.regions.length;
+      return commit(
+        state,
+        withRegions(state, [...state.payload.regions, ...incoming]),
+        null,
+        selectionOfInserted(start, incoming.length),
+      );
+    }
+
+    case "replace_regions_in_window": {
+      const incoming = regionsToInsert(state, action.regions);
+      const kept = state.payload.regions.filter(
+        (region) => !centroidInsideWindow(region.polygon, action.window),
+      );
+      const next = [...kept, ...incoming];
+      if (sameTiffRegions(state.payload.regions, next)) return state;
+      return commit(
+        state,
+        withRegions(state, next),
+        null,
+        selectionOfInserted(kept.length, incoming.length),
+      );
+    }
+
+    case "apply_recognized_readings": {
+      const payload = payloadWithReadings(state, action.readings);
+      if (!payload) return state;
+      return commit(state, payload, null);
     }
 
     case "set_filter": {
