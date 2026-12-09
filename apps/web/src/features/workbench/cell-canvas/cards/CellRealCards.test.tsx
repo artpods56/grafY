@@ -1536,6 +1536,26 @@ describe("artifact card live preview gating", () => {
       schema_version: 1,
     },
   };
+  const liveTiffText: ArtifactCardSurfaceData = {
+    ...PREVIEWS["tiff-text"],
+    workspaceId: "ws",
+    artifact: {
+      artifact_id: "regions",
+      artifact_type: "ocr.tiff_text_regions",
+      schema_version: 1,
+    },
+    tiffText: {
+      url: "https://example.test/regions.json",
+      recognized: true,
+      linkedWindow: {
+        artifactId: "scan",
+        selection: {
+          window: { page: 0, col: 0, row: 0, width: 400, height: 300 },
+          onChange: () => {},
+        },
+      },
+    },
+  };
 
   function renderMapArtifact(
     extra: Partial<ComponentProps<typeof CellArtifactCard>> = {},
@@ -1579,6 +1599,21 @@ describe("artifact card live preview gating", () => {
     expect(map).toContain('data-artifact-preview="map"');
     expect(map).not.toContain('data-cell-interactive-viewport="true"');
     for (const text of PREVIEW_TEXT.map) expect(map).toContain(text);
+  });
+
+  it("keeps a regions card off its scan viewer when it cannot be read", () => {
+    // A regions card linked to a scan mounted the full tile-served viewer
+    // — OpenSeadragon plus its SVG region polygons — at any zoom; the gate
+    // now reaches it too.
+    const live = renderArtifact(liveTiffText);
+    expect(live).toContain("data-tiff-viewport");
+
+    const gated = renderArtifact(liveTiffText, { livePreview: false });
+    expect(gated).toContain('data-artifact-preview="tiff-text"');
+    expect(gated).not.toContain("data-tiff-viewport");
+    // The static fallback is the linked scan's thumbnail.
+    expect(gated).toContain('alt="regions.json"');
+    expect(gated).toContain("artifacts/scan/image/thumbnail");
   });
 });
 

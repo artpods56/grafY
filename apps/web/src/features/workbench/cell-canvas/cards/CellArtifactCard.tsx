@@ -2041,7 +2041,10 @@ function ArtifactPreview({
     case "tiff-text": {
       const { workspaceId, tiffText } = surface;
       const scanId = tiffText?.linkedWindow?.artifactId;
-      if (workspaceId && tiffText) {
+      const editing = interactive && inlineEditingCardId === card.id;
+      // A region edit in progress keeps the viewer mounted even when the
+      // zoom gate says otherwise: tearing it down would drop the session.
+      if (interactive && (livePreview || editing) && workspaceId && tiffText) {
         return (
           <TiffTextArtifact
             url={tiffText.url}
@@ -2068,7 +2071,7 @@ function ArtifactPreview({
               onSetInlineEditingCardId &&
               onInlineArtifactSaved,
             )}
-            editing={interactive && inlineEditingCardId === card.id}
+            editing={editing}
             onEditingChange={(next) =>
               onSetInlineEditingCardId?.(next ? card.id : null)
             }
@@ -2084,6 +2087,22 @@ function ArtifactPreview({
                     )
                 : undefined
             }
+          />
+        );
+      }
+      // Static fallback: the linked scan's thumbnail says what the regions
+      // are read against, without mounting the tile-served viewer.
+      if (workspaceId && scanId) {
+        return (
+          <ImageCardPreview
+            imageUrl={imageThumbnailUrl(
+              imagePath(workspaceId, scanId),
+              tiffText?.linkedWindow?.selection.window.page ?? 0,
+            )}
+            alt={alt}
+            dimensionsLabel={surface.dimensionsLabel}
+            showDimensions={(surface.itemCount ?? 1) <= 1}
+            onImageLoad={onImageLoad}
           />
         );
       }
@@ -2160,7 +2179,7 @@ function ArtifactPreview({
     }
     case "map": {
       const { workspaceId, artifact } = surface;
-      if (livePreview && workspaceId && artifact) {
+      if (interactive && livePreview && workspaceId && artifact) {
         return (
           <div
             data-cell-interactive-viewport={interactive ? "true" : undefined}
