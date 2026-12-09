@@ -91,25 +91,25 @@ function pressEscape(target: EventTarget = document.body) {
 }
 
 describe("StageHost", () => {
-  it("draws its own bar with Back, the title and no count for one pane", () => {
+  it("draws no quiet bar on desktop; the project bar's switch owns closing", () => {
     const host = staticHost(<StageHost {...hostProps()} />);
     const section = host.querySelector("section");
     expect(section?.getAttribute("data-stage-host")).toBe("true");
     expect(section?.getAttribute("aria-label")).toBe("Parish registers");
-    expect(host.querySelector("[data-stage-title]")?.textContent).toBe(
-      "Parish registers",
-    );
+    expect(host.querySelector("[data-stage-bar]")).toBeNull();
+    expect(host.querySelector("[data-stage-title]")).toBeNull();
     expect(host.querySelector("[data-stage-pane-count]")).toBeNull();
     expect(
       host.querySelector('button[aria-label="Back to canvas"]'),
-    ).not.toBeNull();
+    ).toBeNull();
     expect(host.querySelector('[data-body="a"]')).not.toBeNull();
   });
 
-  it("falls back to View, counts panes, and draws bar actions", () => {
+  it("falls back to View, counts panes, and draws bar actions on compact", () => {
     const host = staticHost(
       <StageHost
         {...hostProps({
+          compact: true,
           view: { ...pair, title: undefined },
           barActions: <button type="button">Split</button>,
         })}
@@ -122,12 +122,13 @@ describe("StageHost", () => {
     expect(host.querySelector("[data-stage-bar]")?.textContent).toContain(
       "Split",
     );
-    expect(host.querySelectorAll('[role="separator"]')).toHaveLength(1);
   });
 
-  it("closes the Stage from Back", () => {
+  it("closes the Stage from Back on compact", () => {
     const onCloseStage = vi.fn();
-    const container = mount(<StageHost {...hostProps({ onCloseStage })} />);
+    const container = mount(
+      <StageHost {...hostProps({ compact: true, onCloseStage })} />,
+    );
     React.act(() => {
       container
         .querySelector<HTMLButtonElement>(
