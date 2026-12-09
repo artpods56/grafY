@@ -192,11 +192,20 @@ export function stepChip(
  * Topological order over the rows, ties broken by canvas position: top to
  * bottom, then left to right. A cycle (never valid, but a document may hold
  * one mid-edit) falls back to position order for what is left.
+ *
+ * The node shape is structural — any graph node carrying `id` and `position`
+ * can be ordered, so the Stage's source picker reuses the Steps panel's
+ * reading order without mapping types first.
  */
-export function topologicalOrder(
-  nodes: readonly StepsModelNode[],
-  edges: readonly StepsModelEdge[],
-): StepsModelNode[] {
+export function topologicalOrder<
+  Node extends {
+    readonly id: string;
+    readonly position: { readonly x: number; readonly y: number };
+  },
+>(
+  nodes: readonly Node[],
+  edges: readonly Pick<StepsModelEdge, "source" | "target" | "enabled">[],
+): Node[] {
   const ids = new Set(nodes.map((node) => node.id));
   const indegree = new Map(nodes.map((node) => [node.id, 0]));
   const next = new Map<string, string[]>();
@@ -207,13 +216,13 @@ export function topologicalOrder(
     indegree.set(edge.target, (indegree.get(edge.target) ?? 0) + 1);
     next.set(edge.source, [...(next.get(edge.source) ?? []), edge.target]);
   }
-  const byPosition = (a: StepsModelNode, b: StepsModelNode) =>
+  const byPosition = (a: Node, b: Node) =>
     a.position.y - b.position.y ||
     a.position.x - b.position.x ||
     a.id.localeCompare(b.id);
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const ready = nodes.filter((node) => indegree.get(node.id) === 0);
-  const out: StepsModelNode[] = [];
+  const out: Node[] = [];
   const placed = new Set<string>();
   while (ready.length > 0) {
     ready.sort(byPosition);

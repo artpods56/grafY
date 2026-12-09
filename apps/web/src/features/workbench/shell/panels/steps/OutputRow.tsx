@@ -1,14 +1,7 @@
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
-import {
-  FileText,
-  Image as ImageIcon,
-  Layers,
-  Map as MapIcon,
-  MoreHorizontal,
-  Table2,
-} from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
@@ -23,6 +16,7 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { triggerArtifactDownload } from "../../../artifacts/artifact-download";
 import { writeArtifactDrop } from "../../../artifacts/artifact-drop";
+import { ArtifactTypeIcon } from "../../../artifacts/artifact-type-icon";
 import { formatArtifactTypeLabel } from "../../../artifacts/artifact-type-label";
 import type { StoredOutput } from "../../../artifacts/use-graph-outputs";
 import { ChildRailGutter } from "../flow/RailGutter";
@@ -92,40 +86,6 @@ const s = stylex.create({
 });
 
 /** Unframed icon matched to the output's artifact type family. */
-function OutputIcon({
-  artifactType,
-  isList,
-}: {
-  readonly artifactType: string;
-  readonly isList: boolean;
-}) {
-  const lowered = artifactType.toLowerCase();
-  if (
-    lowered.includes("image") ||
-    lowered.includes("jpeg") ||
-    lowered.includes("png") ||
-    lowered.includes("webp")
-  ) {
-    return <ImageIcon size={13} />;
-  }
-  if (
-    lowered.includes("table") ||
-    lowered.includes("csv") ||
-    lowered.includes("sheet")
-  ) {
-    return <Table2 size={13} />;
-  }
-  if (
-    lowered.includes("geo") ||
-    lowered.includes("map") ||
-    lowered.includes("feature")
-  ) {
-    return <MapIcon size={13} />;
-  }
-  if (isList) return <Layers size={13} />;
-  return <FileText size={13} />;
-}
-
 /** The first format the type downloads as, if it names any. */
 function downloadFormat(
   output: StoredOutput,
@@ -215,7 +175,7 @@ export function OutputRow({
       />
       <span {...stylex.props(s.main)}>
         <span aria-hidden="true" {...stylex.props(s.icon)}>
-          <OutputIcon
+          <ArtifactTypeIcon
             artifactType={output.artifactType}
             isList={output.isList}
           />

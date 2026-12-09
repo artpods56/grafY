@@ -116,6 +116,7 @@ describe("stageSourceOptions", () => {
   it("offers a queue only on the step that holds decisions", () => {
     const options = stageSourceOptions({
       nodes: [DECISION, TABLE],
+      edges: [],
       viewers: [],
     });
     const queues = options.filter(
@@ -125,6 +126,7 @@ describe("stageSourceOptions", () => {
       {
         id: "decision-queue:decide",
         group: "steps",
+        mark: { kind: "decisions" },
         label: "Review decisions",
         detail: "“decide”",
         source: { kind: "decision-queue", nodeId: "decide" },
@@ -132,6 +134,49 @@ describe("stageSourceOptions", () => {
     ]);
     // The step itself stays openable, settings and all.
     expect(options.map((option) => option.id)).toContain("node:decide");
+  });
+
+  it("names an output row by its step, so it points at the canvas element", () => {
+    const options = stageSourceOptions({
+      nodes: [TABLE],
+      edges: [],
+      viewers: [],
+    });
+    expect(options).toEqual([
+      {
+        id: "output:table:table",
+        group: "outputs",
+        mark: { kind: "artifact", artifactTypeId: "table.data" },
+        label: "“table”",
+        detail: "table",
+        source: { kind: "output", nodeId: "table", port: "table" },
+      },
+      {
+        id: "node:table",
+        group: "steps",
+        mark: { kind: "settings" },
+        label: "“table”",
+        source: { kind: "node", nodeId: "table" },
+      },
+    ]);
+  });
+
+  it("lists steps in the graph's topological order, like the Steps panel", () => {
+    const options = stageSourceOptions({
+      nodes: [MAP, DECISION, TABLE],
+      edges: [edge("e1", "table", "table", "decide", "items")],
+      viewers: [],
+    });
+    expect(
+      options
+        .filter((option) => option.group === "outputs")
+        .map((option) => option.id),
+    ).toEqual([
+      "output:mapper:map",
+      "output:table:table",
+      "output:decide:resolved",
+      "output:decide:decisions",
+    ]);
   });
 });
 

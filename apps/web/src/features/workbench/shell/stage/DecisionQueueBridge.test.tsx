@@ -85,6 +85,7 @@ const OPTIONS: readonly PaneSourceOption[] = [
   {
     id: "decision-queue:step-1",
     group: "steps",
+    mark: { kind: "decisions" },
     label: "Review decisions",
     detail: "Review seats",
     source: { kind: "decision-queue", nodeId: "step-1" },

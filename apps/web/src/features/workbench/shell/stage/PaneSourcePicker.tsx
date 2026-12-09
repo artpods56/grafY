@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { ListChecks, SlidersHorizontal } from "lucide-react";
 
 import {
   Menu,
@@ -15,13 +16,27 @@ import {
 } from "@/components/ui/menu";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { ArtifactTypeIcon } from "../../artifacts/artifact-type-icon";
+import { artifactTypeColor } from "../../config-ui/nodes.css";
+
 import type { PaneSource } from "./stage-types";
 
 export type PaneSourceGroup = "outputs" | "cards" | "steps";
 
+/**
+ * The row's leading mark. An artifact row carries its artifact type, so the
+ * picker tints the icon with the same colour the type's ports and pipes wear
+ * on the canvas; settings and decision rows name their fixed kind.
+ */
+export type PaneSourceMark =
+  | { readonly kind: "artifact"; readonly artifactTypeId: string | null }
+  | { readonly kind: "settings" }
+  | { readonly kind: "decisions" };
+
 export interface PaneSourceOption {
   readonly id: string;
   readonly group: PaneSourceGroup;
+  readonly mark: PaneSourceMark;
   readonly label: string;
   readonly detail?: string;
   readonly source: PaneSource;
@@ -41,9 +56,11 @@ const GROUPS: readonly {
   readonly id: PaneSourceGroup;
   readonly label: string;
 }[] = [
-  { id: "outputs", label: "Outputs" },
-  { id: "cards", label: "Cards" },
-  { id: "steps", label: "Steps" },
+  // Cards come first: a graph holds a few of them and they carry the author's
+  // own titles, while step outputs repeat operator names.
+  { id: "cards", label: "Canvas cards" },
+  { id: "outputs", label: "Step outputs" },
+  { id: "steps", label: "Step settings" },
 ];
 
 /** No option has this id, so a pane with no matching option checks nothing. */
@@ -102,9 +119,35 @@ const s = stylex.create({
 });
 
 /**
+ * One row's leading icon: the artifact family for an artifact row, tinted with
+ * the colour its type wears on the canvas, or the fixed mark of a settings or
+ * decision row. Lucide icons draw with `currentColor`, so the span tints them.
+ */
+function MarkIcon({ mark }: { readonly mark: PaneSourceMark }) {
+  const color =
+    mark.kind === "artifact"
+      ? artifactTypeColor(mark.artifactTypeId ?? "", tokens.colorMuted)
+      : mark.kind === "decisions"
+        ? tokens.colorAccent
+        : tokens.colorMuted;
+  return (
+    <span aria-hidden="true" style={{ color }}>
+      {mark.kind === "settings" ? (
+        <SlidersHorizontal size={13} />
+      ) : mark.kind === "decisions" ? (
+        <ListChecks size={13} />
+      ) : (
+        <ArtifactTypeIcon artifactType={mark.artifactTypeId ?? ""} />
+      )}
+    </span>
+  );
+}
+
+/**
  * The menu that says what a pane shows: switch the current pane's source, or
  * choose what the new pane of a split opens with. Options are grouped under
- * Outputs, Cards and Steps, in that order, and an empty group is left out.
+ * Canvas cards, Step outputs and Step settings, in that order, and an empty
+ * group is left out.
  */
 export function PaneSourcePicker({
   trigger,
@@ -146,6 +189,7 @@ export function PaneSourcePicker({
                     <MenuRadioItem
                       key={option.id}
                       value={option.id}
+                      icon={<MarkIcon mark={option.mark} />}
                       detail={option.detail}
                       closeOnClick
                     >

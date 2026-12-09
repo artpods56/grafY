@@ -2493,6 +2493,7 @@ function WorkbenchBody({
 
   const stageOptions = stageSourceOptions({
     nodes,
+    edges,
     viewers: artifactViewers.nodes,
   });
   // Stable identities, because a pane remembers its live tool calls by them: a
