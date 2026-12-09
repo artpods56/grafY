@@ -54,6 +54,7 @@ const s = stylex.create({
   viewport: {
     width: "100%",
     overflow: "auto",
+    overscrollBehavior: "contain",
     boxSizing: "border-box",
   },
   status: {

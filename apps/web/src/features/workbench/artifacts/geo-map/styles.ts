@@ -70,6 +70,7 @@ export const s = stylex.create({
     display: "grid",
     gap: "6px",
     overflowY: "auto",
+    overscrollBehavior: "contain",
     padding: "8px",
     borderWidth: 1,
     borderStyle: "solid",
@@ -248,6 +249,7 @@ export const s = stylex.create({
     gap: "1px",
     margin: 0,
     overflowY: "auto",
+    overscrollBehavior: "contain",
     padding: "6px 10px 10px",
   },
   featureProperty: {

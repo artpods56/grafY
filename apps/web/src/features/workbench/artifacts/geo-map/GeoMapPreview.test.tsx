@@ -11,16 +11,22 @@ import type { GeoRenderDescriptor } from "@/lib/api";
 import { GeoMapArtifactRenderer } from "../geo-map-artifact-renderer";
 import { GeoMapPreview } from "./GeoMapPreview";
 
-const map = vi.hoisted(() => ({
-  construct: vi.fn<(options: MapOptions) => void>(),
-  addControl: vi.fn(),
-  fitBounds: vi.fn(),
-  remove: vi.fn(),
-  resize: vi.fn(),
-  zoomIn: vi.fn(),
-  zoomOut: vi.fn(),
-  resetNorthPitch: vi.fn(),
-}));
+const map = vi.hoisted(() => {
+  const canvas = document.createElement("canvas");
+  canvas.className = "maplibregl-canvas";
+  return {
+    canvas,
+    construct: vi.fn<(options: MapOptions) => void>(),
+    addControl: vi.fn(),
+    fitBounds: vi.fn(),
+    remove: vi.fn(),
+    resize: vi.fn(),
+    zoomIn: vi.fn(),
+    zoomOut: vi.fn(),
+    resetNorthPitch: vi.fn(),
+    getCanvas: () => canvas,
+  };
+});
 
 vi.mock("maplibre-gl", () => ({
   default: {
@@ -35,6 +41,7 @@ vi.mock("maplibre-gl", () => ({
       zoomIn = map.zoomIn;
       zoomOut = map.zoomOut;
       resetNorthPitch = map.resetNorthPitch;
+      getCanvas = map.getCanvas;
       on = vi.fn();
       getCanvasContainer = () => document.createElement("div");
     },
@@ -167,6 +174,29 @@ describe("GeoMapPreview", () => {
       duration: 200,
     });
 
+    const zoomOut = button("Zoom out", controls);
+    if (!zoomOut) throw new Error("Missing zoom out");
+    const forwarded = vi.fn();
+    map.canvas.addEventListener("wheel", forwarded);
+    const zoomWheel = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: -48,
+      clientX: 12,
+      clientY: 24,
+    });
+    zoomOut.dispatchEvent(zoomWheel);
+    expect(zoomWheel.defaultPrevented).toBe(true);
+    expect(forwarded).toHaveBeenCalledTimes(1);
+    const retargeted = forwarded.mock.calls[0]?.[0];
+    if (!(retargeted instanceof WheelEvent)) {
+      throw new Error("Map canvas did not receive the wheel");
+    }
+    expect(retargeted.deltaY).toBe(-48);
+    expect(retargeted.clientX).toBe(12);
+    expect(retargeted.clientY).toBe(24);
+    map.canvas.removeEventListener("wheel", forwarded);
+
     const layers = button("1 layer", controls);
     const inspector = () =>
       container.querySelector('[aria-label="Map layer inspector"]');
@@ -188,6 +218,48 @@ describe("GeoMapPreview", () => {
     });
     shell.dispatchEvent(dragStart);
     expect(dragStart.defaultPrevented).toBe(true);
+  });
+
+  it("scrolls the layer inspector and stops at the end", async () => {
+    await mount(<GeoMapPreview descriptor={DESCRIPTOR} />);
+    await click("1 layer");
+    const inspector = container.querySelector<HTMLElement>(
+      '[aria-label="Map layer inspector"]',
+    );
+    if (!inspector) throw new Error("Missing layer inspector");
+    inspector.style.overflowY = "auto";
+    let top = 20;
+    Object.defineProperties(inspector, {
+      scrollHeight: { value: 300 },
+      clientHeight: { value: 80 },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = value;
+        },
+      },
+    });
+    const forwarded = vi.fn();
+    map.canvas.addEventListener("wheel", forwarded);
+    const scrolling = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 16,
+    });
+    inspector.dispatchEvent(scrolling);
+    expect(scrolling.defaultPrevented).toBe(false);
+    expect(forwarded).not.toHaveBeenCalled();
+
+    top = 220;
+    const atEnd = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 16,
+    });
+    inspector.dispatchEvent(atEnd);
+    expect(atEnd.defaultPrevented).toBe(true);
+    expect(forwarded).not.toHaveBeenCalled();
+    map.canvas.removeEventListener("wheel", forwarded);
   });
 
   it("fills its host and resizes MapLibre when the container changes size", async () => {
@@ -327,5 +399,18 @@ describe("GeoMapArtifactRenderer", () => {
     await click("Unload interactive map");
     expect(map.remove).toHaveBeenCalledTimes(1);
     expect(button("Load interactive map")).toBeDefined();
+  });
+
+  it("holds the wheel on the gate so the page does not scroll", async () => {
+    await mount(<GeoMapArtifactRenderer artifact={DESCRIPTOR} mode="map" />);
+    const gate = button("Load interactive map");
+    if (!gate) throw new Error("Missing load button");
+    const wheel = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 80,
+    });
+    gate.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(true);
   });
 });

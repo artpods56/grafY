@@ -2,6 +2,11 @@
 
 import * as React from "react";
 
+import {
+  wheelCanScroll,
+  wheelScrollBox,
+} from "@/features/workbench/wheel-scroll";
+
 import { fitAroundObstacles, type ScreenBox } from "./cell-fit-clearance";
 import type { StageViewport } from "./cell-glass-stage";
 import type { WorldPoint } from "./cell-model";
@@ -251,22 +256,36 @@ export function useCellViewport(
     const element = containerRef.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
-      const target = event.target;
-      // OpenSeadragon and MapLibre zoom themselves. A pinch that lands on
-      // their loading state or controls still must not zoom the browser page.
-      // A scrollable card body keeps an ordinary wheel.
-      if (
-        target instanceof Element &&
-        target.closest("[data-cell-interactive-viewport]")
-      ) {
-        if (event.ctrlKey || event.metaKey) event.preventDefault();
+      const target =
+        event.target instanceof Element
+          ? event.target
+          : event.target instanceof Text
+            ? event.target.parentElement
+            : null;
+      // A map or scan under the pointer zooms itself. The canvas stays still,
+      // and the page does not scroll. A list inside that card keeps the wheel
+      // until it hits the end.
+      const embedded = target?.closest("[data-cell-interactive-viewport]");
+      if (target && embedded) {
+        if (event.ctrlKey || event.metaKey) {
+          event.preventDefault();
+          return;
+        }
+        const box = wheelScrollBox(target, embedded);
+        if (box && wheelCanScroll(box, event.deltaX, event.deltaY)) return;
+        event.preventDefault();
         return;
       }
       if (
+        target &&
         !(event.ctrlKey || event.metaKey) &&
-        target instanceof Element &&
         target.closest(".nowheel, [data-cell-nowheel]")
       ) {
+        const owner = target.closest(".nowheel, [data-cell-nowheel]");
+        const box = owner ? wheelScrollBox(target, owner) : null;
+        if (box && !wheelCanScroll(box, event.deltaX, event.deltaY)) {
+          event.preventDefault();
+        }
         return;
       }
       event.preventDefault();

@@ -41,6 +41,7 @@ import {
   layerRenderIds,
 } from "./layer-identity";
 import { mapInteractionProps } from "./map-interaction-props";
+import { MapWheelRoot } from "./use-map-surface-wheel";
 import { createGeoMapStyle, fitBounds, normalizedMapBounds } from "./map-style";
 import { s } from "./styles";
 import {
@@ -492,8 +493,9 @@ export function GeoMapPreview({
   }, [interaction, viewerActivity]);
 
   return (
-    <div
+    <MapWheelRoot
       data-grafy-geo-map="true"
+      getCanvas={() => mapRef.current?.getCanvas() ?? null}
       {...mapInteractionProps(
         stylex.props(s.shell, availableHeight === undefined && s.fillShell),
       )}
@@ -672,6 +674,6 @@ export function GeoMapPreview({
           )}
         </section>
       ) : null}
-    </div>
+    </MapWheelRoot>
   );
 }
