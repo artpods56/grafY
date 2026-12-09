@@ -6,10 +6,14 @@ import {
   Compass,
   Layers3,
   LocateFixed,
+  MapPinPlus,
   Minus,
+  MousePointer2,
+  Move,
   Plus,
   RotateCcw,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import maplibregl from "maplibre-gl";
 import useSWR from "swr";
@@ -22,6 +26,7 @@ import {
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { Button, IconButton } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Surface } from "@/components/ui/surface";
 
 import type {
@@ -31,6 +36,16 @@ import type {
 import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
 
+import {
+  EDIT_OVERLAY_LAYER_IDS,
+  EDIT_OVERLAY_SOURCE_ID,
+  buildEditOverlayGeoJson,
+  formatEditPinStatus,
+  type EditOverlayFeatureCollection,
+  type GeoMapEditOverlay,
+  type GeoMapToolMode,
+  type GeoPoint,
+} from "./edit-overlay";
 import { LayerInspector } from "./LayerInspector";
 import {
   applyInteractionOverrides,
@@ -70,6 +85,280 @@ const IDLE_MAP_CHROME: MapChromeState = {
   pointer: null,
 };
 
+const [
+  EDIT_RADIUS_FILL,
+  EDIT_RADIUS_LINE,
+  EDIT_DISPLACEMENT_LINE,
+  EDIT_CANDIDATES,
+  EDIT_CANDIDATES_LABEL,
+  EDIT_ACTIVE_PIN,
+] = EDIT_OVERLAY_LAYER_IDS;
+
+const RADIUS_CHOICES = [
+  { value: "off", label: "Off" },
+  { value: "3", label: "3 km" },
+  { value: "15", label: "15 km" },
+  { value: "30", label: "30 km" },
+] as const;
+
+type RadiusChoice = (typeof RADIUS_CHOICES)[number]["value"];
+
+const EDIT_TOOLS: readonly {
+  id: string;
+  mode: GeoMapToolMode;
+  label: string;
+  shortcut: string;
+  icon: LucideIcon;
+}[] = [
+  {
+    id: "select",
+    mode: "select",
+    label: "Select",
+    shortcut: "V",
+    icon: MousePointer2,
+  },
+  {
+    id: "move-pin",
+    mode: "move-pin",
+    label: "Move pin",
+    shortcut: "M",
+    icon: Move,
+  },
+  {
+    id: "drop-pin",
+    mode: "drop-pin",
+    label: "Drop pin",
+    shortcut: "P",
+    icon: MapPinPlus,
+  },
+];
+
+const installedOverlays = new WeakSet<maplibregl.Map>();
+const boundOverlayGestures = new WeakSet<maplibregl.Map>();
+
+function radiusChoice(radiusKm: number | null): RadiusChoice {
+  if (radiusKm === 3) return "3";
+  if (radiusKm === 15) return "15";
+  if (radiusKm === 30) return "30";
+  return "off";
+}
+
+function hasOverlayApi(map: maplibregl.Map): boolean {
+  return (
+    typeof map.getSource === "function" &&
+    typeof map.addSource === "function" &&
+    typeof map.addLayer === "function"
+  );
+}
+
+function isGeoJsonSource(
+  source: maplibregl.Source | undefined,
+): source is maplibregl.GeoJSONSource {
+  return source?.type === "geojson";
+}
+
+function writeOverlayData(
+  map: maplibregl.Map,
+  data: EditOverlayFeatureCollection,
+): void {
+  const source = map.getSource(EDIT_OVERLAY_SOURCE_ID);
+  if (!isGeoJsonSource(source)) return;
+  source.setData({
+    type: "FeatureCollection",
+    features: data.features.map((feature) => ({
+      type: "Feature",
+      properties: { ...feature.properties },
+      geometry:
+        feature.geometry.type === "Point"
+          ? {
+              type: "Point",
+              coordinates: [...feature.geometry.coordinates],
+            }
+          : feature.geometry.type === "LineString"
+            ? {
+                type: "LineString",
+                coordinates: feature.geometry.coordinates.map((position) => [
+                  ...position,
+                ]),
+              }
+            : {
+                type: "Polygon",
+                coordinates: feature.geometry.coordinates.map((ring) =>
+                  ring.map((position) => [...position]),
+                ),
+              },
+    })),
+  });
+}
+
+function removeEditOverlay(map: maplibregl.Map): void {
+  installedOverlays.delete(map);
+  if (!hasOverlayApi(map)) return;
+  for (const id of [...EDIT_OVERLAY_LAYER_IDS].reverse()) {
+    if (
+      typeof map.getLayer !== "function" ||
+      typeof map.removeLayer !== "function"
+    ) {
+      continue;
+    }
+    try {
+      if (map.getLayer(id)) map.removeLayer(id);
+    } catch {
+      // Already gone, or the test double does not keep layers.
+    }
+  }
+  if (typeof map.removeSource !== "function") return;
+  try {
+    if (map.getSource(EDIT_OVERLAY_SOURCE_ID)) {
+      map.removeSource(EDIT_OVERLAY_SOURCE_ID);
+    }
+  } catch {
+    // Already gone.
+  }
+}
+
+function bindActivePinDrag(
+  map: maplibregl.Map,
+  drag: { current: GeoPoint | null },
+  readOverlay: () => GeoMapEditOverlay | undefined,
+): void {
+  if (boundOverlayGestures.has(map) || typeof map.on !== "function") return;
+  boundOverlayGestures.add(map);
+  map.on("mousedown", EDIT_ACTIVE_PIN, (event) => {
+    const overlay = readOverlay();
+    if (!overlay || overlay.toolMode !== "move-pin") return;
+    event.preventDefault();
+    drag.current = { lon: event.lngLat.lng, lat: event.lngLat.lat };
+  });
+  map.on("mousemove", (event) => {
+    if (!drag.current) return;
+    const overlay = readOverlay();
+    if (!overlay) return;
+    const next = { lon: event.lngLat.lng, lat: event.lngLat.lat };
+    drag.current = next;
+    try {
+      writeOverlayData(
+        map,
+        buildEditOverlayGeoJson({ ...overlay, activePin: next }),
+      );
+    } catch {
+      // The source is not a GeoJSON source yet.
+    }
+  });
+  map.on("mouseup", (event) => {
+    if (!drag.current) return;
+    drag.current = null;
+    readOverlay()?.onMoveOrDropPin(event.lngLat.lng, event.lngLat.lat);
+  });
+}
+
+const EDIT_OVERLAY_LAYERS: maplibregl.LayerSpecification[] = [
+  {
+    id: EDIT_RADIUS_FILL,
+    type: "fill",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "radius-circle"],
+    paint: { "fill-color": "#2563eb", "fill-opacity": 0.12 },
+  },
+  {
+    id: EDIT_RADIUS_LINE,
+    type: "line",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "radius-circle"],
+    paint: {
+      "line-color": "#2563eb",
+      "line-width": 1.5,
+      "line-dasharray": [2, 2],
+    },
+  },
+  {
+    id: EDIT_DISPLACEMENT_LINE,
+    type: "line",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "displacement-line"],
+    paint: { "line-color": "#dc2626", "line-width": 2 },
+  },
+  {
+    id: EDIT_CANDIDATES,
+    type: "circle",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "candidate"],
+    paint: {
+      "circle-radius": ["case", ["==", ["get", "selected"], true], 7, 5],
+      "circle-color": [
+        "case",
+        ["==", ["get", "selected"], true],
+        "#2563eb",
+        "#111827",
+      ],
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 1.5,
+    },
+  },
+  {
+    id: EDIT_CANDIDATES_LABEL,
+    type: "symbol",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "candidate"],
+    layout: {
+      "text-field": ["coalesce", ["to-string", ["get", "label"]], ""],
+      "text-size": 11,
+      "text-offset": [0, 0.9],
+      "text-anchor": "top",
+    },
+    paint: {
+      "text-color": "#111827",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 1,
+    },
+  },
+  {
+    id: EDIT_ACTIVE_PIN,
+    type: "circle",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "active-pin"],
+    paint: {
+      "circle-radius": 8,
+      "circle-color": "#dc2626",
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 2,
+    },
+  },
+];
+
+function syncMapEditOverlay(
+  map: maplibregl.Map,
+  overlay: GeoMapEditOverlay | undefined,
+  drag: { current: GeoPoint | null },
+  readOverlay: () => GeoMapEditOverlay | undefined,
+): void {
+  if (!hasOverlayApi(map)) return;
+  if (!overlay) {
+    drag.current = null;
+    removeEditOverlay(map);
+    return;
+  }
+  try {
+    const data = buildEditOverlayGeoJson(overlay);
+    if (!installedOverlays.has(map)) {
+      if (!map.getSource(EDIT_OVERLAY_SOURCE_ID)) {
+        map.addSource(EDIT_OVERLAY_SOURCE_ID, { type: "geojson", data });
+      }
+      for (const layer of EDIT_OVERLAY_LAYERS) {
+        const present =
+          typeof map.getLayer === "function" && Boolean(map.getLayer(layer.id));
+        if (!present) map.addLayer(layer);
+      }
+      bindActivePinDrag(map, drag, readOverlay);
+      installedOverlays.add(map);
+    }
+    if (drag.current) return;
+    writeOverlayData(map, data);
+  } catch {
+    // A style that is not loaded, or a test double without the overlay API.
+  }
+}
+
 /** MapLibre's zoom, the way the viewport bar reads a discrete scale (`z 12`). */
 function formatMapZoom(zoom: number): string {
   if (!Number.isFinite(zoom)) return "z –";
@@ -77,17 +366,22 @@ function formatMapZoom(zoom: number): string {
   return Number.isInteger(rounded) ? `z ${rounded}` : `z ${rounded.toFixed(1)}`;
 }
 
+export interface GeoMapPreviewProps {
+  descriptor: GeoRenderDescriptor;
+  availableHeight?: number;
+  onUnload?: () => void;
+  interaction?: ArtifactViewerInteractionContext;
+  /** Review pins. Omitted, the card stays the plain GIS preview. */
+  editOverlay?: GeoMapEditOverlay;
+}
+
 export function GeoMapPreview({
   descriptor,
   availableHeight,
   onUnload,
   interaction,
-}: {
-  descriptor: GeoRenderDescriptor;
-  availableHeight?: number;
-  onUnload?: () => void;
-  interaction?: ArtifactViewerInteractionContext;
-}) {
+  editOverlay,
+}: GeoMapPreviewProps) {
   const { workspace } = useWorkspaceContext();
   const workspaceId = workspace.id;
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -107,6 +401,8 @@ export function GeoMapPreview({
     React.useState<MapChromeState>(IDLE_MAP_CHROME);
   const layersRef = React.useRef(layers);
   const interactionRef = React.useRef(interaction);
+  const editOverlayRef = React.useRef<GeoMapEditOverlay | undefined>(undefined);
+  const pinDragRef = React.useRef<GeoPoint | null>(null);
   const focusedSelectionRef = React.useRef<{
     map: maplibregl.Map;
     signature: string;
@@ -149,6 +445,18 @@ export function GeoMapPreview({
   React.useEffect(() => {
     interactionRef.current = interaction;
   }, [interaction]);
+
+  React.useEffect(() => {
+    editOverlayRef.current = editOverlay;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    syncMapEditOverlay(
+      map,
+      editOverlay,
+      pinDragRef,
+      () => editOverlayRef.current,
+    );
+  }, [editOverlay, mapReady]);
 
   React.useEffect(() => {
     if (!interaction) return;
@@ -301,7 +609,42 @@ export function GeoMapPreview({
     map.on("dragstart", () => {
       map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
     });
+    const eventLngLat = (event: maplibregl.MapMouseEvent) => {
+      try {
+        return renderedFeaturesAt(event).lngLat;
+      } catch {
+        return event.lngLat;
+      }
+    };
+    const candidateIdAt = (event: maplibregl.MapMouseEvent): string | null => {
+      if (typeof map.queryRenderedFeatures !== "function") return null;
+      try {
+        const features = map.queryRenderedFeatures(event.point, {
+          layers: [EDIT_CANDIDATES],
+        });
+        const raw = features[0]?.properties?.candidateId;
+        if (typeof raw === "string" && raw) return raw;
+        if (typeof raw === "number" && Number.isFinite(raw)) return String(raw);
+        return null;
+      } catch {
+        return null;
+      }
+    };
     map.on("click", (event) => {
+      const overlay = editOverlayRef.current;
+      if (overlay?.toolMode === "drop-pin") {
+        const place = eventLngLat(event);
+        overlay.onMoveOrDropPin(place.lng, place.lat);
+        return;
+      }
+      if (overlay?.toolMode === "move-pin") return;
+      if (overlay?.toolMode === "select" && overlay.onPickCandidate) {
+        const candidateId = candidateIdAt(event);
+        if (candidateId) {
+          overlay.onPickCandidate(candidateId);
+          return;
+        }
+      }
       const { features, lngLat } = renderedFeaturesAt(event);
       const feature = features[0];
       if (!feature) {
@@ -386,12 +729,20 @@ export function GeoMapPreview({
       setMapReady(true);
       applyLayerOverrides(map, layersRef.current);
       publishZoom();
+      syncMapEditOverlay(
+        map,
+        editOverlayRef.current,
+        pinDragRef,
+        () => editOverlayRef.current,
+      );
     });
     map.on("error", (event) => {
       const message = event.error?.message;
       if (message) setMapError(message);
     });
     return () => {
+      pinDragRef.current = null;
+      removeEditOverlay(map);
       resizeObserver?.disconnect();
       mapRef.current = null;
       map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
@@ -652,6 +1003,7 @@ export function GeoMapPreview({
             ),
           }
         : null;
+    const onRadiusKmChange = editOverlay?.onRadiusKmChange;
     return {
       headerTools: (
         <>
@@ -664,6 +1016,19 @@ export function GeoMapPreview({
             <Layers3 size={13} aria-hidden="true" />
             Layers ({layers.length})
           </Button>
+          {onRadiusKmChange ? (
+            <span onKeyDown={(event) => event.stopPropagation()}>
+              <SegmentedControl
+                aria-label="Radius circle"
+                size="sm"
+                value={radiusChoice(editOverlay?.radiusKm ?? null)}
+                onValueChange={(value) => {
+                  onRadiusKmChange(value === "off" ? null : Number(value));
+                }}
+                options={RADIUS_CHOICES}
+              />
+            </span>
+          ) : null}
           <IconButton label="Reset north" size="xs" onClick={resetNorth}>
             <Compass size={13} />
           </IconButton>
@@ -678,6 +1043,21 @@ export function GeoMapPreview({
           ) : null}
         </>
       ),
+      toolRail: editOverlay
+        ? [
+            {
+              id: "edit-pins",
+              items: EDIT_TOOLS.map((tool) => ({
+                id: tool.id,
+                label: tool.label,
+                shortcut: tool.shortcut,
+                icon: tool.icon,
+                active: editOverlay.toolMode === tool.mode,
+                onSelect: () => editOverlay.onToolModeChange(tool.mode),
+              })),
+            },
+          ]
+        : undefined,
       inspector,
       viewportBar: {
         zoom: {
@@ -688,13 +1068,16 @@ export function GeoMapPreview({
           onZoomIn: zoomIn,
           onFit: fitDescriptor,
         },
-        statusText: mapChrome.pointer ?? undefined,
+        statusText: editOverlay?.activePin
+          ? formatEditPinStatus(editOverlay.activePin, editOverlay.originalPin)
+          : (mapChrome.pointer ?? undefined),
       },
     };
   }, [
     closeFeature,
     closeLayers,
     descriptor.layers,
+    editOverlay,
     expandedLayerId,
     fitDescriptor,
     inspectorOpen,
