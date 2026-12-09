@@ -14,6 +14,7 @@ import type { ArtifactViewerInteractionContext } from "./artifact-interactions";
 
 import { GeoMapPreview } from "./geo-map/GeoMapPreview";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
+import { MapWheelRoot } from "./geo-map/use-map-surface-wheel";
 import { s } from "./geo-map/styles";
 
 type GeoMapRendererProps = {
@@ -53,7 +54,7 @@ function GeoMapRendererState({
 
   if (!loadRequested) {
     return (
-      <div {...mapInteractionProps(stylex.props(s.shell))}>
+      <MapWheelRoot {...mapInteractionProps(stylex.props(s.shell))}>
         <div {...stylex.props(s.placeholder)}>
           <div {...stylex.props(s.placeholderContent)}>
             <MapIcon
@@ -74,13 +75,13 @@ function GeoMapRendererState({
             </Button>
           </div>
         </div>
-      </div>
+      </MapWheelRoot>
     );
   }
 
   if (error) {
     return (
-      <div {...mapInteractionProps(stylex.props(s.shell))}>
+      <MapWheelRoot {...mapInteractionProps(stylex.props(s.shell))}>
         <div {...stylex.props(s.placeholder)}>
           <div {...stylex.props(s.placeholderContent)}>
             <Notice
@@ -113,17 +114,17 @@ function GeoMapRendererState({
             </Notice>
           </div>
         </div>
-      </div>
+      </MapWheelRoot>
     );
   }
 
   if (isLoading || !descriptor) {
     return (
-      <div {...mapInteractionProps(stylex.props(s.shell))}>
+      <MapWheelRoot {...mapInteractionProps(stylex.props(s.shell))}>
         <div {...stylex.props(s.placeholder)}>
           <Notice tone="neutral">Loading GIS render descriptor…</Notice>
         </div>
-      </div>
+      </MapWheelRoot>
     );
   }
 

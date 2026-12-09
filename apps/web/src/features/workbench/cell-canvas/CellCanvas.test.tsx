@@ -170,6 +170,80 @@ describe("CellCanvas", () => {
     expect(renderCard).not.toHaveBeenCalled();
   });
 
+  it("zooms an embedded map with the wheel and leaves the graph still", () => {
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      children: (
+        <div data-cell-interactive-viewport="true">
+          <div data-map-tiles="">tiles</div>
+        </div>
+      ),
+    });
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    const tiles = container.querySelector<HTMLElement>("[data-map-tiles]")!;
+    const initial = world.style.transform;
+    const wheel = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 40,
+    });
+    React.act(() => {
+      tiles.dispatchEvent(wheel);
+    });
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(world.style.transform).toBe(initial);
+  });
+
+  it("scrolls a list inside a map until the list ends", () => {
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      children: (
+        <div data-cell-interactive-viewport="true">
+          <div data-map-list="" style={{ overflowY: "auto", height: "40px" }}>
+            <div style={{ height: "200px" }} />
+          </div>
+        </div>
+      ),
+    });
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    const list = container.querySelector<HTMLElement>("[data-map-list]")!;
+    const initial = world.style.transform;
+    let top = 0;
+    Object.defineProperties(list, {
+      scrollHeight: { value: 200 },
+      clientHeight: { value: 40 },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = value;
+        },
+      },
+    });
+
+    const down = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 30,
+    });
+    React.act(() => {
+      list.dispatchEvent(down);
+    });
+    expect(down.defaultPrevented).toBe(false);
+    expect(world.style.transform).toBe(initial);
+
+    top = 160;
+    const atEnd = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 30,
+    });
+    React.act(() => {
+      list.dispatchEvent(atEnd);
+    });
+    expect(atEnd.defaultPrevented).toBe(true);
+    expect(world.style.transform).toBe(initial);
+  });
+
   it.each(["pointerup", "pointercancel"])(
     "pans once per frame and applies the last move on %s",
     (endEvent) => {
