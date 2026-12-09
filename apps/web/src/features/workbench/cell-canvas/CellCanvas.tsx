@@ -947,6 +947,7 @@ export function CellCanvas({
             dispatchAction({
               kind: "connectEnd",
               cards: graphRef.current.cards,
+              surfaces: surfaceByIdRef.current,
               punched: punchedRef.current,
               pointerId,
               clientPoint: { x: event.clientX, y: event.clientY },
