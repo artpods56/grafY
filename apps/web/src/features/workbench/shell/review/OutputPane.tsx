@@ -33,7 +33,14 @@ const s = stylex.create({
  * In the editing phases it holds the inline editor. Under Failed it says why
  * the page failed.
  */
-export function OutputPane({ view }: { view: ReviewView }) {
+export function OutputPane({
+  view,
+  windowControls,
+}: {
+  view: ReviewView;
+  /** Stage split, maximize and close, drawn with this pane's own actions. */
+  windowControls?: React.ReactNode;
+}) {
   const entry = view.entryAt(view.state.index);
   const phase = view.state.phase;
   const correction = entry.correction ?? null;
@@ -116,18 +123,23 @@ export function OutputPane({ view }: { view: ReviewView }) {
         ) : undefined
       }
       headerActions={
-        showEdit && editing.available ? (
-          <Button
-            variant="secondary"
-            size="xs"
-            xstyle={phoneTouch.rail}
-            disabled={editing.disabled}
-            title={editing.reason ?? undefined}
-            onClick={() => view.dispatch({ type: "edit" })}
-          >
-            <Pencil size={13} aria-hidden="true" />
-            {t("review.edit")}
-          </Button>
+        (showEdit && editing.available) || windowControls ? (
+          <>
+            {showEdit && editing.available ? (
+              <Button
+                variant="secondary"
+                size="xs"
+                xstyle={phoneTouch.rail}
+                disabled={editing.disabled}
+                title={editing.reason ?? undefined}
+                onClick={() => view.dispatch({ type: "edit" })}
+              >
+                <Pencil size={13} aria-hidden="true" />
+                {t("review.edit")}
+              </Button>
+            ) : null}
+            {windowControls}
+          </>
         ) : undefined
       }
     >

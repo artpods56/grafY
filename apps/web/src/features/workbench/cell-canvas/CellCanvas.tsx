@@ -16,9 +16,6 @@ import {
   skeletonSocket,
 } from "./discovery-slot";
 import { CellCanvasProvider, CellViewportLayer } from "./CellCanvasContext";
-import { CellFocusView } from "./CellFocusView";
-import { focusFitFor, focusTargets } from "./card-focus";
-import { useCardFocus } from "./use-card-focus";
 import {
   CellArtifactMergeSuggestionOverlay,
   CellArtifactMergeTargetOverlay,
@@ -337,14 +334,10 @@ export interface CellCanvasProps extends InlineArtifactEditingProps {
   onCollectionRemoveMember?: (cardId: string, memberId: string) => void;
   onHandleReady?: (handle: CellCanvasHandle | null) => void;
   /**
-   * The focused card ids, when the host owns focus. Given (even empty), the
-   * canvas is controlled: F, a card's Focus and the focus view's own changes
-   * call `onFocusChange` and never touch the URL. Left out, the canvas keeps
-   * focus in the `focus` query parameter itself (`use-card-focus.ts`).
+   * Opens the named cards or steps in the Stage. F, a card's Focus button
+   * and Inspect call it with one id, or two when exactly two cards are held.
    */
-  focusedCardIds?: readonly string[];
-  /** The focused card ids a person asked for; controlled mode only. */
-  onFocusChange?: (next: readonly string[]) => void;
+  onOpenInStage?: (ids: readonly string[]) => void;
   onViewportZoomChange?: (zoom: number) => void;
   onStatsChange?: (stats: CellCanvasStats) => void;
   children?: React.ReactNode;
@@ -660,8 +653,7 @@ export function CellCanvas({
   onInlineArtifactSaved,
   onCollectionRemoveMember,
   onHandleReady,
-  focusedCardIds: controlledFocusedCardIds,
-  onFocusChange,
+  onOpenInStage,
   onViewportZoomChange,
   onStatsChange,
   children,
@@ -713,37 +705,27 @@ export function CellCanvas({
     store.getMarquee,
   );
 
-  const knownCardIds = React.useMemo(
-    () => new Set(graph.cards.map((card) => card.id)),
-    [graph.cards],
-  );
-  // The hook runs either way (hooks are unconditional); controlled, its
-  // setter and its history push are never called.
-  const ownFocus = useCardFocus(knownCardIds);
-  const focusControlled = controlledFocusedCardIds !== undefined;
-  const focusedCardIds = React.useMemo(
-    () =>
-      controlledFocusedCardIds === undefined
-        ? ownFocus.focusedCardIds
-        : controlledFocusedCardIds.filter((id) => knownCardIds.has(id)),
-    [controlledFocusedCardIds, knownCardIds, ownFocus.focusedCardIds],
-  );
-  const onFocusChangeRef = React.useRef(onFocusChange);
+  const onOpenInStageRef = React.useRef(onOpenInStage);
   React.useLayoutEffect(() => {
-    onFocusChangeRef.current = onFocusChange;
-  });
-  const setOwnFocusedCardIds = ownFocus.setFocusedCardIds;
-  const setFocusedCardIds = React.useCallback(
-    (next: readonly string[]) => {
-      if (focusControlled) onFocusChangeRef.current?.(next);
-      else setOwnFocusedCardIds(next);
+    onOpenInStageRef.current = onOpenInStage;
+  }, [onOpenInStage]);
+  const openCardsInStage = React.useCallback((ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    onOpenInStageRef.current?.(ids);
+  }, []);
+  const openCardInStage = React.useCallback(
+    (cardId: string) => {
+      const selected = store.getSelection().cardIds;
+      if (selected.size === 2 && selected.has(cardId)) {
+        openCardsInStage([
+          cardId,
+          ...[...selected].filter((id) => id !== cardId),
+        ]);
+        return;
+      }
+      openCardsInStage([cardId]);
     },
-    [focusControlled, setOwnFocusedCardIds],
-  );
-  const focusCard = React.useCallback(
-    (cardId: string) =>
-      setFocusedCardIds(focusTargets(cardId, store.getSelection().cardIds)),
-    [setFocusedCardIds, store],
+    [openCardsInStage, store],
   );
 
   const [hoveredPipeId, setHoveredPipeId] = React.useState<string | null>(null);
@@ -2110,12 +2092,13 @@ export function CellCanvas({
         !event.ctrlKey &&
         !event.altKey
       ) {
-        // F lifts the held card, or the two held cards side by side.
-        const held = store.getSelection().cardIds;
+        // F opens the held card in the Stage, or the two held cards side by side.
+        const held = [...store.getSelection().cardIds];
         const [first] = held;
-        if (first === undefined || held.size > 2) return;
+        if (first === undefined || held.length > 2) return;
+        if (!onOpenInStageRef.current) return;
         event.preventDefault();
-        focusCard(first);
+        openCardsInStage(held);
         return;
       }
       if (event.key !== "Backspace" && event.key !== "Delete") return;
@@ -2138,7 +2121,7 @@ export function CellCanvas({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [clearSelection, dispatch, focusCard, store]);
+  }, [clearSelection, dispatch, openCardsInStage, store]);
 
   React.useEffect(() => {
     if (!exposeDebugApi) return;
@@ -2340,19 +2323,9 @@ export function CellCanvas({
       />
     ) : null;
 
-  /**
-   * One card on the canvas, or, given `focusCells`, its copy in the focus
-   * view: at the pane's size, held, with no drag, ports, resize or removal.
-   * While a card is focused its canvas copy is not drawn; the focus view
-   * holds it.
-   */
-  const renderCard = (
-    card: CellCardModel,
-    focusCells?: { widthCells: number; heightCells: number },
-  ) => {
-    const focused = focusCells !== undefined;
-    const hiddenByFocus = !focused && focusedCardIds.includes(card.id);
-    if (hiddenByFocus) return null;
+  /** One card on the canvas. */
+  const renderCard = (card: CellCardModel) => {
+    const focused = false;
     const isMoving = !focused && movingCardIds.has(card.id);
     const remotePosition = focused
       ? undefined
@@ -2404,16 +2377,7 @@ export function CellCanvas({
         ? hotPortKey
         : null;
     const surface = surfaceById[card.id];
-    let resolvedCard = editable ? card : { ...card, resizable: false };
-    if (focusCells) {
-      resolvedCard = {
-        ...card,
-        ...focusCells,
-        col: 0,
-        row: 0,
-        resizable: false,
-      };
-    }
+    const resolvedCard = editable ? card : { ...card, resizable: false };
 
     if (!surface) return null;
 
@@ -2427,7 +2391,7 @@ export function CellCanvas({
           onResizeEnd: editable ? onResizeEnd : undefined,
           onRemove: editable ? onRemoveSingleCard : undefined,
           onConnectPorts: editable && onConnect ? openPortChooser : undefined,
-          onFocusCard: focusCard,
+          onFocusCard: onOpenInStage ? openCardInStage : undefined,
           onTitleClick:
             editable && surface.kind === "operator" ? onSwapCard : undefined,
           titleHidden: card.id === swappingCardId,
@@ -2504,7 +2468,13 @@ export function CellCanvas({
             merging={
               !focused && mergeTarget !== null && draggedCardId === card.id
             }
-            onInspect={onArtifactInspect}
+            onInspect={
+              onArtifactInspect ??
+              (onOpenInStage ? (id) => openCardsInStage([id]) : undefined)
+            }
+            onRequestOpenInStage={
+              onOpenInStage ? () => openCardsInStage([card.id]) : undefined
+            }
             onDownload={onArtifactDownload}
             onSaveToLibrary={onArtifactSaveToLibrary}
             onEdit={editable ? onArtifactEdit : undefined}
@@ -2520,9 +2490,7 @@ export function CellCanvas({
             onUngroup={editable ? onUngroupArtifactCard : undefined}
             onImageLoad={onArtifactImageLoad}
             inlineEditingCardId={
-              editable && !hiddenByFocus && inlineEditingCardId === card.id
-                ? card.id
-                : null
+              editable && inlineEditingCardId === card.id ? card.id : null
             }
             onSetInlineEditingCardId={
               editable ? onSetInlineEditingCardId : undefined
@@ -2551,9 +2519,7 @@ export function CellCanvas({
             onTextChange={editable ? onAnnotationTextChange : undefined}
             onTitleChange={editable ? onAnnotationTitleChange : undefined}
             inlineEditingCardId={
-              editable && !hiddenByFocus && inlineEditingCardId === card.id
-                ? card.id
-                : null
+              editable && inlineEditingCardId === card.id ? card.id : null
             }
             onSetInlineEditingCardId={
               editable ? onSetInlineEditingCardId : undefined
@@ -2726,7 +2692,10 @@ export function CellCanvas({
               onClose={closeSequence}
               onPreferredVisibleCountChange={setSpreadVisibleCount}
               onMove={editable && onMoveCards ? moveSpreadSequence : undefined}
-              onInspect={onArtifactInspect}
+              onInspect={
+                onArtifactInspect ??
+                (onOpenInStage ? (id) => openCardsInStage([id]) : undefined)
+              }
               onReorder={
                 editable &&
                 openSequenceIsArtifactSequence &&
@@ -2779,24 +2748,6 @@ export function CellCanvas({
       </div>
       {/* Outside the root: a press on its portalled backdrop must not pan. */}
       {portChooser}
-      <CellFocusView
-        cards={focusedCardIds.flatMap((id) => {
-          const card = graph.cards.find((candidate) => candidate.id === id);
-          return card ? [card] : [];
-        })}
-        candidates={graph.cards.filter((card) => surfaceById[card.id])}
-        fitFor={(card) => {
-          const surface = surfaceById[card.id];
-          if (!surface) return { capWidth: true, fillHeight: false };
-          return focusFitFor({
-            kind: surface.kind,
-            previewKind:
-              surface.kind === "artifact" ? surface.previewKind : undefined,
-          });
-        }}
-        renderCard={renderCard}
-        onChange={setFocusedCardIds}
-      />
     </CellCanvasProvider>
   );
 }

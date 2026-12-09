@@ -58,8 +58,15 @@ export const shell = {
     "That graph is no longer in this project. Showing the first graph instead.",
 
   "mode.canvas": "Canvas",
-  "mode.review": "Review",
+  "mode.view": "View",
   "mode.label": "Mode",
+
+  "stage.backToCanvas": "Back to canvas",
+  "stage.splitRight": "Split right",
+  "stage.splitDown": "Split down",
+  "stage.maximize": "Maximize",
+  "stage.restore": "Restore",
+  "stage.closePane": "Close pane",
 
   "history.title": "Version history",
   "history.auto": "Saved automatically",

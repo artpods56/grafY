@@ -1,0 +1,366 @@
+// @vitest-environment jsdom
+
+import * as React from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  PaneSourcePicker,
+  samePaneSource,
+  type PaneSourceOption,
+} from "./PaneSourcePicker";
+import { StageHost, type StageHostProps } from "./StageHost";
+import type { PaneSource, StageView } from "./stage-types";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const roots: ReturnType<typeof createRoot>[] = [];
+
+afterEach(() => {
+  React.act(() => {
+    for (const root of roots.splice(0)) root.unmount();
+  });
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
+
+function mount(element: React.ReactElement): HTMLElement {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  React.act(() => root.render(element));
+  return container;
+}
+
+function staticHost(element: React.ReactElement): HTMLElement {
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(element);
+  return host;
+}
+
+const single: StageView = {
+  id: "view",
+  title: "Parish registers",
+  root: { kind: "leaf", paneId: "a" },
+  panes: { a: { id: "a", source: { kind: "card", cardId: "card-a" } } },
+  activePaneId: "a",
+  maximizedPaneId: null,
+  coordinator: null,
+};
+
+const pair: StageView = {
+  ...single,
+  root: {
+    kind: "split",
+    id: "s",
+    axis: "row",
+    ratio: 0.5,
+    first: { kind: "leaf", paneId: "a" },
+    second: { kind: "leaf", paneId: "b" },
+  },
+  panes: {
+    ...single.panes,
+    b: { id: "b", source: { kind: "node", nodeId: "n" } },
+  },
+};
+
+function hostProps(overrides: Partial<StageHostProps> = {}): StageHostProps {
+  return {
+    view: single,
+    compact: false,
+    onCloseStage: vi.fn(),
+    onActivatePane: vi.fn(),
+    onResizeSplit: vi.fn(),
+    renderPane: (pane) => <p data-body={pane.id}>{pane.id}</p>,
+    ...overrides,
+  };
+}
+
+function pressEscape(target: EventTarget = document.body) {
+  const event = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  React.act(() => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+
+describe("StageHost", () => {
+  it("draws its own bar with Back, the title and no count for one pane", () => {
+    const host = staticHost(<StageHost {...hostProps()} />);
+    const section = host.querySelector("section");
+    expect(section?.getAttribute("data-stage-host")).toBe("true");
+    expect(section?.getAttribute("aria-label")).toBe("Parish registers");
+    expect(host.querySelector("[data-stage-title]")?.textContent).toBe(
+      "Parish registers",
+    );
+    expect(host.querySelector("[data-stage-pane-count]")).toBeNull();
+    expect(
+      host.querySelector('button[aria-label="Back to canvas"]'),
+    ).not.toBeNull();
+    expect(host.querySelector('[data-body="a"]')).not.toBeNull();
+  });
+
+  it("falls back to View, counts panes, and draws bar actions", () => {
+    const host = staticHost(
+      <StageHost
+        {...hostProps({
+          view: { ...pair, title: undefined },
+          barActions: <button type="button">Split</button>,
+        })}
+      />,
+    );
+    expect(host.querySelector("[data-stage-title]")?.textContent).toBe("View");
+    expect(host.querySelector("[data-stage-pane-count]")?.textContent).toBe(
+      "2 panes",
+    );
+    expect(host.querySelector("[data-stage-bar]")?.textContent).toContain(
+      "Split",
+    );
+    expect(host.querySelectorAll('[role="separator"]')).toHaveLength(1);
+  });
+
+  it("closes the Stage from Back", () => {
+    const onCloseStage = vi.fn();
+    const container = mount(<StageHost {...hostProps({ onCloseStage })} />);
+    React.act(() => {
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Back to canvas"]',
+        )!
+        .click();
+    });
+    expect(onCloseStage).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws a coordinator's header, banners and footer in place of its bar", () => {
+    const host = staticHost(
+      <StageHost
+        {...hostProps({
+          header: <div data-testid="review-header">Review</div>,
+          banners: <div role="status">Someone else saved</div>,
+          footer: <nav aria-label="Pages">1 2 3</nav>,
+          barActions: <button type="button">Split</button>,
+        })}
+      />,
+    );
+    expect(host.querySelector("[data-stage-bar]")).toBeNull();
+    expect(
+      host.querySelector("[data-stage-header] [data-testid=review-header]"),
+    ).not.toBeNull();
+    expect(host.querySelector("[data-stage-banners]")?.textContent).toBe(
+      "Someone else saved",
+    );
+    expect(host.querySelector("[data-stage-footer] nav")).not.toBeNull();
+    expect(host.textContent).not.toContain("Split");
+  });
+
+  it("closes on Escape, but not from a field", () => {
+    const onCloseStage = vi.fn();
+    const container = mount(
+      <StageHost
+        {...hostProps({
+          onCloseStage,
+          renderPane: () => <input aria-label="Name" />,
+        })}
+      />,
+    );
+    pressEscape(container.querySelector("input")!);
+    expect(onCloseStage).not.toHaveBeenCalled();
+    const event = pressEscape();
+    expect(onCloseStage).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("restores a maximized pane before closing", () => {
+    const onCloseStage = vi.fn();
+    const onToggleMaximize = vi.fn();
+    mount(
+      <StageHost
+        {...hostProps({
+          view: { ...pair, maximizedPaneId: "b" },
+          onCloseStage,
+          onToggleMaximize,
+        })}
+      />,
+    );
+    pressEscape();
+    expect(onToggleMaximize).toHaveBeenCalledWith("b");
+    expect(onCloseStage).not.toHaveBeenCalled();
+  });
+
+  it("leaves Escape to a coordinator that owns it", () => {
+    const onCloseStage = vi.fn();
+    mount(
+      <StageHost {...hostProps({ onCloseStage, disableEscapeClose: true })} />,
+    );
+    const event = pressEscape();
+    expect(onCloseStage).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+const ref = {
+  artifact_id: "11111111-1111-1111-1111-111111111111",
+  artifact_type: "table.rows",
+  schema_version: 1,
+  content_hash: "abc",
+};
+
+describe("samePaneSource", () => {
+  const cases: readonly [PaneSource, PaneSource, PaneSource][] = [
+    [
+      { kind: "output", nodeId: "n", port: "out" },
+      { kind: "output", nodeId: "n", port: "out", historyId: null },
+      { kind: "output", nodeId: "n", port: "out", historyId: "h1" },
+    ],
+    [
+      { kind: "card", cardId: "c" },
+      { kind: "card", cardId: "c" },
+      { kind: "card", cardId: "d" },
+    ],
+    [
+      { kind: "artifact", ref, title: "Rows" },
+      { kind: "artifact", ref: { ...ref }, title: "Renamed" },
+      { kind: "artifact", ref: { ...ref, schema_version: 2 } },
+    ],
+    [
+      { kind: "node", nodeId: "n" },
+      { kind: "node", nodeId: "n" },
+      { kind: "node", nodeId: "m" },
+    ],
+    [
+      { kind: "review-slot", role: "source" },
+      { kind: "review-slot", role: "source" },
+      { kind: "review-slot", role: "output" },
+    ],
+    [
+      { kind: "decision-queue", nodeId: "n" },
+      { kind: "decision-queue", nodeId: "n" },
+      { kind: "decision-queue", nodeId: "m" },
+    ],
+  ];
+
+  it.each(cases)("matches %o by identity", (source, same, other) => {
+    expect(samePaneSource(source, same)).toBe(true);
+    expect(samePaneSource(source, other)).toBe(false);
+  });
+
+  it("never matches across kinds or against nothing", () => {
+    expect(
+      samePaneSource(
+        { kind: "node", nodeId: "n" },
+        {
+          kind: "decision-queue",
+          nodeId: "n",
+        },
+      ),
+    ).toBe(false);
+    expect(samePaneSource({ kind: "card", cardId: "c" }, null)).toBe(false);
+    expect(samePaneSource(undefined, undefined)).toBe(false);
+  });
+});
+
+const options: readonly PaneSourceOption[] = [
+  {
+    id: "card-1",
+    group: "cards",
+    label: "Map of the parish",
+    source: { kind: "card", cardId: "c1" },
+  },
+  {
+    id: "out-1",
+    group: "outputs",
+    label: "Transcription",
+    detail: "Text value",
+    source: { kind: "output", nodeId: "n1", port: "text" },
+  },
+  {
+    id: "step-1",
+    group: "steps",
+    label: "OCR",
+    source: { kind: "node", nodeId: "n1" },
+  },
+];
+
+function openPicker(element: React.ReactElement) {
+  const container = mount(element);
+  React.act(() => {
+    container.querySelector<HTMLButtonElement>("button")!.click();
+  });
+  const menu = document.body.querySelector<HTMLElement>('[role="menu"]');
+  if (!menu) throw new Error("The picker did not open");
+  return menu;
+}
+
+describe("PaneSourcePicker", () => {
+  it("draws only its trigger while closed", () => {
+    const host = staticHost(
+      <PaneSourcePicker
+        trigger={<button type="button">Show…</button>}
+        options={options}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(host.textContent).toBe("Show…");
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("groups options as Outputs, Cards, Steps and checks the current one", () => {
+    const menu = openPicker(
+      <PaneSourcePicker
+        trigger={<button type="button">Show…</button>}
+        options={options}
+        currentSource={{ kind: "card", cardId: "c1" }}
+        onSelect={vi.fn()}
+      />,
+    );
+    const groups = [...menu.querySelectorAll("[data-pane-source-group]")];
+    expect(groups.map((g) => g.getAttribute("data-pane-source-group"))).toEqual(
+      ["outputs", "cards", "steps"],
+    );
+    expect(groups[0]?.textContent).toContain("Outputs");
+    expect(groups[0]?.textContent).toContain("Text value");
+    const checked = [
+      ...menu.querySelectorAll('[role="menuitemradio"][aria-checked="true"]'),
+    ];
+    expect(checked.map((item) => item.textContent)).toEqual([
+      "Map of the parish",
+    ]);
+  });
+
+  it("reports the picked source", () => {
+    const onSelect = vi.fn();
+    const menu = openPicker(
+      <PaneSourcePicker
+        trigger={<button type="button">Split right</button>}
+        options={options}
+        onSelect={onSelect}
+      />,
+    );
+    const item = [
+      ...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+    ].find((row) => row.textContent === "OCR")!;
+    React.act(() => item.click());
+    expect(onSelect).toHaveBeenCalledWith({ kind: "node", nodeId: "n1" });
+  });
+
+  it("says so when there is nothing to pick", () => {
+    const menu = openPicker(
+      <PaneSourcePicker
+        trigger={<button type="button">Show…</button>}
+        options={[]}
+        onSelect={vi.fn()}
+        emptyLabel="No outputs yet"
+      />,
+    );
+    expect(menu.querySelector("[data-pane-source-empty]")?.textContent).toBe(
+      "No outputs yet",
+    );
+  });
+});

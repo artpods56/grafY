@@ -56,9 +56,7 @@ import {
 export interface TiffRegionsEditControlsProps {
   state: TiffTextRegionsEditorState;
   dispatch: React.Dispatch<TiffTextRegionsEditorAction>;
-  /** True when rendered inside the fullscreen WorkbenchModal, false on the inline canvas card. */
-  inModal: boolean;
-  /** False when this card is currently behind an open fullscreen modal, so document shortcuts only fire once. */
+  /** False while another surface should own the document keys. */
   shortcutsActive: boolean;
   saving: boolean;
   error: string | null;
@@ -66,13 +64,9 @@ export interface TiffRegionsEditControlsProps {
   onClose: () => void;
 }
 
-/**
- * The rail's icon step. A modal has the room for `xs` (22px); a card floats over a
- * scan whose own details are worth more than the toolbox, so it takes `2xs` (20px),
- * the kit's furniture step.
- */
-const RAIL_ICON_SIZE = { modal: 15, card: 13 } as const;
-const RAIL_CONTROL_SIZE = { modal: "xs", card: "2xs" } as const;
+/** A card's rail floats over the scan, so it takes the kit's `2xs` furniture step. */
+const RAIL_ICON_SIZE = 13;
+const RAIL_CONTROL_SIZE = "2xs" as const;
 
 const s = stylex.create({
   rail: {
@@ -461,7 +455,6 @@ function regionToolRail(
 export function TiffRegionsEditControls({
   state,
   dispatch,
-  inModal,
   shortcutsActive,
   saving,
   error,
@@ -490,10 +483,8 @@ export function TiffRegionsEditControls({
   const selected = multi ? null : selectedRegion(state);
   const eraserHint =
     state.mode === "eraser" && state.selectedRegions.length === 0;
-  const iconSize = inModal ? RAIL_ICON_SIZE.modal : RAIL_ICON_SIZE.card;
-  const controlSize = inModal
-    ? RAIL_CONTROL_SIZE.modal
-    : RAIL_CONTROL_SIZE.card;
+  const iconSize = RAIL_ICON_SIZE;
+  const controlSize = RAIL_CONTROL_SIZE;
   const rail = stylex.props(s.rail);
 
   const closeDiscardPrompt = React.useCallback(
@@ -729,8 +720,8 @@ type ShortcutSource = {
  *
  * They live on the document because the tools are not focusable in order — a person
  * is dragging a vertex, not tabbing through a form — and they listen only while this
- * surface is the frontmost one, so a card behind a fullscreen modal cannot answer the
- * same `⌘Z` twice. Anything typed into a field is none of its business.
+ * surface is the one that should answer them. Anything typed into a field is none
+ * of its business.
  */
 function useRegionEditShortcuts({
   active,

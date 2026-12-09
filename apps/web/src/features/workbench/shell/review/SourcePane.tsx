@@ -70,10 +70,13 @@ export const paneStyles = stylex.create({
 export function SourcePane({
   view,
   onShowEarlier,
+  windowControls,
 }: {
   view: ReviewView;
   /** Compare is on: brings the earlier output back in the scan's place. */
   onShowEarlier?: () => void;
+  /** Stage split, maximize and close, drawn with this pane's own actions. */
+  windowControls?: React.ReactNode;
 }) {
   const entry = view.entryAt(view.state.index);
   const level = view.levels.find(
@@ -131,10 +134,15 @@ export function SourcePane({
         ) : undefined
       }
       headerActions={
-        onShowEarlier ? (
-          <Button variant="ghost" size="xs" onClick={onShowEarlier}>
-            {t("review.compare.earlier")}
-          </Button>
+        onShowEarlier || windowControls ? (
+          <>
+            {onShowEarlier ? (
+              <Button variant="ghost" size="xs" onClick={onShowEarlier}>
+                {t("review.compare.earlier")}
+              </Button>
+            ) : null}
+            {windowControls}
+          </>
         ) : undefined
       }
     >

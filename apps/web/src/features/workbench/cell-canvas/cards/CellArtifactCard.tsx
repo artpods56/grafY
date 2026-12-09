@@ -757,13 +757,15 @@ export interface CellArtifactCardProps
     imageUrl: string,
     size: { width: number; height: number },
   ) => void;
+  /** Opens a scan in the Stage. TIFF previews show the button when this is set. */
+  onRequestOpenInStage?: () => void;
   /**
    * False when the person can neither read nor act on the card — it sits
    * outside the canvas viewport and its margin, or the zoom leaves its plate
    * too small to read — so the heavy live previews (an interactive map, a
    * tile-served scan) stay unmounted and the plate draws its static preview
    * instead. Held, focused and dragged cards are always live. Defaults to
-   * true; the focus view and spread faces always render live.
+   * true; a spread face always renders live.
    */
   livePreview?: boolean;
 }
@@ -931,9 +933,9 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         "data-stack-rebound": rebounding ? "true" : "false",
       }}
       behindPlate={
-        // Drawn for every picture, so a back that leaves can fold away. The
-        // focus view steps through the items instead; its backs would fill
-        // the whole pane and show through the glass around a fitted picture.
+        // Drawn for every picture, so a back that leaves can fold away. A
+        // reading-size copy steps through the items instead; its backs would
+        // fill the pane and show through the glass around a fitted picture.
         stackable && !props.focused ? (
           <ArtifactStackBacks
             card={card}
@@ -976,6 +978,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         inlineEditingCardId={props.inlineEditingCardId}
         onSetInlineEditingCardId={props.onSetInlineEditingCardId}
         onInlineArtifactSaved={props.onInlineArtifactSaved}
+        onRequestOpenInStage={props.onRequestOpenInStage}
         textEditHeader={textEditHeader}
       />
     </CellCardShell>
@@ -1795,12 +1798,13 @@ export function ArtifactPlatePreview({
   onInlineArtifactSaved,
   onRequestDialogEdit,
   onConvertToSchemaBuilder,
+  onRequestOpenInStage,
   textEditHeader = null,
 }: {
   card: CellArtifactCardProps["card"];
   surface: ArtifactCardSurfaceData;
   selected: boolean;
-  /** True when rendered inside `CellFocusView`. */
+  /** True on a reading-size copy. The canvas copy leaves this false. */
   focused?: boolean;
   /**
    * Punched text/data cards inset each side that carries a port so content
@@ -1822,6 +1826,7 @@ export function ArtifactPlatePreview({
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
+  onRequestOpenInStage?: () => void;
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
@@ -1869,6 +1874,7 @@ export function ArtifactPlatePreview({
           onInlineArtifactSaved={onInlineArtifactSaved}
           onRequestDialogEdit={onRequestDialogEdit}
           onConvertToSchemaBuilder={onConvertToSchemaBuilder}
+          onRequestOpenInStage={onRequestOpenInStage}
           textEditHeader={textEditHeader}
         />
       </div>
@@ -1899,6 +1905,7 @@ function ArtifactPreview({
   onInlineArtifactSaved,
   onRequestDialogEdit,
   onConvertToSchemaBuilder,
+  onRequestOpenInStage,
   textEditHeader,
 }: {
   card: CellArtifactCardProps["card"];
@@ -1918,6 +1925,7 @@ function ArtifactPreview({
   interaction?: ArtifactViewerInteractionContext;
   onRequestDialogEdit?: () => void;
   onConvertToSchemaBuilder?: () => void;
+  onRequestOpenInStage?: () => void;
   onImageLoad?: (
     imageUrl: string,
     size: { width: number; height: number },
@@ -1975,6 +1983,7 @@ function ArtifactPreview({
               artifactId={artifact.artifact_id}
               name={alt}
               selection={surface.tiffWindow?.selection}
+              onRequestOpenInStage={onRequestOpenInStage}
               onSize={(width, height) =>
                 onImageLoad?.(
                   imageThumbnailUrl(
@@ -2072,6 +2081,7 @@ function ArtifactPreview({
             onSaveArtifact={(nextRef) =>
               onInlineArtifactSaved?.(card.id, nextRef)
             }
+            onRequestOpenInStage={onRequestOpenInStage}
             onSize={
               scanId
                 ? (width, height) =>

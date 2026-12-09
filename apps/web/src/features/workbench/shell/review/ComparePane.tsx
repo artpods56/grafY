@@ -145,9 +145,12 @@ function DiffText({
 export function ComparePane({
   view,
   onShowSource,
+  windowControls,
 }: {
   view: ReviewView;
   onShowSource?: () => void;
+  /** Stage split, maximize and close, drawn in this pane's header. */
+  windowControls?: React.ReactNode;
 }) {
   const compare = view.compare;
   if (!compare) return null;
@@ -206,6 +209,7 @@ export function ComparePane({
             {t("review.source")}
           </Button>
         ) : null}
+        {windowControls}
       </div>
       <div {...stylex.props(paneStyles.body)}>{body}</div>
     </section>

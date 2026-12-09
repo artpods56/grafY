@@ -28,6 +28,7 @@ const AREAS = new Set([
   "history",
   "canvas",
   "selection",
+  "stage",
   "picker",
   "engine",
   "key",

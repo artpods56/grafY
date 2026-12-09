@@ -239,7 +239,6 @@ import {
   type DeleteSnapshot,
 } from "../commands/delete-undo";
 import { useOutputPortClick } from "./output-port-click";
-import { useFocusRoute } from "./use-focus-route";
 import type { CanvasScene } from "./useCanvasScene";
 import type { ShellUi } from "../session/useShellUi";
 import {
@@ -343,23 +342,12 @@ export interface CanvasControllerInput {
   look: NonNullable<CellCanvasProps["look"]>;
   routing: CellCanvasProps["routing"];
   updateConfig: (nodeId: string, name: string, value: unknown) => void;
-  /**
-   * Opens Review of a step's output when Review reads it (§8.1); returns
-   * whether it did. Gets whether focus pushed the entry it is open on, which
-   * Review takes over (§2.3 rule 2).
-   */
-  openReview?: (
-    stepId: string,
-    output: CellExecutionAppendixOutput,
-    focusOwnsEntry: boolean,
-  ) => boolean;
+  /** Opens Review of a step's output when Review reads it (§8.1). */
+  openReview?: (stepId: string, output: CellExecutionAppendixOutput) => boolean;
   /** Opens Review in the editor at one item of a step's output (§8.1). */
-  openReviewToEdit?: (
-    stepId: string,
-    port: string,
-    index: number,
-    focusOwnsEntry: boolean,
-  ) => boolean;
+  openReviewToEdit?: (stepId: string, port: string, index: number) => boolean;
+  /** Opens the held cards or steps in the Stage. */
+  onOpenInStage?: (ids: readonly string[]) => void;
 }
 
 /**
@@ -426,6 +414,7 @@ export function useCanvasController({
   updateConfig,
   openReview,
   openReviewToEdit,
+  onOpenInStage,
 }: CanvasControllerInput) {
   const {
     authoredDocumentRef,
@@ -2723,10 +2712,7 @@ export function useCanvasController({
     setArtifactEditor,
     setInlineEditingCardId,
     duplicateArtifactCard,
-    openReviewToEdit: openReviewToEdit
-      ? (stepId, port, index) =>
-          openReviewToEdit(stepId, port, index, focusRoute.ownsEntry())
-      : undefined,
+    openReviewToEdit,
   });
 
   // --- Clean-up and its undo ---------------------------------------------------
@@ -3183,8 +3169,6 @@ export function useCanvasController({
         }
       : undefined;
 
-  const focusRoute = useFocusRoute();
-  const { focusedCardIds, setFocusedCardIds } = focusRoute;
   const schemaBuilderConversion = useSchemaBuilderConversion({
     workspaceId,
     spec: registry?.nodes.find(
@@ -3201,7 +3185,6 @@ export function useCanvasController({
     commitArtifactViewers,
     selectOnly: canvasSelection.selectOnly,
     onConverted: (cardId) => {
-      if (focusedCardIds.includes(cardId)) setFocusedCardIds([]);
       setInlineEditingCardId((current) =>
         current === cardId ? null : current,
       );
@@ -3209,24 +3192,13 @@ export function useCanvasController({
     toastManager,
   });
   const sceneCards = cellScene?.graph.cards ?? null;
-  // A row clicked while focus is open is the focused copy's: focus closes
-  // (one Back over its entry) and the card it reveals is on the canvas.
-  const closeFocusBeforeReveal = React.useCallback(() => {
-    const open = focusedCardIds.some((id) =>
-      sceneCards?.some((card) => card.id === id),
-    );
-    if (open) setFocusedCardIds([]);
-  }, [focusedCardIds, sceneCards, setFocusedCardIds]);
   const onOutputPortClick = useOutputPortClick({
     artifactViewers,
     cards: sceneCards,
     canvasSelection,
     cellCanvasHandle,
     placeOutputCard,
-    beforeReveal: closeFocusBeforeReveal,
-    openReview: openReview
-      ? (stepId, output) => openReview(stepId, output, focusRoute.ownsEntry())
-      : undefined,
+    openReview,
   });
 
   const canvasProps: CanvasHostCanvasProps | null = cellScene
@@ -3245,8 +3217,7 @@ export function useCanvasController({
         getFitObstacles: fitObstacles,
         exposeDebugApi: process.env.NODE_ENV !== "production",
         onHandleReady: setCellCanvasHandle,
-        focusedCardIds,
-        onFocusChange: setFocusedCardIds,
+        onOpenInStage,
         onViewportZoomChange: setViewportZoom,
         onMoveCards: moveCellCards,
         onDragCardsProgress,
@@ -3420,8 +3391,6 @@ export function useCanvasController({
 
   return {
     canvasProps,
-    /** `?focus=`: what the canvas's focus view shows, and its one writer. */
-    focus: focusRoute,
     discovery,
     pipeInspector,
     canvasCenter,

@@ -5,12 +5,11 @@ import * as React from "react";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { t } from "@/lib/i18n";
 
-export type WorkbenchMode = "canvas" | "review";
+export type WorkbenchMode = "canvas" | "view";
 
 /**
- * The project bar's `Canvas | Review` switch (§4 F1 item 5, Alt+R). Review
- * opens the last output reviewed in this Graph, or the first reviewable one
- * (§8.1); Canvas closes Review.
+ * The project bar's `Canvas | View` switch (§4 F1 item 5, Alt+R). View
+ * opens the stage for this Graph. Canvas closes it.
  */
 export function ModeSwitch({
   mode,
@@ -27,7 +26,7 @@ export function ModeSwitch({
       onValueChange={onChange}
       options={[
         { value: "canvas", label: t("mode.canvas") },
-        { value: "review", label: t("mode.review") },
+        { value: "view", label: t("mode.view") },
       ]}
     />
   );

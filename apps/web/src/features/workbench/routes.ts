@@ -27,6 +27,18 @@ export const REVIEW_COMPARE_PARAM = "compare";
 /** An output history entry id: Review shows that output, read-only. */
 export const REVIEW_HISTORY_PARAM = "history";
 
+/**
+ * Legacy `?focus=` value. Stage reads it so an old link still opens one or
+ * two cards or steps.
+ */
+export const FOCUS_PARAM = "focus";
+/** Pane sources (`?pane=`), repeated or comma-separated. */
+export const STAGE_PANE_PARAM = "pane";
+/** Split tree (`?layout=`). Omitted for one pane or a default row of two. */
+export const STAGE_LAYOUT_PARAM = "layout";
+/** Panes beside Review's source and output (`?extra=`). */
+export const STAGE_EXTRA_PARAM = "extra";
+
 /** One output of one step, and the 1-based item Review shows. */
 export interface ReviewAddress {
   readonly graphId?: string | null;

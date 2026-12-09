@@ -11,8 +11,9 @@ import {
 import type { CommandSpec } from "../types";
 
 /**
- * Review mode (§8.2 Keys, §6.2 Mode and panels). `mode.review` (Alt+R)
- * toggles Canvas and Review from anywhere in the Project frame. The reader's
+ * View mode (§8.2 Keys, §6.2 Mode and panels). `mode.review` (Alt+R)
+ * toggles Canvas and View from anywhere in the Project frame. The id stays
+ * `mode.review` so the shortcut bindings keep working. The reader's
  * own keys (J/→, K/←, X, E, ⌘S, ⌘↵ while editing, Esc) are dispatched by
  * `ReviewMode` while it is open, so
  * they never reach the canvas; they are listed here for the shortcuts dialog.
@@ -21,7 +22,7 @@ import type { CommandSpec } from "../types";
 export const reviewCommands = [
   {
     id: "mode.review",
-    labelKey: "mode.review",
+    labelKey: "mode.view",
     icon: BookOpenCheck,
     shortcut: { code: "KeyR", alt: true },
     surfaces: ["kbd"],

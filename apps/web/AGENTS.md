@@ -40,11 +40,22 @@ This version has breaking changes — APIs, conventions, and file structure may 
   or the Hand tool is on, a pan cover (z 7, over the cards' overlays at 6) takes
   every press on the canvas, so a control that must stay usable then belongs in
   the canvas chrome (z 10).
-- The focus view (`cell-canvas/CellFocusView.tsx`) draws a card a second time
-  through `renderCard(card, focusCells)`, at col/row 0 with the pane's size, held,
-  and with no drag, wiring, resize or remove handlers; its ports still draw. Anything a card kind does
-  with its world position or with a canvas-only gesture (a sequence spread)
-  must be skipped when `focused` is set.
+- `F`, Inspect, and fullscreen open the artifact card or the step in the Stage
+  (`shell/stage/`, from Canvas | View). `CellFocusView` and the private TIFF
+  fullscreen modal are gone. A new inspection opens in the Stage.
+- `SplitTreeRenderer` lays panes out from `layoutSplitTree` as one flat keyed
+  list, and hides a pane that is not shown with `display: none`. Splitting,
+  closing a sibling, maximizing, or switching desktop and compact must leave
+  the pane mounted: MapLibre and OpenSeadragon keep their zoom and scroll.
+  A grid nested per split remounts them.
+- Inside `PaneShell`, a viewer publishes chrome with `usePaneChrome`
+  (`artifacts/presentation/pane-chrome-context.tsx`) into `headerTools`,
+  `subHeader`, `toolRail`, `inspector`, and `viewportBar`. On a canvas card
+  there is no pane, so `usePaneChrome` returns `false` and the viewer keeps
+  its card controls.
+- `artifacts/presentation/metadata.ts` imports no React and no DOM.
+  `selection-links-reducer`, `cell-artifact-adapter`, and `reviewable` share
+  it. A React import there cycles those modules.
 
 <!-- END:grafy-workbench-rules -->
 

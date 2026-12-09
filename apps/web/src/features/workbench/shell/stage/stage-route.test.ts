@@ -1,0 +1,335 @@
+import { describe, expect, it } from "vitest";
+
+import { hrefWithParams } from "@/lib/url/history-param";
+
+import {
+  parseStageUrl,
+  planStageUrlWrite,
+  serializeStageUrl,
+} from "./stage-route";
+import type { StageView } from "./stage-types";
+
+const ORIGIN = "http://grafy.invalid";
+const START = `${ORIGIN}/workspaces/t/projects/p?graph=g1`;
+
+function params(search: string): URLSearchParams {
+  return new URLSearchParams(search);
+}
+
+function apply(href: string, view: StageView | null): string {
+  return hrefWithParams(href, serializeStageUrl(view));
+}
+
+function parseApplied(
+  href: string,
+  resolve?: (id: string) => "card" | "node",
+): StageView | null {
+  return parseStageUrl(new URL(href, ORIGIN).searchParams, resolve);
+}
+
+function roundTrip(
+  search: string,
+  resolve?: (id: string) => "card" | "node",
+): StageView | null {
+  const first = parseStageUrl(params(search), resolve);
+  return parseApplied(apply(START, first), resolve);
+}
+
+describe("parseStageUrl", () => {
+  it("round-trips one pane and a default row of two through the history helper", () => {
+    const single = parseStageUrl(params("pane=card:a"));
+    expect(single).toMatchObject({
+      id: "stage",
+      activePaneId: "p0",
+      maximizedPaneId: null,
+      coordinator: null,
+      root: { kind: "leaf", paneId: "p0" },
+    });
+    expect(single?.panes.p0?.source).toEqual({ kind: "card", cardId: "a" });
+    expect(serializeStageUrl(single).pane).toBe("card:a");
+    expect(serializeStageUrl(single).layout).toBeNull();
+    expect(roundTrip("pane=card:a")).toEqual(single);
+
+    const pair = parseStageUrl(params("pane=card:a,node:b"));
+    expect(pair?.root).toMatchObject({
+      kind: "split",
+      id: "s0",
+      axis: "row",
+      ratio: 0.5,
+      first: { kind: "leaf", paneId: "p0" },
+      second: { kind: "leaf", paneId: "p1" },
+    });
+    expect(pair?.panes.p1?.source).toEqual({ kind: "node", nodeId: "b" });
+    expect(serializeStageUrl(pair).layout).toBeNull();
+    expect(roundTrip("pane=card:a,node:b")).toEqual(pair);
+
+    const repeated = new URLSearchParams();
+    repeated.append("pane", "card:a");
+    repeated.append("pane", "node:b");
+    expect(parseStageUrl(repeated)).toEqual(pair);
+    expect(parseStageUrl(params(repeated.toString()))).toEqual(pair);
+  });
+
+  it("round-trips a column pair and nested rows and columns", () => {
+    const column = parseStageUrl(params("pane=card:a,node:b&layout=c(0,1)"));
+    expect(column?.root).toMatchObject({
+      kind: "split",
+      axis: "col",
+      first: { kind: "leaf", paneId: "p0" },
+      second: { kind: "leaf", paneId: "p1" },
+    });
+    expect(serializeStageUrl(column).layout).toBe("c(0,1)");
+    expect(roundTrip("pane=card:a,node:b&layout=c(0,1)")).toEqual(column);
+    expect(parseStageUrl(params("pane=card:a,node:b&layout=c(0, 1)"))).toEqual(
+      column,
+    );
+
+    const swapped = parseStageUrl(params("pane=card:a,node:b&layout=r(1,0)"));
+    expect(swapped?.root).toMatchObject({
+      first: { kind: "leaf", paneId: "p1" },
+      second: { kind: "leaf", paneId: "p0" },
+    });
+    expect(serializeStageUrl(swapped).layout).toBe("r(1,0)");
+    expect(roundTrip("pane=card:a,node:b&layout=r(1,0)")).toEqual(swapped);
+
+    const three = "pane=card:a,card:b,node:c&layout=c(0,r(1,2))";
+    const nested = parseStageUrl(params(three));
+    expect(nested?.root).toEqual({
+      kind: "split",
+      id: "s0",
+      axis: "col",
+      ratio: 0.5,
+      first: { kind: "leaf", paneId: "p0" },
+      second: {
+        kind: "split",
+        id: "s1",
+        axis: "row",
+        ratio: 0.5,
+        first: { kind: "leaf", paneId: "p1" },
+        second: { kind: "leaf", paneId: "p2" },
+      },
+    });
+    expect(roundTrip(three)).toEqual(nested);
+
+    const four =
+      "pane=card:a,card:b,node:c,output:n:port&layout=r(0,c(1,r(2,3)))";
+    const wide = parseStageUrl(params(four));
+    expect(wide?.panes.p3?.source).toEqual({
+      kind: "output",
+      nodeId: "n",
+      port: "port",
+    });
+    expect(serializeStageUrl(wide).layout).toBe("r(0,c(1,r(2,3)))");
+    expect(roundTrip(four)).toEqual(wide);
+    expect(parseStageUrl(params(four))).toEqual(parseStageUrl(params(four)));
+  });
+
+  it("keeps colons inside ids and reads an artifact, a queue, and a history id", () => {
+    // The value Stage stores. URLSearchParams encodes it again on write and
+    // returns this same string from get(), so %3A is still waiting to be a colon.
+    const search = [
+      "output:n%3A1:p%3A2:h%3A3",
+      "card:a%2Cb",
+      "artifact:art:scalar.text:2",
+      "decision-queue:q%3A1",
+    ].join(",");
+    const query = new URLSearchParams();
+    query.set("pane", search);
+    const view = parseStageUrl(query);
+    expect(view?.panes.p0?.source).toEqual({
+      kind: "output",
+      nodeId: "n:1",
+      port: "p:2",
+      historyId: "h:3",
+    });
+    expect(view?.panes.p1?.source).toEqual({ kind: "card", cardId: "a,b" });
+    expect(view?.panes.p2?.source).toEqual({
+      kind: "artifact",
+      ref: {
+        artifact_id: "art",
+        artifact_type: "scalar.text",
+        schema_version: 2,
+      },
+    });
+    expect(view?.panes.p3?.source).toEqual({
+      kind: "decision-queue",
+      nodeId: "q:1",
+    });
+    expect(serializeStageUrl(view).pane).toBe(search);
+    expect(parseApplied(apply(START, view))).toEqual(view);
+
+    const five = parseStageUrl(
+      params("pane=card:a,card:b,card:c,card:d,card:e"),
+    );
+    expect(Object.keys(five?.panes ?? {})).toEqual(["p0", "p1", "p2", "p3"]);
+  });
+
+  it("opens sequence review, pages, compare, history, and an extra pane", () => {
+    const search =
+      "review=n&output=text&item=3&compare=previous&history=h&extra=card:c";
+    const view = parseStageUrl(params(search));
+    expect(view?.coordinator).toEqual({
+      kind: "sequence-review",
+      nodeId: "n",
+      port: "text",
+      itemIndex: 2,
+      compare: "previous",
+      history: "h",
+    });
+    expect(view?.panes.p0?.source).toEqual({
+      kind: "review-slot",
+      role: "source",
+    });
+    expect(view?.panes.p1?.source).toEqual({
+      kind: "review-slot",
+      role: "output",
+    });
+    expect(view?.panes.p2?.source).toEqual({ kind: "card", cardId: "c" });
+    expect(view?.root).toMatchObject({
+      id: "s0",
+      axis: "row",
+      first: { id: "s1", axis: "row" },
+      second: { kind: "leaf", paneId: "p2" },
+    });
+    expect(serializeStageUrl(view).pane).toBeNull();
+    expect(serializeStageUrl(view).layout).toBeNull();
+    expect(serializeStageUrl(view).extra).toBe("card:c");
+    expect(serializeStageUrl(view).item).toBe("3");
+    expect(roundTrip(search)).toEqual(view);
+
+    const paged = parseStageUrl(params("review=n&output=text"));
+    expect(paged?.coordinator).toMatchObject({ itemIndex: 0, compare: null });
+    expect(roundTrip("review=n&output=text")).toEqual(paged);
+    expect(
+      parseStageUrl(params("review=n&output=text&item=0&compare=&history=")),
+    ).toEqual(paged);
+
+    const ignored = parseStageUrl(
+      params("review=n&output=text&pane=card:ignored"),
+    );
+    expect(ignored?.panes.p2).toBeUndefined();
+    expect(Object.keys(ignored?.panes ?? {})).toEqual(["p0", "p1"]);
+  });
+
+  it("reads a legacy focus link as cards or nodes, at most two", () => {
+    const one = parseStageUrl(params("focus=a"));
+    expect(one?.panes.p0?.source).toEqual({ kind: "card", cardId: "a" });
+    expect(one?.root.kind).toBe("leaf");
+    expect(roundTrip("focus=a")).toEqual(one);
+
+    const classify = (id: string) => (id === "b" ? "node" : "card");
+    const pair = parseStageUrl(params("focus= a ,,a, b ,c"), classify);
+    expect(pair?.panes.p0?.source).toEqual({ kind: "card", cardId: "a" });
+    expect(pair?.panes.p1?.source).toEqual({ kind: "node", nodeId: "b" });
+    expect(pair?.root).toMatchObject({ axis: "row" });
+    expect(roundTrip("focus= a ,,a, b ,c", classify)).toEqual(pair);
+    expect(serializeStageUrl(pair).focus).toBeNull();
+    expect(serializeStageUrl(pair).pane).toBe("card:a,node:b");
+  });
+
+  it("ignores empty and malformed params", () => {
+    expect(parseStageUrl(null)).toBeNull();
+    expect(parseStageUrl(params(""))).toBeNull();
+    expect(parseStageUrl(params("pane="))).toBeNull();
+    expect(parseStageUrl(params("focus="))).toBeNull();
+    expect(parseStageUrl(params("layout=r(0,1)"))).toBeNull();
+    expect(parseStageUrl(params("review=n"))).toBeNull();
+    expect(parseStageUrl(params("output=text"))).toBeNull();
+    expect(parseStageUrl(params("pane=nope"))).toBeNull();
+    expect(parseStageUrl(params("pane=output:only"))).toBeNull();
+    expect(parseStageUrl(params("pane=nope&focus=a"))).toBeNull();
+    expect(parseStageUrl(params("review=n&focus=a"))?.panes.p0?.source).toEqual(
+      { kind: "card", cardId: "a" },
+    );
+
+    const fallback = parseStageUrl(
+      params("pane=bogus,card:a,card:b,card:c&layout=nope"),
+    );
+    expect(fallback).toEqual(
+      parseStageUrl(params("pane=card:a,card:b,card:c&layout=r(0,r(1,2))")),
+    );
+    expect(parseStageUrl(params("pane=card:a,card:b&layout=r(0,0)"))).toEqual(
+      parseStageUrl(params("pane=card:a,card:b")),
+    );
+  });
+
+  it("clears Stage params and leaves the rest of the query", () => {
+    const href = apply(
+      `${START}&review=old&output=old&item=4&focus=a&pane=card:z&layout=r(0,1)&extra=card:e`,
+      null,
+    );
+    expect(href).toBe("/workspaces/t/projects/p?graph=g1");
+    expect(parseApplied(href)).toBeNull();
+
+    const opened = apply(START, parseStageUrl(params("pane=node:n")));
+    const url = new URL(opened, ORIGIN);
+    expect(url.searchParams.get("graph")).toBe("g1");
+    expect(url.searchParams.get("pane")).toBe("node:n");
+    expect(parseApplied(opened)).toEqual(parseStageUrl(params("pane=node:n")));
+  });
+});
+
+describe("planStageUrlWrite", () => {
+  const pane = parseStageUrl(params("pane=card:a"));
+  const review = parseStageUrl(params("review=n&output=text&item=2"));
+
+  function absolute(pathOrHref: string): string {
+    return new URL(pathOrHref, ORIGIN).href;
+  }
+
+  it("pushes to open, replaces to change, and goes back only over its own entry", () => {
+    const open = planStageUrlWrite({
+      href: START,
+      next: pane,
+      ownsEntry: false,
+    });
+    expect(open.kind).toBe("push");
+    if (open.kind !== "push") return;
+    expect(parseApplied(open.url)).toEqual(pane);
+
+    const change = planStageUrlWrite({
+      href: absolute(open.url),
+      next: review,
+      ownsEntry: true,
+    });
+    expect(change.kind).toBe("replace");
+    if (change.kind !== "replace") return;
+    expect(parseApplied(change.url)).toEqual(review);
+
+    expect(
+      planStageUrlWrite({
+        href: absolute(change.url),
+        next: null,
+        ownsEntry: true,
+      }).kind,
+    ).toBe("back");
+    const closed = planStageUrlWrite({
+      href: absolute(change.url),
+      next: null,
+      ownsEntry: false,
+    });
+    expect(closed.kind).toBe("replace");
+    if (closed.kind !== "replace") return;
+    expect(new URL(closed.url, ORIGIN).searchParams.get("graph")).toBe("g1");
+    expect(parseApplied(closed.url)).toBeNull();
+  });
+
+  it("does nothing when the entry already shows that view", () => {
+    const open = planStageUrlWrite({
+      href: START,
+      next: pane,
+      ownsEntry: false,
+    });
+    if (open.kind !== "push") throw new Error("expected a push");
+    expect(
+      planStageUrlWrite({
+        href: absolute(open.url),
+        next: pane,
+        ownsEntry: true,
+      }).kind,
+    ).toBe("none");
+    expect(
+      planStageUrlWrite({ href: START, next: null, ownsEntry: false }).kind,
+    ).toBe("none");
+  });
+});

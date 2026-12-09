@@ -1,8 +1,7 @@
 /**
  * One URL query parameter owned by one writer, through the native History API
- * (which Next keeps in step with `useSearchParams`). The shell's `focus`,
- * `review` and `settings` params all follow the same rules, generalised from
- * `use-card-focus.ts`:
+ * (which Next keeps in step with `useSearchParams`). The shell's stage,
+ * review and settings params all follow the same rules:
  *
  * - Opening (the param was absent) pushes one history entry, so Back closes it.
  * - Changing the value while open replaces that entry.

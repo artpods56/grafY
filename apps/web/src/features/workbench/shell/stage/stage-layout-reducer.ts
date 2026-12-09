@@ -1,0 +1,690 @@
+/**
+ * Stage layout as a pure state machine. The shell dispatches a `StageAction`
+ * and runs the `sync_url` effect. This module imports no React, DOM, or fetch.
+ *
+ * Closing the Stage (`close_stage`, or the last pane) remembers the view so
+ * `reopen_last` can bring it back. `prune_missing` does not: a view whose
+ * panes are all gone was not a view the person closed.
+ */
+
+import {
+  MAX_SPLIT_RATIO,
+  MAX_STAGE_PANES,
+  MIN_SPLIT_RATIO,
+  type PaneSource,
+  type SplitAxis,
+  type SplitNode,
+  type StageCoordinator,
+  type StagePane,
+  type StageView,
+} from "./stage-types";
+
+/** The share a new split opens at, and the stand-in for a ratio that is not a number. */
+export const DEFAULT_SPLIT_RATIO = 0.5;
+
+export interface StageState {
+  readonly view: StageView | null;
+  /** The view a close remembers. Untouched when a prune empties the Stage. */
+  readonly lastView: StageView | null;
+}
+
+export const INITIAL_STAGE_STATE: StageState = {
+  view: null,
+  lastView: null,
+};
+
+export type StageAction =
+  | {
+      readonly kind: "open_single";
+      readonly source: PaneSource;
+      readonly paneId: string;
+      readonly viewId: string;
+    }
+  | {
+      readonly kind: "open_pair";
+      readonly first: PaneSource;
+      readonly second: PaneSource;
+      readonly axis?: SplitAxis;
+      readonly ratio?: number;
+      readonly paneIds: readonly [string, string];
+      readonly splitId: string;
+      readonly viewId: string;
+      readonly coordinator?: StageCoordinator | null;
+    }
+  | { readonly kind: "open_view"; readonly view: StageView }
+  | {
+      readonly kind: "split_pane";
+      readonly targetPaneId: string;
+      readonly axis: SplitAxis;
+      readonly newSource: PaneSource;
+      readonly newPaneId: string;
+      readonly splitId: string;
+    }
+  | { readonly kind: "close_pane"; readonly paneId: string }
+  | {
+      readonly kind: "set_split_ratio";
+      readonly splitId: string;
+      readonly ratio: number;
+    }
+  | { readonly kind: "toggle_maximize"; readonly paneId: string }
+  | { readonly kind: "activate_pane"; readonly paneId: string }
+  | {
+      readonly kind: "set_pane_source";
+      readonly paneId: string;
+      readonly source: PaneSource;
+    }
+  | {
+      readonly kind: "set_pane_mode";
+      readonly paneId: string;
+      readonly mode: string | null;
+    }
+  | { readonly kind: "swap_panes"; readonly a: string; readonly b: string }
+  | {
+      readonly kind: "set_coordinator";
+      readonly coordinator: StageCoordinator | null;
+    }
+  | {
+      readonly kind: "prune_missing";
+      readonly knownNodeIds: ReadonlySet<string>;
+      readonly knownCardIds: ReadonlySet<string>;
+    }
+  | { readonly kind: "close_stage" }
+  | { readonly kind: "reopen_last" };
+
+export type StageEffect = {
+  readonly kind: "sync_url";
+  readonly view: StageView | null;
+};
+
+type StageExec = (effect: StageEffect) => void;
+
+/** Leaf pane ids, first child then second. */
+export function listLeafPaneIds(node: SplitNode): string[] {
+  if (node.kind === "leaf") return [node.paneId];
+  return [...listLeafPaneIds(node.first), ...listLeafPaneIds(node.second)];
+}
+
+/**
+ * A ratio inside `[MIN_SPLIT_RATIO, MAX_SPLIT_RATIO]`. `NaN` and infinities
+ * fall back to {@link DEFAULT_SPLIT_RATIO}.
+ */
+export function clampRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) return DEFAULT_SPLIT_RATIO;
+  if (ratio < MIN_SPLIT_RATIO) return MIN_SPLIT_RATIO;
+  if (ratio > MAX_SPLIT_RATIO) return MAX_SPLIT_RATIO;
+  return ratio;
+}
+
+/** Whether `source` still names a node or card the open Graph has. */
+export function isSourceValid(
+  source: PaneSource,
+  knownNodeIds: ReadonlySet<string>,
+  knownCardIds: ReadonlySet<string>,
+): boolean {
+  switch (source.kind) {
+    case "output":
+    case "node":
+    case "decision-queue":
+      return knownNodeIds.has(source.nodeId);
+    case "card":
+      return knownCardIds.has(source.cardId);
+    case "artifact":
+    case "review-slot":
+      return true;
+    default: {
+      const exhaustive: never = source;
+      return exhaustive;
+    }
+  }
+}
+
+/** The split with `id`, or null when the tree has no such split. */
+export function findSplitById(
+  node: SplitNode,
+  id: string,
+): Extract<SplitNode, { kind: "split" }> | null {
+  if (node.kind === "leaf") return null;
+  if (node.id === id) return node;
+  return findSplitById(node.first, id) ?? findSplitById(node.second, id);
+}
+
+export function reduceStage(
+  state: StageState,
+  action: StageAction,
+  exec: StageExec,
+): StageState {
+  switch (action.kind) {
+    case "open_single":
+      return replaceView(
+        state,
+        singleView(action.viewId, action.paneId, action.source),
+        exec,
+      );
+    case "open_pair":
+      return replaceView(state, pairView(action), exec);
+    case "open_view":
+      return replaceView(state, action.view, exec);
+    case "split_pane":
+      return splitPane(state, action, exec);
+    case "close_pane":
+      return closePane(state, action.paneId, exec);
+    case "set_split_ratio":
+      return setSplitRatio(state, action.splitId, action.ratio);
+    case "toggle_maximize":
+      return toggleMaximize(state, action.paneId);
+    case "activate_pane":
+      return activatePane(state, action.paneId);
+    case "set_pane_source":
+      return setPaneSource(state, action.paneId, action.source, exec);
+    case "set_pane_mode":
+      return setPaneMode(state, action.paneId, action.mode);
+    case "swap_panes":
+      return swapPanes(state, action.a, action.b, exec);
+    case "set_coordinator":
+      return setCoordinator(state, action.coordinator, exec);
+    case "prune_missing":
+      return pruneMissing(
+        state,
+        action.knownNodeIds,
+        action.knownCardIds,
+        exec,
+      );
+    case "close_stage":
+      return closeRemembering(state, exec);
+    case "reopen_last":
+      return reopenLast(state, exec);
+    default: {
+      const exhaustive: never = action;
+      return exhaustive;
+    }
+  }
+}
+
+function sync(exec: StageExec, view: StageView | null): void {
+  exec({ kind: "sync_url", view });
+}
+
+function replaceView(
+  state: StageState,
+  view: StageView,
+  exec: StageExec,
+): StageState {
+  sync(exec, view);
+  return { view, lastView: state.lastView };
+}
+
+function closeRemembering(state: StageState, exec: StageExec): StageState {
+  if (!state.view) return state;
+  sync(exec, null);
+  return { view: null, lastView: state.view };
+}
+
+/** Drop the open view and leave `lastView` as it was. */
+function closeForgetting(state: StageState, exec: StageExec): StageState {
+  if (!state.view) return state;
+  sync(exec, null);
+  return { view: null, lastView: state.lastView };
+}
+
+function singleView(
+  viewId: string,
+  paneId: string,
+  source: PaneSource,
+): StageView {
+  return {
+    id: viewId,
+    root: { kind: "leaf", paneId },
+    panes: { [paneId]: { id: paneId, source } },
+    activePaneId: paneId,
+    maximizedPaneId: null,
+    coordinator: null,
+  };
+}
+
+function pairView(
+  action: Extract<StageAction, { kind: "open_pair" }>,
+): StageView {
+  const [firstId, secondId] = action.paneIds;
+  return {
+    id: action.viewId,
+    root: {
+      kind: "split",
+      id: action.splitId,
+      axis: action.axis ?? "row",
+      ratio: clampRatio(action.ratio ?? DEFAULT_SPLIT_RATIO),
+      first: { kind: "leaf", paneId: firstId },
+      second: { kind: "leaf", paneId: secondId },
+    },
+    panes: {
+      [firstId]: { id: firstId, source: action.first },
+      [secondId]: { id: secondId, source: action.second },
+    },
+    activePaneId: firstId,
+    maximizedPaneId: null,
+    coordinator: action.coordinator ?? null,
+  };
+}
+
+function splitPane(
+  state: StageState,
+  action: Extract<StageAction, { kind: "split_pane" }>,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  if (!view) return state;
+  if (listLeafPaneIds(view.root).length >= MAX_STAGE_PANES) return state;
+  const created: SplitNode = {
+    kind: "split",
+    id: action.splitId,
+    axis: action.axis,
+    ratio: DEFAULT_SPLIT_RATIO,
+    first: { kind: "leaf", paneId: action.targetPaneId },
+    second: { kind: "leaf", paneId: action.newPaneId },
+  };
+  const placed = replaceLeaf(view.root, action.targetPaneId, created);
+  if (!placed.found) return state;
+  const next: StageView = {
+    ...view,
+    root: placed.node,
+    panes: {
+      ...view.panes,
+      [action.newPaneId]: { id: action.newPaneId, source: action.newSource },
+    },
+    activePaneId: action.newPaneId,
+    maximizedPaneId: null,
+  };
+  return replaceView(state, next, exec);
+}
+
+function closePane(
+  state: StageState,
+  paneId: string,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  if (!view) return state;
+  const nextRoot = removeLeaf(view.root, paneId);
+  if (nextRoot === view.root) return state;
+  if (nextRoot === null) return closeRemembering(state, exec);
+  const leaves = listLeafPaneIds(nextRoot);
+  const activePaneId = leaves.includes(view.activePaneId)
+    ? view.activePaneId
+    : (siblingOf(view.root, paneId) ?? leaves[0] ?? view.activePaneId);
+  const maximizedPaneId =
+    view.maximizedPaneId !== null && leaves.includes(view.maximizedPaneId)
+      ? view.maximizedPaneId
+      : null;
+  return replaceView(
+    state,
+    {
+      ...view,
+      root: nextRoot,
+      panes: omitPane(view.panes, paneId),
+      activePaneId,
+      maximizedPaneId,
+    },
+    exec,
+  );
+}
+
+/** Ratio edits stay local. They are not part of the URL. */
+function setSplitRatio(
+  state: StageState,
+  splitId: string,
+  ratio: number,
+): StageState {
+  const view = state.view;
+  if (!view) return state;
+  const root = writeRatio(view.root, splitId, clampRatio(ratio));
+  if (root === view.root) return state;
+  return { ...state, view: { ...view, root } };
+}
+
+function toggleMaximize(state: StageState, paneId: string): StageState {
+  const view = state.view;
+  if (!view || !containsLeaf(view.root, paneId)) return state;
+  const maximizedPaneId = view.maximizedPaneId === paneId ? null : paneId;
+  if (
+    maximizedPaneId === view.maximizedPaneId &&
+    view.activePaneId === paneId
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    view: { ...view, maximizedPaneId, activePaneId: paneId },
+  };
+}
+
+function activatePane(state: StageState, paneId: string): StageState {
+  const view = state.view;
+  if (
+    !view ||
+    view.activePaneId === paneId ||
+    !containsLeaf(view.root, paneId)
+  ) {
+    return state;
+  }
+  return { ...state, view: { ...view, activePaneId: paneId } };
+}
+
+function setPaneSource(
+  state: StageState,
+  paneId: string,
+  source: PaneSource,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  const pane = view?.panes[paneId];
+  if (!view || !pane || sameSource(pane.source, source)) return state;
+  return replaceView(
+    state,
+    { ...view, panes: { ...view.panes, [paneId]: { ...pane, source } } },
+    exec,
+  );
+}
+
+function setPaneMode(
+  state: StageState,
+  paneId: string,
+  mode: string | null,
+): StageState {
+  const view = state.view;
+  const pane = view?.panes[paneId];
+  if (!view || !pane || pane.mode === mode) return state;
+  const nextPane: StagePane = { ...pane, mode };
+  return {
+    ...state,
+    view: { ...view, panes: { ...view.panes, [paneId]: nextPane } },
+  };
+}
+
+function swapPanes(
+  state: StageState,
+  a: string,
+  b: string,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  if (!view || a === b) return state;
+  if (!containsLeaf(view.root, a) || !containsLeaf(view.root, b)) return state;
+  return replaceView(
+    state,
+    { ...view, root: swapLeaves(view.root, a, b) },
+    exec,
+  );
+}
+
+function setCoordinator(
+  state: StageState,
+  coordinator: StageCoordinator | null,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  if (!view || sameCoordinator(view.coordinator, coordinator)) return state;
+  const next: StageView = { ...view, coordinator };
+  if (sequenceReviewAddressChanged(view.coordinator, coordinator)) {
+    sync(exec, next);
+  }
+  return { ...state, view: next };
+}
+
+function pruneMissing(
+  state: StageState,
+  knownNodeIds: ReadonlySet<string>,
+  knownCardIds: ReadonlySet<string>,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  if (!view) return state;
+  const dropped = new Set<string>();
+  for (const [paneId, pane] of Object.entries(view.panes)) {
+    if (!isSourceValid(pane.source, knownNodeIds, knownCardIds)) {
+      dropped.add(paneId);
+    }
+  }
+  const coordinator =
+    view.coordinator && knownNodeIds.has(view.coordinator.nodeId)
+      ? view.coordinator
+      : null;
+  if (dropped.size === 0 && coordinator === view.coordinator) return state;
+  const root = removeLeaves(view.root, dropped);
+  if (root === null) return closeForgetting(state, exec);
+  const leaves = listLeafPaneIds(root);
+  const activePaneId = leaves.includes(view.activePaneId)
+    ? view.activePaneId
+    : (leaves[0] ?? view.activePaneId);
+  const maximizedPaneId =
+    view.maximizedPaneId !== null && leaves.includes(view.maximizedPaneId)
+      ? view.maximizedPaneId
+      : null;
+  return replaceView(
+    state,
+    {
+      ...view,
+      root,
+      panes: omitPanes(view.panes, dropped),
+      activePaneId,
+      maximizedPaneId,
+      coordinator,
+    },
+    exec,
+  );
+}
+
+function reopenLast(state: StageState, exec: StageExec): StageState {
+  if (state.view !== null || state.lastView === null) return state;
+  sync(exec, state.lastView);
+  return { view: state.lastView, lastView: state.lastView };
+}
+
+function replaceLeaf(
+  node: SplitNode,
+  paneId: string,
+  replacement: SplitNode,
+): { readonly node: SplitNode; readonly found: boolean } {
+  if (node.kind === "leaf") {
+    if (node.paneId !== paneId) return { node, found: false };
+    return { node: replacement, found: true };
+  }
+  const first = replaceLeaf(node.first, paneId, replacement);
+  if (first.found) {
+    return { node: { ...node, first: first.node }, found: true };
+  }
+  const second = replaceLeaf(node.second, paneId, replacement);
+  if (second.found) {
+    return { node: { ...node, second: second.node }, found: true };
+  }
+  return { node, found: false };
+}
+
+/** The tree with `paneId` removed. The parent split collapses onto the sibling. */
+function removeLeaf(node: SplitNode, paneId: string): SplitNode | null {
+  if (node.kind === "leaf") return node.paneId === paneId ? null : node;
+  const first = removeLeaf(node.first, paneId);
+  const second = removeLeaf(node.second, paneId);
+  if (first === null) return second;
+  if (second === null) return first;
+  if (first === node.first && second === node.second) return node;
+  return { ...node, first, second };
+}
+
+function removeLeaves(
+  node: SplitNode,
+  dropped: ReadonlySet<string>,
+): SplitNode | null {
+  if (node.kind === "leaf") return dropped.has(node.paneId) ? null : node;
+  const first = removeLeaves(node.first, dropped);
+  const second = removeLeaves(node.second, dropped);
+  if (first === null) return second;
+  if (second === null) return first;
+  if (first === node.first && second === node.second) return node;
+  return { ...node, first, second };
+}
+
+function writeRatio(
+  node: SplitNode,
+  splitId: string,
+  ratio: number,
+): SplitNode {
+  if (node.kind === "leaf") return node;
+  const first = writeRatio(node.first, splitId, ratio);
+  const second = writeRatio(node.second, splitId, ratio);
+  const nextRatio = node.id === splitId ? ratio : node.ratio;
+  if (
+    first === node.first &&
+    second === node.second &&
+    nextRatio === node.ratio
+  ) {
+    return node;
+  }
+  return { ...node, first, second, ratio: nextRatio };
+}
+
+function swapLeaves(node: SplitNode, a: string, b: string): SplitNode {
+  if (node.kind === "leaf") {
+    if (node.paneId === a) return { kind: "leaf", paneId: b };
+    if (node.paneId === b) return { kind: "leaf", paneId: a };
+    return node;
+  }
+  const first = swapLeaves(node.first, a, b);
+  const second = swapLeaves(node.second, a, b);
+  if (first === node.first && second === node.second) return node;
+  return { ...node, first, second };
+}
+
+function containsLeaf(node: SplitNode, paneId: string): boolean {
+  if (node.kind === "leaf") return node.paneId === paneId;
+  return containsLeaf(node.first, paneId) || containsLeaf(node.second, paneId);
+}
+
+function firstLeafId(node: SplitNode): string {
+  if (node.kind === "leaf") return node.paneId;
+  return firstLeafId(node.first);
+}
+
+/** The pane that takes `paneId`'s place when its parent split collapses. */
+function siblingOf(node: SplitNode, paneId: string): string | null {
+  if (node.kind === "leaf") return null;
+  if (node.first.kind === "leaf" && node.first.paneId === paneId) {
+    return firstLeafId(node.second);
+  }
+  if (node.second.kind === "leaf" && node.second.paneId === paneId) {
+    return firstLeafId(node.first);
+  }
+  if (containsLeaf(node.first, paneId)) return siblingOf(node.first, paneId);
+  if (containsLeaf(node.second, paneId)) return siblingOf(node.second, paneId);
+  return null;
+}
+
+function omitPane(
+  panes: Readonly<Record<string, StagePane>>,
+  paneId: string,
+): Readonly<Record<string, StagePane>> {
+  if (!(paneId in panes)) return panes;
+  const next: Record<string, StagePane> = {};
+  for (const [id, pane] of Object.entries(panes)) {
+    if (id !== paneId) next[id] = pane;
+  }
+  return next;
+}
+
+function omitPanes(
+  panes: Readonly<Record<string, StagePane>>,
+  dropped: ReadonlySet<string>,
+): Readonly<Record<string, StagePane>> {
+  const next: Record<string, StagePane> = {};
+  for (const [id, pane] of Object.entries(panes)) {
+    if (!dropped.has(id)) next[id] = pane;
+  }
+  return next;
+}
+
+function sameSource(a: PaneSource, b: PaneSource): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "card":
+      return b.kind === "card" && a.cardId === b.cardId;
+    case "node":
+      return b.kind === "node" && a.nodeId === b.nodeId;
+    case "output":
+      return (
+        b.kind === "output" &&
+        a.nodeId === b.nodeId &&
+        a.port === b.port &&
+        (a.historyId ?? null) === (b.historyId ?? null)
+      );
+    case "artifact":
+      return (
+        b.kind === "artifact" &&
+        a.ref.artifact_id === b.ref.artifact_id &&
+        a.ref.artifact_type === b.ref.artifact_type &&
+        a.ref.schema_version === b.ref.schema_version &&
+        (a.ref.content_hash ?? null) === (b.ref.content_hash ?? null) &&
+        (a.title ?? null) === (b.title ?? null)
+      );
+    case "review-slot":
+      return b.kind === "review-slot" && a.role === b.role;
+    case "decision-queue":
+      return b.kind === "decision-queue" && a.nodeId === b.nodeId;
+    default: {
+      const exhaustive: never = a;
+      return exhaustive;
+    }
+  }
+}
+
+function sameCoordinator(
+  a: StageCoordinator | null,
+  b: StageCoordinator | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === "decision-queue" && b.kind === "decision-queue") {
+    return a.nodeId === b.nodeId;
+  }
+  if (a.kind === "sequence-review" && b.kind === "sequence-review") {
+    return (
+      a.nodeId === b.nodeId &&
+      a.port === b.port &&
+      a.itemIndex === b.itemIndex &&
+      a.compare === b.compare &&
+      a.history === b.history
+    );
+  }
+  return false;
+}
+
+/** The URL cares about sequence-review's address, not a decision queue's node. */
+function sequenceReviewAddressChanged(
+  prev: StageCoordinator | null,
+  next: StageCoordinator | null,
+): boolean {
+  const before = sequenceReviewAddress(prev);
+  const after = sequenceReviewAddress(next);
+  if (before === null || after === null) return before !== after;
+  return (
+    before.nodeId !== after.nodeId ||
+    before.port !== after.port ||
+    before.itemIndex !== after.itemIndex ||
+    before.compare !== after.compare ||
+    before.history !== after.history
+  );
+}
+
+function sequenceReviewAddress(coordinator: StageCoordinator | null): {
+  nodeId: string;
+  port: string;
+  itemIndex: number;
+  compare: string | null;
+  history: string | null;
+} | null {
+  if (coordinator?.kind !== "sequence-review") return null;
+  return {
+    nodeId: coordinator.nodeId,
+    port: coordinator.port,
+    itemIndex: coordinator.itemIndex,
+    compare: coordinator.compare,
+    history: coordinator.history,
+  };
+}

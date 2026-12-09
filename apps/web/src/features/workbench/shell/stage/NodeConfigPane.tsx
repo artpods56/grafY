@@ -1,0 +1,1297 @@
+"use client";
+
+import * as React from "react";
+import * as stylex from "@stylexjs/stylex";
+import { LocateFixed } from "lucide-react";
+
+import { Button, IconButton } from "@/components/ui/button";
+import { ColorWell } from "@/components/ui/color-field";
+import { Field, TextArea, TextInput } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select, type SelectOption } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import type { NodeSpec, Port } from "@/lib/api";
+import { tokens } from "@/lib/stylex/tokens.stylex";
+
+import {
+  formatArtifactTypeContract,
+  formatArtifactTypeTooltip,
+  type ArtifactTypeCatalog,
+} from "../../artifacts/artifact-type-label";
+import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
+import { CellVaultCredential } from "../../cell-canvas/cards/CellVaultCredential";
+import type {
+  CellSecretInputSpec,
+  ServicePortPrompt,
+} from "../../cell-canvas/cell-contracts";
+import {
+  fieldDisplayTitle,
+  schemaFields,
+  visibleSchemaFields,
+  type ConnectedInputPortMap,
+  type ScalarSchemaField,
+  type SchemaField,
+} from "../../config-ui/config-schema";
+import {
+  PaneRunStatusControl,
+  type PaneRunProgress,
+  type PaneRunState,
+} from "./PaneRunStatusControl";
+
+// --- Props -------------------------------------------------------------------
+
+/** What feeds one input port: an upstream step, a card on the canvas, or an origin. */
+export interface NodeConfigInputSource {
+  readonly kind: "step" | "card" | "origin";
+  /** The step's or card's title, or the origin's name (a Library file). */
+  readonly title: string;
+}
+
+/** What one output port holds after the node's latest run. */
+export interface NodeConfigOutputState {
+  readonly available: boolean;
+  /** One line about the result: `145 pages`, `3 tables`. */
+  readonly summary?: string | null;
+}
+
+export interface NodeConfigPaneProps {
+  readonly spec: NodeSpec;
+  /** The node's name, shown when the pane is drawn outside a `PaneShell`. */
+  readonly title: string;
+  /** The catalog that names artifact types; `null` reads back full identities. */
+  readonly registry?: {
+    readonly artifact_types: NonNullable<ArtifactTypeCatalog>;
+  } | null;
+
+  readonly config: Readonly<Record<string, unknown>>;
+  readonly canEdit: boolean;
+  readonly onConfigChange: (fieldName: string, value: unknown) => void;
+  /**
+   * What each input port receives, by port name: drives `visibleWhen`, and marks
+   * a setting whose `config.<field>` port is wired as driven by that port.
+   */
+  readonly connectedConfigPorts?: ConnectedInputPortMap;
+
+  /** The source wired into each input port, by port name. Absent: not connected. */
+  readonly inputSources?: Readonly<Record<string, NodeConfigInputSource>>;
+  readonly onOpenInputBeside?: (portName: string) => void;
+  /** Unconnected required service inputs, keyed by port name. */
+  readonly servicePortPrompts?: Readonly<Record<string, ServicePortPrompt>>;
+  readonly onPickServiceEngine?: (portName: string) => void;
+
+  readonly vaultCredentials?: readonly CellSecretInputSpec[];
+
+  readonly outputStates?: Readonly<Record<string, NodeConfigOutputState>>;
+  readonly onOpenOutputBeside?: (portName: string) => void;
+
+  readonly runState: PaneRunState;
+  readonly progress?: PaneRunProgress | null;
+  readonly canStartRun: boolean;
+  readonly canCancelRun: boolean;
+  readonly onRunNode?: () => void;
+  readonly onCancelRun?: () => void;
+  /** The failure in a person's words (`readFailureCopy`), when the last run failed. */
+  readonly failureMessage?: string | null;
+
+  readonly onShowOnCanvas?: () => void;
+}
+
+// --- Styles ------------------------------------------------------------------
+
+const s = stylex.create({
+  scroller: {
+    height: "100%",
+    overflowY: "auto",
+    overflowX: "hidden",
+    overscrollBehavior: "contain",
+    backgroundColor: tokens.colorSurface,
+  },
+  column: {
+    boxSizing: "border-box",
+    maxWidth: 720,
+    marginInline: "auto",
+    paddingInline: {
+      default: tokens.space6,
+      "@media (max-width: 620px)": tokens.space4,
+    },
+    paddingBottom: tokens.space6,
+    fontSize: {
+      default: tokens.fontSizeMd,
+      "@media (max-width: 620px)": tokens.fontSizeBase,
+    },
+    lineHeight: tokens.lineHeightBody,
+    color: tokens.colorText,
+  },
+  // Outside a pane there is no header to publish into: the title and the run
+  // control take the first row of the document instead.
+  standaloneHead: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    minHeight: 36,
+    paddingTop: tokens.space3,
+  },
+  standaloneTitle: {
+    flex: "1 1 auto",
+    minWidth: 0,
+    margin: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeBase,
+    fontWeight: 600,
+  },
+  standaloneTools: {
+    display: "flex",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
+  },
+  lead: {
+    margin: 0,
+    paddingTop: tokens.space5,
+    color: tokens.colorMuted,
+    maxWidth: "62ch",
+  },
+  notice: {
+    marginTop: tokens.space4,
+  },
+  section: {
+    paddingTop: tokens.space5,
+    paddingBottom: tokens.space1,
+  },
+  sectionRule: {
+    marginTop: tokens.space5,
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: tokens.colorDivider,
+  },
+  sectionHead: {
+    display: "flex",
+    alignItems: "baseline",
+    gap: tokens.space2,
+    marginBottom: tokens.space3,
+  },
+  sectionTitle: {
+    margin: 0,
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 600,
+    letterSpacing: "0.02em",
+    color: tokens.colorText,
+  },
+  sectionCount: {
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorSubtle,
+    fontVariantNumeric: "tabular-nums",
+  },
+  groupTitle: {
+    margin: 0,
+    marginTop: tokens.space4,
+    marginBottom: tokens.space2,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    color: tokens.colorMuted,
+  },
+  list: {
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  // A port is a row of the document: what it is on the left, what to do on the right.
+  portRow: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    alignItems: "center",
+    columnGap: tokens.space3,
+    paddingBlock: 10,
+    borderTopWidth: { default: 1, ":first-child": 0 },
+    borderTopStyle: "solid",
+    borderTopColor: tokens.colorDivider,
+  },
+  portMain: {
+    display: "grid",
+    gap: 2,
+    minWidth: 0,
+  },
+  portTitleLine: {
+    display: "flex",
+    alignItems: "baseline",
+    gap: tokens.space2,
+    minWidth: 0,
+  },
+  portTitle: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontWeight: 500,
+  },
+  // Etched captions instead of badges: small, quiet, in line with the text.
+  caption: {
+    flexShrink: 0,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorSubtle,
+  },
+  captionWarning: {
+    color: tokens.colorWarning,
+  },
+  portType: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
+  connection: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
+  connectionName: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    color: tokens.colorText,
+  },
+  // A port-style mark: filled when something flows in, a ring when nothing does.
+  mark: {
+    flexShrink: 0,
+    width: 7,
+    height: 7,
+    borderRadius: "50%",
+  },
+  markOn: {
+    backgroundColor: tokens.colorSuccess,
+  },
+  markOrigin: {
+    backgroundColor: tokens.colorAccent,
+  },
+  markOff: {
+    boxShadow: `inset 0 0 0 1.5px ${tokens.colorBorderStrong}`,
+  },
+  markWarning: {
+    boxShadow: `inset 0 0 0 1.5px ${tokens.colorWarning}`,
+  },
+  portActions: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+  },
+  credentials: {
+    display: "grid",
+    gap: tokens.space4,
+  },
+  settings: {
+    display: "grid",
+    gap: tokens.space4,
+  },
+  settingRow: {
+    display: "grid",
+    gap: 6,
+    minWidth: 0,
+  },
+  settingHead: {
+    display: "flex",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: tokens.space2,
+    minWidth: 0,
+  },
+  settingLabel: {
+    fontSize: tokens.fontSizeSm,
+    fontWeight: 500,
+    color: tokens.colorText,
+  },
+  settingNote: {
+    margin: 0,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
+  settingError: {
+    margin: 0,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorDanger,
+  },
+  inline: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    minWidth: 0,
+  },
+  tuple: {
+    display: "grid",
+    gridAutoFlow: "column",
+    gridAutoColumns: "minmax(0, 1fr)",
+    gap: tokens.space2,
+  },
+  hex: {
+    fontFamily: tokens.fontMono,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
+  advanced: {
+    marginTop: tokens.space2,
+  },
+  advancedSummary: {
+    cursor: "pointer",
+    paddingBlock: tokens.space1,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    color: { default: tokens.colorMuted, ":hover": tokens.colorText },
+  },
+  advancedBody: {
+    display: "grid",
+    gap: tokens.space4,
+    paddingTop: tokens.space3,
+  },
+  empty: {
+    margin: 0,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorSubtle,
+  },
+});
+
+// --- Keys --------------------------------------------------------------------
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+/**
+ * Keeps keys pressed on a control in the form away from the workbench: Delete,
+ * `F` and Space on a field, a switch or a segment never reach the canvas or the
+ * stage. Escape still closes what it closes, and a shortcut chord pressed on a
+ * button (⌘K) still reaches the workbench.
+ */
+function isolateFormKeys(event: React.KeyboardEvent<HTMLElement>) {
+  if (event.target === event.currentTarget) return;
+  if (event.key === "Escape") return;
+  if ((event.metaKey || event.ctrlKey) && !isEditableTarget(event.target)) {
+    return;
+  }
+  event.stopPropagation();
+}
+
+// --- Drafts ------------------------------------------------------------------
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The text a control shows for a value it cannot always hold mid-edit (`1.`, a
+ * half-typed list, unfinished JSON). The draft stands while the stored value is
+ * the one it last committed; a change from anywhere else replaces it.
+ */
+function useDraftText(value: unknown, format: (value: unknown) => string) {
+  const [draft, setDraft] = React.useState<{
+    text: string;
+    base: unknown;
+  } | null>(null);
+  const text =
+    draft !== null && sameValue(draft.base, value) ? draft.text : format(value);
+  const update = React.useCallback((next: string, base: unknown) => {
+    setDraft({ text: next, base });
+  }, []);
+  return [text, update] as const;
+}
+
+// --- Settings controls ---------------------------------------------------------
+
+interface SettingControlProps {
+  field: SchemaField;
+  value: unknown;
+  disabled: boolean;
+  onChange: (value: unknown) => void;
+}
+
+function enumOptions(field: SchemaField): SelectOption[] {
+  const options: SelectOption[] = (field.enumValues ?? []).map((value) => ({
+    value: String(value),
+    label: field.enumLabels?.[String(value)] ?? String(value),
+  }));
+  return field.nullable ? [{ value: "", label: "None" }, ...options] : options;
+}
+
+function enumValueFor(field: SchemaField, raw: string): unknown {
+  if (raw === "" && field.nullable) return null;
+  return field.enumValues?.find((value) => String(value) === raw) ?? raw;
+}
+
+function formatNumber(value: unknown, offset: number): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? String(value + offset)
+    : "";
+}
+
+function NumberInput({
+  value,
+  integer,
+  offset = 0,
+  nullable,
+  disabled,
+  onChange,
+  "aria-label": ariaLabel,
+}: {
+  value: unknown;
+  integer: boolean;
+  offset?: number;
+  nullable: boolean;
+  disabled: boolean;
+  onChange: (value: number | null) => void;
+  "aria-label"?: string;
+}) {
+  const [text, setText] = useDraftText(value, (current) =>
+    formatNumber(current, offset),
+  );
+  return (
+    <TextInput
+      type="text"
+      inputMode={integer ? "numeric" : "decimal"}
+      value={text}
+      readOnly={disabled}
+      aria-readonly={disabled || undefined}
+      aria-label={ariaLabel}
+      onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+        const next = event.currentTarget.value;
+        const trimmed = next.trim();
+        if (trimmed === "") {
+          if (nullable) {
+            setText(next, null);
+            onChange(null);
+          } else {
+            setText(next, value);
+          }
+          return;
+        }
+        const parsed = Number(trimmed);
+        const valid =
+          Number.isFinite(parsed) && (!integer || Number.isInteger(parsed));
+        if (!valid) {
+          setText(next, value);
+          return;
+        }
+        const stored = parsed - offset;
+        setText(next, stored);
+        onChange(stored);
+      }}
+    />
+  );
+}
+
+function StringListControl({
+  value,
+  disabled,
+  onChange,
+}: Omit<SettingControlProps, "field">) {
+  const [text, setText] = useDraftText(value, (current) =>
+    Array.isArray(current) ? current.map(String).join("\n") : "",
+  );
+  return (
+    <TextArea
+      value={text}
+      rows={4}
+      readOnly={disabled}
+      placeholder="One per line"
+      onChange={(event) => {
+        const next = event.currentTarget.value;
+        const items = next
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line !== "");
+        setText(next, items);
+        onChange(items);
+      }}
+    />
+  );
+}
+
+function formatJson(value: unknown): string {
+  if (value === undefined) return "";
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return "";
+  }
+}
+
+function JsonControl({
+  value,
+  disabled,
+  onChange,
+  onInvalid,
+}: Omit<SettingControlProps, "field"> & {
+  onInvalid: (invalid: boolean) => void;
+}) {
+  const [text, setText] = useDraftText(value, formatJson);
+  return (
+    <TextArea
+      mono
+      value={text}
+      rows={Math.min(14, Math.max(4, text.split("\n").length))}
+      readOnly={disabled}
+      spellCheck={false}
+      onChange={(event) => {
+        const next = event.currentTarget.value;
+        try {
+          const parsed: unknown = JSON.parse(next);
+          setText(next, parsed);
+          onInvalid(false);
+          onChange(parsed);
+        } catch {
+          setText(next, value);
+          onInvalid(true);
+        }
+      }}
+    />
+  );
+}
+
+function isBoundedNumber(field: ScalarSchemaField): boolean {
+  return (
+    field.minimum !== undefined &&
+    field.maximum !== undefined &&
+    field.maximum > field.minimum
+  );
+}
+
+/** A fractional value between two bounds reads best on a track (opacity, temperature). */
+function wantsSlider(field: ScalarSchemaField): boolean {
+  if (field.widget === "slider") return isBoundedNumber(field);
+  return field.type === "number" && isBoundedNumber(field);
+}
+
+function sliderStep(field: ScalarSchemaField): number {
+  if (field.type === "integer") return 1;
+  const span = (field.maximum ?? 1) - (field.minimum ?? 0);
+  return span <= 1 ? 0.01 : span <= 10 ? 0.1 : 1;
+}
+
+/**
+ * One setting at reading scale. `labelId` names a control that does not take a
+ * `<label>` (a switch, a segment group); text controls sit in a kit `Field`.
+ */
+function SettingRow({
+  field,
+  value,
+  disabled,
+  driven,
+  onChange,
+}: SettingControlProps & { driven: boolean }) {
+  const labelId = React.useId();
+  const [jsonInvalid, setJsonInvalid] = React.useState(false);
+  const title = fieldDisplayTitle(field);
+  const aside = driven ? (
+    <span data-config-driven="" {...stylex.props(s.caption)}>
+      Driven by input port
+    </span>
+  ) : null;
+  const description = field.description ?? undefined;
+  const marker = { "data-config-field": field.name };
+
+  // Switch: its own label, the note under it.
+  if (field.type === "boolean") {
+    return (
+      <div {...marker} {...stylex.props(s.settingRow)}>
+        <div {...stylex.props(s.settingHead)}>
+          <Switch
+            size="sm"
+            label={title}
+            checked={value === true}
+            disabled={disabled}
+            onCheckedChange={(checked) => onChange(checked)}
+          />
+          {aside}
+        </div>
+        {description ? (
+          <p {...stylex.props(s.settingNote)}>{description}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (field.type === "string" && field.widget === "color") {
+    const hex = typeof value === "string" ? value : "#000000";
+    return (
+      <div {...marker} {...stylex.props(s.settingRow)}>
+        <div {...stylex.props(s.settingHead)}>
+          <span id={labelId} {...stylex.props(s.settingLabel)}>
+            {title}
+          </span>
+          {aside}
+        </div>
+        <div {...stylex.props(s.inline)}>
+          <ColorWell
+            size="md"
+            block={false}
+            label={title}
+            value={hex}
+            disabled={disabled}
+            onChange={(next) => onChange(next)}
+          />
+          <span {...stylex.props(s.hex)}>{hex}</span>
+        </div>
+        {description ? (
+          <p {...stylex.props(s.settingNote)}>{description}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (field.enumValues?.length && field.widget === "segmented") {
+    const options = enumOptions(field).map((option) => ({
+      value: option.value,
+      label: option.label,
+    }));
+    return (
+      <div {...marker} {...stylex.props(s.settingRow)}>
+        <div {...stylex.props(s.settingHead)}>
+          <span id={labelId} {...stylex.props(s.settingLabel)}>
+            {title}
+          </span>
+          {aside}
+        </div>
+        <SegmentedControl
+          aria-label={title}
+          size="sm"
+          value={value == null ? "" : String(value)}
+          options={options}
+          disabled={disabled}
+          onValueChange={(next) => onChange(enumValueFor(field, next))}
+        />
+        {description ? (
+          <p {...stylex.props(s.settingNote)}>{description}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (
+    (field.type === "number" || field.type === "integer") &&
+    !field.enumValues?.length &&
+    wantsSlider(field)
+  ) {
+    const min = field.minimum ?? 0;
+    const max = field.maximum ?? 1;
+    const current =
+      typeof value === "number" ? Math.min(max, Math.max(min, value)) : min;
+    return (
+      <div {...marker} {...stylex.props(s.settingRow)}>
+        {aside ? <div {...stylex.props(s.settingHead)}>{aside}</div> : null}
+        <Slider
+          label={title}
+          value={current}
+          min={min}
+          max={max}
+          step={sliderStep(field)}
+          disabled={disabled}
+          onValueChange={(next) => onChange(next)}
+        />
+        {description ? (
+          <p {...stylex.props(s.settingNote)}>{description}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  // Everything else is a labelled field.
+  let control: React.ReactNode;
+  let error: string | null = null;
+  switch (field.type) {
+    case "string":
+    case "number":
+    case "integer": {
+      if (field.enumValues?.length) {
+        control = (
+          <Select
+            size="md"
+            block
+            value={value == null ? (field.nullable ? "" : null) : String(value)}
+            options={enumOptions(field)}
+            placeholder="Choose…"
+            disabled={disabled}
+            onValueChange={(next) => onChange(enumValueFor(field, next))}
+          />
+        );
+      } else if (field.type === "string") {
+        const multiline =
+          field.widget === "textarea" || field.format === "textarea";
+        const text = typeof value === "string" ? value : "";
+        control = multiline ? (
+          <TextArea
+            value={text}
+            rows={5}
+            readOnly={disabled}
+            placeholder={
+              typeof field.examples?.[0] === "string"
+                ? field.examples[0]
+                : undefined
+            }
+            onChange={(event) => onChange(event.currentTarget.value)}
+          />
+        ) : (
+          <TextInput
+            value={text}
+            readOnly={disabled}
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              onChange(event.currentTarget.value)
+            }
+          />
+        );
+      } else {
+        control = (
+          <NumberInput
+            value={value}
+            integer={field.type === "integer"}
+            offset={field.widget === "one-based-integer" ? 1 : 0}
+            nullable={field.nullable}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        );
+      }
+      break;
+    }
+    case "number-tuple": {
+      const values = Array.isArray(value) ? value : [];
+      control = (
+        <div role="group" aria-labelledby={labelId} {...stylex.props(s.tuple)}>
+          {field.items.map((item, index) => (
+            <NumberInput
+              key={item.title}
+              aria-label={item.title}
+              value={values[index]}
+              integer={item.type === "integer"}
+              nullable={false}
+              disabled={disabled}
+              onChange={(next) => {
+                const updated = field.items.map((_, i) =>
+                  i === index ? next : (values[i] ?? null),
+                );
+                onChange(updated);
+              }}
+            />
+          ))}
+        </div>
+      );
+      break;
+    }
+    case "string-list":
+      control = (
+        <StringListControl
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      );
+      break;
+    default:
+      error = jsonInvalid
+        ? "Not valid JSON yet; the last valid value is kept."
+        : null;
+      control = (
+        <JsonControl
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+          onInvalid={setJsonInvalid}
+        />
+      );
+  }
+
+  if (field.type === "number-tuple") {
+    return (
+      <div {...marker} {...stylex.props(s.settingRow)}>
+        <div {...stylex.props(s.settingHead)}>
+          <span id={labelId} {...stylex.props(s.settingLabel)}>
+            {title}
+          </span>
+          {aside}
+        </div>
+        {control}
+        {description ? (
+          <p {...stylex.props(s.settingNote)}>{description}</p>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div {...marker}>
+      <Field
+        label={title}
+        aside={aside}
+        description={description}
+        error={error}
+      >
+        {control}
+      </Field>
+    </div>
+  );
+}
+
+// --- Ports -------------------------------------------------------------------
+
+function portTitle(port: Port): string {
+  return port.title?.trim() || port.name.replaceAll("_", " ");
+}
+
+function portTypeLabel(port: Port, catalog: ArtifactTypeCatalog) {
+  if (port.kind === "service") return { label: "Engine", tooltip: undefined };
+  if (!port.artifact_type) return { label: "Any artifact", tooltip: undefined };
+  const many = port.shape === "many";
+  return {
+    label: formatArtifactTypeContract(port.artifact_type, catalog, many),
+    tooltip: formatArtifactTypeTooltip(port.artifact_type),
+  };
+}
+
+const SOURCE_CAPTION = {
+  step: "From step",
+  card: "From card",
+  origin: "Origin",
+} as const satisfies Record<NodeConfigInputSource["kind"], string>;
+
+function InputRow({
+  port,
+  catalog,
+  source,
+  prompt,
+  onOpenBeside,
+  onPickEngine,
+}: {
+  port: Port;
+  catalog: ArtifactTypeCatalog;
+  source: NodeConfigInputSource | undefined;
+  prompt: ServicePortPrompt | undefined;
+  onOpenBeside?: (portName: string) => void;
+  onPickEngine?: (portName: string) => void;
+}) {
+  const type = portTypeLabel(port, catalog);
+  const missing = !source && port.required;
+  return (
+    <li data-input-port={port.name} {...stylex.props(s.portRow)}>
+      <div {...stylex.props(s.portMain)}>
+        <div {...stylex.props(s.portTitleLine)}>
+          <span {...stylex.props(s.portTitle)}>{portTitle(port)}</span>
+          {port.required ? (
+            <span {...stylex.props(s.caption)}>Required</span>
+          ) : null}
+        </div>
+        <span title={type.tooltip} {...stylex.props(s.portType)}>
+          {type.label}
+        </span>
+        <span
+          data-input-connection={source?.kind ?? "none"}
+          {...stylex.props(s.connection)}
+        >
+          <span
+            aria-hidden="true"
+            {...stylex.props(
+              s.mark,
+              source?.kind === "origin"
+                ? s.markOrigin
+                : source
+                  ? s.markOn
+                  : missing
+                    ? s.markWarning
+                    : s.markOff,
+            )}
+          />
+          {source ? (
+            <>
+              <span>{SOURCE_CAPTION[source.kind]}</span>
+              <span {...stylex.props(s.connectionName)}>{source.title}</span>
+            </>
+          ) : (
+            <span {...stylex.props(missing && s.captionWarning)}>
+              {prompt?.mode === "empty" ? prompt.label : "Not connected"}
+            </span>
+          )}
+        </span>
+      </div>
+      <div {...stylex.props(s.portActions)}>
+        {!source && prompt?.mode === "pick" && onPickEngine ? (
+          <Button
+            size="xs"
+            variant="secondary"
+            title={prompt.title}
+            onClick={() => onPickEngine(port.name)}
+          >
+            {prompt.label}
+          </Button>
+        ) : null}
+        {source && port.kind === "artifact" && onOpenBeside ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-label={`Open ${portTitle(port)} beside`}
+            onClick={() => onOpenBeside(port.name)}
+          >
+            Open beside
+          </Button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function OutputRow({
+  port,
+  catalog,
+  state,
+  onOpenBeside,
+}: {
+  port: Port;
+  catalog: ArtifactTypeCatalog;
+  state: NodeConfigOutputState | undefined;
+  onOpenBeside?: (portName: string) => void;
+}) {
+  const type = portTypeLabel(port, catalog);
+  const available = state?.available ?? false;
+  return (
+    <li data-output-port={port.name} {...stylex.props(s.portRow)}>
+      <div {...stylex.props(s.portMain)}>
+        <span {...stylex.props(s.portTitle)}>{portTitle(port)}</span>
+        <span title={type.tooltip} {...stylex.props(s.portType)}>
+          {type.label}
+        </span>
+        <span
+          data-output-available={available ? "true" : "false"}
+          {...stylex.props(s.connection)}
+        >
+          <span
+            aria-hidden="true"
+            {...stylex.props(s.mark, available ? s.markOn : s.markOff)}
+          />
+          <span {...stylex.props(available && s.connectionName)}>
+            {available
+              ? state?.summary?.trim() || "Result ready"
+              : "No result yet"}
+          </span>
+        </span>
+      </div>
+      {onOpenBeside ? (
+        <div {...stylex.props(s.portActions)}>
+          <Button
+            size="xs"
+            variant="secondary"
+            aria-label={`Open ${portTitle(port)} beside`}
+            onClick={() => onOpenBeside(port.name)}
+          >
+            Open beside
+          </Button>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+// --- Sections ----------------------------------------------------------------
+
+function Section({
+  title,
+  count,
+  first,
+  children,
+}: {
+  title: string;
+  count?: number;
+  first: boolean;
+  children: React.ReactNode;
+}) {
+  const id = React.useId();
+  return (
+    <section
+      aria-labelledby={id}
+      data-config-section={title.toLowerCase()}
+      {...stylex.props(s.section, !first && s.sectionRule)}
+    >
+      <div {...stylex.props(s.sectionHead)}>
+        <h3 id={id} {...stylex.props(s.sectionTitle)}>
+          {title}
+        </h3>
+        {count !== undefined ? (
+          <span {...stylex.props(s.sectionCount)}>{count}</span>
+        ) : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** The `config.<field>` port that can feed a setting, if the node declares one. */
+function configPortFor(spec: NodeSpec, fieldName: string): Port | undefined {
+  for (const port of spec.config_input_ports ?? []) {
+    if (port.config_field === fieldName) return port;
+  }
+  for (const port of spec.inputs) {
+    if (port.config_field === fieldName) return port;
+  }
+  return undefined;
+}
+
+function isDriven(
+  spec: NodeSpec,
+  fieldName: string,
+  ports: ConnectedInputPortMap | undefined,
+): boolean {
+  if (!ports) return false;
+  const port = configPortFor(spec, fieldName);
+  const name = port?.name ?? `config.${fieldName}`;
+  return ports[name]?.connected === true;
+}
+
+/** Fields in the order a person reads them: ungrouped first, then each group. */
+function groupFields(
+  fields: readonly SchemaField[],
+): { group: string | null; fields: SchemaField[] }[] {
+  const groups = new Map<string | null, SchemaField[]>([[null, []]]);
+  for (const field of fields) {
+    const key = field.group ?? null;
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(field);
+    else groups.set(key, [field]);
+  }
+  return [...groups.entries()]
+    .filter(([, bucket]) => bucket.length > 0)
+    .map(([group, bucket]) => ({ group, fields: bucket }));
+}
+
+// --- Pane --------------------------------------------------------------------
+
+/**
+ * A node's configuration as a document: what flows in, which key it runs with,
+ * its settings, and what it makes, at reading scale in a 720px column. Inside a
+ * `PaneShell` the run control and "Show on canvas" go to the pane header;
+ * outside one they head the document.
+ */
+export function NodeConfigPane(props: NodeConfigPaneProps) {
+  const {
+    spec,
+    title,
+    registry,
+    config,
+    canEdit,
+    onConfigChange,
+    connectedConfigPorts,
+    inputSources,
+    onOpenInputBeside,
+    servicePortPrompts,
+    onPickServiceEngine,
+    vaultCredentials,
+    outputStates,
+    onOpenOutputBeside,
+    runState,
+    progress,
+    canStartRun,
+    canCancelRun,
+    onRunNode,
+    onCancelRun,
+    failureMessage,
+    onShowOnCanvas,
+  } = props;
+  const catalog = registry?.artifact_types ?? null;
+
+  const runVisible = runState !== "fresh" && runState !== "idle";
+  const headerTools = React.useMemo(() => {
+    if (!runVisible && !onShowOnCanvas) return undefined;
+    return (
+      <>
+        <PaneRunStatusControl
+          state={runState}
+          progress={progress}
+          canStartRun={canStartRun}
+          canCancelRun={canCancelRun}
+          onRunNode={onRunNode}
+          onCancelRun={onCancelRun}
+          runLabel="Run step"
+        />
+        {onShowOnCanvas ? (
+          <IconButton
+            label="Show on canvas"
+            size="sm"
+            variant="ghost"
+            onClick={onShowOnCanvas}
+          >
+            <LocateFixed size={15} aria-hidden="true" />
+          </IconButton>
+        ) : null}
+      </>
+    );
+  }, [
+    runVisible,
+    runState,
+    progress,
+    canStartRun,
+    canCancelRun,
+    onRunNode,
+    onCancelRun,
+    onShowOnCanvas,
+  ]);
+  const slots = React.useMemo(() => ({ headerTools }), [headerTools]);
+  const hosted = usePaneChrome(slots);
+
+  const inputs = spec.inputs.filter((port) => !port.config_field);
+  const fields = React.useMemo(
+    () =>
+      visibleSchemaFields(schemaFields(spec.config_schema), {
+        config,
+        connectedPorts: connectedConfigPorts,
+      }),
+    [spec.config_schema, config, connectedConfigPorts],
+  );
+  const basicFields = fields.filter((field) => !field.advanced);
+  const advancedFields = fields.filter((field) => field.advanced);
+  const credentials = vaultCredentials ?? [];
+
+  const failure =
+    failureMessage?.trim() ||
+    (runState === "failed" ? "This step failed on its last run." : null);
+
+  const renderField = (field: SchemaField) => {
+    const driven = isDriven(spec, field.name, connectedConfigPorts);
+    return (
+      <SettingRow
+        key={field.name}
+        field={field}
+        value={config[field.name] ?? field.defaultValue}
+        driven={driven}
+        disabled={!canEdit || driven}
+        onChange={(value) => onConfigChange(field.name, value)}
+      />
+    );
+  };
+
+  let sectionIndex = 0;
+  const nextFirst = () => sectionIndex++ === 0;
+
+  return (
+    <div
+      data-node-config-pane={spec.operator_id}
+      data-node-config-readonly={canEdit ? undefined : "true"}
+      onKeyDown={isolateFormKeys}
+      {...stylex.props(s.scroller)}
+    >
+      <div {...stylex.props(s.column)}>
+        {!hosted ? (
+          <div {...stylex.props(s.standaloneHead)}>
+            <h2 {...stylex.props(s.standaloneTitle)}>{title}</h2>
+            {headerTools ? (
+              <div {...stylex.props(s.standaloneTools)}>{headerTools}</div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {failure ? (
+          <Notice tone="danger" xstyle={s.notice}>
+            {failure}
+          </Notice>
+        ) : null}
+
+        {spec.description.trim() ? (
+          <p {...stylex.props(s.lead)}>{spec.description}</p>
+        ) : null}
+
+        {inputs.length > 0 ? (
+          <Section title="Inputs" count={inputs.length} first={nextFirst()}>
+            <ul {...stylex.props(s.list)}>
+              {inputs.map((port) => (
+                <InputRow
+                  key={port.name}
+                  port={port}
+                  catalog={catalog}
+                  source={inputSources?.[port.name]}
+                  prompt={servicePortPrompts?.[port.name]}
+                  onOpenBeside={onOpenInputBeside}
+                  onPickEngine={onPickServiceEngine}
+                />
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+
+        {credentials.length > 0 ? (
+          <Section title="Credentials" first={nextFirst()}>
+            <div {...stylex.props(s.credentials)}>
+              {credentials.map((input) => (
+                <CellVaultCredential
+                  key={input.name}
+                  input={input}
+                  heading={credentials.length > 1}
+                />
+              ))}
+            </div>
+          </Section>
+        ) : null}
+
+        {fields.length > 0 ? (
+          <Section title="Settings" first={nextFirst()}>
+            <div {...stylex.props(s.settings)}>
+              {groupFields(basicFields).map(({ group, fields: grouped }) =>
+                group === null ? (
+                  grouped.map(renderField)
+                ) : (
+                  <div
+                    key={`group:${group}`}
+                    role="group"
+                    aria-label={group}
+                    {...stylex.props(s.settings)}
+                  >
+                    <h4 {...stylex.props(s.groupTitle)}>{group}</h4>
+                    {grouped.map(renderField)}
+                  </div>
+                ),
+              )}
+            </div>
+            {advancedFields.length > 0 ? (
+              <details {...stylex.props(s.advanced)}>
+                <summary {...stylex.props(s.advancedSummary)}>
+                  Advanced settings ({advancedFields.length})
+                </summary>
+                <div {...stylex.props(s.advancedBody)}>
+                  {advancedFields.map(renderField)}
+                </div>
+              </details>
+            ) : null}
+          </Section>
+        ) : null}
+
+        {spec.outputs.length > 0 ? (
+          <Section
+            title="Outputs"
+            count={spec.outputs.length}
+            first={nextFirst()}
+          >
+            <ul {...stylex.props(s.list)}>
+              {spec.outputs.map((port) => (
+                <OutputRow
+                  key={port.name}
+                  port={port}
+                  catalog={catalog}
+                  state={outputStates?.[port.name]}
+                  onOpenBeside={onOpenOutputBeside}
+                />
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+      </div>
+    </div>
+  );
+}

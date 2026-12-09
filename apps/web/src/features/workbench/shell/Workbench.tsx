@@ -20,9 +20,9 @@ import { PanelHost } from "./panels/PanelHost";
 import { useWorkbenchPanel } from "./panels/panel-state";
 import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
 import { ModeSwitch } from "./project-bar/ModeSwitch";
-import { ReviewMode } from "./review/ReviewMode";
 import type { ReviewFilter } from "./review/review-reducer";
 import { defaultReviewTarget } from "./review/reviewable";
+import type { ReviewTarget } from "./review/use-review-route";
 import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
 import { useOutputHistory } from "./review/use-output-history";
 import {
@@ -30,7 +30,17 @@ import {
   reviewableSteps,
   useReviewSession,
 } from "./review/useReviewSession";
-import { useReviewRoute } from "./review/use-review-route";
+import {
+  SequenceReviewBridge,
+  ReviewStageEmpty,
+} from "./stage/SequenceReviewBridge";
+import { samePaneSource } from "./stage/PaneSourcePicker";
+import { StageHost } from "./stage/StageHost";
+import { StagePaneHost, StagePaneProvider } from "./stage/StagePaneHost";
+import type { StagePaneData } from "./stage/StagePaneHost";
+import { stageSourceOptions } from "./stage/stage-sources";
+import type { PaneSource } from "./stage/stage-types";
+import { useStageSession } from "./stage/useStageSession";
 import type { PanelView } from "./panels/panel-views";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
@@ -104,6 +114,10 @@ import {
   COLLECTION_PORT,
   collectionsWithoutSpare,
 } from "../authoring/collection";
+import {
+  GRAPH_INPUT_OPERATOR_ID,
+  GRAPH_OUTPUT_OPERATOR_ID,
+} from "../authoring/project-graphs";
 import {
   isServiceProviderNode,
   type CanvasFitViewOptions,
@@ -711,7 +725,7 @@ function WorkbenchBody({
   const libraryTree = useSWR(["library-tree", workspaceId], () =>
     libraryFoldersApi.listTree(workspaceId),
   );
-  // --- Review (§8): its route, what it reads, and the ways in --------------
+  // --- Stage: the view over the canvas, including sequence review ----------
   const reviewOutputs = React.useMemo(
     () => graphReviewableOutputs(nodes, edges, registry?.artifact_types ?? []),
     [edges, nodes, registry],
@@ -736,14 +750,43 @@ function WorkbenchBody({
     [reviewOutputs],
   );
   const documentLoaded = scene.cellScene !== null;
-  const reviewRoute = useReviewRoute({
-    isKnown: (nodeId) =>
-      documentLoaded ? nodes.some((node) => node.id === nodeId) : null,
-    onMissing: () =>
-      toastManager.add({ title: t("review.missing"), type: "info" }),
+  const knownNodeIds = React.useMemo(
+    () => new Set(nodes.map((node) => node.id)),
+    [nodes],
+  );
+  const knownCardIds = React.useMemo(
+    () => new Set(artifactViewers.nodes.map((card) => card.id)),
+    [artifactViewers.nodes],
+  );
+  const resolveLegacyFocusKind = React.useCallback(
+    (id: string): "card" | "node" => (knownNodeIds.has(id) ? "node" : "card"),
+    [knownNodeIds],
+  );
+  const onMissingStageTarget = React.useCallback(() => {
+    toastManager.add({ title: t("review.missing"), type: "info" });
+  }, [toastManager]);
+  const stageSession = useStageSession({
+    knownNodeIds,
+    knownCardIds,
+    graphReady: documentLoaded,
+    resolveLegacyFocusKind,
+    onMissingTarget: onMissingStageTarget,
   });
-  const reviewTarget = reviewRoute.target;
-  const { dismiss: dismissReview } = reviewRoute;
+  const stageView = stageSession.view;
+  const reviewCoordinator =
+    stageView?.coordinator?.kind === "sequence-review"
+      ? stageView.coordinator
+      : null;
+  const reviewTarget = React.useMemo<ReviewTarget | null>(() => {
+    if (!reviewCoordinator) return null;
+    return {
+      nodeId: reviewCoordinator.nodeId,
+      port: reviewCoordinator.port,
+      index: reviewCoordinator.itemIndex,
+      compare: reviewCoordinator.compare,
+      history: reviewCoordinator.history,
+    };
+  }, [reviewCoordinator]);
   // The empty Review is held for the Graph it opened in, so switching Graph
   // closes it without an effect.
   const [emptyReviewGraph, setEmptyReviewGraph] = React.useState<string | null>(
@@ -756,7 +799,7 @@ function WorkbenchBody({
   const [reviewFilter, setReviewFilter] = React.useState<ReviewFilter>("all");
   // Duplicate & Edit on an output card opens Review in the editor (§8.1).
   const [reviewEdit, setReviewEdit] = React.useState(false);
-  const reviewOpen = reviewTarget !== null || emptyReviewOpen;
+  const stageOpen = stageSession.isOpen || emptyReviewOpen;
   // The last output reviewed in each Graph: where the mode switch returns.
   const lastReviewedRef = React.useRef(
     new Map<string, { nodeId: string; port: string }>(),
@@ -768,22 +811,49 @@ function WorkbenchBody({
       port: reviewTarget.port,
     });
   }, [openGraphId, reviewTarget]);
-  // Switching Graph closes Review by replace (§2.3 rule 3).
+  // Switching Graph closes the Stage and drops the view it would reopen.
   const reviewGraphRef = React.useRef(openGraphId);
+  const dismissStage = stageSession.dismissStage;
   React.useEffect(() => {
     if (reviewGraphRef.current === openGraphId) return;
     const previous = reviewGraphRef.current;
     reviewGraphRef.current = openGraphId;
-    // The open Graph arriving on load is not a switch: a reloaded Review
-    // stays open (§8.1).
-    if (previous !== null) dismissReview();
-  }, [dismissReview, openGraphId]);
+    // The open Graph arriving on load is not a switch: a reloaded view stays.
+    if (previous !== null) dismissStage();
+  }, [dismissStage, openGraphId]);
+  const coordinatorRef = React.useRef(reviewCoordinator);
+  const setCoordinator = stageSession.setCoordinator;
+  React.useLayoutEffect(() => {
+    coordinatorRef.current = reviewCoordinator;
+  }, [reviewCoordinator]);
+  const setReviewIndex = React.useCallback(
+    (index: number) => {
+      const current = coordinatorRef.current;
+      if (!current) return;
+      const next = { ...current, itemIndex: Math.max(0, index) };
+      coordinatorRef.current = next;
+      setCoordinator(next);
+    },
+    [setCoordinator],
+  );
+  const setReviewCompare = React.useCallback(
+    (compare: string | null) => {
+      const current = coordinatorRef.current;
+      if (!current) return;
+      const next = { ...current, compare, history: null };
+      coordinatorRef.current = next;
+      setCoordinator(next);
+    },
+    [setCoordinator],
+  );
+  const openSequenceReview = stageSession.openSequenceReview;
+  const closeStage = stageSession.closeStage;
+  const openCardsOrNodes = stageSession.openCardsOrNodes;
   const openReviewAt = React.useCallback(
     (
       nodeId: string,
       port: string,
       options: {
-        focusOwnsEntry?: boolean;
         filter?: ReviewFilter;
         edit?: boolean;
         index?: number;
@@ -796,64 +866,48 @@ function WorkbenchBody({
       setReviewFilter(options.filter ?? "all");
       setReviewEdit(options.edit ?? false);
       setEmptyReviewGraph(null);
-      reviewRoute.open(
-        {
-          nodeId,
-          port,
-          ...(options.index ? { index: options.index } : {}),
-          compare: options.compare ?? null,
-          history: options.history ?? null,
-        },
-        { focusOwnsEntry: options.focusOwnsEntry },
-      );
+      openSequenceReview({
+        nodeId,
+        port,
+        itemIndex: options.index ?? 0,
+        compare: options.history ? null : (options.compare ?? null),
+        history: options.history ?? null,
+      });
     },
-    [reviewRoute],
+    [openSequenceReview],
   );
   const openReviewFromCard = React.useCallback(
-    (
-      stepId: string,
-      output: { readonly port: string },
-      focusOwnsEntry: boolean,
-    ) => {
+    (stepId: string, output: { readonly port: string }) => {
       if (!isReviewable(stepId, output.port)) return false;
-      openReviewAt(stepId, output.port, { focusOwnsEntry });
+      openReviewAt(stepId, output.port);
       return true;
     },
     [isReviewable, openReviewAt],
   );
-
   const openReviewToEdit = React.useCallback(
-    (stepId: string, port: string, index: number, focusOwnsEntry: boolean) => {
+    (stepId: string, port: string, index: number) => {
       if (!isReviewable(stepId, port)) return false;
-      openReviewAt(stepId, port, { focusOwnsEntry, edit: true, index });
+      openReviewAt(stepId, port, { edit: true, index });
       return true;
     },
     [isReviewable, openReviewAt],
   );
-
-  const closeReview = () => {
-    setEmptyReviewOpen(false);
-    if (reviewTarget) reviewRoute.close();
-  };
-  /** Runs `then` once Review's Back has landed, so its entry is gone first. */
-  const leaveReviewThen = (then: () => void) => {
-    if (!reviewTarget) {
-      setEmptyReviewOpen(false);
-      then();
-      return;
-    }
-    let done = false;
-    const land = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener("popstate", land);
-      then();
-    };
-    window.addEventListener("popstate", land);
-    reviewRoute.close();
-    // Closed by replace (a shared link): there is no Back to wait for.
-    if (!new URL(window.location.href).searchParams.get("review")) land();
-  };
+  const closeReview = React.useCallback(() => {
+    setEmptyReviewGraph(null);
+    closeStage();
+  }, [closeStage]);
+  const openInStage = React.useCallback(
+    (ids: readonly string[]) => {
+      setEmptyReviewGraph(null);
+      const sources: PaneSource[] = ids.map((id) =>
+        knownNodeIds.has(id)
+          ? { kind: "node", nodeId: id }
+          : { kind: "card", cardId: id },
+      );
+      openCardsOrNodes(sources);
+    },
+    [knownNodeIds, openCardsOrNodes],
+  );
   const reviewOutputTitle = reviewTarget
     ? (nodes
         .find((node) => node.id === reviewTarget.nodeId)
@@ -942,6 +996,7 @@ function WorkbenchBody({
     updateConfig,
     openReview: openReviewFromCard,
     openReviewToEdit: openReviewToEdit,
+    onOpenInStage: openInStage,
   });
   const {
     addAnnotation,
@@ -1250,9 +1305,7 @@ function WorkbenchBody({
     openAddKey,
     pickEngineFor,
     runSteps: (ids) => runWorkflow("selected", ids),
-    // Opening focus over Review closes Review first (§2.3 rule 2).
-    openLarge: (nodeId) =>
-      leaveReviewThen(() => canvas.focus.setFocusedCardIds([nodeId])),
+    openLarge: (nodeId) => openInStage([nodeId]),
     showRuns: () => panel.openView("runs"),
     openCall,
     placeOutput: (nodeId, port) =>
@@ -1271,7 +1324,6 @@ function WorkbenchBody({
         : reviewOutputs.find((candidate) => candidate.nodeId === nodeId);
       if (!output || !isReviewable(output.nodeId, output.port)) return;
       openReviewAt(output.nodeId, output.port, {
-        focusOwnsEntry: canvas.focus.ownsEntry(),
         filter: options?.failed ? "failed" : "all",
       });
     },
@@ -1330,20 +1382,46 @@ function WorkbenchBody({
     );
   })();
 
-  // Review's ways in that need the selection or the canvas (§8.1).
-  const openReviewMode = () => {
+  // The View switch: the last stage, else a reviewable output, else a card
+  // or a step, else the empty review.
+  const openStageDefault = () => {
+    if (stageSession.reopenLast()) {
+      setEmptyReviewGraph(null);
+      return;
+    }
     const target = defaultReviewTarget(
       reviewOutputs,
       openGraphId ? (lastReviewedRef.current.get(openGraphId) ?? null) : null,
       (id) => Boolean(nodeInstanceStates[id]?.last_result_fingerprint),
     );
     if (target) {
-      openReviewAt(target.nodeId, target.port, {
-        focusOwnsEntry: canvas.focus.ownsEntry(),
-      });
-    } else {
-      setEmptyReviewOpen(true);
+      openReviewAt(target.nodeId, target.port);
+      return;
     }
+    const withArtifact = artifactViewers.nodes.find(
+      (viewer) => cardArtifactRefs(viewer.data.artifactRef).length > 0,
+    );
+    const viewer = withArtifact ?? artifactViewers.nodes[0];
+    if (viewer) {
+      setEmptyReviewGraph(null);
+      stageSession.openSingle({ kind: "card", cardId: viewer.id });
+      return;
+    }
+    const step = nodes.find((node) => {
+      const spec = node.data.spec;
+      return (
+        spec.role !== "provider" &&
+        !isServiceProviderNode(spec) &&
+        spec.operator_id !== GRAPH_INPUT_OPERATOR_ID &&
+        spec.operator_id !== GRAPH_OUTPUT_OPERATOR_ID
+      );
+    });
+    if (step) {
+      setEmptyReviewGraph(null);
+      stageSession.openSingle({ kind: "node", nodeId: step.id });
+      return;
+    }
+    setEmptyReviewOpen(true);
   };
   const selectionReviewTarget = (() => {
     if (!onlySelectedCardId || selectedNodeIds.length !== 1) return null;
@@ -1361,12 +1439,10 @@ function WorkbenchBody({
   })();
 
   const commandHandlers: CommandHandlers = {
-    "mode.review": () => (reviewOpen ? closeReview() : openReviewMode()),
+    "mode.review": () => (stageOpen ? closeReview() : openStageDefault()),
     "canvas.review": () => {
       if (selectionReviewTarget) {
-        openReviewAt(selectionReviewTarget.nodeId, selectionReviewTarget.port, {
-          focusOwnsEntry: canvas.focus.ownsEntry(),
-        });
+        openReviewAt(selectionReviewTarget.nodeId, selectionReviewTarget.port);
       }
     },
     "canvas.addStep": ({ at }) => {
@@ -1452,8 +1528,7 @@ function WorkbenchBody({
     "step.addKey": () => {
       if (heldEngineMissingKey) openAddKey(heldEngineMissingKey);
     },
-    "canvas.openLarge": () =>
-      canvas.focus.setFocusedCardIds(selectedNodeIds.slice(0, 2)),
+    "canvas.openLarge": () => openInStage(selectedNodeIds.slice(0, 2)),
     "canvas.connect": () => {
       if (onlySelectedCardId)
         cellCanvasHandle?.openPortChooser(onlySelectedCardId);
@@ -1514,14 +1589,11 @@ function WorkbenchBody({
     projectId,
     graphId: openGraphId,
     target: reviewTarget,
-    setIndex: reviewRoute.setIndex,
-    setCompare: reviewRoute.setCompare,
+    setIndex: setReviewIndex,
+    setCompare: setReviewCompare,
     currentUserId: authSession.user_id ?? null,
     close: closeReview,
-    openOutput: (output) =>
-      openReviewAt(output.nodeId, output.port, {
-        focusOwnsEntry: canvas.focus.ownsEntry(),
-      }),
+    openOutput: (output) => openReviewAt(output.nodeId, output.port),
     nodes,
     edges,
     origins: authoredDocument.origins,
@@ -1583,7 +1655,7 @@ function WorkbenchBody({
   // Corrections step it added is held once the canvas shows again (S1).
   const reviewStepAddedRef = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (reviewOpen) {
+    if (stageOpen) {
       canvasSelection.selectOnly({});
       return;
     }
@@ -1592,9 +1664,9 @@ function WorkbenchBody({
       reviewStepAddedRef.current = null;
       canvasSelection.selectOnly({ nodeIds: [added] });
     }
-  }, [canvasSelection, reviewOpen]);
+  }, [canvasSelection, stageOpen]);
   const reviewEditing =
-    reviewOpen &&
+    stageOpen &&
     (reviewView.state.phase.kind === "editing" ||
       reviewView.state.phase.kind === "saving" ||
       reviewView.state.phase.kind === "confirmStep" ||
@@ -1638,7 +1710,7 @@ function WorkbenchBody({
       projectSaved: projectId !== null,
       canCopyLink: Boolean(copyViewLink),
       review: {
-        open: reviewOpen,
+        open: stageOpen,
         selection: selectionReviewTarget !== null,
         editing: reviewEditing,
       },
@@ -1674,7 +1746,7 @@ function WorkbenchBody({
     cellCanvasHandle,
     panel.docked && panel.open,
     panel.width,
-    reviewOpen,
+    stageOpen,
   );
 
   const { data: invitations } = useMyWorkspaceInvitations(authSession.user_id);
@@ -1824,10 +1896,10 @@ function WorkbenchBody({
       modeSwitch={
         compact ? null : (
           <ModeSwitch
-            mode={reviewOpen ? "review" : "canvas"}
+            mode={stageOpen ? "view" : "canvas"}
             onChange={(mode) => {
-              if (mode === "review" && !reviewOpen) openReviewMode();
-              if (mode === "canvas" && reviewOpen) closeReview();
+              if (mode === "view" && !stageOpen) openStageDefault();
+              if (mode === "canvas" && stageOpen) closeReview();
             }}
           />
         )
@@ -1940,15 +2012,9 @@ function WorkbenchBody({
           historySteps,
           onShowStep: showStep,
           onOpenOutput: (nodeId, port, entryId) =>
-            openReviewAt(nodeId, port, {
-              focusOwnsEntry: canvas.focus.ownsEntry(),
-              history: entryId,
-            }),
+            openReviewAt(nodeId, port, { history: entryId }),
           onCompareWithNow: (nodeId, port, entryId) =>
-            openReviewAt(nodeId, port, {
-              focusOwnsEntry: canvas.focus.ownsEntry(),
-              compare: entryId,
-            }),
+            openReviewAt(nodeId, port, { compare: entryId }),
         },
       }}
     />
@@ -1964,10 +2030,10 @@ function WorkbenchBody({
     <section
       ref={canvasSectionRef}
       // Under Review the canvas keeps its box, hidden and inert (§8.2).
-      inert={reviewOpen}
+      inert={stageOpen}
       {...stylex.props(
         layoutStyles.canvas,
-        reviewOpen && layoutStyles.canvasHidden,
+        stageOpen && layoutStyles.canvasHidden,
       )}
       aria-label={t("canvas.region")}
       onPointerDownCapture={canvasMenuTrigger.onPointerDownCapture}
@@ -1987,7 +2053,7 @@ function WorkbenchBody({
           canvas.canvasProps
             ? {
                 ...canvas.canvasProps,
-                ...(reviewOpen ? { editable: false } : null),
+                ...(stageOpen ? { editable: false } : null),
                 // The phone frame has no dock to show or leave the tool.
                 handTool: handTool && !compact,
               }
@@ -2068,7 +2134,7 @@ function WorkbenchBody({
       </div>
     ) : null;
   const tabOrSelectionBar =
-    !compact || reviewOpen ? null : holding ? (
+    !compact || stageOpen ? null : holding ? (
       <SelectionActionBar
         commands={commands}
         name={heldCardName}
@@ -2089,7 +2155,7 @@ function WorkbenchBody({
             : undefined
         }
         addOpen={addSheetOpen}
-        onReview={openReviewMode}
+        onReview={openStageDefault}
         badgeState={{
           running,
           attention: stepsPanel.model.attention.length,
@@ -2098,7 +2164,7 @@ function WorkbenchBody({
       />
     );
   const bottomBar =
-    compact && !reviewOpen ? (
+    compact && !stageOpen ? (
       <>
         {holding ? null : runStrip}
         {tabOrSelectionBar}
@@ -2161,9 +2227,7 @@ function WorkbenchBody({
                 label: t("notice.run.review"),
                 onClick: () => {
                   clearRunOutcome();
-                  openReviewAt(runReviewTarget.nodeId, runReviewTarget.port, {
-                    focusOwnsEntry: canvas.focus.ownsEntry(),
-                  });
+                  openReviewAt(runReviewTarget.nodeId, runReviewTarget.port);
                 },
               },
               ...(runCanCompare
@@ -2175,10 +2239,7 @@ function WorkbenchBody({
                         openReviewAt(
                           runReviewTarget.nodeId,
                           runReviewTarget.port,
-                          {
-                            focusOwnsEntry: canvas.focus.ownsEntry(),
-                            compare: COMPARE_PREVIOUS,
-                          },
+                          { compare: COMPARE_PREVIOUS },
                         );
                       },
                     },
@@ -2354,6 +2415,102 @@ function WorkbenchBody({
       : []),
   ];
 
+  const stageOptions = stageSourceOptions({
+    nodes,
+    viewers: artifactViewers.nodes,
+  });
+  const stagePaneData: StagePaneData = {
+    workspaceId,
+    projectId,
+    graphId: openGraphId,
+    refreshToken: projectRoom.instancesRevision,
+    artifactTypes: registry?.artifact_types ?? [],
+    registry: registry ? { artifact_types: registry.artifact_types } : null,
+    viewers: artifactViewers.nodes,
+    viewerEdges: artifactViewers.edges,
+    nodes,
+    edges,
+    origins: authoredDocument.origins,
+    instanceStates: nodeInstanceStates,
+    surfaces: cellScene?.surfaceById ?? NO_SURFACES,
+    canEdit: canEditProject && localAuthoringEnabled,
+    canStartRun: canStartRun && !running,
+    onConfigChange: updateConfig,
+    onRunNode: (nodeId) => {
+      void runWorkflow("selected", [nodeId]);
+    },
+    onCancelRun: () => {
+      void cancelCurrentRun();
+    },
+    onShowOnCanvas: (nodeId) => {
+      closeReview();
+      showStep(nodeId);
+    },
+    onSplitBeside: (paneId, source) => {
+      stageSession.splitPane(paneId, "row", source);
+    },
+    onPickServiceEngine: pickEngineFor,
+    progressFor: (nodeId) => {
+      const items = itemsOf(nodeId);
+      return items ? { current: items.done, total: items.total } : null;
+    },
+  };
+  const openSources = stageView
+    ? Object.values(stageView.panes).map((pane) => pane.source)
+    : [];
+  const stageReview =
+    reviewCoordinator && stageView ? (
+      <StagePaneProvider value={stagePaneData}>
+        <SequenceReviewBridge
+          reviewView={reviewView}
+          stageView={stageView}
+          compact={compact}
+          options={stageOptions}
+          onBack={closeReview}
+          onToggleMaximize={stageSession.toggleMaximize}
+          onActivatePane={stageSession.activatePane}
+          onResizeSplit={stageSession.setSplitRatio}
+          onSplitPane={stageSession.splitPane}
+          onClosePane={stageSession.closePane}
+          onSetSource={stageSession.setPaneSource}
+        />
+      </StagePaneProvider>
+    ) : stageView ? (
+      <StagePaneProvider value={stagePaneData}>
+        <StageHost
+          view={stageView}
+          compact={compact}
+          onCloseStage={closeReview}
+          onToggleMaximize={stageSession.toggleMaximize}
+          onActivatePane={stageSession.activatePane}
+          onResizeSplit={stageSession.setSplitRatio}
+          paneLabel={(pane, index) =>
+            stageOptions.find((option) =>
+              samePaneSource(option.source, pane.source),
+            )?.label ?? `Pane ${index + 1}`
+          }
+          renderPane={(pane, meta) => (
+            <StagePaneHost
+              pane={pane}
+              meta={meta}
+              options={stageOptions}
+              openSources={openSources}
+              onSplit={stageSession.splitPane}
+              onClosePane={stageSession.closePane}
+              onToggleMaximize={stageSession.toggleMaximize}
+              onSetSource={stageSession.setPaneSource}
+            />
+          )}
+        />
+      </StagePaneProvider>
+    ) : emptyReviewOpen ? (
+      <ReviewStageEmpty
+        view={reviewView}
+        compact={compact}
+        onBack={closeReview}
+      />
+    ) : null;
+
   return (
     <WorkbenchLayout
       bar={projectBar}
@@ -2372,15 +2529,7 @@ function WorkbenchBody({
       bottomBar={bottomBar}
       panel={panelHost}
       canvas={canvasRegion}
-      review={
-        reviewOpen ? (
-          <ReviewMode
-            view={reviewView}
-            compact={compact}
-            onBack={closeReview}
-          />
-        ) : null
-      }
+      review={stageReview}
     >
       <span
         role="status"
