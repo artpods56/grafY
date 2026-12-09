@@ -15,6 +15,7 @@ import {
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import { PaneMessage, ReviewArtifactView } from "./ReviewArtifactView";
 import type { ReviewView } from "./review-view";
 
@@ -52,6 +53,8 @@ export const paneStyles = stylex.create({
     textOverflow: "ellipsis",
   },
   body: {
+    width: "100%",
+    height: "100%",
     minWidth: 0,
     minHeight: 0,
     overflow: "hidden",
@@ -78,13 +81,11 @@ export function SourcePane({
   );
   const source = entry.source;
   return (
-    <section
-      aria-label={t("review.source")}
-      data-review-pane="source"
-      {...stylex.props(paneStyles.pane)}
-    >
-      <div {...stylex.props(paneStyles.head)}>
-        {view.levels.length > 0 ? (
+    <PaneShell
+      ariaLabel={t("review.source")}
+      markers={{ "review-pane": "source" }}
+      headerLeading={
+        view.levels.length > 0 ? (
           <Menu>
             <MenuTrigger
               render={
@@ -120,18 +121,23 @@ export function SourcePane({
           <span {...stylex.props(paneStyles.headTitle)}>
             {t("review.source")}
           </span>
-        )}
-        {source && !entry.sourceAligned ? (
+        )
+      }
+      headerMeta={
+        source && !entry.sourceAligned ? (
           <span {...stylex.props(paneStyles.note)}>
             {t("review.unaligned")}
           </span>
-        ) : null}
-        {onShowEarlier ? (
+        ) : undefined
+      }
+      headerActions={
+        onShowEarlier ? (
           <Button variant="ghost" size="xs" onClick={onShowEarlier}>
             {t("review.compare.earlier")}
           </Button>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
       <div {...stylex.props(paneStyles.body)}>
         {source ? (
           <ReviewArtifactView
@@ -144,6 +150,6 @@ export function SourcePane({
           <PaneMessage>{t("review.noSource")}</PaneMessage>
         )}
       </div>
-    </section>
+    </PaneShell>
   );
 }

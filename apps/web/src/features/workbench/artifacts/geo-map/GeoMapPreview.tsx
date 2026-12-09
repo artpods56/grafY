@@ -28,6 +28,8 @@ import type {
   ArtifactViewerActivity,
   ArtifactViewerInteractionContext,
 } from "../artifact-interactions";
+import type { PaneChromeSlots } from "../presentation/chrome-types";
+import { usePaneChrome } from "../presentation/pane-chrome-context";
 
 import { LayerInspector } from "./LayerInspector";
 import {
@@ -53,6 +55,27 @@ import {
 } from "./style-constants";
 
 maplibregl.workerUrl = "/maplibre-gl-csp-worker.js";
+
+type MapChromeState = {
+  label: string;
+  canZoomOut: boolean;
+  canZoomIn: boolean;
+  pointer: string | null;
+};
+
+const IDLE_MAP_CHROME: MapChromeState = {
+  label: "z –",
+  canZoomOut: false,
+  canZoomIn: false,
+  pointer: null,
+};
+
+/** MapLibre's zoom, the way the viewport bar reads a discrete scale (`z 12`). */
+function formatMapZoom(zoom: number): string {
+  if (!Number.isFinite(zoom)) return "z –";
+  const rounded = Math.round(zoom * 10) / 10;
+  return Number.isInteger(rounded) ? `z ${rounded}` : `z ${rounded.toFixed(1)}`;
+}
 
 export function GeoMapPreview({
   descriptor,
@@ -80,6 +103,8 @@ export function GeoMapPreview({
   const [mapError, setMapError] = React.useState<string | null>(null);
   const [selectedFeature, setSelectedFeature] =
     React.useState<SelectedGeoFeature | null>(null);
+  const [mapChrome, setMapChrome] =
+    React.useState<MapChromeState>(IDLE_MAP_CHROME);
   const layersRef = React.useRef(layers);
   const interactionRef = React.useRef(interaction);
   const focusedSelectionRef = React.useRef<{
@@ -240,13 +265,35 @@ export function GeoMapPreview({
         lngLat: canvasIsScaled ? map.unproject(point) : event.lngLat,
       };
     };
+    const publishZoom = () => {
+      if (typeof map.getZoom !== "function") return;
+      const zoom = map.getZoom();
+      const label = formatMapZoom(zoom);
+      const canZoomOut =
+        typeof map.getMinZoom === "function"
+          ? zoom > map.getMinZoom() + 0.05
+          : true;
+      const canZoomIn =
+        typeof map.getMaxZoom === "function"
+          ? zoom < map.getMaxZoom() - 0.05
+          : true;
+      setMapChrome((current) =>
+        current.label === label &&
+        current.canZoomOut === canZoomOut &&
+        current.canZoomIn === canZoomIn
+          ? current
+          : { ...current, label, canZoomOut, canZoomIn },
+      );
+    };
     map.on("mousemove", (event) => {
+      const hit = renderedFeaturesAt(event);
       map
         .getCanvasContainer()
-        .classList.toggle(
-          "maplibregl-track-pointer",
-          renderedFeaturesAt(event).features.length > 0,
-        );
+        .classList.toggle("maplibregl-track-pointer", hit.features.length > 0);
+      const pointer = `${hit.lngLat.lng.toFixed(5)}, ${hit.lngLat.lat.toFixed(5)}`;
+      setMapChrome((current) =>
+        current.pointer === pointer ? current : { ...current, pointer },
+      );
     });
     map.on("mouseout", () => {
       map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
@@ -334,9 +381,11 @@ export function GeoMapPreview({
         items: [{ values: selectionValues }],
       });
     });
+    map.on("zoom", publishZoom);
     map.on("load", () => {
       setMapReady(true);
       applyLayerOverrides(map, layersRef.current);
+      publishZoom();
     });
     map.on("error", (event) => {
       const message = event.error?.message;
@@ -347,6 +396,7 @@ export function GeoMapPreview({
       mapRef.current = null;
       map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
       map.remove();
+      setMapChrome(IDLE_MAP_CHROME);
     };
   }, [descriptor, workspaceId]);
 
@@ -375,18 +425,21 @@ export function GeoMapPreview({
     focusedSelectionRef.current = { map, signature: focusSignature };
   }, [focusResult?.bounds, focusRows.length, focusSignature, mapReady]);
 
-  const updateLayer = (index: number, next: GeoRenderLayer) => {
-    setSelectedFeature((current) =>
-      current?.layerId === next.id ? null : current,
-    );
-    setLayers((current) =>
-      current.map((layer, currentIndex) =>
-        currentIndex === index ? next : layer,
-      ),
-    );
-  };
+  const updateLayer = React.useCallback(
+    (index: number, next: GeoRenderLayer) => {
+      setSelectedFeature((current) =>
+        current?.layerId === next.id ? null : current,
+      );
+      setLayers((current) =>
+        current.map((layer, currentIndex) =>
+          currentIndex === index ? next : layer,
+        ),
+      );
+    },
+    [],
+  );
 
-  const moveLayer = (index: number, direction: -1 | 1) => {
+  const moveLayer = React.useCallback((index: number, direction: -1 | 1) => {
     setLayers((current) => {
       const nextIndex = index + direction;
       if (nextIndex < 0 || nextIndex >= current.length) return current;
@@ -398,7 +451,7 @@ export function GeoMapPreview({
       next[nextIndex] = moved;
       return next;
     });
-  };
+  }, []);
 
   const viewerActivity = React.useMemo<ArtifactViewerActivity | null>(() => {
     if (mapError) {
@@ -493,6 +546,172 @@ export function GeoMapPreview({
     return () => interaction?.onActivityChange(null);
   }, [interaction, viewerActivity]);
 
+  const zoomOut = React.useCallback(() => {
+    mapRef.current?.zoomOut({ duration: 200 });
+  }, []);
+  const zoomIn = React.useCallback(() => {
+    mapRef.current?.zoomIn({ duration: 200 });
+  }, []);
+  const fitDescriptor = React.useCallback(() => {
+    const map = mapRef.current;
+    if (map) fitBounds(map, descriptor.initial_bounds, true);
+  }, [descriptor.initial_bounds]);
+  const resetNorth = React.useCallback(() => {
+    mapRef.current?.resetNorthPitch({ duration: 200 });
+  }, []);
+  const toggleLayers = React.useCallback(() => {
+    setSelectedFeature(null);
+    setInspectorOpen((open) => !open);
+  }, []);
+  const closeLayers = React.useCallback(() => setInspectorOpen(false), []);
+  const closeFeature = React.useCallback(() => {
+    setSelectedFeature(null);
+    interactionRef.current?.onSelectionChange({
+      kind: "key-selection",
+      items: [],
+    });
+  }, []);
+  const resetLayers = React.useCallback(() => {
+    setLayers(descriptor.layers.map(cloneLayer));
+  }, [descriptor.layers]);
+  const paneSlots = React.useMemo<PaneChromeSlots>(() => {
+    const feature = selectedFeature;
+    const inspector = feature
+      ? {
+          title: feature.title,
+          onClose: closeFeature,
+          body: (
+            <>
+              <span {...stylex.props(s.featureKicker)}>
+                {feature.layerTitle} · {feature.geometryType}
+              </span>
+              <span {...stylex.props(s.featureMeta)}>
+                {feature.featureId ? `ID ${feature.featureId} · ` : ""}
+                {feature.longitude.toFixed(5)}, {feature.latitude.toFixed(5)}
+              </span>
+              {feature.properties.length ? (
+                <dl {...stylex.props(s.featureProperties)}>
+                  {feature.properties.map((property) => (
+                    <div
+                      key={property.name}
+                      {...stylex.props(s.featureProperty)}
+                    >
+                      <dt
+                        title={property.name}
+                        {...stylex.props(s.featurePropertyName)}
+                      >
+                        {property.name}
+                      </dt>
+                      <dd {...stylex.props(s.featurePropertyValue)}>
+                        {property.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <Notice tone="neutral">This feature has no properties.</Notice>
+              )}
+            </>
+          ),
+        }
+      : inspectorOpen
+        ? {
+            title: "Layer inspector",
+            onClose: closeLayers,
+            headerAction: (
+              <Button size="xs" variant="secondary" onClick={resetLayers}>
+                <RotateCcw size={11} />
+                Reset all
+              </Button>
+            ),
+            body: (
+              <>
+                {layers.map((layer, index) => (
+                  <LayerInspector
+                    key={layer.id}
+                    layer={layer}
+                    index={index}
+                    count={layers.length}
+                    expanded={expandedLayerId === layer.id}
+                    onExpandedChange={() =>
+                      setExpandedLayerId((current) =>
+                        current === layer.id ? null : layer.id,
+                      )
+                    }
+                    onChange={(next) => updateLayer(index, next)}
+                    onMove={(direction) => moveLayer(index, direction)}
+                    onReset={() => {
+                      const original = descriptor.layers.find(
+                        (candidate) => candidate.id === layer.id,
+                      );
+                      if (original) updateLayer(index, cloneLayer(original));
+                    }}
+                  />
+                ))}
+              </>
+            ),
+          }
+        : null;
+    return {
+      headerTools: (
+        <>
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-expanded={inspectorOpen}
+            onClick={toggleLayers}
+          >
+            <Layers3 size={13} aria-hidden="true" />
+            Layers ({layers.length})
+          </Button>
+          <IconButton label="Reset north" size="xs" onClick={resetNorth}>
+            <Compass size={13} />
+          </IconButton>
+          {onUnload ? (
+            <IconButton
+              label="Unload interactive map"
+              size="xs"
+              onClick={onUnload}
+            >
+              <X size={13} />
+            </IconButton>
+          ) : null}
+        </>
+      ),
+      inspector,
+      viewportBar: {
+        zoom: {
+          label: mapChrome.label,
+          canZoomOut: mapChrome.canZoomOut,
+          canZoomIn: mapChrome.canZoomIn,
+          onZoomOut: zoomOut,
+          onZoomIn: zoomIn,
+          onFit: fitDescriptor,
+        },
+        statusText: mapChrome.pointer ?? undefined,
+      },
+    };
+  }, [
+    closeFeature,
+    closeLayers,
+    descriptor.layers,
+    expandedLayerId,
+    fitDescriptor,
+    inspectorOpen,
+    layers,
+    mapChrome,
+    moveLayer,
+    onUnload,
+    resetLayers,
+    resetNorth,
+    selectedFeature,
+    toggleLayers,
+    updateLayer,
+    zoomIn,
+    zoomOut,
+  ]);
+  const inPane = usePaneChrome(paneSlots);
+
   return (
     <MapWheelRoot
       data-grafy-geo-map="true"
@@ -510,75 +729,77 @@ export function GeoMapPreview({
       {/* The map's first tiles have not drawn yet: the loading shine crosses
           the body until MapLibre finishes its first render. */}
       {!mapReady && !mapError ? <PlateShine /> : null}
-      <Surface
-        tone="floating"
-        shape="pill"
-        className="nodrag nowheel nopan"
-        xstyle={s.mapControls}
-        role="group"
-        aria-label="Map controls"
-      >
-        <IconButton
-          label="Zoom out"
-          size="2xs"
-          onClick={() => mapRef.current?.zoomOut({ duration: 200 })}
+      {inPane ? null : (
+        <Surface
+          tone="floating"
+          shape="pill"
+          className="nodrag nowheel nopan"
+          xstyle={s.mapControls}
+          role="group"
+          aria-label="Map controls"
         >
-          <Minus size={13} />
-        </IconButton>
-        <IconButton
-          label="Zoom in"
-          size="2xs"
-          onClick={() => mapRef.current?.zoomIn({ duration: 200 })}
-        >
-          <Plus size={13} />
-        </IconButton>
-        <IconButton
-          label="Fit descriptor bounds"
-          size="2xs"
-          title={
-            descriptor.initial_bounds
-              ? "Fit descriptor bounds"
-              : "No descriptor bounds"
-          }
-          disabled={!descriptor.initial_bounds}
-          onClick={() => {
-            const map = mapRef.current;
-            if (map) fitBounds(map, descriptor.initial_bounds, true);
-          }}
-        >
-          <LocateFixed size={13} />
-        </IconButton>
-        <IconButton
-          label="Reset orientation"
-          size="2xs"
-          onClick={() => mapRef.current?.resetNorthPitch({ duration: 200 })}
-        >
-          <Compass size={13} />
-        </IconButton>
-        <Button
-          size="xs"
-          variant="ghost"
-          aria-expanded={inspectorOpen}
-          aria-controls={inspectorOpen ? inspectorId : undefined}
-          onClick={() => {
-            setSelectedFeature(null);
-            setInspectorOpen((open) => !open);
-          }}
-        >
-          <Layers3 size={13} aria-hidden="true" />
-          {layers.length} {layers.length === 1 ? "layer" : "layers"}
-        </Button>
-        {onUnload ? (
           <IconButton
-            label="Unload interactive map"
+            label="Zoom out"
             size="2xs"
-            onClick={onUnload}
+            onClick={() => mapRef.current?.zoomOut({ duration: 200 })}
           >
-            <X size={13} />
+            <Minus size={13} />
           </IconButton>
-        ) : null}
-      </Surface>
-      {inspectorOpen ? (
+          <IconButton
+            label="Zoom in"
+            size="2xs"
+            onClick={() => mapRef.current?.zoomIn({ duration: 200 })}
+          >
+            <Plus size={13} />
+          </IconButton>
+          <IconButton
+            label="Fit descriptor bounds"
+            size="2xs"
+            title={
+              descriptor.initial_bounds
+                ? "Fit descriptor bounds"
+                : "No descriptor bounds"
+            }
+            disabled={!descriptor.initial_bounds}
+            onClick={() => {
+              const map = mapRef.current;
+              if (map) fitBounds(map, descriptor.initial_bounds, true);
+            }}
+          >
+            <LocateFixed size={13} />
+          </IconButton>
+          <IconButton
+            label="Reset orientation"
+            size="2xs"
+            onClick={() => mapRef.current?.resetNorthPitch({ duration: 200 })}
+          >
+            <Compass size={13} />
+          </IconButton>
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-expanded={inspectorOpen}
+            aria-controls={inspectorOpen ? inspectorId : undefined}
+            onClick={() => {
+              setSelectedFeature(null);
+              setInspectorOpen((open) => !open);
+            }}
+          >
+            <Layers3 size={13} aria-hidden="true" />
+            {layers.length} {layers.length === 1 ? "layer" : "layers"}
+          </Button>
+          {onUnload ? (
+            <IconButton
+              label="Unload interactive map"
+              size="2xs"
+              onClick={onUnload}
+            >
+              <X size={13} />
+            </IconButton>
+          ) : null}
+        </Surface>
+      )}
+      {!inPane && inspectorOpen ? (
         <div
           id={inspectorId}
           role="region"
@@ -620,7 +841,7 @@ export function GeoMapPreview({
           ))}
         </div>
       ) : null}
-      {selectedFeature ? (
+      {!inPane && selectedFeature ? (
         <section
           role="region"
           aria-label="Selected feature details"

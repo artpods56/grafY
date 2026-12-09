@@ -1,0 +1,86 @@
+import type * as React from "react";
+import type { LucideIcon } from "lucide-react";
+
+/**
+ * Where an artifact presentation is drawn. A `card` sits on the canvas and keeps
+ * its own floating controls; a `pane` sits in a `PaneShell` and hands its controls
+ * to the pane's chrome instead.
+ */
+export type PresentationSurface = "card" | "pane";
+
+/** The zoom cluster at the right end of the viewport bar. */
+export interface ViewportZoomModel {
+  /** The scale as a percentage (100 = 1:1); shown rounded. */
+  percent?: number | null;
+  /** Shown instead of `percent` when the scale is not a percentage (a map's `z 12`). */
+  label?: string;
+  canZoomOut: boolean;
+  canZoomIn: boolean;
+  onZoomOut: () => void;
+  onZoomIn: () => void;
+  onFit: () => void;
+}
+
+/** Previous / next through pages, frames, or entries, at the left of the viewport bar. */
+export interface ViewportPaginationModel {
+  /** Where the person is, e.g. `3 / 12`. */
+  label: string;
+  canPrev: boolean;
+  canNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  /** Something that belongs with paging: a page-number field, a jump menu. */
+  extra?: React.ReactNode;
+}
+
+/** One tool in the rail: a shape tool, an eraser, a bulk action. */
+export interface PaneToolItem {
+  id: string;
+  label: string;
+  /** The key that picks it, shown in the tooltip, e.g. `P`. */
+  shortcut?: string;
+  icon: LucideIcon;
+  /** The tool that is armed. */
+  active?: boolean;
+  disabled?: boolean;
+  tone?: "default" | "danger";
+  onSelect: () => void;
+}
+
+/** Tools that belong together; the rail draws a hairline between groups. */
+export interface PaneToolGroup {
+  id: string;
+  items: readonly PaneToolItem[];
+}
+
+/** The drawer on the right of the workspace: the thing in hand, read and edited. */
+export interface PaneInspectorModel {
+  title: string;
+  onClose: () => void;
+  headerAction?: React.ReactNode;
+  body: React.ReactNode;
+}
+
+/** The bar under the workspace: paging, status, zoom. */
+export interface PaneViewportBarModel {
+  zoom?: ViewportZoomModel;
+  pagination?: ViewportPaginationModel;
+  /** One line about the view: the pointer's coordinates, a selection count. */
+  statusText?: string;
+  /** Controls drawn just before the zoom cluster. */
+  trailing?: React.ReactNode;
+}
+
+/**
+ * What a presentation publishes into its `PaneShell`. Every slot is optional, and
+ * an absent slot draws no wrapper at all.
+ */
+export interface PaneChromeSlots {
+  /** Controls in the header, between the title and the pane's own actions. */
+  headerTools?: React.ReactNode;
+  /** A strip under the header: a notice, a reading bar, a mode hint. */
+  subHeader?: React.ReactNode;
+  toolRail?: readonly PaneToolGroup[];
+  inspector?: PaneInspectorModel | null;
+  viewportBar?: PaneViewportBarModel | null;
+}

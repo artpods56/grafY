@@ -67,6 +67,7 @@ import {
 } from "../../artifacts/artifact-renderers/image-card-preview";
 import { TiffTextArtifact } from "../../artifacts/artifact-renderers/tiff-text-renderer";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
+import { resolvePresentationMetadataByKind } from "../../artifacts/presentation/metadata";
 import {
   useSelectionLinksContext,
   type SelectionLinkMenuItem,
@@ -129,13 +130,7 @@ import { InlineTableArtifact } from "./InlineTableArtifact";
  * structured and reading previews keep per-port side gutters clear of them.
  */
 export function isFullBleedArtifactPreview(kind: ArtifactPreviewKind): boolean {
-  return (
-    kind === "image" ||
-    kind === "tiff" ||
-    kind === "tiff-text" ||
-    kind === "pdf" ||
-    kind === "map"
-  );
+  return resolvePresentationMetadataByKind(kind).cardLayout.isFullBleed;
 }
 
 const MONO_FONT =
@@ -812,11 +807,10 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   const canExpandSequence = props.canExpandSequence ?? true;
   const state = useResolvedCardState(card.id, props);
   const selectionLinks = useSelectionLinksContext();
-  const image = surface.previewKind === "image";
   const textPreview =
     surface.previewKind === "text" || surface.previewKind === "markdown";
-  const stackable =
-    image || surface.previewKind === "tiff" || surface.previewKind === "pdf";
+  const stackable = resolvePresentationMetadataByKind(surface.previewKind)
+    .cardLayout.isStackable;
   const itemCount = surface.itemCount ?? 1;
   const sequence = itemCount > 1;
   const spreadCount = sequence ? itemCount : (surface.stackItems?.length ?? 1);

@@ -20,6 +20,10 @@ import { Button, ButtonLink, IconButton } from "@/components/ui/button";
 import { TextArea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select } from "@/components/ui/select";
+
+import type { PaneChromeSlots } from "../presentation/chrome-types";
+import { usePaneChrome } from "../presentation/pane-chrome-context";
 
 import { SafeMarkdown } from "../safe-markdown";
 import {
@@ -302,11 +306,178 @@ function TableArtifactRendererState({
     [],
   );
 
+  const closeCellDetail = React.useCallback(() => {
+    const trigger = cellTriggerRef.current;
+    setSelectedCell(null);
+    window.requestAnimationFrame(() =>
+      trigger?.focus({ preventScroll: canvas }),
+    );
+  }, [canvas]);
+  const changeOffset = React.useCallback(
+    (nextOffset: number) => {
+      setSelectedCell(null);
+      setRequestedPage({ filterSignature, offset: nextOffset });
+    },
+    [filterSignature],
+  );
+  const changePageSize = React.useCallback(
+    (nextPageSize: number) => {
+      setSelectedCell(null);
+      setRequestedPage({ filterSignature, offset: 0 });
+      setPageSize(nextPageSize);
+    },
+    [filterSignature],
+  );
+  const paneSlots = React.useMemo((): PaneChromeSlots | null => {
+    if (!page) return null;
+    const pageEnd = page.offset + page.rows.length;
+    const waiting = offset !== page.offset;
+    const views = fullCell ? cellViews(fullCell.value) : [];
+    const view = views.includes(requestedCellView) ? requestedCellView : "text";
+    const cellText = fullCell ? tableCellText(fullCell.value) : "";
+    const downloadUrl = artifactContentUrl(workspace.id, artifact.content_url);
+    const rowLabel = page.total_rows === 1 ? "row" : "rows";
+    const columnLabel = page.total_columns === 1 ? "column" : "columns";
+    return {
+      headerTools: (
+        <>
+          {tableSchema?.columns.length ? (
+            <TableColumnPicker
+              columns={tableSchema.columns}
+              visibleColumnIds={selectedColumnIds}
+              onVisibleColumnIdsChange={(columnIds) => {
+                setSelectedCell(null);
+                setVisibleColumnIds(columnIds);
+              }}
+            />
+          ) : null}
+          {downloadUrl ? (
+            <ButtonLink
+              href={downloadUrl}
+              download
+              prefetch={false}
+              variant="ghost"
+              size="xs"
+              title="Download the complete table as JSON"
+            >
+              Download JSON
+            </ButtonLink>
+          ) : null}
+        </>
+      ),
+      inspector:
+        mode !== "raw" && selectedCell
+          ? {
+              title: `Row ${selectedCell.rowIndex + 1} · ${selectedCell.columnTitle}`,
+              onClose: closeCellDetail,
+              headerAction:
+                views.length > 1 ? (
+                  <SegmentedControl
+                    aria-label="Read this cell as"
+                    size="sm"
+                    value={view}
+                    options={views.map((option) => ({
+                      value: option,
+                      label: CELL_VIEW_LABEL[option],
+                    }))}
+                    onValueChange={setRequestedCellView}
+                  />
+                ) : undefined,
+              body: (
+                <>
+                  {fullCell ? (
+                    <span>
+                      {cellText.length.toLocaleString()}{" "}
+                      {cellText.length === 1 ? "character" : "characters"}
+                    </span>
+                  ) : null}
+                  {fullCellLoading ? (
+                    <Notice tone="neutral">Loading full cell…</Notice>
+                  ) : fullCellError ? (
+                    <Notice tone="danger">
+                      Could not load the full cell value.
+                    </Notice>
+                  ) : fullCell && view === "markdown" ? (
+                    <div aria-label="Full cell value, rendered" tabIndex={0}>
+                      <SafeMarkdown>{cellText}</SafeMarkdown>
+                    </div>
+                  ) : fullCell && view === "html" ? (
+                    <div aria-label="Full cell value, rendered" tabIndex={0}>
+                      <HtmlView html={cellText} height="100%" />
+                    </div>
+                  ) : fullCell ? (
+                    <TextArea
+                      readOnly
+                      mono
+                      aria-label="Full cell value"
+                      value={
+                        view === "json"
+                          ? (prettyCellJson(fullCell.value) ?? cellText)
+                          : cellText
+                      }
+                      xstyle={cellValueStyles.inspector}
+                    />
+                  ) : null}
+                </>
+              ),
+            }
+          : null,
+      viewportBar: {
+        pagination: {
+          label:
+            page.total_rows === 0
+              ? "No rows"
+              : `${page.offset + 1}–${pageEnd} of ${page.total_rows}`,
+          canPrev: offset !== 0,
+          canNext: !waiting && pageEnd < page.total_rows,
+          onPrev: () => changeOffset(Math.max(0, offset - pageSize)),
+          onNext: () => changeOffset(pageEnd),
+          extra: (
+            <Select
+              aria-label="Rows per page"
+              size="dense"
+              block={false}
+              value={String(pageSize)}
+              options={[
+                { value: "25", label: "25 / page" },
+                { value: "50", label: "50 / page" },
+                { value: "100", label: "100 / page" },
+              ]}
+              onValueChange={(next) => changePageSize(Number(next))}
+            />
+          ),
+        },
+        statusText: `${page.total_rows} ${rowLabel} · ${page.total_columns} ${columnLabel}`,
+      },
+    };
+  }, [
+    artifact.content_url,
+    changeOffset,
+    changePageSize,
+    closeCellDetail,
+    fullCell,
+    fullCellError,
+    fullCellLoading,
+    mode,
+    offset,
+    page,
+    pageSize,
+    requestedCellView,
+    selectedCell,
+    selectedColumnIds,
+    tableSchema,
+    workspace.id,
+  ]);
+  const inPane = usePaneChrome(paneSlots);
+
   if (!page) {
     const loadFailed = Boolean(tableSchemaError || pageError);
     return (
       <div
-        {...stylex.props(s.tablePreview, canvas ? s.tableCanvasLoading : null)}
+        {...stylex.props(
+          s.tablePreview,
+          canvas || inPane ? s.tableCanvasLoading : null,
+        )}
       >
         <Notice
           tone={loadFailed ? "danger" : "neutral"}
@@ -498,13 +669,6 @@ function TableArtifactRendererState({
       }
     }
   };
-  const closeCellDetail = () => {
-    const trigger = cellTriggerRef.current;
-    setSelectedCell(null);
-    window.requestAnimationFrame(() =>
-      trigger?.focus({ preventScroll: canvas }),
-    );
-  };
   const cellDetail =
     mode !== "raw" && selectedCell ? (
       <div
@@ -611,7 +775,7 @@ function TableArtifactRendererState({
   return (
     <div
       aria-busy={pageLoading || selectingRowIndex !== null}
-      {...stylex.props(s.tablePreview, canvas ? s.tableCanvas : null)}
+      {...stylex.props(s.tablePreview, canvas || inPane ? s.tableCanvas : null)}
     >
       {pageError ? (
         <Notice
@@ -631,47 +795,59 @@ function TableArtifactRendererState({
           available.
         </Notice>
       ) : null}
+      {inPane ? null : (
+        <div
+          {...stylex.props(
+            s.tableSummary,
+            canvas ? s.tableCanvasToolbar : null,
+          )}
+        >
+          <span {...stylex.props(s.tableSummaryMeta)}>
+            <span {...stylex.props(s.tableSummaryStrong)}>
+              {page.total_rows}
+            </span>
+            <span>{page.total_rows === 1 ? "row" : "rows"}</span>
+            <span aria-hidden="true" {...stylex.props(s.tableSummaryDivider)}>
+              ·
+            </span>
+            <span>
+              {page.total_columns}{" "}
+              {page.total_columns === 1 ? "column" : "columns"}
+            </span>
+          </span>
+          <span {...stylex.props(s.tableToolbarActions)}>
+            {contentUrl ? (
+              <ButtonLink
+                href={contentUrl}
+                download
+                prefetch={false}
+                variant="ghost"
+                size="xs"
+                title="Download the complete table as JSON"
+                className="nodrag"
+              >
+                Download JSON
+              </ButtonLink>
+            ) : null}
+            {tableSchema?.columns.length ? (
+              <TableColumnPicker
+                columns={tableSchema.columns}
+                visibleColumnIds={selectedColumnIds}
+                onVisibleColumnIdsChange={(columnIds) => {
+                  setSelectedCell(null);
+                  setVisibleColumnIds(columnIds);
+                }}
+              />
+            ) : null}
+          </span>
+        </div>
+      )}
       <div
-        {...stylex.props(s.tableSummary, canvas ? s.tableCanvasToolbar : null)}
+        {...stylex.props(
+          s.tableStage,
+          canvas || inPane ? s.tableCanvasStage : null,
+        )}
       >
-        <span {...stylex.props(s.tableSummaryMeta)}>
-          <span {...stylex.props(s.tableSummaryStrong)}>{page.total_rows}</span>
-          <span>{page.total_rows === 1 ? "row" : "rows"}</span>
-          <span aria-hidden="true" {...stylex.props(s.tableSummaryDivider)}>
-            ·
-          </span>
-          <span>
-            {page.total_columns}{" "}
-            {page.total_columns === 1 ? "column" : "columns"}
-          </span>
-        </span>
-        <span {...stylex.props(s.tableToolbarActions)}>
-          {contentUrl ? (
-            <ButtonLink
-              href={contentUrl}
-              download
-              prefetch={false}
-              variant="ghost"
-              size="xs"
-              title="Download the complete table as JSON"
-              className="nodrag"
-            >
-              Download JSON
-            </ButtonLink>
-          ) : null}
-          {tableSchema?.columns.length ? (
-            <TableColumnPicker
-              columns={tableSchema.columns}
-              visibleColumnIds={selectedColumnIds}
-              onVisibleColumnIdsChange={(columnIds) => {
-                setSelectedCell(null);
-                setVisibleColumnIds(columnIds);
-              }}
-            />
-          ) : null}
-        </span>
-      </div>
-      <div {...stylex.props(s.tableStage, canvas ? s.tableCanvasStage : null)}>
         {mode === "raw" ? (
           <pre {...stylex.props(s.jsonCode)}>
             {JSON.stringify(page, null, 2)}
@@ -686,9 +862,11 @@ function TableArtifactRendererState({
             className="nodrag nowheel"
             {...stylex.props(
               s.tableViewport,
-              canvas ? s.tableCanvasViewport : null,
+              canvas || inPane ? s.tableCanvasViewport : null,
             )}
-            style={{ maxHeight: canvas ? undefined : viewportHeight }}
+            style={{
+              maxHeight: canvas || inPane ? undefined : viewportHeight,
+            }}
             onScroll={(event) => {
               const { scrollTop, scrollLeft } = event.currentTarget;
               const top = scrollTop > 0;
@@ -887,24 +1065,19 @@ function TableArtifactRendererState({
             </table>
           </div>
         )}
-        {canvas ? cellDetail : null}
+        {inPane || !canvas ? null : cellDetail}
       </div>
-      <TablePageNavigation
-        canvas={canvas}
-        page={page}
-        requestedOffset={offset}
-        pageSize={pageSize}
-        onOffsetChange={(nextOffset) => {
-          setSelectedCell(null);
-          setRequestedPage({ filterSignature, offset: nextOffset });
-        }}
-        onPageSizeChange={(nextPageSize) => {
-          setSelectedCell(null);
-          setRequestedPage({ filterSignature, offset: 0 });
-          setPageSize(nextPageSize);
-        }}
-      />
-      {canvas ? null : cellDetail}
+      {inPane ? null : (
+        <TablePageNavigation
+          canvas={canvas}
+          page={page}
+          requestedOffset={offset}
+          pageSize={pageSize}
+          onOffsetChange={changeOffset}
+          onPageSizeChange={changePageSize}
+        />
+      )}
+      {inPane || canvas ? null : cellDetail}
     </div>
   );
 }

@@ -25,6 +25,9 @@ const maplibreMock = vi.hoisted(() => {
     fitBounds = vi.fn();
     getCanvas = vi.fn(() => this.canvas);
     getCanvasContainer = vi.fn(() => this.canvasContainer);
+    getZoom = vi.fn(() => 12);
+    getMinZoom = vi.fn(() => 0);
+    getMaxZoom = vi.fn(() => 22);
     getLayer: ReturnType<typeof vi.fn>;
     getSource = vi.fn(() => ({}));
     isStyleLoaded = vi.fn(() => true);

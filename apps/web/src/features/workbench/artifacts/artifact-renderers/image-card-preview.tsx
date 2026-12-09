@@ -14,6 +14,9 @@ import {
 import { Button, IconButton } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import type { PaneChromeSlots } from "../presentation/chrome-types";
+import { usePaneChrome } from "../presentation/pane-chrome-context";
+
 import {
   INITIAL_IMAGE_VIEWPORT,
   MAX_IMAGE_ZOOM,
@@ -414,13 +417,59 @@ function FocusedImageViewport({
   const atMinZoom = viewport.zoom <= MIN_IMAGE_ZOOM + 1e-6;
   const atMaxZoom = viewport.zoom >= MAX_IMAGE_ZOOM - 1e-6;
 
-  const stepPage = (delta: -1 | 1) => {
-    if (pageCount <= 1) return;
-    const next = Math.max(0, Math.min(pageCount - 1, shownPageIndex + delta));
-    if (next === shownPageIndex) return;
-    setPageIndex(next);
+  const stepPage = React.useCallback(
+    (delta: -1 | 1) => {
+      if (pageCount <= 1) return;
+      const next = Math.max(0, Math.min(pageCount - 1, shownPageIndex + delta));
+      if (next === shownPageIndex) return;
+      setPageIndex(next);
+      dispatch({ type: "reset" });
+    },
+    [pageCount, shownPageIndex],
+  );
+  const zoomBy = React.useCallback(
+    (direction: -1 | 1) => {
+      dispatch({ type: "step_zoom", direction, dims: readDims() });
+    },
+    [readDims],
+  );
+  const resetZoom = React.useCallback(() => {
     dispatch({ type: "reset" });
-  };
+  }, []);
+  const paneSlots = React.useMemo((): PaneChromeSlots => {
+    return {
+      viewportBar: {
+        zoom: {
+          percent: Math.round(viewport.zoom * 100),
+          canZoomOut: !atMinZoom,
+          canZoomIn: !atMaxZoom,
+          onZoomOut: () => zoomBy(-1),
+          onZoomIn: () => zoomBy(1),
+          onFit: resetZoom,
+        },
+        pagination:
+          pageCount > 1
+            ? {
+                label: `${shownPageIndex + 1} / ${pageCount}`,
+                canPrev: shownPageIndex > 0,
+                canNext: shownPageIndex + 1 < pageCount,
+                onPrev: () => stepPage(-1),
+                onNext: () => stepPage(1),
+              }
+            : undefined,
+      },
+    };
+  }, [
+    atMaxZoom,
+    atMinZoom,
+    pageCount,
+    resetZoom,
+    shownPageIndex,
+    stepPage,
+    viewport.zoom,
+    zoomBy,
+  ]);
+  const inPane = usePaneChrome(paneSlots);
 
   return (
     <div
@@ -453,82 +502,84 @@ function FocusedImageViewport({
           transform: `translate3d(${viewport.panX}px, ${viewport.panY}px, 0) scale(${viewport.zoom})`,
         }}
       />
-      <div
-        data-image-viewport-controls="true"
-        onPointerDown={stopControlEvent}
-        onDoubleClick={stopControlEvent}
-        {...stylex.props(s.controls)}
-      >
-        {pageCount > 1 ? (
-          <>
-            <IconButton
-              size="2xs"
-              variant="ghost"
-              label={`Previous ${unit}`}
-              disabled={shownPageIndex === 0}
-              onClick={() => stepPage(-1)}
-            >
-              <ChevronLeft size={14} />
-            </IconButton>
-            <span data-image-page-label="" {...stylex.props(s.pageLabel)}>
-              {shownPageIndex + 1} / {pageCount}
-            </span>
-            <IconButton
-              size="2xs"
-              variant="ghost"
-              label={`Next ${unit}`}
-              disabled={shownPageIndex + 1 === pageCount}
-              onClick={() => stepPage(1)}
-            >
-              <ChevronRight size={14} />
-            </IconButton>
-            <span aria-hidden="true" {...stylex.props(s.pageDivider)} />
-          </>
-        ) : null}
-        <IconButton
-          size="2xs"
-          variant="ghost"
-          label="Zoom out"
-          disabled={atMinZoom}
-          onClick={() =>
-            dispatch({ type: "step_zoom", direction: -1, dims: readDims() })
-          }
+      {inPane ? null : (
+        <div
+          data-image-viewport-controls="true"
+          onPointerDown={stopControlEvent}
+          onDoubleClick={stopControlEvent}
+          {...stylex.props(s.controls)}
         >
-          <Minus size={14} />
-        </IconButton>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          data-image-zoom-label=""
-          title="Reset image zoom"
-          aria-label="Reset image zoom"
-          xstyle={s.zoomLabel}
-          onClick={() => dispatch({ type: "reset" })}
-        >
-          {Math.round(viewport.zoom * 100)}%
-        </Button>
-        <IconButton
-          size="2xs"
-          variant="ghost"
-          label="Zoom in"
-          disabled={atMaxZoom}
-          onClick={() =>
-            dispatch({ type: "step_zoom", direction: 1, dims: readDims() })
-          }
-        >
-          <Plus size={14} />
-        </IconButton>
-        <IconButton
-          size="2xs"
-          variant="ghost"
-          label="Fit image"
-          disabled={atDefault}
-          onClick={() => dispatch({ type: "reset" })}
-        >
-          <Maximize size={14} />
-        </IconButton>
-      </div>
+          {pageCount > 1 ? (
+            <>
+              <IconButton
+                size="2xs"
+                variant="ghost"
+                label={`Previous ${unit}`}
+                disabled={shownPageIndex === 0}
+                onClick={() => stepPage(-1)}
+              >
+                <ChevronLeft size={14} />
+              </IconButton>
+              <span data-image-page-label="" {...stylex.props(s.pageLabel)}>
+                {shownPageIndex + 1} / {pageCount}
+              </span>
+              <IconButton
+                size="2xs"
+                variant="ghost"
+                label={`Next ${unit}`}
+                disabled={shownPageIndex + 1 === pageCount}
+                onClick={() => stepPage(1)}
+              >
+                <ChevronRight size={14} />
+              </IconButton>
+              <span aria-hidden="true" {...stylex.props(s.pageDivider)} />
+            </>
+          ) : null}
+          <IconButton
+            size="2xs"
+            variant="ghost"
+            label="Zoom out"
+            disabled={atMinZoom}
+            onClick={() =>
+              dispatch({ type: "step_zoom", direction: -1, dims: readDims() })
+            }
+          >
+            <Minus size={14} />
+          </IconButton>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            data-image-zoom-label=""
+            title="Reset image zoom"
+            aria-label="Reset image zoom"
+            xstyle={s.zoomLabel}
+            onClick={() => dispatch({ type: "reset" })}
+          >
+            {Math.round(viewport.zoom * 100)}%
+          </Button>
+          <IconButton
+            size="2xs"
+            variant="ghost"
+            label="Zoom in"
+            disabled={atMaxZoom}
+            onClick={() =>
+              dispatch({ type: "step_zoom", direction: 1, dims: readDims() })
+            }
+          >
+            <Plus size={14} />
+          </IconButton>
+          <IconButton
+            size="2xs"
+            variant="ghost"
+            label="Fit image"
+            disabled={atDefault}
+            onClick={() => dispatch({ type: "reset" })}
+          >
+            <Maximize size={14} />
+          </IconButton>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,287 @@
+"use client";
+
+import * as React from "react";
+import * as stylex from "@stylexjs/stylex";
+
+import { tokens } from "@/lib/stylex/tokens.stylex";
+
+import type { PaneChromeSlots } from "./chrome-types";
+import { PaneChromeProvider, samePaneChromeSlots } from "./pane-chrome-context";
+import { PaneInspectorDrawer } from "./PaneInspectorDrawer";
+import { PaneToolRail } from "./PaneToolRail";
+import { PaneViewportBar } from "./PaneViewportBar";
+
+const s = stylex.create({
+  pane: {
+    display: "grid",
+    gridTemplateRows: "36px auto minmax(0, 1fr) auto",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    height: "100%",
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "hidden",
+    backgroundColor: tokens.colorSurface,
+  },
+  // Each part names its row, so an absent sub-header leaves row 2 empty (an
+  // `auto` row with nothing in it is 0px) instead of pulling the body up into it.
+  head: {
+    gridRow: 1,
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    minWidth: 0,
+    paddingInline: tokens.space2,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.colorDivider,
+    fontSize: tokens.fontSizeSm,
+    color: tokens.colorMuted,
+    transitionProperty: "box-shadow",
+    transitionDuration: {
+      default: "120ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  /**
+   * The pane that keys and toolbar commands go to, once there is more than one: a
+   * 2px rule of the ink accent along the top edge. It is drawn as an inset shadow
+   * so the header keeps its 36px and the title does not move when focus does.
+   */
+  headActive: {
+    boxShadow: `inset 0 2px 0 0 ${tokens.colorAccent}`,
+    color: tokens.colorText,
+  },
+  leading: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    flex: "1 1 auto",
+    minWidth: 0,
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+  },
+  meta: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorSubtle,
+    fontVariantNumeric: "tabular-nums",
+  },
+  tools: {
+    display: "flex",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
+    marginLeft: "auto",
+  },
+  actions: {
+    display: "flex",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
+  },
+  /** With no tools, the actions take the right edge themselves. */
+  actionsAlone: {
+    marginLeft: "auto",
+  },
+  rule: {
+    flexShrink: 0,
+    width: 1,
+    height: 16,
+    backgroundColor: tokens.colorDivider,
+  },
+  subHeader: {
+    gridRow: 2,
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    minWidth: 0,
+    paddingBlock: 6,
+    paddingInline: tokens.space3,
+    backgroundColor: tokens.colorSurfaceMuted,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.colorDivider,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: tokens.lineHeightTight,
+    color: tokens.colorText,
+  },
+  workspace: {
+    gridRow: 3,
+    display: "flex",
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "hidden",
+  },
+  viewportRow: {
+    gridRow: 4,
+    minWidth: 0,
+  },
+  body: {
+    position: "relative",
+    flex: "1 1 0%",
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "hidden",
+  },
+});
+
+/** The keys a workbench `window` listener deletes or toggles with. */
+const DESTRUCTIVE_KEYS = new Set(["Backspace", "Delete"]);
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+/**
+ * Keeps keys pressed in the pane's chrome away from the body's tool shortcuts and
+ * the workbench's window listeners: anything typed into a field (so `p` in the
+ * inspector never arms the polygon tool), and ⌫ / Delete from any control there
+ * (so Delete on a header button never removes the selected region).
+ */
+function isolateChromeKeys(event: React.KeyboardEvent<HTMLElement>) {
+  if (!event.currentTarget.contains(event.target as Node)) return;
+  if (isEditableTarget(event.target) || DESTRUCTIVE_KEYS.has(event.key)) {
+    event.stopPropagation();
+  }
+}
+
+export interface PaneShellProps {
+  /** The title cluster: an icon, the artifact's name, a picker. */
+  headerLeading: React.ReactNode;
+  /** A quiet note after the title: a version, a type, a count. */
+  headerMeta?: React.ReactNode;
+  /** The pane's own controls at the right end: split, close. */
+  headerActions?: React.ReactNode;
+  /** The pane keys go to. Draw it only when two or more panes are open. */
+  active?: boolean;
+  /** A press or focus anywhere in the pane. */
+  onActivate?: () => void;
+  ariaLabel: string;
+  paneId?: string;
+  /**
+   * Slots for the first paint, before the body publishes its own. Server markup
+   * and static tests see only these, since effects do not run there.
+   */
+  initialSlots?: PaneChromeSlots;
+  /**
+   * Extra `data-*` markers on the region. The key is the attribute suffix
+   * (`review-pane` → `data-review-pane`). An empty string still sets it.
+   */
+  markers?: Record<string, string | undefined>;
+  children: React.ReactNode;
+}
+
+function markerAttributes(
+  markers: Record<string, string | undefined> | undefined,
+): Record<string, string> {
+  if (!markers) return {};
+  const attributes: Record<string, string> = {};
+  for (const [key, value] of Object.entries(markers)) {
+    if (value !== undefined) attributes[`data-${key}`] = value;
+  }
+  return attributes;
+}
+
+/**
+ * One workbench pane: a 36px header, an optional sub-header strip, the workspace
+ * (tool rail, body, inspector) and an optional viewport bar. The body publishes
+ * the middle slots through `usePaneChrome`; the frame draws a slot only when it is
+ * there, so a plain preview is a header over its content and nothing else.
+ */
+export function PaneShell({
+  headerLeading,
+  headerMeta,
+  headerActions,
+  active = false,
+  onActivate,
+  ariaLabel,
+  paneId,
+  initialSlots,
+  markers,
+  children,
+}: PaneShellProps) {
+  const [slots, setSlotsState] = React.useState<PaneChromeSlots>(
+    () => initialSlots ?? {},
+  );
+  const setSlots = React.useCallback((next: PaneChromeSlots) => {
+    setSlotsState((current) =>
+      samePaneChromeSlots(current, next) ? current : next,
+    );
+  }, []);
+
+  const { headerTools, subHeader, toolRail, inspector, viewportBar } = slots;
+  const hasTools = headerTools != null;
+  const hasActions = headerActions != null;
+
+  return (
+    <section
+      role="region"
+      aria-label={ariaLabel}
+      data-pane-id={paneId}
+      data-pane-active={active ? "true" : undefined}
+      {...markerAttributes(markers)}
+      onPointerDownCapture={onActivate}
+      onFocusCapture={onActivate}
+      {...stylex.props(s.pane)}
+    >
+      <header
+        onKeyDown={isolateChromeKeys}
+        {...stylex.props(s.head, active && s.headActive)}
+      >
+        <div {...stylex.props(s.leading)}>
+          {headerLeading}
+          {headerMeta != null ? (
+            <span {...stylex.props(s.meta)}>{headerMeta}</span>
+          ) : null}
+        </div>
+        {hasTools ? (
+          <div data-pane-slot="header-tools" {...stylex.props(s.tools)}>
+            {headerTools}
+          </div>
+        ) : null}
+        {hasTools && hasActions ? (
+          <span aria-hidden="true" {...stylex.props(s.rule)} />
+        ) : null}
+        {hasActions ? (
+          <div {...stylex.props(s.actions, !hasTools && s.actionsAlone)}>
+            {headerActions}
+          </div>
+        ) : null}
+      </header>
+      {subHeader != null ? (
+        <div
+          data-pane-slot="sub-header"
+          onKeyDown={isolateChromeKeys}
+          {...stylex.props(s.subHeader)}
+        >
+          {subHeader}
+        </div>
+      ) : null}
+      <div {...stylex.props(s.workspace)}>
+        {toolRail?.length ? <PaneToolRail groups={toolRail} /> : null}
+        <div data-pane-slot="body" {...stylex.props(s.body)}>
+          <PaneChromeProvider setSlots={setSlots}>
+            {children}
+          </PaneChromeProvider>
+        </div>
+        {inspector != null ? (
+          <PaneInspectorDrawer
+            inspector={inspector}
+            onKeyDown={isolateChromeKeys}
+          />
+        ) : null}
+      </div>
+      {viewportBar != null ? (
+        <div {...stylex.props(s.viewportRow)}>
+          <PaneViewportBar bar={viewportBar} />
+        </div>
+      ) : null}
+    </section>
+  );
+}

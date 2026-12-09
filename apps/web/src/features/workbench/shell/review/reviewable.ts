@@ -1,21 +1,7 @@
-import type { ArtifactTypeSpec } from "@/lib/api";
+import type { ArtifactPreviewKind, ArtifactTypeSpec } from "@/lib/api";
 
 import { artifactTypeFor } from "../../artifacts/artifact-card";
-
-/**
- * Which outputs Review reads (§8.1): the kinds a person reads page by page —
- * text, tables, scans and pictures. Maps, files, web pages and evaluation
- * results keep the card's reveal or place.
- */
-const REVIEWABLE_KINDS: ReadonlySet<string> = new Set([
-  "text",
-  "markdown",
-  "table",
-  "tiff-text",
-  "image",
-  "tiff",
-  "pdf",
-]);
+import { REVIEWABLE_PREVIEW_KINDS } from "../../artifacts/presentation/metadata";
 
 export interface TypeIdentity {
   readonly id: string;
@@ -38,7 +24,7 @@ export function parseTypeKey(
 export function previewKindOfType(
   type: TypeIdentity | null,
   artifactTypes: readonly ArtifactTypeSpec[],
-): string | null {
+): ArtifactPreviewKind | null {
   if (!type) return null;
   return (
     artifactTypeFor(
@@ -48,13 +34,17 @@ export function previewKindOfType(
   );
 }
 
-/** Whether an output of this type opens Review. */
+/**
+ * Whether an output of this type opens Review (§8.1). Text, tables, scans and
+ * pictures do. Maps, files, web pages and evaluation results stay on the card.
+ * The set is `REVIEWABLE_PREVIEW_KINDS`.
+ */
 export function isReviewableType(
   type: TypeIdentity | null,
   artifactTypes: readonly ArtifactTypeSpec[],
 ): boolean {
   const kind = previewKindOfType(type, artifactTypes);
-  return kind !== null && REVIEWABLE_KINDS.has(kind);
+  return kind !== null && REVIEWABLE_PREVIEW_KINDS.has(kind);
 }
 
 /** One output of the Graph that Review can read. */

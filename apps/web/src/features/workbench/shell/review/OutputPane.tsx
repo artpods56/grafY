@@ -9,6 +9,7 @@ import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import { ReviewEditor } from "./ReviewEditor";
 import { PaneMessage, ReviewArtifactView } from "./ReviewArtifactView";
 import type { ReviewView } from "./review-view";
@@ -93,13 +94,13 @@ export function OutputPane({ view }: { view: ReviewView }) {
     editing !== undefined &&
     phase.kind === "reading";
   return (
-    <section
-      aria-label={view.outputTitle}
-      data-review-pane="output"
-      data-corrected={correction ? "" : undefined}
-      {...stylex.props(paneStyles.pane)}
-    >
-      <div {...stylex.props(paneStyles.head)}>
+    <PaneShell
+      ariaLabel={view.outputTitle}
+      markers={{
+        "review-pane": "output",
+        corrected: correction ? "" : undefined,
+      }}
+      headerLeading={
         <span {...stylex.props(paneStyles.headTitle)}>
           {view.compare?.on
             ? t("review.compare.nowHead", {
@@ -108,7 +109,14 @@ export function OutputPane({ view }: { view: ReviewView }) {
               })
             : head}
         </span>
-        {showEdit && editing.available ? (
+      }
+      headerMeta={
+        showEdit && editing.reason ? (
+          <span {...stylex.props(s.reason)}>{editing.reason}</span>
+        ) : undefined
+      }
+      headerActions={
+        showEdit && editing.available ? (
           <Button
             variant="secondary"
             size="xs"
@@ -120,12 +128,10 @@ export function OutputPane({ view }: { view: ReviewView }) {
             <Pencil size={13} aria-hidden="true" />
             {t("review.edit")}
           </Button>
-        ) : null}
-        {showEdit && editing.reason ? (
-          <span {...stylex.props(s.reason)}>{editing.reason}</span>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
       <div {...stylex.props(paneStyles.body)}>{body}</div>
-    </section>
+    </PaneShell>
   );
 }
