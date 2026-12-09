@@ -34,6 +34,7 @@ from dataclasses import dataclass, replace
 from typing import Final, Protocol
 from uuid import NAMESPACE_URL, uuid5
 
+from grafy_api import tracing
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
@@ -329,36 +330,48 @@ class NodeExecutionService:
         derived from ``map_base_fingerprint``; without both it remembers nothing
         and reads every item.
         """
-        if bound.invocation.mode is InvocationMode.MAP:
-            memo = (
-                None
-                if item_store is None or map_base_fingerprint is None
-                else _ItemMemo(
-                    store=item_store,
-                    base=map_base_fingerprint,
-                    index_sensitive=bound.registration.index_sensitive,
+        attributes = {
+            "grafy.workspace_id": str(context.workspace_id),
+            "grafy.node.class": bound.registration.node_class.__name__,
+            "grafy.node.mode": bound.invocation.mode.value,
+        }
+        if context.project_id is not None:
+            attributes["grafy.project_id"] = str(context.project_id)
+        if context.graph_id is not None:
+            attributes["grafy.graph_id"] = context.graph_id
+        if context.node_id is not None:
+            attributes["grafy.node.id"] = context.node_id
+        with tracing.span("node.execute", scope=__name__, attributes=attributes):
+            if bound.invocation.mode is InvocationMode.MAP:
+                memo = (
+                    None
+                    if item_store is None or map_base_fingerprint is None
+                    else _ItemMemo(
+                        store=item_store,
+                        base=map_base_fingerprint,
+                        index_sensitive=bound.registration.index_sensitive,
+                    )
                 )
-            )
-            return await self._run_mapped(
-                bound=bound,
-                inputs=inputs,
-                transforms=transforms or {},
-                context=context,
+                return await self._run_mapped(
+                    bound=bound,
+                    inputs=inputs,
+                    transforms=transforms or {},
+                    context=context,
+                    metadata=metadata,
+                    bound_services=bound_services,
+                    memo=memo,
+                )
+            result = await self._runtime.run_node(
+                bound.node,
+                context,
+                inputs,
+                config=bound.config,
+                artifact_type_bindings=bound.artifact_type_bindings,
+                transforms=transforms,
                 metadata=metadata,
                 bound_services=bound_services,
-                memo=memo,
             )
-        result = await self._runtime.run_node(
-            bound.node,
-            context,
-            inputs,
-            config=bound.config,
-            artifact_type_bindings=bound.artifact_type_bindings,
-            transforms=transforms,
-            metadata=metadata,
-            bound_services=bound_services,
-        )
-        return _persisted_outputs(bound, result)
+            return _persisted_outputs(bound, result)
 
     async def _run_mapped(
         self,

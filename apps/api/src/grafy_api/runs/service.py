@@ -30,6 +30,7 @@ from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 
+from grafy_api import tracing
 from grafy_api.runs.ports import (
     ComputationRunnerFactory,
     FingerprintFactsFactory,
@@ -219,7 +220,37 @@ class RunService:
         targets: Sequence[RunTarget],
         started_by_user_id: UUID | None,
     ) -> Run:
-        """Record a demand for ``targets`` to become fresh, and start satisfying it.
+        """Record a demand for ``targets`` to become fresh, and start satisfying it."""
+        with tracing.span(
+            "run.start",
+            scope=__name__,
+            attributes={
+                "grafy.workspace_id": str(workspace_id),
+                "grafy.project_id": str(project_id),
+                "grafy.graph_id": graph_id,
+                "grafy.run.target_count": len(targets),
+            },
+        ) as span:
+            run = await self._start(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                graph_id=graph_id,
+                targets=targets,
+                started_by_user_id=started_by_user_id,
+            )
+            span.set_attribute("grafy.run_id", str(run.id))
+            return run
+
+    async def _start(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        graph_id: str,
+        targets: Sequence[RunTarget],
+        started_by_user_id: UUID | None,
+    ) -> Run:
+        """The work of ``start``: plan against the head document, then submit.
 
         The Run is planned against the document as it is at this moment: a later
         edit does not change what this Run asked for, and its computations store
