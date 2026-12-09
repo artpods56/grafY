@@ -551,6 +551,7 @@ export type CellCanvasInteractionAction =
   | {
       readonly kind: "connectEnd";
       readonly cards: readonly CellCardModel[];
+      readonly surfaces: Readonly<Record<string, CellCardSurfaceData>>;
       readonly punched: boolean;
       readonly pointerId: number;
       readonly clientPoint: WorldPoint;
@@ -2206,16 +2207,21 @@ function onConnectEnd(
   }
   if (phase.target === null) {
     const direction = wireDirection(phase.fromPort);
+    // A section is a frame that takes the dropped card inside it, so the
+    // landing is placed and checked against cards, never annotations.
+    const obstacles = action.cards.filter(
+      (card) => !isAnnotationCard(card.id, action.surfaces),
+    );
     // The landing outline's cell, not the cursor's nearest: the two differ
     // near a grid line or over a card, and the card lands where it was shown.
     const slot =
       phase.ghost?.landing ??
       nearestFreeRect(
         skeletonRectForDrop(phase.cursor, direction, action.punched),
-        action.cards,
+        obstacles,
       );
     // Nothing free anywhere near.
-    if (!skeletonFitsOnCanvas(slot, action.cards))
+    if (!skeletonFitsOnCanvas(slot, obstacles))
       return { ...state, phase: IDLE_PHASE };
     const event: CellConnectDropEmptyEvent = {
       slot,

@@ -1138,6 +1138,7 @@ describe("connect", () => {
     const lifted = act(near.state, {
       kind: "connectEnd",
       cards,
+      surfaces: {},
       punched: false,
       pointerId: 5,
       clientPoint: { x: 100 + TOUCH_SLOP_PX - 1, y: 100 },
@@ -1167,6 +1168,7 @@ describe("connect", () => {
     const lifted = act(near.state, {
       kind: "connectEnd",
       cards,
+      surfaces: {},
       punched: false,
       pointerId: 5,
       clientPoint: { x: 100 + TOUCH_SLOP_PX, y: 100 },
@@ -1180,6 +1182,7 @@ describe("connect", () => {
     const lifted = act(begin().state, {
       kind: "connectEnd",
       cards,
+      surfaces: {},
       punched: false,
       pointerId: 5,
       clientPoint: { x: 0, y: 0 },
@@ -1229,6 +1232,7 @@ describe("connect", () => {
     const committed = act(near.state, {
       kind: "connectEnd",
       cards,
+      surfaces: {},
       punched: false,
       pointerId: 5,
       clientPoint: { x: 12, y: 14 },
@@ -1252,6 +1256,7 @@ describe("connect", () => {
     const dropped = act(started.state, {
       kind: "connectEnd",
       cards,
+      surfaces: {},
       punched: false,
       pointerId: 5,
       clientPoint: { x: 3, y: 4 },
@@ -1277,6 +1282,7 @@ describe("connect", () => {
     const cancelled = act(again.state, {
       kind: "connectEnd",
       cards,
+      surfaces: {},
       punched: false,
       pointerId: 5,
       clientPoint: { x: 1, y: 1 },
@@ -1288,6 +1294,55 @@ describe("connect", () => {
       "detachWindowGesture",
       "setStoreActivePortKey",
     ]);
+  });
+
+  it("drops a wire over a section, which takes the card the ghost showed", () => {
+    // A section spanning cols 20..50, rows 20..44, and the release aimed at
+    // its middle. The ghost lands there because annotations are not
+    // obstacles; the release must not then collide with the section card.
+    const section = card("section", 20, 20, {
+      kind: "annotation",
+      widthCells: 30,
+      heightCells: 24,
+    });
+    const surfaces: Record<string, CellCardSurfaceData> = {
+      section: {
+        kind: "annotation",
+        variant: "section",
+        color: "slate",
+        title: "Ingest",
+        bodyText: "",
+        layer: "under-cards",
+      },
+    };
+    const overSection = { x: 35 * CELL_SIZE, y: 30 * CELL_SIZE };
+    const started = act(initial, {
+      kind: "startConnect",
+      pointerId: 5,
+      fromCardId: "source",
+      fromPort,
+      cursor: overSection,
+      cards: [...cards, section],
+      surfaces,
+      punched: false,
+    });
+    const dropped = act(started.state, {
+      kind: "connectEnd",
+      cards: [...cards, section],
+      surfaces,
+      punched: false,
+      pointerId: 5,
+      clientPoint: { x: 3, y: 4 },
+      isCancel: false,
+    });
+    const slot = dropped.state.lastConnectDropEmpty?.slot;
+    expect(slot).toMatchObject({ widthCells: 12, heightCells: 6 });
+    // Inside the section, where the landing outline was shown.
+    expect(slot!.col).toBeGreaterThanOrEqual(20);
+    expect(slot!.col + 12).toBeLessThanOrEqual(50);
+    expect(slot!.row).toBeGreaterThanOrEqual(20);
+    expect(slot!.row + 6).toBeLessThanOrEqual(44);
+    expect(kinds(dropped.effects)).toContain("notifyConnectDropEmpty");
   });
 
   it("moves the drop card cell by cell like a dragged card and drops it where it was shown", () => {
@@ -1347,6 +1402,7 @@ describe("connect", () => {
     const dropped = act(back.state, {
       kind: "connectEnd",
       cards,
+      surfaces: {},
       punched: false,
       pointerId: 5,
       clientPoint: { x: 0, y: 0 },
