@@ -188,6 +188,7 @@ function meta(
 const cardOption: PaneSourceOption = {
   id: "card:card-1",
   group: "cards",
+  mark: { kind: "artifact", artifactTypeId: "table.data" },
   label: "Parish register",
   source: { kind: "card", cardId: "card-1" },
 };
@@ -195,6 +196,7 @@ const cardOption: PaneSourceOption = {
 const outputOption: PaneSourceOption = {
   id: "output:step-1:transcript",
   group: "outputs",
+  mark: { kind: "artifact", artifactTypeId: "scalar.text" },
   label: "Transcript",
   detail: "Transcribe pages",
   source: { kind: "output", nodeId: "step-1", port: "transcript" },

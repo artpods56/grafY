@@ -15,6 +15,7 @@ import type {
   ArtifactViewerEdge,
   ArtifactViewerNode,
 } from "../../artifacts/artifact-viewer";
+import { topologicalOrder } from "../panels/steps/steps-model";
 import { previewKindOfType } from "../review/reviewable";
 
 import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
@@ -43,38 +44,58 @@ function isDecisionStep(node: WorkflowNode): boolean {
 /**
  * What a pane can switch to: each step's artifact outputs, each card, then
  * each step. Service ports and graph boundaries stay off the list.
+ *
+ * An output row leads with its step's title — the name its card carries on
+ * the canvas — and names the port in the detail, so a row points at the
+ * canvas element it comes from and reads like the pane title's `Step · Port`.
+ * Steps are listed in the Steps panel's topological order, so both surfaces
+ * read the graph in the same direction.
  */
 export function stageSourceOptions(input: {
   readonly nodes: readonly WorkflowNode[];
+  readonly edges: readonly WorkflowEdge[];
   readonly viewers: readonly ArtifactViewerNode[];
 }): PaneSourceOption[] {
+  const steps = topologicalOrder(
+    input.nodes.filter(isStageStep),
+    input.edges.map((edge) => ({
+      source: edge.source,
+      target: edge.target,
+      enabled: edgeIsEnabled(edge),
+    })),
+  );
   const options: PaneSourceOption[] = [];
-  for (const node of input.nodes) {
-    if (!isStageStep(node)) continue;
+  for (const node of steps) {
     for (const port of node.data.spec.outputs) {
       if (portIsService(port)) continue;
       options.push({
         id: `output:${node.id}:${port.name}`,
         group: "outputs",
-        label: port.title?.trim() || port.name,
-        detail: node.data.spec.title,
+        mark: {
+          kind: "artifact",
+          artifactTypeId: port.artifact_type?.id ?? null,
+        },
+        label: node.data.spec.title,
+        detail: port.title?.trim() || port.name,
         source: { kind: "output", nodeId: node.id, port: port.name },
       });
     }
   }
   for (const viewer of input.viewers) {
+    const ref = cardArtifactRefs(viewer.data.artifactRef)[0];
     options.push({
       id: `card:${viewer.id}`,
       group: "cards",
+      mark: { kind: "artifact", artifactTypeId: ref?.artifact_type ?? null },
       label: viewer.data.title?.trim() || "Card",
       source: { kind: "card", cardId: viewer.id },
     });
   }
-  for (const node of input.nodes) {
-    if (!isStageStep(node)) continue;
+  for (const node of steps) {
     options.push({
       id: `node:${node.id}`,
       group: "steps",
+      mark: { kind: "settings" },
       label: node.data.spec.title,
       source: { kind: "node", nodeId: node.id },
     });
@@ -82,6 +103,7 @@ export function stageSourceOptions(input: {
     options.push({
       id: `decision-queue:${node.id}`,
       group: "steps",
+      mark: { kind: "decisions" },
       label: "Review decisions",
       detail: node.data.spec.title,
       source: { kind: "decision-queue", nodeId: node.id },

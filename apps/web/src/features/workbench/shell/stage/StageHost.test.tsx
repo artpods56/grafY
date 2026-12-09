@@ -270,12 +270,14 @@ const options: readonly PaneSourceOption[] = [
   {
     id: "card-1",
     group: "cards",
+    mark: { kind: "artifact", artifactTypeId: "geo.map_document" },
     label: "Map of the parish",
     source: { kind: "card", cardId: "c1" },
   },
   {
     id: "out-1",
     group: "outputs",
+    mark: { kind: "artifact", artifactTypeId: "scalar.text" },
     label: "Transcription",
     detail: "Text value",
     source: { kind: "output", nodeId: "n1", port: "text" },
@@ -283,6 +285,7 @@ const options: readonly PaneSourceOption[] = [
   {
     id: "step-1",
     group: "steps",
+    mark: { kind: "settings" },
     label: "OCR",
     source: { kind: "node", nodeId: "n1" },
   },
@@ -311,7 +314,7 @@ describe("PaneSourcePicker", () => {
     expect(host.querySelector('[role="menu"]')).toBeNull();
   });
 
-  it("groups options as Outputs, Cards, Steps and checks the current one", () => {
+  it("groups options as Canvas cards, Step outputs, Step settings and checks the current one", () => {
     const menu = openPicker(
       <PaneSourcePicker
         trigger={<button type="button">Show…</button>}
@@ -322,10 +325,12 @@ describe("PaneSourcePicker", () => {
     );
     const groups = [...menu.querySelectorAll("[data-pane-source-group]")];
     expect(groups.map((g) => g.getAttribute("data-pane-source-group"))).toEqual(
-      ["outputs", "cards", "steps"],
+      ["cards", "outputs", "steps"],
     );
-    expect(groups[0]?.textContent).toContain("Outputs");
-    expect(groups[0]?.textContent).toContain("Text value");
+    expect(groups[0]?.textContent).toContain("Canvas cards");
+    expect(groups[0]?.textContent).toContain("Map of the parish");
+    expect(groups[1]?.textContent).toContain("Step outputs");
+    expect(groups[1]?.textContent).toContain("Text value");
     const checked = [
       ...menu.querySelectorAll('[role="menuitemradio"][aria-checked="true"]'),
     ];
