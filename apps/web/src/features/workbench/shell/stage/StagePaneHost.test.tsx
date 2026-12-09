@@ -377,6 +377,64 @@ describe("StagePaneHost", () => {
     expect(container.textContent).toContain("Transcript");
   });
 
+  it("draws the first item of a sequence a following card presents", () => {
+    const secondRef: ArtifactRef = {
+      artifact_id: "art-2",
+      artifact_type: "file.bin",
+      schema_version: 1,
+    };
+    const fedViewer: ArtifactViewerNode = {
+      id: "card-1",
+      position: { x: 0, y: 0 },
+      data: { layout: null, mode: "artifact", title: null, artifactRef: null },
+    };
+    const feed: ArtifactViewerEdge = {
+      id: "link-1",
+      source: "step-1",
+      target: "card-1",
+      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+      data: { sourcePortName: "transcript" },
+    };
+    const run: RunNodeResult = {
+      node_id: "step-1",
+      status: "succeeded",
+      error: null,
+      outputs: [
+        {
+          port: "transcript",
+          kind: "sequence",
+          artifacts: [],
+          value: {
+            artifact_type: "file.bin",
+            schema_version: 1,
+            index_key: "order_index",
+            item_refs: [fileRef, secondRef],
+            ordered: true,
+          },
+        },
+      ],
+      result_fingerprint: "fp",
+      created_at: null,
+    };
+    const producer = {
+      ...step,
+      data: { ...step.data, run },
+    };
+    const container = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({
+        viewers: [fedViewer],
+        viewerEdges: [feed],
+        nodes: [producer],
+      }),
+      [cardOption],
+    );
+    // A sequence presents its lead item in the pane, the same way an output
+    // pane does, instead of the empty notice.
+    expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
+    expect(container.textContent).not.toContain("This card is empty");
+  });
+
   it("shows a live run beside an output", () => {
     const container = renderHost(
       { kind: "output", nodeId: "step-1", port: "transcript" },
