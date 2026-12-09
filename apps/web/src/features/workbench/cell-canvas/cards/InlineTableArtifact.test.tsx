@@ -348,7 +348,7 @@ describe("InlineTableArtifact", () => {
     expect(find('[role="alert"]').textContent).toContain("Network unavailable");
     await click("Retry");
     expect(find('[role="alert"]').textContent).toContain(
-      "Too large to edit on the card",
+      "Too large to edit here",
     );
     expect(
       Array.from(host.querySelectorAll("button")).some(

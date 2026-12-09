@@ -2541,6 +2541,9 @@ function WorkbenchBody({
     onOpenDecisionQueue: openDecisionQueue,
     onSplitBeside: splitBeside,
     onAdoptPaneArtifact: adoptPaneArtifact,
+    // A card pane's save takes the canvas card's own path, so the card on the
+    // canvas follows an edit made in the Stage.
+    onCardArtifactSaved: cardProps?.onInlineArtifactSaved,
     onPickServiceEngine: pickEngineFor,
     progressFor: (nodeId) => {
       const items = itemsOf(nodeId);

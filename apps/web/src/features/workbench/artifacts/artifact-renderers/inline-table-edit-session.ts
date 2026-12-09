@@ -13,7 +13,7 @@ import {
 } from "../editors/table-editor-reducer";
 
 export const INLINE_TABLE_MAX_CELLS = 5_000;
-export const INLINE_TABLE_TOO_LARGE = "Too large to edit on the card";
+export const INLINE_TABLE_TOO_LARGE = "Too large to edit here";
 
 export function isInlineEditableTableArtifact(
   ref: Pick<ArtifactRef, "artifact_type" | "schema_version">,
