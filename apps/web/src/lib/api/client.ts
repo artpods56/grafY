@@ -179,6 +179,8 @@ async function responseFailure(
 export interface ApiErrorOptions {
   readonly nodeId?: string;
   readonly field?: string;
+  /** The API's `X-Request-ID` for the failed call, for matching a server log line. */
+  readonly requestId?: string;
 }
 
 export class ApiError extends Error {
@@ -187,6 +189,7 @@ export class ApiError extends Error {
   code?: string;
   nodeId?: string;
   field?: string;
+  requestId?: string;
   constructor(
     status: number,
     detail: string,
@@ -200,6 +203,7 @@ export class ApiError extends Error {
     this.code = code;
     this.nodeId = options?.nodeId;
     this.field = options?.field;
+    this.requestId = options?.requestId;
   }
 }
 
@@ -248,6 +252,7 @@ export async function putUploadBytes(
       throw new ApiError(response.status, failure.detail, failure.code, {
         nodeId: failure.nodeId,
         field: failure.field,
+        requestId: response.headers.get("X-Request-ID") ?? undefined,
       });
     }
     return;
@@ -306,6 +311,7 @@ export async function request<T>(
     throw new ApiError(res.status, failure.detail, failure.code, {
       nodeId: failure.nodeId,
       field: failure.field,
+      requestId: res.headers.get("X-Request-ID") ?? undefined,
     });
   }
   if (res.status === 204) {
