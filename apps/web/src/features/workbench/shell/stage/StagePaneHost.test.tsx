@@ -4,11 +4,15 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactRef } from "@/lib/api";
+import type { ArtifactRef, RunNodeResult } from "@/lib/api";
 
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { createWorkflowNodeData } from "../../authoring/types";
-import type { ArtifactViewerNode } from "../../artifacts/artifact-viewer";
+import {
+  ARTIFACT_VIEWER_INPUT_HANDLE,
+  type ArtifactViewerEdge,
+  type ArtifactViewerNode,
+} from "../../artifacts/artifact-viewer";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 
@@ -323,6 +327,54 @@ describe("StagePaneHost", () => {
     expect(
       container.querySelector("button[aria-label='Parish register']"),
     ).not.toBeNull();
+  });
+
+  it("draws the output a following card presents, not the empty notice", () => {
+    const fedViewer: ArtifactViewerNode = {
+      id: "card-1",
+      position: { x: 0, y: 0 },
+      data: { layout: null, mode: "artifact", title: null, artifactRef: null },
+    };
+    const feed: ArtifactViewerEdge = {
+      id: "link-1",
+      source: "step-1",
+      target: "card-1",
+      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+      data: { sourcePortName: "transcript" },
+    };
+    const run: RunNodeResult = {
+      node_id: "step-1",
+      status: "succeeded",
+      error: null,
+      outputs: [
+        {
+          port: "transcript",
+          kind: "single",
+          artifacts: [],
+          value: fileRef,
+        },
+      ],
+      result_fingerprint: "fp",
+      created_at: null,
+    };
+    const producer = {
+      ...step,
+      data: { ...step.data, run },
+    };
+    const container = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({
+        viewers: [fedViewer],
+        viewerEdges: [feed],
+        nodes: [producer],
+      }),
+      [cardOption],
+    );
+    expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
+    expect(container.textContent).not.toContain("This card is empty");
+    // The header names the feed the way the canvas does: the producing step's
+    // output, not the stored ref the card does not have.
+    expect(container.textContent).toContain("Transcript");
   });
 
   it("shows a live run beside an output", () => {
