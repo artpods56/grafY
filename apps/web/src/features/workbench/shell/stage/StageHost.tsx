@@ -4,7 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ArrowLeft } from "lucide-react";
 
-import { Button, IconButton } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -22,8 +22,10 @@ export interface StageHostProps {
   readonly compact: boolean;
   /**
    * A coordinator's own header (the sequence review's ReviewHeader). Without
-   * one the Stage draws its quiet bar: Back to canvas, the view's title, the
-   * pane count, and `barActions`.
+   * one the Stage draws its quiet bar on compact only — back, the view's
+   * title, the pane count, and `barActions`. Desktop draws no bar: the
+   * project bar's `Canvas | View` switch above already owns closing the
+   * Stage.
    */
   readonly header?: React.ReactNode;
   /** Lines under the header: a conflict, a new reading, unsaved edits. */
@@ -42,7 +44,10 @@ export interface StageHostProps {
   readonly body?: React.ReactNode;
   readonly paneLabel?: (pane: StagePane, index: number) => string;
   readonly compactEditing?: boolean;
-  /** Trailing controls in the Stage's own bar. Ignored when `header` is given. */
+  /**
+   * Trailing controls in the Stage's compact quiet bar. Ignored on desktop
+   * and when `header` is given.
+   */
   readonly barActions?: React.ReactNode;
   /**
    * Leave Escape to the coordinator, which closes on it itself. Escape still
@@ -103,12 +108,6 @@ const s = stylex.create({
     borderBottomColor: tokens.colorDivider,
   },
   barCompact: { height: "48px", paddingInline: tokens.space1 },
-  rule: {
-    flexShrink: 0,
-    width: 1,
-    height: 16,
-    backgroundColor: tokens.colorDivider,
-  },
   titleBlock: {
     display: "flex",
     alignItems: "baseline",
@@ -144,8 +143,8 @@ const s = stylex.create({
 
 /**
  * The Stage over the canvas: one header (the coordinator's, or the Stage's
- * own bar), optional banners, the split panes, and an optional footer. It
- * draws `view` and reports gestures; the reducer owns the layout.
+ * compact quiet bar), optional banners, the split panes, and an optional
+ * footer. It draws `view` and reports gestures; the reducer owns the layout.
  *
  * Escape (outside fields, menus and dialogs) restores a maximized pane first,
  * then closes the Stage unless a coordinator owns Escape. It listens on
@@ -207,34 +206,16 @@ export function StageHost({
         <div data-stage-header="" {...stylex.props(s.headerRow)}>
           {header}
         </div>
-      ) : (
-        <div
-          data-stage-bar=""
-          {...stylex.props(s.bar, compact && s.barCompact)}
-        >
-          {compact ? (
-            <IconButton
-              label={t("review.back")}
-              size="md"
-              xstyle={phoneTouch.rail}
-              onClick={onCloseStage}
-            >
-              <ArrowLeft size={20} />
-            </IconButton>
-          ) : (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={t("review.back")}
-                onClick={onCloseStage}
-              >
-                <ArrowLeft size={14} aria-hidden="true" />
-                {t("mode.canvas")}
-              </Button>
-              <span aria-hidden="true" {...stylex.props(s.rule)} />
-            </>
-          )}
+      ) : compact ? (
+        <div data-stage-bar="" {...stylex.props(s.bar, s.barCompact)}>
+          <IconButton
+            label={t("review.back")}
+            size="md"
+            xstyle={phoneTouch.rail}
+            onClick={onCloseStage}
+          >
+            <ArrowLeft size={20} />
+          </IconButton>
           <div {...stylex.props(s.titleBlock)}>
             <h2 data-stage-title="" {...stylex.props(s.title)}>
               {title}
@@ -249,7 +230,7 @@ export function StageHost({
             <div {...stylex.props(s.actions)}>{barActions}</div>
           ) : null}
         </div>
-      )}
+      ) : null}
       {banners != null ? (
         <div data-stage-banners="" {...stylex.props(s.bannerRow)}>
           {banners}
