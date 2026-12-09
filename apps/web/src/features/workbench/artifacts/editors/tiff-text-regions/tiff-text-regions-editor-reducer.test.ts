@@ -4,6 +4,7 @@ import {
   parseTiffTextRegionsPayload,
   serializeTiffTextRegionsPayload,
   MIN_POLYGON_VERTICES,
+  newEditableRegion,
   type EditableTextRegion,
   type PixelPoint,
   type TiffTextRegionsPayload,
@@ -1088,5 +1089,402 @@ describe("history and dirtiness", () => {
       y: 10,
     });
     expect(still).toBe(state);
+  });
+});
+
+function editableRegion(raw: unknown): EditableTextRegion {
+  const region = parsed([raw]).regions[0];
+  if (!region) throw new Error("expected a region");
+  return region;
+}
+
+const INCOMING_BOX: PixelPoint[] = [
+  [80, 80],
+  [120, 80],
+  [120, 110],
+  [80, 110],
+];
+
+describe("merge_regions", () => {
+  it("appends the valid regions, selects them, and undoes in one step", () => {
+    let state = stateWith({ polygon: BOX, text: "kept" });
+    state = reduce(state, { type: "select_region", index: 0 });
+    const before = state.payload;
+    state = reduce(state, {
+      type: "set_reading_text",
+      index: 0,
+      text: "edited",
+    });
+    state = reduce(state, { type: "undo" });
+    expect(state.future).toHaveLength(1);
+
+    const first = editableRegion({ polygon: INCOMING_BOX, text: "one" });
+    const second = editableRegion({
+      polygon: [
+        [140, 80],
+        [180, 80],
+        [180, 110],
+        [140, 110],
+      ],
+      text: "two",
+    });
+    state = reduce(state, {
+      type: "merge_regions",
+      regions: [
+        newEditableRegion(
+          [
+            [0, 0],
+            [1, 1],
+          ],
+          "text",
+        ),
+        first,
+        second,
+      ],
+    });
+
+    expect(state.past).toHaveLength(1);
+    expect(state.future).toEqual([]);
+    expect(state.coalesce).toBeNull();
+    expect(state.isDirty).toBe(true);
+    expect(state.selectedRegions).toEqual([1, 2]);
+    expect(state.selection).toEqual({ region: 2, vertex: null });
+    expect(serializeTiffTextRegionsPayload(state).regions).toEqual([
+      { polygon: BOX, text: "kept", score: null },
+      { polygon: INCOMING_BOX, text: "one", score: null },
+      {
+        polygon: [
+          [140, 80],
+          [180, 80],
+          [180, 110],
+          [140, 110],
+        ],
+        text: "two",
+        score: null,
+      },
+    ]);
+
+    state = reduce(state, { type: "undo" });
+    expect(state.payload).toBe(before);
+    expect(state.selection).toEqual({ region: 0, vertex: null });
+    expect(state.selectedRegions).toEqual([0]);
+    expect(state.isDirty).toBe(false);
+    expect(canRedo(state)).toBe(true);
+  });
+
+  it("does not fold into the gesture that was already open", () => {
+    let state = stateWith({ polygon: BOX, text: "kept" });
+    state = reduce(state, { type: "set_reading_text", index: 0, text: "mid" });
+    expect(state.coalesce).toBe("text:0");
+    state = reduce(state, {
+      type: "merge_regions",
+      regions: [editableRegion({ polygon: INCOMING_BOX, text: "added" })],
+    });
+    expect(state.past).toHaveLength(2);
+    expect(state.coalesce).toBeNull();
+    state = reduce(state, { type: "undo" });
+    expect(regionAt(state).reading?.text).toBe("mid");
+  });
+
+  it("clamps to the page once its size is known and leaves coordinates alone before that", () => {
+    let state = stateWith({ polygon: BOX });
+    const outside = newEditableRegion(
+      [
+        [90, 70],
+        [150, 70],
+        [90, -4],
+      ],
+      "text",
+    );
+    const unclamped = reduce(state, {
+      type: "merge_regions",
+      regions: [outside],
+    });
+    expect(polygonAt(unclamped, 1)).toEqual([
+      [90, 70],
+      [150, 70],
+      [90, -4],
+    ]);
+
+    state = reduce(state, { type: "set_page_size", width: 100, height: 80 });
+    state = reduce(state, { type: "merge_regions", regions: [outside] });
+    expect(polygonAt(state, 1)).toEqual([
+      [90, 70],
+      [100, 70],
+      [90, 0],
+    ]);
+  });
+
+  it("is a no-op when nothing that arrives is a polygon", () => {
+    const state = stateWith({ polygon: BOX });
+    expect(reduce(state, { type: "merge_regions", regions: [] })).toBe(state);
+    expect(
+      reduce(state, {
+        type: "merge_regions",
+        regions: [
+          newEditableRegion(
+            [
+              [0, 0],
+              [4, 4],
+            ],
+            "text",
+          ),
+        ],
+      }),
+    ).toBe(state);
+    expect(state.past).toEqual([]);
+  });
+});
+
+describe("replace_regions_in_window", () => {
+  const left = {
+    polygon: [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ],
+    text: "left",
+  };
+  const middle = {
+    polygon: [
+      [20, 0],
+      [30, 0],
+      [30, 10],
+      [20, 10],
+    ],
+    text: "middle",
+  };
+  const right = {
+    polygon: [
+      [40, 0],
+      [50, 0],
+      [50, 10],
+      [40, 10],
+    ],
+    text: "right",
+  };
+
+  it("drops regions whose centroid is inside the window, appends the new ones, and undoes both", () => {
+    let state = stateWith(left, middle, right);
+    state = reduce(state, { type: "select_region", index: 2 });
+    const before = state.payload;
+    const replacement = editableRegion({ polygon: INCOMING_BOX, text: "new" });
+    state = reduce(state, {
+      type: "replace_regions_in_window",
+      window: { col: 20, row: 0, width: 10, height: 10 },
+      regions: [replacement],
+    });
+
+    expect(state.past).toHaveLength(1);
+    expect(state.future).toEqual([]);
+    expect(state.coalesce).toBeNull();
+    expect(state.isDirty).toBe(true);
+    expect(state.selectedRegions).toEqual([2]);
+    expect(state.selection).toEqual({ region: 2, vertex: null });
+    expect(state.payload.regions.map((region) => region.reading?.text)).toEqual(
+      ["left", "right", "new"],
+    );
+
+    state = reduce(state, { type: "undo" });
+    expect(state.payload).toBe(before);
+    expect(state.selection).toEqual({ region: 2, vertex: null });
+    expect(state.selectedRegions).toEqual([2]);
+    expect(state.isDirty).toBe(false);
+    expect(state.payload.regions.map((region) => region.reading?.text)).toEqual(
+      ["left", "middle", "right"],
+    );
+  });
+
+  it("uses the vertex average, and the window edge is inside", () => {
+    const onEdge = {
+      polygon: [
+        [0, 0],
+        [20, 0],
+        [20, 10],
+        [0, 10],
+      ],
+      text: "edge",
+    };
+    const outside = {
+      polygon: [
+        [0, 0],
+        [100, 0],
+        [100, 3],
+      ],
+      text: "overlap",
+    };
+    let state = stateWith(onEdge, outside);
+    const before = state.payload;
+    state = reduce(state, {
+      type: "replace_regions_in_window",
+      window: { col: 0, row: 0, width: 10, height: 10 },
+      regions: [],
+    });
+    expect(state.payload.regions.map((region) => region.reading?.text)).toEqual(
+      ["overlap"],
+    );
+    expect(state.selectedRegions).toEqual([]);
+    expect(state.selection).toBeNull();
+    expect(state.past).toHaveLength(1);
+    state = reduce(state, { type: "undo" });
+    expect(state.payload).toBe(before);
+  });
+
+  it("is a no-op when the window holds nothing and nothing arrives", () => {
+    const state = stateWith(left);
+    expect(
+      reduce(state, {
+        type: "replace_regions_in_window",
+        window: { col: 100, row: 100, width: 10, height: 10 },
+        regions: [],
+      }),
+    ).toBe(state);
+  });
+
+  it("is a no-op when the replacement serializes to the same regions", () => {
+    const state = stateWith(middle);
+    const same = editableRegion(middle);
+    expect(
+      reduce(state, {
+        type: "replace_regions_in_window",
+        window: { col: 20, row: 0, width: 10, height: 10 },
+        regions: [same],
+      }),
+    ).toBe(state);
+  });
+
+  it("drops a polygon the contract would refuse and still removes the window in one step", () => {
+    let state = stateWith(middle);
+    state = reduce(state, {
+      type: "replace_regions_in_window",
+      window: { col: 20, row: 0, width: 10, height: 10 },
+      regions: [
+        newEditableRegion(
+          [
+            [0, 0],
+            [1, 1],
+          ],
+          "text",
+        ),
+      ],
+    });
+    expect(state.payload.regions).toEqual([]);
+    expect(state.past).toHaveLength(1);
+    expect(state.selectedRegions).toEqual([]);
+  });
+});
+
+describe("apply_recognized_readings", () => {
+  it("writes every changed reading in one step and undo restores the payload", () => {
+    let state = stateWith(
+      { polygon: BOX, text: "old", score: 0.4 },
+      {
+        polygon: INCOMING_BOX,
+        reading: { text: "paddle", confidence: 0.91, model: "paddle-v4" },
+      },
+    );
+    state = reduce(state, { type: "select_region", index: 1 });
+    const before = state.payload;
+    state = reduce(state, {
+      type: "set_reading_text",
+      index: 0,
+      text: "typed",
+    });
+    state = reduce(state, { type: "undo" });
+
+    state = reduce(state, {
+      type: "apply_recognized_readings",
+      readings: [
+        { index: 0, text: "Hiawatha" },
+        { index: 1, text: "Fort Garry" },
+        { index: 4, text: "missing" },
+        { index: -1, text: "nope" },
+        { index: 1.5, text: "nope" },
+      ],
+    });
+
+    expect(state.past).toHaveLength(1);
+    expect(state.future).toEqual([]);
+    expect(state.coalesce).toBeNull();
+    expect(state.isDirty).toBe(true);
+    expect(state.selection).toEqual({ region: 1, vertex: null });
+    expect(serializeTiffTextRegionsPayload(state).regions).toEqual([
+      { polygon: BOX, text: "Hiawatha", score: 0.4 },
+      {
+        polygon: INCOMING_BOX,
+        reading: { model: "paddle-v4", text: "Fort Garry", confidence: 0.91 },
+      },
+    ]);
+
+    state = reduce(state, { type: "undo" });
+    expect(state.payload).toBe(before);
+    expect(state.isDirty).toBe(false);
+    expect(serializeTiffTextRegionsPayload(state).regions).toEqual([
+      { polygon: BOX, text: "old", score: 0.4 },
+      {
+        polygon: INCOMING_BOX,
+        reading: { model: "paddle-v4", text: "paddle", confidence: 0.91 },
+      },
+    ]);
+  });
+
+  it("keeps a detector region's text field when the editor's new-region field is reading", () => {
+    const payload = parsed([{ polygon: BOX, text: null }]);
+    let state = createTiffTextRegionsEditorState(payload, "reading");
+    expect(state.newRegionReadingField).toBe("reading");
+    state = reduce(state, {
+      type: "apply_recognized_readings",
+      readings: [{ index: 0, text: "typed" }],
+    });
+    expect(regionAt(state).readingField).toBe("text");
+    expect(serializeTiffTextRegionsPayload(state).regions).toEqual([
+      { polygon: BOX, text: "typed", score: null },
+    ]);
+  });
+
+  it("is a no-op when no reading text actually changes", () => {
+    const state = stateWith({ polygon: BOX, text: "same", score: 0.2 });
+    expect(
+      reduce(state, { type: "apply_recognized_readings", readings: [] }),
+    ).toBe(state);
+    expect(
+      reduce(state, {
+        type: "apply_recognized_readings",
+        readings: [
+          { index: 0, text: "same" },
+          { index: 3, text: "other" },
+        ],
+      }),
+    ).toBe(state);
+    expect(
+      reduce(state, {
+        type: "apply_recognized_readings",
+        readings: [
+          { index: 0, text: "other" },
+          { index: 0, text: "same" },
+        ],
+      }),
+    ).toBe(state);
+  });
+
+  it("does not fold into an open typing gesture", () => {
+    let state = stateWith(
+      { polygon: BOX, text: "one" },
+      { polygon: INCOMING_BOX, text: "two" },
+    );
+    state = reduce(state, { type: "set_reading_text", index: 0, text: "mid" });
+    state = reduce(state, {
+      type: "apply_recognized_readings",
+      readings: [
+        { index: 0, text: "Hiawatha" },
+        { index: 1, text: "Garry" },
+      ],
+    });
+    expect(state.past).toHaveLength(2);
+    expect(state.coalesce).toBeNull();
+    state = reduce(state, { type: "undo" });
+    expect(regionAt(state, 0).reading?.text).toBe("mid");
+    expect(regionAt(state, 1).reading?.text).toBe("two");
   });
 });

@@ -173,6 +173,11 @@ export interface DecisionQueueHeaderProps {
   readonly onSave: () => void;
   readonly onApproveAndNext: () => void;
   readonly onShowOnCanvas?: () => void;
+  /**
+   * A step of the open Graph run on the record in hand, e.g. a place-name
+   * lookup. Drawn apart from the two commits, because it changes nothing.
+   */
+  readonly liveToolControl?: React.ReactNode;
 }
 
 function Pager({
@@ -281,6 +286,7 @@ export function DecisionQueueHeader({
   onSave,
   onApproveAndNext,
   onShowOnCanvas,
+  liveToolControl,
 }: DecisionQueueHeaderProps) {
   const saveDisabled = !canEdit || dirtyCount === 0 || saving;
   const approveDisabled = !canEdit || !hasActiveItem || saving;
@@ -327,6 +333,7 @@ export function DecisionQueueHeader({
         </span>
       ) : null}
       <span {...stylex.props(s.actions)}>
+        {liveToolControl}
         <Tooltip label="Save decisions" shortcut="⌘S">
           <Button
             variant="secondary"

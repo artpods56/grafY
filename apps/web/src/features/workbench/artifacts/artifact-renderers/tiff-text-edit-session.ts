@@ -38,6 +38,12 @@ export type TiffTextEditAction =
       url: string;
       payload: TiffTextRegionsPayload;
       readingField: RegionReadingField;
+      /**
+       * Editing actions the person asked for before the editor existed: a live
+       * tool's `Add to draft` pressed while the pane was still reading. They are
+       * folded in as the editor opens, so the one click is what lands.
+       */
+      apply?: readonly TiffTextRegionsEditorAction[];
     }
   | { type: "stop" }
   | { type: "edit"; action: TiffTextRegionsEditorAction }
@@ -51,17 +57,17 @@ export function reduceTiffTextEditSession(
   exec: (effect: SaveEffect) => void,
 ): TiffTextEditSession {
   switch (action.type) {
-    case "start":
+    case "start": {
       if (state.kind !== "inactive" && state.url === action.url) return state;
-      return {
-        kind: "editing",
-        url: action.url,
-        editor: createTiffTextRegionsEditorState(
-          action.payload,
-          action.readingField,
-        ),
-        error: null,
-      };
+      let editor = createTiffTextRegionsEditorState(
+        action.payload,
+        action.readingField,
+      );
+      for (const applied of action.apply ?? []) {
+        editor = tiffTextRegionsEditorReducer(editor, applied);
+      }
+      return { kind: "editing", url: action.url, editor, error: null };
+    }
     case "stop":
       return state.kind === "inactive" ? state : { kind: "inactive" };
     case "edit": {

@@ -21,14 +21,16 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 import pytest
+from pydantic import Field
 
 from grafy_api.runs.facts import ApplicationFactsFactory
 from grafy_api.runs.ports import InstanceStateSnapshot
 from grafy_api.runs.service import RunService
+from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactRefSequence,
@@ -37,6 +39,7 @@ from grafy_core.artifacts import (
     NodeInput,
     NodeOutput,
 )
+from grafy_core.config_ui import field_ui
 from grafy_core.nodes import Node
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
 from grafy_core.domain.graph_documents import (
@@ -49,6 +52,7 @@ from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.implementation_identity import RegistryImplementationDigests
+from grafy_core.node_ports import InputContract, InputPortSpec
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.memory_results import InMemoryResultStore
 from grafy_core.kernel.results import ResultStore
@@ -71,6 +75,8 @@ from grafy_core.kernel.state import InstanceState
 from grafy_core.ports.node_secrets import NodeSecretUnavailableError
 from grafy_core.plugins import (
     NodeCachePolicy,
+    NodeHttpEgressContract,
+    NodeHttpEgressInput,
     NodeSecretInput,
     Plugin,
     PluginRegistry,
@@ -91,6 +97,7 @@ NEVER_OPERATOR = "test.never"
 CALLEE_OUTPUT_PORT = "r"  # the output port ``child_graph`` publishes
 SECRET_OPERATOR = "test.secret"
 GHOST_OPERATOR = "test.ghost"
+LIVE_OPERATOR = "test.live_call"
 
 #: Turns a scheduler or an event queue that stops moving into a failed test.
 HANG_GUARD_SECONDS = 10
@@ -118,6 +125,23 @@ def secret_node(node_id: str, *, credential: str = "prod") -> GraphNode:
 def ghost_node(node_id: str) -> GraphNode:
     """A node the catalog does not register: no digest, no cache policy."""
     return make_node(node_id, operator_id=GHOST_OPERATOR)
+
+
+def live_node(node_id: str, *, page: int = 1) -> GraphNode:
+    """``test.live_call``: a few overridable scalars, and settings that stay typed in."""
+    return make_node(
+        node_id,
+        operator_id=LIVE_OPERATOR,
+        config={
+            "page": page,
+            "width": 8,
+            "scope": "local",
+            "base_url": "https://example.test",
+            "credential": "prod",
+            "pages": "one",
+            "entries": "kept",
+        },
+    )
 
 
 def input_node(node_id: str, public_name: str) -> GraphNode:
@@ -312,6 +336,36 @@ class SecretNode(Node[CredentialConfig, NoInput, NoOutput]):
         raise AssertionError(_NOT_EXECUTABLE)
 
 
+class LiveCallConfig(NodeConfig):
+    page: int = Field(default=1, ge=1)
+    width: int = Field(default=1, ge=1)
+    scope: str = ""
+    base_url: str = "https://example.test"
+    credential: str = "prod"
+    pages: Literal["one", "many"] = "one"
+    entries: str = Field(default="", json_schema_extra=field_ui(hidden=True))
+
+
+class LiveCallNode(Node[LiveCallConfig, NoInput, NoOutput]):
+    """Stands in for an operator with a few bindable settings and several that are not."""
+
+    async def run(self, context: object, config: object, inputs: object, /) -> NoOutput:
+        raise AssertionError(_NOT_EXECUTABLE)
+
+
+# No annotation derives a shape field, so the port is installed by hand after decoration.
+LiveCallNode.input_contract = InputContract(
+    model=NoInput,
+    ports={
+        "page": InputPortSpec(
+            name="page",
+            accepts=TEXT_VALUE.key,
+            shape_field="pages",
+        )
+    },
+)
+
+
 @dataclass(frozen=True, slots=True)
 class FakeCatalog:
     """What the deployment knows at startup: a catalog and its implementation digests."""
@@ -376,6 +430,27 @@ def build_catalog(
             secret_inputs=(api_key,),
             required_capabilities=(PluginRuntimeCapability.NODE_SECRETS,),
         )(SecretNode)
+    if LIVE_OPERATOR in registers:
+        plugin.node(
+            operator_id=LIVE_OPERATOR,
+            version=1,
+            title="Live call",
+            cache_policy=NodeCachePolicy.EXACT,
+            secret_inputs=(
+                NodeSecretInput(
+                    name="token",
+                    title="Token",
+                    config_dependencies=("credential",),
+                ),
+            ),
+            http_egress=NodeHttpEgressContract(
+                configured_inputs=(NodeHttpEgressInput(config_field="base_url"),)
+            ),
+            required_capabilities=(
+                PluginRuntimeCapability.NODE_SECRETS,
+                PluginRuntimeCapability.NETWORK_EGRESS,
+            ),
+        )(LiveCallNode)
 
     registry = PluginRegistry()
     registry.install(plugin)
@@ -385,7 +460,12 @@ def build_catalog(
         digests=RegistryImplementationDigests(
             {
                 (operator_id, 1): module
-                for operator_id in (VALUE_OPERATOR, NEVER_OPERATOR, SECRET_OPERATOR)
+                for operator_id in (
+                    VALUE_OPERATOR,
+                    NEVER_OPERATOR,
+                    SECRET_OPERATOR,
+                    LIVE_OPERATOR,
+                )
             },
             uv_lock=lock,
         ),
@@ -1105,6 +1185,7 @@ class RunServiceHarness:
             runners=FakeComputationRunnerFactory(runner),
             events=events,
             concurrency=self.concurrency,
+            registry=self.catalog.registry,
         )
         return RunServiceHarness(
             documents=self.documents,
@@ -1152,6 +1233,7 @@ def harness(
         events=events,
         concurrency=concurrency,
         service_operators=service_operators,
+        registry=catalog.registry,
     )
     return RunServiceHarness(
         documents=documents,
@@ -1193,6 +1275,7 @@ def node_ids(snapshots: Iterable[InstanceStateSnapshot]) -> set[str]:
 __all__ = [
     "ARTIFACT_ID",
     "GHOST_OPERATOR",
+    "LIVE_OPERATOR",
     "HANG_GUARD_SECONDS",
     "NEVER_OPERATOR",
     "OTHER_PROJECT_ID",
@@ -1217,6 +1300,7 @@ __all__ = [
     "artifact",
     "build_catalog",
     "call_node",
+    "live_node",
     "caller_graph",
     "child_graph",
     "document",

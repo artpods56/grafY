@@ -9,6 +9,24 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { GraphCommand } from "../../authoring/graph-document";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
+import type {
+  GeoMapCandidatePin,
+  GeoMapEditOverlay,
+} from "../../artifacts/geo-map/edit-overlay";
+import {
+  LiveToolResultBar,
+  LiveToolRunnerMenu,
+} from "../../artifacts/presentation/LiveToolRunnerMenu";
+import { useLiveToolPayload } from "../../artifacts/presentation/pane-live-tools";
+import type {
+  PaneSelection,
+  PaneToolResultPreview,
+} from "../../artifacts/presentation/selection-tools";
+import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
+import {
+  parseLiveGeoCandidatesPayload,
+  useLiveNodeTool,
+} from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
 import {
   DecisionQueueBanners,
@@ -98,6 +116,11 @@ export interface DecisionQueueBridgeProps {
   readonly onShowOnCanvas?: () => void;
   /** Opens this step's settings, where the missing column is set. */
   readonly onOpenNodeSettings?: () => void;
+  /**
+   * The open Graph, for a place-name lookup run on the record in hand. Absent
+   * where no Graph is open, and the queue offers no lookup then.
+   */
+  readonly liveGraph?: PaneLiveToolGraph;
   readonly onToggleMaximize: (paneId: string) => void;
   readonly onActivatePane: (paneId: string) => void;
   readonly onResizeSplit: (splitId: string, ratio: number) => void;
@@ -134,6 +157,47 @@ export function missingQueueInput(
   return null;
 }
 
+/** The queue's temporary pins, so they never answer for a table candidate. */
+const LIVE_PIN_PREFIX = "live:";
+
+const NO_LIVE_PINS: readonly GeoMapCandidatePin[] = [];
+
+/** The two shapes a place-name lookup answers with. */
+function isLookupArtifact(ref: ArtifactRef | null): boolean {
+  return (
+    ref?.artifact_type === "table.data" ||
+    ref?.artifact_type === "geo.feature_collection"
+  );
+}
+
+/**
+ * The queue's map overlay with a lookup's temporary pins added to it.
+ *
+ * A live pin is not a candidate the table carries, so picking one is a hand move
+ * of the pin rather than `pick_candidate` — and it ends the preview, because the
+ * person has taken what the lookup offered.
+ */
+export function withLiveLookupPins(
+  overlay: GeoMapEditOverlay,
+  pins: readonly GeoMapCandidatePin[],
+  onPickLivePin: (pin: GeoMapCandidatePin) => void,
+): GeoMapEditOverlay {
+  if (pins.length === 0) return overlay;
+  const pickTableCandidate = overlay.onPickCandidate;
+  return {
+    ...overlay,
+    candidates: [...overlay.candidates, ...pins],
+    onPickCandidate: (candidateId: string) => {
+      const pin = pins.find((entry) => entry.id === candidateId);
+      if (pin) {
+        onPickLivePin(pin);
+        return;
+      }
+      pickTableCandidate?.(candidateId);
+    },
+  };
+}
+
 /**
  * The decision queue of one `table.apply_decisions` step in the Stage: its list
  * beside the map it reviews, one draft between them. Save authors a new
@@ -159,6 +223,7 @@ export function DecisionQueueBridge({
   onBack,
   onShowOnCanvas,
   onOpenNodeSettings,
+  liveGraph,
   onToggleMaximize,
   onActivatePane,
   onResizeSplit,
@@ -185,6 +250,9 @@ export function DecisionQueueBridge({
     selectNext,
     selectPrev,
     setToolMode,
+    radiusKm,
+    editOverlay,
+    moveOrDropPin,
   } = session;
 
   // A row the person acts on from the list may not be the one in hand. Taking
@@ -275,6 +343,136 @@ export function DecisionQueueBridge({
   const missing = missingQueueInput(itemsArtifactRef, session.config !== null);
   const setFilter = session.setFilter;
 
+  // --- a place-name lookup run on the record in hand -------------------------
+  // The queue's own `PaneSelection` is the record: its words, where its pin
+  // stands, and the radius the person has focused the map to.
+  const lookupSelection = React.useMemo<PaneSelection | null>(() => {
+    if (!liveGraph || !activeItem) return null;
+    if (activeItem.title.trim().length === 0) return null;
+    return {
+      kind: "geo-query",
+      queryText: activeItem.title,
+      lon: activeItem.effectiveLon,
+      lat: activeItem.effectiveLat,
+      radiusKm,
+    };
+  }, [activeItem, liveGraph, radiusKm]);
+
+  const liveTool = useLiveNodeTool({
+    workspaceId,
+    projectId: liveGraph?.projectId ?? null,
+    graphId: liveGraph?.graphId ?? null,
+    selection: lookupSelection,
+    nodes: liveGraph?.nodes ?? [],
+    edges: liveGraph?.edges ?? [],
+    registry: liveGraph?.registry ?? null,
+    canStartRun: liveGraph?.canStartRun ?? false,
+    scopeKey: activeItem?.key ?? "none",
+  });
+  const {
+    tools: lookupTools,
+    runningTool: runningLookup,
+    error: lookupError,
+    result: lookupResult,
+    run: runLookup,
+    cancel: cancelLookup,
+    retry: retryLookup,
+    dismiss: dismissLookup,
+  } = liveTool;
+  const lookupPayload = useLiveToolPayload(
+    workspaceId,
+    lookupResult && isLookupArtifact(lookupResult.primaryRef)
+      ? lookupResult
+      : null,
+  );
+  // Temporary pins: drawn on the map, and dropped into the draft only when the
+  // person takes one. Prefixed so a lookup pin is never taken for a candidate
+  // the table itself carries.
+  const livePins = React.useMemo(() => {
+    const payload = lookupPayload?.payload;
+    if (!lookupResult || !payload) return NO_LIVE_PINS;
+    return parseLiveGeoCandidatesPayload(payload, lookupResult.tool.title).map(
+      (pin) => ({ ...pin, id: `${LIVE_PIN_PREFIX}${pin.id}` }),
+    );
+  }, [lookupPayload, lookupResult]);
+
+  const mapEditOverlay = React.useMemo(
+    () =>
+      editOverlay
+        ? withLiveLookupPins(editOverlay, livePins, (pin) => {
+            moveOrDropPin(pin.lon, pin.lat);
+            dismissLookup();
+          })
+        : undefined,
+    [dismissLookup, editOverlay, livePins, moveOrDropPin],
+  );
+
+  const lookupPreview = React.useMemo<PaneToolResultPreview | null>(() => {
+    const primaryRef = lookupResult?.primaryRef;
+    if (!lookupResult || !primaryRef) return null;
+    const openBeside = {
+      id: "open-beside",
+      label: "Open beside",
+      onSelect: () => {
+        onSplitPane(stageView.activePaneId, "row", {
+          kind: "artifact",
+          ref: primaryRef,
+          title: lookupResult.tool.title,
+        });
+        dismissLookup();
+      },
+    };
+    if (livePins.length === 0) {
+      return {
+        summary: `${lookupResult.tool.title} finished`,
+        actions: [{ ...openBeside, primary: true }],
+        onDismiss: dismissLookup,
+      };
+    }
+    const first = livePins[0];
+    return {
+      summary: `Found ${livePins.length} lookup ${livePins.length === 1 ? "candidate" : "candidates"}`,
+      actions: [
+        ...(canEdit && first
+          ? [
+              {
+                id: "use-first",
+                label: "Use first match",
+                primary: true,
+                onSelect: () => {
+                  moveOrDropPin(first.lon, first.lat);
+                  dismissLookup();
+                },
+              },
+            ]
+          : []),
+        openBeside,
+      ],
+      onDismiss: dismissLookup,
+    };
+  }, [
+    canEdit,
+    dismissLookup,
+    livePins,
+    lookupResult,
+    moveOrDropPin,
+    onSplitPane,
+    stageView.activePaneId,
+  ]);
+
+  const liveToolControl = (
+    <LiveToolRunnerMenu
+      tools={lookupTools}
+      canStartRun={liveGraph?.canStartRun ?? false}
+      runningTool={runningLookup}
+      label="Lookup"
+      onRunTool={(tool) => {
+        void runLookup(tool);
+      }}
+      onCancel={cancelLookup}
+    />
+  );
+
   const renderDecisionQueueSlot = (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
@@ -347,6 +545,14 @@ export function DecisionQueueBridge({
         onKeepDecisionForNewData={session.keepDecisionForNewData}
         onRevertDecision={session.revertDecision}
       />
+      {lookupPreview === null && lookupError === null ? null : (
+        <LiveToolResultBar
+          preview={lookupPreview}
+          error={lookupError}
+          onRetry={retryLookup}
+          onDismiss={dismissLookup}
+        />
+      )}
     </div>
   );
 
@@ -374,6 +580,7 @@ export function DecisionQueueBridge({
           onSave={() => void saveAll()}
           onApproveAndNext={approveAndNext}
           onShowOnCanvas={onShowOnCanvas}
+          liveToolControl={liveToolControl}
         />
       }
       banners={banners}
@@ -394,7 +601,7 @@ export function DecisionQueueBridge({
           meta={meta}
           options={options}
           openSources={openSources}
-          mapEditOverlay={session.editOverlay ?? undefined}
+          mapEditOverlay={mapEditOverlay}
           onSplit={onSplitPane}
           onClosePane={onClosePane}
           onToggleMaximize={onToggleMaximize}

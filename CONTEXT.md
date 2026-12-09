@@ -402,6 +402,25 @@ inputs become parameters the model fills, or are hidden; inputs wired from upstr
 stay fixed; chosen outputs are returned to the model. A tool call runs as a
 computation with no instance, so it is cached but never changes what the node shows.
 
+### Live tool call
+
+One configured Node computed on temporary arguments, started from a pane selection
+or an Agent rather than from a Run. The arguments become cardless origins on a copy
+of the Node's instance and `config_overrides` merge onto that copy's settings before
+fingerprinting, so the call is cached under the exact fingerprint including the
+overrides and the Node's live instance pointer never moves: it answers for itself and
+leaves what the Node shows alone, as an Agent tool call does. Only the scalar fields
+`NodeRegistration.config_input_ports` publishes may be overridden, so secrets, HTTP
+egress destinations, port-shape fields, and hidden settings stay as the Node saved
+them. It shares the Project's one concurrency budget, is single-flight per
+fingerprint, and cancelling the waiting request withdraws its demand, as a Run
+cancellation does. Over HTTP it is
+`POST /v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call`
+(`RunService.call_tool`), which requires `view_project` and `start_run` and reads
+every argument `ArtifactRef` in that Workspace first, so a foreign id is answered as
+missing. A call node takes arguments on the callee's inputs and rejects an override.
+_Avoid_: ad-hoc run, dry run, node preview
+
 ### Field projection
 
 A path from one compound artifact payload to a value that can be materialized as
@@ -708,7 +727,8 @@ hidden/complex fields. It works identically on operator nodes and provider
 nodes, accepts either an upstream edge or a Library `Origin` (never `MAP`),
 and overlays the materialized scalar onto the saved config before Pydantic
 validation. Config input ports stay separate from declared `input_ports` and
-are never exposed as Agent tool arguments.
+are never exposed as Agent tool arguments. The same published list is the allowlist
+a live tool call's `config_overrides` is checked against.
 
 ### TIFF text regions
 

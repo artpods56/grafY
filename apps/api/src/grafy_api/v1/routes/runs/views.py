@@ -1,6 +1,6 @@
 """Run HTTP routes: the demand side of a Project (ADR 0020).
 
-Seven routes, all under one Project, and all of them read the Project before the Run
+Eight routes, all under one Project, and all of them read the Project before the Run
 service: a Run is a demand over a document, so a request that names no Project of
 this Workspace has nothing to demand.
 
@@ -16,6 +16,8 @@ this Workspace has nothing to demand.
   showing something.
 * ``GET  /projects/{project_id}/instance-history`` reads the outputs one instance
   had, newest first, each with the Run, person and settings that produced it.
+* ``POST /projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call`` computes
+  one node as a tool: arguments and scalar config overrides, no Run, no pointer move.
 
 There is no "the active execution" here: any number of Runs are active in one
 Project at once, and a Run neither holds the document nor locks anyone else out.
@@ -27,13 +29,16 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
+from grafy_core.artifacts import ArtifactRefSequence
+from grafy_core.domain.graph_documents import GraphOrigin
 from grafy_core.domain.identity import WorkspaceCapability
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import INSTANCE_HISTORY_LIMIT
 
 from grafy_api.member_names import member_display_names
 
-from grafy_api.runs.ports import RunRejectedError
+from grafy_api.runs.ports import RunRejectedError, ToolCallFailedError
+from grafy_api.v1.routes.artifacts.dependencies import ArtifactContentDependency
 from grafy_api.v1.routes.auth.dependencies import (
     IdentityUnitOfWorkFactoryDependency,
     require_workspace_capability,
@@ -44,6 +49,9 @@ from grafy_api.v1.routes.runs.dependencies import (
     RunServiceDependency,
 )
 from grafy_api.v1.routes.runs.models import (
+    CallNodeToolArgument,
+    CallNodeToolRequest,
+    CallNodeToolResponse,
     InstanceHistoryEntryResponse,
     InstanceHistoryResponse,
     InstanceResultResponse,
@@ -59,25 +67,51 @@ from grafy_api.v1.routes.runs.starters import run_response, run_responses
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["runs"])
 
 
-def _rejected(exc: RunRejectedError) -> HTTPException:
-    """A rejected Run as 422, with the machine-readable code the service chose.
-
-    ``code`` is the stable half: ``unknown_graph``, ``unknown_target``,
-    ``unknown_operator``, ``invalid_document``. The message is for a human and may
-    be reworded, so a client branches on the code alone. When a rejection points
-    at one node (and optionally one config field), ``node_id`` and ``field`` are
-    included so the client can link directly to that step.
-    """
+def _rejection_detail(exc: RunRejectedError) -> dict[str, object]:
+    """The stable code, the human message, and the node or field when one is named."""
 
     detail: dict[str, object] = {"code": exc.code, "message": str(exc)}
     if exc.node_id is not None:
         detail["node_id"] = exc.node_id
     if exc.field is not None:
         detail["field"] = exc.field
+    return detail
+
+
+def _rejected(exc: RunRejectedError) -> HTTPException:
+    """A rejected Run as 422, with the machine-readable code the service chose.
+
+    ``code`` is the stable half: ``unknown_graph``, ``unknown_target``,
+    ``unknown_operator``, ``invalid_document``, ``invalid_config_override``. The
+    message is for a human and may be reworded, so a client branches on the code
+    alone. When a rejection points at one node (and optionally one config field),
+    ``node_id`` and ``field`` are included so the client can link directly to
+    that step.
+    """
+
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        detail=detail,
+        detail=_rejection_detail(exc),
     )
+
+
+def _missing_call_target(exc: RunRejectedError) -> HTTPException:
+    """A tool call that names no graph or no node, as 404 with the same detail."""
+
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=_rejection_detail(exc),
+    )
+
+
+def _tool_failed(exc: ToolCallFailedError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={"code": "tool_call_failed", "message": str(exc)},
+    )
+
+
+_MISSING_CALL_TARGET = frozenset({"unknown_graph", "unknown_target"})
 
 
 @router.post("/projects/{project_id}/runs", status_code=status.HTTP_201_CREATED)
@@ -362,6 +396,83 @@ async def stream_node_preview(
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+def _artifact_ids(arguments: tuple[CallNodeToolArgument, ...]) -> tuple[UUID, ...]:
+    """Every artifact id an argument carries, including each item of a sequence."""
+
+    ids: list[UUID] = []
+    for argument in arguments:
+        value = argument.value
+        if isinstance(value, ArtifactRefSequence):
+            ids.extend(item.artifact_id for item in value.item_refs)
+        else:
+            ids.append(value.artifact_id)
+    return tuple(ids)
+
+
+def _origins(
+    node_id: str, arguments: tuple[CallNodeToolArgument, ...]
+) -> tuple[GraphOrigin, ...]:
+    return tuple(
+        GraphOrigin(
+            id=f"tool-arg-{index}",
+            to_node=node_id,
+            to_port=argument.to_port,
+            to_plug=argument.to_plug,
+            value=argument.value,
+            conversion_path=argument.conversion_path,
+        )
+        for index, argument in enumerate(arguments)
+    )
+
+
+@router.post("/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call")
+async def call_node_tool(
+    project_id: UUID,
+    graph_id: str,
+    node_id: str,
+    payload: CallNodeToolRequest,
+    project: ProjectScopeDependency,
+    runs: RunServiceDependency,
+    artifacts: ArtifactContentDependency,
+    view_access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
+    run_access: require_workspace_capability(WorkspaceCapability.START_RUN),
+) -> CallNodeToolResponse:
+    """Compute one node with arguments and scalar config, and record no instance.
+
+    Both ``view_project`` and ``start_run`` are required. Every artifact the
+    arguments name is read in this Workspace first: a missing id and an id that
+    belongs to another Workspace are the same 404.
+    """
+
+    del project_id, view_access, run_access
+    for artifact_id in _artifact_ids(payload.arguments):
+        if await artifacts.get(project.workspace_id, artifact_id) is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Artifact not found",
+            )
+    try:
+        result = await runs.call_tool(
+            workspace_id=project.workspace_id,
+            project_id=project.id,
+            graph_id=graph_id,
+            call_path=payload.call_path,
+            node_id=node_id,
+            arguments=_origins(node_id, payload.arguments),
+            config_overrides=payload.config_overrides,
+        )
+    except RunRejectedError as exc:
+        if exc.code in _MISSING_CALL_TARGET:
+            raise _missing_call_target(exc) from exc
+        raise _rejected(exc) from exc
+    except ToolCallFailedError as exc:
+        raise _tool_failed(exc) from exc
+    return CallNodeToolResponse(
+        fingerprint=result.fingerprint,
+        outputs=dict(result.outputs),
     )
 
 

@@ -1,0 +1,759 @@
+import { describe, expect, it } from "vitest";
+
+import type {
+  ArtifactConversionSpec,
+  ArtifactRef,
+  ArtifactTypeKey,
+  NodeSpec,
+  Port,
+} from "@/lib/api";
+
+import {
+  createWorkflowNodeData,
+  type WorkflowEdge,
+  type WorkflowNode,
+} from "../../authoring/types";
+import {
+  artifactPortFixture,
+  nodeSpecFixture,
+  servicePortFixture,
+} from "../../test-fixtures";
+import {
+  matchingGraphNodesForSelection,
+  type PaneSelection,
+} from "./selection-tools";
+
+const CONTRACT = { id: "ocr.text_box_detector", version: 1 };
+
+const TIFF_REF: ArtifactRef = {
+  artifact_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  artifact_type: "file.tiff",
+  schema_version: 1,
+};
+
+const WINDOW = { page: 2, col: 10, row: 20, width: 100, height: 50 };
+
+const REGIONS_PAYLOAD: Record<string, unknown> = {
+  source: {
+    artifact_id: TIFF_REF.artifact_id,
+    artifact_type: "file.tiff",
+    schema_version: 1,
+  },
+  window: WINDOW,
+  regions: [],
+};
+
+const WINDOW_FIELDS = {
+  page: { type: "integer" },
+  col: { type: "integer" },
+  row: { type: "integer" },
+  width: { type: "integer" },
+  height: { type: "integer" },
+};
+
+const WINDOW_SCHEMA = {
+  type: "object",
+  properties: {
+    ...WINDOW_FIELDS,
+    scope: {
+      type: "string",
+      enum: ["Selected area", "Whole TIFF page"],
+    },
+    strategy: { type: "string" },
+  },
+};
+
+function typeKey(id: string, schemaVersion = 1): ArtifactTypeKey {
+  return { id, schema_version: schemaVersion };
+}
+
+function artifactInput(
+  name: string,
+  id: string,
+  schemaVersion = 1,
+  extra: Partial<Port> = {},
+): Port {
+  return artifactPortFixture({
+    name,
+    direction: "input",
+    required: true,
+    artifact_type: typeKey(id, schemaVersion),
+    ...extra,
+  });
+}
+
+function artifactOutput(name: string, id: string, schemaVersion = 1): Port {
+  return artifactPortFixture({
+    name,
+    direction: "output",
+    required: true,
+    artifact_type: typeKey(id, schemaVersion),
+  });
+}
+
+function serviceInput(name: string, required = true): Port {
+  return servicePortFixture({
+    name,
+    direction: "input",
+    required,
+    service_contracts: [CONTRACT],
+  });
+}
+
+function serviceOutput(name: string): Port {
+  return servicePortFixture({
+    name,
+    direction: "output",
+    required: true,
+    service_contracts: [CONTRACT],
+  });
+}
+
+function operator(id: string, spec: NodeSpec): WorkflowNode {
+  return {
+    id,
+    position: { x: 0, y: 0 },
+    data: createWorkflowNodeData(spec, []),
+  };
+}
+
+function enabledEdge(
+  source: string,
+  target: string,
+  targetPort: string,
+): WorkflowEdge {
+  return {
+    id: `${source}-${target}-${targetPort}`,
+    source,
+    sourcePort: "out",
+    target,
+    targetPort,
+  };
+}
+
+function disabledEdge(
+  source: string,
+  target: string,
+  targetPort: string,
+): WorkflowEdge {
+  return {
+    ...enabledEdge(source, target, targetPort),
+    id: `${source}-${target}-${targetPort}-off`,
+    data: { enabled: false, collectionMode: "direct" },
+  };
+}
+
+function conversion(
+  id: string,
+  source: ArtifactTypeKey,
+  target: ArtifactTypeKey,
+): ArtifactConversionSpec {
+  return {
+    key: { id, version: 1 },
+    source_artifact_type: source,
+    target_artifact_type: target,
+    title: id,
+  };
+}
+
+function registry(conversions: readonly ArtifactConversionSpec[] = []) {
+  return { artifact_conversions: conversions };
+}
+
+function detectSpec(extra: Partial<NodeSpec> = {}): NodeSpec {
+  return nodeSpecFixture({
+    operator_id: "ocr.detect_tiff_text",
+    title: "Detect text in TIFF window",
+    inputs: [artifactInput("tiff", "file.tiff"), serviceInput("detector")],
+    outputs: [artifactOutput("regions", "ocr.tiff_text_regions")],
+    config_schema: WINDOW_SCHEMA,
+    ...extra,
+  });
+}
+
+const yolo = operator(
+  "yolo",
+  nodeSpecFixture({
+    operator_id: "ocr.yolo26",
+    title: "YOLO26",
+    inputs: [],
+    outputs: [serviceOutput("detector")],
+  }),
+);
+
+const detect = operator("detect", detectSpec());
+
+function windowSelection(): PaneSelection {
+  return { kind: "tiff-window", tiffRef: TIFF_REF, window: WINDOW };
+}
+
+describe("tiff-window", () => {
+  const wired = [yolo, detect];
+  const edges = [enabledEdge("yolo", "detect", "detector")];
+
+  it("matches detect text, records the selected-area scope, and names the engine", () => {
+    const [match] = matchingGraphNodesForSelection(
+      windowSelection(),
+      wired,
+      edges,
+      registry(),
+    );
+    expect(match).toEqual({
+      nodeId: "detect",
+      title: "Detect text in TIFF window",
+      operatorId: "ocr.detect_tiff_text",
+      engineLabel: "YOLO26",
+      binding: {
+        artifactArgs: [{ toPort: "tiff", ref: TIFF_REF }],
+        ephemeralArtifacts: [],
+        configOverrides: {
+          scope: "Selected area",
+          page: 2,
+          col: 10,
+          row: 20,
+          width: 100,
+          height: 50,
+        },
+        primaryOutputPort: "regions",
+        primaryOutputTypeKey: "ocr.tiff_text_regions@1",
+      },
+    });
+    expect(Object.keys(match?.binding.configOverrides ?? {})).toEqual([
+      "scope",
+      "page",
+      "col",
+      "row",
+      "width",
+      "height",
+    ]);
+  });
+
+  it("omits scope when the config schema has no scope field", () => {
+    const bare = operator(
+      "bare",
+      detectSpec({
+        title: "Window crop",
+        operator_id: "image.crop_tiff",
+        inputs: [artifactInput("tiff", "file.tiff")],
+        config_schema: { type: "object", properties: WINDOW_FIELDS },
+      }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      windowSelection(),
+      [bare],
+      [],
+      registry(),
+    );
+    expect(match?.operatorId).toBe("image.crop_tiff");
+    expect(match?.title).toBe("Window crop");
+    expect(match?.engineLabel).toBeNull();
+    expect(match?.binding.configOverrides).toEqual({
+      page: 2,
+      col: 10,
+      row: 20,
+      width: 100,
+      height: 50,
+    });
+  });
+
+  it("skips a node whose required service engine is missing or disabled", () => {
+    expect(
+      matchingGraphNodesForSelection(windowSelection(), wired, [], registry()),
+    ).toEqual([]);
+    expect(
+      matchingGraphNodesForSelection(
+        windowSelection(),
+        wired,
+        [disabledEdge("yolo", "detect", "detector")],
+        registry(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("still matches when the service input is optional and unconnected", () => {
+    const optional = operator(
+      "optional",
+      detectSpec({
+        inputs: [
+          artifactInput("tiff", "file.tiff"),
+          serviceInput("detector", false),
+        ],
+      }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      windowSelection(),
+      [optional, yolo],
+      [],
+      registry(),
+    );
+    expect(match?.nodeId).toBe("optional");
+    expect(match?.engineLabel).toBeNull();
+  });
+
+  it("does not match on the title, a missing window field, a boundary, or a provider", () => {
+    const titled = operator(
+      "titled",
+      nodeSpecFixture({
+        operator_id: "notes.jot",
+        title: "Detect text in TIFF window",
+        inputs: [artifactInput("prompt", "scalar.text")],
+        outputs: [artifactOutput("note", "scalar.text")],
+        config_schema: WINDOW_SCHEMA,
+      }),
+    );
+    const shortSchema = operator(
+      "short",
+      detectSpec({
+        config_schema: {
+          type: "object",
+          properties: { page: {}, col: {}, row: {}, width: {} },
+        },
+      }),
+    );
+    const boundary = operator(
+      "boundary",
+      detectSpec({ operator_id: "graph.input", title: "Graph input" }),
+    );
+    const outputBoundary = operator(
+      "out",
+      detectSpec({ operator_id: "graph.output", title: "Graph output" }),
+    );
+    expect(
+      matchingGraphNodesForSelection(
+        windowSelection(),
+        [titled, shortSchema, boundary, outputBoundary, yolo],
+        [
+          enabledEdge("yolo", "short", "detector"),
+          enabledEdge("yolo", "boundary", "detector"),
+          enabledEdge("yolo", "out", "detector"),
+        ],
+        registry(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("accepts a TIFF through also_accepts with no conversion", () => {
+    const port = artifactInput("scan", "file.png", 1, {
+      also_accepts: [typeKey("file.tiff")],
+    });
+    const node = operator(
+      "also",
+      detectSpec({ inputs: [port, serviceInput("detector", false)] }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      windowSelection(),
+      [node],
+      [],
+      registry(),
+    );
+    expect(match?.binding.artifactArgs).toEqual([
+      { toPort: "scan", ref: TIFF_REF },
+    ]);
+  });
+
+  it("records the shortest conversion into the TIFF port", () => {
+    const node = operator(
+      "raster",
+      detectSpec({
+        inputs: [
+          artifactInput("image", "image.raster"),
+          serviceInput("detector", false),
+        ],
+      }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      windowSelection(),
+      [node],
+      [],
+      registry([
+        conversion("tiff.long", typeKey("file.tiff"), typeKey("file.png")),
+        conversion("png.raster", typeKey("file.png"), typeKey("image.raster")),
+        conversion(
+          "tiff.raster",
+          typeKey("file.tiff"),
+          typeKey("image.raster"),
+        ),
+      ]),
+    );
+    expect(match?.binding.artifactArgs).toEqual([
+      {
+        toPort: "image",
+        ref: TIFF_REF,
+        conversionPath: [{ id: "tiff.raster", version: 1 }],
+      },
+    ]);
+  });
+
+  it("keeps graph order when two nodes match", () => {
+    const second = operator("second", detectSpec({ title: "Second detect" }));
+    const matches = matchingGraphNodesForSelection(
+      windowSelection(),
+      [yolo, detect, second],
+      [
+        enabledEdge("yolo", "detect", "detector"),
+        enabledEdge("yolo", "second", "detector"),
+      ],
+      registry(),
+    );
+    expect(matches.map((match) => match.nodeId)).toEqual(["detect", "second"]);
+    expect(matches.map((match) => match.engineLabel)).toEqual([
+      "YOLO26",
+      "YOLO26",
+    ]);
+  });
+});
+
+describe("tiff-regions-subset", () => {
+  const regionsPayload = REGIONS_PAYLOAD;
+  const selection: PaneSelection = {
+    kind: "tiff-regions-subset",
+    tiffRef: TIFF_REF,
+    regionsPayload,
+    regionCount: 2,
+  };
+  const paddle = operator(
+    "paddle",
+    nodeSpecFixture({
+      operator_id: "ocr.paddle",
+      title: "Paddle",
+      inputs: [],
+      outputs: [serviceOutput("recognizer")],
+    }),
+  );
+
+  function recognize(inputs: Port[]): WorkflowNode {
+    return operator(
+      "read",
+      nodeSpecFixture({
+        operator_id: "ocr.recognize_tiff_text",
+        title: "Read detected TIFF text",
+        inputs,
+        outputs: [artifactOutput("text", "ocr.tiff_recognized_text")],
+        config_schema: {},
+      }),
+    );
+  }
+
+  it("supplies the TIFF ref and an ephemeral regions payload, and names the engine", () => {
+    const read = recognize([
+      artifactInput("tiff", "file.tiff"),
+      artifactInput("regions", "ocr.tiff_text_regions"),
+      serviceInput("recognizer"),
+    ]);
+    const [match] = matchingGraphNodesForSelection(
+      selection,
+      [paddle, read],
+      [enabledEdge("paddle", "read", "recognizer")],
+      registry(),
+    );
+    expect(match?.operatorId).toBe("ocr.recognize_tiff_text");
+    expect(match?.engineLabel).toBe("Paddle");
+    expect(match?.binding.artifactArgs).toEqual([
+      { toPort: "tiff", ref: TIFF_REF },
+    ]);
+    expect(match?.binding.ephemeralArtifacts).toEqual([
+      {
+        toPort: "regions",
+        artifactType: "ocr.tiff_text_regions",
+        schemaVersion: 1,
+        payload: regionsPayload,
+      },
+    ]);
+    expect(match?.binding.ephemeralArtifacts[0]?.payload).toBe(regionsPayload);
+    expect(match?.binding.primaryOutputPort).toBe("text");
+    expect(match?.binding.primaryOutputTypeKey).toBe(
+      "ocr.tiff_recognized_text@1",
+    );
+    expect(match?.binding.configOverrides).toEqual({});
+  });
+
+  it("omits the TIFF when that port is absent or optional", () => {
+    const regionsOnly = recognize([
+      artifactInput("labels", "ocr.tiff_text_regions"),
+      serviceInput("recognizer", false),
+    ]);
+    const optionalTiff = recognize([
+      artifactInput("tiff", "file.tiff", 1, { required: false }),
+      artifactInput("regions", "ocr.tiff_text_regions"),
+      serviceInput("recognizer", false),
+    ]);
+    const [only] = matchingGraphNodesForSelection(
+      selection,
+      [regionsOnly],
+      [],
+      registry(),
+    );
+    expect(only?.binding.artifactArgs).toEqual([]);
+    expect(only?.binding.ephemeralArtifacts[0]?.toPort).toBe("labels");
+
+    const [optional] = matchingGraphNodesForSelection(
+      selection,
+      [optionalTiff],
+      [],
+      registry(),
+    );
+    expect(optional?.binding.artifactArgs).toEqual([]);
+    expect(optional?.binding.ephemeralArtifacts[0]?.toPort).toBe("regions");
+  });
+
+  it("skips recognize when its required engine is not connected, and ignores a lookalike title", () => {
+    const read = recognize([
+      artifactInput("regions", "ocr.tiff_text_regions"),
+      serviceInput("recognizer"),
+    ]);
+    const lookalike = operator(
+      "lookalike",
+      nodeSpecFixture({
+        operator_id: "text.summarize",
+        title: "Read detected TIFF text",
+        inputs: [artifactInput("prompt", "scalar.text")],
+        outputs: [artifactOutput("summary", "scalar.text")],
+      }),
+    );
+    expect(
+      matchingGraphNodesForSelection(
+        selection,
+        [read, lookalike, paddle],
+        [],
+        registry(),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("geo-query", () => {
+  const lookup = operator(
+    "lookup",
+    nodeSpecFixture({
+      operator_id: "geo.place_lookup",
+      title: "GeoNames lookup",
+      inputs: [artifactInput("query", "scalar.text")],
+      outputs: [artifactOutput("places", "geo.feature_collection")],
+      config_schema: {
+        type: "object",
+        properties: {
+          lon: { type: "number" },
+          lat: { type: "number" },
+          radius_km: { type: "number" },
+        },
+      },
+    }),
+  );
+
+  it("builds a scalar.text payload and copies lon, lat, and radius when both sides have them", () => {
+    const [match] = matchingGraphNodesForSelection(
+      {
+        kind: "geo-query",
+        queryText: "Славгород",
+        lon: 0,
+        lat: 53.4,
+        radiusKm: 15,
+      },
+      [lookup],
+      [],
+      registry(),
+    );
+    expect(match?.binding.artifactArgs).toEqual([]);
+    expect(match?.binding.ephemeralArtifacts).toEqual([
+      {
+        toPort: "query",
+        artifactType: "scalar.text",
+        schemaVersion: 1,
+        payload: { value: "Славгород" },
+      },
+    ]);
+    expect(match?.binding.configOverrides).toEqual({
+      lon: 0,
+      lat: 53.4,
+      radius_km: 15,
+    });
+    expect(match?.binding.primaryOutputTypeKey).toBe(
+      "geo.feature_collection@1",
+    );
+  });
+
+  it("leaves out a null coordinate and a radius the schema does not declare", () => {
+    const partial = operator(
+      "partial",
+      nodeSpecFixture({
+        operator_id: "geo.place_lookup",
+        title: "GeoNames lookup",
+        inputs: [artifactInput("query", "scalar.text")],
+        outputs: [artifactOutput("places", "geo.feature_collection")],
+        config_schema: {
+          type: "object",
+          properties: { lon: { type: "number" }, lat: { type: "number" } },
+        },
+      }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      {
+        kind: "geo-query",
+        queryText: "Пропойск",
+        lon: 31.4,
+        lat: null,
+        radiusKm: 12,
+      },
+      [partial],
+      [],
+      registry(),
+    );
+    expect(match?.binding.configOverrides).toEqual({ lon: 31.4 });
+  });
+
+  it("does not match a node that only shares the lookup title", () => {
+    const table = operator(
+      "table",
+      nodeSpecFixture({
+        operator_id: "table.filter",
+        title: "GeoNames lookup",
+        inputs: [artifactInput("rows", "table.data")],
+        outputs: [artifactOutput("rows", "table.data")],
+        config_schema: {
+          type: "object",
+          properties: { lon: {}, lat: {}, radius_km: {} },
+        },
+      }),
+    );
+    expect(
+      matchingGraphNodesForSelection(
+        { kind: "geo-query", queryText: "Славгород", lon: 1, lat: 2 },
+        [table],
+        [],
+        registry(),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("artifact-value", () => {
+  const textRef: ArtifactRef = {
+    artifact_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    artifact_type: "scalar.text",
+    schema_version: 1,
+  };
+  const selection: PaneSelection = { kind: "artifact-value", ref: textRef };
+
+  it("matches the one required artifact input directly", () => {
+    const echo = operator(
+      "echo",
+      nodeSpecFixture({
+        operator_id: "text.echo",
+        title: "Echo",
+        inputs: [
+          artifactInput("value", "scalar.text"),
+          artifactInput("note", "scalar.text", 1, { required: false }),
+        ],
+        outputs: [artifactOutput("value", "scalar.text")],
+      }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      selection,
+      [echo],
+      [],
+      registry(),
+    );
+    expect(match?.binding).toEqual({
+      artifactArgs: [{ toPort: "value", ref: textRef }],
+      ephemeralArtifacts: [],
+      configOverrides: {},
+      primaryOutputPort: "value",
+      primaryOutputTypeKey: "scalar.text@1",
+    });
+  });
+
+  it("refuses a node with two required artifact inputs, or the wrong type", () => {
+    const two = operator(
+      "two",
+      nodeSpecFixture({
+        operator_id: "text.pair",
+        title: "Pair",
+        inputs: [
+          artifactInput("left", "scalar.text"),
+          artifactInput("right", "scalar.text"),
+        ],
+        outputs: [artifactOutput("out", "scalar.text")],
+      }),
+    );
+    const other = operator(
+      "other",
+      nodeSpecFixture({
+        operator_id: "tiff.show",
+        title: "Show TIFF",
+        inputs: [artifactInput("tiff", "file.tiff")],
+        outputs: [artifactOutput("tiff", "file.tiff")],
+      }),
+    );
+    expect(
+      matchingGraphNodesForSelection(selection, [two, other], [], registry()),
+    ).toEqual([]);
+  });
+
+  it("follows the shortest conversion and ignores a longer one", () => {
+    const pngRef: ArtifactRef = {
+      artifact_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      artifact_type: "file.png",
+      schema_version: 1,
+    };
+    const raster = operator(
+      "raster",
+      nodeSpecFixture({
+        operator_id: "image.describe",
+        title: "Describe image",
+        inputs: [artifactInput("image", "image.raster")],
+        outputs: [artifactOutput("caption", "scalar.text")],
+      }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      { kind: "artifact-value", ref: pngRef },
+      [raster],
+      [],
+      registry([
+        conversion("b.long", typeKey("file.png"), typeKey("file.tiff")),
+        conversion("b.raster", typeKey("file.tiff"), typeKey("image.raster")),
+        conversion("a.raster", typeKey("file.png"), typeKey("image.raster")),
+      ]),
+    );
+    expect(match?.binding.artifactArgs).toEqual([
+      {
+        toPort: "image",
+        ref: pngRef,
+        conversionPath: [{ id: "a.raster", version: 1 }],
+      },
+    ]);
+  });
+
+  it("uses a direct also_accepts match ahead of a conversion", () => {
+    const pngRef: ArtifactRef = {
+      artifact_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      artifact_type: "file.png",
+      schema_version: 1,
+    };
+    const node = operator(
+      "either",
+      nodeSpecFixture({
+        operator_id: "image.either",
+        title: "Either image",
+        inputs: [
+          artifactInput("image", "image.raster", 1, {
+            also_accepts: [typeKey("file.png")],
+          }),
+        ],
+        outputs: [],
+      }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      { kind: "artifact-value", ref: pngRef },
+      [node],
+      [],
+      registry([
+        conversion("png.raster", typeKey("file.png"), typeKey("image.raster")),
+      ]),
+    );
+    expect(match?.binding.artifactArgs).toEqual([
+      { toPort: "image", ref: pngRef },
+    ]);
+    expect(match?.binding.primaryOutputPort).toBe("");
+    expect(match?.binding.primaryOutputTypeKey).toBeNull();
+  });
+});

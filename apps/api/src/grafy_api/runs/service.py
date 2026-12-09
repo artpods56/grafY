@@ -23,10 +23,12 @@ The three pieces of local state, and why each is allowed to exist:
 
 import asyncio
 import logging
-from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
+
+from pydantic import ValidationError
 
 from grafy_api.runs.ports import (
     ComputationRunnerFactory,
@@ -41,7 +43,8 @@ from grafy_api.runs.ports import (
 )
 from grafy_api.runs.public_config import step_settings
 from grafy_api.runs.state import InstanceStateTracker
-from grafy_core.domain.graph_documents import GraphOrigin
+from grafy_core.domain.artifact_outputs import ArtifactOutputValue
+from grafy_core.domain.graph_documents import GraphNode, GraphOrigin
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.expansion import expand_graph
@@ -57,10 +60,16 @@ from grafy_core.kernel.instances import (
 from grafy_core.kernel.lifecycle import ComputationState
 from grafy_core.kernel.planning import plan_run
 from grafy_core.kernel.project import (
+    CALL_NODE_KIND,
+    GRAPH_BOUNDARY_PORT,
+    GRAPH_INPUT_OPERATOR_ID,
+    GRAPH_OUTPUT_OPERATOR_ID,
+    GraphDefinition,
     ProjectDocument,
     ProjectDocumentError,
     UnknownGraphError,
 )
+from grafy_core.plugins import PluginRegistry, UnknownOperatorError
 from grafy_core.kernel.results import (
     INSTANCE_HISTORY_LIMIT,
     FailureRecord,
@@ -182,6 +191,7 @@ class RunService:
         events: RunEvents,
         concurrency: int,
         service_operators: Collection[tuple[str, int]] = (),
+        registry: PluginRegistry | None = None,
     ) -> None:
         if concurrency < 1:
             raise ValueError(f"concurrency must be at least 1, got {concurrency}")
@@ -193,6 +203,7 @@ class RunService:
         self._events = events
         self._concurrency = concurrency
         self._service_operators = frozenset(service_operators)
+        self._registry = registry
         self._runtimes: dict[tuple[UUID, UUID], _ProjectRuntime] = {}
         self._watchers: dict[UUID, _WatchedRun] = {}
         self._closing = False
@@ -292,6 +303,7 @@ class RunService:
         call_path: Sequence[str],
         node_id: str,
         arguments: Sequence[GraphOrigin],
+        config_overrides: Mapping[str, object] | None = None,
     ) -> ToolCallResult:
         """Compute one node with ``arguments`` on its inputs, and record no instance.
 
@@ -302,21 +314,51 @@ class RunService:
         Project's concurrency budget with Runs. No Run is recorded and no instance
         pointer moves: the node keeps showing its own result.
 
+        ``config_overrides`` merges onto that copy before fingerprinting. Only
+        fields the operator publishes as config inputs are accepted. A call node
+        takes arguments (they land on the callee's inputs) and rejects an override.
+
         Cancelling the awaiting task withdraws the call's demand, as cancelling a
         Run does.
         """
+        overrides = {} if config_overrides is None else dict(config_overrides)
         document = await self._documents.head_document(workspace_id, project_id)
         expanded = self._expand(document, graph_id=graph_id, project_id=project_id)
+        path = tuple(call_path)
         key = InstanceKey(
             project_id=str(project_id),
             graph_id=graph_id,
-            call_path=tuple(call_path),
+            call_path=path,
             node_id=node_id,
         )
+        placed = _document_node(document, graph_id, path, node_id)
+        if placed is not None and placed.kind == CALL_NODE_KIND:
+            return await self._call_subgraph(
+                document=document,
+                expanded=expanded,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                call_path=path,
+                call_node=placed,
+                arguments=arguments,
+                overrides=overrides,
+            )
+        instance = expanded.instances.get(key)
+        if instance is not None:
+            self._reject_config_overrides(instance.node, overrides)
         try:
-            called = with_arguments(expanded, key, arguments)
+            called = with_arguments(
+                expanded, key, arguments, config_overrides=overrides
+            )
         except UnknownToolInstanceError as exc:
             raise RunRejectedError("unknown_target", str(exc), node_id=node_id) from exc
+        except ValidationError as exc:
+            raise RunRejectedError(
+                "invalid_config_override",
+                str(exc),
+                node_id=node_id,
+                field=_validation_field(exc),
+            ) from exc
         facts = await self._facts.for_project(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -345,24 +387,13 @@ class RunService:
             ),
             fingerprint,
         )
-        if plan.computations:
-            call_id = str(uuid4())
-            scheduler = self._scheduler_for(runtime)
-            await scheduler.submit(call_id, plan)
-            try:
-                result = await scheduler.wait(call_id)
-            except asyncio.CancelledError:
-                await scheduler.cancel(call_id)
-                raise
-            if result.status != "succeeded":
-                raise ToolCallFailedError(
-                    _run_error(result) or f"the tool call was {result.status}"
-                )
-        stored = await runtime.store.get_result(fingerprint)
-        if stored is None:
-            raise ToolCallFailedError(
-                f"{_describe_key(key)} stored no result for this call"
-            )
+        stored = await self._await_stored(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            plan=plan,
+            fingerprint=fingerprint,
+            key=key,
+        )
         return ToolCallResult(fingerprint=fingerprint, outputs=stored.outputs)
 
     async def cancel(
@@ -661,6 +692,160 @@ class RunService:
             self._transition_moved(runtime)
 
     # Internals -------------------------------------------------------------
+
+    async def _call_subgraph(
+        self,
+        *,
+        document: ProjectDocument,
+        expanded: ExpandedGraph,
+        workspace_id: UUID,
+        project_id: UUID,
+        call_path: tuple[str, ...],
+        call_node: GraphNode,
+        arguments: Sequence[GraphOrigin],
+        overrides: Mapping[str, object],
+    ) -> ToolCallResult:
+        """Run the callee a call node places, without moving its instance pointers.
+
+        Arguments name the callee's public inputs. Overrides have nowhere to land:
+        a call node is not an operator, so a non-empty mapping is rejected and an
+        empty one leaves argument calls working.
+        """
+        if overrides:
+            field_name = next(iter(overrides))
+            raise RunRejectedError(
+                "invalid_config_override",
+                f"Config field {field_name!r} cannot be overridden on call node "
+                f"{call_node.id!r}.",
+                node_id=call_node.id,
+                field=field_name,
+            )
+        called, outputs, hidden = _bind_call_arguments(
+            document,
+            expanded,
+            project_id=str(project_id),
+            call_path=call_path,
+            call_node=call_node,
+            arguments=arguments,
+        )
+        facts = await self._facts.for_project(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            document=document,
+        )
+        fingerprints = compute_fingerprints(called, facts)
+        runtime = self._runtime(workspace_id, project_id)
+        plan = _conceal_call(
+            await plan_run(
+                graph=called,
+                fingerprints=fingerprints,
+                targets=[key for _, key in outputs],
+                store=runtime.store,
+                service_operators=self._service_operators,
+            ),
+            hidden,
+        )
+        produced: dict[str, ArtifactOutputValue] = {}
+        primary_key = outputs[0][1]
+        primary = fingerprints[primary_key]
+        await self._await_stored(
+            workspace_id=workspace_id,
+            project_id=project_id,
+            plan=plan,
+            fingerprint=primary,
+            key=primary_key,
+        )
+        for public_name, key in outputs:
+            stored = await runtime.store.get_result(fingerprints[key])
+            if stored is None:
+                raise ToolCallFailedError(
+                    f"{_describe_key(key)} stored no result for this call"
+                )
+            value = stored.outputs.get(GRAPH_BOUNDARY_PORT)
+            if value is not None:
+                produced[public_name or key.node_id] = value
+        return ToolCallResult(fingerprint=primary, outputs=produced)
+
+    def _reject_config_overrides(
+        self,
+        node: GraphNode,
+        overrides: Mapping[str, object],
+    ) -> None:
+        """Refuse an override the operator does not publish as a config input.
+
+        The allowlist is ``config_input_ports``: secret dependencies, HTTP egress
+        origins, port shape fields, hidden and auto-id settings, and non-scalars
+        are already absent from it. An empty mapping checks nothing.
+        """
+        if not overrides:
+            return
+        if self._registry is None:
+            raise RunRejectedError(
+                "invalid_config_override",
+                "config overrides cannot be checked without a node registry",
+                node_id=node.id,
+            )
+        try:
+            registration = self._registry.node_registration(
+                node.operator_id, node.operator_version
+            )
+        except UnknownOperatorError as exc:
+            raise RunRejectedError(
+                "invalid_config_override",
+                str(exc),
+                node_id=node.id,
+            ) from exc
+        allowed = {port.config_field for port in registration.config_input_ports}
+        for field_name in overrides:
+            if field_name not in allowed:
+                raise RunRejectedError(
+                    "invalid_config_override",
+                    f"Config field {field_name!r} cannot be overridden on node "
+                    f"{node.id!r}.",
+                    node_id=node.id,
+                    field=field_name,
+                )
+        merged = {**node.config_dict(), **dict(overrides)}
+        try:
+            registration.node_class.config_contract.model.model_validate(merged)
+        except ValidationError as exc:
+            raise RunRejectedError(
+                "invalid_config_override",
+                str(exc),
+                node_id=node.id,
+                field=_validation_field(exc),
+            ) from exc
+
+    async def _await_stored(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        plan: RunPlan,
+        fingerprint: str,
+        key: InstanceKey,
+    ) -> StoredResult:
+        """Run ``plan`` if it still has work, then read ``fingerprint`` from the store."""
+        runtime = self._runtime(workspace_id, project_id)
+        if plan.computations:
+            call_id = str(uuid4())
+            scheduler = self._scheduler_for(runtime)
+            await scheduler.submit(call_id, plan)
+            try:
+                result = await scheduler.wait(call_id)
+            except asyncio.CancelledError:
+                await scheduler.cancel(call_id)
+                raise
+            if result.status != "succeeded":
+                raise ToolCallFailedError(
+                    _run_error(result) or f"the tool call was {result.status}"
+                )
+        stored = await runtime.store.get_result(fingerprint)
+        if stored is None:
+            raise ToolCallFailedError(
+                f"{_describe_key(key)} stored no result for this call"
+            )
+        return stored
 
     def _expand(
         self,
@@ -990,6 +1175,142 @@ def _run_error(result: RunResult) -> str | None:
         if state is not ComputationState.SUCCEEDED
     )
     return "computations did not succeed: " + ", ".join(stalled)
+
+
+def _document_node(
+    document: ProjectDocument,
+    graph_id: str,
+    call_path: tuple[str, ...],
+    node_id: str,
+) -> GraphNode | None:
+    """The node ``call_path`` reaches, or ``None`` when the walk leaves the document."""
+    try:
+        graph = document.get_graph(graph_id)
+    except UnknownGraphError:
+        return None
+    for segment in call_path:
+        placed = _node_by_id(graph, segment)
+        if placed is None or placed.kind != CALL_NODE_KIND:
+            return None
+        try:
+            graph = document.get_graph(placed.operator_id)
+        except UnknownGraphError:
+            return None
+    return _node_by_id(graph, node_id)
+
+
+def _node_by_id(graph: GraphDefinition, node_id: str) -> GraphNode | None:
+    for node in graph.document.nodes:
+        if node.id == node_id:
+            return node
+    return None
+
+
+def _boundary_public_name(node: GraphNode) -> str:
+    public_name = node.config.get("public_name")
+    return public_name if isinstance(public_name, str) else ""
+
+
+def _bind_call_arguments(
+    document: ProjectDocument,
+    expanded: ExpandedGraph,
+    *,
+    project_id: str,
+    call_path: tuple[str, ...],
+    call_node: GraphNode,
+    arguments: Sequence[GraphOrigin],
+) -> tuple[
+    ExpandedGraph,
+    tuple[tuple[str, InstanceKey], ...],
+    frozenset[InstanceKey],
+]:
+    """Point ``arguments`` at the callee's input boundaries.
+
+    Each argument's ``to_port`` is the public input name. The boundary reads a
+    single ``value`` port, so a plug on the argument is dropped. Returned outputs
+    are ``(public_name, key)`` in document order.
+    """
+    try:
+        callee = document.get_graph(call_node.operator_id)
+    except UnknownGraphError as exc:
+        raise RunRejectedError(
+            "unknown_target", str(exc), node_id=call_node.id
+        ) from exc
+    prefix = (*call_path, call_node.id)
+    inputs: dict[str, InstanceKey] = {}
+    outputs: list[tuple[str, InstanceKey]] = []
+    for node in callee.document.nodes:
+        key = InstanceKey(project_id, callee.id, prefix, node.id)
+        if node.operator_id == GRAPH_INPUT_OPERATOR_ID:
+            inputs[_boundary_public_name(node)] = key
+        elif node.operator_id == GRAPH_OUTPUT_OPERATOR_ID:
+            outputs.append((_boundary_public_name(node), key))
+    if not outputs:
+        raise RunRejectedError(
+            "nothing_to_compute",
+            f"call node {call_node.id!r} publishes no output",
+            node_id=call_node.id,
+        )
+    grouped: dict[InstanceKey, list[GraphOrigin]] = {}
+    for argument in arguments:
+        boundary = inputs.get(argument.to_port)
+        if boundary is None:
+            raise RunRejectedError(
+                "unknown_target",
+                f"call node {call_node.id!r} has no input {argument.to_port!r}",
+                node_id=call_node.id,
+            )
+        grouped.setdefault(boundary, []).append(
+            argument.model_copy(
+                update={
+                    "to_node": boundary.node_id,
+                    "to_port": GRAPH_BOUNDARY_PORT,
+                    "to_plug": None,
+                }
+            )
+        )
+    called = expanded
+    for key, origins in grouped.items():
+        try:
+            called = with_arguments(called, key, origins)
+        except UnknownToolInstanceError as exc:
+            raise RunRejectedError(
+                "unknown_target", str(exc), node_id=call_node.id
+            ) from exc
+    hidden = frozenset(
+        key for key in called.instances if key.call_path[: len(prefix)] == prefix
+    )
+    return called, tuple(outputs), hidden
+
+
+def _conceal_call(plan: RunPlan, hidden: frozenset[InstanceKey]) -> RunPlan:
+    """Drop instance recording on every computation a callee instance shares.
+
+    Clearing the whole computation, not only the callee's own keys, keeps a
+    sibling call site that shares the fingerprint from moving its pointer. A
+    tool call is not a Run.
+    """
+    if not hidden:
+        return plan
+    shared = {
+        fingerprint
+        for fingerprint, computation in plan.computations.items()
+        if any(key in hidden for key in computation.instances)
+    }
+    computations = dict(plan.computations)
+    for fingerprint in shared:
+        computations[fingerprint] = replace(computations[fingerprint], instances=())
+    return RunPlan(targets=plan.targets, computations=computations)
+
+
+def _validation_field(exc: ValidationError) -> str | None:
+    errors = exc.errors()
+    if not errors:
+        return None
+    location = errors[0].get("loc", ())
+    if location and isinstance(location[0], str):
+        return location[0]
+    return None
 
 
 def _describe_key(key: InstanceKey) -> str:

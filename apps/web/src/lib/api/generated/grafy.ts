@@ -1613,6 +1613,30 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Call Node Tool
+         * @description Compute one node with arguments and scalar config, and record no instance.
+         *
+         *     Both ``view_project`` and ``start_run`` are required. Every artifact the
+         *     arguments name is read in this Workspace first: a missing id and an id that
+         *     belongs to another Workspace are the same 404.
+         */
+        readonly post: operations["call_node_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__call_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/fields/{field_name}/options": {
         readonly parameters: {
             readonly query?: never;
@@ -2559,6 +2583,58 @@ export interface components {
             readonly report: string;
             /** Screenshot */
             readonly screenshot?: string | null;
+        };
+        /**
+         * CallNodeToolArgument
+         * @description One input value supplied to a node called as a tool.
+         */
+        readonly CallNodeToolArgument: {
+            /**
+             * Conversion Path
+             * @default []
+             */
+            readonly conversion_path: readonly components["schemas"]["GraphConversion"][];
+            /** To Plug */
+            readonly to_plug?: string | null;
+            /** To Port */
+            readonly to_port: string;
+            /** Value */
+            readonly value: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"];
+        };
+        /**
+         * CallNodeToolRequest
+         * @description Arguments and scalar config for one node, computed without a Run.
+         */
+        readonly CallNodeToolRequest: {
+            /**
+             * Arguments
+             * @default []
+             */
+            readonly arguments: readonly components["schemas"]["CallNodeToolArgument"][];
+            /**
+             * Call Path
+             * @default []
+             */
+            readonly call_path: readonly string[];
+            /**
+             * Config Overrides
+             * @description Scalar config fields the node publishes as config inputs. Secret dependencies, egress origins, shape fields and hidden settings are rejected.
+             */
+            readonly config_overrides?: {
+                readonly [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
+         * CallNodeToolResponse
+         * @description The stored result of one tool call, addressed by its fingerprint.
+         */
+        readonly CallNodeToolResponse: {
+            /** Fingerprint */
+            readonly fingerprint: string;
+            /** Outputs */
+            readonly outputs: {
+                readonly [key: string]: components["schemas"]["ArtifactOutputValue"];
+            };
         };
         /**
          * CancelAgentTurnRequest
@@ -10228,6 +10304,44 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["InstanceStateListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly call_node_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__nodes__node_id__call_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly graph_id: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["CallNodeToolRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CallNodeToolResponse"];
                 };
             };
             /** @description Validation Error */

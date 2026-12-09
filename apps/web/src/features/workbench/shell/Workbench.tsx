@@ -106,9 +106,11 @@ import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
 import {
   libraryFoldersApi,
   markProjectOpened,
+  type ArtifactRef,
   type GraphDefinition,
   type LibraryFolder,
 } from "@/lib/api";
+import type { PaneLiveToolGraph } from "../artifacts/presentation/types";
 import {
   CanvasLabProvider,
   useCanvasLab,
@@ -2489,13 +2491,28 @@ function WorkbenchBody({
     nodes,
     viewers: artifactViewers.nodes,
   });
+  // Stable identities, because a pane remembers its live tool calls by them: a
+  // new function every render would re-match every Graph node on every room tick.
+  const { splitPane, setPaneSource } = stageSession;
+  const splitBeside = React.useCallback(
+    (paneId: string, source: PaneSource) => {
+      splitPane(paneId, "row", source);
+    },
+    [splitPane],
+  );
+  const adoptPaneArtifact = React.useCallback(
+    (paneId: string, ref: ArtifactRef, title?: string) => {
+      setPaneSource(paneId, { kind: "artifact", ref, title });
+    },
+    [setPaneSource],
+  );
   const stagePaneData: StagePaneData = {
     workspaceId,
     projectId,
     graphId: openGraphId,
     refreshToken: projectRoom.instancesRevision,
     artifactTypes: registry?.artifact_types ?? [],
-    registry: registry ? { artifact_types: registry.artifact_types } : null,
+    registry: registry ?? null,
     viewers: artifactViewers.nodes,
     viewerEdges: artifactViewers.edges,
     nodes,
@@ -2517,15 +2534,27 @@ function WorkbenchBody({
       showStep(nodeId);
     },
     onOpenDecisionQueue: openDecisionQueue,
-    onSplitBeside: (paneId, source) => {
-      stageSession.splitPane(paneId, "row", source);
-    },
+    onSplitBeside: splitBeside,
+    onAdoptPaneArtifact: adoptPaneArtifact,
     onPickServiceEngine: pickEngineFor,
     progressFor: (nodeId) => {
       const items = itemsOf(nodeId);
       return items ? { current: items.done, total: items.total } : null;
     },
   };
+  // The queue runs a place-name lookup of its own, and picks the pane to open
+  // the answer in itself, so it takes the Graph without a pane callback.
+  const liveToolGraph: PaneLiveToolGraph = React.useMemo(
+    () => ({
+      projectId,
+      graphId: openGraphId,
+      nodes,
+      edges,
+      registry: registry ?? null,
+      canStartRun: canStartRun && !running,
+    }),
+    [canStartRun, edges, nodes, openGraphId, projectId, registry, running],
+  );
   const openSources = stageView
     ? Object.values(stageView.panes).map((pane) => pane.source)
     : [];
@@ -2562,6 +2591,7 @@ function WorkbenchBody({
             showStep(decisionQueueNodeId);
           }}
           onOpenNodeSettings={() => openInStage([decisionQueueNodeId])}
+          liveGraph={liveToolGraph}
           onToggleMaximize={stageSession.toggleMaximize}
           onActivatePane={stageSession.activatePane}
           onResizeSplit={stageSession.setSplitRatio}

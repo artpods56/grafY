@@ -1,7 +1,8 @@
 import type * as React from "react";
 
-import type { ArtifactPreviewKind, ArtifactRef } from "@/lib/api";
+import type { ArtifactPreviewKind, ArtifactRef, NodeRegistry } from "@/lib/api";
 
+import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import type { ArtifactViewerInteractionContext } from "../artifact-interactions";
 import type { GeoMapEditOverlay } from "../geo-map/edit-overlay";
 import type { ArtifactPresentationMetadata } from "./metadata";
@@ -57,7 +58,30 @@ export interface ArtifactPaneRendererProps {
    * presentation leaves it unused.
    */
   readonly mapEditOverlay?: GeoMapEditOverlay;
+  /** Set when a Graph is open behind this pane, so its steps can run here. */
+  readonly liveTools?: PaneLiveToolHost;
 }
+
+/**
+ * The Graph a pane can run one of its steps on, and the way back into the Stage
+ * with what that step produced.
+ *
+ * Absent where a presentation is not hosted by something that owns a Graph — a
+ * canvas card, a dialog — and a presentation runs no live tool then.
+ */
+export interface PaneLiveToolHost {
+  readonly projectId: string | null;
+  readonly graphId: string | null;
+  readonly nodes: readonly WorkflowNode[];
+  readonly edges: readonly WorkflowEdge[];
+  readonly registry: NodeRegistry | null;
+  readonly canStartRun: boolean;
+  /** Shows one of the call's outputs in a pane to the right of this one. */
+  readonly onOpenArtifactBeside: (ref: ArtifactRef, title?: string) => void;
+}
+
+/** The same Graph for a host that chooses its own pane to split — the queue. */
+export type PaneLiveToolGraph = Omit<PaneLiveToolHost, "onOpenArtifactBeside">;
 
 export interface ArtifactPresentationEntry extends ArtifactPresentationMetadata {
   readonly PaneRenderer: React.ComponentType<ArtifactPaneRendererProps>;

@@ -1,10 +1,12 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
+from grafy_core.conversions import MAX_ARTIFACT_CONVERSION_HOPS
 from grafy_core.domain.artifact_outputs import ArtifactOutputValue
-from grafy_core.domain.graph_documents import GraphIdentifier
+from grafy_core.domain.graph_documents import GraphConversion, GraphIdentifier
 from grafy_core.domain.run_failures import FailureCode
 from grafy_core.domain.runs import Run, RunStatus, RunTarget
 from grafy_core.kernel.instances import InstanceKey
@@ -228,3 +230,37 @@ class InstanceHistoryResponse(RunApiModel):
     entries: list[InstanceHistoryEntryResponse] = Field(
         description="Newest first, at most 20."
     )
+
+
+class CallNodeToolArgument(RunApiModel):
+    """One input value supplied to a node called as a tool."""
+
+    to_port: GraphIdentifier
+    to_plug: GraphIdentifier | None = None
+    value: ArtifactRef | ArtifactRefSequence
+    conversion_path: tuple[GraphConversion, ...] = Field(
+        default=(),
+        max_length=MAX_ARTIFACT_CONVERSION_HOPS,
+    )
+
+
+class CallNodeToolRequest(RunApiModel):
+    """Arguments and scalar config for one node, computed without a Run."""
+
+    call_path: tuple[GraphIdentifier, ...] = ()
+    arguments: tuple[CallNodeToolArgument, ...] = ()
+    config_overrides: dict[str, JsonValue] = Field(
+        default_factory=dict,
+        description=(
+            "Scalar config fields the node publishes as config inputs. Secret "
+            "dependencies, egress origins, shape fields and hidden settings are "
+            "rejected."
+        ),
+    )
+
+
+class CallNodeToolResponse(RunApiModel):
+    """The stored result of one tool call, addressed by its fingerprint."""
+
+    fingerprint: str
+    outputs: dict[str, ArtifactOutputValue]

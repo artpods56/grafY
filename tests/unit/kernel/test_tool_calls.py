@@ -89,6 +89,54 @@ def test_equal_arguments_share_a_fingerprint_and_different_ones_do_not() -> None
     assert wired[tool] != same_a[tool]
 
 
+def test_config_overrides_merge_into_a_copy_and_leave_the_graph_node() -> None:
+    graph = expand_document([make_node("tool", config={"page": 1, "scope": "local"})])
+    tool = make_key("tool")
+    original = graph.instances[tool].node
+
+    called = with_arguments(
+        graph,
+        tool,
+        [_argument(1)],
+        config_overrides={"page": 2},
+    )
+
+    instance = called.instances[tool]
+    assert instance.node is not original
+    assert instance.node.config_dict() == {"page": 2, "scope": "local"}
+    assert [o.to_port for o in instance.origins] == ["value"]
+    assert original.config_dict() == {"page": 1, "scope": "local"}
+    assert graph.instances[tool].node is original
+
+
+def test_empty_config_overrides_keep_the_same_node() -> None:
+    graph = expand_document([make_node("tool", config={"page": 1})])
+    tool = make_key("tool")
+
+    called = with_arguments(graph, tool, [_argument(1)], config_overrides={})
+
+    assert called.instances[tool].node is graph.instances[tool].node
+
+
+def test_a_config_override_changes_the_fingerprint() -> None:
+    facts = FakeFacts()
+    tool = make_key("tool")
+    graph = expand_document([make_node("tool", config={"page": 1})])
+
+    same = compute_fingerprints(
+        with_arguments(graph, tool, [], config_overrides={"page": 1}),
+        facts,
+    )
+    changed = compute_fingerprints(
+        with_arguments(graph, tool, [], config_overrides={"page": 2}),
+        facts,
+    )
+    wired = compute_fingerprints(graph, facts)
+
+    assert same[tool] == wired[tool]
+    assert changed[tool] != wired[tool]
+
+
 def test_an_instance_the_graph_does_not_hold_is_refused() -> None:
     with pytest.raises(UnknownToolInstanceError):
         with_arguments(_graph(), make_key("ghost"), [_argument(1)])

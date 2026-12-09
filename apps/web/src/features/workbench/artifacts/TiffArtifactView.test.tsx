@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GeoRenderDescriptor } from "@/lib/api";
 import { onUnauthorized } from "@/lib/api/client";
 import { TiffTextArtifact } from "./artifact-renderers/tiff-text-renderer";
+import type { EditableTextRegion } from "./editors/tiff-text-regions/types";
 import { createTiffOverlay, TiffArtifactView } from "./TiffArtifactView";
 
 type OsdHandlerEvent = { tileRequest?: { status?: number } };
@@ -218,7 +219,10 @@ function sizeTo(element: HTMLElement, width: number, height: number): void {
 
 async function openedTiffView(
   georeferenced?: boolean,
-  extra?: { onRequestOpenInStage?: () => void },
+  extra?: {
+    onRequestOpenInStage?: () => void;
+    previewRegions?: readonly EditableTextRegion[];
+  },
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const geoRenderUrl =
@@ -257,6 +261,7 @@ async function openedTiffView(
         name="Scan"
         onSize={(width, height) => sizes.push([width, height])}
         onRequestOpenInStage={extra?.onRequestOpenInStage}
+        previewRegions={extra?.previewRegions}
       />,
     ),
   );
@@ -314,6 +319,59 @@ describe("loading shine", () => {
         open.handlers.get("tile-loaded")?.();
       });
       expect(host.querySelector("[data-plate-shine]")).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+});
+
+describe("live tool preview", () => {
+  const region = (
+    polygon: readonly (readonly [number, number])[],
+  ): EditableTextRegion => ({
+    polygon,
+    reading: null,
+    readingField: "text",
+    extra: {},
+    readingExtra: {},
+  });
+
+  it("draws the regions a live call found, dashed and past the pointer", async () => {
+    const found = [
+      region([
+        [10, 10],
+        [60, 10],
+        [60, 40],
+      ]),
+      region([
+        [10, 60],
+        [80, 60],
+        [80, 90],
+      ]),
+    ];
+    const { root } = await openedTiffView(false, { previewRegions: found });
+    try {
+      const layer = document.querySelector("[data-live-tool-preview-regions]");
+      expect(layer?.getAttribute("data-live-tool-preview-regions")).toBe("2");
+      const polygons = [...(layer?.querySelectorAll("polygon") ?? [])];
+      expect(polygons).toHaveLength(2);
+      expect(polygons[0]?.getAttribute("points")).toBe("10,10 60,10 60,40");
+      expect(polygons[0]?.getAttribute("stroke-dasharray")).toBe("6 4");
+      // The preview is not a control: the scan under it still takes the pointer.
+      expect(
+        (layer?.parentElement as HTMLElement | null)?.style.pointerEvents,
+      ).toBe("none");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("draws no preview layer while nothing was found", async () => {
+    const { root } = await openedTiffView(false, { previewRegions: [] });
+    try {
+      expect(
+        document.querySelector("[data-live-tool-preview-regions]"),
+      ).toBeNull();
     } finally {
       await act(async () => root.unmount());
     }

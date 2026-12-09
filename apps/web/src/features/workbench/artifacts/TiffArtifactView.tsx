@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type OpenSeadragon from "openseadragon";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -31,6 +32,7 @@ import {
   type TiffWindowSelection,
 } from "./TiffWindowSelector";
 import { TiffRegionsEditOverlay } from "./editors/tiff-text-regions/TiffRegionsEditOverlay";
+import type { EditableTextRegion } from "./editors/tiff-text-regions/types";
 import type {
   TiffTextRegionsEditorAction,
   TiffTextRegionsEditorState,
@@ -150,6 +152,17 @@ const s = stylex.create({
     fontSize: tokens.fontSizeXs,
     padding: 6,
   },
+  // A live tool's answer, waiting to be accepted: the accent, dashed, and never
+  // under the pointer, so a preview is unmistakably not the page's own regions.
+  preview: {
+    pointerEvents: "none",
+  },
+  previewRegion: {
+    fill: tokens.colorAccent,
+    fillOpacity: 0.12,
+    stroke: tokens.colorAccent,
+    strokeWidth: 2,
+  },
 });
 
 export function imageFailure(status: number): string {
@@ -162,6 +175,58 @@ export function imageFailure(status: number): string {
 }
 
 export type { PixelPolygon } from "./tiff-reading-label";
+
+/**
+ * The regions a finished live call found, drawn over the scan until the pane
+ * accepts or dismisses them. Tagged so a test can tell a preview from the page's
+ * own regions, and `pointer-events: none`, so nothing here is clickable.
+ */
+function LivePreviewOverlayLayer({
+  viewer,
+  size,
+  polygons,
+}: {
+  viewer: OpenSeadragon.Viewer;
+  size: { width: number; height: number };
+  polygons: readonly PixelPolygon[];
+}) {
+  const [layer] = useState(() => {
+    const element = document.createElement("div");
+    element.style.pointerEvents = "none";
+    return element;
+  });
+  useEffect(() => {
+    const image = viewer.world.getItemAt(0);
+    viewer.addOverlay(
+      layer,
+      image.imageToViewportRectangle(0, 0, size.width, size.height),
+    );
+    return () => {
+      viewer.removeOverlay(layer);
+    };
+  }, [viewer, layer, size.width, size.height]);
+  return createPortal(
+    <svg
+      viewBox={`0 0 ${size.width} ${size.height}`}
+      width="100%"
+      height="100%"
+      aria-hidden="true"
+      data-live-tool-preview-regions={polygons.length}
+      {...stylex.props(s.preview)}
+    >
+      {polygons.map((points, index) => (
+        <polygon
+          key={index}
+          points={points.map(([x, y]) => `${x},${y}`).join(" ")}
+          strokeDasharray="6 4"
+          vectorEffect="non-scaling-stroke"
+          {...stylex.props(s.previewRegion)}
+        />
+      ))}
+    </svg>,
+    layer,
+  );
+}
 
 export interface TiffRegionEditorSession {
   readonly active: boolean;
@@ -294,6 +359,7 @@ export function TiffArtifactView({
   onSize,
   onRequestOpenInStage,
   regionEditor,
+  previewRegions,
 }: {
   workspaceId: string;
   artifactId: string;
@@ -313,6 +379,11 @@ export function TiffArtifactView({
    */
   onRequestOpenInStage?: () => void;
   regionEditor?: TiffRegionEditorSession;
+  /**
+   * Regions a live tool call found on this page, previewed until the pane takes
+   * or dismisses them. Page pixels, like `overlay`.
+   */
+  previewRegions?: readonly EditableTextRegion[];
 }) {
   const [pageState, setPageState] = useState(0);
   const page = selection?.window.page ?? overlay?.page ?? pageState;
@@ -333,6 +404,7 @@ export function TiffArtifactView({
       outdatedNotice={outdatedNotice}
       selection={selection}
       regionEditor={regionEditor}
+      previewRegions={previewRegions}
       shortcutsActive
       allowPageChange={Boolean(selection || !overlay)}
       onSize={onSize}
@@ -356,6 +428,7 @@ function TiffPage({
   onSize,
   onRequestOpenInStage,
   regionEditor,
+  previewRegions,
   shortcutsActive,
 }: {
   artifactId: string;
@@ -371,6 +444,7 @@ function TiffPage({
   allowPageChange: boolean;
   onRequestOpenInStage?: () => void;
   regionEditor?: TiffRegionEditorSession;
+  previewRegions?: readonly EditableTextRegion[];
   shortcutsActive: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -394,6 +468,13 @@ function TiffPage({
     text: string;
   } | null>(null);
   const regionState = regionEditor?.active ? regionEditor.state : null;
+  const previewPolygons = useMemo(
+    () =>
+      previewRegions && previewRegions.length > 0
+        ? previewRegions.map((region) => region.polygon)
+        : null,
+    [previewRegions],
+  );
   const regionDispatch = regionEditor?.dispatch;
   const editingRegions = regionState !== null;
   const editableSelection =
@@ -819,6 +900,13 @@ function TiffPage({
             {regionEditor?.renderControls?.({ shortcutsActive })}
           </>
         )}
+      {!showMap && previewPolygons && opened && info && !editingRegions ? (
+        <LivePreviewOverlayLayer
+          viewer={opened.viewer}
+          size={info}
+          polygons={previewPolygons}
+        />
+      ) : null}
       {!showMap && editableSelection && info && opened && loaded && (
         <TiffWindowSelector
           key={String(editing)}

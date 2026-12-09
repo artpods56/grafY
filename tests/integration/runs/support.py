@@ -582,6 +582,7 @@ def install_gated_run_service(
         ),
         concurrency=concurrency,
         service_operators=registry.service_operators,
+        registry=registry,
     )
     return runner
 

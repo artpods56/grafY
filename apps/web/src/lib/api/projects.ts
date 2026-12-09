@@ -19,6 +19,8 @@ import type {
   ProjectFolderList,
   ProjectOrganization,
   ProjectNodeSecrets,
+  CallNodeToolRequest,
+  CallNodeToolResponse,
   Run,
   RunList,
   StartRunRequest,
@@ -318,6 +320,31 @@ export function startRun(
   return request<Run>("POST", projectPath(workspaceId, projectId, "/runs"), {
     body,
   });
+}
+
+/**
+ * Compute one node with arguments and scalar config overrides.
+ *
+ * No Run is recorded. The node's live result stays where it is; the answer is
+ * the stored fingerprint of the temporary copy.
+ */
+export function callNodeTool(
+  workspaceId: string,
+  projectId: string,
+  graphId: string,
+  nodeId: string,
+  body: CallNodeToolRequest,
+  signal?: AbortSignal,
+) {
+  return request<CallNodeToolResponse>(
+    "POST",
+    projectPath(
+      workspaceId,
+      projectId,
+      `/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/call`,
+    ),
+    { body, signal },
+  );
 }
 
 export interface ListRunsOptions {
