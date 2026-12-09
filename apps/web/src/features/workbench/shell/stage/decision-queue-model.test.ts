@@ -1,0 +1,464 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { ArtifactRef } from "@/lib/api";
+
+import { haversineKm } from "../../artifacts/geo-map/edit-overlay";
+import {
+  computeRowSnapshotHash,
+  INITIAL_SHARED_EDIT_STATE,
+  type RecordDecision,
+  type RecordDraft,
+  type SharedEditState,
+} from "../../artifacts/presentation/shared-record-edit-reducer";
+import {
+  buildDecisionOriginCommands,
+  buildDecisionQueueRows,
+  buildMapEditOverlayForItem,
+  filterItems,
+  parseDecisionQueueConfig,
+  resolveColumnId,
+  type DecisionQueueConfig,
+  type TablePayload,
+  type TablePayloadColumn,
+} from "./decision-queue-model";
+
+const COLUMNS: TablePayloadColumn[] = [
+  { id: "seat_id", title: "Seat", value_type: "text" },
+  { id: "name", title: "Name", value_type: "text" },
+  { id: "longitude", title: "Longitude", value_type: "number" },
+  { id: "latitude", title: "Latitude", value_type: "number" },
+  { id: "source", title: "Source", value_type: "text" },
+  { id: "match_status", title: "Match status", value_type: "text" },
+];
+
+function config(
+  overrides: Partial<DecisionQueueConfig> = {},
+): DecisionQueueConfig {
+  return {
+    keyColumn: "seat_id",
+    mode: "single_row",
+    labelColumn: "name",
+    lonColumn: "longitude",
+    latColumn: "latitude",
+    candidateSourceColumn: null,
+    autoStatusColumn: null,
+    autoResolvedValue: "auto_agreed",
+    ...overrides,
+  };
+}
+
+function table(
+  rows: Record<string, unknown>[],
+  columns: readonly TablePayloadColumn[] = COLUMNS,
+): TablePayload {
+  return { columns, rows };
+}
+
+function decision(
+  key: string,
+  overrides: Partial<RecordDecision> = {},
+): RecordDecision {
+  return {
+    key,
+    status: "approved",
+    pickedCandidate: null,
+    lon: null,
+    lat: null,
+    note: null,
+    fieldOverrides: {},
+    basedOnHash: "hash",
+    decidedBy: "Ada",
+    decidedAt: "2026-12-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function state(overrides: Partial<SharedEditState> = {}): SharedEditState {
+  return { ...INITIAL_SHARED_EDIT_STATE, ...overrides };
+}
+
+function artifact(id: string): ArtifactRef {
+  return {
+    artifact_id: id,
+    artifact_type: "table.data",
+    schema_version: 1,
+    content_hash: null,
+  };
+}
+
+describe("parseDecisionQueueConfig", () => {
+  it("reads the node's snake_case fields and defaults the rest", () => {
+    expect(
+      parseDecisionQueueConfig({
+        key_column: " seat_id ",
+        mode: "candidate_groups",
+        label_column: "name",
+        lon_column: "",
+        lat_column: "latitude",
+        candidate_source_column: "source",
+        auto_status_column: "match_status",
+      }),
+    ).toEqual({
+      keyColumn: "seat_id",
+      mode: "candidate_groups",
+      labelColumn: "name",
+      lonColumn: null,
+      latColumn: "latitude",
+      candidateSourceColumn: "source",
+      autoStatusColumn: "match_status",
+      autoResolvedValue: "auto_agreed",
+    });
+  });
+
+  it("returns null when the key column is missing or blank", () => {
+    expect(parseDecisionQueueConfig(null)).toBeNull();
+    expect(parseDecisionQueueConfig({})).toBeNull();
+    expect(parseDecisionQueueConfig({ key_column: "  " })).toBeNull();
+  });
+
+  it("keeps an explicit auto-resolved value and falls back to one row", () => {
+    expect(
+      parseDecisionQueueConfig({
+        key_column: "seat_id",
+        mode: "nope",
+        auto_resolved_value: "settled",
+      }),
+    ).toMatchObject({ mode: "single_row", autoResolvedValue: "settled" });
+  });
+});
+
+describe("resolveColumnId", () => {
+  it("matches an id before a title, and rejects an ambiguous title", () => {
+    expect(resolveColumnId(COLUMNS, "name")).toBe("name");
+    expect(resolveColumnId(COLUMNS, "Seat")).toBe("seat_id");
+    expect(resolveColumnId(COLUMNS, "missing")).toBeNull();
+    const ambiguous: TablePayloadColumn[] = [
+      { id: "a", title: "Name", value_type: "text" },
+      { id: "b", title: "Name", value_type: "text" },
+    ];
+    expect(resolveColumnId(ambiguous, "Name")).toBeNull();
+    expect(resolveColumnId(ambiguous, "a")).toBe("a");
+  });
+});
+
+describe("buildDecisionQueueRows", () => {
+  it("lists one row per key in first-seen order and reads the decision pin", () => {
+    const firstAlpha = {
+      seat_id: "a",
+      name: "Alpha",
+      longitude: 1,
+      latitude: 2,
+    };
+    const secondAlpha = {
+      seat_id: "a",
+      name: "Alpha again",
+      longitude: 9,
+      latitude: 9,
+    };
+    const rows = [
+      { seat_id: "b", name: "Beta", longitude: 3, latitude: 4 },
+      firstAlpha,
+      { seat_id: " ", name: "Blank", longitude: 0, latitude: 0 },
+      secondAlpha,
+    ];
+    const hashA = computeRowSnapshotHash([firstAlpha, secondAlpha]);
+    const queue = buildDecisionQueueRows(
+      table(rows),
+      config(),
+      state({
+        committed: {
+          a: decision("a", {
+            status: "manual_pin",
+            lon: 11,
+            lat: 12,
+            basedOnHash: hashA,
+          }),
+        },
+      }),
+    );
+
+    expect(queue.items.map((item) => item.key)).toEqual(["b", "a"]);
+    const beta = queue.items[0];
+    const alpha = queue.items[1];
+    expect(beta?.title).toBe("Beta");
+    expect(beta?.candidates).toEqual([]);
+    expect(beta?.originalPin).toEqual({ lon: 3, lat: 4 });
+    expect(beta?.effectivePin).toEqual({ lon: 3, lat: 4 });
+    expect(beta?.autoResolved).toBe(false);
+    expect(beta?.decision).toBeNull();
+    expect(alpha?.mode).toBe("single_row");
+    expect(alpha?.candidates.map((candidate) => candidate.label)).toEqual([
+      "Alpha",
+      "Alpha again",
+    ]);
+    expect(alpha?.originalPin).toEqual({ lon: 1, lat: 2 });
+    expect(alpha?.effectivePin).toEqual({ lon: 11, lat: 12 });
+    expect(alpha?.effectiveLon).toBe(11);
+    expect(alpha?.effectiveLat).toBe(12);
+    expect(alpha?.hasNewData).toBe(false);
+    expect(alpha?.currentHash).toBe(hashA);
+    expect(alpha?.baseRow.name).toBe("Alpha");
+    expect(queue.counts).toEqual({
+      pending: 1,
+      verified: 1,
+      rejected: 0,
+      newData: 0,
+      all: 2,
+    });
+  });
+
+  it("groups candidates, keeps order, and measures distance from the first pin", () => {
+    const first = {
+      seat_id: "a",
+      name: "OCR name",
+      source: "ocr",
+      longitude: 27.5,
+      latitude: 53.9,
+    };
+    const second = {
+      seat_id: "a",
+      name: "Geo name",
+      source: "geonames",
+      longitude: 27.6,
+      latitude: 53.9,
+    };
+    const alone = {
+      seat_id: "b",
+      name: "Beta",
+      source: "ocr",
+      longitude: 30,
+      latitude: 54,
+    };
+    const queue = buildDecisionQueueRows(
+      table([first, second, alone]),
+      config({
+        mode: "candidate_groups",
+        candidateSourceColumn: "source",
+      }),
+      state({
+        committed: {
+          a: decision("a", {
+            status: "picked",
+            pickedCandidate: "geonames",
+            lon: 9,
+            lat: 8,
+          }),
+        },
+      }),
+    );
+
+    const alpha = queue.items[0];
+    expect(alpha?.key).toBe("a");
+    expect(alpha?.subtitle).toBe("geonames");
+    expect(alpha?.baseRow).toMatchObject({
+      name: "Geo name",
+      source: "geonames",
+    });
+    expect(alpha?.originalPin).toEqual({ lon: 27.6, lat: 53.9 });
+    expect(alpha?.effectivePin).toEqual({ lon: 9, lat: 8 });
+    expect(alpha?.candidates.map((candidate) => candidate.id)).toEqual([
+      "ocr",
+      "geonames",
+    ]);
+    expect(alpha?.candidates[0]?.distanceKm).toBe(0);
+    expect(alpha?.candidates[1]?.distanceKm).toBeCloseTo(
+      haversineKm({ lon: 27.5, lat: 53.9 }, { lon: 27.6, lat: 53.9 }),
+    );
+    expect(alpha?.candidates[1]?.fields).toMatchObject({ name: "Geo name" });
+    expect(queue.items[1]?.candidates).toHaveLength(1);
+    expect(queue.items[1]?.candidates[0]?.distanceKm).toBe(0);
+  });
+
+  it("treats an auto-resolved row as verified until a person decides", () => {
+    const queue = buildDecisionQueueRows(
+      table([
+        {
+          seat_id: "clean",
+          name: "Clean",
+          longitude: 1,
+          latitude: 2,
+          match_status: "auto_agreed",
+        },
+        {
+          seat_id: "open",
+          name: "Open",
+          longitude: 3,
+          latitude: 4,
+          match_status: "conflict",
+        },
+        {
+          seat_id: "human",
+          name: "Human",
+          longitude: 5,
+          latitude: 6,
+          match_status: "auto_agreed",
+        },
+      ]),
+      config({ autoStatusColumn: "match_status" }),
+      state({
+        committed: { human: decision("human", { status: "approved" }) },
+      }),
+    );
+
+    expect(queue.items.map((item) => [item.key, item.autoResolved])).toEqual([
+      ["clean", true],
+      ["open", false],
+      ["human", false],
+    ]);
+    expect(queue.counts).toMatchObject({ pending: 1, verified: 2, all: 3 });
+    expect(
+      filterItems(queue.items, "pending", "").map((item) => item.key),
+    ).toEqual(["open"]);
+    expect(
+      filterItems(queue.items, "verified", "HUM").map((item) => item.key),
+    ).toEqual(["human"]);
+  });
+
+  it("flags a hash mismatch, a rejection, and decisions whose key left the table", () => {
+    const row = { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 };
+    const current = computeRowSnapshotHash([row]);
+    const draft: RecordDraft = {
+      key: "ghost",
+      status: "edited",
+      pickedCandidate: null,
+      lon: null,
+      lat: null,
+      note: null,
+      fieldOverrides: { name: "still here" },
+      basedOnHash: current,
+      dirty: true,
+    };
+    const queue = buildDecisionQueueRows(
+      table([row]),
+      config(),
+      state({
+        committed: {
+          a: decision("a", { basedOnHash: "stale-hash", status: "edited" }),
+          gone: decision("gone", { status: "rejected" }),
+          ghost: decision("ghost", { status: "approved" }),
+        },
+        drafts: { ghost: draft, "draft-only": { ...draft, key: "draft-only" } },
+      }),
+    );
+
+    expect(queue.items[0]?.hasNewData).toBe(true);
+    expect(queue.orphanKeys).toEqual(["gone", "ghost"]);
+    expect(queue.counts).toEqual({
+      pending: 0,
+      verified: 1,
+      rejected: 0,
+      newData: 1,
+      all: 1,
+    });
+    expect(filterItems(queue.items, "new_data", "alpha")).toHaveLength(1);
+    expect(filterItems(queue.items, "rejected", "")).toEqual([]);
+  });
+});
+
+describe("buildMapEditOverlayForItem", () => {
+  it("drops candidates without coordinates and marks the picked one", () => {
+    const queue = buildDecisionQueueRows(
+      table([
+        {
+          seat_id: "a",
+          name: "OCR",
+          source: "ocr",
+          longitude: 1,
+          latitude: 2,
+        },
+        { seat_id: "a", name: "No pin", source: "note", longitude: null },
+      ]),
+      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
+      state({
+        committed: {
+          a: decision("a", { status: "picked", pickedCandidate: "ocr" }),
+        },
+      }),
+    );
+    const item = queue.items[0];
+    expect(item).toBeDefined();
+    if (!item) return;
+    const onToolModeChange = vi.fn();
+    const onMoveOrDropPin = vi.fn();
+    const onPickCandidate = vi.fn();
+    const onRadiusKmChange = vi.fn();
+    const overlay = buildMapEditOverlayForItem(item, "move-pin", 15, {
+      onToolModeChange,
+      onMoveOrDropPin,
+      onPickCandidate,
+      onRadiusKmChange,
+    });
+
+    expect(overlay.activeKey).toBe("a");
+    expect(overlay.toolMode).toBe("move-pin");
+    expect(overlay.radiusKm).toBe(15);
+    expect(overlay.originalPin).toEqual({ lon: 1, lat: 2 });
+    expect(overlay.candidates).toEqual([
+      expect.objectContaining({
+        id: "ocr",
+        lon: 1,
+        lat: 2,
+        selected: true,
+        distanceKm: 0,
+      }),
+    ]);
+    overlay.onToolModeChange("select");
+    overlay.onMoveOrDropPin(4, 5);
+    overlay.onPickCandidate?.("ocr");
+    overlay.onRadiusKmChange?.(null);
+    expect(onToolModeChange).toHaveBeenCalledWith("select");
+    expect(onMoveOrDropPin).toHaveBeenCalledWith(4, 5);
+    expect(onPickCandidate).toHaveBeenCalledWith("ocr");
+    expect(onRadiusKmChange).toHaveBeenCalledWith(null);
+  });
+});
+
+describe("buildDecisionOriginCommands", () => {
+  it("updates an origin already on the decisions port", () => {
+    expect(
+      buildDecisionOriginCommands(
+        "step-1",
+        { id: "origin-1", to_node: "step-1", to_port: "decisions" },
+        artifact("art-2"),
+      ),
+    ).toEqual([
+      {
+        kind: "update_origin",
+        origin_id: "origin-1",
+        update: { value: artifact("art-2"), source_card_ids: null },
+      },
+    ]);
+  });
+
+  it("adds a cardless origin when the port has none", () => {
+    const added = buildDecisionOriginCommands(
+      "step-1",
+      { id: "origin-other", to_node: "step-1", to_port: "items" },
+      artifact("art-2"),
+      () => "origin-new",
+    );
+    expect(added).toEqual([
+      {
+        kind: "add_origin",
+        origin: {
+          id: "origin-new",
+          to_node: "step-1",
+          to_port: "decisions",
+          to_plug: null,
+          value: artifact("art-2"),
+          source_card_ids: null,
+          collection_mode: "direct",
+          conversion_path: [],
+        },
+      },
+    ]);
+    expect(
+      buildDecisionOriginCommands(
+        "step-1",
+        null,
+        artifact("art-2"),
+        () => "origin-2",
+      ),
+    ).toMatchObject([{ kind: "add_origin", origin: { id: "origin-2" } }]);
+  });
+});

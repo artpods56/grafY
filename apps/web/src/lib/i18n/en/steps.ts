@@ -50,6 +50,7 @@ export const steps = {
   "steps.output.downloadFormat": "Download {format}",
   "steps.action.run": "Run this step",
   "steps.action.place": "Place on canvas",
+  "steps.action.reviewDecisions": "Review decisions",
   "steps.action.showRuns": "Show runs of this step",
   "steps.action.removeFromList": "Remove from the list",
   "steps.remove.title": "Remove page {page} from the list?",

@@ -395,6 +395,34 @@ describe("NodeConfigPane in a PaneShell", () => {
   });
 });
 
+describe("NodeConfigPane on a decision step", () => {
+  it("offers the queue in the pane header and in a standalone head", () => {
+    const onOpenDecisionQueue = vi.fn();
+    const hosted = mount(
+      inShell(paneProps({ runState: "idle", onOpenDecisionQueue })),
+    );
+    click(buttonNamed(hosted, "Review decisions"));
+    expect(onOpenDecisionQueue).toHaveBeenCalledTimes(1);
+    // The pane header carries it, ahead of the run control.
+    expect(hosted.querySelector("header")?.textContent).toContain(
+      "Review decisions",
+    );
+
+    const alone = mount(
+      <NodeConfigPane
+        {...paneProps({ runState: "idle", onOpenDecisionQueue })}
+      />,
+    );
+    const first = alone.querySelector("[data-node-config-pane] button");
+    expect(first?.textContent).toContain("Review decisions");
+  });
+
+  it("stays quiet on a step that holds no decisions", () => {
+    const container = mount(inShell(paneProps({ runState: "idle" })));
+    expect(container.textContent).not.toContain("Review decisions");
+  });
+});
+
 describe("NodeConfigPane outside a pane", () => {
   it("heads the document with the title and the run control", () => {
     const html = renderToStaticMarkup(

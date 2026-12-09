@@ -3,6 +3,7 @@ import type * as React from "react";
 import type { ArtifactPreviewKind, ArtifactRef } from "@/lib/api";
 
 import type { ArtifactViewerInteractionContext } from "../artifact-interactions";
+import type { GeoMapEditOverlay } from "../geo-map/edit-overlay";
 import type { ArtifactPresentationMetadata } from "./metadata";
 
 export type {
@@ -51,6 +52,11 @@ export interface ArtifactPaneRendererProps {
   /** 2D keyboard shortcuts only fire when the pane is the one in front. */
   readonly active?: boolean;
   readonly onRequestOpenInStage?: () => void;
+  /**
+   * Pin editing for a decision queue. Map panes draw it; every other
+   * presentation leaves it unused.
+   */
+  readonly mapEditOverlay?: GeoMapEditOverlay;
 }
 
 export interface ArtifactPresentationEntry extends ArtifactPresentationMetadata {

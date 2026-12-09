@@ -72,6 +72,9 @@ export interface StepsPanelInput {
   readonly placeOutput: (nodeId: string, port: string) => void;
   readonly canReview?: StepsPanelContext["canReview"];
   readonly reviewOutput?: StepsPanelContext["onReviewOutput"];
+  /** Whether a step is a decision queue, and what opens it in the Stage. */
+  readonly canReviewDecisions?: StepsPanelContext["canReviewDecisions"];
+  readonly reviewDecisions?: StepsPanelContext["onReviewDecisions"];
   readonly updateArtifactCardRefs: (
     cardId: string,
     value: ArtifactCardValue | null,
@@ -288,6 +291,8 @@ export function useStepsPanel(input: StepsPanelInput): StepsPanelContext {
     onPlaceOutput: input.placeOutput,
     canReview: input.canReview,
     onReviewOutput: input.reviewOutput,
+    canReviewDecisions: input.canReviewDecisions,
+    onReviewDecisions: input.reviewDecisions,
     onSaveOutput: (nodeId, output) => {
       if (!input.canSave || !output.single) return;
       const name = Array.from(

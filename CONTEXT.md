@@ -167,7 +167,12 @@ references between nodes and materializes Python values only at a node input.
 
 A node input satisfied by a direct reference to a Library artifact instead of by
 an edge from an upstream node. A Corrections step's corrected artifacts also reach it
-as an origin that no card owns (see Correction). An origin holds the exact `ArtifactRef` or
+as an origin that no card owns (see Correction). A person authors a keyed decision
+table (`table.data@1`) in Stage for `table.apply_decisions@1` (builtin Table
+family) and attaches it the same way, as a cardless origin on that step's
+`decisions` port. The step writes `resolved` and `decisions`. `decisions` holds
+the human-verified gold rows, pending and rejected omitted, for an evaluation
+node such as `eval.geo_points`. An origin holds the exact `ArtifactRef` or
 `ArtifactRefSequence` the user placed there, plus a declared artifact conversion
 path when the artifact's type is not already one the input accepts, and it adds
 no node to the Graph; on a `many` port, several artifacts group into one
@@ -650,7 +655,7 @@ Grafy's builtin families contain broadly reusable, dependency-light, vendor-neut
 Image owns the producer-neutral `image.raster@1` artifact, its storage writer, and the deterministic decode that turns a `file.png@1` or `file.tiff@1` artifact into a raster. Table owns
 the producer-neutral `table.data@1` artifact: stable ordered columns with
 duplicate-friendly display titles, declared value types, and rectangular rows
-keyed by column id, plus generic Markdown table extraction (`table.extract_from_markdown`) and concatenation.
+keyed by column id, plus generic Markdown table extraction (`table.extract_from_markdown`), concatenation, and `table.apply_decisions@1`.
 
 Sequence provides `Collect<T>`, Count, Slice, and Pick item; image- and
 text-specific collectors are not separate builtin nodes. Schema provides one

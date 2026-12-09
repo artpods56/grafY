@@ -164,6 +164,28 @@ describe("parseStageUrl", () => {
     expect(Object.keys(five?.panes ?? {})).toEqual(["p0", "p1", "p2", "p3"]);
   });
 
+  it("brings a shared decision queue back as its own coordinator", () => {
+    const queue = parseStageUrl(params("pane=decision-queue:q1,card:m1"));
+    expect(queue?.coordinator).toEqual({
+      kind: "decision-queue",
+      nodeId: "q1",
+    });
+    // The layout is the URL's, so the map is still beside the queue.
+    expect(queue?.root).toMatchObject({ axis: "row" });
+    expect(roundTrip("pane=decision-queue:q1,card:m1")?.coordinator).toEqual({
+      kind: "decision-queue",
+      nodeId: "q1",
+    });
+
+    // A plain pane stays a plain view: nothing coordinates it.
+    expect(parseStageUrl(params("pane=card:a"))?.coordinator).toBeNull();
+    // Review owns its own coordinator, queue or not.
+    const review = parseStageUrl(
+      params("review=n&output=text&extra=decision-queue:q1"),
+    );
+    expect(review?.coordinator).toMatchObject({ kind: "sequence-review" });
+  });
+
   it("opens sequence review, pages, compare, history, and an extra pane", () => {
     const search =
       "review=n&output=text&item=3&compare=previous&history=h&extra=card:c";

@@ -11,6 +11,7 @@ function MapPaneRenderer({
   artifact,
   mode,
   interaction,
+  mapEditOverlay,
 }: ArtifactPaneRendererProps) {
   return (
     <GeoMapArtifactRenderer
@@ -19,6 +20,7 @@ function MapPaneRenderer({
       interaction={interaction}
       autoLoad
       presentation="canvas"
+      editOverlay={mapEditOverlay}
     />
   );
 }
