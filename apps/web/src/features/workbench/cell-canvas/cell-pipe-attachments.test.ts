@@ -74,7 +74,7 @@ function routed(id: string, points: WorldPoint[]): RoutedCellPipe {
 }
 
 describe("solvePipeAttachmentAnchors", () => {
-  it("shows labeled pipes by default and includes blank pills on request", () => {
+  it("hides labeled pipes until they are active and includes blank pills on request", () => {
     const unlabeled = { ...pipe, id: "unlabeled", projectionLabel: null };
     const conversion = {
       ...pipe,
@@ -95,7 +95,15 @@ describe("solvePipeAttachmentAnchors", () => {
       ]),
     };
 
-    expect(solvePipeAttachmentAnchors(params)).toEqual([
+    // A label alone no longer claims canvas space: nothing is active.
+    expect(solvePipeAttachmentAnchors(params)).toEqual([]);
+    // Interest in a pipe reveals its pill, labels and all.
+    expect(
+      solvePipeAttachmentAnchors({
+        ...params,
+        activePipeIds: new Set([conversion.id]),
+      }),
+    ).toEqual([
       {
         pipeId: "converted",
         anchor: { x: 400, y: 87.5 },
@@ -108,6 +116,15 @@ describe("solvePipeAttachmentAnchors", () => {
         enabled: true,
         isDocked: false,
       },
+    ]);
+    expect(
+      solvePipeAttachmentAnchors({
+        ...params,
+        activePipeIds: new Set([conversion.id, unlabeled.id]),
+      }).map(({ pipeId, label }) => [pipeId, label]),
+    ).toEqual([
+      ["converted", "2 conv"],
+      ["unlabeled", ""],
     ]);
     expect(
       solvePipeAttachmentAnchors({ ...params, includeAll: true }).map(
@@ -161,6 +178,7 @@ describe("solvePipeAttachmentAnchors", () => {
       ...baseParams,
       ...graph,
       routedPipes,
+      activePipeIds: new Set([pipe.id]),
     });
     expect(attachments).toHaveLength(1);
     const [attachment] = attachments;
@@ -201,6 +219,7 @@ describe("solvePipeAttachmentAnchors", () => {
         cards: [source, obstacle, target],
         pipes: [pipe],
         routedPipes: new Map([[pipe.id, route]]),
+        activePipeIds: new Set([pipe.id]),
       }),
     ).toMatchObject([
       { anchor: { x: 256.25, y: 87.5 }, segmentOrientation: "horizontal" },
@@ -220,6 +239,7 @@ describe("solvePipeAttachmentAnchors", () => {
           [collapsed.id, routed(collapsed.id, [start, start])],
           [pipe.id, routed(pipe.id, [start, start, end])],
         ]),
+        activePipeIds: new Set([pipe.id]),
       }),
     ).toMatchObject([
       {
@@ -260,12 +280,17 @@ describe("solvePipeAttachmentAnchors", () => {
       [second, first],
     ]) {
       expect(
-        solvePipeAttachmentAnchors({ ...baseParams, pipes, routedPipes }),
+        solvePipeAttachmentAnchors({
+          ...baseParams,
+          pipes,
+          routedPipes,
+          activePipeIds: new Set([first.id, second.id]),
+        }),
       ).toMatchObject(expected);
     }
   });
 
-  it("includes map, disabled, incompatible, and active pipes with concise labels", () => {
+  it("shows attention states by default and informative labels for active pipes", () => {
     const start = { x: 125, y: 75 };
     const end = { x: 675, y: 75 };
     const mapped: CellPipeModel = {
@@ -292,24 +317,47 @@ describe("solvePipeAttachmentAnchors", () => {
       projectionLabel: null,
       sourcePortLabel: "text_out",
     };
-    const attachments = solvePipeAttachmentAnchors({
-      ...baseParams,
-      pipes: [mapped, disabled, incompatible, hovered],
-      routedPipes: new Map([
-        [mapped.id, routed(mapped.id, [start, end])],
-        [disabled.id, routed(disabled.id, [start, end])],
-        [incompatible.id, routed(incompatible.id, [start, end])],
-        [hovered.id, routed(hovered.id, [start, end])],
-      ]),
-      activePipeIds: new Set(["hovered"]),
-    });
-
-    expect(
+    const routedPipes = new Map([
+      [mapped.id, routed(mapped.id, [start, end])],
+      [disabled.id, routed(disabled.id, [start, end])],
+      [incompatible.id, routed(incompatible.id, [start, end])],
+      [hovered.id, routed(hovered.id, [start, end])],
+    ]);
+    const summarize = (
+      attachments: readonly ReturnType<
+        typeof solvePipeAttachmentAnchors
+      >[number][],
+    ) =>
       attachments.map(({ pipeId, label, enabled }) => ({
         pipeId,
         label,
         enabled,
-      })),
+      }));
+
+    // Attention states stay visible without interest in the pipe.
+    expect(
+      summarize(
+        solvePipeAttachmentAnchors({
+          ...baseParams,
+          pipes: [mapped, disabled, incompatible, hovered],
+          routedPipes,
+        }),
+      ),
+    ).toEqual([
+      { pipeId: "disabled", label: "Disabled", enabled: false },
+      { pipeId: "incompatible", label: "Incompatible", enabled: true },
+    ]);
+
+    // Interest reveals the informative labels, each item included.
+    expect(
+      summarize(
+        solvePipeAttachmentAnchors({
+          ...baseParams,
+          pipes: [mapped, disabled, incompatible, hovered],
+          routedPipes,
+          activePipeIds: new Set(["hovered", "mapped"]),
+        }),
+      ),
     ).toEqual([
       { pipeId: "disabled", label: "Disabled", enabled: false },
       { pipeId: "hovered", label: "text_out", enabled: true },
