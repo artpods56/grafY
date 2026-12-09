@@ -16,6 +16,11 @@ export const s = stylex.create({
     borderRadius: "10px",
     backgroundColor: tokens.colorSurfaceSunken,
   },
+  /**
+   * The rounded card look is for cards. Inside a Stage pane the pane body is
+   * the map's slot, so the map fills it edge to edge with square corners.
+   */
+  paneShell: { borderRadius: 0 },
   fillShell: { minHeight: "200px" },
   map: { minWidth: 0, minHeight: 0 },
   placeholder: {

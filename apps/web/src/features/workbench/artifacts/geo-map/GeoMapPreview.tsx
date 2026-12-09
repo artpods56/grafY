@@ -1100,7 +1100,11 @@ export function GeoMapPreview({
       data-grafy-geo-map="true"
       getCanvas={() => mapRef.current?.getCanvas() ?? null}
       {...mapInteractionProps(
-        stylex.props(s.shell, availableHeight === undefined && s.fillShell),
+        stylex.props(
+          s.shell,
+          availableHeight === undefined && s.fillShell,
+          inPane && s.paneShell,
+        ),
       )}
       style={{ height: availableHeight ?? "100%" }}
     >

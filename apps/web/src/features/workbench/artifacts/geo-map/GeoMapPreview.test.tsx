@@ -466,6 +466,29 @@ describe("GeoMapPreview", () => {
     expect(button("Select")).toBeUndefined();
   });
 
+  it("fills a pane's slot with square corners and keeps rounding on a card", async () => {
+    function shellOf(scope: Element): HTMLElement {
+      const shell = scope.querySelector("[data-grafy-geo-map]");
+      if (!(shell instanceof HTMLElement)) {
+        throw new Error("Missing map shell");
+      }
+      return shell;
+    }
+
+    await mount(<GeoMapPreview descriptor={DESCRIPTOR} />);
+    const cardShell = shellOf(container);
+    expect(cardShell.className).toContain("shell");
+    expect(cardShell.className).not.toContain("paneShell");
+
+    await mount(
+      <PaneShell headerLeading="Map" ariaLabel="Map pane">
+        <GeoMapPreview descriptor={DESCRIPTOR} />
+      </PaneShell>,
+    );
+    const paneShell = shellOf(container);
+    expect(paneShell.className).toContain("paneShell");
+  });
+
   it("publishes pin tools, a radius switch, and the edit source in a pane", async () => {
     const onToolModeChange = vi.fn();
     const onRadiusKmChange = vi.fn();
