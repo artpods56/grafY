@@ -15,7 +15,7 @@ import {
   type PaneWindowControlActions,
 } from "./pane-window-controls";
 
-const s = stylex.create({
+export const s = stylex.create({
   pane: {
     display: "grid",
     gridTemplateRows: "36px auto minmax(0, 1fr) auto",
@@ -114,6 +114,9 @@ const s = stylex.create({
   },
   workspace: {
     gridRow: 3,
+    // The anchor for the inspector drawer, which slides over the body rather
+    // than taking a column beside it.
+    position: "relative",
     display: "flex",
     minWidth: 0,
     minHeight: 0,
