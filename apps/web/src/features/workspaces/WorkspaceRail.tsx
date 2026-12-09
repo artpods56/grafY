@@ -13,6 +13,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 import { BrandIcon, BrandWordmark } from "@/components/brand";
+import { workspaceFeedbackReportsPath } from "@/features/workbench/routes";
 import { useMyWorkspaceInvitations, useOperatorStatus } from "@/hooks/use-api";
 import type { Session, Workspace } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -170,10 +171,9 @@ function useRailResize(
  * the Workspace switcher, Projects, a spacer, Help, Settings with the
  * invitations badge, and the account row.
  *
- * Every prop beyond the core four is optional (L5): `/workspaces` and
- * `/admin/feedback` mount it outside `WorkspaceLayout`, where no Settings
- * overlay is hosted, so ⚙ there is a link to the Projects page with Settings
- * open.
+ * Every prop beyond the core four is optional (L5): `/workspaces` mounts it
+ * outside `WorkspaceLayout`, where no Settings overlay is hosted, so ⚙ there
+ * is a link to the Projects page with Settings open.
  */
 export function WorkspaceRail({
   workspaces,
@@ -337,7 +337,12 @@ export function WorkspaceRail({
         onShortcuts={onShortcuts}
         onOpenReports={
           operatorStatus?.is_operator
-            ? () => router.push("/admin/feedback")
+            ? () =>
+                router.push(
+                  selected
+                    ? workspaceFeedbackReportsPath(selected.slug)
+                    : "/admin/feedback",
+                )
             : undefined
         }
         trigger={

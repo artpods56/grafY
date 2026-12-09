@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { NEW_PROJECT_ROUTE_ID } from "@/features/workbench/routes";
 import type { Session, Workspace } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 /**
  * The Workspace route's context and the small pure helpers the Workspace frame
@@ -49,6 +50,21 @@ export function workspaceRouteAccessState(
   return previouslyResolvedWorkspace?.slug === workspaceSlug
     ? "revoked"
     : "missing";
+}
+
+/**
+ * The page crumb the Workspace frame's bar shows after the Workspace crumb
+ * (the Projects page, the operator Feedback reports page). Project routes
+ * draw their own bar (ADR 0026), and unknown pages show none.
+ */
+export function workspaceFramePageLabel(pathname: string): string | undefined {
+  if (/^\/workspaces\/[^/]+\/projects\/?$/.test(pathname)) {
+    return t("projects.title");
+  }
+  if (/^\/workspaces\/[^/]+\/admin\/feedback\/?$/.test(pathname)) {
+    return t("help.reports");
+  }
+  return undefined;
 }
 
 /** User-facing save/share location label. */

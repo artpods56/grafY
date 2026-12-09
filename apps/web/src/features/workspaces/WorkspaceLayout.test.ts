@@ -14,6 +14,7 @@ import {
   sessionInitials,
   workspaceCanManageMembers,
   workspaceDisplayName,
+  workspaceFramePageLabel,
   workspaceRouteAccessState,
   workspaceRouteGraphId,
   workspaceSelectorLabel,
@@ -178,6 +179,21 @@ describe("workspace route and capability state", () => {
     );
   });
 
+  it("names the frame's page crumb for the Workspace pages, none elsewhere", () => {
+    expect(workspaceFramePageLabel("/workspaces/me/projects")).toBe("Projects");
+    expect(workspaceFramePageLabel("/workspaces/me/projects/")).toBe(
+      "Projects",
+    );
+    expect(workspaceFramePageLabel("/workspaces/atlas/admin/feedback")).toBe(
+      "Feedback reports",
+    );
+    expect(
+      workspaceFramePageLabel("/workspaces/me/projects/new"),
+    ).toBeUndefined();
+    expect(workspaceFramePageLabel("/workspaces/me/settings")).toBeUndefined();
+    expect(workspaceFramePageLabel("/admin/feedback")).toBeUndefined();
+  });
+
   it("labels the workspace switcher as Personal by default", () => {
     expect(workspaceSelectorLabel(undefined)).toBe("Personal");
     expect(
@@ -281,7 +297,7 @@ describe("the Workspace rail", () => {
   });
 
   it("links Settings to the Projects page where no overlay is hosted", async () => {
-    testState.pathname = "/admin/feedback";
+    testState.pathname = "/workspaces";
     const container = await renderRail({
       activeSlug: undefined,
       workspaces: [workspace([], { kind: "personal", slug: "operations" })],

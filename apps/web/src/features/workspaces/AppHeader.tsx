@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { BrandIcon } from "@/components/brand";
 import { IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
+import { CrumbChevron } from "@/features/workbench/shell/project-bar/CrumbChevron";
 import { WorkspaceCrumbMenu } from "@/features/workbench/shell/project-bar/WorkspaceCrumbMenu";
 import { useMyWorkspaceInvitations } from "@/hooks/use-api";
 import type { Session, Workspace } from "@/lib/api";
@@ -93,6 +94,23 @@ const s = stylex.create({
     minWidth: 0,
     display: { default: "none", [breakpoints.compact]: "flex" },
   },
+  /*
+   * The page crumb after the Workspace crumb (`› Projects`), the trail's last,
+   * quiet link: a chevron and the page's name, no menu of its own.
+   */
+  pageCrumb: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    minWidth: 0,
+    color: tokens.colorMuted,
+  },
+  pageCrumbLabel: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   offline: {
     flexShrink: 0,
     display: "inline-flex",
@@ -162,10 +180,10 @@ function pageSearchField(): HTMLInputElement | null {
 
 /**
  * The Workspace frame's bar (W1), the Project bar's twin. Wide: the grafy Y
- * (Projects) › Workspace; Help, Settings and the account sit in the activity
- * bar below it. Compact (≤ 720px wide or ≤ 500px tall): the Y,
- * the Workspace switcher, ⌕ on list pages, ⚙ and the avatar. A "No
- * connection" pill shows while offline.
+ * (Projects) › Workspace › Page, the last crumb the page the frame hosts;
+ * Help, Settings and the account sit in the activity bar below it. Compact
+ * (≤ 720px wide or ≤ 500px tall): the Y, the Workspace switcher, ⌕ on list
+ * pages, ⚙ and the avatar. A "No connection" pill shows while offline.
  */
 export function AppHeader({
   workspaces,
@@ -173,12 +191,15 @@ export function AppHeader({
   session,
   onLogout,
   onOpenSettings,
+  pageLabel,
 }: {
   workspaces: readonly Workspace[];
   activeSlug?: string;
   session: Session;
   onLogout: () => Promise<void>;
   onOpenSettings: (section: SettingsSectionId) => void;
+  /** The page crumb after the Workspace crumb (`› Projects`), when there is one. */
+  pageLabel?: string;
 }) {
   const router = useRouter();
   const online = useOnlineStatus();
@@ -217,6 +238,12 @@ export function AppHeader({
             onOpenTeams={() => onOpenSettings("teams")}
             onNavigate={(href) => router.push(href)}
           />
+          {pageLabel ? (
+            <span {...stylex.props(s.pageCrumb)}>
+              <CrumbChevron open={false} />
+              <span {...stylex.props(s.pageCrumbLabel)}>{pageLabel}</span>
+            </span>
+          ) : null}
         </div>
       ) : null}
       <div {...stylex.props(s.switcher)}>

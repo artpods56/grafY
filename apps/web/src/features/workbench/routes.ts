@@ -73,6 +73,15 @@ export function workspaceProjectsPath(workspaceSlug: string): string {
   return `/workspaces/${encodeURIComponent(workspaceSlug)}/projects`;
 }
 
+/**
+ * The operator Feedback reports page. The inbox itself is account-wide; it
+ * lives in a Workspace's frame (`WorkspaceLayout`) so the shell, the active
+ * Workspace and the Settings overlay stay put around it.
+ */
+export function workspaceFeedbackReportsPath(workspaceSlug: string): string {
+  return `/workspaces/${encodeURIComponent(workspaceSlug)}/admin/feedback`;
+}
+
 /** The query param the Settings overlay owns (§2.3). */
 export const SETTINGS_PARAM = "settings";
 

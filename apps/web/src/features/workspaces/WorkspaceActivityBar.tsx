@@ -4,13 +4,18 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "next/navigation";
 
 import { ActivityBar } from "@/features/workbench/shell/activity-bar/ActivityBar";
+import { workspaceFeedbackReportsPath } from "@/features/workbench/routes";
 import { useMyWorkspaceInvitations, useOperatorStatus } from "@/hooks/use-api";
 import type { Session } from "@/lib/api";
 import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { layers } from "@/lib/stylex/layers.stylex";
 
 import type { SettingsSectionId } from "./settings-overlay/settings-sections";
-import { sessionDisplayName, sessionInitials } from "./workspace-context";
+import {
+  sessionDisplayName,
+  sessionInitials,
+  useWorkspaceContext,
+} from "./workspace-context";
 
 const s = stylex.create({
   // The Project frame's activity bar, in the same place: under the bar, down
@@ -41,6 +46,7 @@ export function WorkspaceActivityBar({
   onOpenSettings: (section: SettingsSectionId) => void;
 }) {
   const router = useRouter();
+  const { workspace } = useWorkspaceContext();
   const { data: invitations } = useMyWorkspaceInvitations(session.user_id);
   const { data: operatorStatus } = useOperatorStatus(session.user_id);
   return (
@@ -53,7 +59,7 @@ export function WorkspaceActivityBar({
         badgeState={{ running: false }}
         onOpenReports={
           operatorStatus?.is_operator
-            ? () => router.push("/admin/feedback")
+            ? () => router.push(workspaceFeedbackReportsPath(workspace.slug))
             : undefined
         }
         onOpenSettings={() => onOpenSettings("general")}

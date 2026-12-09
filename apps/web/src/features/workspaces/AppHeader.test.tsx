@@ -48,7 +48,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(onOpenSettings = vi.fn()) {
+async function render(onOpenSettings = vi.fn(), pageLabel?: string) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -60,6 +60,7 @@ async function render(onOpenSettings = vi.fn()) {
         session={session}
         onLogout={vi.fn(async () => undefined)}
         onOpenSettings={onOpenSettings}
+        pageLabel={pageLabel}
       />,
     ),
   );
@@ -94,4 +95,20 @@ it("shows the No connection pill while offline", async () => {
   );
   await act(async () => root.unmount());
   vi.restoreAllMocks();
+});
+
+it("draws the page crumb after the workspace crumb when there is one", async () => {
+  const { container, root } = await render(vi.fn(), "Projects");
+  const workspaceCrumb = container.querySelector<HTMLButtonElement>(
+    "[aria-label='Workspace: Personal']",
+  );
+  expect(workspaceCrumb?.textContent).toBe("Personal");
+  expect(container.textContent).toContain("Projects");
+  await act(async () => root.unmount());
+});
+
+it("draws no page crumb without a page", async () => {
+  const { container, root } = await render();
+  expect(container.textContent).not.toContain("Projects");
+  await act(async () => root.unmount());
 });
