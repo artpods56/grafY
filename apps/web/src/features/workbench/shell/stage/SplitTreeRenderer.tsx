@@ -2,6 +2,12 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import {
+  ChevronsDown,
+  ChevronsLeft,
+  ChevronsRight,
+  ChevronsUp,
+} from "lucide-react";
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { t } from "@/lib/i18n";
@@ -39,6 +45,8 @@ export interface SplitTreeRendererProps {
   readonly compactEditing?: boolean;
   readonly onActivatePane: (paneId: string) => void;
   readonly onResizeSplit: (splitId: string, ratio: number) => void;
+  /** Restores the split while a pane is maximized. */
+  readonly onRestoreSplit?: () => void;
   readonly renderPane: (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
@@ -110,6 +118,146 @@ export function layoutSplitTree(root: SplitNode): SplitLayout {
   };
   walk(root, { x: 0, y: 0, w: 1, h: 1 });
   return { panes, dividers };
+}
+
+/** The width (or height) of the strip a pane collapses to while a sibling fills the Stage. */
+export const COLLAPSED_RAIL_SIZE = 32;
+
+/** The edge of the split area a collapsed pane's rail hugs. */
+export type CollapsedRailSide = "left" | "right" | "top" | "bottom";
+
+export interface CollapsedRail {
+  /** The panes the rail stands in for, in reading order. */
+  readonly paneIds: readonly string[];
+  readonly side: CollapsedRailSide;
+  /** Px from the area's edge on `side` to this rail's outer edge. */
+  readonly offset: number;
+  /** Px insets on the perpendicular sides at the depth the rail was cut. */
+  readonly crossStart: number;
+  readonly crossEnd: number;
+}
+
+export interface MaximizedCollapseLayout {
+  /** The px that frame the maximized pane's box on each side. */
+  readonly insets: Readonly<{
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+  }>;
+  readonly rails: readonly CollapsedRail[];
+}
+
+/**
+ * Where a maximized Stage puts its collapsed panes: every subtree hanging off
+ * the path from the root to the maximized pane becomes one thin rail on the
+ * side of the split it was cut from, so a collapsed pane keeps a visible
+ * place on the side it came from instead of vanishing. Null when
+ * `maximizedPaneId` is not a leaf of `root`.
+ */
+export function layoutMaximizedCollapse(
+  root: SplitNode,
+  maximizedPaneId: string,
+  railSize: number = COLLAPSED_RAIL_SIZE,
+): MaximizedCollapseLayout | null {
+  const insets = { left: 0, top: 0, right: 0, bottom: 0 };
+  const rails: CollapsedRail[] = [];
+  let node = root;
+  while (node.kind === "split") {
+    const inFirst = containsLeaf(node.first, maximizedPaneId);
+    const inSecond = containsLeaf(node.second, maximizedPaneId);
+    if (inFirst === inSecond) return null;
+    // Row splits cut left from right; column splits cut top from bottom. The
+    // sibling keeps the side it was on, and the path keeps the rest.
+    const side: CollapsedRailSide =
+      node.axis === "row"
+        ? inFirst
+          ? "right"
+          : "left"
+        : inFirst
+          ? "bottom"
+          : "top";
+    rails.push({
+      paneIds: listLeafPaneIds(inFirst ? node.second : node.first),
+      side,
+      offset: insets[side],
+      crossStart: node.axis === "row" ? insets.top : insets.left,
+      crossEnd: node.axis === "row" ? insets.bottom : insets.right,
+    });
+    insets[side] += railSize;
+    node = inFirst ? node.first : node.second;
+  }
+  if (node.paneId !== maximizedPaneId) return null;
+  return { insets, rails };
+}
+
+/** Whether a tree holds `paneId`. */
+function containsLeaf(node: SplitNode, paneId: string): boolean {
+  if (node.kind === "leaf") return node.paneId === paneId;
+  return containsLeaf(node.first, paneId) || containsLeaf(node.second, paneId);
+}
+
+/**
+ * A rail's box, with the same hairline rule as {@link paneBox}: a box gives
+ * up its first pixel on an edge where another box sits before it. Rails on
+ * the start edges (left, top) keep their outer pixel and let the content
+ * inset; rails on the end edges (right, bottom) always have content on their
+ * lead side, so they give that pixel up themselves.
+ */
+function railBox(rail: CollapsedRail, railSize: number): React.CSSProperties {
+  const crossPx = rail.crossStart + (rail.crossStart > 0 ? 1 : 0);
+  const cross = crossPx > 0 ? `${crossPx}px` : 0;
+  const crossSpan = `calc(100% - ${crossPx + rail.crossEnd}px)`;
+  switch (rail.side) {
+    case "left": {
+      const lead = rail.offset + (rail.offset > 0 ? 1 : 0);
+      return {
+        left: lead > 0 ? `${lead}px` : 0,
+        top: cross,
+        width: railSize - (rail.offset > 0 ? 1 : 0),
+        height: crossSpan,
+      };
+    }
+    case "right":
+      return {
+        left: `calc(100% - ${rail.offset + railSize - 1}px)`,
+        top: cross,
+        width: railSize - 1,
+        height: crossSpan,
+      };
+    case "top": {
+      const lead = rail.offset + (rail.offset > 0 ? 1 : 0);
+      return {
+        left: cross,
+        top: lead > 0 ? `${lead}px` : 0,
+        width: crossSpan,
+        height: railSize - (rail.offset > 0 ? 1 : 0),
+      };
+    }
+    case "bottom":
+      return {
+        left: cross,
+        top: `calc(100% - ${rail.offset + railSize - 1}px)`,
+        width: crossSpan,
+        height: railSize - 1,
+      };
+  }
+}
+
+/** The maximized pane's box: the whole area minus the rails that frame it. */
+function maximizedBox(
+  insets: MaximizedCollapseLayout["insets"],
+): React.CSSProperties {
+  const leadX = insets.left + (insets.left > 0 ? 1 : 0);
+  const leadY = insets.top + (insets.top > 0 ? 1 : 0);
+  const widthPx = leadX + insets.right;
+  const heightPx = leadY + insets.bottom;
+  return {
+    left: leadX > 0 ? `${leadX}px` : 0,
+    top: leadY > 0 ? `${leadY}px` : 0,
+    width: widthPx > 0 ? `calc(100% - ${widthPx}px)` : "100%",
+    height: heightPx > 0 ? `calc(100% - ${heightPx}px)` : "100%",
+  };
 }
 
 /** The ratio a divider key asks for, or null for a key the divider ignores. */
@@ -271,6 +419,50 @@ const s = stylex.create({
   },
   dividerDraggingRow: { backgroundSize: "3px 100%", transitionDelay: "0ms" },
   dividerDraggingCol: { backgroundSize: "100% 3px", transitionDelay: "0ms" },
+  // A collapsed pane's rail: the thin strip that keeps saying a pane is
+  // there while a sibling fills the Stage.
+  rail: {
+    position: "absolute",
+    display: "flex",
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "hidden",
+    backgroundColor: tokens.colorSurface,
+  },
+  railColumn: { flexDirection: "column" },
+  railRow: { flexDirection: "row" },
+  railSegment: {
+    flexGrow: 1,
+    flexBasis: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: tokens.space1,
+    minWidth: 0,
+    minHeight: 0,
+    margin: 0,
+    padding: tokens.space1,
+    borderWidth: 0,
+    overflow: "hidden",
+    backgroundColor: "transparent",
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeXs,
+    color: {
+      default: tokens.colorSubtle,
+      ":hover": tokens.colorText,
+      ":focus-visible": tokens.colorText,
+    },
+    cursor: { default: "pointer", ":focus-visible": "pointer" },
+  },
+  railSegmentColumn: { flexDirection: "column" },
+  railLabel: {
+    minWidth: 0,
+    minHeight: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  railLabelVertical: { writingMode: "vertical-rl" },
 });
 
 interface DragState {
@@ -283,7 +475,9 @@ interface DragState {
  * a draggable, keyboard-operable divider; on compact the panes stack behind a
  * switcher (and "Both" for two). Every pane stays mounted in one keyed list,
  * hidden with `display: none` when it is not shown, so switching, maximizing
- * and splitting never throw away a pane's zoom or scroll.
+ * and splitting never throw away a pane's zoom or scroll. While a pane is
+ * maximized, its siblings stay mounted but give their place to a thin rail
+ * that names them, so a collapsed pane is still visible where it was.
  */
 export function SplitTreeRenderer({
   view,
@@ -292,6 +486,7 @@ export function SplitTreeRenderer({
   compactEditing = false,
   onActivatePane,
   onResizeSplit,
+  onRestoreSplit,
   renderPane,
 }: SplitTreeRendererProps) {
   const areaRef = React.useRef<HTMLDivElement>(null);
@@ -305,6 +500,11 @@ export function SplitTreeRenderer({
     view.maximizedPaneId !== null && leafIds.includes(view.maximizedPaneId)
       ? view.maximizedPaneId
       : null;
+  const collapse = React.useMemo(
+    () =>
+      maximized !== null ? layoutMaximizedCollapse(view.root, maximized) : null,
+    [maximized, view.root],
+  );
   const activeId = leafIds.includes(view.activePaneId)
     ? view.activePaneId
     : (leafIds[0] ?? null);
@@ -318,7 +518,10 @@ export function SplitTreeRenderer({
     paneId: string,
     rect: SplitRect,
   ): React.CSSProperties | null => {
-    if (maximized !== null) return paneId === maximized ? FULL : null;
+    if (maximized !== null) {
+      if (paneId !== maximized) return null;
+      return collapse !== null ? maximizedBox(collapse.insets) : FULL;
+    }
     if (!compact) return paneBox(rect);
     if (paneCount === 1) return FULL;
     if (switcherValue !== BOTH) return paneId === activeId ? FULL : null;
@@ -455,6 +658,84 @@ export function SplitTreeRenderer({
             </div>
           );
         })}
+        {collapse !== null && collapse.rails.length > 0
+          ? collapse.rails.map((rail) => {
+              const vertical = rail.side === "left" || rail.side === "right";
+              const shell = stylex.props(
+                s.rail,
+                vertical ? s.railColumn : s.railRow,
+              );
+              const icon =
+                rail.side === "left" ? (
+                  <ChevronsRight size={14} aria-hidden="true" />
+                ) : rail.side === "right" ? (
+                  <ChevronsLeft size={14} aria-hidden="true" />
+                ) : rail.side === "top" ? (
+                  <ChevronsDown size={14} aria-hidden="true" />
+                ) : (
+                  <ChevronsUp size={14} aria-hidden="true" />
+                );
+              return (
+                <div
+                  key={`${rail.side}-${rail.offset}`}
+                  data-stage-collapsed-rail={rail.side}
+                  className={shell.className}
+                  style={{
+                    ...shell.style,
+                    ...railBox(rail, COLLAPSED_RAIL_SIZE),
+                  }}
+                >
+                  {rail.paneIds.map((paneId) => {
+                    const pane = view.panes[paneId];
+                    const leafIndex = leafIds.indexOf(paneId);
+                    const label =
+                      pane && paneLabel
+                        ? paneLabel(pane, leafIndex)
+                        : `Pane ${leafIndex + 1}`;
+                    const segment = stylex.props(
+                      s.railSegment,
+                      vertical && s.railSegmentColumn,
+                    );
+                    const content = (
+                      <>
+                        {icon}
+                        <span
+                          {...stylex.props(
+                            s.railLabel,
+                            vertical && s.railLabelVertical,
+                          )}
+                        >
+                          {label}
+                        </span>
+                      </>
+                    );
+                    return onRestoreSplit ? (
+                      <button
+                        key={paneId}
+                        type="button"
+                        data-stage-collapsed-pane={paneId}
+                        aria-label={t("stage.showPane", { label })}
+                        onClick={onRestoreSplit}
+                        className={segment.className}
+                        style={segment.style}
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      <div
+                        key={paneId}
+                        data-stage-collapsed-pane={paneId}
+                        className={segment.className}
+                        style={segment.style}
+                      >
+                        {content}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })
+          : null}
         {showDividers
           ? layout.dividers.map(({ splitId, axis, ratio, rect }) => {
               const divider = stylex.props(
