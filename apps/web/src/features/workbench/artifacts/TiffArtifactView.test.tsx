@@ -216,7 +216,10 @@ function sizeTo(element: HTMLElement, width: number, height: number): void {
   });
 }
 
-async function openedTiffView(georeferenced?: boolean) {
+async function openedTiffView(
+  georeferenced?: boolean,
+  extra?: { onRequestOpenInStage?: () => void },
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const geoRenderUrl =
     "/api/v1/workspaces/test-space/artifacts/resized-tiff/geo/render";
@@ -253,6 +256,7 @@ async function openedTiffView(georeferenced?: boolean) {
         artifactId="resized-tiff"
         name="Scan"
         onSize={(width, height) => sizes.push([width, height])}
+        onRequestOpenInStage={extra?.onRequestOpenInStage}
       />,
     ),
   );
@@ -376,90 +380,39 @@ describe("TIFF map mode", () => {
   });
 });
 
-describe("fullscreen modal", () => {
-  const expandButton = () =>
-    host.querySelector<HTMLButtonElement>('[aria-label="Open fullscreen"]');
-  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-  const viewers = () =>
-    document.querySelectorAll('section[aria-label="Scan scan"]');
+describe("open in view", () => {
+  const openButton = () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="Open in view"]');
 
-  it("offers Open fullscreen in the card and in map mode", async () => {
-    const { root } = await openedTiffView(true);
+  it("offers Open in view on the card and in map mode", async () => {
+    const onRequestOpenInStage = vi.fn();
+    const { root } = await openedTiffView(true, { onRequestOpenInStage });
     try {
-      const button = expandButton();
+      const button = openButton();
       expect(button).not.toBeNull();
       expect(button?.classList.contains("nodrag")).toBe(true);
       expect(button?.classList.contains("nopan")).toBe(true);
-      expect(dialog()).toBeNull();
+      await act(async () => button?.click());
+      expect(onRequestOpenInStage).toHaveBeenCalledOnce();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
 
       await act(async () =>
         host
           .querySelector<HTMLButtonElement>('[aria-label="Show map"]')!
           .click(),
       );
-      // Map mode hides the zoom controls but keeps the fullscreen button.
+      // Map mode hides the zoom controls but keeps the view button.
       expect(host.querySelector('[aria-label="Zoom in"]')).toBeNull();
-      expect(expandButton()).not.toBeNull();
+      expect(openButton()).not.toBeNull();
     } finally {
       await act(async () => root.unmount());
     }
   });
 
-  it("opens a viewport fill modal hosting a nested viewer with no second fullscreen button", async () => {
-    const { root, sizes, fetchMock } = await openedTiffView();
-    try {
-      await act(async () => expandButton()!.click());
-
-      const popup = dialog();
-      expect(popup).not.toBeNull();
-      expect(popup?.classList.contains("sizeViewport")).toBe(true);
-      expect(popup?.textContent).toContain("Scan");
-      expect(
-        document.querySelector('[data-body-layout="fill"]'),
-      ).not.toBeNull();
-      // The card's viewer and the modal's viewer are both mounted, but only
-      // the card offers the fullscreen button: no nested modals.
-      expect(viewers()).toHaveLength(2);
-      expect(document.querySelectorAll("[data-tiff-viewport]")).toHaveLength(2);
-      expect(
-        document.querySelectorAll('[aria-label="Open fullscreen"]'),
-      ).toHaveLength(1);
-      // The modal's viewer must not report size back to the card's onSize.
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-      expect(sizes).toEqual([[800, 600]]);
-    } finally {
-      await act(async () => root.unmount());
-    }
-  });
-
-  it("closes through the dialog Close button and unmounts the fullscreen viewer", async () => {
+  it("hides the button when the card is not asked to open in the view", async () => {
     const { root } = await openedTiffView();
     try {
-      await act(async () => expandButton()!.click());
-      expect(viewers()).toHaveLength(2);
-
-      const close = document.querySelector<HTMLButtonElement>(
-        'button[aria-label="Close"]',
-      );
-      expect(close).not.toBeNull();
-      await act(async () => close!.click());
-
-      expect(dialog()).toBeNull();
-      expect(viewers()).toHaveLength(1);
-      expect(expandButton()).not.toBeNull();
-    } finally {
-      await act(async () => root.unmount());
-    }
-  });
-
-  it("renders no fullscreen button when mounted inside a modal", async () => {
-    const { root } = await openedTiffView();
-    try {
-      await act(async () => expandButton()!.click());
-      const popup = dialog();
-      expect(
-        popup?.querySelectorAll('[aria-label="Open fullscreen"]'),
-      ).toHaveLength(0);
+      expect(openButton()).toBeNull();
     } finally {
       await act(async () => root.unmount());
     }
@@ -1015,6 +968,7 @@ it("shares one edit session across the card and fullscreen and saves a derived a
   document.body.append(host);
   const root = createRoot(host);
   const saved = vi.fn();
+  const onRequestOpenInStage = vi.fn();
 
   function Harness() {
     const [editing, setEditing] = useState(false);
@@ -1029,19 +983,16 @@ it("shares one edit session across the card and fullscreen and saves a derived a
         editing={editing}
         onEditingChange={setEditing}
         onSaveArtifact={saved}
+        onRequestOpenInStage={onRequestOpenInStage}
         EditControls={({
           state,
           dispatch,
-          inModal,
           shortcutsActive,
           saving,
           error,
           onSave,
         }) => (
-          <div
-            data-test-controls={inModal ? "modal" : "inline"}
-            data-shortcuts={shortcutsActive}
-          >
+          <div data-test-controls="inline" data-shortcuts={shortcutsActive}>
             <span>{state.payload.regions[0]?.reading?.text}</span>
             <button
               onClick={() =>
@@ -1104,21 +1055,12 @@ it("shares one edit session across the card and fullscreen and saves a derived a
     const inline = host.querySelector('[data-test-controls="inline"]');
     expect(inline?.getAttribute("data-shortcuts")).toBe("true");
 
-    await act(() => button(host, "Open fullscreen").click());
-    const modal = document.querySelector('[role="dialog"]');
-    if (!modal) throw new Error("Missing fullscreen viewer");
-    await openViewer(modal, 2);
-    expect(
-      modal
-        .querySelector('[data-test-controls="modal"]')
-        ?.getAttribute("data-shortcuts"),
-    ).toBe("true");
-    expect(inline?.getAttribute("data-shortcuts")).toBe("false");
-    await act(() => button(modal, "Correct reading").click());
+    await act(() => button(host, "Correct reading").click());
     expect(inline?.textContent).toContain("Corrected");
-    await act(() => button(modal, "Close").click());
-
-    expect(inline?.getAttribute("data-shortcuts")).toBe("true");
+    await act(() => button(host, "Open in view").click());
+    expect(onRequestOpenInStage).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(open.viewerStart).toHaveBeenCalledTimes(1);
     expect(button(host, "Save").disabled).toBe(false);
     await act(() => button(host, "Save").click());
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(

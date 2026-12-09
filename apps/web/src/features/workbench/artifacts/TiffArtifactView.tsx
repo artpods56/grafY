@@ -26,7 +26,6 @@ import {
   type ImageInfo,
 } from "@/lib/api/images";
 import { tokens } from "@/lib/stylex/tokens.stylex";
-import { WorkbenchModal } from "../authoring/WorkbenchModal";
 import {
   TiffWindowSelector,
   type TiffWindowSelection,
@@ -151,14 +150,6 @@ const s = stylex.create({
     fontSize: tokens.fontSizeXs,
     padding: 6,
   },
-  // The fullscreen modal's body host: the viewer fills it edge to edge.
-  fullscreenHost: {
-    position: "relative",
-    width: "100%",
-    height: "100%",
-    minHeight: 0,
-    flex: 1,
-  },
 });
 
 export function imageFailure(status: number): string {
@@ -179,7 +170,6 @@ export interface TiffRegionEditorSession {
   readonly dispatch: React.Dispatch<TiffTextRegionsEditorAction>;
   readonly onStartEdit: () => void;
   readonly renderControls?: (ctx: {
-    inModal: boolean;
     shortcutsActive: boolean;
   }) => React.ReactNode;
 }
@@ -302,9 +292,7 @@ export function TiffArtifactView({
   outdatedNotice,
   selection,
   onSize,
-  inModal = false,
-  initialPage,
-  onPageChange,
+  onRequestOpenInStage,
   regionEditor,
 }: {
   workspaceId: string;
@@ -319,80 +307,38 @@ export function TiffArtifactView({
   selection?: TiffWindowSelection;
   /** The page's pixel size, once its tile pyramid describes it. */
   onSize?: (width: number, height: number) => void;
-  /** True inside a fullscreen modal: no nested fullscreen button or modal. */
-  inModal?: boolean;
-  /** The page to open on; a fullscreen copy also follows later changes. */
-  initialPage?: number;
-  /** Called whenever the viewer pages, so a fullscreen copy can sync its card. */
-  onPageChange?: (page: number) => void;
+  /**
+   * Opens this scan in the Stage. Shown on a canvas card, and omitted in a pane,
+   * which already is the view.
+   */
+  onRequestOpenInStage?: () => void;
   regionEditor?: TiffRegionEditorSession;
 }) {
-  const [pageState, setPageState] = useState({
-    source: initialPage,
-    page: initialPage ?? 0,
-  });
-  // A fullscreen copy is handed the card's page as `initialPage` and reports
-  // its own paging back through `onPageChange`, so the two views follow each
-  // other: adopt a changed `initialPage` while rendering, the same way the
-  // rest of the workbench adopts a changed prop.
-  if (initialPage !== pageState.source) {
-    setPageState({ source: initialPage, page: initialPage ?? 0 });
-  }
-  const page = selection?.window.page ?? overlay?.page ?? pageState.page;
+  const [pageState, setPageState] = useState(0);
+  const page = selection?.window.page ?? overlay?.page ?? pageState;
   const [attempt, setAttempt] = useState(0);
-  const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const changePage = (next: number) => {
     if (selection) selection.onChange({ ...selection.window, page: next });
-    else {
-      setPageState((previous) => ({ source: previous.source, page: next }));
-      onPageChange?.(next);
-    }
+    else setPageState(next);
   };
   return (
-    <>
-      <TiffPage
-        key={`${workspaceId}:${artifactId}:${page}:${attempt}`}
-        artifactId={artifactId}
-        path={imagePath(workspaceId, artifactId)}
-        page={page}
-        name={name}
-        onPage={changePage}
-        overlay={overlay?.page === page ? overlay : undefined}
-        outdatedNotice={outdatedNotice}
-        selection={selection}
-        regionEditor={regionEditor}
-        inModal={inModal}
-        shortcutsActive={!fullscreenOpen}
-        allowPageChange={Boolean(selection || !overlay)}
-        onSize={onSize}
-        onRetry={() => setAttempt(attempt + 1)}
-        onOpenFullscreen={inModal ? undefined : () => setFullscreenOpen(true)}
-      />
-      {!inModal && fullscreenOpen ? (
-        <WorkbenchModal
-          open={fullscreenOpen}
-          onOpenChange={setFullscreenOpen}
-          title={name}
-          size="viewport"
-          bodyLayout="fill"
-        >
-          <div {...stylex.props(s.fullscreenHost)}>
-            <TiffArtifactView
-              workspaceId={workspaceId}
-              artifactId={artifactId}
-              name={name}
-              overlay={overlay}
-              outdatedNotice={outdatedNotice}
-              selection={selection}
-              regionEditor={regionEditor}
-              inModal
-              initialPage={page}
-              onPageChange={changePage}
-            />
-          </div>
-        </WorkbenchModal>
-      ) : null}
-    </>
+    <TiffPage
+      key={`${workspaceId}:${artifactId}:${page}:${attempt}`}
+      artifactId={artifactId}
+      path={imagePath(workspaceId, artifactId)}
+      page={page}
+      name={name}
+      onPage={changePage}
+      overlay={overlay?.page === page ? overlay : undefined}
+      outdatedNotice={outdatedNotice}
+      selection={selection}
+      regionEditor={regionEditor}
+      shortcutsActive
+      allowPageChange={Boolean(selection || !overlay)}
+      onSize={onSize}
+      onRetry={() => setAttempt(attempt + 1)}
+      onRequestOpenInStage={onRequestOpenInStage}
+    />
   );
 }
 
@@ -408,9 +354,8 @@ function TiffPage({
   selection,
   allowPageChange,
   onSize,
-  onOpenFullscreen,
+  onRequestOpenInStage,
   regionEditor,
-  inModal,
   shortcutsActive,
 }: {
   artifactId: string;
@@ -424,9 +369,8 @@ function TiffPage({
   outdatedNotice?: string;
   selection?: TiffWindowSelection;
   allowPageChange: boolean;
-  onOpenFullscreen?: () => void;
+  onRequestOpenInStage?: () => void;
   regionEditor?: TiffRegionEditorSession;
-  inModal: boolean;
   shortcutsActive: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -872,7 +816,7 @@ function TiffPage({
               state={regionState}
               dispatch={regionDispatch}
             />
-            {regionEditor?.renderControls?.({ inModal, shortcutsActive })}
+            {regionEditor?.renderControls?.({ shortcutsActive })}
           </>
         )}
       {!showMap && editableSelection && info && opened && loaded && (
@@ -920,16 +864,16 @@ function TiffPage({
               {showMap ? <ImageIcon size={14} /> : <MapIcon size={14} />}
             </IconButton>
           )}
-          {onOpenFullscreen && (
+          {onRequestOpenInStage ? (
             <IconButton
               size="2xs"
-              label="Open fullscreen"
+              label="Open in view"
               className="nodrag nopan"
-              onClick={onOpenFullscreen}
+              onClick={onRequestOpenInStage}
             >
               <Maximize2 size={14} />
             </IconButton>
-          )}
+          ) : null}
           {!showMap && (
             <>
               <IconButton

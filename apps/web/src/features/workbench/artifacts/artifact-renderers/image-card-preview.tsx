@@ -588,9 +588,8 @@ function FocusedImageViewport({
  * Canvas plate for preview kind `image`.
  *
  * `ArtifactPreview` calls this with fields the scene already stored on the
- * surface. When `focused` is true (inside `CellFocusView`), it fits the full
- * image in the pane and enables independent zoom and pan without scaling card
- * chrome.
+ * surface. When `focused` is true, it fits the full image in the pane and
+ * enables independent zoom and pan without scaling card chrome.
  */
 export function ImageCardPreview({
   imageUrl,

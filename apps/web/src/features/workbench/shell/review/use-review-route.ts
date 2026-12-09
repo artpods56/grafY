@@ -9,8 +9,8 @@ import {
   type HistoryParamWriter,
 } from "@/lib/url/history-param";
 
-import { FOCUS_PARAM } from "../../cell-canvas/card-focus";
 import {
+  FOCUS_PARAM,
   REVIEW_COMPARE_PARAM,
   REVIEW_HISTORY_PARAM,
   REVIEW_ITEM_PARAM,

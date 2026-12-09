@@ -1,0 +1,416 @@
+"use client";
+
+import * as React from "react";
+
+import { createUuid } from "../../authoring/uuid";
+import {
+  reduceStage,
+  type StageAction,
+  type StageEffect,
+  type StageState,
+} from "./stage-layout-reducer";
+import { parseStageUrl, serializeStageUrl } from "./stage-route";
+import {
+  MAX_STAGE_PANES,
+  type PaneSource,
+  type SplitAxis,
+  type StageCoordinator,
+  type StageView,
+} from "./stage-types";
+import { useStageRoute } from "./use-stage-route";
+
+export interface UseStageSessionOptions {
+  readonly knownNodeIds: ReadonlySet<string>;
+  readonly knownCardIds: ReadonlySet<string>;
+  /** True once the active Graph document has loaded (prevents pruning before nodes/cards exist). */
+  readonly graphReady: boolean;
+  /** Optional classifier for legacy `?focus=<id>` URLs. */
+  readonly resolveLegacyFocusKind?: (id: string) => "card" | "node";
+  /** Called when a deep-linked URL pointed to a missing step/card and Stage closed. */
+  readonly onMissingTarget?: () => void;
+}
+
+export interface OpenPairOptions {
+  readonly axis?: SplitAxis;
+  readonly ratio?: number;
+  readonly coordinator?: StageCoordinator | null;
+  readonly title?: string;
+}
+
+export interface SequenceReviewTarget {
+  readonly nodeId: string;
+  readonly port: string;
+  readonly itemIndex?: number;
+  readonly compare?: string | null;
+  readonly history?: string | null;
+}
+
+export interface StageSession {
+  readonly view: StageView | null;
+  readonly lastView: StageView | null;
+  readonly isOpen: boolean;
+  openSingle(source: PaneSource, title?: string): void;
+  openPair(
+    first: PaneSource,
+    second: PaneSource,
+    options?: OpenPairOptions,
+  ): void;
+  openSequenceReview(target: SequenceReviewTarget): void;
+  openCardsOrNodes(sources: readonly PaneSource[]): void;
+  splitPane(targetPaneId: string, axis: SplitAxis, newSource: PaneSource): void;
+  closePane(paneId: string): void;
+  setSplitRatio(splitId: string, ratio: number): void;
+  toggleMaximize(paneId: string): void;
+  activatePane(paneId: string): void;
+  setPaneSource(paneId: string, source: PaneSource): void;
+  setPaneMode(paneId: string, mode: string | null): void;
+  swapPanes(a: string, b: string): void;
+  setCoordinator(coordinator: StageCoordinator | null): void;
+  closeStage(): void;
+  /** True when `lastView` existed and reopened. False tells Workbench to open a default view. */
+  reopenLast(): boolean;
+  /** Closes Stage and drops `lastView`. A Graph switch uses this. */
+  dismissStage(): void;
+}
+
+/** The URL serialization of a view. Split ratios and pane ids are not part of it. */
+function stageUrlKey(view: StageView | null): string {
+  const params = serializeStageUrl(view);
+  return Object.keys(params)
+    .sort()
+    .map((key) => `${key}=${params[key] ?? ""}`)
+    .join("&");
+}
+
+/**
+ * Take `urlView` as the open stage. A matching serialization keeps the
+ * in-memory view, so a URL this hook just wrote does not reset pane ids.
+ * Closing from the outside remembers the view, the same as `close_stage`.
+ */
+function ignoreEffect(_effect: StageEffect): void {}
+
+function adoptUrl(prev: StageState, urlView: StageView | null): StageState {
+  if (stageUrlKey(prev.view) === stageUrlKey(urlView)) return prev;
+  if (urlView === null) return { view: null, lastView: prev.view };
+  return { view: urlView, lastView: prev.lastView };
+}
+
+/**
+ * React adapter for `reduceStage` and `useStageRoute`.
+ *
+ * User actions run the reducer and its `sync_url` effect. A browser Back or
+ * Forward, or any other search change, replaces the open view only when the
+ * URL serialization differs, and that adoption does not write the URL again.
+ * Pruning waits until `graphReady` and never runs in an effect, so a missing
+ * target cannot bounce the stage back open before the URL catches up.
+ */
+export function useStageSession(options: UseStageSessionOptions): StageSession {
+  const {
+    knownNodeIds,
+    knownCardIds,
+    graphReady,
+    resolveLegacyFocusKind,
+    onMissingTarget,
+  } = options;
+
+  const route = useStageRoute(resolveLegacyFocusKind);
+  const urlView = route.urlView;
+  const urlKey = stageUrlKey(urlView);
+
+  const [state, setState] = React.useState<StageState>(() => ({
+    view: urlView,
+    lastView: null,
+  }));
+  const [trackedUrlKey, setTrackedUrlKey] = React.useState(urlKey);
+  const [popEpoch, setPopEpoch] = React.useState(0);
+  const [appliedPop, setAppliedPop] = React.useState(0);
+  const [missingEpoch, setMissingEpoch] = React.useState(0);
+
+  let nextState = state;
+  let nextTracked = trackedUrlKey;
+  let nextAppliedPop = appliedPop;
+  let reportMissing = false;
+
+  if (urlKey !== trackedUrlKey) {
+    nextTracked = urlKey;
+    nextState = adoptUrl(nextState, urlView);
+  }
+  if (popEpoch !== appliedPop) {
+    nextAppliedPop = popEpoch;
+    nextState = adoptUrl(nextState, urlView);
+  }
+  if (graphReady && nextState.view !== null) {
+    const open = nextState;
+    const pruned = reduceStage(
+      open,
+      { kind: "prune_missing", knownNodeIds, knownCardIds },
+      ignoreEffect,
+    );
+    if (pruned !== open) {
+      nextState = pruned;
+      reportMissing = pruned.view === null;
+    }
+  }
+
+  if (nextTracked !== trackedUrlKey) setTrackedUrlKey(nextTracked);
+  if (nextAppliedPop !== appliedPop) setAppliedPop(nextAppliedPop);
+  if (nextState !== state) setState(nextState);
+  if (reportMissing) setMissingEpoch((epoch) => epoch + 1);
+
+  const stateRef = React.useRef(state);
+  const syncRef = React.useRef(route.syncView);
+  const dismissRef = React.useRef(route.dismiss);
+  const onMissingRef = React.useRef(onMissingTarget);
+  const resolveRef = React.useRef(resolveLegacyFocusKind);
+  const syncedKeyRef = React.useRef<string | null>(null);
+
+  React.useLayoutEffect(() => {
+    stateRef.current = state;
+    syncRef.current = route.syncView;
+    dismissRef.current = route.dismiss;
+    onMissingRef.current = onMissingTarget;
+    resolveRef.current = resolveLegacyFocusKind;
+  }, [
+    onMissingTarget,
+    resolveLegacyFocusKind,
+    route.dismiss,
+    route.syncView,
+    state,
+  ]);
+
+  React.useEffect(() => {
+    const onPop = () => setPopEpoch((epoch) => epoch + 1);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  React.useEffect(() => {
+    const stateKey = stageUrlKey(state.view);
+    if (syncedKeyRef.current === stateKey) return;
+    const live = parseStageUrl(
+      new URL(window.location.href).searchParams,
+      resolveRef.current,
+    );
+    if (stageUrlKey(live) === stateKey) {
+      syncedKeyRef.current = stateKey;
+      return;
+    }
+    syncedKeyRef.current = stateKey;
+    syncRef.current(state.view);
+  }, [state.view]);
+
+  React.useEffect(() => {
+    if (missingEpoch === 0) return;
+    onMissingRef.current?.();
+  }, [missingEpoch]);
+
+  const dispatch = React.useCallback((action: StageAction) => {
+    const effects: StageEffect[] = [];
+    const prev = stateRef.current;
+    const next = reduceStage(prev, action, (effect) => {
+      effects.push(effect);
+    });
+    stateRef.current = next;
+    if (next !== prev) setState(next);
+    for (const effect of effects) {
+      if (effect.kind !== "sync_url") {
+        const exhaustive: never = effect.kind;
+        return exhaustive;
+      }
+      syncedKeyRef.current = stageUrlKey(effect.view);
+      syncRef.current(effect.view);
+    }
+  }, []);
+
+  const stampTitle = React.useCallback(
+    (title: string | undefined) => {
+      if (title === undefined) return;
+      const view = stateRef.current.view;
+      if (!view || view.title === title) return;
+      dispatch({ kind: "open_view", view: { ...view, title } });
+    },
+    [dispatch],
+  );
+
+  const openSingle = React.useCallback(
+    (source: PaneSource, title?: string) => {
+      dispatch({
+        kind: "open_single",
+        source,
+        paneId: createUuid(),
+        viewId: createUuid(),
+      });
+      stampTitle(title);
+    },
+    [dispatch, stampTitle],
+  );
+
+  const openPair = React.useCallback(
+    (first: PaneSource, second: PaneSource, options?: OpenPairOptions) => {
+      dispatch({
+        kind: "open_pair",
+        first,
+        second,
+        axis: options?.axis,
+        ratio: options?.ratio,
+        coordinator: options?.coordinator,
+        paneIds: [createUuid(), createUuid()],
+        splitId: createUuid(),
+        viewId: createUuid(),
+      });
+      stampTitle(options?.title);
+    },
+    [dispatch, stampTitle],
+  );
+
+  const openSequenceReview = React.useCallback(
+    (target: SequenceReviewTarget) => {
+      dispatch({
+        kind: "open_pair",
+        first: { kind: "review-slot", role: "source" },
+        second: { kind: "review-slot", role: "output" },
+        axis: "row",
+        paneIds: [createUuid(), createUuid()],
+        splitId: createUuid(),
+        viewId: createUuid(),
+        coordinator: {
+          kind: "sequence-review",
+          nodeId: target.nodeId,
+          port: target.port,
+          itemIndex: target.itemIndex ?? 0,
+          compare: target.compare ?? null,
+          history: target.history ?? null,
+        },
+      });
+    },
+    [dispatch],
+  );
+
+  const splitPane = React.useCallback(
+    (targetPaneId: string, axis: SplitAxis, newSource: PaneSource) => {
+      dispatch({
+        kind: "split_pane",
+        targetPaneId,
+        axis,
+        newSource,
+        newPaneId: createUuid(),
+        splitId: createUuid(),
+      });
+    },
+    [dispatch],
+  );
+
+  const openCardsOrNodes = React.useCallback(
+    (sources: readonly PaneSource[]) => {
+      const limited = sources.slice(0, MAX_STAGE_PANES);
+      const first = limited[0];
+      if (first === undefined) return;
+      if (limited.length === 1) {
+        openSingle(first);
+        return;
+      }
+      const second = limited[1];
+      if (second === undefined) return;
+      const firstId = createUuid();
+      const secondId = createUuid();
+      dispatch({
+        kind: "open_pair",
+        first,
+        second,
+        paneIds: [firstId, secondId],
+        splitId: createUuid(),
+        viewId: createUuid(),
+      });
+      let previousId = secondId;
+      for (const source of limited.slice(2)) {
+        const newPaneId = createUuid();
+        dispatch({
+          kind: "split_pane",
+          targetPaneId: previousId,
+          axis: "row",
+          newSource: source,
+          newPaneId,
+          splitId: createUuid(),
+        });
+        previousId = newPaneId;
+      }
+    },
+    [dispatch, openSingle],
+  );
+
+  const closePane = React.useCallback(
+    (paneId: string) => dispatch({ kind: "close_pane", paneId }),
+    [dispatch],
+  );
+  const setSplitRatio = React.useCallback(
+    (splitId: string, ratio: number) =>
+      dispatch({ kind: "set_split_ratio", splitId, ratio }),
+    [dispatch],
+  );
+  const toggleMaximize = React.useCallback(
+    (paneId: string) => dispatch({ kind: "toggle_maximize", paneId }),
+    [dispatch],
+  );
+  const activatePane = React.useCallback(
+    (paneId: string) => dispatch({ kind: "activate_pane", paneId }),
+    [dispatch],
+  );
+  const setPaneSource = React.useCallback(
+    (paneId: string, source: PaneSource) =>
+      dispatch({ kind: "set_pane_source", paneId, source }),
+    [dispatch],
+  );
+  const setPaneMode = React.useCallback(
+    (paneId: string, mode: string | null) =>
+      dispatch({ kind: "set_pane_mode", paneId, mode }),
+    [dispatch],
+  );
+  const swapPanes = React.useCallback(
+    (a: string, b: string) => dispatch({ kind: "swap_panes", a, b }),
+    [dispatch],
+  );
+  const setCoordinator = React.useCallback(
+    (coordinator: StageCoordinator | null) =>
+      dispatch({ kind: "set_coordinator", coordinator }),
+    [dispatch],
+  );
+  const closeStage = React.useCallback(
+    () => dispatch({ kind: "close_stage" }),
+    [dispatch],
+  );
+  const reopenLast = React.useCallback(() => {
+    const current = stateRef.current;
+    if (current.view !== null || current.lastView === null) return false;
+    dispatch({ kind: "reopen_last" });
+    return true;
+  }, [dispatch]);
+  const dismissStage = React.useCallback(() => {
+    const cleared: StageState = { view: null, lastView: null };
+    stateRef.current = cleared;
+    syncedKeyRef.current = stageUrlKey(null);
+    setState(cleared);
+    dismissRef.current();
+  }, []);
+
+  return {
+    view: state.view,
+    lastView: state.lastView,
+    isOpen: state.view !== null,
+    openSingle,
+    openPair,
+    openSequenceReview,
+    openCardsOrNodes,
+    splitPane,
+    closePane,
+    setSplitRatio,
+    toggleMaximize,
+    activatePane,
+    setPaneSource,
+    setPaneMode,
+    swapPanes,
+    setCoordinator,
+    closeStage,
+    reopenLast,
+    dismissStage,
+  };
+}

@@ -74,7 +74,7 @@ describe("tParts", () => {
   });
 
   it("returns one text part for a plain message", () => {
-    expect(tParts("mode.review")).toEqual([{ text: "Review" }]);
+    expect(tParts("mode.view")).toEqual([{ text: "View" }]);
   });
 });
 

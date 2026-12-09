@@ -17,19 +17,19 @@ function radio(name: string): HTMLElement {
 }
 
 describe("ModeSwitch", () => {
-  it("shows Canvas | Review in a Mode group with the current mode checked", () => {
+  it("shows Canvas | View in a Mode group with the current mode checked", () => {
     render(<ModeSwitch mode="canvas" onChange={() => undefined} />);
     expect(
       document.querySelector('[role="radiogroup"]')?.getAttribute("aria-label"),
     ).toBe("Mode");
     expect(radio("Canvas").getAttribute("aria-checked")).toBe("true");
-    expect(radio("Review").getAttribute("aria-checked")).toBe("false");
+    expect(radio("View").getAttribute("aria-checked")).toBe("false");
   });
 
   it("asks for the other mode", () => {
     const onChange = vi.fn();
     render(<ModeSwitch mode="canvas" onChange={onChange} />);
-    click(radio("Review"));
-    expect(onChange).toHaveBeenCalledWith("review");
+    click(radio("View"));
+    expect(onChange).toHaveBeenCalledWith("view");
   });
 });

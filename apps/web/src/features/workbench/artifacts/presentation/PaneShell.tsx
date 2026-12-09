@@ -10,6 +10,10 @@ import { PaneChromeProvider, samePaneChromeSlots } from "./pane-chrome-context";
 import { PaneInspectorDrawer } from "./PaneInspectorDrawer";
 import { PaneToolRail } from "./PaneToolRail";
 import { PaneViewportBar } from "./PaneViewportBar";
+import {
+  paneWindowControls,
+  type PaneWindowControlActions,
+} from "./pane-window-controls";
 
 const s = stylex.create({
   pane: {
@@ -156,8 +160,18 @@ export interface PaneShellProps {
   headerLeading: React.ReactNode;
   /** A quiet note after the title: a version, a type, a count. */
   headerMeta?: React.ReactNode;
-  /** The pane's own controls at the right end: split, close. */
+  /** The pane's own controls at the right end, before the window controls. */
   headerActions?: React.ReactNode;
+  /** The pane fills the Stage. The maximize control then reads Restore. */
+  maximized?: boolean;
+  /** Opens a pane to the right. Absent when the Stage already has four. */
+  onSplitRight?: () => void;
+  /** Opens a pane below. Absent when the Stage already has four. */
+  onSplitDown?: () => void;
+  /** Maximizes this pane, or restores the split when it already fills the Stage. */
+  onToggleMaximize?: () => void;
+  /** Closes this pane. The last pane closes the Stage. */
+  onClose?: () => void;
   /** The pane keys go to. Draw it only when two or more panes are open. */
   active?: boolean;
   /** A press or focus anywhere in the pane. */
@@ -198,6 +212,11 @@ export function PaneShell({
   headerLeading,
   headerMeta,
   headerActions,
+  maximized = false,
+  onSplitRight,
+  onSplitDown,
+  onToggleMaximize,
+  onClose,
   active = false,
   onActivate,
   ariaLabel,
@@ -216,8 +235,22 @@ export function PaneShell({
   }, []);
 
   const { headerTools, subHeader, toolRail, inspector, viewportBar } = slots;
+  const windowActions = paneWindowControls({
+    maximized,
+    onSplitRight,
+    onSplitDown,
+    onToggleMaximize,
+    onClose,
+  } satisfies PaneWindowControlActions);
+  const actions =
+    headerActions != null || windowActions != null ? (
+      <>
+        {headerActions}
+        {windowActions}
+      </>
+    ) : null;
   const hasTools = headerTools != null;
-  const hasActions = headerActions != null;
+  const hasActions = actions != null;
 
   return (
     <section
@@ -250,7 +283,7 @@ export function PaneShell({
         ) : null}
         {hasActions ? (
           <div {...stylex.props(s.actions, !hasTools && s.actionsAlone)}>
-            {headerActions}
+            {actions}
           </div>
         ) : null}
       </header>

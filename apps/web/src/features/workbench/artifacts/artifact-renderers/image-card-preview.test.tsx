@@ -125,7 +125,7 @@ describe("ImageCardPreview", () => {
     const img = host.querySelector<HTMLImageElement>("img");
     if (!viewport || !img) throw new Error("Missing focused image viewport");
 
-    // Simulate a card scaled 1.5x by CellFocusView.
+    // A pane that has scaled the card 1.5x.
     stubViewportGeometry(viewport, {
       clientWidth: 800,
       clientHeight: 500,

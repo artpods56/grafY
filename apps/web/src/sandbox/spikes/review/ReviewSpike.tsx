@@ -9,7 +9,13 @@ import {
   CARD_TEXT_VALUE_BYTES,
   cardTextKey,
 } from "@/features/workbench/artifacts/artifact-renderers/card-text";
-import { ReviewMode } from "@/features/workbench/shell/review/ReviewMode";
+import { SequenceReviewBridge } from "@/features/workbench/shell/stage/SequenceReviewBridge";
+import {
+  INITIAL_STAGE_STATE,
+  reduceStage,
+  type StageAction,
+} from "@/features/workbench/shell/stage/stage-layout-reducer";
+import type { StageView } from "@/features/workbench/shell/stage/stage-types";
 import {
   initialReviewState,
   reviewReducer,
@@ -165,11 +171,48 @@ function useFixtureView(): ReviewView {
   };
 }
 
+const INITIAL_SPIKE_STAGE_VIEW: StageView = {
+  id: "review-spike",
+  root: {
+    kind: "split",
+    id: "s0",
+    axis: "row",
+    ratio: 0.5,
+    first: { kind: "leaf", paneId: "p0" },
+    second: { kind: "leaf", paneId: "p1" },
+  },
+  panes: {
+    p0: { id: "p0", source: { kind: "review-slot", role: "source" } },
+    p1: { id: "p1", source: { kind: "review-slot", role: "output" } },
+  },
+  activePaneId: "p1",
+  maximizedPaneId: null,
+  coordinator: {
+    kind: "sequence-review",
+    nodeId: "read",
+    port: "text",
+    itemIndex: 0,
+    compare: null,
+    history: null,
+  },
+};
+
 /** Review's reader over fixture pages, on a desk and on a phone. */
 export function ReviewSpike() {
   const [size, setSize] = React.useState("desk");
+  const [stageState, setStageState] = React.useState(() =>
+    reduceStage(
+      INITIAL_STAGE_STATE,
+      { kind: "open_view", view: INITIAL_SPIKE_STAGE_VIEW },
+      () => undefined,
+    ),
+  );
+  const dispatchStage = React.useCallback((action: StageAction) => {
+    setStageState((current) => reduceStage(current, action, () => undefined));
+  }, []);
   const view = useFixtureView();
   const compact = size === "phone";
+  const stageView = stageState.view ?? INITIAL_SPIKE_STAGE_VIEW;
   return (
     <SWRConfig value={{ fallback }}>
       <div {...stylex.props(s.root)}>
@@ -183,7 +226,38 @@ export function ReviewSpike() {
           onValueChange={setSize}
         />
         <div {...stylex.props(s.stage, compact && s.phone)}>
-          <ReviewMode view={view} compact={compact} onBack={() => undefined} />
+          <SequenceReviewBridge
+            reviewView={view}
+            stageView={stageView}
+            compact={compact}
+            options={[]}
+            onBack={() => undefined}
+            onToggleMaximize={(paneId) =>
+              dispatchStage({ kind: "toggle_maximize", paneId })
+            }
+            onActivatePane={(paneId) =>
+              dispatchStage({ kind: "activate_pane", paneId })
+            }
+            onResizeSplit={(splitId, ratio) =>
+              dispatchStage({ kind: "set_split_ratio", splitId, ratio })
+            }
+            onSplitPane={(paneId, axis, source) =>
+              dispatchStage({
+                kind: "split_pane",
+                targetPaneId: paneId,
+                axis,
+                newSource: source,
+                newPaneId: `p-${Date.now()}`,
+                splitId: `s-${Date.now()}`,
+              })
+            }
+            onClosePane={(paneId) =>
+              dispatchStage({ kind: "close_pane", paneId })
+            }
+            onSetSource={(paneId, source) =>
+              dispatchStage({ kind: "set_pane_source", paneId, source })
+            }
+          />
         </div>
       </div>
     </SWRConfig>

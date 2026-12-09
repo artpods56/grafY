@@ -7,7 +7,8 @@ import type { ArtifactRef } from "@/lib/api";
 
 import { button, cleanup, click, render } from "../dialogs/test-render";
 import { stripWindow, STRIP_SLOT } from "./PagesStrip";
-import { ReviewMode } from "./ReviewMode";
+import { SequenceReviewBridge } from "../stage/SequenceReviewBridge";
+import type { StageView } from "../stage/stage-types";
 import {
   initialReviewState,
   reviewReducer,
@@ -110,6 +111,57 @@ function press(key: string) {
   React.act(() => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
+}
+
+function ReviewMode({
+  view,
+  compact,
+  onBack,
+}: {
+  view: ReviewView;
+  compact: boolean;
+  onBack: () => void;
+}) {
+  const stageView: StageView = {
+    id: "review-test",
+    root: {
+      kind: "split",
+      id: "s0",
+      axis: "row",
+      ratio: 0.5,
+      first: { kind: "leaf", paneId: "p0" },
+      second: { kind: "leaf", paneId: "p1" },
+    },
+    panes: {
+      p0: { id: "p0", source: { kind: "review-slot", role: "source" } },
+      p1: { id: "p1", source: { kind: "review-slot", role: "output" } },
+    },
+    activePaneId: "p1",
+    maximizedPaneId: null,
+    coordinator: {
+      kind: "sequence-review",
+      nodeId: view.current?.nodeId ?? "read",
+      port: view.current?.port ?? "text",
+      itemIndex: view.state.index,
+      compare: view.compare?.on ? "previous" : null,
+      history: null,
+    },
+  };
+  return (
+    <SequenceReviewBridge
+      reviewView={view}
+      stageView={stageView}
+      compact={compact}
+      options={[]}
+      onBack={onBack}
+      onToggleMaximize={() => undefined}
+      onActivatePane={() => undefined}
+      onResizeSplit={() => undefined}
+      onSplitPane={() => undefined}
+      onClosePane={() => undefined}
+      onSetSource={() => undefined}
+    />
+  );
 }
 
 describe("ReviewMode", () => {

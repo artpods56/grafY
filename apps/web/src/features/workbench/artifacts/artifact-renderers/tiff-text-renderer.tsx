@@ -122,6 +122,7 @@ export function TiffTextArtifact({
   EditControls = TiffRegionsEditControls,
   placeholder,
   viewportProps,
+  onRequestOpenInStage,
 }: {
   /** The result to draw, or null while its producer has none that is current. */
   url: string | null;
@@ -144,6 +145,8 @@ export function TiffTextArtifact({
   viewportProps?: React.ComponentProps<"div"> & {
     "data-cell-interactive-viewport"?: string;
   };
+  /** Opens the scan in the Stage. A pane leaves this unset. */
+  onRequestOpenInStage?: () => void;
 }) {
   // The previous result keeps the scan, and so the zoom and pan, while the next
   // one is on its way.
@@ -219,12 +222,11 @@ export function TiffTextArtifact({
           state,
           dispatch: dispatchEdit,
           onStartEdit: () => onEditingChange(true),
-          renderControls: ({ inModal, shortcutsActive }) =>
+          renderControls: ({ shortcutsActive }) =>
             state && (
               <EditControls
                 state={state}
                 dispatch={dispatchEdit}
-                inModal={inModal}
                 shortcutsActive={shortcutsActive}
                 saving={activeSession?.kind === "saving"}
                 error={
@@ -271,6 +273,7 @@ export function TiffTextArtifact({
         selection={activeSession ? undefined : linkedWindow?.selection}
         regionEditor={regionEditor}
         onSize={onSize}
+        onRequestOpenInStage={onRequestOpenInStage}
       />
     </div>
   );

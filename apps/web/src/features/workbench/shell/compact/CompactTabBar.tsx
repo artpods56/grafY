@@ -12,7 +12,7 @@ import { PANEL_MODULES, type PanelView } from "../panels/panel-views";
 import { compactStyles as s } from "./compact.styles";
 
 /**
- * The tab bar's order: Files, Steps, ＋, Review, Runs (§4 F5). The phone's ＋
+ * The tab bar's order: Files, Steps, ＋, View, Runs (§4 F5). The phone's ＋
  * opens the Add sheet, which is where it finds nodes, so it has no Nodes tab.
  */
 const BEFORE_ADD: readonly PanelView[] = ["files", "steps"];
@@ -25,7 +25,7 @@ export interface CompactTabBarProps {
   /** Opens the Add sheet; absent on a read-only Graph, which hides ＋. */
   readonly onAdd?: () => void;
   readonly addOpen?: boolean;
-  /** Opens Review (§8.1); the tab bar hides while Review is open. */
+  /** Opens View (§8.1). The prop name stays `onReview` until Workbench is rewired. */
   readonly onReview?: () => void;
   readonly badgeState: PanelBadgeState;
 }
@@ -105,14 +105,14 @@ export function CompactTabBar({
       {onReview ? (
         <button
           type="button"
-          aria-label={t("mode.review")}
+          aria-label={t("mode.view")}
           data-activity-item="review"
           {...stylex.props(s.tab, s.target)}
           onClick={onReview}
         >
           <BookOpenCheck size={20} aria-hidden="true" />
           <span aria-hidden="true" {...stylex.props(s.tabLabel)}>
-            {t("mode.review")}
+            {t("mode.view")}
           </span>
         </button>
       ) : null}

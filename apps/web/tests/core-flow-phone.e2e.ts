@@ -73,10 +73,10 @@ test("on a phone: sign in, add a step from the tab bar, and run it", async ({
     .getByRole("button", { name: "Clear selection" })
     .click();
 
-  // The Review tab opens Review; its ‹ returns to the canvas and the tab bar.
+  // The View tab opens Review; its ‹ returns to the canvas and the tab bar.
   await screen
     .getByRole("navigation", { name: "Project tabs" })
-    .getByRole("button", { name: "Review", exact: true })
+    .getByRole("button", { name: "View", exact: true })
     .click();
   await expect(screen.getByRole("region", { name: "Review" })).toBeVisible();
   await screen.getByRole("button", { name: "Back to canvas" }).click();

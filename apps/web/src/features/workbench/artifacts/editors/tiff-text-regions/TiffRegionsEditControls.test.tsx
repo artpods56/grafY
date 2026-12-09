@@ -173,7 +173,6 @@ function mount(props: Partial<TiffRegionsEditControlsProps> = {}): Mounted {
         <TiffRegionsEditControls
           state={state()}
           dispatch={dispatch}
-          inModal
           shortcutsActive
           saving={false}
           error={null}
@@ -346,13 +345,9 @@ describe("the tool rail", () => {
     expect(three.actions).toEqual([{ type: "delete_selected_region" }]);
   });
 
-  it("shrinks its controls on the inline card and grows them in the modal", () => {
-    const card = mount({ inModal: false });
+  it("draws card-sized tools over the scan", () => {
+    const card = mount();
     expect(classes(button(card.container, "Draw box"))).toContain("2xs");
-    const modal = mount({ inModal: true });
-    const drawn = classes(button(modal.container, "Draw box"));
-    expect(drawn).toContain("xs");
-    expect(drawn).not.toContain("2xs");
   });
 
   it("waits for something to act on before offering history and delete", () => {

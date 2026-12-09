@@ -15,7 +15,7 @@ function tabs(): HTMLElement {
 }
 
 describe("CompactTabBar", () => {
-  it("lists Files · Steps · Add · Review · Runs and opens a panel from its tab", () => {
+  it("lists Files · Steps · Add · View · Runs and opens a panel from its tab", () => {
     const onToggleView = vi.fn();
     const onAdd = vi.fn();
     const onReview = vi.fn();
@@ -33,12 +33,12 @@ describe("CompactTabBar", () => {
       "Files",
       "Steps",
       "Add",
-      "Review",
+      "View",
       "Runs",
     ]);
     click(
       tabs().querySelector<HTMLButtonElement>(
-        'button[aria-label="Review"]',
+        'button[aria-label="View"]',
       ) as HTMLButtonElement,
     );
     expect(onReview).toHaveBeenCalledTimes(1);
