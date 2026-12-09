@@ -138,12 +138,6 @@ const s = stylex.create({
   },
   capsuleDisabled: { color: tokens.colorSubtle },
   capsuleNoActions: { paddingInlineEnd: "8px" },
-  colorDot: {
-    flexShrink: 0,
-    width: "7px",
-    height: "7px",
-    borderRadius: "9999px",
-  },
   pillLabel: {
     minWidth: 0,
     overflow: "hidden",
@@ -558,11 +552,6 @@ export function CellEdgeSelectorPill({
           !hasActions && s.capsuleNoActions,
         ]}
       >
-        <span
-          aria-hidden="true"
-          data-edge-selector-color="true"
-          {...placed({ backgroundColor: attachment.color }, s.colorDot)}
-        />
         <span
           data-edge-selector-label="true"
           title={attachment.label}
