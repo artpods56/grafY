@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import useSWR from "swr";
 
 import {
   artifactContentUrl,
+  artifactDownloadUrl,
   getArtifactTableCell,
   getArtifactTablePage,
   getArtifactTableSchema,
@@ -16,14 +17,16 @@ import {
   type TableQueryInput,
 } from "@/lib/api";
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
-import { Button, ButtonLink, IconButton } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { TextArea } from "@/components/ui/field";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 
 import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
+import { triggerArtifactDownload } from "../artifact-download";
 
 import { SafeMarkdown } from "../safe-markdown";
 import {
@@ -48,6 +51,13 @@ import { s } from "./table/styles";
 export type { TableEditTarget } from "./inline-table-edit-session";
 
 const DEFAULT_TABLE_PAGE_SIZE = 50;
+
+/**
+ * The formats the table download route serves for `table.data@1`: the type's
+ * declared CSV export plus JSON for the stored document. CSV comes first
+ * because a table is normally wanted in a spreadsheet.
+ */
+const TABLE_DOWNLOAD_FORMATS = ["csv", "json"] as const;
 
 const TABLE_CELL_PREVIEW_CHARACTERS = 256;
 
@@ -103,6 +113,53 @@ function tableCellText(value: unknown): string {
   } catch {
     return "[unavailable value]";
   }
+}
+
+/**
+ * The complete table, downloadable as any format its export route serves.
+ * One trigger keeps the toolbar narrow; the format is chosen in the menu.
+ */
+function TableDownloadMenu({
+  workspaceId,
+  artifactId,
+  canvas = false,
+}: {
+  workspaceId: string;
+  artifactId: string;
+  /** The canvas card's controls carry `nodrag` so a press never drags the card. */
+  canvas?: boolean;
+}) {
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            title="Download the complete table"
+            className={canvas ? "nodrag" : undefined}
+          />
+        }
+      >
+        Download
+        <ChevronDown size={12} aria-hidden="true" />
+      </MenuTrigger>
+      <MenuContent align="end">
+        {TABLE_DOWNLOAD_FORMATS.map((format) => (
+          <MenuItem
+            key={format}
+            onClick={() =>
+              triggerArtifactDownload(
+                artifactDownloadUrl(workspaceId, artifactId, format),
+              )
+            }
+          >
+            Download {format.toUpperCase()}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
 }
 
 interface TableCellSelection {
@@ -352,16 +409,10 @@ function TableArtifactRendererState({
             />
           ) : null}
           {downloadUrl ? (
-            <ButtonLink
-              href={downloadUrl}
-              download
-              prefetch={false}
-              variant="ghost"
-              size="xs"
-              title="Download the complete table as JSON"
-            >
-              Download JSON
-            </ButtonLink>
+            <TableDownloadMenu
+              workspaceId={workspace.id}
+              artifactId={artifact.artifact_id}
+            />
           ) : null}
         </>
       ),
@@ -451,6 +502,7 @@ function TableArtifactRendererState({
       },
     };
   }, [
+    artifact.artifact_id,
     artifact.content_url,
     changeOffset,
     changePageSize,
@@ -817,17 +869,11 @@ function TableArtifactRendererState({
           </span>
           <span {...stylex.props(s.tableToolbarActions)}>
             {contentUrl ? (
-              <ButtonLink
-                href={contentUrl}
-                download
-                prefetch={false}
-                variant="ghost"
-                size="xs"
-                title="Download the complete table as JSON"
-                className="nodrag"
-              >
-                Download JSON
-              </ButtonLink>
+              <TableDownloadMenu
+                workspaceId={workspace.id}
+                artifactId={artifact.artifact_id}
+                canvas={canvas}
+              />
             ) : null}
             {tableSchema?.columns.length ? (
               <TableColumnPicker
