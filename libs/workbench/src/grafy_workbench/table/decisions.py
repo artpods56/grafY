@@ -1,0 +1,474 @@
+"""Apply a keyed human decision table onto source rows.
+
+The decisions table uses fixed column ids: ``record_key``,
+``decision_status``, ``picked_candidate``, ``decision_lon``,
+``decision_lat``, ``decision_note``, ``field_overrides``,
+``based_on_hash``, ``decided_by``, and ``decided_at``. This node reads
+the key, status, picked candidate, coordinates, note, and field
+overrides. Status values written by Review are ``approved``, ``picked``,
+``manual_pin``, ``edited``, and ``rejected``.
+"""
+
+import math
+from typing import Annotated, Literal, cast, final, override
+
+from pydantic import Field, StringConstraints, ValidationError
+
+from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.config_ui import field_ui
+from grafy_core.node_context import (
+    MAX_NODE_ERROR_MESSAGE_LENGTH,
+    UserFacingNodeError,
+)
+from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.plugins import NodeCachePolicy
+from grafy_core.table_contracts import (
+    Table,
+    TableColumn,
+    TableColumnLookupError,
+    TableValue,
+    TableValueType,
+    resolve_table_column,
+)
+
+from grafy_workbench.table.declaration import TABLES
+
+type ColumnId = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+]
+
+DECISION_KEY_COL = "record_key"
+DECISION_STATUS_COL = "decision_status"
+DECISION_CANDIDATE_COL = "picked_candidate"
+DECISION_LON_COL = "decision_lon"
+DECISION_LAT_COL = "decision_lat"
+DECISION_NOTE_COL = "decision_note"
+DECISION_PATCH_COL = "field_overrides"
+DECISION_BASED_ON_COL = "based_on_hash"
+DECISION_BY_COL = "decided_by"
+DECISION_AT_COL = "decided_at"
+
+_GOLD_EXCLUDED_STATUSES = frozenset({"rejected", "pending"})
+_ADDED_DECISION_COLUMNS = (DECISION_STATUS_COL, DECISION_NOTE_COL)
+
+
+class ApplyTableDecisionsConfig(NodeConfig):
+    key_column: ColumnId = Field(
+        title="Key column",
+        description="Stable identifier column matching decisions back to input rows across re-runs.",
+    )
+    mode: Literal["single_row", "candidate_groups"] = Field(
+        default="single_row",
+        title="Input shape",
+        description="One row per item, or several candidate rows that share one key.",
+        json_schema_extra=field_ui(
+            widget="segmented",
+            enum_labels={
+                "single_row": "One row",
+                "candidate_groups": "Candidates",
+            },
+        ),
+    )
+    label_column: ColumnId | None = Field(
+        default=None,
+        title="Label column",
+        description="Column shown as the item title in the review queue.",
+    )
+    lon_column: ColumnId | None = Field(
+        default=None,
+        title="Longitude column",
+        description="WGS84 longitude column updated when moving or dropping a pin on the map.",
+    )
+    lat_column: ColumnId | None = Field(
+        default=None,
+        title="Latitude column",
+        description="WGS84 latitude column updated when moving or dropping a pin on the map.",
+    )
+    candidate_source_column: ColumnId | None = Field(
+        default=None,
+        title="Candidate source column",
+        description="Identifies each candidate source in candidate groups mode.",
+    )
+    auto_status_column: ColumnId | None = Field(
+        default=None,
+        title="Auto-status column",
+        description="Optional column marking rows already auto-resolved.",
+    )
+    auto_resolved_value: str = Field(
+        default="auto_agreed",
+        title="Auto-resolved value",
+    )
+    drop_rejected: bool = Field(
+        default=False,
+        title="Omit rejected rows from resolved output",
+        json_schema_extra=field_ui(widget="switch"),
+    )
+
+
+class ApplyTableDecisionsInput(NodeInput):
+    items: Table = Field(
+        title="Items",
+        description="Source table, one row per record or candidate rows grouped by the key column.",
+    )
+    decisions: Table | None = Field(
+        default=None,
+        title="Decisions",
+        description="Human decision table keyed by record_key.",
+    )
+
+
+class ApplyTableDecisionsOutput(NodeOutput):
+    resolved: Table = Field(
+        title="Resolved table",
+        description="One row per key with human decisions applied over automatic inputs.",
+    )
+    decisions: Table = Field(
+        title="Verified decisions",
+        description="Rows a person resolved, excluding rejected and pending, ready as gold data.",
+    )
+
+
+def _record_key(value: TableValue) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if value.strip() == "":
+            return None
+        return value
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        return str(value)
+    return None
+
+
+def _optional_column(columns: list[TableColumn], reference: str | None) -> str | None:
+    if reference is None:
+        return None
+    return resolve_table_column(columns, reference)
+
+
+def _index_decisions(
+    decisions: Table | None,
+) -> dict[str, dict[str, TableValue]]:
+    if decisions is None:
+        return {}
+    by_key: dict[str, dict[str, TableValue]] = {}
+    for row in decisions.rows:
+        key = _record_key(row.get(DECISION_KEY_COL))
+        if key is None:
+            continue
+        if key in by_key:
+            raise UserFacingNodeError(
+                f"Duplicate decision for key {key!r}. Remove one in Review."
+            )
+        by_key[key] = dict(row)
+    return by_key
+
+
+def _group_rows(
+    rows: list[dict[str, TableValue]], key_column: str
+) -> dict[str, list[dict[str, TableValue]]]:
+    groups: dict[str, list[dict[str, TableValue]]] = {}
+    for row in rows:
+        key = _record_key(row.get(key_column))
+        if key is None:
+            raise UserFacingNodeError(
+                f"Input table contains a row with an empty key in column {key_column!r}."
+            )
+        group = groups.get(key)
+        if group is None:
+            group = []
+            groups[key] = group
+        group.append(dict(row))
+    return groups
+
+
+def _same_candidate(value: TableValue, picked: TableValue) -> bool:
+    if value == picked:
+        return True
+    if value is None or picked is None:
+        return False
+    if isinstance(value, list | dict) or isinstance(picked, list | dict):
+        return False
+    return str(value) == str(picked)
+
+
+def _select_base(
+    group_rows: list[dict[str, TableValue]],
+    decision: dict[str, TableValue] | None,
+    *,
+    mode: Literal["single_row", "candidate_groups"],
+    candidate_column: str | None,
+) -> dict[str, TableValue]:
+    base = group_rows[0]
+    if decision is None or mode != "candidate_groups" or candidate_column is None:
+        return base
+    picked = decision.get(DECISION_CANDIDATE_COL)
+    if picked is None:
+        return base
+    for candidate in group_rows:
+        if _same_candidate(candidate.get(candidate_column), picked):
+            return candidate
+    return base
+
+
+def _decision_status(decision: dict[str, TableValue]) -> str:
+    raw = decision.get(DECISION_STATUS_COL)
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return "edited"
+
+
+def _undecided_status(
+    base: dict[str, TableValue],
+    auto_column: str | None,
+    auto_resolved_value: str,
+) -> str:
+    """Pending, or the auto-resolved value when that column already matches.
+
+    The source column itself is left unchanged. ``decision_status`` records
+    the same auto-resolved value so a later step can tell it from pending.
+    """
+
+    if auto_column is None:
+        return "pending"
+    if base.get(auto_column) == auto_resolved_value:
+        return auto_resolved_value
+    return "pending"
+
+
+def _override_column_id(raw: str) -> str:
+    if raw == "" or raw != raw.strip() or len(raw) > 255:
+        raise UserFacingNodeError(
+            f"Field override column id {raw!r} is not a valid table column id."
+        )
+    return raw
+
+
+def _apply_overrides(
+    row: dict[str, TableValue], decision: dict[str, TableValue]
+) -> None:
+    overrides = decision.get(DECISION_PATCH_COL)
+    if overrides is None:
+        return
+    if not isinstance(overrides, dict):
+        raise UserFacingNodeError(
+            "Field overrides must be a JSON object of column ids to values."
+        )
+    typed = cast(dict[str, TableValue], overrides)
+    for column_id, value in typed.items():
+        row[_override_column_id(column_id)] = value
+
+
+def _apply_decision_to_row(
+    base_row: dict[str, TableValue],
+    decision: dict[str, TableValue],
+    status: str,
+    lon_column: str | None,
+    lat_column: str | None,
+) -> dict[str, TableValue]:
+    row = dict(base_row)
+    _apply_overrides(row, decision)
+    if lon_column is not None and decision.get(DECISION_LON_COL) is not None:
+        row[lon_column] = decision[DECISION_LON_COL]
+    if lat_column is not None and decision.get(DECISION_LAT_COL) is not None:
+        row[lat_column] = decision[DECISION_LAT_COL]
+    note = decision.get(DECISION_NOTE_COL)
+    if note is not None and not isinstance(note, str):
+        raise UserFacingNodeError("Decision note must be text.")
+    row[DECISION_STATUS_COL] = status
+    row[DECISION_NOTE_COL] = note
+    return row
+
+
+def _value_type(value: TableValue) -> TableValueType:
+    if value is None:
+        return TableValueType.UNKNOWN
+    if isinstance(value, bool):
+        return TableValueType.BOOLEAN
+    if isinstance(value, int):
+        return TableValueType.INTEGER
+    if isinstance(value, float):
+        return TableValueType.NUMBER
+    if isinstance(value, str):
+        return TableValueType.TEXT
+    return TableValueType.JSON
+
+
+def _unify_value_types(
+    current: TableValueType, incoming: TableValueType
+) -> TableValueType:
+    if current is TableValueType.UNKNOWN:
+        return incoming
+    if incoming is TableValueType.UNKNOWN or current is incoming:
+        return current
+    if {current, incoming} == {TableValueType.INTEGER, TableValueType.NUMBER}:
+        return TableValueType.NUMBER
+    return TableValueType.MIXED
+
+
+def _remember_extra_types(
+    row: dict[str, TableValue],
+    source_ids: set[str],
+    extra_types: dict[str, TableValueType],
+) -> None:
+    for column_id, value in row.items():
+        if column_id in source_ids or column_id in _ADDED_DECISION_COLUMNS:
+            continue
+        current = extra_types.get(column_id)
+        value_type = _value_type(value)
+        if current is None:
+            extra_types[column_id] = value_type
+        else:
+            extra_types[column_id] = _unify_value_types(current, value_type)
+
+
+def _with_decision_columns(
+    columns: list[TableColumn], extra_types: dict[str, TableValueType]
+) -> list[TableColumn]:
+    existing = {column.id for column in columns}
+    out = list(columns)
+    if DECISION_STATUS_COL not in existing:
+        out.append(
+            TableColumn(
+                id=DECISION_STATUS_COL,
+                title="Decision status",
+                value_type=TableValueType.TEXT,
+            )
+        )
+        existing.add(DECISION_STATUS_COL)
+    if DECISION_NOTE_COL not in existing:
+        out.append(
+            TableColumn(
+                id=DECISION_NOTE_COL,
+                title="Decision note",
+                value_type=TableValueType.TEXT,
+            )
+        )
+        existing.add(DECISION_NOTE_COL)
+    for column_id, value_type in extra_types.items():
+        if column_id in existing:
+            continue
+        out.append(TableColumn(id=column_id, title=column_id, value_type=value_type))
+    return out
+
+
+def _align_row(
+    row: dict[str, TableValue], column_ids: list[str]
+) -> dict[str, TableValue]:
+    return {column_id: row.get(column_id) for column_id in column_ids}
+
+
+def _validation_message(exc: ValidationError) -> str:
+    text = "The resolved table is not valid."
+    errors = exc.errors()
+    if errors:
+        raw = errors[0]["msg"]
+        if raw.strip():
+            text = raw.removeprefix("Value error, ").strip()
+    if len(text) > MAX_NODE_ERROR_MESSAGE_LENGTH:
+        text = text[: MAX_NODE_ERROR_MESSAGE_LENGTH - 3] + "..."
+    return text
+
+
+def _table_or_error(
+    columns: list[TableColumn], rows: list[dict[str, TableValue]]
+) -> Table:
+    try:
+        return Table(columns=columns, rows=rows)
+    except ValidationError as exc:
+        raise UserFacingNodeError(_validation_message(exc)) from exc
+
+
+@TABLES.node(
+    operator_id="table.apply_decisions",
+    version=1,
+    title="Review decisions",
+    cache_policy=NodeCachePolicy.EXACT,
+)
+@final
+class ApplyTableDecisionsNode(
+    Node[ApplyTableDecisionsConfig, ApplyTableDecisionsInput, ApplyTableDecisionsOutput]
+):
+    """Apply keyed human decisions onto one row per record.
+
+    Rows with no decision are marked pending, and a group uses its first row.
+    When that row's auto-status column equals the configured auto-resolved
+    value, the row keeps that status and the source column is left unchanged.
+    Verified decisions omit pending and rejected rows.
+    """
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: ApplyTableDecisionsConfig,
+        inputs: ApplyTableDecisionsInput,
+        /,
+    ) -> ApplyTableDecisionsOutput:
+        del context
+        columns = inputs.items.columns
+        try:
+            key_column = resolve_table_column(columns, config.key_column)
+            lon_column = _optional_column(columns, config.lon_column)
+            lat_column = _optional_column(columns, config.lat_column)
+            candidate_column = _optional_column(columns, config.candidate_source_column)
+            auto_column = _optional_column(columns, config.auto_status_column)
+            # The label is for the review queue. Resolve it so a bad name fails here.
+            _optional_column(columns, config.label_column)
+        except TableColumnLookupError as exc:
+            raise UserFacingNodeError(str(exc)) from exc
+
+        decisions_by_key = _index_decisions(inputs.decisions)
+        groups = _group_rows(inputs.items.rows, key_column)
+        resolved_rows: list[dict[str, TableValue]] = []
+        verified_rows: list[dict[str, TableValue]] = []
+        extra_types: dict[str, TableValueType] = {}
+        source_ids = {column.id for column in columns}
+
+        for key, group_rows in groups.items():
+            decision = decisions_by_key.get(key)
+            base = _select_base(
+                group_rows,
+                decision,
+                mode=config.mode,
+                candidate_column=candidate_column,
+            )
+            if decision is None:
+                status = _undecided_status(
+                    base, auto_column, config.auto_resolved_value
+                )
+                row_out = dict(base)
+                row_out[DECISION_STATUS_COL] = status
+                row_out[DECISION_NOTE_COL] = None
+                resolved_rows.append(row_out)
+                continue
+
+            status = _decision_status(decision)
+            row_out = _apply_decision_to_row(
+                base, decision, status, lon_column, lat_column
+            )
+            keep_resolved = not (status == "rejected" and config.drop_rejected)
+            keep_verified = status not in _GOLD_EXCLUDED_STATUSES
+            if keep_resolved:
+                resolved_rows.append(row_out)
+            if keep_verified:
+                verified_rows.append(row_out)
+            if keep_resolved or keep_verified:
+                _remember_extra_types(row_out, source_ids, extra_types)
+
+        out_columns = _with_decision_columns(columns, extra_types)
+        column_ids = [column.id for column in out_columns]
+        return ApplyTableDecisionsOutput(
+            resolved=_table_or_error(
+                out_columns, [_align_row(row, column_ids) for row in resolved_rows]
+            ),
+            decisions=_table_or_error(
+                out_columns, [_align_row(row, column_ids) for row in verified_rows]
+            ),
+        )

@@ -6,6 +6,7 @@ from grafy_workbench.table.persistence import table_artifact
 TABLES.register(table_artifact())
 
 from grafy_workbench.table import concat  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
+from grafy_workbench.table import decisions  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 from grafy_workbench.table import markdown_tables  # noqa: E402, F401  # pyright: ignore[reportUnusedImport]
 
 
