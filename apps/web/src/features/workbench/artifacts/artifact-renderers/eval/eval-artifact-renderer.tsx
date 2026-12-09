@@ -1014,7 +1014,7 @@ export function EvalArtifactRenderer({
   workspaceId: string;
   artifactId: string;
   previewKind: EvalPreviewKind;
-  plateHeight: number;
+  plateHeight: number | string;
   interactive: boolean;
 }) {
   const { data, error, isLoading } = useSWR(

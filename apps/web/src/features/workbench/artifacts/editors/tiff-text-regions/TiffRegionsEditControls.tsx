@@ -38,6 +38,12 @@ import { Notice } from "@/components/ui/notice";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type {
+  PaneChromeSlots,
+  PaneToolGroup,
+} from "../../presentation/chrome-types";
+import { usePaneChrome } from "../../presentation/pane-chrome-context";
+
+import type {
   TiffTextRegionsEditorAction,
   TiffTextRegionsEditorState,
 } from "./tiff-text-regions-editor-reducer";
@@ -227,6 +233,231 @@ function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
+/** The reading, merge, and delete strip. The card floats it; a pane puts it in the sub-header. */
+function RegionEditStrip({
+  state,
+  dispatch,
+  saving,
+  error,
+  confirmDiscard,
+  onDiscard,
+  onKeep,
+}: {
+  state: TiffTextRegionsEditorState;
+  dispatch: React.Dispatch<TiffTextRegionsEditorAction>;
+  saving: boolean;
+  error: string | null;
+  confirmDiscard: boolean;
+  onDiscard: () => void;
+  onKeep: () => void;
+}): React.ReactElement {
+  const readingRef = React.useRef<HTMLInputElement>(null);
+  const multi = state.selectedRegions.length >= 2;
+  const selected = multi ? null : selectedRegion(state);
+  const eraserHint =
+    state.mode === "eraser" && state.selectedRegions.length === 0;
+  const reading = selected === null ? "" : regionText(selected.region);
+  const confidence =
+    selected === null ? null : regionConfidence(selected.region);
+  return (
+    <>
+      {error !== null ? (
+        <div {...stylex.props(s.pill)}>
+          <Notice tone="danger" xstyle={s.notice}>
+            {error}
+          </Notice>
+        </div>
+      ) : null}
+      {confirmDiscard ? (
+        <div {...stylex.props(s.pill)}>
+          <Notice
+            tone="warning"
+            xstyle={s.notice}
+            action={
+              <>
+                <Button size="xs" variant="secondary" onClick={onKeep}>
+                  Keep editing
+                </Button>
+                <Button size="xs" variant="danger" onClick={onDiscard}>
+                  Discard
+                </Button>
+              </>
+            }
+          >
+            Unsaved edits — discard?
+          </Notice>
+        </div>
+      ) : null}
+      {multi ? (
+        <div className="nodrag nopan" {...stylex.props(s.pill)}>
+          <span
+            {...stylex.props(s.count)}
+          >{`${state.selectedRegions.length} regions selected`}</span>
+          <Button
+            size="xs"
+            variant="primary"
+            disabled={saving}
+            onClick={() => dispatch({ type: "merge_selected_regions" })}
+          >
+            Merge
+          </Button>
+          <Button
+            size="xs"
+            variant="danger"
+            disabled={saving}
+            onClick={() => dispatch({ type: "delete_selected_region" })}
+          >
+            Delete
+          </Button>
+          <IconButton
+            label="Clear selection"
+            size="2xs"
+            disabled={saving}
+            onClick={() => dispatch({ type: "clear_selection" })}
+          >
+            <X size={11} />
+          </IconButton>
+        </div>
+      ) : null}
+      {selected !== null ? (
+        <div
+          className="nodrag nopan"
+          {...stylex.props(s.pill)}
+          onKeyDown={(event) => {
+            // Typing belongs to the transcription, and a `Delete` in the middle
+            // of a word must not reach the shortcuts that eat a region. Escape is
+            // the one key a person means as "leave this field".
+            if (event.key === "Escape") readingRef.current?.blur();
+            event.stopPropagation();
+          }}
+        >
+          <span {...stylex.props(s.badge)}>{`#${selected.index + 1}`}</span>
+          <TextInput
+            ref={readingRef}
+            size="dense"
+            aria-label="Region OCR text"
+            placeholder="Enter text…"
+            value={reading}
+            disabled={saving}
+            xstyle={s.reading}
+            onChange={(event) =>
+              dispatch({
+                type: "set_reading_text",
+                index: selected.index,
+                text: event.target.value,
+              })
+            }
+          />
+          {reading !== "" ? (
+            <IconButton
+              label="Clear text"
+              size="2xs"
+              disabled={saving}
+              onClick={() =>
+                dispatch({ type: "clear_reading", index: selected.index })
+              }
+            >
+              <X size={11} />
+            </IconButton>
+          ) : null}
+          {confidence === null ? null : (
+            <span {...stylex.props(s.score)}>
+              {confidenceBadge(confidence)}
+            </span>
+          )}
+        </div>
+      ) : null}
+      {eraserHint ? (
+        <div className="nodrag nopan" {...stylex.props(s.pill)}>
+          <span {...stylex.props(s.hint)}>
+            Eraser: click any region to remove
+          </span>
+          <IconButton
+            label="Done"
+            size="2xs"
+            disabled={saving}
+            onClick={() => dispatch({ type: "set_mode", mode: "select" })}
+          >
+            <X size={11} />
+          </IconButton>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function regionToolRail(
+  state: TiffTextRegionsEditorState,
+  dispatch: React.Dispatch<TiffTextRegionsEditorAction>,
+  saving: boolean,
+): readonly PaneToolGroup[] {
+  const arm = (mode: TiffTextRegionsEditorState["mode"]) => () =>
+    dispatch({ type: "set_mode", mode });
+  return [
+    {
+      id: "draw",
+      items: [
+        {
+          id: "select",
+          label: "Select",
+          shortcut: "V",
+          icon: MousePointer2,
+          active: state.mode === "select",
+          disabled: saving,
+          onSelect: arm("select"),
+        },
+        {
+          id: "polygon",
+          label: "Polygon",
+          shortcut: "P",
+          icon: Pentagon,
+          active: state.mode === "draw_polygon",
+          disabled: saving,
+          onSelect: arm("draw_polygon"),
+        },
+        {
+          id: "box",
+          label: "Box",
+          shortcut: "B",
+          icon: Square,
+          active: state.mode === "draw_box",
+          disabled: saving,
+          onSelect: arm("draw_box"),
+        },
+        {
+          id: "eraser",
+          label: "Eraser",
+          shortcut: "E",
+          icon: Eraser,
+          active: state.mode === "eraser",
+          disabled: saving,
+          tone: state.mode === "eraser" ? "danger" : "default",
+          onSelect: arm("eraser"),
+        },
+      ],
+    },
+    {
+      id: "history",
+      items: [
+        {
+          id: "undo",
+          label: "Undo",
+          icon: Undo2,
+          disabled: state.past.length === 0 || saving,
+          onSelect: () => dispatch({ type: "undo" }),
+        },
+        {
+          id: "redo",
+          label: "Redo",
+          icon: Redo2,
+          disabled: state.future.length === 0 || saving,
+          onSelect: () => dispatch({ type: "redo" }),
+        },
+      ],
+    },
+  ];
+}
+
 export function TiffRegionsEditControls({
   state,
   dispatch,
@@ -238,7 +469,20 @@ export function TiffRegionsEditControls({
   onClose,
 }: TiffRegionsEditControlsProps): React.ReactElement {
   const [discardAsked, setDiscardAsked] = React.useState(false);
-  const readingRef = React.useRef<HTMLInputElement>(null);
+  const saveRef = React.useRef(onSave);
+  React.useEffect(() => {
+    saveRef.current = onSave;
+  }, [onSave]);
+  const closeRef = React.useRef(onClose);
+  React.useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+  const save = React.useCallback(() => {
+    saveRef.current();
+  }, []);
+  const discard = React.useCallback(() => {
+    closeRef.current();
+  }, []);
 
   // Two or more regions in hand is its own subject: they are acted on in bulk, so
   // the one region's transcription has nothing to say and is not drawn.
@@ -246,9 +490,6 @@ export function TiffRegionsEditControls({
   const selected = multi ? null : selectedRegion(state);
   const eraserHint =
     state.mode === "eraser" && state.selectedRegions.length === 0;
-  const reading = selected === null ? "" : regionText(selected.region);
-  const confidence =
-    selected === null ? null : regionConfidence(selected.region);
   const iconSize = inModal ? RAIL_ICON_SIZE.modal : RAIL_ICON_SIZE.card;
   const controlSize = inModal
     ? RAIL_CONTROL_SIZE.modal
@@ -264,8 +505,8 @@ export function TiffRegionsEditControls({
     // An edit that was never written is a person's work: it goes when they say so,
     // not when the control that happens to say "close" is clicked.
     if (state.isDirty) setDiscardAsked(true);
-    else onClose();
-  }, [onClose, state.isDirty]);
+    else closeRef.current();
+  }, [state.isDirty]);
 
   // Derived, so the prompt retires the moment there is nothing to discard — an
   // undo back to the saved bytes, or a save that finally landed — without a second
@@ -279,6 +520,67 @@ export function TiffRegionsEditControls({
     confirmDiscard,
     onCloseDiscard: closeDiscardPrompt,
   });
+
+  const showStrip =
+    error !== null ||
+    confirmDiscard ||
+    multi ||
+    eraserHint ||
+    selected !== null;
+  const paneSlots = React.useMemo((): PaneChromeSlots => {
+    return {
+      headerTools: (
+        <>
+          <Button
+            size="xs"
+            variant={state.isDirty ? "primary" : "secondary"}
+            disabled={!state.isDirty || saving}
+            onClick={save}
+          >
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={saving}
+            onClick={requestClose}
+          >
+            Cancel
+          </Button>
+        </>
+      ),
+      subHeader: showStrip ? (
+        <div
+          className="nodrag nopan"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <RegionEditStrip
+            state={state}
+            dispatch={dispatch}
+            saving={saving}
+            error={error}
+            confirmDiscard={confirmDiscard}
+            onDiscard={discard}
+            onKeep={closeDiscardPrompt}
+          />
+        </div>
+      ) : undefined,
+      toolRail: regionToolRail(state, dispatch, saving),
+    };
+  }, [
+    closeDiscardPrompt,
+    confirmDiscard,
+    discard,
+    dispatch,
+    error,
+    requestClose,
+    save,
+    saving,
+    showStrip,
+    state,
+  ]);
+  const inPane = usePaneChrome(paneSlots);
+  if (inPane) return <></>;
 
   return (
     <>
@@ -397,134 +699,15 @@ export function TiffRegionsEditControls({
           {...stylex.props(s.bar)}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          {error !== null ? (
-            <div {...stylex.props(s.pill)}>
-              <Notice tone="danger" xstyle={s.notice}>
-                {error}
-              </Notice>
-            </div>
-          ) : null}
-          {confirmDiscard ? (
-            <div {...stylex.props(s.pill)}>
-              <Notice
-                tone="warning"
-                xstyle={s.notice}
-                action={
-                  <>
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      onClick={closeDiscardPrompt}
-                    >
-                      Keep editing
-                    </Button>
-                    <Button size="xs" variant="danger" onClick={onClose}>
-                      Discard
-                    </Button>
-                  </>
-                }
-              >
-                Unsaved edits — discard?
-              </Notice>
-            </div>
-          ) : null}
-          {multi ? (
-            // The bulk pill. There is no transcription to read across three regions,
-            // and there is something to do to all of them at once, so the pill says
-            // how many are in hand and offers the two verbs that mean "these".
-            <div className="nodrag nopan" {...stylex.props(s.pill)}>
-              <span
-                {...stylex.props(s.count)}
-              >{`${state.selectedRegions.length} regions selected`}</span>
-              <Button
-                size="xs"
-                variant="primary"
-                disabled={saving}
-                onClick={() => dispatch({ type: "merge_selected_regions" })}
-              >
-                Merge
-              </Button>
-              <Button
-                size="xs"
-                variant="danger"
-                disabled={saving}
-                onClick={() => dispatch({ type: "delete_selected_region" })}
-              >
-                Delete
-              </Button>
-              <IconButton
-                label="Clear selection"
-                size="2xs"
-                disabled={saving}
-                onClick={() => dispatch({ type: "clear_selection" })}
-              >
-                <X size={11} />
-              </IconButton>
-            </div>
-          ) : null}
-          {selected !== null ? (
-            <div
-              className="nodrag nopan"
-              {...stylex.props(s.pill)}
-              onKeyDown={(event) => {
-                // Typing belongs to the transcription, and a `Delete` in the middle
-                // of a word must not reach the shortcuts that eat a region. Escape is
-                // the one key a person means as "leave this field".
-                if (event.key === "Escape") readingRef.current?.blur();
-                event.stopPropagation();
-              }}
-            >
-              <span {...stylex.props(s.badge)}>{`#${selected.index + 1}`}</span>
-              <TextInput
-                ref={readingRef}
-                size="dense"
-                aria-label="Region OCR text"
-                placeholder="Enter text…"
-                value={reading}
-                disabled={saving}
-                xstyle={s.reading}
-                onChange={(event) =>
-                  dispatch({
-                    type: "set_reading_text",
-                    index: selected.index,
-                    text: event.target.value,
-                  })
-                }
-              />
-              {reading !== "" ? (
-                <IconButton
-                  label="Clear text"
-                  size="2xs"
-                  disabled={saving}
-                  onClick={() =>
-                    dispatch({ type: "clear_reading", index: selected.index })
-                  }
-                >
-                  <X size={11} />
-                </IconButton>
-              ) : null}
-              {confidence === null ? null : (
-                <span {...stylex.props(s.score)}>
-                  {confidenceBadge(confidence)}
-                </span>
-              )}
-            </div>
-          ) : null}
-          {eraserHint ? (
-            <div className="nodrag nopan" {...stylex.props(s.pill)}>
-              <span {...stylex.props(s.hint)}>
-                Eraser: click any region to remove
-              </span>
-              <IconButton
-                label="Done"
-                size="2xs"
-                disabled={saving}
-                onClick={() => dispatch({ type: "set_mode", mode: "select" })}
-              >
-                <X size={11} />
-              </IconButton>
-            </div>
-          ) : null}
+          <RegionEditStrip
+            state={state}
+            dispatch={dispatch}
+            saving={saving}
+            error={error}
+            confirmDiscard={confirmDiscard}
+            onDiscard={onClose}
+            onKeep={closeDiscardPrompt}
+          />
         </div>
       ) : null}
     </>
@@ -541,7 +724,8 @@ type ShortcutSource = {
 
 /**
  * Document-level editing keys: `⌘/Ctrl+Z`, `⌘/Ctrl+⇧+Z` and `Ctrl+Y`, `Delete`,
- * `M` for merge, `E` for the eraser, and `Escape` peeling one layer off at a time.
+ * `V` select, `P` polygon, `B` box, `M` merge, `E` toggles the eraser, and `Escape`
+ * peeling one layer off at a time.
  *
  * They live on the document because the tools are not focusable in order — a person
  * is dragging a vertex, not tabbing through a form — and they listen only while this
@@ -607,6 +791,21 @@ function useRegionEditShortcuts({
       // The single-letter tools are bare: with `⌘`, `Ctrl`, or `Alt` on them the
       // keystroke belongs to the browser or the shell, and this surface lets it go.
       const bare = !event.metaKey && !event.ctrlKey && !event.altKey;
+      if (bare && key === "v") {
+        event.preventDefault();
+        dispatch({ type: "set_mode", mode: "select" });
+        return;
+      }
+      if (bare && key === "p") {
+        event.preventDefault();
+        dispatch({ type: "set_mode", mode: "draw_polygon" });
+        return;
+      }
+      if (bare && key === "b") {
+        event.preventDefault();
+        dispatch({ type: "set_mode", mode: "draw_box" });
+        return;
+      }
       if (bare && key === "m" && state.selectedRegions.length >= 2) {
         event.preventDefault();
         dispatch({ type: "merge_selected_regions" });

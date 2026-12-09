@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type OpenSeadragon from "openseadragon";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -44,9 +44,46 @@ import {
 import { GeoMapArtifactRenderer } from "./geo-map-artifact-renderer";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
 import { PlateShine } from "./plate-shine";
+import type { PaneChromeSlots } from "./presentation/chrome-types";
+import { usePaneChrome } from "./presentation/pane-chrome-context";
 
 const CONTROL_HEIGHT = 20; // IconButton's 2xs size.
 const CONTROL_INSET = 4;
+/** Smallest zoom relative to Fit. Below this, Zoom out stays disabled. */
+const PAGE_ZOOM_FLOOR = 0.25;
+
+type TiffZoomChrome = {
+  percent: number;
+  canZoomOut: boolean;
+  canZoomIn: boolean;
+};
+
+function readTiffZoom(viewer: OpenSeadragon.Viewer): TiffZoomChrome | null {
+  const home = viewer.viewport.getHomeZoom();
+  const zoom = viewer.viewport.getZoom();
+  if (!Number.isFinite(home) || home === 0 || !Number.isFinite(zoom))
+    return null;
+  const ratio = zoom / home;
+  const max = viewer.viewport.getMaxZoom();
+  return {
+    percent: Math.round(ratio * 100),
+    canZoomOut: ratio > PAGE_ZOOM_FLOOR + 1e-4,
+    canZoomIn: !Number.isFinite(max) || zoom < max - 1e-4,
+  };
+}
+
+function sameTiffZoom(
+  a: TiffZoomChrome | null,
+  b: TiffZoomChrome | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.percent === b.percent &&
+    a.canZoomOut === b.canZoomOut &&
+    a.canZoomIn === b.canZoomIn
+  );
+}
 
 const s = stylex.create({
   root: {
@@ -579,14 +616,42 @@ function TiffPage({
     };
   }, [opened, info, overlay, editingRegions, showMap, outdated]);
 
-  const message = error ?? (loaded ? outdatedNotice : "Loading image…");
-
-  const root = stylex.props(s.root);
-  const viewport = stylex.props(s.viewport);
-  const status = stylex.props(s.status);
-  const controls = stylex.props(s.controls);
-  function toggleMap() {
-    setShowMap(!showMap);
+  const [viewZoom, setViewZoom] = useState<{
+    viewer: OpenSeadragon.Viewer;
+    chrome: TiffZoomChrome;
+  } | null>(null);
+  const onPageRef = useRef(onPage);
+  useEffect(() => {
+    onPageRef.current = onPage;
+  }, [onPage]);
+  const onRetryRef = useRef(onRetry);
+  useEffect(() => {
+    onRetryRef.current = onRetry;
+  }, [onRetry]);
+  const startEditRef = useRef(regionEditor?.onStartEdit);
+  useEffect(() => {
+    startEditRef.current = regionEditor?.onStartEdit;
+  }, [regionEditor?.onStartEdit]);
+  const goToPage = useCallback((next: number) => {
+    onPageRef.current(next);
+  }, []);
+  const retryImage = useCallback(() => {
+    onRetryRef.current();
+  }, []);
+  const startRegionEdit = useCallback(() => {
+    startEditRef.current?.();
+  }, []);
+  const zoomOut = useCallback(() => {
+    viewer.current?.viewport.zoomBy(0.5);
+  }, []);
+  const zoomIn = useCallback(() => {
+    viewer.current?.viewport.zoomBy(2);
+  }, []);
+  const fitImage = useCallback(() => {
+    viewer.current?.viewport.goHome();
+  }, []);
+  const toggleMap = useCallback(() => {
+    setShowMap((current) => !current);
     if (showMap) return;
     setOpened(null);
     setLoaded(false);
@@ -594,7 +659,148 @@ function TiffPage({
     setEditing(false);
     setSelectedReading(null);
     hasFramedResult.current = false;
-  }
+  }, [showMap]);
+  const detectionWindow = Boolean(editableSelection);
+  const canStartRegions = Boolean(
+    regionEditor?.canEdit && !regionEditor.active,
+  );
+  const pageCount = info?.page_count ?? 0;
+  const activeViewZoom =
+    !showMap && opened?.viewer && viewZoom?.viewer === opened.viewer
+      ? viewZoom.chrome
+      : null;
+  const paneSlots = useMemo((): PaneChromeSlots | null => {
+    const showImageTools = !showMap;
+    const hasPagination = showImageTools && allowPageChange && pageCount > 1;
+    const hasZoom = showImageTools && activeViewZoom !== null;
+    const statusText =
+      info && showImageTools ? `${info.width} × ${info.height}` : undefined;
+    const hasViewportBar = hasZoom || hasPagination || statusText !== undefined;
+    const hasTools =
+      canShowMap ||
+      (showImageTools && detectionWindow) ||
+      (showImageTools && canStartRegions) ||
+      (showImageTools && error !== null);
+    if (!hasTools && !hasViewportBar) return null;
+    const pagination = hasPagination
+      ? {
+          label: `Page ${page + 1} of ${pageCount}`,
+          canPrev: page > 0,
+          canNext: page + 1 < pageCount,
+          onPrev: () => goToPage(page - 1),
+          onNext: () => goToPage(page + 1),
+        }
+      : undefined;
+    const zoom =
+      hasZoom && activeViewZoom
+        ? {
+            percent: activeViewZoom.percent,
+            canZoomOut: activeViewZoom.canZoomOut,
+            canZoomIn: activeViewZoom.canZoomIn,
+            onZoomOut: zoomOut,
+            onZoomIn: zoomIn,
+            onFit: fitImage,
+          }
+        : undefined;
+    return {
+      headerTools: hasTools ? (
+        <>
+          {canShowMap ? (
+            <IconButton
+              size="xs"
+              label={showMap ? "Show image" : "Show map"}
+              onClick={toggleMap}
+            >
+              {showMap ? <ImageIcon size={14} /> : <MapIcon size={14} />}
+            </IconButton>
+          ) : null}
+          {showImageTools && detectionWindow ? (
+            <IconButton
+              size="xs"
+              label="Edit detection window"
+              pressed={editing}
+              disabled={!loaded}
+              onClick={() => setEditing((value) => !value)}
+            >
+              <Crop size={14} />
+            </IconButton>
+          ) : null}
+          {showImageTools && canStartRegions ? (
+            <IconButton
+              size="xs"
+              label="Edit regions"
+              disabled={!loaded}
+              onClick={startRegionEdit}
+            >
+              <Pencil size={14} />
+            </IconButton>
+          ) : null}
+          {showImageTools && error ? (
+            <IconButton size="xs" label="Retry image" onClick={retryImage}>
+              <RotateCw size={14} />
+            </IconButton>
+          ) : null}
+        </>
+      ) : undefined,
+      viewportBar: hasViewportBar ? { zoom, pagination, statusText } : null,
+    };
+  }, [
+    activeViewZoom,
+    allowPageChange,
+    canShowMap,
+    canStartRegions,
+    detectionWindow,
+    editing,
+    error,
+    fitImage,
+    goToPage,
+    info,
+    loaded,
+    page,
+    pageCount,
+    retryImage,
+    showMap,
+    startRegionEdit,
+    toggleMap,
+    zoomIn,
+    zoomOut,
+  ]);
+  const inPane = usePaneChrome(paneSlots);
+  useEffect(() => {
+    const osd = opened?.viewer;
+    if (!inPane || !osd || showMap) {
+      return;
+    }
+    const publish = () => {
+      let next: TiffZoomChrome | null = null;
+      try {
+        next = readTiffZoom(osd);
+      } catch {
+        next = null;
+      }
+      setViewZoom((current) => {
+        if (!next) return current?.viewer === osd ? null : current;
+        if (current?.viewer === osd && sameTiffZoom(current.chrome, next)) {
+          return current;
+        }
+        return { viewer: osd, chrome: next };
+      });
+    };
+    osd.addHandler("zoom", publish);
+    osd.addHandler("open", publish);
+    publish();
+    return () => {
+      osd.removeHandler("zoom", publish);
+      osd.removeHandler("open", publish);
+    };
+  }, [inPane, opened, showMap]);
+
+  const message = error ?? (loaded ? outdatedNotice : "Loading image…");
+
+  const root = stylex.props(s.root);
+  const viewport = stylex.props(s.viewport);
+  const status = stylex.props(s.status);
+  const controls = stylex.props(s.controls);
   return (
     <section
       aria-label={`${name} scan`}
@@ -626,7 +832,11 @@ function TiffPage({
         <div
           key="map"
           ref={host}
-          {...mapInteractionProps(stylex.props(s.viewport, s.mapViewport))}
+          {...mapInteractionProps(
+            inPane
+              ? stylex.props(s.viewport)
+              : stylex.props(s.viewport, s.mapViewport),
+          )}
         >
           <GeoMapArtifactRenderer
             artifact={{ artifact_id: artifactId }}
@@ -695,105 +905,107 @@ function TiffPage({
           {message}
         </div>
       ) : null}
-      <div
-        className={controls.className}
-        style={{ ...controls.style, zIndex: 2 }}
-      >
-        {canShowMap && (
-          <IconButton
-            size="2xs"
-            label={showMap ? "Show image" : "Show map"}
-            className="nodrag nopan"
-            onClick={toggleMap}
-          >
-            {showMap ? <ImageIcon size={14} /> : <MapIcon size={14} />}
-          </IconButton>
-        )}
-        {onOpenFullscreen && (
-          <IconButton
-            size="2xs"
-            label="Open fullscreen"
-            className="nodrag nopan"
-            onClick={onOpenFullscreen}
-          >
-            <Maximize2 size={14} />
-          </IconButton>
-        )}
-        {!showMap && (
-          <>
+      {inPane ? null : (
+        <div
+          className={controls.className}
+          style={{ ...controls.style, zIndex: 2 }}
+        >
+          {canShowMap && (
             <IconButton
               size="2xs"
-              label="Zoom out"
-              onClick={() => viewer.current?.viewport.zoomBy(0.5)}
+              label={showMap ? "Show image" : "Show map"}
+              className="nodrag nopan"
+              onClick={toggleMap}
             >
-              <Minus size={14} />
+              {showMap ? <ImageIcon size={14} /> : <MapIcon size={14} />}
             </IconButton>
+          )}
+          {onOpenFullscreen && (
             <IconButton
               size="2xs"
-              label="Zoom in"
-              onClick={() => viewer.current?.viewport.zoomBy(2)}
+              label="Open fullscreen"
+              className="nodrag nopan"
+              onClick={onOpenFullscreen}
             >
-              <Plus size={14} />
+              <Maximize2 size={14} />
             </IconButton>
-            <IconButton
-              size="2xs"
-              label="Fit image"
-              onClick={() => viewer.current?.viewport.goHome()}
-            >
-              <Maximize size={14} />
-            </IconButton>
-            {regionEditor?.canEdit && !regionEditor.active && (
+          )}
+          {!showMap && (
+            <>
               <IconButton
                 size="2xs"
-                label="Edit regions"
-                disabled={!loaded}
-                onClick={regionEditor.onStartEdit}
+                label="Zoom out"
+                onClick={() => viewer.current?.viewport.zoomBy(0.5)}
               >
-                <Pencil size={14} />
+                <Minus size={14} />
               </IconButton>
-            )}
-            {editableSelection && (
               <IconButton
                 size="2xs"
-                label="Edit detection window"
-                pressed={editing}
-                disabled={!loaded}
-                onClick={() => setEditing(!editing)}
+                label="Zoom in"
+                onClick={() => viewer.current?.viewport.zoomBy(2)}
               >
-                <Crop size={14} />
+                <Plus size={14} />
               </IconButton>
-            )}
-            {allowPageChange && info && info.page_count > 1 && (
-              <>
+              <IconButton
+                size="2xs"
+                label="Fit image"
+                onClick={() => viewer.current?.viewport.goHome()}
+              >
+                <Maximize size={14} />
+              </IconButton>
+              {regionEditor?.canEdit && !regionEditor.active && (
                 <IconButton
                   size="2xs"
-                  label="Previous page"
-                  disabled={page === 0}
-                  onClick={() => onPage(page - 1)}
+                  label="Edit regions"
+                  disabled={!loaded}
+                  onClick={regionEditor.onStartEdit}
                 >
-                  <ChevronLeft size={14} />
+                  <Pencil size={14} />
                 </IconButton>
-                <span>
-                  Page {page + 1} of {info.page_count}
-                </span>
+              )}
+              {editableSelection && (
                 <IconButton
                   size="2xs"
-                  label="Next page"
-                  disabled={page + 1 === info.page_count}
-                  onClick={() => onPage(page + 1)}
+                  label="Edit detection window"
+                  pressed={editing}
+                  disabled={!loaded}
+                  onClick={() => setEditing(!editing)}
                 >
-                  <ChevronRight size={14} />
+                  <Crop size={14} />
                 </IconButton>
-              </>
-            )}
-            {error && (
-              <IconButton size="2xs" label="Retry image" onClick={onRetry}>
-                <RotateCw size={14} />
-              </IconButton>
-            )}
-          </>
-        )}
-      </div>
+              )}
+              {allowPageChange && info && info.page_count > 1 && (
+                <>
+                  <IconButton
+                    size="2xs"
+                    label="Previous page"
+                    disabled={page === 0}
+                    onClick={() => onPage(page - 1)}
+                  >
+                    <ChevronLeft size={14} />
+                  </IconButton>
+                  <span>
+                    Page {page + 1} of {info.page_count}
+                  </span>
+                  <IconButton
+                    size="2xs"
+                    label="Next page"
+                    disabled={page + 1 === info.page_count}
+                    onClick={() => onPage(page + 1)}
+                  >
+                    <ChevronRight size={14} />
+                  </IconButton>
+                </>
+              )}
+              {error && (
+                <IconButton size="2xs" label="Retry image" onClick={onRetry}>
+                  <RotateCw size={14} />
+                </IconButton>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -18,14 +18,10 @@ import type {
 } from "@/lib/api";
 
 import {
-  DEFAULT_ARTIFACT_CARD_WIDTH,
-  DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
-  DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
-  DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
-  DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
   artifactTypeFor,
   originBelongsToCard,
 } from "../artifacts/artifact-card";
+import { resolvePresentationMetadataByKind } from "../artifacts/presentation/metadata";
 import {
   niceStep,
   roundToStep,
@@ -235,29 +231,6 @@ function previewKindFor(
   );
 }
 
-/** Pixel size a non-picture card opens at when its author has not sized it. */
-function defaultCardPixels(previewKind: ArtifactPreviewKind): {
-  width: number;
-  height: number;
-} {
-  switch (previewKind) {
-    case "table":
-    case "eval-summary":
-    case "eval-comparison":
-      return {
-        width: DEFAULT_ARTIFACT_TABLE_CARD_WIDTH,
-        height: DEFAULT_ARTIFACT_TABLE_BODY_HEIGHT,
-      };
-    case "map":
-      return {
-        width: DEFAULT_ARTIFACT_MAP_CARD_WIDTH,
-        height: DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
-      };
-    default:
-      return { width: DEFAULT_ARTIFACT_CARD_WIDTH, height: 150 };
-  }
-}
-
 /** Agent cards: the graph's own boxes, sized in the document, never derived. */
 export function buildAgentCardsAndSurfaces(document: AuthoredGraphDocument): {
   cards: CellCardModel[];
@@ -452,27 +425,24 @@ export function buildViewerCardsAndSurfaces(
     const minHeightCells = feedLink
       ? STRIP_FIRST_PORT_ROW + 2
       : MIN_ARTIFACT_HEIGHT_CELLS;
-    const picture =
-      previewKind === "image" ||
-      previewKind === "tiff" ||
-      previewKind === "tiff-text" ||
-      previewKind === "pdf";
-    const defaults = defaultCardPixels(previewKind);
-    const rawCells = picture
+    const layout = resolvePresentationMetadataByKind(previewKind).cardLayout;
+    const rawCells = layout.isPictureSized
       ? cellArtifactImageCells(images?.naturalSize, viewer.layout)
       : {
           widthCells: Math.min(
             MAX_ARTIFACT_WIDTH_CELLS,
             Math.max(
               MIN_ARTIFACT_WIDTH_CELLS,
-              snapPixelsToCell(viewer.layout?.width ?? defaults.width),
+              snapPixelsToCell(viewer.layout?.width ?? layout.defaultWidth),
             ),
           ),
           heightCells: Math.min(
             MAX_ARTIFACT_HEIGHT_CELLS,
             Math.max(
               minHeightCells,
-              snapPixelsToCell(viewer.layout?.body_height ?? defaults.height),
+              snapPixelsToCell(
+                viewer.layout?.body_height ?? layout.defaultHeight,
+              ),
             ),
           ),
         };

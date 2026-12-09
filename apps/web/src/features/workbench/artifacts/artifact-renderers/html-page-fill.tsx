@@ -66,7 +66,7 @@ export function HtmlPageFill({
   onRetry,
 }: {
   load: HtmlPageLoad | undefined;
-  height: number;
+  height: number | string;
   selected: boolean;
   view: "html" | "text";
   onRetry: () => void;

@@ -126,7 +126,8 @@ export function TiffTextArtifact({
   /** The result to draw, or null while its producer has none that is current. */
   url: string | null;
   workspaceId: string;
-  height: number;
+  /** A card's plate height. Omitted in a pane, which fills its body. */
+  height?: number;
   linkedWindow?: { artifactId: string; selection: TiffWindowSelection };
   recognized?: boolean;
   /** The linked scan's pixel size, once its tile pyramid describes it. */
@@ -252,7 +253,12 @@ export function TiffTextArtifact({
     else outdatedNotice = "Loading text regions…";
   }
   return (
-    <div {...viewportProps} style={{ height }}>
+    <div
+      {...viewportProps}
+      style={
+        height === undefined ? { height: "100%", minHeight: 0 } : { height }
+      }
+    >
       {parsed && !parsed.ok && <p role="alert">{parsed.reason}</p>}
       <TiffArtifactView
         workspaceId={workspaceId}

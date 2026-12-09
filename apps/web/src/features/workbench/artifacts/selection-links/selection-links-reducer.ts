@@ -19,38 +19,25 @@ import {
   type ArtifactViewerEffect,
   type ArtifactViewerIncomingBinding,
 } from "../artifact-interactions";
+import {
+  resolvePresentationMetadataByKind,
+  type SelectionLinkCapability,
+} from "../presentation/metadata";
+
+export type { SelectionLinkCapability };
+export { NO_SELECTION_LINKS } from "../presentation/metadata";
 
 /** The graph document accepts at most this many field pairs per link. */
 export const MAX_SELECTION_LINK_MAPPINGS = 8;
 
-/** What a card's preview can do in a selection link. */
-export interface SelectionLinkCapability {
-  /** It publishes its fields and a selection of rows or features. */
-  readonly source: boolean;
-  /** What it does with rows selected in another card. Empty: never a target. */
-  readonly effects: readonly ArtifactViewerEffect[];
-}
-
-export const NO_SELECTION_LINKS: SelectionLinkCapability = {
-  source: false,
-  effects: [],
-};
-
 /**
- * The one place that says which previews take part. A new preview joins by
- * implementing `ArtifactViewerInteractionContext` and gaining a case here.
+ * What this preview can do in a selection link. The policy lives in
+ * `presentation/metadata.ts`.
  */
 export function selectionLinkCapability(
   previewKind: ArtifactPreviewKind,
 ): SelectionLinkCapability {
-  switch (previewKind) {
-    case "table":
-      return { source: true, effects: ["filter", "highlight"] };
-    case "map":
-      return { source: true, effects: ["focus", "filter", "highlight"] };
-    default:
-      return NO_SELECTION_LINKS;
-  }
+  return resolvePresentationMetadataByKind(previewKind).selectionLinks;
 }
 
 /** One card that may take part in a link, as the editor lists it. */
