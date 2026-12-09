@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  COLLAPSED_RAIL_SIZE,
+  layoutMaximizedCollapse,
   layoutSplitTree,
   ratioForSplitKey,
   SplitTreeRenderer,
@@ -173,6 +175,93 @@ describe("ratioForSplitKey", () => {
   });
 });
 
+describe("layoutMaximizedCollapse", () => {
+  it("puts a maximized pane's sibling on its own side", () => {
+    const layout = layoutMaximizedCollapse(
+      split("s", "row", leaf("a"), leaf("b")),
+      "b",
+    );
+    expect(layout).toEqual({
+      insets: { left: COLLAPSED_RAIL_SIZE, top: 0, right: 0, bottom: 0 },
+      rails: [
+        {
+          paneIds: ["a"],
+          side: "left",
+          offset: 0,
+          crossStart: 0,
+          crossEnd: 0,
+        },
+      ],
+    });
+  });
+
+  it("cuts one rail per split on the way to the maximized pane", () => {
+    const layout = layoutMaximizedCollapse(
+      split(
+        "outer",
+        "row",
+        leaf("a"),
+        split("inner", "col", leaf("b"), leaf("c")),
+      ),
+      "c",
+    );
+    expect(layout).toEqual({
+      insets: {
+        left: COLLAPSED_RAIL_SIZE,
+        top: COLLAPSED_RAIL_SIZE,
+        right: 0,
+        bottom: 0,
+      },
+      rails: [
+        {
+          paneIds: ["a"],
+          side: "left",
+          offset: 0,
+          crossStart: 0,
+          crossEnd: 0,
+        },
+        {
+          paneIds: ["b"],
+          side: "top",
+          offset: 0,
+          crossStart: COLLAPSED_RAIL_SIZE,
+          crossEnd: 0,
+        },
+      ],
+    });
+  });
+
+  it("stands in for a whole sibling subtree with one rail", () => {
+    const layout = layoutMaximizedCollapse(
+      split(
+        "outer",
+        "row",
+        leaf("a"),
+        split("inner", "col", leaf("b"), leaf("c")),
+      ),
+      "a",
+    );
+    expect(layout).toEqual({
+      insets: { left: 0, top: 0, right: COLLAPSED_RAIL_SIZE, bottom: 0 },
+      rails: [
+        {
+          paneIds: ["b", "c"],
+          side: "right",
+          offset: 0,
+          crossStart: 0,
+          crossEnd: 0,
+        },
+      ],
+    });
+  });
+
+  it("returns null for a pane the tree does not hold", () => {
+    expect(
+      layoutMaximizedCollapse(split("s", "row", leaf("a"), leaf("b")), "z"),
+    ).toBeNull();
+  });
+});
+
 describe("SplitTreeRenderer on a desktop", () => {
   it("renders a single pane full size with no divider", () => {
     const host = render(viewOf(leaf("a")));
@@ -298,6 +387,83 @@ describe("SplitTreeRenderer on a desktop", () => {
     expect(isHidden(paneCell(host, "b"))).toBe(false);
     expect(paneCell(host, "b").style.height).toBe("100%");
     expect(paneCell(host, "b").textContent).toBe("b maximized");
+  });
+
+  it("collapses the other pane to a named rail beside the maximized one", () => {
+    const host = render(
+      viewOf(split("s", "row", leaf("a"), leaf("b")), { maximizedPaneId: "b" }),
+      {
+        paneLabel: (pane) => `Scan ${pane.id}`,
+        onRestoreSplit: () => undefined,
+      },
+    );
+    const rail = host.querySelector('[data-stage-collapsed-rail="left"]');
+    expect(rail).not.toBeNull();
+    const segment = rail?.querySelector(
+      "button[data-stage-collapsed-pane='a']",
+    );
+    expect(segment?.getAttribute("aria-label")).toBe("Show Scan a");
+    expect(segment?.textContent).toContain("Scan a");
+    // The maximized pane leaves room for the rail and its hairline.
+    expect(paneCell(host, "b").style.left).toBe(`${COLLAPSED_RAIL_SIZE + 1}px`);
+    expect(paneCell(host, "b").style.width).toBe(
+      `calc(100% - ${COLLAPSED_RAIL_SIZE + 1}px)`,
+    );
+    // The rail hugs the edge it was cut from.
+    expect(rail).toHaveProperty("style.left", "0px");
+  });
+
+  it("restores the split from a collapsed rail", () => {
+    const onRestoreSplit = vi.fn();
+    const { container } = mount(
+      <SplitTreeRenderer
+        {...props(
+          viewOf(split("s", "row", leaf("a"), leaf("b")), {
+            maximizedPaneId: "b",
+          }),
+          { onRestoreSplit },
+        )}
+      />,
+    );
+    const segment = container.querySelector<HTMLButtonElement>(
+      "button[data-stage-collapsed-pane='a']",
+    )!;
+    React.act(() => segment.click());
+    expect(onRestoreSplit).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives every pane of a collapsed subtree its own rail segment", () => {
+    const host = render(
+      viewOf(
+        split(
+          "outer",
+          "row",
+          leaf("a"),
+          split("inner", "col", leaf("b"), leaf("c")),
+        ),
+        {
+          maximizedPaneId: "a",
+        },
+      ),
+      {
+        paneLabel: (pane) => `Scan ${pane.id}`,
+        onRestoreSplit: () => undefined,
+      },
+    );
+    const rail = host.querySelector('[data-stage-collapsed-rail="right"]');
+    expect(rail).not.toBeNull();
+    const segments = [
+      ...rail!.querySelectorAll("button[data-stage-collapsed-pane]"),
+    ];
+    expect(segments.map((s) => s.getAttribute("aria-label"))).toEqual([
+      "Show Scan b",
+      "Show Scan c",
+    ]);
+    // The right rail gives up the pixel it shares with the content.
+    expect(rail).toHaveProperty(
+      "style.left",
+      `calc(100% - ${COLLAPSED_RAIL_SIZE - 1}px)`,
+    );
   });
 
   it("keeps a pane's element when a sibling splits off it", () => {

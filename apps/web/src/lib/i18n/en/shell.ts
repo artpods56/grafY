@@ -66,6 +66,7 @@ export const shell = {
   "stage.splitDown": "Split down",
   "stage.maximize": "Maximize",
   "stage.restore": "Restore",
+  "stage.showPane": "Show {label}",
   "stage.closePane": "Close pane",
 
   "history.title": "Version history",

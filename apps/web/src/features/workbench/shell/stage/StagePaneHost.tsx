@@ -923,7 +923,10 @@ export function StagePaneHost({
     maximized: meta.isMaximized,
     onSplitRight: meta.canSplit ? () => split("row") : undefined,
     onSplitDown: meta.canSplit ? () => split("col") : undefined,
-    onToggleMaximize: () => onToggleMaximize(pane.id),
+    // A lone pane already fills the Stage, so maximizing it would change
+    // nothing; the control is only offered once there is a pane to collapse.
+    onToggleMaximize:
+      meta.paneCount > 1 ? () => onToggleMaximize(pane.id) : undefined,
     onClose: () => onClosePane(pane.id),
   };
   if (pane.source.kind === "review-slot") {

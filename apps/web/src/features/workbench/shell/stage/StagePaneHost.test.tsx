@@ -477,6 +477,34 @@ describe("StagePaneHost", () => {
     ).not.toBeNull();
   });
 
+  it("hides maximize while the pane is the Stage's only one", () => {
+    const container = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data(),
+      [cardOption],
+      {},
+      meta({ paneCount: 1 }),
+    );
+    expect(container.querySelector("button[aria-label='Maximize']")).toBeNull();
+    expect(
+      container.querySelector("button[aria-label='Close pane']"),
+    ).not.toBeNull();
+  });
+
+  it("offers restore, not maximize, to the pane that fills the Stage", () => {
+    const container = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data(),
+      [cardOption],
+      {},
+      meta({ paneCount: 2, isMaximized: true }),
+    );
+    expect(
+      container.querySelector("button[aria-label='Restore']"),
+    ).not.toBeNull();
+    expect(container.querySelector("button[aria-label='Maximize']")).toBeNull();
+  });
+
   it("runs a matching Graph step on the pane's artifact", async () => {
     api.callNodeTool.mockResolvedValue({
       fingerprint: "fp-1",

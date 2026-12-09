@@ -245,6 +245,11 @@ export function StageHost({
             compactEditing={compactEditing}
             onActivatePane={onActivatePane}
             onResizeSplit={onResizeSplit}
+            onRestoreSplit={
+              onToggleMaximize && maximizedPaneId !== null
+                ? () => onToggleMaximize(maximizedPaneId)
+                : undefined
+            }
             renderPane={renderPane}
           />
         )}
