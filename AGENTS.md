@@ -38,9 +38,9 @@ Single-context: `CONTEXT.md` at the repo root, ADRs in `docs/adr/`. See `docs/ag
    state.
 4. **Hand-editing generated API types.**
    `apps/web/src/lib/api/generated/grafy.ts` is regenerated from the FastAPI
-   schema by `bun --bun run generate:api` in `apps/web`; CI fails on drift via
-   `bun run --cwd apps/web --bun check:api`. Change the route or model and
-   regenerate, don't edit.
+   schema by `bun --bun run generate:api` in `apps/web`. Nothing catches drift
+   for you: run `bun run --cwd apps/web --bun check:api` as part of the same
+   change. Change the route or model and regenerate, don't edit.
 5. **A second API owner.** Collaboration assumes one API process. By default
    (`require_single_api_owner: true` in `libs/shared`) the API holds an
    exclusive workspace lock at startup (`apps/api/src/grafy_api/single_owner.py`).
@@ -54,7 +54,7 @@ elsewhere. Walk this list and say which entries applied:
 
 - **Contract.** An API route change also changes the web client: regenerate
   with `bun --bun run generate:api` in `apps/web`. `check:api` fails when the
-  committed file lags the schema.
+  committed file lags the schema, and you are the only thing that runs it.
 - **Builtin families vs Plugins.** A node or artifact behavior may live in
   app-owned builtin families under `apps/api` and in one of `plugins/*` (gis,
   image, llm, litellm_ocr, map_toponyms, mistral, reducto, table).
@@ -84,22 +84,30 @@ issues a scoped PAT after the `dev` user signs in once. See
 
 ## Verifying
 
+- **There is no CI, by decision.** No workflow is tracked; the only check GitHub
+  runs on a pull request is GitGuardian. The gate was removed deliberately — it
+  held every push for minutes to fail on assertions nobody could read — so the
+  author is the gate: run the checks this change can actually break, and name in
+  the PR what you did not run. Put that in `## Verification`, not "CI will catch
+  the rest". Bring a gate back as a decision, not as a helper nobody asked for.
 - Smallest proof first: `uv run pytest tests/unit/<area>/test_<thing>.py`, or
   `bun run --cwd apps/web --bun test <file>` for the web suite. Architecture
-  changes run `tests/unit/architecture/` locally; CI owns everything else.
+  changes run `tests/unit/architecture/` locally.
 - **`apps/tiler` is a second uv project** (Python 3.13, own lock, excluded from
   the root workspace, which targets Python 3.14). Verify it with `just test-tiler`, `just lint-tiler`, and
-  `just typecheck-tiler`, which run in `apps/tiler/.venv` the way the CI `tiler`
-  job does. Root `uv run pytest` and root `basedpyright` do not reach it at all —
-  `apps/tiler` is outside the root `testpaths` and the root pyright `include` —
-  so nothing else you run locally notices a broken tiler. Its `container`-marked
-  tests need Docker and `GRAFY_TEST_TILER_IMAGE`.
-- Do not run repo-wide suites. `just check` and the full matrix in
-  `.github/workflows/ci.yml` belong to CI.
+  `just typecheck-tiler`, which run in `apps/tiler/.venv` and are the only thing
+  that reaches it. Root `uv run pytest` and root `basedpyright` do not reach it at
+  all — `apps/tiler` is outside the root `testpaths` and the root pyright
+  `include` — so nothing else you run locally notices a broken tiler. Its
+  `container`-marked tests need Docker and `GRAFY_TEST_TILER_IMAGE`.
+- Do not run repo-wide suites as a first move; `just check` is slow and tells you
+  nothing a targeted run would not. It is still yours to run before you call a
+  change done, because there is no later stage that will tell you.
 - Persistence tests that need PostgreSQL silently skip unless
-  `GRAFY_TEST_POSTGRES_URL` points at an empty disposable database; CI
-  supplies one as a service container. A green local run has not exercised the
-  relational path without it — say so instead of implying it did.
+  `GRAFY_TEST_POSTGRES_URL` points at an empty disposable database, and nothing
+  supplies one automatically any more. If your change touches the relational path,
+  point that variable at a scratch database or say in the PR that the path is
+  unverified — a green local run has not exercised it.
 - Plugin-runtime tests (`tests/integration/executions/`, e.g.
   `test_workspace_plugin_docker.py`) need Docker.
 - Wait on events, never sleeps. The suite drives async and collaboration flows
