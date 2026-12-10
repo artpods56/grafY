@@ -1,0 +1,9 @@
+{
+  "routes": {
+    "/": { "maxGzipKB": 830 },
+    "/workspaces": { "maxGzipKB": 830 },
+    "/workspaces/[workspaceSlug]/projects": { "maxGzipKB": 1340 },
+    "/workspaces/[workspaceSlug]/projects/[projectId]": { "maxGzipKB": 1340 },
+    "/workspaces/[workspaceSlug]/library": { "maxGzipKB": 830 }
+  }
+}

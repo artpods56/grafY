@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SWRConfig } from "swr";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { pickSelectOption } from "@/components/ui/select.test-helpers";
 
@@ -1049,6 +1049,12 @@ describe("Table artifact rendering", () => {
 });
 
 describe("GIS map artifact rendering", () => {
+  // The renderer loads GeoMapPreview through next/dynamic. Evaluating it once up
+  // front lets the lazy import settle within the tests' single-tick waits.
+  beforeAll(async () => {
+    await import("./geo-map/GeoMapPreview");
+  });
+
   async function renderGeo(
     mode: "map" | "raw" = "map",
     descriptor = GEO_RENDER_DESCRIPTOR,

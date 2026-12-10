@@ -125,6 +125,14 @@ contract:
 build:
     bun run --cwd apps/web --bun build
 
+# Build with the bundle analyzer; reports land in apps/web/.next/analyze.
+web-analyze:
+    bun run --cwd apps/web --bun analyze
+
+# Compare the last build's initial JS per route with apps/web/bundle-budget.json.
+web-bundle-budget:
+    bun run --cwd apps/web --bun check:bundle
+
 # Run the complete retained contract.
 check: test lint typecheck contract build
 

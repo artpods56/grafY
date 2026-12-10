@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Map as MapIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import useSWR from "swr";
 
 import { getArtifactGeoRender, type ArtifactSummary } from "@/lib/api";
@@ -13,11 +14,29 @@ import { Notice } from "@/components/ui/notice";
 import type { ArtifactViewerInteractionContext } from "./artifact-interactions";
 
 import type { GeoMapEditOverlay } from "./geo-map/edit-overlay";
-import { GeoMapPreview } from "./geo-map/GeoMapPreview";
 import { mapInteractionProps } from "./geo-map/map-interaction-props";
 import { MapWheelRoot } from "./geo-map/use-map-surface-wheel";
 import { PlateShine } from "./plate-shine";
 import { s } from "./geo-map/styles";
+
+// MapLibre is ~800 KB, so GeoMapPreview (its only runtime importer) loads when a
+// map is first shown rather than with the workbench shell. It also sets the CSP
+// worker URL at module scope, which runs before the first `new Map(...)`.
+const GeoMapPreview = dynamic(
+  () => import("./geo-map/GeoMapPreview").then((mod) => mod.GeoMapPreview),
+  { ssr: false, loading: () => <GeoMapLoading /> },
+);
+
+function GeoMapLoading() {
+  return (
+    <MapWheelRoot {...mapInteractionProps(stylex.props(s.shell))}>
+      <div {...stylex.props(s.placeholder)}>
+        <PlateShine />
+        <Notice tone="neutral">Loading map…</Notice>
+      </div>
+    </MapWheelRoot>
+  );
+}
 
 type GeoMapRendererProps = {
   artifact: Pick<ArtifactSummary, "artifact_id">;
