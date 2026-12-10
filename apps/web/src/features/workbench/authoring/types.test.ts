@@ -4,6 +4,7 @@ import type { NodeSpec } from "@/lib/api";
 import { artifactPortFixture, nodeSpecFixture } from "../test-fixtures";
 import {
   createWorkflowNodeData,
+  defaultNodeLayout,
   portMetaForPort,
   serializeRunNode,
 } from "./types";
@@ -95,6 +96,23 @@ describe("generic artifact type bindings", () => {
       direction: "input",
       plugId,
     });
+  });
+});
+
+describe("default node layout", () => {
+  it("widens the compose-map card without pinning an appendix height", () => {
+    const composeSpec = nodeSpecFixture({
+      operator_id: "gis.map.compose",
+    });
+
+    expect(defaultNodeLayout(composeSpec)).toEqual({ width: 620 });
+  });
+
+  it("leaves every other operator without a default layout", () => {
+    expect(defaultNodeLayout(genericNodeSpec)).toBeNull();
+    expect(
+      defaultNodeLayout(nodeSpecFixture({ operator_id: "gis.map.wms_layer" })),
+    ).toBeNull();
   });
 });
 
