@@ -1,12 +1,16 @@
 import pytest
 from grafy_api.services.families import build_application_registry
 from grafy_core.config_ui import validate_config_ui_schema
-from grafy_plugin_gis.nodes import VectorLayerConfig
+from grafy_core.table_contracts import TABLE_DATA
+from grafy_plugin_gis.eval_nodes import EvalGeoPointsConfig
+from grafy_plugin_gis.nodes import TableToGeoFeaturesConfig, VectorLayerConfig
 from grafy_plugin_llm.structured_extractor import LlmStructuredExtractorConfig
 from grafy_workbench.extract.nodes import ExtractFromTableConfig
 from grafy_plugin_table.nodes import TableImportConfig
 from grafy_plugin_map_toponyms.label_studio import ExportLabelStudioConfig
 from grafy_plugin_map_toponyms.text_regions import DetectTextConfig, TiffTextRegions
+from grafy_plugin_map_toponyms.transliteration import TransliterateConfig
+from grafy_workbench.table.decisions import ApplyTableDecisionsConfig
 from grafy_workbench.table.concat import ConcatTablesConfig
 from grafy_plugin_map_toponyms.place_matching import MatchPlacesConfig
 from pydantic import BaseModel, JsonValue
@@ -16,9 +20,15 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
     failures: list[str] = []
     for registration in build_application_registry().nodes:
         node = registration.node_class
+        ports = node.input_contract.ports
         errors = validate_config_ui_schema(
             node.config_contract.model.model_json_schema(),
-            input_ports=node.input_contract.ports.keys(),
+            input_ports=ports.keys(),
+            table_input_ports={
+                port.name
+                for port in ports.values()
+                if TABLE_DATA.key in port.accepted_types
+            },
         )
         failures.extend(f"{registration.key}: {error}" for error in errors)
     assert failures == []
@@ -99,6 +109,9 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
         (
             ExtractFromTableConfig,
             {
+                # keep_columns names several source columns at once, so it stays a
+                # list control rather than a single-column picker.
+                "keep_columns": {},
                 "keep_empty_rows": {
                     "x-grafy-widget": "switch",
                     "x-grafy-visible-when": {
@@ -132,6 +145,26 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
         (
             MatchPlacesConfig,
             {
+                "reference_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "reference",
+                        "valueTypes": ["text"],
+                    }
+                },
+                "candidate_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "candidates",
+                        "valueTypes": ["text"],
+                    }
+                },
+                "reference_scope_column": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-column-from-port": {"port": "reference"},
+                },
+                "candidate_scope_column": {
+                    "x-grafy-advanced": True,
+                    "x-grafy-column-from-port": {"port": "candidates"},
+                },
                 "scope_boost": {
                     "x-grafy-widget": "slider",
                     "x-grafy-visible-when": {
@@ -148,6 +181,110 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                         "score_desc": "Best match first",
                     },
                 },
+            },
+        ),
+        (
+            ApplyTableDecisionsConfig,
+            {
+                "key_column": {
+                    "x-grafy-column-from-port": {"port": "items"},
+                },
+                "label_column": {
+                    "x-grafy-column-from-port": {"port": "items"},
+                },
+                "lon_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "items",
+                        "valueTypes": ["number", "integer", "decimal"],
+                    }
+                },
+                "lat_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "items",
+                        "valueTypes": ["number", "integer", "decimal"],
+                    }
+                },
+                "candidate_source_column": {
+                    "x-grafy-column-from-port": {"port": "items"},
+                },
+                "auto_status_column": {
+                    "x-grafy-column-from-port": {"port": "items"},
+                },
+            },
+        ),
+        (
+            TableToGeoFeaturesConfig,
+            {
+                "geometry_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "table",
+                        "valueTypes": ["text"],
+                    }
+                },
+                "feature_id_column": {
+                    "x-grafy-column-from-port": {"port": "table"},
+                },
+            },
+        ),
+        (
+            EvalGeoPointsConfig,
+            {
+                "predicted_lon_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "predicted",
+                        "valueTypes": ["number", "integer", "decimal"],
+                    }
+                },
+                "predicted_lat_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "predicted",
+                        "valueTypes": ["number", "integer", "decimal"],
+                    }
+                },
+                "predicted_name_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "predicted",
+                        "valueTypes": ["text"],
+                    }
+                },
+                "predicted_key_column": {
+                    "x-grafy-column-from-port": {"port": "predicted"},
+                },
+                "reference_lon_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "reference",
+                        "valueTypes": ["number", "integer", "decimal"],
+                    }
+                },
+                "reference_lat_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "reference",
+                        "valueTypes": ["number", "integer", "decimal"],
+                    }
+                },
+                "reference_name_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "reference",
+                        "valueTypes": ["text"],
+                    }
+                },
+                "reference_key_column": {
+                    "x-grafy-column-from-port": {"port": "reference"},
+                },
+            },
+        ),
+        (
+            TransliterateConfig,
+            {
+                "source_column": {
+                    "x-grafy-column-from-port": {
+                        "port": "table",
+                        "valueTypes": ["text"],
+                    }
+                },
+                # The new column is named by the person configuring the node,
+                # so it is not picked from the input table.
+                "output_column": {},
             },
         ),
         (

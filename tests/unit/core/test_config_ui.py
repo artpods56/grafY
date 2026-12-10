@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import Enum
 from typing import Annotated, Literal, cast
 
@@ -17,6 +17,7 @@ from grafy_core.config_ui import (
     when_port_artifact_type,
     when_port_connected,
 )
+from grafy_core.table_contracts import TableValueType
 from pydantic import BaseModel, Field, JsonValue
 
 
@@ -124,6 +125,36 @@ def test_field_ui_rejects_bad_arguments() -> None:
         field_ui(visible_when={"field": "scope", "eq": "area", "truthy": True})
 
 
+def test_field_ui_emits_a_column_picker_hint() -> None:
+    assert field_ui(column_from_port="items") == {
+        "x-grafy-column-from-port": {"port": "items"}
+    }
+    assert field_ui(
+        advanced=True,
+        column_from_port="items",
+        column_types=("number", "integer", "decimal", "number"),
+    ) == {
+        "x-grafy-advanced": True,
+        "x-grafy-column-from-port": {
+            "port": "items",
+            "valueTypes": ["number", "integer", "decimal"],
+        },
+    }
+
+
+def test_field_ui_rejects_bad_column_picker_arguments() -> None:
+    with pytest.raises(ValueError, match="column_types requires column_from_port"):
+        field_ui(column_types=("text",))
+    with pytest.raises(ValueError, match="port must be a non-empty string"):
+        field_ui(column_from_port=" ")
+    with pytest.raises(ValueError, match="non-empty sequence"):
+        field_ui(column_from_port="items", column_types=())
+    with pytest.raises(ValueError, match="non-empty sequence"):
+        field_ui(column_from_port="items", column_types=cast(Sequence[str], "text"))
+    with pytest.raises(ValueError, match="unknown table value type 'string'"):
+        field_ui(column_from_port="items", column_types=("string",))
+
+
 @pytest.mark.parametrize(
     ("key", "value", "error"),
     [
@@ -188,6 +219,78 @@ def test_schema_reports_bad_ui_extension(
     }
     assert validate_config_ui_schema(schema, input_ports=("file",)) == [
         f"$.scope: {key}: {error}"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("hint", "error"),
+    [
+        (True, "expected an object with a port and optional valueTypes"),
+        ({}, "expected an object with a port and optional valueTypes"),
+        (
+            {"valueTypes": ["text"]},
+            "expected an object with a port and optional valueTypes",
+        ),
+        (
+            {"port": "table", "value_types": ["text"]},
+            "expected an object with a port and optional valueTypes",
+        ),
+        ({"port": " "}, "port must be a non-empty string"),
+        ({"port": "wrong"}, "unknown input port 'wrong'"),
+        ({"port": "table", "valueTypes": []}, "valueTypes must be a non-empty list"),
+        (
+            {"port": "table", "valueTypes": "text"},
+            "valueTypes must be a non-empty list",
+        ),
+        (
+            {"port": "table", "valueTypes": ["text", "string"]},
+            "valueTypes must be table value types",
+        ),
+    ],
+)
+def test_schema_reports_bad_column_picker_hint(hint: JsonValue, error: str) -> None:
+    schema = {"properties": {"column": {"x-grafy-column-from-port": hint}}}
+    assert validate_config_ui_schema(schema, input_ports=("table",)) == [
+        f"$.column: x-grafy-column-from-port: {error}"
+    ]
+
+
+def test_column_picker_port_must_accept_a_table() -> None:
+    class Config(BaseModel):
+        column: str = Field(
+            json_schema_extra=field_ui(column_from_port="file", column_types=("text",))
+        )
+
+    schema = Config.model_json_schema()
+    assert validate_config_ui_schema(schema, input_ports=("file", "table")) == []
+    assert validate_config_ui_schema(
+        schema,
+        input_ports=("file", "table"),
+        table_input_ports=("table",),
+    ) == [
+        "$.column: x-grafy-column-from-port: port 'file' does not accept table.data@1"
+    ]
+
+
+def test_column_picker_hint_on_a_table_port_is_accepted() -> None:
+    class Config(BaseModel):
+        column: str = Field(
+            json_schema_extra=field_ui(
+                column_from_port="table", column_types=tuple(TableValueType)
+            )
+        )
+
+    schema = Config.model_json_schema()
+    assert (
+        validate_config_ui_schema(
+            schema,
+            input_ports=("file", "table"),
+            table_input_ports=("table",),
+        )
+        == []
+    )
+    assert schema["properties"]["column"]["x-grafy-column-from-port"]["valueTypes"] == [
+        value_type.value for value_type in TableValueType
     ]
 
 

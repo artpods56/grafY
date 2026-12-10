@@ -34,6 +34,13 @@ import {
   type ScalarSchemaField,
   type SchemaField,
 } from "../../config-ui/config-schema";
+import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
+import {
+  suggestDecisionColumnPatch,
+  type PortTableSource,
+  type TableColumnFetchScope,
+} from "../../config-ui/table-columns";
+import { usePortTableColumns } from "../../config-ui/usePortTableColumns";
 import {
   PaneRunStatusControl,
   type PaneRunProgress,
@@ -68,6 +75,18 @@ export interface NodeConfigPaneProps {
   readonly config: Readonly<Record<string, unknown>>;
   readonly canEdit: boolean;
   readonly onConfigChange: (fieldName: string, value: unknown) => void;
+  /**
+   * Applies several config fields in one update (used by 1-click Auto-fill on
+   * `table.apply_decisions`). Falls back to calling `onConfigChange` per key.
+   */
+  readonly onConfigPatch?: (patch: Record<string, unknown>) => void;
+  /**
+   * Upstream table sources keyed by input port name, for fields declaring
+   * `x-grafy-column-from-port`.
+   */
+  readonly portTableSources?: Readonly<Record<string, PortTableSource>>;
+  /** Workspace/graph scope used to fetch upstream table column schemas. */
+  readonly tableColumnScope?: TableColumnFetchScope | null;
   /**
    * What each input port receives, by port name: drives `visibleWhen`, and marks
    * a setting whose `config.<field>` port is wired as driven by that port.
@@ -195,6 +214,10 @@ const s = stylex.create({
     fontSize: tokens.fontSizeXs,
     color: tokens.colorSubtle,
     fontVariantNumeric: "tabular-nums",
+  },
+  sectionAction: {
+    marginLeft: "auto",
+    flexShrink: 0,
   },
   groupTitle: {
     margin: 0,
@@ -592,6 +615,88 @@ function sliderStep(field: ScalarSchemaField): number {
   return span <= 1 ? 0.01 : span <= 10 ? 0.1 : 1;
 }
 
+function PortColumnSettingRow({
+  field,
+  value,
+  disabled,
+  aside,
+  source,
+  scope,
+  onChange,
+}: {
+  field: ScalarSchemaField;
+  value: unknown;
+  disabled: boolean;
+  aside: React.ReactNode;
+  source: PortTableSource | undefined;
+  scope: TableColumnFetchScope | null;
+  onChange: (value: unknown) => void;
+}) {
+  const columnFromPort = field.columnFromPort!;
+  const state = usePortTableColumns(source, scope);
+  const title = fieldDisplayTitle(field);
+  return (
+    <div data-config-field={field.name}>
+      <ColumnPickerField
+        size="md"
+        title={title}
+        label={title}
+        labelAside={aside}
+        description={field.description ?? undefined}
+        value={value}
+        nullable={field.nullable}
+        placeholder={
+          typeof field.examples?.[0] === "string"
+            ? field.examples[0]
+            : typeof field.defaultValue === "string"
+              ? field.defaultValue
+              : undefined
+        }
+        minLength={field.minLength}
+        maxLength={field.maxLength}
+        readOnly={disabled}
+        valueTypes={columnFromPort.valueTypes}
+        state={state}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
+
+/**
+ * 1-click Auto-fill button for `table.apply_decisions` settings when the wired
+ * `items` table schema is ready and at least one column field is still blank.
+ */
+function DecisionAutoFillButton({
+  source,
+  scope,
+  config,
+  onApply,
+}: {
+  source: PortTableSource | undefined;
+  scope: TableColumnFetchScope | null;
+  config: Readonly<Record<string, unknown>>;
+  onApply: (patch: Record<string, string>) => void;
+}) {
+  const state = usePortTableColumns(source, scope);
+  const patch = React.useMemo(() => {
+    if (state.status !== "ready") return null;
+    const next = suggestDecisionColumnPatch(state.columns, config);
+    return Object.keys(next).length > 0 ? next : null;
+  }, [state, config]);
+  if (!patch) return null;
+  return (
+    <Button
+      size="xs"
+      variant="secondary"
+      data-decision-auto-fill=""
+      onClick={() => onApply(patch)}
+    >
+      Auto-fill columns
+    </Button>
+  );
+}
+
 /**
  * One setting at reading scale. `labelId` names a control that does not take a
  * `<label>` (a switch, a segment group); text controls sit in a kit `Field`.
@@ -601,8 +706,14 @@ function SettingRow({
   value,
   disabled,
   driven,
+  portTableSources,
+  tableColumnScope,
   onChange,
-}: SettingControlProps & { driven: boolean }) {
+}: SettingControlProps & {
+  driven: boolean;
+  portTableSources?: Readonly<Record<string, PortTableSource>>;
+  tableColumnScope?: TableColumnFetchScope | null;
+}) {
   const labelId = React.useId();
   const [jsonInvalid, setJsonInvalid] = React.useState(false);
   const title = fieldDisplayTitle(field);
@@ -613,6 +724,24 @@ function SettingRow({
   ) : null;
   const description = field.description ?? undefined;
   const marker = { "data-config-field": field.name };
+
+  if (
+    field.type === "string" &&
+    field.columnFromPort !== undefined &&
+    !field.enumValues?.length
+  ) {
+    return (
+      <PortColumnSettingRow
+        field={field}
+        value={value}
+        disabled={disabled}
+        aside={aside}
+        source={portTableSources?.[field.columnFromPort.port]}
+        scope={tableColumnScope ?? null}
+        onChange={onChange}
+      />
+    );
+  }
 
   // Switch: its own label, the note under it.
   if (field.type === "boolean") {
@@ -1062,11 +1191,13 @@ function OutputRow({
 function Section({
   title,
   count,
+  action,
   first,
   children,
 }: {
   title: string;
   count?: number;
+  action?: React.ReactNode;
   first: boolean;
   children: React.ReactNode;
 }) {
@@ -1084,6 +1215,7 @@ function Section({
         {count !== undefined ? (
           <span {...stylex.props(s.sectionCount)}>{count}</span>
         ) : null}
+        {action ? <div {...stylex.props(s.sectionAction)}>{action}</div> : null}
       </div>
       {children}
     </section>
@@ -1144,6 +1276,9 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
     config,
     canEdit,
     onConfigChange,
+    onConfigPatch,
+    portTableSources,
+    tableColumnScope,
     connectedConfigPorts,
     inputSources,
     onOpenInputBeside,
@@ -1234,6 +1369,19 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
     failureMessage?.trim() ||
     (runState === "failed" ? "This step failed on its last run." : null);
 
+  const applyPatch = React.useCallback(
+    (patch: Record<string, string>) => {
+      if (onConfigPatch) {
+        onConfigPatch(patch);
+        return;
+      }
+      for (const [fieldName, nextValue] of Object.entries(patch)) {
+        onConfigChange(fieldName, nextValue);
+      }
+    },
+    [onConfigChange, onConfigPatch],
+  );
+
   const renderField = (field: SchemaField) => {
     const driven = isDriven(spec, field.name, connectedConfigPorts);
     return (
@@ -1243,6 +1391,8 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
         value={config[field.name] ?? field.defaultValue}
         driven={driven}
         disabled={!canEdit || driven}
+        portTableSources={portTableSources}
+        tableColumnScope={tableColumnScope}
         onChange={(value) => onConfigChange(field.name, value)}
       />
     );
@@ -1313,7 +1463,22 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
         ) : null}
 
         {fields.length > 0 ? (
-          <Section title="Settings" first={nextFirst()}>
+          <Section
+            title="Settings"
+            action={
+              spec.operator_id === "table.apply_decisions" &&
+              canEdit &&
+              portTableSources?.items ? (
+                <DecisionAutoFillButton
+                  source={portTableSources.items}
+                  scope={tableColumnScope ?? null}
+                  config={config}
+                  onApply={applyPatch}
+                />
+              ) : null
+            }
+            first={nextFirst()}
+          >
             <div {...stylex.props(s.settings)}>
               {groupFields(basicFields).map(({ group, fields: grouped }) =>
                 group === null ? (

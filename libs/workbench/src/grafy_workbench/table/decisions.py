@@ -56,6 +56,7 @@ class ApplyTableDecisionsConfig(NodeConfig):
     key_column: ColumnId = Field(
         title="Key column",
         description="Stable identifier column matching decisions back to input rows across re-runs.",
+        json_schema_extra=field_ui(column_from_port="items"),
     )
     mode: Literal["single_row", "candidate_groups"] = Field(
         default="single_row",
@@ -73,26 +74,37 @@ class ApplyTableDecisionsConfig(NodeConfig):
         default=None,
         title="Label column",
         description="Column shown as the item title in the review queue.",
+        json_schema_extra=field_ui(column_from_port="items"),
     )
     lon_column: ColumnId | None = Field(
         default=None,
         title="Longitude column",
         description="WGS84 longitude column updated when moving or dropping a pin on the map.",
+        json_schema_extra=field_ui(
+            column_from_port="items",
+            column_types=("number", "integer", "decimal"),
+        ),
     )
     lat_column: ColumnId | None = Field(
         default=None,
         title="Latitude column",
         description="WGS84 latitude column updated when moving or dropping a pin on the map.",
+        json_schema_extra=field_ui(
+            column_from_port="items",
+            column_types=("number", "integer", "decimal"),
+        ),
     )
     candidate_source_column: ColumnId | None = Field(
         default=None,
         title="Candidate source column",
         description="Identifies each candidate source in candidate groups mode.",
+        json_schema_extra=field_ui(column_from_port="items"),
     )
     auto_status_column: ColumnId | None = Field(
         default=None,
         title="Auto-status column",
         description="Optional column marking rows already auto-resolved.",
+        json_schema_extra=field_ui(column_from_port="items"),
     )
     auto_resolved_value: str = Field(
         default="auto_agreed",

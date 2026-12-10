@@ -42,6 +42,11 @@ import {
   type StoredOutput,
 } from "../../artifacts/use-graph-outputs";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
+import {
+  columnPortsReferencedBySchema,
+  resolvePortTableSources,
+  type TableColumnFetchScope,
+} from "../../config-ui/table-columns";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 import { readFailureCopy } from "../run/read-failure";
 import { outputItems } from "../review/review-pairing";
@@ -120,6 +125,10 @@ export interface StagePaneData {
     nodeId: string,
     field: string,
     value: unknown,
+  ) => void;
+  readonly onConfigPatch?: (
+    nodeId: string,
+    patch: Record<string, unknown>,
   ) => void;
   readonly onRunNode: (nodeId: string) => void;
   readonly onCancelRun: (nodeId: string) => void;
@@ -860,6 +869,58 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
     resultFingerprint: instance?.last_result_fingerprint ?? null,
     refreshToken: data.refreshToken,
   });
+  const portTableSources = React.useMemo(() => {
+    if (
+      !node ||
+      columnPortsReferencedBySchema(node.data.spec.config_schema).length === 0
+    ) {
+      return undefined;
+    }
+    const fingerprintsByNodeId: Record<string, string | null> = {};
+    for (const [id, state] of Object.entries(data.instanceStates)) {
+      fingerprintsByNodeId[id] = state.last_result_fingerprint ?? null;
+    }
+    const cardTitlesById: Record<string, string | undefined> = {};
+    for (const card of data.viewers) {
+      const cardTitle = card.data.title?.trim();
+      if (cardTitle) cardTitlesById[card.id] = cardTitle;
+    }
+    return resolvePortTableSources({
+      nodeId,
+      spec: node.data.spec,
+      nodes: data.nodes.map((item) => ({
+        id: item.id,
+        title: item.data.spec.title,
+      })),
+      edges: data.edges.map((edge) => ({
+        source: edge.source,
+        sourcePort: edge.sourcePort,
+        target: edge.target,
+        targetPort: edge.targetPort,
+        enabled: edge.data?.enabled !== false,
+      })),
+      origins: data.origins,
+      fingerprintsByNodeId,
+      cardTitlesById,
+    });
+  }, [
+    data.edges,
+    data.instanceStates,
+    data.nodes,
+    data.origins,
+    data.viewers,
+    node,
+    nodeId,
+  ]);
+  const tableColumnScope = React.useMemo<TableColumnFetchScope>(
+    () => ({
+      workspaceId: data.workspaceId,
+      projectId: data.projectId,
+      graphId: data.graphId,
+      refreshToken: data.refreshToken,
+    }),
+    [data.graphId, data.projectId, data.refreshToken, data.workspaceId],
+  );
   const isDecisionNode =
     node?.data.spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID;
   const decisionsOrigin = isDecisionNode
@@ -916,6 +977,13 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       onConfigChange={(field, value) =>
         data.onConfigChange(nodeId, field, value)
       }
+      onConfigPatch={
+        data.onConfigPatch
+          ? (patch) => data.onConfigPatch?.(nodeId, patch)
+          : undefined
+      }
+      portTableSources={portTableSources}
+      tableColumnScope={tableColumnScope}
       connectedConfigPorts={operator?.connectedInputPorts}
       inputSources={inputSourcesFor(nodeId, data)}
       onOpenInputBeside={(portName) => {

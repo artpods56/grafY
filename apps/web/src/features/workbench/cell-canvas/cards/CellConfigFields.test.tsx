@@ -360,3 +360,56 @@ describe("a field whose family offers choices", () => {
     expect(read).not.toContain('aria-label="Choose Model"');
   });
 });
+
+const columnFields: SchemaField[] = schemaFields({
+  type: "object",
+  properties: {
+    key_column: {
+      type: "string",
+      title: "Key column",
+      "x-grafy-column-from-port": { port: "items" },
+    },
+    lon_column: {
+      type: "string",
+      title: "Longitude column",
+      "x-grafy-column-from-port": {
+        port: "items",
+        valueTypes: ["number", "integer", "decimal"],
+      },
+    },
+    output_column: {
+      type: "string",
+      title: "Output column",
+    },
+  },
+});
+
+describe("a field declaring x-grafy-column-from-port", () => {
+  it("renders a dense column combobox for annotated fields and keeps plain fields unchanged", () => {
+    const html = renderToStaticMarkup(
+      <CellConfigBand
+        fields={buildSchemaConfigEntries({
+          fields: columnFields,
+          config: { key_column: "seat_id" },
+          issues: [],
+        })}
+        operatorId="table.apply_decisions"
+        tableColumnSources={{
+          items: { kind: "unconnected", portLabel: "Items" },
+        }}
+        tableColumnScope={{
+          workspaceId: "ws-1",
+          projectId: "proj-1",
+          graphId: "graph-1",
+          refreshToken: 0,
+        }}
+        style={{}}
+        onChange={() => {}}
+      />,
+    );
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('aria-label="Choose Key column"');
+    expect(html).toContain('aria-label="Choose Longitude column"');
+    expect(html).not.toContain('aria-label="Choose Output column"');
+  });
+});

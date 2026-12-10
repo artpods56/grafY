@@ -224,6 +224,7 @@ export interface CanvasSceneInput {
   workspaceId: string;
   projectId: string | null;
   openGraphId: string | null;
+  refreshToken?: number;
   registry: NodeRegistry | undefined;
   authoredDocument: AuthoredGraphDocument;
   graphSemantics: ResolvedGraphSemantics | null;
@@ -269,6 +270,7 @@ export function useCanvasScene({
   workspaceId,
   projectId,
   openGraphId,
+  refreshToken = 0,
   registry,
   authoredDocument,
   graphSemantics,
@@ -459,6 +461,12 @@ export function useCanvasScene({
             onOperatorConfigChange: localAuthoringEnabled
               ? updateConfigPatch
               : undefined,
+            tableColumnScope: {
+              workspaceId,
+              projectId,
+              graphId: openGraphId,
+              refreshToken,
+            },
             liveRun:
               projectId && openGraphId
                 ? {
@@ -507,6 +515,7 @@ export function useCanvasScene({
       openGraphRuns,
       pdfPageInfos,
       projectId,
+      refreshToken,
       canRunSavedGraph,
       runBlockedReason,
       nodeProgress,

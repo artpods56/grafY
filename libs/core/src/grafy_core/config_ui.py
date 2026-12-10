@@ -7,6 +7,8 @@ from typing import Literal, cast, get_args
 
 from pydantic import JsonValue
 
+from grafy_core.table_contracts import TableValueType
+
 WidgetKind = Literal[
     "textarea",
     "slider",
@@ -24,6 +26,10 @@ _FLAG_KEYS = (
 )
 _WIDGETS: tuple[str, ...] = get_args(WidgetKind)
 _ARTIFACT_TYPE_KEY = re.compile(r"[^@\s]+@[1-9][0-9]*")
+_COLUMN_FROM_PORT = "x-grafy-column-from-port"
+_TABLE_VALUE_TYPES: frozenset[str] = frozenset(
+    value_type.value for value_type in TableValueType
+)
 
 
 def when_field_eq(field: str, value: JsonValue) -> dict[str, JsonValue]:
@@ -94,6 +100,8 @@ def field_ui(
     enum_labels: Mapping[str, str] | None = None,
     group: str | None = None,
     visible_when: Mapping[str, JsonValue] | None = None,
+    column_from_port: str | None = None,
+    column_types: Sequence[str] | None = None,
 ) -> dict[str, JsonValue]:
     """Build schema extensions for a Pydantic field."""
     extra: dict[str, JsonValue] = {}
@@ -122,7 +130,41 @@ def field_ui(
         extra["x-grafy-group"] = group
     if visible_when is not None:
         extra["x-grafy-visible-when"] = _checked_predicate(visible_when)
+    if column_types is not None and column_from_port is None:
+        raise ValueError(f"{_COLUMN_FROM_PORT} column_types requires column_from_port")
+    if column_from_port is not None:
+        extra[_COLUMN_FROM_PORT] = _column_from_port_hint(
+            column_from_port, column_types
+        )
     return extra
+
+
+def _column_from_port_hint(
+    port: str,
+    column_types: Sequence[str] | None,
+) -> dict[str, JsonValue]:
+    """Build the column picker hint naming the table input port to read columns from."""
+
+    if not _nonempty_string(port):
+        raise ValueError(f"{_COLUMN_FROM_PORT} port must be a non-empty string")
+    hint: dict[str, JsonValue] = {"port": port}
+    if column_types is None:
+        return hint
+    if not _is_sequence(column_types) or not column_types:
+        raise ValueError(
+            f"{_COLUMN_FROM_PORT} column_types must be a non-empty sequence "
+            "of table value types"
+        )
+    value_types: list[JsonValue] = []
+    for value_type in column_types:
+        if not _is_table_value_type(value_type):
+            raise ValueError(f"unknown table value type {value_type!r}")
+        # A TableValueType member is a str; store the plain value.
+        name = str(value_type)
+        if name not in value_types:
+            value_types.append(name)
+    hint["valueTypes"] = value_types
+    return hint
 
 
 def _is_boolean(value: object) -> bool:
@@ -141,6 +183,10 @@ def _valid_widget(value: object) -> bool:
 
 def _nonempty_string(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def _is_table_value_type(value: object) -> bool:
+    return isinstance(value, str) and value in _TABLE_VALUE_TYPES
 
 
 def _mapping(value: object) -> Mapping[str, object]:
@@ -285,9 +331,16 @@ def _checked_predicate(predicate: Mapping[str, JsonValue]) -> dict[str, JsonValu
 
 
 def validate_config_ui_schema(
-    schema: Mapping[str, object], *, input_ports: Collection[str]
+    schema: Mapping[str, object],
+    *,
+    input_ports: Collection[str],
+    table_input_ports: Collection[str] | None = None,
 ) -> list[str]:
-    """Check UI hints and their field and port references in a Pydantic schema."""
+    """Check UI hints and their field and port references in a Pydantic schema.
+
+    ``table_input_ports`` narrows which of ``input_ports`` accept a table; when
+    given, a column picker must name one of them.
+    """
     definitions = _mapping(schema.get("$defs"))
     visited_definitions: set[str] = set()
     errors: list[str] = []
@@ -338,7 +391,12 @@ def validate_config_ui_schema(
             for key, value in layer.items():
                 if key.startswith("x-grafy-"):
                     error = _extension_error(
-                        key, value, fields=fields, field=field, input_ports=input_ports
+                        key,
+                        value,
+                        fields=fields,
+                        field=field,
+                        input_ports=input_ports,
+                        table_input_ports=table_input_ports,
                     )
                     if key == "x-grafy-enum-labels" and error is None:
                         unknown = _mapping(value).keys() - enum_keys(
@@ -404,6 +462,7 @@ def _extension_error(
     fields: Collection[str],
     field: str | None,
     input_ports: Collection[str],
+    table_input_ports: Collection[str] | None = None,
 ) -> str | None:
     if key in _FLAG_KEYS:
         return None if isinstance(value, bool) else "expected a boolean"
@@ -420,5 +479,35 @@ def _extension_error(
             return _predicate_error(
                 value, fields=fields, field=field, ports=input_ports
             )
+        case "x-grafy-column-from-port":
+            return _column_from_port_error(
+                value, input_ports=input_ports, table_input_ports=table_input_ports
+            )
         case _:
             return "unknown extension"
+
+
+def _column_from_port_error(
+    value: object,
+    *,
+    input_ports: Collection[str],
+    table_input_ports: Collection[str] | None,
+) -> str | None:
+    hint = _mapping(value)
+    if "port" not in hint or hint.keys() - {"port", "valueTypes"}:
+        return "expected an object with a port and optional valueTypes"
+    port = hint["port"]
+    if not _nonempty_string(port):
+        return "port must be a non-empty string"
+    if port not in input_ports:
+        return f"unknown input port {port!r}"
+    if table_input_ports is not None and port not in table_input_ports:
+        return f"port {port!r} does not accept table.data@1"
+    if "valueTypes" not in hint:
+        return None
+    value_types = _list(hint["valueTypes"])
+    if not value_types:
+        return "valueTypes must be a non-empty list"
+    if not all(_is_table_value_type(item) for item in value_types):
+        return "valueTypes must be table value types"
+    return None
