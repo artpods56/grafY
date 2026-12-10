@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
+from uuid import UUID
 from threading import Thread
 
 import anyio
@@ -16,6 +17,7 @@ from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import SecretStr
+from starlette.testclient import WebSocketDenialResponse
 
 from grafy_api import telemetry as telemetry_module
 from grafy_api.artifacts.images import TiffSource
@@ -116,6 +118,22 @@ def test_probes_and_the_room_socket_are_not_traced(
         span for span in exporter.get_finished_spans() if span.kind.name == "SERVER"
     ]
     assert servers == []
+
+
+def test_the_room_socket_is_not_an_automatic_span(
+    client: TestClient, exporter: InMemorySpanExporter
+) -> None:
+    room = f"/v1/workspaces/{UUID(int=1)}/projects/{UUID(int=2)}/room"
+
+    with pytest.raises(WebSocketDenialResponse):
+        with client.websocket_connect(room, headers={"Origin": "http://testserver"}):
+            pass
+
+    assert [
+        span.name
+        for span in exporter.get_finished_spans()
+        if span.kind.name == "SERVER" and "room" in span.name
+    ] == []
 
 
 @pytest.fixture
