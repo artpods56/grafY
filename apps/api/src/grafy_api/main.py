@@ -62,11 +62,10 @@ def create_app(
         renderer=resolved_settings.app.log_renderer,
     )
     database = create_database(resolved_settings.app.resolved_database_url)
-    tiler_url = resolved_settings.tiler.tiler_url
     if telemetry is None:
         telemetry = create_telemetry(
             resolved_settings.observability,
-            tiler_host=None if tiler_url is None else tiler_url.host,
+            tiler_url=resolved_settings.tiler.tiler_url,
         )
     registry = build_application_registry()
     identity = build_app_identity(resolved_settings, database, registry=registry)
@@ -116,9 +115,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        if telemetry is not None:
-            telemetry.install(database.engine.sync_engine)
         try:
+            if telemetry is not None:
+                telemetry.install(database.engine.sync_engine)
             async with _serving(app):
                 yield
         finally:

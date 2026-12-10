@@ -4,14 +4,18 @@ from collections.abc import Callable
 
 import httpx
 import pytest
-from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from grafy_tiler import telemetry as telemetry_module
 from grafy_tiler.app import create_app
 from grafy_tiler.settings import Settings
-from grafy_tiler.telemetry import ObservabilitySettings, Telemetry, create_telemetry
+from grafy_tiler.telemetry import (
+    ObservabilitySettings,
+    Telemetry,
+    create_telemetry,
+    new_provider,
+)
 from tests.conftest import Writer
 
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -20,9 +24,7 @@ PARENT_ID = "00f067aa0ba902b7"
 
 def _telemetry() -> tuple[Telemetry, InMemorySpanExporter]:
     exporter = InMemorySpanExporter()
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    return Telemetry(provider=provider), exporter
+    return Telemetry(provider=new_provider(SimpleSpanProcessor(exporter))), exporter
 
 
 async def test_a_request_with_a_traceparent_continues_the_callers_trace(
@@ -108,3 +110,41 @@ def test_a_logfire_token_alone_selects_logfire_as_the_otlp_backend(
     assert config.otlp_endpoint == "https://logfire-api.pydantic.dev"
     assert config.otlp_headers == {"Authorization": "write-token"}
     assert "write-token" not in repr(config)
+
+
+def test_the_logfire_token_is_never_sent_to_a_collector_of_the_operators_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOGFIRE_TOKEN", "write-token")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
+
+    config = ObservabilitySettings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert config.otlp_endpoint == "http://localhost:4318"
+    assert config.otlp_headers == {}
+
+
+async def test_an_unhandled_error_reaches_the_span_as_a_type_and_never_its_message(
+    settings: Settings,
+) -> None:
+    telemetry, exporter = _telemetry()
+    app = create_app(settings, telemetry=telemetry)
+
+    @app.get("/boom")
+    async def boom() -> None:
+        raise ValueError("text quoted from a private document")
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://tiler",
+        ) as http,
+    ):
+        assert (await http.get("/boom")).status_code == 500
+
+    (server,) = [
+        span for span in exporter.get_finished_spans() if span.kind.name == "SERVER"
+    ]
+    assert "private document" not in (server.status.description or "")
+    assert [event.name for event in server.events] == []

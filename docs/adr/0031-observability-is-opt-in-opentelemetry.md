@@ -61,11 +61,16 @@ opinion from Gemini agreed with the second and raised most of the traps below.
 6. **Spans carry identifiers, sizes and outcomes.** Not query strings (OIDC `code`
    and `state`, presigned URLs), client addresses, headers, tokens, PATs, file names,
    file contents, or exception messages. SQLAlchemy's commenter is off.
+   The FastAPI, httpx and SQLAlchemy instrumentations record exceptions with their
+   message, so a span processor registered ahead of the exporter drops exception
+   events and any status text that is more than an exception's type name.
+   `LOGFIRE_TOKEN` is sent only to Logfire: with an endpoint of the operator's own it
+   is never put in a header.
 
 7. **`traceparent` goes to the tiler and nowhere else.** The httpx instrumentation
    injects into every outbound request, which would tell OpenAI, Mistral, Reducto and
    an operator's model host our trace ids. A destination-aware propagator injects
-   only for the tiler's host; other calls are still traced as client spans. The tiler
+   only for the tiler's host and port; other calls are still traced as client spans. The tiler
    continues the trace as a child of the API's httpx span.
 
 ## Considered alternatives

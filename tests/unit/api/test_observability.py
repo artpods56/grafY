@@ -13,7 +13,7 @@ import httpx
 import pytest
 import structlog
 from fastapi.testclient import TestClient
-from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import SecretStr
@@ -24,11 +24,9 @@ from grafy_api.artifacts.images import TiffSource
 from grafy_api.artifacts.tiler_client import HttpTiler
 from grafy_api.main import create_app
 from grafy_api.settings import Settings
-from grafy_api.telemetry import Telemetry, create_telemetry
+from grafy_api.telemetry import Telemetry, create_telemetry, new_provider
 from grafy_api.tracing import tracer
 from grafy_shared.config import AppConfig, ObservabilityConfig, TilerConfig
-
-TILER_HOST = "tiler.internal"
 
 
 @pytest.fixture
@@ -38,9 +36,7 @@ def exporter() -> InMemorySpanExporter:
 
 @pytest.fixture
 def telemetry(exporter: InMemorySpanExporter) -> Telemetry:
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
-    return Telemetry(provider=provider, propagate_to_hosts=frozenset({TILER_HOST}))
+    return Telemetry(provider=new_provider(SimpleSpanProcessor(exporter)))
 
 
 def _settings(tmp_path: Path) -> Settings:
@@ -171,11 +167,10 @@ def test_traceparent_goes_to_the_tiler_and_to_no_other_host(
     recording_server: tuple[int, list[tuple[str, dict[str, str]]]],
 ) -> None:
     port, received = recording_server
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
     # `localhost` and `127.0.0.1` reach the same server; only the second is the tiler.
     telemetry = Telemetry(
-        provider=provider, propagate_to_hosts=frozenset({"127.0.0.1"})
+        provider=new_provider(SimpleSpanProcessor(exporter)),
+        propagate_to=frozenset({("127.0.0.1", port)}),
     )
     app = create_app(_settings(tmp_path), telemetry=telemetry)
 
@@ -222,8 +217,8 @@ def test_nothing_is_built_or_exported_when_observability_is_off(
         OTEL_SDK_DISABLED=True,  # pyright: ignore[reportCallIssue]
     )
 
-    assert create_telemetry(unconfigured, tiler_host=None) is None
-    assert create_telemetry(killed, tiler_host=None) is None
+    assert create_telemetry(unconfigured, tiler_url=None) is None
+    assert create_telemetry(killed, tiler_url=None) is None
 
     app = create_app(_settings(tmp_path))
     with TestClient(app) as test_client:
@@ -274,10 +269,9 @@ def test_the_tiler_client_sends_a_traceparent_that_continues_its_own_span(
     recording_server: tuple[int, list[tuple[str, dict[str, str]]]],
 ) -> None:
     port, received = recording_server
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exporter))
     telemetry = Telemetry(
-        provider=provider, propagate_to_hosts=frozenset({"127.0.0.1"})
+        provider=new_provider(SimpleSpanProcessor(exporter)),
+        propagate_to=frozenset({("127.0.0.1", port)}),
     )
     tiler = HttpTiler(
         TilerConfig(
@@ -314,3 +308,61 @@ def test_the_tiler_client_sends_a_traceparent_that_continues_its_own_span(
     )
     assert http_span.context is not None
     assert parent_id == format(http_span.context.span_id, "016x")
+
+
+def test_an_unhandled_error_reaches_the_span_as_a_type_and_never_its_message(
+    tmp_path: Path, telemetry: Telemetry, exporter: InMemorySpanExporter
+) -> None:
+    app = create_app(_settings(tmp_path), telemetry=telemetry)
+
+    @app.get("/boom")
+    async def boom() -> None:  # pyright: ignore[reportUnusedFunction]
+        raise ValueError("text quoted from a private document")
+
+    with TestClient(app, raise_server_exceptions=False) as test_client:
+        assert test_client.get("/boom").status_code == 500
+
+    (server,) = [
+        span
+        for span in exporter.get_finished_spans()
+        if span.kind.name == "SERVER" and span.name.startswith("GET /boom")
+    ]
+    assert server.status.status_code.name == "ERROR"
+    assert "private document" not in (server.status.description or "")
+    assert [event.name for event in server.events] == []
+    for span in exporter.get_finished_spans():
+        for value in (span.attributes or {}).values():
+            assert "private document" not in str(value)
+
+
+def test_the_logfire_token_is_never_sent_to_a_collector_of_the_operators_own() -> None:
+    config = ObservabilityConfig(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        LOGFIRE_TOKEN="write-token",  # pyright: ignore[reportCallIssue]
+        OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318",  # pyright: ignore[reportCallIssue]
+    )
+
+    assert config.otlp_endpoint == "http://localhost:4318"
+    assert config.otlp_headers == {}
+
+
+def test_traceparent_needs_the_tilers_port_as_well_as_its_host(
+    tmp_path: Path,
+    exporter: InMemorySpanExporter,
+    recording_server: tuple[int, list[tuple[str, dict[str, str]]]],
+) -> None:
+    port, received = recording_server
+    # Another service on the same machine: same host, different port.
+    telemetry = Telemetry(
+        provider=new_provider(SimpleSpanProcessor(exporter)),
+        propagate_to=frozenset({("127.0.0.1", port + 1)}),
+    )
+
+    async def call() -> None:
+        async with httpx.AsyncClient(trust_env=False) as http:
+            _ = await http.get(f"http://127.0.0.1:{port}/info")
+
+    with TestClient(create_app(_settings(tmp_path), telemetry=telemetry)):
+        anyio.run(call)
+
+    assert "traceparent" not in {name.lower() for name in received[0][1]}

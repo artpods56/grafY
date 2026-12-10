@@ -87,8 +87,12 @@ class ObservabilityConfig(BaseSettings):
                 name, separator, value = pair.partition("=")
                 if separator and name.strip():
                     headers[name.strip()] = value.strip()
-        if self.logfire_token is not None and not any(
-            name.lower() == "authorization" for name in headers
+        # The token goes to Logfire only: with an endpoint of the operator's own it is
+        # never sent, so keeping it in the environment cannot leak it to a collector.
+        if (
+            self.logfire_token is not None
+            and self.otel_exporter_otlp_endpoint is None
+            and not any(name.lower() == "authorization" for name in headers)
         ):
             headers["Authorization"] = self.logfire_token.get_secret_value()
         return headers

@@ -11,16 +11,17 @@ Like the API, the tiler never registers a process-global provider: the provider 
 handed to the instrumentor and to ``tracer`` below.
 """
 
+import re
 from dataclasses import dataclass
 
 from fastapi import FastAPI
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.resources import SERVICE_NAME, Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
-from opentelemetry.trace import NoOpTracerProvider, Tracer
+from opentelemetry.trace import NoOpTracerProvider, Status, Tracer
 from opentelemetry.trace import TracerProvider as ApiTracerProvider
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -77,11 +78,49 @@ class ObservabilitySettings(BaseSettings):
                 name, separator, value = pair.partition("=")
                 if separator and name.strip():
                     headers[name.strip()] = value.strip()
-        if self.logfire_token is not None and not any(
-            name.lower() == "authorization" for name in headers
+        # The token goes to Logfire only, never to a collector of the operator's own.
+        if (
+            self.logfire_token is not None
+            and self.endpoint is None
+            and not any(name.lower() == "authorization" for name in headers)
         ):
             headers["Authorization"] = self.logfire_token.get_secret_value()
         return headers
+
+
+_TYPE_NAME = re.compile(r"[A-Za-z_][\w.]*")
+
+
+class _ErrorScrubber(SpanProcessor):
+    """Strips what the instrumentor records about a failure beyond its type.
+
+    The FastAPI instrumentation records an unhandled exception with its message. The SDK
+    has no public way to edit a finished span, so this reaches into it; register it
+    before the exporting processor. The tests fail if an SDK upgrade stops it working.
+    """
+
+    def on_end(self, span: ReadableSpan) -> None:
+        span._events = tuple(  # pyright: ignore[reportPrivateUsage]
+            event for event in span.events if event.name != "exception"
+        )
+        description = span.status.description
+        if description is not None and not _TYPE_NAME.fullmatch(description):
+            span._status = Status(  # pyright: ignore[reportPrivateUsage]
+                span.status.status_code
+            )
+
+
+def new_provider(
+    processor: SpanProcessor, *, sampler_ratio: float = 1.0
+) -> TracerProvider:
+    """A provider whose spans are scrubbed of failure text before ``processor`` sees them."""
+    provider = TracerProvider(
+        resource=Resource.create({SERVICE_NAME: SERVICE}),
+        sampler=ParentBased(TraceIdRatioBased(sampler_ratio)),
+    )
+    provider.add_span_processor(_ErrorScrubber())
+    provider.add_span_processor(processor)
+    return provider
 
 
 def tracer(name: str) -> Tracer:
@@ -118,17 +157,14 @@ def create_telemetry(settings: ObservabilitySettings | None = None) -> Telemetry
     endpoint = resolved.otlp_endpoint
     if endpoint is None:
         return None
-    provider = TracerProvider(
-        resource=Resource.create({SERVICE_NAME: SERVICE}),
-        sampler=ParentBased(TraceIdRatioBased(resolved.sampler_ratio)),
-    )
-    provider.add_span_processor(
+    provider = new_provider(
         BatchSpanProcessor(
             OTLPSpanExporter(
                 endpoint=f"{endpoint}/v1/traces",
                 headers=resolved.otlp_headers,
                 timeout=_EXPORT_TIMEOUT_SECONDS,
             )
-        )
+        ),
+        sampler_ratio=resolved.sampler_ratio,
     )
     return Telemetry(provider=provider)

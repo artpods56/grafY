@@ -266,7 +266,9 @@ async def join_project_room(
             )
             heartbeat_seconds = hub.heartbeat_seconds
             await websocket.send_json(ready.model_dump(mode="json"))
-            await hub.activate(session)
+        # Outside the span: the sender task it starts would keep this span's context
+        # for as long as the room lives.
+        await hub.activate(session)
         heartbeat_task: asyncio.Task[None] | None = None
         if heartbeat_seconds > 0:
             # A timer task, not a timeout around the receive: the ASGI receive is an

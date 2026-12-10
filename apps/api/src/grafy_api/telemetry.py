@@ -9,6 +9,7 @@ provider is handed to each instrumentor and to ``grafy_api.tracing``, so a libra
 uses the global provider stays silent.
 """
 
+import re
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -33,11 +34,13 @@ from opentelemetry.propagators.textmap import (
     default_setter,
 )
 from opentelemetry.sdk.resources import SERVICE_NAME, Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
 from opentelemetry.trace import Span as ApiSpan
+from opentelemetry.trace import Status
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+from pydantic import HttpUrl
 from sqlalchemy.engine import Engine
 
 from grafy_api.tracing import install_tracer_provider
@@ -86,11 +89,50 @@ class _DestinationPropagator(TextMapPropagator):
         setter: Setter[CarrierT] = default_setter,
     ) -> None:
         if _propagate_here.get():
+            # One request at a time: the next one must be allowed afresh.
+            _propagate_here.set(False)
             self._trace_context.inject(carrier, context, setter)
 
     @property
     def fields(self) -> set[str]:
         return self._trace_context.fields
+
+
+_TYPE_NAME = re.compile(r"[A-Za-z_][\w.]*")
+
+
+class _ErrorScrubber(SpanProcessor):
+    """Strips what the auto-instrumentors record about a failure beyond its type.
+
+    FastAPI and httpx record the exception with its message, and SQLAlchemy puts
+    ``str(exception)`` in the status; a database error can quote a row's values and a
+    handler's error can quote the document it read. The SDK has no public way to edit a
+    finished span, so this reaches into it. It must be registered before the exporting
+    processor, and the tests fail if an SDK upgrade stops this working.
+    """
+
+    def on_end(self, span: ReadableSpan) -> None:
+        span._events = tuple(  # pyright: ignore[reportPrivateUsage]
+            event for event in span.events if event.name != "exception"
+        )
+        description = span.status.description
+        if description is not None and not _TYPE_NAME.fullmatch(description):
+            span._status = Status(  # pyright: ignore[reportPrivateUsage]
+                span.status.status_code
+            )
+
+
+def new_provider(
+    processor: SpanProcessor, *, sampler_ratio: float = 1.0
+) -> TracerProvider:
+    """A provider whose spans are scrubbed of failure text before ``processor`` sees them."""
+    provider = TracerProvider(
+        resource=Resource.create({SERVICE_NAME: SERVICE}),
+        sampler=ParentBased(TraceIdRatioBased(sampler_ratio)),
+    )
+    provider.add_span_processor(_ErrorScrubber())
+    provider.add_span_processor(processor)
+    return provider
 
 
 def _without_query(url: str) -> str:
@@ -123,8 +165,9 @@ class Telemetry:
     """A live tracer provider and the instrumentors wired to it."""
 
     provider: TracerProvider
-    # Hosts that receive `traceparent`. Everything else is traced but not told our ids.
-    propagate_to_hosts: frozenset[str] = frozenset()
+    # (host, port) pairs that receive `traceparent`; everything else is traced but not
+    # told our ids. The host is as httpx reports it, so an IPv6 address has no brackets.
+    propagate_to: frozenset[tuple[str, int]] = frozenset()
     _httpx: HTTPXClientInstrumentor | None = field(default=None, init=False)
     _sqlalchemy: SQLAlchemyInstrumentor | None = field(default=None, init=False)
     _previous_propagator: TextMapPropagator | None = field(default=None, init=False)
@@ -144,21 +187,28 @@ class Telemetry:
 
     def install(self, engine: Engine) -> None:
         """Start tracing httpx calls and database statements of ``engine``."""
-        install_tracer_provider(self.provider)
-        self._previous_propagator = propagate.get_global_textmap()
-        propagate.set_global_textmap(_DestinationPropagator())
-        self._httpx = HTTPXClientInstrumentor()
-        self._httpx.instrument(
-            tracer_provider=self.provider,
-            request_hook=self._request_hook,
-            async_request_hook=self._async_request_hook,
-        )
-        self._sqlalchemy = SQLAlchemyInstrumentor()
-        self._sqlalchemy.instrument(
-            engine=engine,
-            tracer_provider=self.provider,
-            enable_commenter=False,
-        )
+        try:
+            install_tracer_provider(self.provider)
+            self._previous_propagator = propagate.get_global_textmap()
+            propagate.set_global_textmap(_DestinationPropagator())
+            httpx_instrumentor = HTTPXClientInstrumentor()
+            httpx_instrumentor.instrument(
+                tracer_provider=self.provider,
+                request_hook=self._request_hook,
+                async_request_hook=self._async_request_hook,
+            )
+            self._httpx = httpx_instrumentor
+            sqlalchemy_instrumentor = SQLAlchemyInstrumentor()
+            sqlalchemy_instrumentor.instrument(
+                engine=engine,
+                tracer_provider=self.provider,
+                enable_commenter=False,
+            )
+            self._sqlalchemy = sqlalchemy_instrumentor
+        except BaseException:
+            # Whatever was installed must not outlive a startup that did not finish.
+            self.uninstall()
+            raise
 
     def uninstall(self) -> None:
         """Stop instrumenting and flush what the exporter still holds."""
@@ -179,35 +229,36 @@ class Telemetry:
 
     def _request_hook(self, span: ApiSpan, request: Any) -> None:
         _scrub_url_attributes(span)
-        _propagate_here.set(request.url.host in self.propagate_to_hosts)
+        url = request.url
+        port = (
+            url.port if url.port is not None else (443 if url.scheme == "https" else 80)
+        )
+        _propagate_here.set((url.host, port) in self.propagate_to)
 
     async def _async_request_hook(self, span: ApiSpan, request: Any) -> None:
         self._request_hook(span, request)
 
 
 def create_telemetry(
-    config: ObservabilityConfig, *, tiler_host: str | None
+    config: ObservabilityConfig, *, tiler_url: HttpUrl | None
 ) -> Telemetry | None:
     """The telemetry the configuration asks for, or ``None`` when it asks for none."""
     endpoint = config.otlp_endpoint
     if not config.enabled or endpoint is None:
         return None
-    provider = TracerProvider(
-        resource=Resource.create({SERVICE_NAME: SERVICE}),
-        sampler=ParentBased(TraceIdRatioBased(config.otel_traces_sampler_ratio)),
-    )
-    provider.add_span_processor(
+    provider = new_provider(
         BatchSpanProcessor(
             OTLPSpanExporter(
                 endpoint=f"{endpoint}/v1/traces",
                 headers=config.otlp_headers,
                 timeout=_SPAN_EXPORT_TIMEOUT_SECONDS,
             )
-        )
+        ),
+        sampler_ratio=config.otel_traces_sampler_ratio,
     )
-    return Telemetry(
-        provider=provider,
-        propagate_to_hosts=frozenset()
-        if tiler_host is None
-        else frozenset({tiler_host}),
-    )
+    propagate_to: frozenset[tuple[str, int]] = frozenset()
+    if tiler_url is not None and tiler_url.host is not None:
+        # pydantic keeps the brackets of an IPv6 host; httpx does not.
+        host = tiler_url.host.strip("[]")
+        propagate_to = frozenset({(host, tiler_url.port or 80)})
+    return Telemetry(provider=provider, propagate_to=propagate_to)

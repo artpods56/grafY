@@ -147,9 +147,10 @@ class SingleFlight:
     async def do[T](self, key: str, factory: Callable[[], Awaitable[T]]) -> T:
         flight = self._flights.get(key)
         # The leader's trace owns the work; a joiner only says it waited on it.
-        trace.get_current_span().set_attribute(
-            "grafy.tiler.single_flight", "joined" if flight is not None else "leader"
-        )
+        if flight is not None:
+            trace.get_current_span().set_attribute(
+                "grafy.tiler.single_flight", "joined"
+            )
         if flight is None:
             flight = asyncio.ensure_future(factory())
             self._flights[key] = flight
