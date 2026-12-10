@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { test as base } from "@e2e-dev/web";
-import { expect, type Locator, type Screen } from "e2e";
+import { expect } from "e2e";
 
 /**
  * Shared fixtures for the flows that run on the disposable stack
@@ -140,6 +140,3 @@ export const test = base
   });
 
 export { expect };
-
-/** The test's own `Locator`/`Screen` types, re-exported for the helpers below. */
-export type { Locator, Screen };

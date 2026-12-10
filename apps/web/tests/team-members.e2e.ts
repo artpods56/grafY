@@ -186,6 +186,7 @@ test("invite, accept, promote and remove a member of a Team", async ({
     { name: "Gone" },
   );
   expect(outsider.status).toBeGreaterThanOrEqual(400);
+  // The list does not drop the row on its own yet (#433), so reopen it.
   await openMembers();
   await expect(
     members.getByRole("combobox", { name: `Role for ${guestName}` }),
