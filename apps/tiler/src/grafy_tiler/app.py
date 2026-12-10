@@ -51,6 +51,7 @@ from grafy_tiler.service import (
     TileService,
 )
 from grafy_tiler.settings import Settings
+from grafy_tiler.telemetry import Telemetry, create_telemetry
 from grafy_tiler.window import (
     UnsupportedPixelFormat,
     WindowOutOfBounds,
@@ -231,8 +232,12 @@ async def window(
     )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, telemetry: Telemetry | None = None
+) -> FastAPI:
     resolved = settings if settings is not None else Settings()  # pyright: ignore[reportCallIssue]
+    # None unless OTEL_EXPORTER_OTLP_ENDPOINT or LOGFIRE_TOKEN names a destination.
+    tracing = telemetry if telemetry is not None else create_telemetry()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -247,10 +252,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = resolved
         app.state.cache = cache
         app.state.service = service
+        if tracing is not None:
+            tracing.install()
         try:
             yield
         finally:
             service.shutdown()
+            if tracing is not None:
+                tracing.uninstall(app)
 
     app = FastAPI(
         title="Grafy tiler",
@@ -285,6 +294,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.include_router(router)
+    if tracing is not None:
+        # Last, so the request span is outermost and the middleware runs inside it.
+        tracing.instrument_app(app)
     return app
 
 
