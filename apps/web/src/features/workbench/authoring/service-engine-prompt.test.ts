@@ -776,7 +776,7 @@ describe("service engine prompt", () => {
     expect(OPERATOR_FIRST_PORT_ROW).toBe(FIRST_PORT_ROW);
     expect(OPERATOR_PORT_ROW_PITCH).toBe(PORT_ROW_PITCH);
     expect(operatorPortCenterOffset(0)).toBe(37.5);
-    expect(operatorPortCenterOffset(1)).toBe(87.5);
+    expect(operatorPortCenterOffset(1)).toBe(62.5);
   });
 });
 
