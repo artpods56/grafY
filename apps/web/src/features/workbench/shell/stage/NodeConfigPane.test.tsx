@@ -456,7 +456,7 @@ describe("NodeConfigPane sections", () => {
       <NodeConfigPane {...paneProps({ onOpenInputBeside })} />,
     );
     const row = container.querySelector('[data-input-port="pages"]')!;
-    click(buttonNamed(row, "Open Pages beside"));
+    click(buttonNamed(row, "Open beside, Pages"));
     expect(onOpenInputBeside).toHaveBeenCalledWith("pages");
     // An unconnected input has nothing to open.
     const unconnected = container.querySelector(
@@ -598,7 +598,7 @@ describe("NodeConfigPane sections", () => {
     const row = container.querySelector('[data-output-port="transcript"]')!;
     expect(row.textContent).toContain("Markdown");
     expect(row.textContent).toContain("145 pages");
-    click(buttonNamed(row, "Open Transcript beside"));
+    click(buttonNamed(row, "Open beside, Transcript"));
     expect(onOpenOutputBeside).toHaveBeenCalledWith("transcript");
   });
 });
