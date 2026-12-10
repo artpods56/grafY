@@ -255,6 +255,10 @@ cannot resolve, which `tsc` and Vitest both pass.
   server. Run `bun run test:e2e`; see `docs/how-to-run-e2e.md` at the repo root.
 - Run it serially and stop this checkout's `just web` first. Never reuse another
   checkout's server or kill processes by pattern.
+- `bun run test:a11y` scans the key screens with axe (WCAG 2.1 AA) and walks the
+  main flow by keyboard. A new screen or dialog gets a scan there; an accepted
+  violation goes in `tests/fixtures/a11y-exceptions.ts` with its reason, never
+  as a blanket rule off. See `docs/how-to-run-e2e.md`.
 
 ## API hooks
 

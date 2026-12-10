@@ -561,7 +561,6 @@ function ProjectRows({
           </IconButton>
           <Link
             href={workbenchProjectPath(workspaceSlug, project.id)}
-            aria-label={t("projects.open.label", { name: project.name })}
             tabIndex={-1}
             {...stylex.props(s.open)}
           >
@@ -593,17 +592,17 @@ function ProjectRows({
 
 function SkeletonRows() {
   return (
-    <ul
-      role="status"
-      aria-label={t("projects.loading")}
-      {...stylex.props(s.list)}
-    >
-      {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-        <li key={index} {...stylex.props(s.row, s.skeletonRow)}>
-          <span {...stylex.props(s.skeleton)} />
-        </li>
-      ))}
-    </ul>
+    // The status role would replace the list role, orphaning the rows, so the
+    // region announces the load and the placeholder rows stay out of the tree.
+    <div role="status" aria-label={t("projects.loading")}>
+      <ul aria-hidden="true" {...stylex.props(s.list)}>
+        {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+          <li key={index} {...stylex.props(s.row, s.skeletonRow)}>
+            <span {...stylex.props(s.skeleton)} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

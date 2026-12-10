@@ -70,3 +70,24 @@ then exercise zoom, pointer pan and page navigation. Network URLs and phase coun
 are retained in `artifacts/e2e-tiff/requests.json`, with canvas and zoom PNGs.
 Wrong-Workspace reads must return 403/404. Recording is off so session cookies
 are not included. A passing source/type check does not substitute for this run.
+
+## Accessibility scans
+
+`bun run --cwd apps/web test:a11y` runs Playwright with `@axe-core/playwright`
+against its own disposable stack, built like the pilot's (free ports, temporary
+SQLite database, fresh keys, dev login, no `.env`). It needs the same setup as
+the pilot plus Playwright's Chromium (`bunx playwright install chromium` in
+`apps/web`). Run one invocation at a time; arguments after the script go to
+`playwright test` (for example `-g keyboard`). `bun scripts/run-a11y.mjs --serve`
+starts the stack and waits, to iterate on a spec by hand with `E2E_STACK_ORIGIN`.
+
+- `tests/sandbox.a11y.playwright.ts`: the `/sandbox` UI kit and credentials spikes.
+- `tests/screens.a11y.playwright.ts`: the Projects list, the workbench (empty
+  canvas, Add step picker, a canvas with a step) and the Stage, in light and dark.
+- `tests/keyboard.a11y.playwright.ts`: open a Project, add a step and open two
+  dialogs with the keyboard alone, asserting focus returns to its source on Esc.
+
+Scans run axe with the WCAG 2.0/2.1 A and AA tags. A violation fails the test
+unless `tests/fixtures/a11y-exceptions.ts` lists it with a rule, a selector and a
+reason. Keep that list short and dated by cause: delete an entry when its cause
+is fixed. A TIFF scan needs the tiler and MinIO, which this stack does not start.

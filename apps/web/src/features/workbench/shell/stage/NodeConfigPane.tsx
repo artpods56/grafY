@@ -1124,7 +1124,7 @@ function InputRow({
           <Button
             size="xs"
             variant="ghost"
-            aria-label={`Open ${portTitle(port)} beside`}
+            aria-label={`Open beside, ${portTitle(port)}`}
             onClick={() => onOpenBeside(port.name)}
           >
             Open beside
@@ -1175,7 +1175,7 @@ function OutputRow({
           <Button
             size="xs"
             variant="secondary"
-            aria-label={`Open ${portTitle(port)} beside`}
+            aria-label={`Open beside, ${portTitle(port)}`}
             onClick={() => onOpenBeside(port.name)}
           >
             Open beside
