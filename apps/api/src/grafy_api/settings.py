@@ -27,6 +27,7 @@ from grafy_shared.config import (
     ExecutionConfig,
     FeedbackConfig,
     KeysConfig,
+    ObservabilityConfig,
     ProviderCacheConfig,
     ProviderSecretsConfig,
     RealtimeConfig,
@@ -72,6 +73,7 @@ class Settings(BaseModel):
     uploads: UploadConfig = Field(default_factory=UploadConfig)
     egress: EgressConfig = Field(default_factory=EgressConfig)
     feedback: FeedbackConfig = Field(default_factory=FeedbackConfig)
+    observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
 
     @model_validator(mode="after")
     def _refuse_dev_login_in_production(self) -> "Settings":

@@ -29,6 +29,7 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
+from opentelemetry import trace
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
@@ -50,6 +51,7 @@ from grafy_core.domain.identity import (
     WorkspaceCapability,
 )
 
+from grafy_api import tracing
 from grafy_api.app_state import get_identity, get_resources
 from grafy_api.auth.http import require_browser_origin
 from grafy_api.project_contracts import ProjectHeadResponse
@@ -148,98 +150,124 @@ async def join_project_room(
 ) -> None:
     _require_websocket_origin(websocket)
     auto_checkpointer = get_resources(websocket.app).auto_checkpointer
-    try:
-        access = await _authorize_room(identity, actor=actor, workspace_id=workspace_id)
-        presentation = await actor_presentation_for(uow_factory, actor)
-    except HTTPException:
-        raise
-    except NotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except CapabilityDeniedError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=str(exc),
-        ) from exc
-    except UserDisabledError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
-        ) from exc
+    with tracing.span(
+        "room.open",
+        scope=__name__,
+        attributes={
+            "grafy.workspace_id": str(workspace_id),
+            "grafy.project_id": str(project_id),
+        },
+    ) as opening:
+        try:
+            access = await _authorize_room(
+                identity, actor=actor, workspace_id=workspace_id
+            )
+            presentation = await actor_presentation_for(uow_factory, actor)
+        except HTTPException:
+            raise
+        except NotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except CapabilityDeniedError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(exc),
+            ) from exc
+        except UserDisabledError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required",
+            ) from exc
 
-    session = ProjectRoomSession(
-        workspace_id=workspace_id,
-        project_id=project_id,
-        project_room_session_id=hub.new_session_id(),
-        actor_user_id=actor.user_id,
-        credential_reference=actor.credential_reference,
-        authorization_version=access.membership.authorization_version,
-        actor_presentation=presentation,
-        websocket=websocket,
-    )
-    await hub.join(session)
-    try:
-        head = await collaboration.get_head(
-            actor=actor,
+        session = ProjectRoomSession(
             workspace_id=workspace_id,
             project_id=project_id,
+            project_room_session_id=hub.new_session_id(),
+            actor_user_id=actor.user_id,
+            credential_reference=actor.credential_reference,
+            authorization_version=access.membership.authorization_version,
+            actor_presentation=presentation,
+            websocket=websocket,
         )
-    except (NotFoundError, MissingProjectHeadError) as exc:
-        await hub.leave(session)
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except CapabilityDeniedError as exc:
-        await hub.leave(session)
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=str(exc),
-        ) from exc
-    except UserDisabledError as exc:
-        await hub.leave(session)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
-        ) from exc
-    except Exception:
-        await hub.leave(session)
-        raise
+        opening.set_attribute(
+            "grafy.project_room_session_id", str(session.project_room_session_id)
+        )
+        await hub.join(session)
+        try:
+            head = await collaboration.get_head(
+                actor=actor,
+                workspace_id=workspace_id,
+                project_id=project_id,
+            )
+        except (NotFoundError, MissingProjectHeadError) as exc:
+            await hub.leave(session)
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except CapabilityDeniedError as exc:
+            await hub.leave(session)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(exc),
+            ) from exc
+        except UserDisabledError as exc:
+            await hub.leave(session)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required",
+            ) from exc
+        except Exception:
+            await hub.leave(session)
+            raise
 
     try:
-        await websocket.accept()
-        await hub.register_presence(session)
-        participants = await hub.participants_for(
-            workspace_id=workspace_id,
-            project_id=project_id,
-        )
+        with tracing.span(
+            "room.hydrate",
+            scope=__name__,
+            attributes={
+                "grafy.workspace_id": str(workspace_id),
+                "grafy.project_id": str(project_id),
+                "grafy.project_room_session_id": str(session.project_room_session_id),
+            },
+        ):
+            await websocket.accept()
+            await hub.register_presence(session)
+            participants = await hub.participants_for(
+                workspace_id=workspace_id,
+                project_id=project_id,
+            )
 
-        instances = await _instances(runs, workspace_id, project_id)
-        ready = RoomReadyMessage(
-            workspace_id=workspace_id,
-            project_id=project_id,
-            project_room_session_id=session.project_room_session_id,
-            actor=presentation,
-            capabilities=CapabilitySnapshot(
-                capabilities=tuple(
-                    sorted(access.capabilities, key=lambda item: item.value)
+            instances = await _instances(runs, workspace_id, project_id)
+            ready = RoomReadyMessage(
+                workspace_id=workspace_id,
+                project_id=project_id,
+                project_room_session_id=session.project_room_session_id,
+                actor=presentation,
+                capabilities=CapabilitySnapshot(
+                    capabilities=tuple(
+                        sorted(access.capabilities, key=lambda item: item.value)
+                    ),
+                    authorization_version=access.membership.authorization_version,
                 ),
-                authorization_version=access.membership.authorization_version,
-            ),
-            head=ProjectHeadResponse.from_head(head),
-            participants=participants,
-            active_runs=await _active_runs(runs, workspace_id, project_id, uow_factory),
-            instances=instances,
-            node_progress=await hub.snapshot_node_progress(
-                workspace_id,
-                project_id,
-                active_instances=instances,
-            ),
-        )
-        heartbeat_seconds = hub.heartbeat_seconds
-        await websocket.send_json(ready.model_dump(mode="json"))
+                head=ProjectHeadResponse.from_head(head),
+                participants=participants,
+                active_runs=await _active_runs(
+                    runs, workspace_id, project_id, uow_factory
+                ),
+                instances=instances,
+                node_progress=await hub.snapshot_node_progress(
+                    workspace_id,
+                    project_id,
+                    active_instances=instances,
+                ),
+            )
+            heartbeat_seconds = hub.heartbeat_seconds
+            await websocket.send_json(ready.model_dump(mode="json"))
+        # Outside the span: the sender task it starts would keep this span's context
+        # for as long as the room lives.
         await hub.activate(session)
         heartbeat_task: asyncio.Task[None] | None = None
         if heartbeat_seconds > 0:
@@ -285,15 +313,25 @@ async def join_project_room(
                     )
                     return
                 if isinstance(message, ProjectCommandSubmitMessage):
-                    await _handle_command_submit(
-                        session=session,
-                        actor=actor,
-                        collaboration=collaboration,
-                        runs=runs,
-                        hub=hub,
-                        message=message,
-                        auto_checkpointer=auto_checkpointer,
-                    )
+                    with tracing.span(
+                        "room.command",
+                        scope=__name__,
+                        attributes={
+                            "grafy.workspace_id": str(workspace_id),
+                            "grafy.project_id": str(project_id),
+                            "grafy.command_id": str(message.command_id),
+                            "grafy.command.count": len(message.commands),
+                        },
+                    ):
+                        await _handle_command_submit(
+                            session=session,
+                            actor=actor,
+                            collaboration=collaboration,
+                            runs=runs,
+                            hub=hub,
+                            message=message,
+                            auto_checkpointer=auto_checkpointer,
+                        )
                 else:
                     await _handle_presence_update(
                         session=session,
@@ -554,6 +592,7 @@ async def _handle_command_submit(
         )
         return
     except CollaborationHeadConflictError as exc:
+        _note_command_outcome("rejected", error_code="head_conflict")
         await hub.deliver_private(
             session,
             ProjectCommandRejectedMessage(
@@ -570,6 +609,7 @@ async def _handle_command_submit(
         return
 
     deduplicated = receipt.outcome is CommandReceiptOutcome.IDEMPOTENT_REPLAY
+    _note_command_outcome("deduplicated" if deduplicated else "accepted")
     receipt_message = ProjectCommandReceiptMessage(
         command_id=message.command_id,
         outcome=command_receipt_outcome(deduplicated=deduplicated),
@@ -603,6 +643,14 @@ async def _handle_command_submit(
         receipt_session_id=session.project_room_session_id,
     )
     await _document_moved(runs, session)
+
+
+def _note_command_outcome(outcome: str, *, error_code: str | None = None) -> None:
+    """Say on the surrounding ``room.command`` span how the batch was settled."""
+    current = trace.get_current_span()
+    current.set_attribute("grafy.command.outcome", outcome)
+    if error_code is not None:
+        current.set_attribute("grafy.command.error_code", error_code)
 
 
 async def _document_moved(runs: RunService, session: ProjectRoomSession) -> None:
@@ -644,6 +692,7 @@ async def _reject_command(
     queue backpressure, and slow-consumer handling.
     """
 
+    _note_command_outcome("rejected", error_code=error_code[:64])
     await hub.deliver_private(
         session,
         ProjectCommandRejectedMessage(

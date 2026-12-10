@@ -15,6 +15,7 @@ from grafy_shared.config.egress import EgressConfig
 from grafy_shared.config.execution import ExecutionConfig
 from grafy_shared.config.feedback import FeedbackConfig
 from grafy_shared.config.keys import KeysConfig
+from grafy_shared.config.observability import ObservabilityConfig
 from grafy_shared.config.provider_cache import ProviderCacheConfig
 from grafy_shared.config.providers import ProviderSecretsConfig
 from grafy_shared.config.realtime import RealtimeConfig
@@ -37,6 +38,7 @@ __all__ = [
     "ExecutionConfig",
     "FeedbackConfig",
     "KeysConfig",
+    "ObservabilityConfig",
     "ProviderCacheConfig",
     "ProviderSecretsConfig",
     "RealtimeConfig",

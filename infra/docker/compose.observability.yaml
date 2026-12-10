@@ -1,0 +1,13 @@
+# Local trace viewer for `just dev`. Opt-in and development only: Jaeger keeps traces
+# in memory, so they are gone when it stops. Not part of the production stack.
+name: grafy-observability
+
+services:
+  jaeger:
+    image: ${GRAFY_JAEGER_IMAGE:-jaegertracing/jaeger:2.23.0}
+    ports:
+      # Jaeger UI.
+      - "127.0.0.1:${GRAFY_JAEGER_UI_PORT:-16686}:16686"
+      # OTLP over HTTP: point OTEL_EXPORTER_OTLP_ENDPOINT at this port.
+      - "127.0.0.1:${GRAFY_OTLP_HTTP_PORT:-4318}:4318"
+    restart: unless-stopped

@@ -24,6 +24,7 @@ from typing import Any, Final
 
 from grafy_crypto.grants import Grant, MosaicGrant, mosaic_digest
 from morecantile import Tile
+from opentelemetry import trace
 from rasterio.errors import RasterioError
 from rasterio.io import DatasetReader, MemoryFile
 from rio_tiler.constants import WEB_MERCATOR_TMS
@@ -52,6 +53,7 @@ from grafy_tiler.render import (
     render_region,
 )
 from grafy_tiler.settings import Settings
+from grafy_tiler.telemetry import tracer
 from grafy_tiler.window import (
     WindowRead,
     check_output_shape,
@@ -106,12 +108,20 @@ class RenderPool:
         except BaseException:
             self._pending -= 1
             raise
-        future = asyncio.get_running_loop().run_in_executor(self._executor, work)
-        future.add_done_callback(self._finished)  # pyright: ignore[reportArgumentType]
-        try:
-            return await asyncio.wait_for(asyncio.shield(future), self._timeout)
-        except TimeoutError as error:
-            raise RenderTimeout from error
+        # One span for the wait and the render. It is opened here, in the request's
+        # context: the worker thread does not inherit contextvars, and needs no span.
+        with tracer(__name__).start_as_current_span(
+            "tiler.render",
+            attributes={"grafy.tiler.pending": self._pending},
+            record_exception=False,
+            set_status_on_exception=False,
+        ):
+            future = asyncio.get_running_loop().run_in_executor(self._executor, work)
+            future.add_done_callback(self._finished)  # pyright: ignore[reportArgumentType]
+            try:
+                return await asyncio.wait_for(asyncio.shield(future), self._timeout)
+            except TimeoutError as error:
+                raise RenderTimeout from error
 
     def _finished(self, future: "asyncio.Future[Any]") -> None:
         self._pending -= 1
@@ -136,6 +146,11 @@ class SingleFlight:
 
     async def do[T](self, key: str, factory: Callable[[], Awaitable[T]]) -> T:
         flight = self._flights.get(key)
+        # The leader's trace owns the work; a joiner only says it waited on it.
+        if flight is not None:
+            trace.get_current_span().set_attribute(
+                "grafy.tiler.single_flight", "joined"
+            )
         if flight is None:
             flight = asyncio.ensure_future(factory())
             self._flights[key] = flight

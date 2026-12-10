@@ -184,3 +184,11 @@ label-studio-up:
 # Stop the local Label Studio and MinIO stack.
 label-studio-down:
     docker compose -f infra/docker/compose.label-studio.yaml down
+
+# Start a local Jaeger trace viewer (UI on 16686, OTLP on 4318).
+observability-up:
+    docker compose -f infra/docker/compose.observability.yaml up -d
+
+# Stop the local trace viewer. Its traces are in memory and are discarded.
+observability-down:
+    docker compose -f infra/docker/compose.observability.yaml down

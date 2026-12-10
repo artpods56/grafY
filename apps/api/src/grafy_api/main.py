@@ -21,6 +21,7 @@ from grafy_api.services.application import (
 )
 from grafy_api.services.families import build_application_registry
 from grafy_api.settings import Settings, get_settings
+from grafy_api.telemetry import Telemetry, create_telemetry
 from grafy_api.v1.routes.admin.views import router as admin_router
 from grafy_api.v1.routes.agents.views import router as agents_router
 from grafy_api.v1.routes.artifacts.views import router as artifacts_router
@@ -46,20 +47,33 @@ from grafy_api.v1.routes.workspaces.views import me_router
 from grafy_api.v1.routes.workspaces.views import router as workspaces_router
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, telemetry: Telemetry | None = None
+) -> FastAPI:
+    """Build the application.
+
+    ``telemetry`` is for tests that bring their own provider. Normally it is built from
+    ``settings.observability``, and is ``None`` (no tracing at all) unless an operator
+    configured a destination.
+    """
     resolved_settings = settings or get_settings()
     configure_logging(
         level=resolved_settings.app.log_level,
         renderer=resolved_settings.app.log_renderer,
     )
     database = create_database(resolved_settings.app.resolved_database_url)
+    if telemetry is None:
+        telemetry = create_telemetry(
+            resolved_settings.observability,
+            tiler_url=resolved_settings.tiler.tiler_url,
+        )
     registry = build_application_registry()
     identity = build_app_identity(resolved_settings, database, registry=registry)
     # Built after diagnostics so the SDK's logging setup finds handlers in place.
     mcp_endpoint = McpEndpoint(build_mcp_server())
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    async def _serving(app: FastAPI) -> AsyncGenerator[None]:
         owner_lease = acquire_api_owner_lease(
             resolved_settings.app.workspace,
             required=resolved_settings.app.require_single_api_owner,
@@ -98,6 +112,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             finally:
                 if owner_lease is not None:
                     owner_lease.release()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        try:
+            if telemetry is not None:
+                telemetry.install(database.engine.sync_engine)
+            async with _serving(app):
+                yield
+        finally:
+            if telemetry is not None:
+                telemetry.uninstall()
 
     application = FastAPI(
         title="Grafy API",
@@ -189,6 +214,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             include_in_schema=False,
         )
     )
+    if telemetry is not None:
+        # Last, so the request span is outermost and middleware logs inside it.
+        telemetry.instrument_app(application)
     return application
 
 

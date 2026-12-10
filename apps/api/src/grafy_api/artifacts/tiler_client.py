@@ -5,11 +5,13 @@ import time
 from collections.abc import Sequence
 
 import httpx
+from opentelemetry.trace import SpanKind
 from pydantic import Field, ValidationError
 
 from grafy_crypto.grants import MAX_PAGE, Grant, GrantSource, MosaicGrant
 from grafy_shared.config.tiler import TilerConfig
 
+from grafy_api import tracing
 from grafy_api.artifacts.images import (
     ImageProxyError,
     TiffSource,
@@ -188,6 +190,37 @@ class HttpTiler(TilerPort):
         attempts: int = 1,
     ) -> tuple[TilerImage, httpx.Headers]:
         """Call one tiler path. `content_type=None` accepts PNG or JPEG."""
+        # The route template, not the path: z/x/y would make one span name per tile.
+        operation = path.split("/", 1)[0]
+        with tracing.span(
+            f"tiler.{operation}",
+            scope=__name__,
+            kind=SpanKind.CLIENT,
+            attributes={"grafy.tiler.operation": operation},
+        ):
+            return await self._send(
+                method,
+                path,
+                headers=headers,
+                json_body=json_body,
+                content_type=content_type,
+                params=params,
+                display=display,
+                attempts=attempts,
+            )
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: dict[str, str] | None,
+        json_body: dict[str, object] | None,
+        content_type: str | None,
+        params: dict[str, int] | None,
+        display: bool,
+        attempts: int,
+    ) -> tuple[TilerImage, httpx.Headers]:
         config = self._config
         assert config.tiler_url is not None
         url = str(config.tiler_url).rstrip("/") + "/" + path
