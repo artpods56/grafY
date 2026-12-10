@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Check } from "lucide-react";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -223,7 +224,44 @@ export function useProjectActions({
   const project = dialog?.project ?? null;
 
   const dialogs = (
-    <>
+    <ErrorBoundary
+      boundary="project action dialogs"
+      resetKeys={[dialog]}
+      fallback={({ reset }) => (
+        <Dialog
+          open={dialog !== null}
+          onOpenChange={(open) => {
+            if (open) return;
+            close();
+            reset();
+          }}
+        >
+          <DialogContent size="compact" closeLabel={t("projects.cancel")}>
+            <DialogHeader>
+              <DialogTitle>{t("app.error.dialog.title")}</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <div {...stylex.props(s.form)}>
+                <p {...stylex.props(s.message)}>{t("app.error.dialog.body")}</p>
+                <div {...stylex.props(s.actions)}>
+                  <Button
+                    variant="secondary"
+                    xstyle={phoneTouch.on}
+                    autoFocus
+                    onClick={() => {
+                      close();
+                      reset();
+                    }}
+                  >
+                    {t("app.dialog.close")}
+                  </Button>
+                </div>
+              </div>
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      )}
+    >
       <Dialog
         open={dialog?.kind === "rename"}
         onOpenChange={(open) => (open ? null : close())}
@@ -386,7 +424,7 @@ export function useProjectActions({
           </DialogBody>
         </DialogContent>
       </Dialog>
-    </>
+    </ErrorBoundary>
   );
 
   return { act, dialogs };
