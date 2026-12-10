@@ -45,6 +45,7 @@ import {
 } from "../../authoring/types";
 import type { RoomInstanceState } from "../../collaboration";
 import { topologicalOrder } from "../panels/steps/steps-model";
+import { TABLE_APPLY_DECISIONS_OPERATOR_ID } from "../stage/stage-sources";
 import {
   checkWrite,
   itemIdentities,
@@ -212,13 +213,33 @@ export function reviewableSteps(
   });
 }
 
-/** The Graph's reviewable outputs (§8.1), for the picker, the switch and the clicks. */
+/**
+ * The Graph's reviewable outputs (§8.1), for the picker, the switch and the
+ * clicks.
+ *
+ * A decision queue is left out. Its `resolved` port is the same table with the
+ * answers applied and its `decisions` port is the audit trail, so Review over
+ * either is a second reading of records the queue already walks one at a time,
+ * with its own header, filters, and Save. The step stays in `reviewableSteps`
+ * — the Runs panel's "What changed" reports a queue that ran.
+ */
 export function graphReviewableOutputs(
   nodes: readonly WorkflowNode[],
   edges: readonly WorkflowEdge[],
   artifactTypes: readonly ArtifactTypeSpec[],
 ): ReviewableOutput[] {
-  return reviewableOutputs(reviewableSteps(nodes, edges), artifactTypes);
+  const queueIds = new Set(
+    nodes
+      .filter(
+        (node) =>
+          node.data.spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID,
+      )
+      .map((node) => node.id),
+  );
+  const steps = reviewableSteps(nodes, edges).filter(
+    (step) => !queueIds.has(step.id),
+  );
+  return reviewableOutputs(steps, artifactTypes);
 }
 
 /** Every step upstream of `nodeId` along enabled edges. */

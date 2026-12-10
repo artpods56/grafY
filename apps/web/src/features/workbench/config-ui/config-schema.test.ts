@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildDefaultForField,
   evaluateVisibleWhen,
+  parseColumnFromPort,
   schemaFields,
   validateConfig,
   visibleSchemaFields,
+  type ColumnFromPortSpec,
+  type SchemaField,
   type VisibleWhenPredicate,
 } from "./config-schema";
 
@@ -852,5 +855,183 @@ describe("recursive config fields", () => {
     const value = buildDefaultForField(field);
     expect(value).toEqual(["default"]);
     expect(value).not.toBe(field.defaultValue);
+  });
+});
+
+/** One parsed field of a one-property schema, by name. */
+function fieldByName(
+  fields: readonly SchemaField[],
+  name: string,
+): SchemaField {
+  const field = fields.find((candidate) => candidate.name === name);
+  if (!field) throw new Error(`Expected a ${name} field`);
+  return field;
+}
+
+describe("column picker hints", () => {
+  it("carries the input port a column field lists its columns from", () => {
+    const [field] = schemaFields({
+      properties: {
+        column: {
+          type: "string",
+          title: "Keep rows where column",
+          "x-grafy-column-from-port": { port: "input" },
+        },
+      },
+    });
+    if (!field) throw new Error("Expected a column field");
+    expect(field.columnFromPort).toEqual<ColumnFromPortSpec>({ port: "input" });
+  });
+
+  it("keeps the expected table value types alongside the port", () => {
+    const fields = schemaFields({
+      properties: {
+        lon_column: {
+          type: "string",
+          "x-grafy-column-from-port": {
+            port: "rows",
+            valueTypes: ["number", "integer", "decimal"],
+          },
+        },
+      },
+    });
+    expect(fieldByName(fields, "lon_column").columnFromPort).toEqual({
+      port: "rows",
+      valueTypes: ["number", "integer", "decimal"],
+    });
+  });
+
+  it("reads a nullable column field's hint from the outer property", () => {
+    const fields = schemaFields({
+      properties: {
+        column: {
+          anyOf: [{ type: "string" }, { type: "null" }],
+          "x-grafy-column-from-port": { port: "input", valueTypes: ["text"] },
+        },
+      },
+    });
+    expect(fieldByName(fields, "column")).toMatchObject({
+      type: "string",
+      nullable: true,
+      columnFromPort: { port: "input", valueTypes: ["text"] },
+    });
+  });
+
+  it("carries the hint through nested object, list, and union fields", () => {
+    const hinted = {
+      type: "string",
+      "x-grafy-column-from-port": { port: "table" },
+    };
+    const fields = schemaFields({
+      properties: {
+        layer: { type: "object", properties: { column: hinted } },
+        layers: {
+          type: "array",
+          items: {
+            type: "object",
+            title: "Layer",
+            properties: { column: hinted },
+          },
+        },
+        style: {
+          oneOf: [
+            {
+              type: "object",
+              title: "By column",
+              properties: { kind: { const: "column" }, column: hinted },
+            },
+            {
+              type: "object",
+              title: "Fixed",
+              properties: {
+                kind: { const: "fixed" },
+                value: { type: "string" },
+              },
+            },
+          ],
+        },
+      },
+    });
+    const layer = fieldByName(fields, "layer");
+    const layers = fieldByName(fields, "layers");
+    const style = fieldByName(fields, "style");
+    if (
+      layer.type !== "object" ||
+      layers.type !== "object-list" ||
+      style.type !== "discriminated-union"
+    ) {
+      throw new Error("Expected a nested object, an object list, and a union");
+    }
+    const nested = [
+      fieldByName(layer.fields, "column"),
+      fieldByName(layers.itemFields, "column"),
+      fieldByName(style.branches[0]?.fields ?? [], "column"),
+    ];
+    expect(nested.map((field) => field.columnFromPort)).toEqual([
+      { port: "table" },
+      { port: "table" },
+      { port: "table" },
+    ]);
+  });
+
+  it("leaves a field no hint names without the property", () => {
+    const fields = schemaFields({ properties: { engine: { type: "string" } } });
+    expect(Object.hasOwn(fieldByName(fields, "engine"), "columnFromPort")).toBe(
+      false,
+    );
+  });
+
+  it("ignores every shape the schema builder does not emit", () => {
+    const malformed: readonly unknown[] = [
+      undefined,
+      null,
+      "input",
+      ["input"],
+      3,
+      {},
+      { port: "" },
+      { port: "   " },
+      { port: 4 },
+      { valueTypes: ["text"] },
+      { port: "input", valueTypes: [] },
+      { port: "input", valueTypes: "text" },
+      { port: "input", valueTypes: {} },
+      { port: "input", valueTypes: ["text", ""] },
+      { port: "input", valueTypes: ["text", 7] },
+      { port: "input", column: "seat_id" },
+      { port: "input", valueTypes: ["text"], extra: true },
+    ];
+    for (const hint of malformed) {
+      expect(parseColumnFromPort(hint), JSON.stringify(hint)).toBeUndefined();
+    }
+  });
+
+  it("drops a malformed hint instead of guessing a port", () => {
+    const fields = schemaFields({
+      properties: {
+        column: {
+          type: "string",
+          "x-grafy-column-from-port": { port: "input", valueTypes: [] },
+        },
+      },
+    });
+    expect(fieldByName(fields, "column").columnFromPort).toBeUndefined();
+  });
+
+  it("keeps the hint on the field visibleSchemaFields returns", () => {
+    const fields = schemaFields({
+      properties: {
+        column: {
+          type: "string",
+          "x-grafy-column-from-port": { port: "input" },
+        },
+      },
+    });
+    expect(visibleSchemaFields(fields, { config: {} })).toEqual([
+      expect.objectContaining({
+        name: "column",
+        columnFromPort: { port: "input" },
+      }),
+    ]);
   });
 });

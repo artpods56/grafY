@@ -30,10 +30,7 @@ import { skeletonFitsOnCanvas } from "./discovery-slot";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-/**
- * The `focus` query the canvas reads when it owns focus itself. Null, as
- * outside the App Router, unless a test opens focus through it.
- */
+/** The query string `useSearchParams` returns: null, as outside the App Router. */
 const focusQuery = vi.hoisted(() => ({
   current: null as URLSearchParams | null,
 }));
@@ -2827,10 +2824,6 @@ describe("CellCanvas output rows", () => {
     container.querySelectorAll<HTMLButtonElement>(
       'button[data-appendix-output-action="out"]',
     );
-  const focusedButtons = () =>
-    document.querySelectorAll<HTMLButtonElement>(
-      '[data-cell-focus-view] button[data-appendix-output-action="out"]',
-    );
 
   it("draws plain rows when no handler is given", () => {
     const { container } = mountCanvas({ surfaceById: surfaces });
@@ -2847,43 +2840,6 @@ describe("CellCanvas output rows", () => {
     const [row] = canvasButtons(container);
     expect(row).toBeDefined();
     expect(row!.dataset.cellTouchPan).toBe("true");
-    React.act(() => row!.click());
-    expect(onOutputPortClick).toHaveBeenCalledExactlyOnceWith(
-      "source",
-      TEXT_OUTPUT,
-    );
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("draws the focused copy's row as a button only when the handler is given", () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    focusQuery.current = new URLSearchParams("focus=source");
-    const plain = mountCanvas({ surfaceById: surfaces });
-    expect(
-      document.querySelectorAll(
-        '[data-cell-focus-view] [data-appendix-output="out"]',
-      ),
-    ).toHaveLength(1);
-    expect(focusedButtons()).toHaveLength(0);
-    plain.unmount();
-
-    const onOutputPortClick = vi.fn();
-    const { container } = mountCanvas({
-      surfaceById: surfaces,
-      onOutputPortClick,
-    });
-    // The canvas copy of a focused card is not drawn; the focus view holds it.
-    expect(canvasRows(container)).toHaveLength(0);
-    const [row] = focusedButtons();
-    expect(row).toBeDefined();
     React.act(() => row!.click());
     expect(onOutputPortClick).toHaveBeenCalledExactlyOnceWith(
       "source",

@@ -136,6 +136,28 @@ describe("solvePipeAttachmentAnchors", () => {
     ]);
   });
 
+  it("carries the pipe's remove wording onto its pill", () => {
+    const graph = {
+      cards: [source, { ...target, col: 4 }],
+      pipes: [
+        { ...pipe, removeLabel: "Unlink (keep snapshot)" },
+        { ...pipe, id: "plain", sourcePortId: "missing" },
+      ],
+    };
+    const { dockedJoins } = detectCellDockedJoins(graph, () => "seam-color");
+    const attachments = solvePipeAttachmentAnchors({
+      ...graph,
+      routedPipes: new Map(),
+      dockedJoins,
+      resolveColor,
+      includeAll: true,
+    });
+    expect(attachments[0]?.removeLabel).toBe("Unlink (keep snapshot)");
+    expect(
+      attachments.every((a) => a.pipeId !== "plain" || !("removeLabel" in a)),
+    ).toBe(true);
+  });
+
   it("anchors a docked pill on the seam and preserves its join color", () => {
     const graph = {
       cards: [source, { ...target, col: 4 }],

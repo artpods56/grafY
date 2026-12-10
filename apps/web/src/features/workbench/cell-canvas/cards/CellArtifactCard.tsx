@@ -299,6 +299,13 @@ const s = stylex.create({
     fontSize: "10px",
     whiteSpace: "nowrap",
   },
+  // A detached card's one quiet word ahead of the file name: a shade darker
+  // than the name and never the one that ellipsizes.
+  snapshotMark: {
+    flexShrink: 0,
+    color: tokens.colorMuted,
+    fontWeight: 500,
+  },
   // Every kind fills the plate (with side gutters for punched text/data cards):
   // no strip sits above it.
   preview: {
@@ -830,6 +837,22 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   // count there instead, so the picture itself stays clean.
   const measure = surface.dimensionsLabel ?? surface.byteSizeLabel;
   const headerLabel = surface.filename ?? measure ?? null;
+  // A card that holds its own artifact, follows no output, and is not in the
+  // Library is a Project snapshot: it stays on this canvas until someone
+  // saves it. Authorable cards are the author's own values, not snapshots.
+  const snapshotMark =
+    surface.producerLinked !== true &&
+    surface.authorable !== true &&
+    surface.artifact != null &&
+    surface.inLibrary === false ? (
+      <span
+        data-artifact-snapshot="true"
+        title="Project snapshot: kept on this canvas, not saved to Library"
+        {...stylex.props(s.snapshotMark)}
+      >
+        Snapshot
+      </span>
+    ) : null;
   const artifactItems = artifactMenuItems({
     cardId: card.id,
     surface,
@@ -872,6 +895,7 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
   if (spreadable) {
     headerMeta = (
       <span data-card-meta="true" {...stylex.props(s.headerMeta)}>
+        {snapshotMark}
         <StackCount
           cardId={card.id}
           itemCount={spreadCount}
@@ -889,7 +913,14 @@ function CellArtifactCardImpl(props: CellArtifactCardProps) {
         title={headerLabel}
         {...stylex.props(s.headerMeta)}
       >
+        {snapshotMark}
         <span {...stylex.props(m.ellipsis)}>{headerLabel}</span>
+      </span>
+    );
+  } else if (snapshotMark) {
+    headerMeta = (
+      <span data-card-meta="true" {...stylex.props(s.headerMeta)}>
+        {snapshotMark}
       </span>
     );
   }

@@ -134,6 +134,9 @@ export function useProjectActions({
   onRename,
 }: UseProjectActionsOptions) {
   const [dialog, setDialog] = React.useState<DialogState>(null);
+  // These dialogs open from a key or a menu item, not a Base UI trigger, so
+  // nothing hands focus back on close. Remember the opener ourselves.
+  const openerRef = React.useRef<HTMLElement | null>(null);
   const workspaceName = workspaceSelectorLabel(workspace);
 
   const attempt = React.useCallback(
@@ -165,6 +168,10 @@ export function useProjectActions({
         case "move":
         case "copy":
         case "delete":
+          openerRef.current =
+            document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
           setDialog({ kind: action, project });
           return;
         case "star":
@@ -221,6 +228,9 @@ export function useProjectActions({
   );
 
   const close = () => setDialog(null);
+  // A menu item is gone by now, so fall back to Base UI's default then.
+  const restoreFocus = () =>
+    openerRef.current?.isConnected ? openerRef.current : true;
   const project = dialog?.project ?? null;
 
   const dialogs = (
@@ -266,7 +276,11 @@ export function useProjectActions({
         open={dialog?.kind === "rename"}
         onOpenChange={(open) => (open ? null : close())}
       >
-        <DialogContent size="compact" closeLabel={t("projects.cancel")}>
+        <DialogContent
+          size="compact"
+          closeLabel={t("projects.cancel")}
+          finalFocus={restoreFocus}
+        >
           <DialogHeader>
             <DialogTitle>{t("projects.rename.title")}</DialogTitle>
           </DialogHeader>
@@ -296,7 +310,11 @@ export function useProjectActions({
         open={dialog?.kind === "move"}
         onOpenChange={(open) => (open ? null : close())}
       >
-        <DialogContent size="compact" closeLabel={t("projects.cancel")}>
+        <DialogContent
+          size="compact"
+          closeLabel={t("projects.cancel")}
+          finalFocus={restoreFocus}
+        >
           <DialogHeader>
             <DialogTitle>
               {t("projects.move.title", { name: project?.name ?? "" })}
@@ -335,7 +353,11 @@ export function useProjectActions({
         open={dialog?.kind === "copy"}
         onOpenChange={(open) => (open ? null : close())}
       >
-        <DialogContent size="compact" closeLabel={t("projects.cancel")}>
+        <DialogContent
+          size="compact"
+          closeLabel={t("projects.cancel")}
+          finalFocus={restoreFocus}
+        >
           <DialogHeader>
             <DialogTitle>
               {t("projects.copy.title", { name: project?.name ?? "" })}
@@ -380,7 +402,11 @@ export function useProjectActions({
         open={dialog?.kind === "delete"}
         onOpenChange={(open) => (open ? null : close())}
       >
-        <DialogContent size="compact" closeLabel={t("projects.cancel")}>
+        <DialogContent
+          size="compact"
+          closeLabel={t("projects.cancel")}
+          finalFocus={restoreFocus}
+        >
           <DialogHeader>
             <DialogTitle>{t("projects.delete.title")}</DialogTitle>
           </DialogHeader>

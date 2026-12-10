@@ -93,7 +93,7 @@ describe("WorkspaceMcp", () => {
     expect(select).toHaveBeenCalledWith("tokens");
 
     const copy = [...container.querySelectorAll("button")].find(
-      (el) => el.textContent === "Copy prompt for your agent",
+      (el) => el.textContent === "Copy prompt for your AI client",
     );
     await React.act(async () => copy?.click());
     expect(writeText).toHaveBeenCalledWith(

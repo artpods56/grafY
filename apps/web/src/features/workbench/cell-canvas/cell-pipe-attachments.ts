@@ -219,6 +219,7 @@ export function solvePipeAttachmentAnchors({
       label: pipeAttachmentLabel(pipe),
       conversionLabel: pipe.conversionLabel ?? null,
       enabled: pipe.enabled ?? true,
+      ...(pipe.removeLabel ? { removeLabel: pipe.removeLabel } : {}),
     };
     const join = joinsByPipeId.get(pipe.id);
     if (join) {

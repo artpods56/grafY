@@ -99,6 +99,17 @@ server layers and bucket names all fit that one shape.
   carries one of the secrets it just handed over, because an upstream echoes
   request context into what it returns.
 
+For a field that names a column of a wired `table.data@1` input port, declare
+`field_ui(column_from_port="<port>", column_types=(...))` instead of writing a
+custom options provider. The schema emits `x-grafy-column-from-port` (validated
+by `tests/unit/architecture/test_config_ui_contracts.py` against the node's
+actual `table.data@1` input ports and `TableValueType` values), and the
+Workbench populates a searchable column combobox in both Canvas and View from
+the upstream table's stored schema (`GET …/artifacts/{id}/table/schema`), storing
+the exact `column.id` while still accepting typed names before the upstream step
+has run. Only annotate fields that pick an *existing* input column — leave new
+output-column names unannotated.
+
 Adding a new plugin family touches four places:
 1. Root `pyproject.toml` (dependencies, uv workspace members/sources, pyright paths) + `uv lock`.
 2. `apps/api/src/grafy_api/services/families.py` (`APPLICATION_FAMILIES`).

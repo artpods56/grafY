@@ -1932,11 +1932,13 @@ function CellPortTab({ port, punched }: { port: CellPort; punched: boolean }) {
       title={
         port.mutedCaption
           ? port.mutedCaption
-          : isService
-            ? port.serviceContractLabel
-            : punched
-              ? port.name
-              : undefined
+          : port.helperTitle
+            ? port.helperTitle
+            : isService
+              ? port.serviceContractLabel
+              : punched
+                ? port.name
+                : undefined
       }
       {...stylex.props(
         s.portTab,
@@ -1952,6 +1954,13 @@ function CellPortTab({ port, punched }: { port: CellPort; punched: boolean }) {
           {...stylex.props(s.portCaption)}
         >
           {port.mutedCaption}
+        </span>
+      ) : port.helperCaption ? (
+        <span
+          data-port-helper={port.helperCaption}
+          {...stylex.props(s.portCaption)}
+        >
+          {port.helperCaption}
         </span>
       ) : null}
       {!output && port.required ? (
@@ -2968,6 +2977,10 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}
           fieldOptions={fieldOptions}
+          operatorId={surface.operatorId}
+          tableColumnSources={surface.tableColumnSources}
+          tableColumnScope={surface.tableColumnScope}
+          onAutoFillColumns={surface.onAutoFillColumns}
           cardId={card.id}
           onPromote={
             onPromoteConfigField

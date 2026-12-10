@@ -2,22 +2,25 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ListChecks } from "lucide-react";
+import useSWR from "swr";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
-import type {
-  ArtifactPreviewKind,
-  ArtifactRef,
-  ArtifactTypeSpec,
-  NodeRegistry,
-  SavedGraphOrigin,
+import {
+  getArtifactTableSchema,
+  type ArtifactPreviewKind,
+  type ArtifactRef,
+  type ArtifactTypeSpec,
+  type NodeRegistry,
+  type SavedGraphOrigin,
 } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
+import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
 import type {
   ArtifactViewerEdge,
   ArtifactViewerNode,
@@ -40,6 +43,11 @@ import {
   type StoredOutput,
 } from "../../artifacts/use-graph-outputs";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
+import {
+  columnPortsReferencedBySchema,
+  resolvePortTableSources,
+  type TableColumnFetchScope,
+} from "../../config-ui/table-columns";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 import { readFailureCopy } from "../run/read-failure";
 import { outputItems } from "../review/review-pairing";
@@ -60,6 +68,8 @@ import { PaneSourcePicker, type PaneSourceOption } from "./PaneSourcePicker";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import {
   complementaryPaneSource,
+  DECISION_DECISIONS_PORT,
+  findDecisionNodeForTableSource,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage-sources";
 import type { PaneSource, SplitAxis, StagePane } from "./stage-types";
@@ -117,14 +127,35 @@ export interface StagePaneData {
     field: string,
     value: unknown,
   ) => void;
+  readonly onConfigPatch?: (
+    nodeId: string,
+    patch: Record<string, unknown>,
+  ) => void;
   readonly onRunNode: (nodeId: string) => void;
   readonly onCancelRun: (nodeId: string) => void;
   readonly onShowOnCanvas: (nodeId: string) => void;
   /**
    * Opens the decision queue of a `table.apply_decisions` step from its own
-   * config pane. Absent where no queue is wired to that step.
+   * config pane or a table pane that feeds it.
    */
   readonly onOpenDecisionQueue?: (nodeId: string) => void;
+  /**
+   * Door A from a `table.data@1` pane when no downstream `table.apply_decisions`
+   * step exists yet: inserts and wires one, auto-filling detected columns, and
+   * opens the decision queue.
+   */
+  readonly onStartTableReview?: (
+    source: PaneSource,
+    artifact: ArtifactRef,
+  ) => void;
+  /**
+   * Resolves selection-link interaction context for a Stage pane (a card, or an
+   * output whose producer feeds a linked card), so clicking a table row focuses
+   * the linked map in `View`.
+   */
+  readonly selectionInteractionFor?: (
+    source: PaneSource,
+  ) => ArtifactViewerInteractionContext | undefined;
   /** Split `paneId` to the right, showing `source`. */
   readonly onSplitBeside: (paneId: string, source: PaneSource) => void;
   /**
@@ -328,6 +359,7 @@ function Presented({
   previewKind,
   title,
   mode,
+  interaction,
   canEdit,
   active,
   mapEditOverlay,
@@ -341,6 +373,7 @@ function Presented({
   readonly previewKind: ArtifactPreviewKind | null;
   readonly title: string;
   readonly mode?: string | null;
+  readonly interaction?: ArtifactViewerInteractionContext;
   readonly canEdit: boolean;
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
@@ -361,6 +394,7 @@ function Presented({
         previewKind={previewKind ?? "file"}
         title={title}
         mode={mode}
+        interaction={interaction}
         canEdit={canEdit}
         editing={editing}
         active={active}
@@ -448,6 +482,74 @@ function DefaultPaneLiveTools({
   );
 }
 
+/**
+ * Door A from a `table.data@1` pane: jumps straight into an existing downstream
+ * `table.apply_decisions@1` step, or offers a 1-click bridge to create & wire
+ * one and open it in the decision queue.
+ */
+function TableReviewChrome({
+  source,
+  artifact,
+}: {
+  readonly source: PaneSource;
+  readonly artifact: ArtifactRef;
+}) {
+  const data = useStagePaneData();
+  const existingDecisionNodeId = React.useMemo(
+    () =>
+      findDecisionNodeForTableSource(source, {
+        nodes: data.nodes,
+        edges: data.edges,
+        origins: data.origins,
+        viewerEdges: data.viewerEdges,
+      }),
+    [data.edges, data.nodes, data.origins, data.viewerEdges, source],
+  );
+  const { onOpenDecisionQueue, onStartTableReview, canEdit } = data;
+  const slots = React.useMemo<PaneChromeSlots | null>(() => {
+    if (existingDecisionNodeId && onOpenDecisionQueue) {
+      return {
+        headerTools: (
+          <Button
+            size="xs"
+            variant="ghost"
+            data-table-review-decisions=""
+            onClick={() => onOpenDecisionQueue(existingDecisionNodeId)}
+          >
+            <ListChecks size={13} aria-hidden="true" />
+            Review decisions
+          </Button>
+        ),
+      };
+    }
+    if (canEdit && onStartTableReview) {
+      return {
+        headerTools: (
+          <Button
+            size="xs"
+            variant="ghost"
+            data-table-start-review=""
+            onClick={() => onStartTableReview(source, artifact)}
+          >
+            <ListChecks size={13} aria-hidden="true" />
+            Start reviewing rows…
+          </Button>
+        ),
+      };
+    }
+    return null;
+  }, [
+    artifact,
+    canEdit,
+    existingDecisionNodeId,
+    onOpenDecisionQueue,
+    onStartTableReview,
+    source,
+  ]);
+  usePaneChrome(slots);
+  return null;
+}
+
 function CardBody({
   cardId,
   active,
@@ -461,6 +563,10 @@ function CardBody({
 }) {
   const data = useStagePaneData();
   const viewer = data.viewers.find((item) => item.id === cardId);
+  const source = React.useMemo<PaneSource>(
+    () => ({ kind: "card", cardId }),
+    [cardId],
+  );
   if (!viewer)
     return <PaneNotice>This card is no longer on the canvas.</PaneNotice>;
   // A card that follows a step's output keeps no ref of its own; like the
@@ -476,18 +582,27 @@ function CardBody({
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
     data.artifactTypes,
   );
+  const interaction = data.selectionInteractionFor?.(source);
+  const isTable =
+    artifact.artifact_type === "table.data" && previewKind === "table";
   return (
-    <Presented
-      workspaceId={data.workspaceId}
-      artifact={artifact}
-      previewKind={previewKind}
-      title={viewer.data.title?.trim() || "Card"}
-      mode={viewer.data.mode}
-      canEdit={data.canEdit}
-      active={active}
-      mapEditOverlay={mapEditOverlay}
-      liveTools={liveTools}
-    />
+    <>
+      {isTable ? (
+        <TableReviewChrome source={source} artifact={artifact} />
+      ) : null}
+      <Presented
+        workspaceId={data.workspaceId}
+        artifact={artifact}
+        previewKind={previewKind}
+        title={viewer.data.title?.trim() || "Card"}
+        mode={viewer.data.mode}
+        interaction={interaction}
+        canEdit={data.canEdit}
+        active={active}
+        mapEditOverlay={mapEditOverlay}
+        liveTools={liveTools}
+      />
+    </>
   );
 }
 
@@ -674,6 +789,25 @@ function OutputBody({
   const portTitle =
     node?.data.spec.outputs.find((item) => item.name === port)?.title?.trim() ||
     port;
+  const source = React.useMemo<PaneSource>(
+    () => ({ kind: "output", nodeId, port, historyId }),
+    [historyId, nodeId, port],
+  );
+  const previewKind = artifact
+    ? previewKindOfType(
+        {
+          id: artifact.artifact_type,
+          schema_version: artifact.schema_version,
+        },
+        data.artifactTypes,
+      )
+    : null;
+  const interaction = data.selectionInteractionFor?.(source);
+  const isTable =
+    artifact !== null &&
+    artifact.artifact_type === "table.data" &&
+    previewKind === "table" &&
+    !historyId;
 
   return (
     <>
@@ -686,18 +820,16 @@ function OutputBody({
         onCancel={onCancel}
         failure={failure}
       />
+      {isTable && artifact ? (
+        <TableReviewChrome source={source} artifact={artifact} />
+      ) : null}
       {artifact ? (
         <Presented
           workspaceId={data.workspaceId}
           artifact={artifact}
-          previewKind={previewKindOfType(
-            {
-              id: artifact.artifact_type,
-              schema_version: artifact.schema_version,
-            },
-            data.artifactTypes,
-          )}
+          previewKind={previewKind}
           title={portTitle}
+          interaction={interaction}
           active={active}
           canEdit={data.canEdit}
           mapEditOverlay={mapEditOverlay}
@@ -759,6 +891,83 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
     resultFingerprint: instance?.last_result_fingerprint ?? null,
     refreshToken: data.refreshToken,
   });
+  const portTableSources = React.useMemo(() => {
+    if (
+      !node ||
+      columnPortsReferencedBySchema(node.data.spec.config_schema).length === 0
+    ) {
+      return undefined;
+    }
+    const fingerprintsByNodeId: Record<string, string | null> = {};
+    for (const [id, state] of Object.entries(data.instanceStates)) {
+      fingerprintsByNodeId[id] = state.last_result_fingerprint ?? null;
+    }
+    const cardTitlesById: Record<string, string | undefined> = {};
+    for (const card of data.viewers) {
+      const cardTitle = card.data.title?.trim();
+      if (cardTitle) cardTitlesById[card.id] = cardTitle;
+    }
+    return resolvePortTableSources({
+      nodeId,
+      spec: node.data.spec,
+      nodes: data.nodes.map((item) => ({
+        id: item.id,
+        title: item.data.spec.title,
+      })),
+      edges: data.edges.map((edge) => ({
+        source: edge.source,
+        sourcePort: edge.sourcePort,
+        target: edge.target,
+        targetPort: edge.targetPort,
+        enabled: edge.data?.enabled !== false,
+      })),
+      origins: data.origins,
+      fingerprintsByNodeId,
+      cardTitlesById,
+    });
+  }, [
+    data.edges,
+    data.instanceStates,
+    data.nodes,
+    data.origins,
+    data.viewers,
+    node,
+    nodeId,
+  ]);
+  const tableColumnScope = React.useMemo<TableColumnFetchScope>(
+    () => ({
+      workspaceId: data.workspaceId,
+      projectId: data.projectId,
+      graphId: data.graphId,
+      refreshToken: data.refreshToken,
+    }),
+    [data.graphId, data.projectId, data.refreshToken, data.workspaceId],
+  );
+  const isDecisionNode =
+    node?.data.spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID;
+  const decisionsOrigin = isDecisionNode
+    ? data.origins.find(
+        (origin) =>
+          origin.to_node === nodeId &&
+          origin.to_port === DECISION_DECISIONS_PORT &&
+          (origin.source_card_ids?.filter(Boolean).length ?? 0) === 0,
+      )
+    : undefined;
+  const decisionsArtifactId = decisionsOrigin
+    ? (firstOriginRef(decisionsOrigin)?.artifact_id ?? null)
+    : null;
+  const decisionsSchema = useSWR(
+    decisionsArtifactId
+      ? ([
+          "decision-origin-schema",
+          data.workspaceId,
+          decisionsArtifactId,
+        ] as const)
+      : null,
+    ([, workspaceId, artifactId]) =>
+      getArtifactTableSchema(workspaceId, artifactId),
+    { revalidateOnFocus: false },
+  );
   if (!node) {
     return <PaneNotice>This step is no longer on the canvas.</PaneNotice>;
   }
@@ -790,6 +999,13 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       onConfigChange={(field, value) =>
         data.onConfigChange(nodeId, field, value)
       }
+      onConfigPatch={
+        data.onConfigPatch
+          ? (patch) => data.onConfigPatch?.(nodeId, patch)
+          : undefined
+      }
+      portTableSources={portTableSources}
+      tableColumnScope={tableColumnScope}
       connectedConfigPorts={operator?.connectedInputPorts}
       inputSources={inputSourcesFor(nodeId, data)}
       onOpenInputBeside={(portName) => {
@@ -825,10 +1041,12 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
       }}
       servicePortPrompts={operator?.servicePortPrompts}
       onOpenDecisionQueue={
-        node.data.spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID &&
-        data.onOpenDecisionQueue
+        isDecisionNode && data.onOpenDecisionQueue
           ? () => data.onOpenDecisionQueue?.(nodeId)
           : undefined
+      }
+      decisionsSavedCount={
+        isDecisionNode ? (decisionsSchema.data?.total_rows ?? null) : null
       }
       onPickServiceEngine={
         data.onPickServiceEngine

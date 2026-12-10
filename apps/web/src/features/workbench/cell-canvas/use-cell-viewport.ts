@@ -2,10 +2,7 @@
 
 import * as React from "react";
 
-import {
-  wheelCanScroll,
-  wheelScrollBox,
-} from "@/features/workbench/wheel-scroll";
+import { wheelCanScroll, wheelScrollBox } from "@/lib/wheel-scroll";
 
 import { fitAroundObstacles, type ScreenBox } from "./cell-fit-clearance";
 import type { StageViewport } from "./cell-glass-stage";

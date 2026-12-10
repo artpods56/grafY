@@ -206,20 +206,26 @@ class MatchPlacesConfig(NodeConfig):
     reference_column: ColumnId = Field(
         default="seat_name",
         title="Reference name column ID",
+        json_schema_extra=field_ui(
+            column_from_port="reference", column_types=("text",)
+        ),
     )
     candidate_column: ColumnId = Field(
         default="name",
         title="Candidate OCR name column ID",
+        json_schema_extra=field_ui(
+            column_from_port="candidates", column_types=("text",)
+        ),
     )
     reference_scope_column: ColumnId | None = Field(
         default=None,
         title="Optional reference scope column ID (e.g. expected sheets)",
-        json_schema_extra=field_ui(advanced=True),
+        json_schema_extra=field_ui(advanced=True, column_from_port="reference"),
     )
     candidate_scope_column: ColumnId | None = Field(
         default=None,
         title="Optional candidate scope column ID (e.g. source_tiff)",
-        json_schema_extra=field_ui(advanced=True),
+        json_schema_extra=field_ui(advanced=True, column_from_port="candidates"),
     )
     scope_boost: float = Field(
         default=0.10,

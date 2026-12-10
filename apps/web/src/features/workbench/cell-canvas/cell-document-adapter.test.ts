@@ -333,14 +333,14 @@ describe("discovery node placement", () => {
         direction: "input",
         drop: { x: 472, y: 312.5 },
       })?.position,
-    ).toEqual({ x: 450, y: 225 });
+    ).toEqual({ x: 450, y: 250 });
     expect(
       placeOperatorAtPort({
         ...placement,
         direction: "output",
         drop: { x: 728, y: 312.5 },
       })?.position,
-    ).toEqual({ x: 450, y: 225 });
+    ).toEqual({ x: 450, y: 250 });
   });
 
   it("uses the instance plug row after the fixed ports", () => {
@@ -612,6 +612,7 @@ describe("cell document adapter", () => {
         sourcePortLabel: "result",
         projectionLabel: "data.title",
         conversionLabel: "2 conv",
+        removeLabel: "Remove connection",
       },
       {
         id: "back",
@@ -624,6 +625,7 @@ describe("cell document adapter", () => {
         sourcePortLabel: "sequence",
         projectionLabel: null,
         conversionLabel: null,
+        removeLabel: "Remove connection",
       },
     ]);
     expect(createGraphDraft(document, saved.document.presentation)).toEqual(
@@ -994,6 +996,7 @@ describe("cell document adapter", () => {
       sourcePortLabel: "result",
       projectionLabel: "preview",
       conversionLabel: null,
+      removeLabel: "Unlink (keep snapshot)",
     });
   });
 
@@ -1190,6 +1193,7 @@ describe("cell document adapter", () => {
       sourcePortLabel: "artifact",
       projectionLabel: null,
       conversionLabel: "1 conv",
+      removeLabel: "Disconnect",
     });
 
     const explicitScene = cellGraphFromAuthoredDocument(doc, serviceRegistry, {

@@ -1182,6 +1182,46 @@ describe("CellArtifactCard", () => {
     expect(bare).not.toContain("data-card-meta");
   });
 
+  it("marks a detached card outside the Library as a Project snapshot", () => {
+    const held: ArtifactCardSurfaceData = {
+      ...PREVIEWS.image,
+      artifact: {
+        artifact_id: "photo",
+        artifact_type: "image.raster",
+        schema_version: 1,
+      },
+      inLibrary: false,
+    };
+    const header = (html: string) =>
+      /<div data-card-header="true"[\s\S]*?<\/div><article/.exec(html)?.[0] ??
+      "";
+
+    const snapshot = header(renderArtifact(held));
+    expect(snapshot).toMatch(/data-artifact-snapshot="true"[^>]*>Snapshot</);
+    expect(snapshot).toContain("not saved to Library");
+    // The word sits ahead of the file name, which still ellipsizes.
+    expect(snapshot.indexOf("data-artifact-snapshot")).toBeLessThan(
+      snapshot.indexOf(">cover.png</span>"),
+    );
+    // With no file name or measure it still says so on its own.
+    const { filename: _filename, ...unnamed } = held;
+    expect(
+      header(renderArtifact({ ...unnamed, dimensionsLabel: undefined })),
+    ).toMatch(/data-card-meta="true"[^>]*><span data-artifact-snapshot="true"/);
+
+    // Following an output, saved in the Library, authored on the canvas, or
+    // not yet known to the Library: no mark.
+    for (const surface of [
+      { ...held, producerLinked: true },
+      { ...held, inLibrary: true },
+      { ...held, authorable: true },
+      { ...held, inLibrary: undefined },
+      PREVIEWS.image,
+    ]) {
+      expect(renderArtifact(surface)).not.toContain("data-artifact-snapshot");
+    }
+  });
+
   it("paints a picture edge to edge over the checkerboard, framed by a hairline", () => {
     const html = renderArtifact(PREVIEWS.image);
     expect(html).toContain('data-artifact-preview="image"');
@@ -2184,7 +2224,30 @@ describe("CellEdgeSelectorPill", () => {
     expect(html).toMatch(
       /data-edge-selector-conversion="true"[^>]*>csv → table</,
     );
-    expect(html).toContain('aria-label="Remove rows"');
+    // The remove control names the connection, never the port: "Remove
+    // rows" reads as deleting the rows themselves.
+    expect(html).toContain('aria-label="Remove connection"');
+    expect(html).toContain('title="Remove connection"');
+    expect(html).not.toContain("Remove rows");
+  });
+
+  it("words the remove control for the connection it cuts", () => {
+    for (const removeLabel of [
+      "Remove connection",
+      "Disconnect",
+      "Unlink (keep snapshot)",
+      "Remove empty preview",
+    ]) {
+      const html = renderToStaticMarkup(
+        <CellEdgeSelectorPill
+          attachment={{ ...ATTACHMENT, label: "decisions", removeLabel }}
+          onRemove={() => {}}
+        />,
+      );
+      expect(html).toContain(`aria-label="${removeLabel}"`);
+      expect(html).toContain(`title="${removeLabel}"`);
+      expect(html).not.toContain("Remove decisions");
+    }
   });
 
   it("falls back to a 6×1 box and leaves out absent parts", () => {
@@ -2205,7 +2268,7 @@ describe("CellEdgeSelectorPill", () => {
     expect(box).toContain("width:150px");
     expect(box).toContain("height:25px");
     expect(html).not.toContain("data-edge-selector-conversion");
-    expect(html).not.toContain("Remove rows");
+    expect(html).not.toContain("Remove connection");
   });
 
   it("renders a caller's action in its children slot", () => {
@@ -3486,5 +3549,102 @@ describe("engine picker and pre-run output dimming", () => {
     const html = paintOperator(wiredCard.card, wiredCard.surface);
     expect(html).toContain('data-port-caption="Using Text"');
     expect(html).toContain('data-port-caption="Connect Recognized text"');
+  });
+
+  it("marks the auto-managed Decisions port on table.apply_decisions cards", () => {
+    const decisionSpec: NodeSpec = nodeSpecFixture({
+      operator_id: "table.apply_decisions",
+      title: "Review decisions",
+      description: "Apply keyed human decisions onto source rows.",
+      config_schema: { type: "object", properties: {} },
+      inputs: [
+        artifactPortFixture({
+          name: "items",
+          title: "Items",
+          direction: "input",
+          required: true,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+        artifactPortFixture({
+          name: "decisions",
+          title: "Decisions",
+          direction: "input",
+          required: false,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+      ],
+      outputs: [
+        artifactPortFixture({
+          name: "resolved",
+          title: "Resolved table",
+          direction: "output",
+          required: true,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+      ],
+    });
+    const registry: NodeRegistry = {
+      areas: [],
+      artifact_conversions: [],
+      artifact_types: [],
+      nodes: [decisionSpec],
+      packs: [],
+      plugins: [],
+      tasks: [],
+    };
+    const baseNode = fixtureNode("review-1", decisionSpec, {});
+    const unconnected = buildOperatorCardsAndSurfaces(
+      {
+        name: "Test",
+        nodes: [baseNode],
+        edges: [],
+        origins: [],
+        agents: [],
+      },
+      registry,
+    );
+    const unconnectedPort = unconnected.cards[0]?.ports.find(
+      (port) => port.direction === "input" && port.id === "decisions",
+    );
+    expect(unconnectedPort?.helperCaption).toBe("auto");
+    expect(unconnectedPort?.helperTitle).toBe("Auto-created on first save");
+    const unconnectedSurface = unconnected.surfaces.get("review-1");
+    if (!unconnected.cards[0] || unconnectedSurface?.kind !== "operator") {
+      throw new Error("expected operator card");
+    }
+    expect(paintOperator(unconnected.cards[0], unconnectedSurface)).toContain(
+      'data-port-helper="auto"',
+    );
+
+    const saved = buildOperatorCardsAndSurfaces(
+      {
+        name: "Test",
+        nodes: [baseNode],
+        edges: [],
+        origins: [
+          {
+            id: "origin-dec",
+            to_node: "review-1",
+            to_port: "decisions",
+            to_plug: null,
+            value: {
+              artifact_id: "dec-1",
+              artifact_type: "table.data",
+              schema_version: 1,
+            },
+            source_card_ids: null,
+            collection_mode: "direct",
+            conversion_path: [],
+          },
+        ],
+        agents: [],
+      },
+      registry,
+    );
+    const savedPort = saved.cards[0]?.ports.find(
+      (port) => port.direction === "input" && port.id === "decisions",
+    );
+    expect(savedPort?.helperCaption).toBe("saved");
+    expect(savedPort?.helperTitle).toBe("Auto-managed in Review");
   });
 });

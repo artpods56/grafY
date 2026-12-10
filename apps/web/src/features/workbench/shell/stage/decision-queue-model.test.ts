@@ -11,12 +11,14 @@ import {
   type SharedEditState,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
 import {
+  buildDecidedPinsForOverlay,
   buildDecisionOriginCommands,
   buildDecisionQueueRows,
   buildMapEditOverlayForItem,
   filterItems,
   parseDecisionQueueConfig,
   resolveColumnId,
+  suggestDecisionColumns,
   type DecisionQueueConfig,
   type TablePayload,
   type TablePayloadColumn,
@@ -314,6 +316,72 @@ describe("buildDecisionQueueRows", () => {
     ).toEqual(["human"]);
   });
 
+  it("keeps an unsaved adjustment in the pending queue until it is settled or saved", () => {
+    const rows = [
+      { seat_id: "picked", name: "Picked", longitude: 1, latitude: 2 },
+      { seat_id: "edited", name: "Edited", longitude: 3, latitude: 4 },
+      { seat_id: "approved", name: "Approved", longitude: 5, latitude: 6 },
+      { seat_id: "refused", name: "Refused", longitude: 7, latitude: 8 },
+      { seat_id: "saved", name: "Saved", longitude: 9, latitude: 10 },
+      { seat_id: "untouched", name: "Untouched", longitude: 11, latitude: 12 },
+    ];
+    const rowByKey = (key: string) => {
+      const row = rows.find((entry) => entry.seat_id === key);
+      if (!row) throw new Error(`missing row ${key}`);
+      return row;
+    };
+    const drafts: Record<string, RecordDraft> = {};
+    for (const [key, status] of [
+      ["picked", "picked"],
+      ["edited", "edited"],
+      ["approved", "approved"],
+      ["refused", "rejected"],
+    ] as const) {
+      drafts[key] = {
+        key,
+        status,
+        pickedCandidate: null,
+        lon: null,
+        lat: null,
+        note: null,
+        fieldOverrides: {},
+        basedOnHash: computeRowSnapshotHash([rowByKey(key)]),
+        dirty: true,
+      };
+    }
+    const queue = buildDecisionQueueRows(
+      table(rows),
+      config(),
+      state({
+        committed: {
+          saved: decision("saved", {
+            basedOnHash: computeRowSnapshotHash([rowByKey("saved")]),
+          }),
+        },
+        drafts,
+      }),
+    );
+
+    // A candidate picked or a field edited is work in hand, so the record
+    // stays where the person can keep reviewing it.
+    expect(queue.counts).toEqual({
+      pending: 3,
+      verified: 2,
+      rejected: 1,
+      newData: 0,
+      all: 6,
+    });
+    expect(
+      filterItems(queue.items, "pending", "").map((item) => item.key),
+    ).toEqual(["picked", "edited", "untouched"]);
+    expect(
+      filterItems(queue.items, "verified", "").map((item) => item.key),
+    ).toEqual(["approved", "saved"]);
+    expect(
+      filterItems(queue.items, "rejected", "").map((item) => item.key),
+    ).toEqual(["refused"]);
+  });
+
   it("flags a hash mismatch, a rejection, and decisions whose key left the table", () => {
     const row = { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 };
     const current = computeRowSnapshotHash([row]);
@@ -460,5 +528,126 @@ describe("buildDecisionOriginCommands", () => {
         () => "origin-2",
       ),
     ).toMatchObject([{ kind: "add_origin", origin: { id: "origin-2" } }]);
+  });
+});
+
+describe("buildDecidedPinsForOverlay", () => {
+  const rows = [
+    { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 },
+    { seat_id: "b", name: "Beta", longitude: 3, latitude: 4 },
+    { seat_id: "c", name: "Gamma", longitude: 5, latitude: 6 },
+    { seat_id: "d", name: "Delta", longitude: null, latitude: null },
+    { seat_id: "e", name: "Echo", longitude: 7, latitude: 8 },
+  ];
+
+  function queue(activeKey: string | null = null) {
+    return buildDecisionQueueRows(
+      table(rows),
+      config(),
+      state({
+        activeKey,
+        committed: {
+          a: decision("a", { lon: 11, lat: 12 }),
+          b: decision("b", { status: "rejected", lon: 3, lat: 4 }),
+          d: decision("d", { status: "edited" }),
+        },
+        drafts: {
+          e: {
+            key: "e",
+            status: "picked",
+            pickedCandidate: null,
+            lon: 21,
+            lat: 22,
+            note: null,
+            fieldOverrides: {},
+            basedOnHash: "hash",
+            dirty: true,
+          },
+        },
+      }),
+    ).items;
+  }
+
+  it("places every decided record but the one in hand", () => {
+    const items = queue("c");
+    expect(buildDecidedPinsForOverlay(items, "c")).toEqual([
+      { key: "a", lon: 11, lat: 12, status: "approved", label: "Alpha" },
+      { key: "e", lon: 21, lat: 22, status: "picked", label: "Echo" },
+    ]);
+  });
+
+  it("leaves out undecided records, rejections, and pins without coordinates", () => {
+    expect(
+      buildDecidedPinsForOverlay(queue(), null).map((pin) => pin.key),
+    ).toEqual(["a", "e"]);
+  });
+
+  it("holds nothing when the queue is empty", () => {
+    expect(buildDecidedPinsForOverlay([], null)).toEqual([]);
+  });
+});
+
+describe("suggestDecisionColumns", () => {
+  it("reads the usual names from ids and titles alike", () => {
+    expect(suggestDecisionColumns(COLUMNS)).toEqual({
+      key_column: "seat_id",
+      lon_column: "longitude",
+      lat_column: "latitude",
+      label_column: "name",
+    });
+  });
+
+  it("takes an id column, then any _id column, then the first column", () => {
+    const byTitle: TablePayloadColumn[] = [
+      { id: "c1", title: "Seat ID", value_type: "text" },
+      { id: "c2", title: "Name", value_type: "text" },
+    ];
+    expect(suggestDecisionColumns(byTitle).key_column).toBe("c1");
+    const bySuffix: TablePayloadColumn[] = [
+      { id: "place_name", title: "Place name", value_type: "text" },
+      { id: "ward_id", title: "Ward", value_type: "text" },
+    ];
+    expect(suggestDecisionColumns(bySuffix).key_column).toBe("ward_id");
+    const unnamed: TablePayloadColumn[] = [
+      { id: "first", title: "First", value_type: "text" },
+      { id: "second", title: "Second", value_type: "text" },
+    ];
+    expect(suggestDecisionColumns(unnamed)).toEqual({
+      key_column: "first",
+      label_column: "second",
+    });
+  });
+
+  it("only reads a coordinate from a numeric column, and prefers the plain name", () => {
+    const columns: TablePayloadColumn[] = [
+      { id: "seat_id", title: "Seat", value_type: "text" },
+      { id: "x", title: "X", value_type: "text" },
+      { id: "coord_lon", title: "Coord lon", value_type: "number" },
+      { id: "lon", title: "Decided longitude", value_type: "number" },
+      { id: "lat", title: "Decided latitude", value_type: "number" },
+      { id: "place_name", title: "Place name", value_type: "text" },
+    ];
+    expect(suggestDecisionColumns(columns)).toEqual({
+      key_column: "seat_id",
+      lon_column: "lon",
+      lat_column: "lat",
+      label_column: "place_name",
+    });
+  });
+
+  it("never names the identity or a coordinate as the label", () => {
+    const columns: TablePayloadColumn[] = [
+      { id: "name", title: "Name", value_type: "text" },
+      { id: "longitude", title: "Longitude", value_type: "number" },
+    ];
+    expect(suggestDecisionColumns(columns)).toEqual({
+      key_column: "name",
+      lon_column: "longitude",
+      label_column: undefined,
+    });
+  });
+
+  it("suggests nothing at all for a table with no columns", () => {
+    expect(suggestDecisionColumns([])).toEqual({});
   });
 });

@@ -208,7 +208,9 @@ export function Checkbox({
         onCheckedChange={(next) => onCheckedChange(next)}
         disabled={disabled}
         name={name}
-        tabIndex={props.tabIndex}
+        // An explicit `undefined` would override Base UI's default `tabIndex` of 0
+        // and leave the box out of the tab order, so only pass a value that is set.
+        {...(props.tabIndex === undefined ? {} : { tabIndex: props.tabIndex })}
         aria-label={props["aria-label"]}
         aria-labelledby={labelId}
         className={control.className}

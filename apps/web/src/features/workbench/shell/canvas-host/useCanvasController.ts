@@ -22,7 +22,10 @@ import {
 import { createUuid } from "@/features/workbench/authoring/uuid";
 
 import { formatArtifactTypeLabel } from "../../artifacts/artifact-type-label";
-import { duplicateArtifactViewers } from "../../artifacts/artifact-viewer-edits";
+import {
+  duplicateArtifactViewers,
+  withViewerArtifactRefs,
+} from "../../artifacts/artifact-viewer-edits";
 import {
   DEFAULT_ARTIFACT_CARD_WIDTH,
   DEFAULT_ARTIFACT_MAP_BODY_HEIGHT,
@@ -192,10 +195,12 @@ import {
   cellConnectionToWorkbenchConnection,
   mergeCleanupUndoSnapshots,
   partitionCellMoves,
+  classifyViewerEdgeRemoval,
   partitionCellRemovals,
   partitionCellSelection,
   planWorkbenchCanvasCleanup,
   resolveCellPortEndpoint,
+  viewerRemoveActionFor,
   DEFAULT_CELL_CLEANUP_PARAMS,
   type CellCleanupParams,
   type CellCleanupUndoSnapshot,
@@ -236,6 +241,7 @@ import {
   headAfterDelete,
   snapshotDelete,
   undoBatch,
+  deleteNoticeFor,
   type DeleteSnapshot,
 } from "../commands/delete-undo";
 import { useOutputPortClick } from "./output-port-click";
@@ -2332,17 +2338,32 @@ export function useCanvasController({
         authoredDocumentRef.current,
         artifactViewers,
         artifactOriginCanvasEdges,
+        nodesRef.current,
       );
       applyAuthoringCommands(removals.graphCommands);
+      // A preview left with nothing to show leaves exactly as a selected card
+      // does: it takes the constants it fed, its bindings and its activity
+      // along with it.
       for (const id of removals.removedViewerIds) removeArtifactViewer(id);
       for (const id of removals.removedAnnotationIds) removeAnnotation(id);
-      if (removals.removedViewerEdgeIds.length) {
+      if (
+        removals.frozenViewers.length ||
+        removals.removedViewerEdgeIds.length
+      ) {
+        // Freezing the shown output onto a card and cutting its feed are one
+        // edit. Committed separately, the card paints empty for a frame.
+        const frozen = removals.frozenViewers.map(({ id, artifactRef }) => ({
+          nodeId: id,
+          artifactRef,
+        }));
         const removed = new Set(removals.removedViewerEdgeIds);
         commitArtifactViewers((current) => {
-          const edges = current.edges.filter((edge) => !removed.has(edge.id));
-          return edges.length === current.edges.length
-            ? current
-            : { ...current, edges };
+          const unfrozen = withViewerArtifactRefs(current, frozen);
+          if (removed.size === 0) return unfrozen;
+          const edges = unfrozen.edges.filter((edge) => !removed.has(edge.id));
+          return edges.length === unfrozen.edges.length
+            ? unfrozen
+            : { ...unfrozen, edges };
         });
       }
     },
@@ -2353,6 +2374,7 @@ export function useCanvasController({
       commitArtifactViewers,
       localAuthoringEnabled,
       authoredDocumentRef,
+      nodesRef,
       pruneInspectedPipes,
       removeAnnotation,
       removeArtifactViewer,
@@ -2388,7 +2410,13 @@ export function useCanvasController({
     try {
       snapshot = snapshotDelete(
         before,
-        headAfterDelete(before, cardIds, pipeIds, artifactOriginCanvasEdges),
+        headAfterDelete(
+          before,
+          cardIds,
+          pipeIds,
+          artifactOriginCanvasEdges,
+          nodesRef.current,
+        ),
       );
     } catch {
       // A head the delete cannot be replayed on still deletes; it only has no Undo.
@@ -2396,12 +2424,10 @@ export function useCanvasController({
     }
     removeCellElements(cardIds, pipeIds);
     if (!snapshot) return;
+    const notice = deleteNoticeFor(snapshot, cardIds);
     setDeleteNotice({
       key: createUuid(),
-      lead:
-        snapshot.cardCount > 0
-          ? t("notice.deleted", { count: snapshot.cardCount })
-          : t("notice.deletedPipes", { count: snapshot.pipeCount }),
+      lead: t(notice.kind, { count: notice.count }),
       snapshot,
     });
   }, [
@@ -2409,6 +2435,7 @@ export function useCanvasController({
     artifactViewersRef,
     authoredDocumentRef,
     localAuthoringEnabled,
+    nodesRef,
     removeCellElements,
   ]);
   const removeWithUndo = React.useCallback(
@@ -3385,6 +3412,18 @@ export function useCanvasController({
             },
           ]),
         onUpdateViewerEdge: updateArtifactViewerEdge,
+        viewerRemoveAction:
+          activeInspectedPipe.pipe.kind === "viewer"
+            ? viewerRemoveActionFor(
+                classifyViewerEdgeRemoval(
+                  activeInspectedPipe.pipe.edge,
+                  authoredDocument,
+                  artifactViewers,
+                  artifactOriginCanvasEdges,
+                  nodes,
+                ),
+              )
+            : null,
         onRemovePipe: (pipeId) => removeWithUndo([], [pipeId]),
       }
     : null;

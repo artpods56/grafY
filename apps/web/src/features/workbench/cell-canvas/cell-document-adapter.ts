@@ -17,6 +17,7 @@ import {
   type ResolvedGraphSemantics,
 } from "../authoring/graph-semantics";
 
+import type { TableColumnFetchScope } from "../config-ui/table-columns";
 import type {
   ArtifactCardSurfaceData,
   CellCardSurfaceData,
@@ -83,6 +84,13 @@ export function cellGraphFromAuthoredDocument(
       string,
       NonNullable<ArtifactCardSurfaceData["tiffText"]>
     >;
+    fingerprintsByNodeId?: Readonly<Record<string, string | null | undefined>>;
+    cardTitlesById?: Readonly<Record<string, string | undefined>>;
+    tableColumnScope?: TableColumnFetchScope | null;
+    onOperatorConfigChange?: (
+      nodeId: string,
+      patch: Record<string, unknown>,
+    ) => void;
   },
 ): { graph: CellGraph; surfaceById: Record<string, CellCardSurfaceData> } {
   const semantics =
@@ -94,6 +102,10 @@ export function cellGraphFromAuthoredDocument(
     configSections: options?.configSections,
     secrets: options?.secrets,
     engineSettingsHref: options?.engineSettingsHref,
+    fingerprintsByNodeId: options?.fingerprintsByNodeId,
+    cardTitlesById: options?.cardTitlesById,
+    tableColumnScope: options?.tableColumnScope,
+    onOperatorConfigChange: options?.onOperatorConfigChange,
   });
   const agents = buildAgentCardsAndSurfaces(document);
   const presentation = options?.presentation ?? null;

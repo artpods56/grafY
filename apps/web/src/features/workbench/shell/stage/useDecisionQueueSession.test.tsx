@@ -12,8 +12,11 @@ import {
   decisionsToTablePayload,
   type RecordDecision,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
+
 import {
+  autoSelectQueueKey,
   useDecisionQueueSession,
+  type DecisionQueueItem,
   type UseDecisionQueueSessionResult,
 } from "./useDecisionQueueSession";
 
@@ -367,5 +370,142 @@ describe("useDecisionQueueSession", () => {
     expect(
       harness.session().items.find((item) => item.key === "b")?.isDirty,
     ).toBe(true);
+  });
+
+  it("opens on the first record the queue shows, and moves on with it", async () => {
+    const harness = await mount({ decisionsId: null });
+    expect(harness.session().filter).toBe("pending");
+    expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().activeIndex).toBe(0);
+
+    // Rejecting takes the record out of "pending", so the queue lands on the
+    // next one instead of reading "0 of 2" over a row a person can see.
+    await React.act(async () => {
+      harness.session().rejectItem();
+    });
+    expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
+      "b",
+    ]);
+    expect(harness.session().activeItem?.key).toBe("b");
+    expect(harness.session().activeIndex).toBe(0);
+  });
+
+  it("keeps the record in hand while it is being edited, and moves on only when it is settled", async () => {
+    const harness = await mount({ decisionsId: null });
+    expect(harness.session().activeItem?.key).toBe("a");
+
+    // An unsaved edit is work in hand, not a decision: the record stays in
+    // the pending queue and under the person's hands, so a field, a note and
+    // a pin can all be set on the same record.
+    await React.act(async () => {
+      harness.session().editField("name", "Alpha edited");
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(harness.session().counts.pending).toBe(2);
+    expect(harness.session().dirtyCount).toBe(1);
+
+    await React.act(async () => {
+      harness.session().setNote("check the northern pin");
+      harness.session().moveOrDropPin(21, 22);
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().activeItem?.isDirty).toBe(true);
+
+    // Approve settles the record, so the queue moves on to the next one.
+    await React.act(async () => {
+      harness.session().approveAndNext();
+    });
+    expect(harness.session().activeItem?.key).toBe("b");
+    expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
+      "b",
+    ]);
+  });
+
+  it("moves the selection with the filter, and off it when the filter is empty", async () => {
+    publish("dec-1", {
+      a: decision("a", { basedOnHash: hashA, lon: 11, lat: 12 }),
+    });
+    const harness = await mount({ decisionsId: "dec-1" });
+    expect(harness.session().activeItem?.key).toBe("b");
+
+    await React.act(async () => {
+      harness.session().setFilter("verified");
+    });
+    expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
+      "a",
+    ]);
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().activeIndex).toBe(0);
+
+    await React.act(async () => {
+      harness.session().setFilter("rejected");
+    });
+    expect(harness.session().visibleItems).toEqual([]);
+    expect(harness.session().activeItem).toBeNull();
+    expect(harness.session().activeIndex).toBe(-1);
+
+    await React.act(async () => {
+      harness.session().setFilter("all");
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().activeIndex).toBe(0);
+  });
+
+  it("hands the map every decided record but the one in hand", async () => {
+    publish("dec-1", {
+      a: decision("a", { basedOnHash: hashA, lon: 11, lat: 12 }),
+      b: decision("b", { status: "rejected", lon: 3, lat: 4 }),
+    });
+    const harness = await mount({ decisionsId: "dec-1" });
+    // Nothing is pending: the queue sits on no record, and a rejection earns no
+    // pin, because the place is exactly what was refused.
+    expect(harness.session().activeItem).toBeNull();
+    expect(harness.session().decidedPins).toEqual([
+      { key: "a", lon: 11, lat: 12, status: "approved", label: "Alpha" },
+    ]);
+
+    await React.act(async () => {
+      harness.session().setFilter("all");
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().decidedPins).toEqual([]);
+
+    await React.act(async () => {
+      harness.session().selectKey("b");
+    });
+    expect(harness.session().activeItem?.key).toBe("b");
+    expect(harness.session().decidedPins.map((pin) => pin.key)).toEqual(["a"]);
+
+    // A pin moved but not saved yet is an answer, so it joins the map once the
+    // queue has moved off it.
+    await React.act(async () => {
+      harness.session().moveOrDropPin(31, 32);
+      harness.session().selectKey("a");
+    });
+    expect(harness.session().decidedPins).toEqual([
+      { key: "b", lon: 31, lat: 32, status: "manual_pin", label: "Beta" },
+    ]);
+  });
+});
+
+describe("autoSelectQueueKey", () => {
+  const items = [{ key: "a" }, { key: "b" }] as DecisionQueueItem[];
+
+  it("opens on the first record, and stays where a person put it", () => {
+    expect(autoSelectQueueKey(items, null)).toBe("a");
+    expect(autoSelectQueueKey(items, "b")).toBe("b");
+  });
+
+  it("moves to the first record a person can still see", () => {
+    expect(autoSelectQueueKey(items, "gone")).toBe("a");
+    expect(autoSelectQueueKey([], "a")).toBeNull();
   });
 });

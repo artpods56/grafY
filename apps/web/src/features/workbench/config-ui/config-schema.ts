@@ -36,6 +36,15 @@ export type VisibleWhenPredicate =
   | { readonly any: readonly VisibleWhenPredicate[] }
   | { readonly not: VisibleWhenPredicate };
 
+/**
+ * `x-grafy-column-from-port`: the field names a column of the table stored on
+ * one input port, so the picker knows which input to read the listing from.
+ */
+export interface ColumnFromPortSpec {
+  readonly port: string;
+  readonly valueTypes?: readonly string[];
+}
+
 interface SchemaFieldBase {
   name: string;
   title: string;
@@ -59,6 +68,8 @@ interface SchemaFieldBase {
   visibleWhen?: VisibleWhenPredicate;
   autoId?: boolean;
   examples?: readonly unknown[];
+  /** Reads its choices from the table connected to this input port. */
+  columnFromPort?: ColumnFromPortSpec;
 }
 
 type PrimitiveType = "string" | "integer" | "number" | "boolean";
@@ -689,6 +700,32 @@ function parseVisibleWhen(
   return undefined;
 }
 
+/**
+ * The parsed `x-grafy-column-from-port` hint, or undefined for anything the
+ * builder did not emit: an unknown key, a blank port, or an empty or
+ * non-string `valueTypes` list is ignored rather than guessed at.
+ */
+export function parseColumnFromPort(
+  value: unknown,
+): ColumnFromPortSpec | undefined {
+  const hint = record(value);
+  if (!hint) return undefined;
+  if (Object.keys(hint).some((key) => key !== "port" && key !== "valueTypes")) {
+    return undefined;
+  }
+  const { port, valueTypes } = hint;
+  if (!isNonEmptyString(port)) return undefined;
+  if (!Object.hasOwn(hint, "valueTypes")) return { port };
+  if (!Array.isArray(valueTypes)) return undefined;
+  const types: string[] = [];
+  for (const valueType of valueTypes) {
+    if (!isNonEmptyString(valueType)) return undefined;
+    types.push(valueType);
+  }
+  if (types.length === 0) return undefined;
+  return { port, valueTypes: types };
+}
+
 function fieldMetadata(
   name: string,
   schema: Record<string, unknown>,
@@ -699,6 +736,9 @@ function fieldMetadata(
   const labels = schema["x-grafy-enum-labels"];
   const group = schema["x-grafy-group"];
   const visibleWhen = parseVisibleWhen(schema["x-grafy-visible-when"]);
+  const columnFromPort = parseColumnFromPort(
+    schema["x-grafy-column-from-port"],
+  );
 
   return {
     name,
@@ -723,6 +763,7 @@ function fieldMetadata(
       ? { dynamicOptions: true }
       : {}),
     ...(Array.isArray(schema.examples) ? { examples: schema.examples } : {}),
+    ...(columnFromPort ? { columnFromPort } : {}),
   };
 }
 

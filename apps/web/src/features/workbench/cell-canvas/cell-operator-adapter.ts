@@ -58,6 +58,11 @@ import {
   schemaFields,
   validateConfig,
 } from "../config-ui/config-schema";
+import {
+  columnPortsReferencedBySchema,
+  resolvePortTableSources,
+  type TableColumnFetchScope,
+} from "../config-ui/table-columns";
 import { connectedInputPortsForDocumentNode } from "../config-ui/connected-inputs";
 import {
   exclusiveInputLabel,
@@ -587,6 +592,17 @@ export function buildOperatorCardsAndSurfaces(
     secrets?: CellNodeSecretState;
     /** Workspace Settings link for an empty engine port. Owners only. */
     engineSettingsHref?: string;
+    /** Latest result fingerprint per node id, for upstream table column pickers. */
+    fingerprintsByNodeId?: Readonly<Record<string, string | null | undefined>>;
+    /** Card titles by viewer id, for origin labels in table column pickers. */
+    cardTitlesById?: Readonly<Record<string, string | undefined>>;
+    /** Workspace/graph fetch scope for upstream table column pickers. */
+    tableColumnScope?: TableColumnFetchScope | null;
+    /** Applies a multi-field config patch (used by 1-click Auto-fill). */
+    onOperatorConfigChange?: (
+      nodeId: string,
+      patch: Record<string, unknown>,
+    ) => void;
   },
 ): {
   cards: CellCardModel[];
@@ -621,6 +637,17 @@ export function buildOperatorCardsAndSurfaces(
       { node, spec: specsByNode.get(node.id) },
     ]),
   );
+  const columnNodes = document.nodes.map((node) => ({
+    id: node.id,
+    title: specsByNode.get(node.id)?.title || node.operator_id,
+  }));
+  const columnEdges = document.edges.map((edge) => ({
+    source: edge.from_node,
+    sourcePort: edge.from_port,
+    target: edge.to_node,
+    targetPort: edge.to_port,
+    enabled: edge.enabled !== false,
+  }));
 
   for (const node of document.nodes) {
     const nodeSemantics = semantics.nodes.get(node.id);
@@ -676,7 +703,39 @@ export function buildOperatorCardsAndSurfaces(
         document.origins,
         inputReasons,
       );
-      return caption ? { ...port, mutedCaption: caption } : port;
+      let nextPort = caption ? { ...port, mutedCaption: caption } : port;
+      if (
+        !caption &&
+        node.operator_id === "table.apply_decisions" &&
+        port.direction === "input" &&
+        port.id === "decisions"
+      ) {
+        const hasEdge = document.edges.some(
+          (edge) =>
+            edge.to_node === node.id &&
+            edge.to_port === "decisions" &&
+            edge.enabled !== false,
+        );
+        const origin = document.origins.find(
+          (entry) => entry.to_node === node.id && entry.to_port === "decisions",
+        );
+        const isCardOrigin =
+          (origin?.source_card_ids?.filter(Boolean).length ?? 0) > 0;
+        if (!hasEdge && !isCardOrigin) {
+          nextPort = origin
+            ? {
+                ...nextPort,
+                helperCaption: "saved",
+                helperTitle: "Auto-managed in Review",
+              }
+            : {
+                ...nextPort,
+                helperCaption: "auto",
+                helperTitle: "Auto-created on first save",
+              };
+        }
+      }
+      return nextPort;
     });
     const groups = built.groups;
     const nextRow = built.nextRow;
@@ -829,10 +888,31 @@ export function buildOperatorCardsAndSurfaces(
         maxHeightCells: MAX_CARD_HEIGHT_CELLS,
       },
     });
+    const tableColumnSources =
+      spec &&
+      !isCollection &&
+      columnPortsReferencedBySchema(spec.config_schema).length > 0
+        ? resolvePortTableSources({
+            nodeId: node.id,
+            spec,
+            nodes: columnNodes,
+            edges: columnEdges,
+            origins: document.origins,
+            fingerprintsByNodeId: options?.fingerprintsByNodeId ?? {},
+            cardTitlesById: options?.cardTitlesById,
+          })
+        : undefined;
+    const onAutoFillColumns =
+      node.operator_id === "table.apply_decisions" &&
+      options?.onOperatorConfigChange
+        ? (patch: Record<string, string>) =>
+            options.onOperatorConfigChange?.(node.id, patch)
+        : undefined;
     surfaces.set(
       node.id,
       collection ?? {
         kind: "operator",
+        operatorId: node.operator_id,
         ...(runState?.statusLabel !== undefined
           ? { statusLabel: runState.statusLabel }
           : {}),
@@ -843,6 +923,11 @@ export function buildOperatorCardsAndSurfaces(
           ? { runDisabledReason: runState.runDisabledReason }
           : {}),
         configFields,
+        ...(tableColumnSources ? { tableColumnSources } : {}),
+        ...(tableColumnSources && options?.tableColumnScope !== undefined
+          ? { tableColumnScope: options.tableColumnScope }
+          : {}),
+        ...(onAutoFillColumns ? { onAutoFillColumns } : {}),
         ...(configSections ? { configSections } : {}),
         ...(connectedInputPorts ? { connectedInputPorts } : {}),
         ...(secretInputs.length > 0 ? { secretInputs } : {}),

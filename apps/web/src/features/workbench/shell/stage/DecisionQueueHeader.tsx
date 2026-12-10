@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   LocateFixed,
+  Map as MapIcon,
 } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
@@ -178,6 +179,13 @@ export interface DecisionQueueHeaderProps {
    * lookup. Drawn apart from the two commits, because it changes nothing.
    */
   readonly liveToolControl?: React.ReactNode;
+  /**
+   * Opens the Graph's companion map in a Stage pane beside the queue. Passed
+   * only while such a map exists and no map pane is open.
+   */
+  readonly onOpenMapBeside?: () => void;
+  /** Defaults to `Open map beside`. */
+  readonly openMapLabel?: string;
 }
 
 function Pager({
@@ -287,6 +295,8 @@ export function DecisionQueueHeader({
   onApproveAndNext,
   onShowOnCanvas,
   liveToolControl,
+  onOpenMapBeside,
+  openMapLabel = "Open map beside",
 }: DecisionQueueHeaderProps) {
   const saveDisabled = !canEdit || dirtyCount === 0 || saving;
   const approveDisabled = !canEdit || !hasActiveItem || saving;
@@ -333,6 +343,29 @@ export function DecisionQueueHeader({
         </span>
       ) : null}
       <span {...stylex.props(s.actions)}>
+        {onOpenMapBeside ? (
+          compact ? (
+            <IconButton
+              label={openMapLabel}
+              size="sm"
+              xstyle={phoneTouch.rail}
+              data-decision-open-map=""
+              onClick={onOpenMapBeside}
+            >
+              <MapIcon size={15} aria-hidden="true" />
+            </IconButton>
+          ) : (
+            <Button
+              variant="ghost"
+              size="xs"
+              data-decision-open-map=""
+              onClick={onOpenMapBeside}
+            >
+              <MapIcon size={13} aria-hidden="true" />
+              {openMapLabel}
+            </Button>
+          )
+        ) : null}
         {liveToolControl}
         <Tooltip label="Save decisions" shortcut="⌘S">
           <Button

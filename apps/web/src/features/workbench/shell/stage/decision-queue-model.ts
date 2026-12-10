@@ -19,6 +19,7 @@ import {
 import {
   computeRowSnapshotHash,
   effectiveDecisionForKey,
+  type DecisionStatus,
   type RecordDecision,
   type RecordDraft,
   type SharedEditState,
@@ -292,11 +293,23 @@ function selectBaseRow(
   return first;
 }
 
+/**
+ * An unsaved adjustment — a candidate picked, a field edited, a pin moved, a
+ * note written — is work in hand on a record nobody has settled yet. It keeps
+ * the record in the pending queue, so the person can finish reviewing it;
+ * only a settled record (approved, rejected) or a saved one leaves. A saved
+ * decision is presented merged (`RecordDecision`), a never-saved draft as
+ * itself (`RecordDraft`), which is how the two are told apart here.
+ */
 function bucketOf(
   item: DecisionQueueItem,
 ): "pending" | "verified" | "rejected" {
-  if (item.decision?.status === "rejected") return "rejected";
-  if (item.decision || item.autoResolved) return "verified";
+  const decision = item.decision;
+  if (decision?.status === "rejected") return "rejected";
+  if (decision && "dirty" in decision && decision.status !== "approved") {
+    return "pending";
+  }
+  if (decision || item.autoResolved) return "verified";
   return "pending";
 }
 
@@ -573,6 +586,166 @@ export function buildMapEditOverlayForItem(
     onMoveOrDropPin: callbacks.onMoveOrDropPin,
     onPickCandidate: callbacks.onPickCandidate,
   };
+}
+
+/**
+ * One already-decided record drawn on the map while a different one is in hand.
+ * The map preview owns how it looks; this is only where it sits and what was
+ * decided there. Shaped to match `GeoMapDecidedPin` in `edit-overlay.ts`.
+ */
+export interface DecisionQueueDecidedPin {
+  readonly key: string;
+  readonly lon: number;
+  readonly lat: number;
+  readonly status: DecisionStatus;
+  readonly label?: string;
+}
+
+/**
+ * Every decided record but the one being edited, so the map shows the work
+ * already done without a second pin on the record under the cursor. Rejected
+ * records are left off: a rejection says the place is wrong, and a pin there
+ * reads as an answer. A record with no finite coordinates cannot be placed.
+ */
+export function buildDecidedPinsForOverlay(
+  items: readonly DecisionQueueItem[],
+  activeKey: string | null,
+): DecisionQueueDecidedPin[] {
+  const pins: DecisionQueueDecidedPin[] = [];
+  for (const item of items) {
+    if (item.key === activeKey) continue;
+    const status = item.decision?.status;
+    if (!status || status === "rejected") continue;
+    const pin = item.effectivePin;
+    if (!pin || !Number.isFinite(pin.lon) || !Number.isFinite(pin.lat)) {
+      continue;
+    }
+    pins.push({
+      key: item.key,
+      lon: pin.lon,
+      lat: pin.lat,
+      status,
+      label: item.title,
+    });
+  }
+  return pins;
+}
+
+/**
+ * The queue columns a `table.data@1` table offers. Names are the only clue on
+ * a table nobody has configured yet, so the common spellings of an identity, a
+ * label, and a position are recognised in a column's id or its title, in either
+ * case and with spaces or dashes read as underscores.
+ */
+const KEY_COLUMN_NAMES = ["id", "key", "record_key", "seat_id"];
+const LON_COLUMN_NAMES = [
+  "lon",
+  "lng",
+  "longitude",
+  "x",
+  "coord_lon",
+  "decided_lon",
+];
+const LAT_COLUMN_NAMES = ["lat", "latitude", "y", "coord_lat", "decided_lat"];
+const LABEL_COLUMN_NAMES = [
+  "name",
+  "label",
+  "title",
+  "seat",
+  "seat_name",
+  "place",
+  "place_name",
+  "toponym",
+];
+/** The spellings a coordinate is read at before any other. */
+const LON_COLUMN_NAMES_FIRST = ["lon", "longitude"];
+const LAT_COLUMN_NAMES_FIRST = ["lat", "latitude"];
+const NUMERIC_VALUE_TYPES = new Set([
+  "number",
+  "integer",
+  "int",
+  "float",
+  "double",
+]);
+
+/** `Seat ID`, `seat-id`, `seatId` and `seat_id` are one name here. */
+function columnName(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function columnNamed(
+  column: TablePayloadColumn,
+  names: readonly string[],
+): boolean {
+  return [columnName(column.id), columnName(column.title)].some((name) =>
+    names.includes(name),
+  );
+}
+
+function columnIsNumeric(column: TablePayloadColumn): boolean {
+  return NUMERIC_VALUE_TYPES.has(column.value_type.trim().toLowerCase());
+}
+
+function firstColumnNamed(
+  columns: readonly TablePayloadColumn[],
+  names: readonly string[],
+  predicate: (column: TablePayloadColumn) => boolean,
+): string | undefined {
+  for (const column of columns) {
+    if (predicate(column) && columnNamed(column, names)) return column.id;
+  }
+  return undefined;
+}
+
+/**
+ * A starting column binding for a table nobody has pointed the queue at yet:
+ * the identity, the label shown on a pin, and the pair of numbers a pin reads.
+ * A coordinate is only offered when it holds numbers. Anything the table
+ * cannot answer is left out, so the form shows it unset rather than wrong.
+ */
+export function suggestDecisionColumns(
+  columns: readonly TablePayloadColumn[],
+): {
+  readonly key_column?: string;
+  readonly label_column?: string;
+  readonly lon_column?: string;
+  readonly lat_column?: string;
+} {
+  const suggested: {
+    key_column?: string;
+    label_column?: string;
+    lon_column?: string;
+    lat_column?: string;
+  } = {};
+  const anyColumn = () => true;
+  const key =
+    firstColumnNamed(columns, KEY_COLUMN_NAMES, anyColumn) ??
+    columns.find((column) => columnName(column.id).endsWith("_id"))?.id ??
+    columns[0]?.id;
+  if (key) suggested.key_column = key;
+  const lon =
+    firstColumnNamed(columns, LON_COLUMN_NAMES_FIRST, columnIsNumeric) ??
+    firstColumnNamed(columns, LON_COLUMN_NAMES, columnIsNumeric);
+  if (lon) suggested.lon_column = lon;
+  const lat =
+    firstColumnNamed(columns, LAT_COLUMN_NAMES_FIRST, columnIsNumeric) ??
+    firstColumnNamed(columns, LAT_COLUMN_NAMES, columnIsNumeric);
+  if (lat) suggested.lat_column = lat;
+  // A label names the record on the map, so it never repeats the identity or
+  // one of the two numbers.
+  const candidates = columns.filter(
+    (column) => column.id !== key && column.id !== lon && column.id !== lat,
+  );
+  const textOnly = (column: TablePayloadColumn) => !columnIsNumeric(column);
+  const label =
+    firstColumnNamed(candidates, LABEL_COLUMN_NAMES, textOnly) ??
+    candidates.find(textOnly)?.id;
+  if (label) suggested.label_column = label;
+  return suggested;
 }
 
 function isDecisionsOrigin(

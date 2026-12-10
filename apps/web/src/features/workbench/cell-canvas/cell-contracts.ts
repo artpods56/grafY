@@ -13,6 +13,10 @@ import type {
   ConnectedInputPortMap,
   SchemaField,
 } from "../config-ui/config-schema";
+import type {
+  PortTableSource,
+  TableColumnFetchScope,
+} from "../config-ui/table-columns";
 import type { WorkflowNodeSecretState } from "../authoring/node-secrets";
 import type { TiffWindowSelection } from "../artifacts/TiffWindowSelector";
 
@@ -67,6 +71,8 @@ export interface CellPipeAttachment {
   color: string;
   enabled: boolean;
   isDocked: boolean;
+  /** The remove control's label and tooltip; the pill falls back to "Remove connection". */
+  removeLabel?: string;
 }
 
 export interface CellSelectionSnapshot {
@@ -415,6 +421,14 @@ export interface OperatorCardSurfaceData {
   /** Cancels the run that owns this node. */
   onCancelRun?: () => void;
   configFields?: readonly CellConfigFieldSpec[];
+  /** Operator id for card-level config helpers (e.g. decision column auto-fill). */
+  operatorId?: string;
+  /** Upstream table sources keyed by input port name for `x-grafy-column-from-port` pickers. */
+  tableColumnSources?: Readonly<Record<string, PortTableSource>>;
+  /** Workspace/graph scope used to fetch upstream table column schemas. */
+  tableColumnScope?: TableColumnFetchScope | null;
+  /** Applies a multi-field column patch (e.g. 1-click Auto-fill on `table.apply_decisions`). */
+  onAutoFillColumns?: (patch: Record<string, string>) => void;
   /**
    * Open or closed, by section key, wherever the person chose: a group, the
    * advanced fields, or an object field nested at any depth. A section not

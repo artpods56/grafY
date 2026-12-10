@@ -42,7 +42,7 @@ export const tokens = stylex.defineVars({
   colorText: "light-dark(#1F2328, #ECEFF4)",
   colorTextEmphasis: "light-dark(#111317, #FFFFFF)",
   colorMuted: "light-dark(#5E6673, #9AA2B1)",
-  colorSubtle: "light-dark(#7A828F, #7D8594)",
+  colorSubtle: "light-dark(#626A77, #9199A8)",
   colorTextDisabled: "light-dark(#B0B7C3, #4D535E)",
   colorOnAccent: "light-dark(#FFFFFF, #111317)",
   // interaction
@@ -70,8 +70,8 @@ export const tokens = stylex.defineVars({
   colorProjectionPath: "light-dark(#24292F, #D9DFE8)",
   // status (functional, not brand)
   colorSuccess: "light-dark(#2a9d7c, #43c59e)",
-  colorWarning: "light-dark(#c9920f, #fbbf24)",
-  colorDanger: "light-dark(#dc5c5c, #f87171)",
+  colorWarning: "light-dark(#8f6200, #fbbf24)",
+  colorDanger: "light-dark(#c03a3a, #f87171)",
   colorInfo: "light-dark(#4a8fd4, #60a5fa)",
   // canvas
   colorGrid: "light-dark(rgba(15, 23, 42, 0.045), rgba(255, 255, 255, 0.045))",

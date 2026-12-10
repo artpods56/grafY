@@ -129,6 +129,10 @@ export interface CellPort {
   serviceContractLabel?: string;
   /** Why this port cannot carry a result yet, shown before a run. */
   mutedCaption?: string;
+  /** Quiet note beside an optional auto-managed port (e.g. `decisions` on Review decisions). */
+  helperCaption?: string;
+  /** Tooltip explaining `helperCaption`. */
+  helperTitle?: string;
   /**
    * The config field this input sets (`config.<field>`). It is a port-band row
    * like any other input, with a way back to the inline editor at its end.
@@ -166,6 +170,11 @@ export interface CellPipeModel {
   /** Port label fallback shown on hover/selection when no projection/conversion label exists. */
   sourcePortLabel?: string;
   incompatible?: boolean;
+  /**
+   * What the pipe's remove control says. It names the connection being cut,
+   * never the port: "Remove decisions" reads as deleting the data.
+   */
+  removeLabel?: string;
 }
 
 export interface CellGraph {

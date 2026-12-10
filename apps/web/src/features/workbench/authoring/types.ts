@@ -262,8 +262,10 @@ export function resolveInstancePortShapes(
 }
 
 export function defaultNodeLayout(spec: NodeSpec): WorkflowNodeLayout | null {
+  // Width only: the appendix band sizes itself to its output rows, and a
+  // pinned appendix height leaves a mostly blank band under a single output.
   return spec.operator_id === GIS_COMPOSE_MAP_OPERATOR_ID
-    ? { width: 620, appendixHeight: 420 }
+    ? { width: 620 }
     : null;
 }
 

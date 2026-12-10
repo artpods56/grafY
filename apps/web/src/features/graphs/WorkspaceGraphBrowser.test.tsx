@@ -284,11 +284,9 @@ describe("workspace graph browser", () => {
     const container = await renderBrowser();
 
     expect(rowTitles(container)).toEqual(["Parish register"]);
-    expect(
-      container
-        .querySelector<HTMLAnchorElement>('[aria-label="Open Parish register"]')
-        ?.getAttribute("href"),
-    ).toBe("/workspaces/atlas/projects/project-1");
+    expect(rowLinks(container)[0]?.getAttribute("href")).toBe(
+      "/workspaces/atlas/projects/project-1",
+    );
     expect(rowLinks(container)[0]?.textContent).toContain("1 graph · 3 steps");
     expect(document.title).toBe("Projects · Atlas — Grafy");
   });
@@ -373,7 +371,7 @@ describe("workspace graph browser", () => {
     browserState.isLoading = true;
     const loading = await renderBrowser();
     expect(
-      loading.querySelectorAll('[aria-label="Loading projects"] > li'),
+      loading.querySelectorAll('[aria-label="Loading projects"] ul > li'),
     ).toHaveLength(6);
 
     browserState.isLoading = false;
