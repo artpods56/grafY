@@ -111,11 +111,13 @@ export interface SavedProject {
  * the UI the flow is testing.
  */
 export async function getJson<T>(browser: Browser, path: string): Promise<T> {
-  return browser.evaluate(async (target: string) => {
+  // `evaluate` returns JSON, so the body crosses as text and is parsed here.
+  const body = await browser.evaluate(async (target: string) => {
     const response = await fetch(`/api${target}`);
     if (!response.ok) throw new Error(`GET ${target}: HTTP ${response.status}`);
-    return (await response.json()) as unknown;
-  }, path) as Promise<T>;
+    return await response.text();
+  }, path);
+  return JSON.parse(body) as T;
 }
 
 /** The open saved Project's ids: its Workspace's id comes from the API, because the URL holds a slug. */
