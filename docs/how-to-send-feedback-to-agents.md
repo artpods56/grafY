@@ -50,3 +50,57 @@ data.
 
 To run a report again, answer on the issue and add `4agent` back. To stop the loop,
 disable the scheduled task or the webhook.
+
+## What the draft pull request must carry
+
+The prompt has to say this in so many words, because nothing else in the pipeline teaches
+it: the pull request body carries `Closes artpods56/grafY-feedback#<N>` on a line of its
+own, keyword and number touching, and the agent writes it when it opens the pull request.
+
+The agent cannot merge, so the keyword in the body is the only thing that will ever close
+the report. Two habits defeated it, both of them the agent trying to be helpful:
+commenting the pull request URL on the report instead of writing a closing line, and
+writing the reference as a sentence — `Fixes the report tracked in
+artpods56/grafY-feedback#53`, `Reported via in-app feedback as artpods56/grafY-feedback#50`.
+GitHub reads the keyword and the number as a pair, so a sentence cross-references and
+closes nothing. On 2026-12-10 every one of the 28 open-but-already-merged reports failed
+this way, and the three that did close wrote `Fixes artpods56/grafY-feedback#47`.
+
+Keep the rules from drifting apart. The closing convention and the duplicate-report rule
+live in [issue tracker](agents/issue-tracker.md#closing-work), which the prompt reaches
+through `AGENTS.md`; the prompt carries the safety rules, the repository docs carry the
+workflow.
+
+When a report duplicates an open issue or an older report, the agent closes the report
+with a pointer instead of opening a pull request, and the operator resolves the
+`feedback_reports` row at `/admin/feedback` as usual: GitHub never writes back to a
+deployment.
+
+## Orphan sweep
+
+The keyword is the mechanism, not the guarantee: an agent can still forget it, a merge can
+drop the body, and a report can be fixed as a side effect of unrelated work. One scheduled
+task closes the loop. Create it in the grafY project, a new thread per run, `fixed_time`
+weekly:
+
+```text
+Find in-app reports whose fix has already merged but that are still open.
+
+For each open issue in artpods56/grafY-feedback, list the pull requests that
+cross-reference it (its timeline `cross-referenced` events). For each one that is merged,
+read the diff and decide whether the report's complaint is actually resolved on origin/main.
+
+- Resolved: close it with `gh issue close <n> -R artpods56/grafY-feedback --comment`
+  naming the pull request and the merge date.
+- Half-resolved, or resolved except for one part now tracked elsewhere: leave it open,
+  comment what remains and link where it is tracked.
+- Unclear from the report alone: add the `question` label, remove `4agent`, and ask the
+  operator to re-check it in the running app.
+
+Report the counts, and name the pull requests that merged without a `Closes` line so the
+rule can be tightened where it came from. Do not close a report you have not read the diff
+for, and never copy report text into the public repository.
+```
+
+Run it by hand once after changing the prompt: the backlog it clears is the measure of
+whether the rules are landing.

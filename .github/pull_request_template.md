@@ -1,3 +1,20 @@
+## Issue
+
+<!-- Name here what this pull request finishes, one issue per line, with GitHub's
+closing keyword so the merge closes it:
+
+    Closes #431
+    Closes artpods56/grafY-feedback#52
+
+The `owner/repo` prefix is required for an in-app report: GitHub will not close an issue
+in the other repository from a bare `#52`. Nothing may sit between the keyword and the
+number, and the line must not be inside backticks — `Fixes the report tracked in
+artpods56/grafY-feedback#52` is prose, and it closes nothing. `Closes` says the issue is
+fully done and verified; use `Refs #431` when this only advances it. Fill this in now: you
+are not going to edit the body again at merge time. If the change belongs to no issue,
+write `No issue: <one line on why>`. Never quote an in-app report here; the number is
+enough. -->
+
 ## Problem
 
 <!-- Explain the problem in a sentence or two. Include expected behavior and
