@@ -169,13 +169,14 @@ describe("shared presentation", () => {
               appendixHeight: 420,
             },
             mode: "raw",
+            title: null,
           },
         },
         {
           id: "artifact-viewer-2",
           type: ARTIFACT_VIEWER_NODE_TYPE,
           position: { x: 940, y: -88 },
-          data: { layout: null, mode: "map" },
+          data: { layout: null, mode: "map", title: null },
         },
       ],
       edges: [
