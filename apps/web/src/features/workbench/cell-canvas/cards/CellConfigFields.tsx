@@ -32,6 +32,7 @@ import {
 } from "../../config-ui/config-schema";
 import { configControlKind } from "../../config-ui/field-footprints";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
+import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
 import {
   suggestDecisionColumnPatch,
   type PortTableSource,
@@ -2258,23 +2259,38 @@ export function CellConfigBand({
         </span>
       );
     } else if (field.schemaField) {
+      const schemaField = field.schemaField;
       control = (
-        <SchemaFieldControl
-          field={field.schemaField}
+        <CommitOnBlur
           value={field.rawValue}
-          path={field.id}
-          context={context}
-          issue={field.issue}
-          labelAction={promote}
-          onChange={(next) => onChange?.(field.id, next)}
-        />
+          onChange={onChange && ((next) => onChange(field.id, next))}
+        >
+          {(value, change) => (
+            <SchemaFieldControl
+              field={schemaField}
+              value={value}
+              path={field.id}
+              context={context}
+              issue={field.issue}
+              labelAction={promote}
+              onChange={change}
+            />
+          )}
+        </CommitOnBlur>
       );
     } else {
       control = (
-        <PlainFieldControl
-          field={field}
-          onChange={(next) => onChange?.(field.id, next)}
-        />
+        <CommitOnBlur
+          value={field.value}
+          onChange={onChange && ((next) => onChange(field.id, next))}
+        >
+          {(value, change) => (
+            <PlainFieldControl
+              field={{ ...field, value: value as typeof field.value }}
+              onChange={change}
+            />
+          )}
+        </CommitOnBlur>
       );
     }
     const spareRows = placement.rows - fieldDenseRows(field);
