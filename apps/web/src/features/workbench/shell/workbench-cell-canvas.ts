@@ -672,63 +672,81 @@ export function buildAppendixSpec({
     const rightIndex = portOrder.get(right.port) ?? Number.MAX_SAFE_INTEGER;
     return leftIndex - rightIndex;
   });
+  // The tray lists ports, not invocations: a run whose transport repeats a
+  // port (one entry per mapped or repeated invocation) still gets one row,
+  // holding every artifact that port produced.
+  const mergedOutputs: typeof orderedOutputs = [];
+  for (const output of orderedOutputs) {
+    const existingIndex = mergedOutputs.findIndex(
+      (candidate) => candidate.port === output.port,
+    );
+    if (existingIndex === -1) {
+      mergedOutputs.push(output);
+      continue;
+    }
+    const existing = mergedOutputs[existingIndex]!;
+    mergedOutputs[existingIndex] = {
+      ...existing,
+      kind: "sequence",
+      artifacts: [...existing.artifacts, ...output.artifacts],
+      value: existing.value ?? output.value,
+    };
+  }
   const catalogTypes = registry?.artifact_types ?? null;
 
-  const outputs: CellExecutionAppendixOutput[] = orderedOutputs.map(
-    (output) => {
-      const portDef = specOutputs.find(
-        (candidate) => candidate.name === output.port,
-      );
-      const portLabel = portDef?.title?.trim() || output.port;
-      const fixes = corrected?.get(output.port);
-      // The raw port keeps the machine reading; its row says where the
-      // corrected text is ("✎ 12 corrected · in Corrections").
-      const label = fixes
-        ? t("review.outputCorrected", {
-            output: portLabel,
-            count: fixes.count,
-            step: fixes.stepTitle,
-          })
-        : portLabel;
-      const firstArtifact = output.artifacts[0];
-      const portType = portDef
-        ? resolvedPortArtifactType(portDef, artifactTypeBindings)
-        : null;
-      const resolvedType = firstArtifact
+  const outputs: CellExecutionAppendixOutput[] = mergedOutputs.map((output) => {
+    const portDef = specOutputs.find(
+      (candidate) => candidate.name === output.port,
+    );
+    const portLabel = portDef?.title?.trim() || output.port;
+    const fixes = corrected?.get(output.port);
+    // The raw port keeps the machine reading; its row says where the
+    // corrected text is ("✎ 12 corrected · in Corrections").
+    const label = fixes
+      ? t("review.outputCorrected", {
+          output: portLabel,
+          count: fixes.count,
+          step: fixes.stepTitle,
+        })
+      : portLabel;
+    const firstArtifact = output.artifacts[0];
+    const portType = portDef
+      ? resolvedPortArtifactType(portDef, artifactTypeBindings)
+      : null;
+    const resolvedType = firstArtifact
+      ? {
+          id: firstArtifact.artifact_type,
+          schema_version: firstArtifact.schema_version,
+        }
+      : output.value
         ? {
-            id: firstArtifact.artifact_type,
-            schema_version: firstArtifact.schema_version,
+            id: output.value.artifact_type,
+            schema_version: output.value.schema_version,
           }
-        : output.value
-          ? {
-              id: output.value.artifact_type,
-              schema_version: output.value.schema_version,
-            }
-          : portType;
-      const typeLabel = resolvedType
-        ? formatArtifactTypeLabel(resolvedType, catalogTypes)
-        : null;
-      const typeKey = resolvedType ? artifactTypeKey(resolvedType) : null;
-      const colorTypeId =
-        portType?.id ??
-        portDef?.artifact_type_variable ??
-        resolvedType?.id ??
-        null;
-      const toneColor = colorTypeId
-        ? artifactTypeColor(colorTypeId, "") || null
-        : null;
-      return {
-        port: output.port,
-        label,
-        count: output.artifacts.length,
-        kind: output.kind,
-        typeLabel,
-        typeKey,
-        toneColor,
-        artifactIds: output.artifacts.map((artifact) => artifact.artifact_id),
-      };
-    },
-  );
+        : portType;
+    const typeLabel = resolvedType
+      ? formatArtifactTypeLabel(resolvedType, catalogTypes)
+      : null;
+    const typeKey = resolvedType ? artifactTypeKey(resolvedType) : null;
+    const colorTypeId =
+      portType?.id ??
+      portDef?.artifact_type_variable ??
+      resolvedType?.id ??
+      null;
+    const toneColor = colorTypeId
+      ? artifactTypeColor(colorTypeId, "") || null
+      : null;
+    return {
+      port: output.port,
+      label,
+      count: output.artifacts.length,
+      kind: output.kind,
+      typeLabel,
+      typeKey,
+      toneColor,
+      artifactIds: output.artifacts.map((artifact) => artifact.artifact_id),
+    };
+  });
 
   const itemCount = outputs.reduce((count, row) => count + row.count, 0);
   const itemText = `${itemCount} ${itemCount === 1 ? "item" : "items"}`;

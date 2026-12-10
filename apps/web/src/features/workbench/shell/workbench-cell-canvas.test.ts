@@ -654,6 +654,61 @@ describe("buildWorkbenchCellScene", () => {
     });
   });
 
+  it("merges a run's repeated output-port entries into one tray row", () => {
+    // A run whose transport repeats a port (one entry per invocation) lists
+    // ports, not invocations: every artifact of the port joins its one row.
+    const repeatedPortNode: WorkflowNode = {
+      ...sourceNode,
+      data: {
+        ...sourceNode.data,
+        run: {
+          node_id: "map-step",
+          status: "succeeded",
+          error: null,
+          outputs: Array.from({ length: 16 }, (_, index) => ({
+            port: "map",
+            kind: "single" as const,
+            artifacts: [
+              {
+                artifact_id: `map-${index}`,
+                artifact_type: "geo.map_document",
+                schema_version: 1,
+                content_hash: null,
+              },
+            ],
+            value: {
+              artifact_id: `map-${index}`,
+              artifact_type: "geo.map_document",
+              schema_version: 1,
+            },
+          })),
+          result_fingerprint: "map-res",
+          created_at: "2026-12-09T01:55:00.000Z",
+        },
+      },
+    };
+
+    const appendix = buildAppendixSpec({
+      node: repeatedPortNode,
+      status: "done",
+      registry: null,
+    });
+
+    expect(appendix?.outputs).toHaveLength(1);
+    expect(appendix?.outputs?.[0]).toMatchObject({
+      port: "map",
+      label: "map",
+      count: 16,
+      kind: "sequence",
+      typeLabel: "geo.map_document@1",
+    });
+    expect(appendix?.outputs?.[0]?.artifactIds).toHaveLength(16);
+    expect(appendix?.itemCount).toBe(16);
+    // One port is one row: the band stays at its three-cell floor instead of
+    // growing a row per invocation.
+    expect(appendix?.heightCells).toBe(3);
+  });
+
   it("attaches live progress and cancel only while the node is running on this call trail", () => {
     const key = instanceKeyText({
       project_id: "project",
