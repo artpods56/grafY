@@ -270,6 +270,32 @@ cannot resolve, which `tsc` and Vitest both pass.
   Features like `useAuthSession` must be imported from their full file path
   unless a barrel exists.
 
+## Error boundaries
+
+- A render error is contained where it happens. `components/error-boundary.tsx`
+  is the one boundary (`boundary` names the surface, `resetKeys` clears it when
+  the artifact or node changes) and `lib/report-client-error.ts` is the one
+  reporting hook: every boundary and `error.tsx` calls `reportClientError`, so
+  an error tracker plugs in there and nowhere else. Boundaries sit around a
+  Stage pane's body (the pane header stays), each artifact viewer in Review, each
+  canvas card (`CellCardBoundary`, a fallback card that can still be removed) and
+  its artifact preview, each side panel body, each Workbench dialog
+  (`DialogBoundary`) and the Stage as a whole (`StageBoundary`).
+- Reset keys are identities (an artifact id, a pane source key), never an object
+  rebuilt per render: a changing key retries the children, and a child that
+  keeps failing reports again on every retry.
+- An `error.tsx` wraps the layouts and pages below its segment, not the layout of
+  its own segment. The Workbench is drawn by `projects/layout.tsx`, so a
+  Workbench failure reaches `workspaces/[workspaceSlug]/error.tsx` (inside the
+  Workspace header and activity bar), and a failure of `WorkspaceLayout` itself
+  reaches `workspaces/error.tsx`. `global-error.tsx` replaces the root layout, so
+  it has no providers and no router context: keep it to the kit, `t()` and plain
+  actions.
+- Event handlers and async work throw outside React's render and are not caught
+  by a boundary; they report through their own error state.
+- Next.js here offers `unstable_retry` (re-fetch and re-render) beside `reset`;
+  the `error.tsx` files use `unstable_retry`.
+
 ## Browser APIs and storage
 
 - Workbench IDs must support plain HTTP LAN origins used for mobile testing.

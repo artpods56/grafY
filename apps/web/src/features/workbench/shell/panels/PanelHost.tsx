@@ -5,6 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Drawer } from "@base-ui/react/drawer";
 import { ChevronsLeft } from "lucide-react";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { IconButton } from "@/components/ui/button";
 import { Sheet, type SheetSnapPoint } from "@/components/ui/sheet";
 import { t } from "@/lib/i18n";
@@ -170,7 +171,12 @@ export function PanelHost({
       <CompactPanelSheet panel={panel} title={title}>
         <KeyBoundary onEscape={close}>
           <div {...stylex.props(s.body)}>
-            <Body {...context} />
+            <ErrorBoundary
+              boundary={`${panel.view} panel`}
+              resetKeys={[panel.view]}
+            >
+              <Body {...context} />
+            </ErrorBoundary>
           </div>
         </KeyBoundary>
       </CompactPanelSheet>
@@ -181,7 +187,12 @@ export function PanelHost({
     <PanelHeaderFrame onHide={close}>
       <KeyBoundary onEscape={panel.docked ? undefined : close}>
         <div {...stylex.props(s.body)}>
-          <Body {...context} />
+          <ErrorBoundary
+            boundary={`${panel.view} panel`}
+            resetKeys={[panel.view]}
+          >
+            <Body {...context} />
+          </ErrorBoundary>
         </div>
       </KeyBoundary>
     </PanelHeaderFrame>

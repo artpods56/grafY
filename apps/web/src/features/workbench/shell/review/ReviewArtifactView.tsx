@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import type { ArtifactPreviewKind, ArtifactRef } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
@@ -72,15 +73,20 @@ export function ReviewArtifactView({
   const Pane = entry.PaneRenderer;
   return (
     <div data-review-artifact={previewKind ?? "text"} {...stylex.props(s.fill)}>
-      <Pane
-        key={artifact.artifact_id}
-        workspaceId={workspaceId}
-        artifact={artifact}
-        previewKind={renderedKind}
-        title={name}
-        canEdit={false}
-        editing={false}
-      />
+      <ErrorBoundary
+        boundary="artifact viewer"
+        resetKeys={[artifact.artifact_id, renderedKind]}
+      >
+        <Pane
+          key={artifact.artifact_id}
+          workspaceId={workspaceId}
+          artifact={artifact}
+          previewKind={renderedKind}
+          title={name}
+          canEdit={false}
+          editing={false}
+        />
+      </ErrorBoundary>
     </div>
   );
 }

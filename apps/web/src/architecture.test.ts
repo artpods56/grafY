@@ -16,6 +16,9 @@ import { describe, expect, it } from "vitest";
  *    matrix, so a card change cannot reach into the collaboration transport.
  * 5. An extracted `*-reducer.ts` state machine stays framework-free, so it is testable
  *    without a renderer and reusable from another host.
+ * 6. The error-handling safety net is a leaf any surface can use: the boundary, the route
+ *    error page and `reportClientError` import no feature and no route, and the routes keep
+ *    their `error.tsx` files.
  */
 
 const SRC_ROOT = path.resolve(__dirname);
@@ -380,6 +383,37 @@ describe("module architecture", () => {
     for (const name of pure) {
       expect(importsUiFramework(path.join(SRC_ROOT, name)), name).toEqual([]);
     }
+  });
+
+  it("keeps the error boundary and the reporting hook leaves", () => {
+    // Every surface wraps itself in these, so a feature import here would
+    // close a cycle through whichever feature happens to use them.
+    const leaves = [
+      "components/error-boundary.tsx",
+      "components/route-error.tsx",
+      "lib/report-client-error.ts",
+    ];
+    const offenders: string[] = [];
+    for (const leaf of leaves) {
+      for (const to of graph.get(leaf) ?? []) {
+        if (to.startsWith("features/") || to.startsWith("app/")) {
+          offenders.push(`${leaf} -> ${to}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+    for (const leaf of leaves) {
+      expect(graph.has(leaf), `${leaf} is part of the module graph`).toBe(true);
+    }
+  });
+
+  it("keeps a global-error and an error.tsx at each Workspace route level", () => {
+    const expected = [
+      "app/global-error.tsx",
+      "app/workspaces/error.tsx",
+      "app/workspaces/[workspaceSlug]/error.tsx",
+    ];
+    expect(expected.filter((file) => !graph.has(file))).toEqual([]);
   });
 
   it("keeps extracted reducers free of the UI framework", () => {

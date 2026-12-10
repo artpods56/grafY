@@ -64,7 +64,7 @@ function props(overrides: Partial<DialogHostProps> = {}): DialogHostProps {
     onArtifactEditorSaved: vi.fn(),
     onCloseArtifactEditor: vi.fn(),
     selectionLinks: {
-      editor: null,
+      editor: { phase: "closed" },
       cards: [],
       fields: [],
       dispatch: vi.fn(),

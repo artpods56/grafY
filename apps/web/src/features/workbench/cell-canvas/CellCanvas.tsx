@@ -28,6 +28,7 @@ import {
 import { CellAgentCard } from "./cards/CellAnnotationAndAgentCards";
 import { CellAnnotationCard } from "./cards/CellAnnotationCard";
 import { CellArtifactCard, CellCollectionCard } from "./cards/CellArtifactCard";
+import { CellCardBoundary } from "./cards/CellCardBoundary";
 import { CellArtifactSequenceSpread } from "./cards/CellArtifactSequenceSpread";
 import { CellOperatorCard } from "./cards/CellOperatorCard";
 import { CellStackTuckLayer, type StackTuck } from "./cards/CellStackTuckLayer";
@@ -2421,9 +2422,22 @@ export function CellCanvas({
       ...canvasHandlers,
     };
 
+    // One card's render failure draws a fallback card in its place; the other
+    // cards, the pipes and the canvas keep working.
+    const guard = (content: React.ReactNode, resetKey?: string) => (
+      <CellCardBoundary
+        key={card.id}
+        base={baseProps}
+        kind={surface.kind}
+        resetKeys={[resetKey]}
+      >
+        {content}
+      </CellCardBoundary>
+    );
+
     switch (surface.kind) {
       case "operator":
-        return (
+        return guard(
           <CellOperatorCard
             key={card.id}
             {...baseProps}
@@ -2448,7 +2462,7 @@ export function CellCanvas({
             onUnbindConfigField={
               editable ? onOperatorUnbindConfigField : undefined
             }
-          />
+          />,
         );
       case "artifact":
         // While it is spread open, its items stand in for it.
@@ -2457,7 +2471,7 @@ export function CellCanvas({
         }
         // While it slides under the stack it joined, its tuck stands in.
         if (!focused && tuckingCardIds.has(card.id)) return null;
-        return (
+        return guard(
           <CellArtifactCard
             key={card.id}
             {...baseProps}
@@ -2498,19 +2512,20 @@ export function CellCanvas({
             onInlineArtifactSaved={editable ? onInlineArtifactSaved : undefined}
             sequenceExpanded={!focused && openSequence?.card.id === card.id}
             canExpandSequence={spreadableById.get(card.id) ?? true}
-          />
+          />,
+          surface.artifact?.artifact_id,
         );
       case "collection":
-        return (
+        return guard(
           <CellCollectionCard
             key={card.id}
             {...baseProps}
             surface={surface}
             onRemoveMember={editable ? onCollectionRemoveMember : undefined}
-          />
+          />,
         );
       case "annotation":
-        return (
+        return guard(
           <CellAnnotationCard
             key={card.id}
             {...baseProps}
@@ -2524,10 +2539,12 @@ export function CellCanvas({
             onSetInlineEditingCardId={
               editable ? onSetInlineEditingCardId : undefined
             }
-          />
+          />,
         );
       case "agent":
-        return <CellAgentCard key={card.id} {...baseProps} surface={surface} />;
+        return guard(
+          <CellAgentCard key={card.id} {...baseProps} surface={surface} />,
+        );
     }
   };
 
