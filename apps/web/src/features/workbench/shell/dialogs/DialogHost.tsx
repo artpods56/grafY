@@ -30,6 +30,7 @@ import {
   ConvertSchemaBuilderDialog,
   type ConvertSchemaBuilderDialogProps,
 } from "./ConvertSchemaBuilderDialog";
+import { DialogBoundary } from "./DialogBoundary";
 import { NodeSelector } from "../../config-ui/NodeSelector";
 
 type NodeSelectorRegistry = React.ComponentProps<
@@ -139,61 +140,97 @@ export function DialogHost({
   return (
     <>
       {registry ? (
-        <NodeSelector
+        <DialogBoundary
+          name="node selector"
           open={libraryOpen}
-          registry={registry}
-          activeGraphId={graphId}
-          canInsert={canInsert}
-          insertDisabledReason={insertDisabledReason}
-          onOpenChange={onLibraryOpenChange}
-          onAddNode={(spec) => onAddCatalogNode(spec)}
-          onManagePacks={onManagePacks}
-        />
+          onClose={() => onLibraryOpenChange(false)}
+        >
+          <NodeSelector
+            open={libraryOpen}
+            registry={registry}
+            activeGraphId={graphId}
+            canInsert={canInsert}
+            insertDisabledReason={insertDisabledReason}
+            onOpenChange={onLibraryOpenChange}
+            onAddNode={(spec) => onAddCatalogNode(spec)}
+            onManagePacks={onManagePacks}
+          />
+        </DialogBoundary>
       ) : null}
 
-      <ArtifactEditorDialog
-        session={artifactEditor}
-        workspaceId={workspaceId}
-        artifactTypes={registry?.artifact_types ?? []}
-        hiddenTypeKeys={hiddenTypeKeys}
-        onSaved={onArtifactEditorSaved}
+      <DialogBoundary
+        name="artifact editor"
+        open={artifactEditor !== null}
         onClose={onCloseArtifactEditor}
-      />
+      >
+        <ArtifactEditorDialog
+          session={artifactEditor}
+          workspaceId={workspaceId}
+          artifactTypes={registry?.artifact_types ?? []}
+          hiddenTypeKeys={hiddenTypeKeys}
+          onSaved={onArtifactEditorSaved}
+          onClose={onCloseArtifactEditor}
+        />
+      </DialogBoundary>
 
       {schemaBuilderConversion ? (
         <ConvertSchemaBuilderDialog {...schemaBuilderConversion} />
       ) : null}
 
-      <SelectionLinkDialog
-        editor={selectionLinks.editor}
-        cards={selectionLinks.cards}
-        fields={selectionLinks.fields}
-        dispatch={selectionLinks.dispatch}
-      />
+      <DialogBoundary
+        name="selection link dialog"
+        open={selectionLinks.editor.phase === "editing"}
+        onClose={() => selectionLinks.dispatch({ type: "cancelled" })}
+      >
+        <SelectionLinkDialog
+          editor={selectionLinks.editor}
+          cards={selectionLinks.cards}
+          fields={selectionLinks.fields}
+          dispatch={selectionLinks.dispatch}
+        />
+      </DialogBoundary>
 
-      <NodeLivePreviewModal
+      <DialogBoundary
+        name="live preview"
         open={livePreviewTarget !== null}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) onCloseLivePreview();
-        }}
-        workspaceId={workspaceId}
-        projectId={projectId}
-        graphId={graphId}
-        target={livePreviewTarget}
-      />
+        onClose={onCloseLivePreview}
+      >
+        <NodeLivePreviewModal
+          open={livePreviewTarget !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) onCloseLivePreview();
+          }}
+          workspaceId={workspaceId}
+          projectId={projectId}
+          graphId={graphId}
+          target={livePreviewTarget}
+        />
+      </DialogBoundary>
 
-      <ArtifactFolderDropDialog
-        pending={folderDrop}
-        onPlaceAll={() => onPlaceFolderDropGroups(folderDrop?.groups ?? [])}
-        onPlaceGroup={(group) => onPlaceFolderDropGroups([group])}
+      <DialogBoundary
+        name="folder drop dialog"
+        open={folderDrop !== null}
         onClose={onCloseFolderDrop}
-      />
+      >
+        <ArtifactFolderDropDialog
+          pending={folderDrop}
+          onPlaceAll={() => onPlaceFolderDropGroups(folderDrop?.groups ?? [])}
+          onPlaceGroup={(group) => onPlaceFolderDropGroups([group])}
+          onClose={onCloseFolderDrop}
+        />
+      </DialogBoundary>
 
-      <ConnectionRouteDialog
-        pendingRoute={pendingConnectionRoute}
-        onSelect={chooseConnectionRoute}
+      <DialogBoundary
+        name="connection route dialog"
+        open={pendingConnectionRoute !== null}
         onClose={onCloseConnectionRoute}
-      />
+      >
+        <ConnectionRouteDialog
+          pendingRoute={pendingConnectionRoute}
+          onSelect={chooseConnectionRoute}
+          onClose={onCloseConnectionRoute}
+        />
+      </DialogBoundary>
     </>
   );
 }

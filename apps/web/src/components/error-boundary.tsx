@@ -1,12 +1,19 @@
 "use client";
 
 import * as React from "react";
+import * as stylex from "@stylexjs/stylex";
 
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
+import { t } from "@/lib/i18n";
 import { reportClientError } from "@/lib/report-client-error";
+import { tokens } from "@/lib/stylex/tokens.stylex";
 
 const MAX_MESSAGE_CHARACTERS = 200;
+
+const s = stylex.create({
+  notice: { padding: tokens.space2 },
+});
 
 export interface ErrorBoundaryFallbackProps {
   readonly error: unknown;
@@ -60,17 +67,19 @@ export function ErrorBoundaryNotice({
   reset,
 }: ErrorBoundaryFallbackProps & { readonly boundary: string }) {
   return (
-    <Notice
-      tone="danger"
-      action={
-        <Button variant="soft" size="xs" onClick={reset}>
-          Try again
-        </Button>
-      }
-    >
-      <div>The {boundary} could not be shown.</div>
-      <div>{errorMessage(error)}</div>
-    </Notice>
+    <div {...stylex.props(s.notice)}>
+      <Notice
+        tone="danger"
+        action={
+          <Button variant="soft" size="xs" onClick={reset}>
+            {t("app.error.tryAgain")}
+          </Button>
+        }
+      >
+        <div>{t("app.error.surface", { surface: boundary })}</div>
+        <div>{errorMessage(error)}</div>
+      </Notice>
+    </div>
   );
 }
 
@@ -83,20 +92,20 @@ export class ErrorBoundary extends React.Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = NOT_CAUGHT;
+  override state: ErrorBoundaryState = NOT_CAUGHT;
 
   static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
     return { caught: true, error };
   }
 
-  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+  override componentDidCatch(error: unknown, info: React.ErrorInfo) {
     reportClientError(error, {
       boundary: this.props.boundary,
       componentStack: info.componentStack ?? undefined,
     });
   }
 
-  componentDidUpdate(
+  override componentDidUpdate(
     previousProps: ErrorBoundaryProps,
     previousState: ErrorBoundaryState,
   ) {
@@ -115,7 +124,7 @@ export class ErrorBoundary extends React.Component<
     this.setState(NOT_CAUGHT);
   };
 
-  render() {
+  override render() {
     if (!this.state.caught) return this.props.children;
     const { boundary, fallback } = this.props;
     const { error } = this.state;

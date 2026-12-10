@@ -35,6 +35,7 @@ import {
   ReviewStageEmpty,
 } from "./stage/SequenceReviewBridge";
 import { samePaneSource } from "./stage/PaneSourcePicker";
+import { StageBoundary } from "./stage/StageBoundary";
 import { StageHost } from "./stage/StageHost";
 import { DecisionQueueBridge } from "./stage/DecisionQueueBridge";
 import { StagePaneHost, StagePaneProvider } from "./stage/StagePaneHost";
@@ -2675,7 +2676,11 @@ function WorkbenchBody({
       bottomBar={bottomBar}
       panel={panelHost}
       canvas={canvasRegion}
-      review={stageReview}
+      review={
+        stageReview ? (
+          <StageBoundary onClose={closeReview}>{stageReview}</StageBoundary>
+        ) : null
+      }
     >
       <span
         role="status"

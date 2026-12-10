@@ -5,8 +5,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef, RunNodeResult } from "@/lib/api";
+import { reportClientError } from "@/lib/report-client-error";
 
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
+import type { ArtifactPresentationEntry } from "../../artifacts/presentation/types";
 import { createWorkflowNodeData } from "../../authoring/types";
 import {
   ARTIFACT_VIEWER_INPUT_HANDLE,
@@ -32,6 +35,8 @@ const api = vi.hoisted(() => ({
   callNodeTool: vi.fn(),
   fetchArtifactJsonPayload: vi.fn(),
 }));
+
+vi.mock("@/lib/report-client-error", () => ({ reportClientError: vi.fn() }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -574,5 +579,85 @@ describe("StagePaneHost", () => {
     );
     const trigger = buttonNamed(container, "Run on selection");
     expect(trigger.disabled).toBe(true);
+  });
+
+  describe("when a viewer throws", () => {
+    /** A renderer that throws for one artifact and draws a marker for the rest. */
+    function breakRendererFor(brokenId: string) {
+      const base = defaultPresentationRegistry.resolve({});
+      const entry: ArtifactPresentationEntry = {
+        ...base,
+        PaneRenderer: ({ artifact }) => {
+          if (artifact.artifact_id === brokenId) {
+            throw new Error("renderer exploded");
+          }
+          return <div data-viewer-ok={artifact.artifact_id} />;
+        },
+      };
+      vi.spyOn(defaultPresentationRegistry, "resolve").mockReturnValue(entry);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    }
+
+    const okRef: ArtifactRef = { ...fileRef, artifact_id: "art-2" };
+
+    function twoPanes(first: ArtifactRef, second: ArtifactRef) {
+      const sources: PaneSource[] = [
+        { kind: "artifact", ref: first, title: "First" },
+        { kind: "artifact", ref: second, title: "Second" },
+      ];
+      return (
+        <StagePaneProvider value={data()}>
+          {sources.map((source, index) => (
+            <StagePaneHost
+              key={index}
+              pane={{ id: `pane-${index}`, source }}
+              meta={meta()}
+              options={[]}
+              openSources={sources}
+              onSplit={() => undefined}
+              onClosePane={() => undefined}
+              onToggleMaximize={() => undefined}
+              onSetSource={() => undefined}
+            />
+          ))}
+        </StagePaneProvider>
+      );
+    }
+
+    afterEach(() => vi.mocked(reportClientError).mockClear());
+
+    it("keeps the pane's header and the other pane", () => {
+      breakRendererFor("art-1");
+      const container = mount(twoPanes(fileRef, okRef));
+
+      expect(container.querySelectorAll("[role=alert]")).toHaveLength(1);
+      expect(
+        container.querySelector("[data-viewer-ok='art-2']"),
+      ).not.toBeNull();
+      // The broken pane keeps its window controls, so it can still be closed.
+      expect(
+        container.querySelectorAll("button[aria-label='Close pane']"),
+      ).toHaveLength(2);
+      expect(reportClientError).toHaveBeenCalledTimes(1);
+      expect(reportClientError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "renderer exploded" }),
+        expect.objectContaining({ boundary: "pane" }),
+      );
+    });
+
+    it("recovers when the pane is pointed at another artifact", () => {
+      breakRendererFor("art-1");
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      roots.push(root);
+      React.act(() => root.render(twoPanes(fileRef, okRef)));
+      expect(container.querySelectorAll("[role=alert]")).toHaveLength(1);
+
+      React.act(() => root.render(twoPanes(okRef, okRef)));
+
+      expect(container.querySelectorAll("[role=alert]")).toHaveLength(0);
+      expect(container.querySelectorAll("[data-viewer-ok]")).toHaveLength(2);
+    });
   });
 });

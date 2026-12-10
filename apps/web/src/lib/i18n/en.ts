@@ -1,5 +1,6 @@
 import type { Catalog } from "./catalog";
 import { common } from "./en/common";
+import { errors } from "./en/errors";
 import { files } from "./en/files";
 import { review } from "./en/review";
 import { run } from "./en/run";
@@ -14,6 +15,7 @@ import { workspace } from "./en/workspace";
  */
 export const enAreas = {
   common,
+  errors,
   shell,
   run,
   steps,
@@ -25,6 +27,7 @@ export const enAreas = {
 /** The English catalog: every shell string. */
 export const en = {
   ...common,
+  ...errors,
   ...shell,
   ...run,
   ...steps,

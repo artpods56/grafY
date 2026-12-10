@@ -33,6 +33,10 @@ import {
   createdArtifactToRef,
   type ArtifactRef,
 } from "@/lib/api";
+import {
+  ErrorBoundary,
+  ErrorBoundaryNotice,
+} from "@/components/error-boundary";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { pdfPageUrl, pdfPath } from "@/lib/api/pdf";
 import { useEffectReducer } from "@/lib/state/use-effect-reducer";
@@ -1858,25 +1862,47 @@ export function ArtifactPlatePreview({
           !interactive && s.previewStatic,
         )}
       >
-        <ArtifactPreview
-          card={card}
-          surface={surface}
-          height={plateHeight}
-          selected={interactive && selected}
-          focused={interactive && focused}
-          punched={punched}
-          interactive={interactive}
-          livePreview={livePreview}
-          interaction={interaction}
-          onImageLoad={onImageLoad}
-          inlineEditingCardId={inlineEditingCardId}
-          onSetInlineEditingCardId={onSetInlineEditingCardId}
-          onInlineArtifactSaved={onInlineArtifactSaved}
-          onRequestDialogEdit={onRequestDialogEdit}
-          onConvertToSchemaBuilder={onConvertToSchemaBuilder}
-          onRequestOpenInStage={onRequestOpenInStage}
-          textEditHeader={textEditHeader}
-        />
+        {/* A viewer that throws loses its own plate, not the card: the header,
+            menu and ports stay. Showing the static preview instead of the live
+            one (`livePreview`) is a reason to try the viewer again. */}
+        <ErrorBoundary
+          boundary="artifact preview"
+          resetKeys={[
+            surface.artifact?.artifact_id,
+            surface.previewKind,
+            livePreview,
+            interactive,
+          ]}
+          fallback={({ error, reset }) => (
+            <div onPointerDown={stopCardDrag}>
+              <ErrorBoundaryNotice
+                boundary="preview"
+                error={error}
+                reset={reset}
+              />
+            </div>
+          )}
+        >
+          <ArtifactPreview
+            card={card}
+            surface={surface}
+            height={plateHeight}
+            selected={interactive && selected}
+            focused={interactive && focused}
+            punched={punched}
+            interactive={interactive}
+            livePreview={livePreview}
+            interaction={interaction}
+            onImageLoad={onImageLoad}
+            inlineEditingCardId={inlineEditingCardId}
+            onSetInlineEditingCardId={onSetInlineEditingCardId}
+            onInlineArtifactSaved={onInlineArtifactSaved}
+            onRequestDialogEdit={onRequestDialogEdit}
+            onConvertToSchemaBuilder={onConvertToSchemaBuilder}
+            onRequestOpenInStage={onRequestOpenInStage}
+            textEditHeader={textEditHeader}
+          />
+        </ErrorBoundary>
       </div>
       {(image || surface.previewKind === "pdf") && surface.imageUrl ? (
         <span

@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { ChevronDown } from "lucide-react";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import type {
   ArtifactPreviewKind,
@@ -285,6 +286,27 @@ function titleFor(pane: StagePane, data: StagePaneData): string {
       return "Decisions";
     case "review-slot":
       return source.role === "output" ? "Output" : "Source";
+    default: {
+      const exhaustive: never = source;
+      return exhaustive;
+    }
+  }
+}
+
+/** What a pane shows, as one string, so a boundary can tell a new source from a re-render. */
+function paneSourceKey(source: PaneSource): string {
+  switch (source.kind) {
+    case "output":
+      return `output:${source.nodeId}:${source.port}:${source.historyId ?? ""}`;
+    case "card":
+      return `card:${source.cardId}`;
+    case "artifact":
+      return `artifact:${source.ref.artifact_id}`;
+    case "node":
+    case "decision-queue":
+      return `${source.kind}:${source.nodeId}`;
+    case "review-slot":
+      return `review-slot:${source.role}`;
     default: {
       const exhaustive: never = source;
       return exhaustive;
@@ -1038,12 +1060,19 @@ function StageDataPaneHost({
       }
       {...windowControls}
     >
-      <PaneBody
-        pane={pane}
-        active={meta.isActive}
-        mapEditOverlay={mapEditOverlay}
-        liveTools={liveTools}
-      />
+      {/* The header and its window controls stay when the viewer throws, so
+          the pane can still be closed or pointed at another source. */}
+      <ErrorBoundary
+        boundary="pane"
+        resetKeys={[pane.id, paneSourceKey(pane.source), pane.mode]}
+      >
+        <PaneBody
+          pane={pane}
+          active={meta.isActive}
+          mapEditOverlay={mapEditOverlay}
+          liveTools={liveTools}
+        />
+      </ErrorBoundary>
     </PaneShell>
   );
 }
