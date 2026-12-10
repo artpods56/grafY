@@ -437,6 +437,101 @@ describe("NodeConfigPane on a decision step", () => {
   });
 });
 
+describe("NodeConfigPane on the decisions input Review manages", () => {
+  const records = port({
+    name: "records",
+    title: "Records",
+    required: true,
+    artifact_type: { id: "table.data", schema_version: 1 },
+  });
+  const decisionsPort = port({
+    name: "decisions",
+    title: "Decisions",
+    artifact_type: { id: "table.data", schema_version: 1 },
+  });
+  const applyDecisions: NodeSpec = {
+    ...spec,
+    config_input_ports: [],
+    config_schema: { type: "object", properties: {} },
+    inputs: [records, decisionsPort],
+    outputs: [],
+    operator_id: "table.apply_decisions",
+    title: "Review decisions",
+  };
+
+  function decisionsRow(overrides: Partial<NodeConfigPaneProps> = {}) {
+    const container = mount(
+      <NodeConfigPane
+        {...paneProps({
+          spec: applyDecisions,
+          title: "Review decisions",
+          config: {},
+          outputStates: {},
+          inputSources: { records: { kind: "step", title: "Match places" } },
+          ...overrides,
+        })}
+      />,
+    );
+    const row = container.querySelector('[data-input-port="decisions"]')!;
+    const connection = row.querySelector("[data-input-connection]")!;
+    return { row, connection };
+  }
+
+  it("says it is optional and created on the first save, never a warning", () => {
+    const { row, connection } = decisionsRow();
+    expect(row.textContent).toContain("Optional");
+    expect(row.textContent).not.toContain("Required");
+    expect(connection.getAttribute("data-input-connection")).toBe("none");
+    expect(connection.textContent).toBe("Auto-created on first save");
+    expect(connection.textContent).not.toContain("Not connected");
+  });
+
+  it("says Review manages the attached table, with a count when known", () => {
+    const origin = {
+      decisions: { kind: "origin", title: "decisions.csv" },
+    } as const;
+    const plain = decisionsRow({ inputSources: origin }).connection;
+    expect(plain.getAttribute("data-input-connection")).toBe("origin");
+    expect(plain.textContent).toBe("Auto-managedSaved in Review");
+    expect(plain.textContent).not.toContain("Library file");
+
+    const none = decisionsRow({ inputSources: origin, decisionsSavedCount: 0 });
+    expect(none.connection.textContent).toBe("Auto-managedSaved in Review");
+    const one = decisionsRow({ inputSources: origin, decisionsSavedCount: 1 });
+    expect(one.connection.textContent).toBe("Auto-managed1 decision saved");
+    const many = decisionsRow({
+      inputSources: origin,
+      decisionsSavedCount: 12,
+    });
+    expect(many.connection.textContent).toBe("Auto-managed12 decisions saved");
+  });
+
+  it("names a step or card a person wired in by hand", () => {
+    const fromStep = decisionsRow({
+      inputSources: { decisions: { kind: "step", title: "Gold rows" } },
+    });
+    expect(fromStep.connection.textContent).toBe("From stepGold rows");
+    const fromCard = decisionsRow({
+      inputSources: { decisions: { kind: "card", title: "Gold table" } },
+    });
+    expect(fromCard.connection.textContent).toBe("From cardGold table");
+  });
+
+  it("leaves a decisions port on another step as it was", () => {
+    const html = renderToStaticMarkup(
+      <NodeConfigPane
+        {...paneProps({
+          spec: { ...applyDecisions, operator_id: "table.concat" },
+          inputSources: {},
+        })}
+      />,
+    );
+    expect(html).toContain("Not connected");
+    expect(html).not.toContain("Auto-created on first save");
+    expect(html).not.toContain("Optional");
+  });
+});
+
 describe("NodeConfigPane outside a pane", () => {
   it("heads the document with the title and the run control", () => {
     const html = renderToStaticMarkup(

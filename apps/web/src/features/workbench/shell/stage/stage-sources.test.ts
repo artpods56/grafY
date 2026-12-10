@@ -12,6 +12,9 @@ import type {
 
 import {
   findCompanionMapSourceForDecisionNode,
+  findDecisionNodeForTableSource,
+  GEO_MAP_DOCUMENT_TYPE_ID,
+  isMapPaneSource,
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage-sources";
@@ -21,6 +24,17 @@ const TYPES = [
   { key: { id: "table.data", schema_version: 1 }, preview_kind: "table" },
   { key: { id: "gis.map_document", schema_version: 1 }, preview_kind: "map" },
   { key: { id: "scalar.text", schema_version: 1 }, preview_kind: "text" },
+  // The composed map, and the map-shaped things a Graph passes through on the
+  // way to it. All three read as maps; only the first is one a pin lands on.
+  {
+    key: { id: GEO_MAP_DOCUMENT_TYPE_ID, schema_version: 1 },
+    preview_kind: "map",
+  },
+  { key: { id: "geo.map_layer", schema_version: 1 }, preview_kind: "map" },
+  {
+    key: { id: "geo.feature_collection", schema_version: 1 },
+    preview_kind: "map",
+  },
 ] as unknown as ArtifactTypeSpec[];
 
 const REGISTRY = { artifact_types: TYPES };
@@ -111,6 +125,24 @@ const MAP = step("mapper", "gis.from_table", {
   outputs: { map: "gis.map_document" },
 });
 const TEXT = step("writer", "text.join", { outputs: { text: "scalar.text" } });
+
+// The composed map, and the map-shaped steps a Graph passes through to reach it.
+const DOC = GEO_MAP_DOCUMENT_TYPE_ID;
+const PLACES = step("match_places", "llm.match_places", {
+  outputs: { places: "table.data" },
+});
+const FEATURES = step("to_features_points", "gis.to_features", {
+  outputs: { features: "geo.feature_collection" },
+});
+const LAYER = step("vector_layer", "gis.vector_layer", {
+  outputs: { layer: "geo.map_layer" },
+});
+const COMPOSE = step("compose_map", "gis.compose_map", {
+  outputs: { map: DOC },
+});
+const RASTER = step("raster_mosaic_layer", "gis.raster_mosaic", {
+  outputs: { layer: "geo.map_layer" },
+});
 
 describe("stageSourceOptions", () => {
   it("offers a queue only on the step that holds decisions", () => {
@@ -318,5 +350,253 @@ describe("findCompanionMapSourceForDecisionNode", () => {
         viewers: [held],
       }),
     ).toEqual({ kind: "output", nodeId: "mapper", port: "map" });
+  });
+});
+
+describe("findCompanionMapSourceForDecisionNode and map documents", () => {
+  const none = { nodes: [], edges: [], viewers: [], registry: REGISTRY };
+
+  it("reads a composed map downstream through the layers that lead to it", () => {
+    const companion = findCompanionMapSourceForDecisionNode({
+      ...none,
+      nodeId: "decide",
+      nodes: [DECISION, FEATURES, LAYER, COMPOSE],
+      edges: [
+        edge("e1", "decide", "resolved", "to_features_points", "items"),
+        edge("e2", "to_features_points", "features", "vector_layer", "items"),
+        edge("e3", "vector_layer", "layer", "compose_map", "items"),
+      ],
+    });
+    expect(companion).toEqual<PaneSource>({
+      kind: "output",
+      nodeId: "compose_map",
+      port: "map",
+    });
+  });
+
+  it("follows the items table's own branch to a composed map", () => {
+    const companion = findCompanionMapSourceForDecisionNode({
+      ...none,
+      nodeId: "decide",
+      nodes: [DECISION, PLACES, RASTER, FEATURES, LAYER, COMPOSE],
+      edges: [
+        edge("e1", "match_places", "places", "decide", "items"),
+        // The unrelated raster is met first on every walk of this Graph.
+        edge("e2", "match_places", "places", "raster_mosaic_layer", "items"),
+        edge("e3", "match_places", "places", "to_features_points", "items"),
+        edge("e4", "to_features_points", "features", "vector_layer", "items"),
+        edge("e5", "vector_layer", "layer", "compose_map", "items"),
+      ],
+    });
+    expect(companion).toEqual<PaneSource>({
+      kind: "output",
+      nodeId: "compose_map",
+      port: "map",
+    });
+  });
+
+  it("takes a composed map anywhere over the first layer the Graph makes", () => {
+    const companion = findCompanionMapSourceForDecisionNode({
+      ...none,
+      nodeId: "decide",
+      nodes: [DECISION, LAYER, COMPOSE],
+    });
+    expect(companion).toEqual<PaneSource>({
+      kind: "output",
+      nodeId: "compose_map",
+      port: "map",
+    });
+  });
+
+  it("prefers a composed map card over an intermediate layer card", () => {
+    const companion = findCompanionMapSourceForDecisionNode({
+      ...none,
+      nodeId: "decide",
+      nodes: [DECISION, LAYER, COMPOSE],
+      edges: [
+        edge("e1", "decide", "resolved", "vector_layer", "items"),
+        edge("e2", "vector_layer", "layer", "compose_map", "items"),
+      ],
+      // The layer's card was drawn first, yet the composed map's card wins.
+      viewers: [card("card-layer", "Vector layer")],
+      viewerEdges: [cardFeed("v1", "vector_layer", "card-layer", "layer")],
+    });
+    expect(companion).toEqual<PaneSource>({
+      kind: "output",
+      nodeId: "compose_map",
+      port: "map",
+    });
+  });
+
+  it("walks a Graph whose edges close a cycle", () => {
+    const companion = findCompanionMapSourceForDecisionNode({
+      ...none,
+      nodeId: "decide",
+      nodes: [DECISION, LAYER, COMPOSE],
+      edges: [
+        edge("e1", "decide", "resolved", "vector_layer", "items"),
+        edge("e2", "vector_layer", "layer", "compose_map", "items"),
+        edge("e3", "compose_map", "map", "vector_layer", "items"),
+        edge("e4", "vector_layer", "layer", "vector_layer", "items"),
+      ],
+    });
+    expect(companion).toEqual<PaneSource>({
+      kind: "output",
+      nodeId: "compose_map",
+      port: "map",
+    });
+  });
+});
+
+describe("isMapPaneSource", () => {
+  const input = {
+    nodes: [MAP, TABLE, COMPOSE],
+    viewers: [card("card-map", "Mapper"), card("card-held", "Held map")],
+    viewerEdges: [cardFeed("v1", "mapper", "card-map", "map")],
+    artifactTypes: TYPES,
+  };
+
+  it("reads a map output as a map, and a table output as not one", () => {
+    expect(
+      isMapPaneSource({ kind: "output", nodeId: "mapper", port: "map" }, input),
+    ).toBe(true);
+    expect(
+      isMapPaneSource(
+        { kind: "output", nodeId: "table", port: "table" },
+        input,
+      ),
+    ).toBe(false);
+    expect(
+      isMapPaneSource(
+        { kind: "output", nodeId: "compose_map", port: "map" },
+        input,
+      ),
+    ).toBe(true);
+  });
+
+  it("reads a card through the step feeding it, or through what it holds", () => {
+    expect(isMapPaneSource({ kind: "card", cardId: "card-map" }, input)).toBe(
+      true,
+    );
+    const held: ArtifactViewerNode = {
+      ...card("card-held", "Held map"),
+      data: {
+        layout: null,
+        mode: null,
+        title: "Held map",
+        artifactRef: {
+          artifact_id: "art-map",
+          artifact_type: GEO_MAP_DOCUMENT_TYPE_ID,
+          schema_version: 1,
+        },
+      },
+    };
+    expect(
+      isMapPaneSource(
+        { kind: "card", cardId: "card-held" },
+        { ...input, viewers: [held] },
+      ),
+    ).toBe(true);
+    expect(isMapPaneSource({ kind: "card", cardId: "card-held" }, input)).toBe(
+      false,
+    );
+  });
+
+  it("says no for a source that is not an artifact at all", () => {
+    expect(isMapPaneSource({ kind: "node", nodeId: "mapper" }, input)).toBe(
+      false,
+    );
+    expect(isMapPaneSource({ kind: "card", cardId: "gone" }, input)).toBe(
+      false,
+    );
+  });
+});
+
+describe("findDecisionNodeForTableSource", () => {
+  const into = edge("e1", "table", "table", "decide", "items");
+
+  it("finds the queue an output is wired into", () => {
+    expect(
+      findDecisionNodeForTableSource(
+        { kind: "output", nodeId: "table", port: "table" },
+        { nodes: [DECISION, TABLE], edges: [into] },
+      ),
+    ).toBe("decide");
+  });
+
+  it("ignores a disabled edge, another port, and a step that is not a queue", () => {
+    const nodes = [DECISION, TABLE, MAP];
+    expect(
+      findDecisionNodeForTableSource(
+        { kind: "output", nodeId: "table", port: "table" },
+        {
+          nodes,
+          edges: [edge("e1", "table", "table", "decide", "items", false)],
+        },
+      ),
+    ).toBeNull();
+    expect(
+      findDecisionNodeForTableSource(
+        { kind: "output", nodeId: "table", port: "table" },
+        {
+          nodes,
+          edges: [edge("e1", "table", "table", "decide", "reference")],
+        },
+      ),
+    ).toBeNull();
+    expect(
+      findDecisionNodeForTableSource(
+        { kind: "output", nodeId: "table", port: "table" },
+        { nodes, edges: [edge("e1", "table", "table", "mapper", "items")] },
+      ),
+    ).toBeNull();
+  });
+
+  it("finds the queue whose items origin was authored from the card", () => {
+    expect(
+      findDecisionNodeForTableSource(
+        { kind: "card", cardId: "card-table" },
+        {
+          nodes: [DECISION, TABLE],
+          edges: [],
+          origins: [
+            {
+              id: "origin-1",
+              to_node: "decide",
+              to_port: "items",
+              source_card_ids: ["card-table"],
+            },
+          ],
+        },
+      ),
+    ).toBe("decide");
+  });
+
+  it("falls back to the step a card is fed by", () => {
+    expect(
+      findDecisionNodeForTableSource(
+        { kind: "card", cardId: "card-table" },
+        {
+          nodes: [DECISION, TABLE],
+          edges: [into],
+          viewerEdges: [cardFeed("v1", "table", "card-table", "table")],
+        },
+      ),
+    ).toBe("decide");
+  });
+
+  it("leaves a table nobody queues alone", () => {
+    expect(
+      findDecisionNodeForTableSource(
+        { kind: "card", cardId: "card-table" },
+        { nodes: [DECISION, TABLE], edges: [into] },
+      ),
+    ).toBeNull();
+    expect(
+      findDecisionNodeForTableSource(
+        { kind: "node", nodeId: "table" },
+        { nodes: [DECISION, TABLE], edges: [into] },
+      ),
+    ).toBeNull();
   });
 });

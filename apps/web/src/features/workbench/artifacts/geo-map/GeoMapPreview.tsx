@@ -40,6 +40,7 @@ import {
   EDIT_OVERLAY_LAYER_IDS,
   EDIT_OVERLAY_SOURCE_ID,
   buildEditOverlayGeoJson,
+  computeEditOverlayCameraTarget,
   formatEditPinStatus,
   type EditOverlayFeatureCollection,
   type GeoMapEditOverlay,
@@ -89,10 +90,16 @@ const [
   EDIT_RADIUS_FILL,
   EDIT_RADIUS_LINE,
   EDIT_DISPLACEMENT_LINE,
+  EDIT_DECIDED_PINS,
   EDIT_CANDIDATES,
   EDIT_CANDIDATES_LABEL,
   EDIT_ACTIVE_PIN,
 ] = EDIT_OVERLAY_LAYER_IDS;
+
+/** How long the camera takes to reach another review item's pin. */
+const EDIT_CAMERA_DURATION_MS = 350;
+/** Room kept around the framed extent, in pixels of the map surface. */
+const EDIT_CAMERA_PADDING_PX = 48;
 
 const RADIUS_CHOICES = [
   { value: "off", label: "Off" },
@@ -279,6 +286,28 @@ const EDIT_OVERLAY_LAYERS: maplibregl.LayerSpecification[] = [
     paint: { "line-color": "#dc2626", "line-width": 2 },
   },
   {
+    id: EDIT_DECIDED_PINS,
+    type: "circle",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "decided-pin"],
+    paint: {
+      "circle-radius": 5,
+      // Verified stays a muted green; a pin somebody moved or edited is teal.
+      "circle-color": [
+        "match",
+        ["get", "status"],
+        "manual_pin",
+        "#0f766e",
+        "edited",
+        "#0f766e",
+        "#16a34a",
+      ],
+      "circle-opacity": 0.78,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 1.5,
+    },
+  },
+  {
     id: EDIT_CANDIDATES,
     type: "circle",
     source: EDIT_OVERLAY_SOURCE_ID,
@@ -359,6 +388,45 @@ function syncMapEditOverlay(
   }
 }
 
+/**
+ * Move the camera to what an overlay wants shown: the whole extent when the
+ * active pin has neighbours or a radius, the pin itself when it stands alone.
+ */
+function focusMapOnEditOverlay(
+  map: maplibregl.Map,
+  overlay: GeoMapEditOverlay,
+): void {
+  const target = computeEditOverlayCameraTarget(overlay);
+  if (!target) return;
+  if (target.kind === "bounds") {
+    if (typeof map.fitBounds !== "function") return;
+    map.fitBounds(
+      [
+        [target.bounds[0][0], target.bounds[0][1]],
+        [target.bounds[1][0], target.bounds[1][1]],
+      ],
+      {
+        padding: EDIT_CAMERA_PADDING_PX,
+        maxZoom: target.maxZoom,
+        duration: EDIT_CAMERA_DURATION_MS,
+      },
+    );
+    return;
+  }
+  if (typeof map.easeTo !== "function") return;
+  const currentZoom =
+    typeof map.getZoom === "function" ? map.getZoom() : Number.NaN;
+  const zoom =
+    Number.isFinite(currentZoom) && currentZoom > target.minZoom
+      ? currentZoom
+      : target.minZoom;
+  map.easeTo({
+    center: [target.center[0], target.center[1]],
+    zoom,
+    duration: EDIT_CAMERA_DURATION_MS,
+  });
+}
+
 /** MapLibre's zoom, the way the viewport bar reads a discrete scale (`z 12`). */
 function formatMapZoom(zoom: number): string {
   if (!Number.isFinite(zoom)) return "z –";
@@ -406,6 +474,15 @@ export function GeoMapPreview({
   const focusedSelectionRef = React.useRef<{
     map: maplibregl.Map;
     signature: string;
+  } | null>(null);
+  /**
+   * The item the camera was aimed at last. Keyed by the review item, never by
+   * its pin: dragging or dropping the pin must not pan the map out from under
+   * the gesture.
+   */
+  const lastFocusedKeyRef = React.useRef<{
+    map: maplibregl.Map;
+    key: string;
   } | null>(null);
   const inspectorId = React.useId();
   const focusBindings =
@@ -456,6 +533,19 @@ export function GeoMapPreview({
       pinDragRef,
       () => editOverlayRef.current,
     );
+  }, [editOverlay, mapReady]);
+
+  React.useEffect(() => {
+    if (!editOverlay?.activeKey) {
+      lastFocusedKeyRef.current = null;
+      return;
+    }
+    const map = mapRef.current;
+    if (!map || !mapReady || pinDragRef.current) return;
+    const focused = lastFocusedKeyRef.current;
+    if (focused?.map === map && focused.key === editOverlay.activeKey) return;
+    focusMapOnEditOverlay(map, editOverlay);
+    lastFocusedKeyRef.current = { map, key: editOverlay.activeKey };
   }, [editOverlay, mapReady]);
 
   React.useEffect(() => {
@@ -616,13 +706,17 @@ export function GeoMapPreview({
         return event.lngLat;
       }
     };
-    const candidateIdAt = (event: maplibregl.MapMouseEvent): string | null => {
+    const markerKeyAt = (
+      event: maplibregl.MapMouseEvent,
+      layerId: string,
+      property: string,
+    ): string | null => {
       if (typeof map.queryRenderedFeatures !== "function") return null;
       try {
         const features = map.queryRenderedFeatures(event.point, {
-          layers: [EDIT_CANDIDATES],
+          layers: [layerId],
         });
-        const raw = features[0]?.properties?.candidateId;
+        const raw = features[0]?.properties?.[property];
         if (typeof raw === "string" && raw) return raw;
         if (typeof raw === "number" && Number.isFinite(raw)) return String(raw);
         return null;
@@ -630,6 +724,10 @@ export function GeoMapPreview({
         return null;
       }
     };
+    const candidateIdAt = (event: maplibregl.MapMouseEvent): string | null =>
+      markerKeyAt(event, EDIT_CANDIDATES, "candidateId");
+    const decidedKeyAt = (event: maplibregl.MapMouseEvent): string | null =>
+      markerKeyAt(event, EDIT_DECIDED_PINS, "recordKey");
     map.on("click", (event) => {
       const overlay = editOverlayRef.current;
       if (overlay?.toolMode === "drop-pin") {
@@ -638,11 +736,20 @@ export function GeoMapPreview({
         return;
       }
       if (overlay?.toolMode === "move-pin") return;
-      if (overlay?.toolMode === "select" && overlay.onPickCandidate) {
-        const candidateId = candidateIdAt(event);
-        if (candidateId) {
-          overlay.onPickCandidate(candidateId);
-          return;
+      if (overlay?.toolMode === "select") {
+        if (overlay.onPickCandidate) {
+          const candidateId = candidateIdAt(event);
+          if (candidateId) {
+            overlay.onPickCandidate(candidateId);
+            return;
+          }
+        }
+        if (overlay.onSelectDecidedPin) {
+          const decidedKey = decidedKeyAt(event);
+          if (decidedKey) {
+            overlay.onSelectDecidedPin(decidedKey);
+            return;
+          }
         }
       }
       const { features, lngLat } = renderedFeaturesAt(event);
@@ -742,6 +849,7 @@ export function GeoMapPreview({
     });
     return () => {
       pinDragRef.current = null;
+      lastFocusedKeyRef.current = null;
       removeEditOverlay(map);
       resizeObserver?.disconnect();
       mapRef.current = null;
@@ -910,6 +1018,12 @@ export function GeoMapPreview({
   const resetNorth = React.useCallback(() => {
     mapRef.current?.resetNorthPitch({ duration: 200 });
   }, []);
+  const centerActivePin = React.useCallback(() => {
+    const map = mapRef.current;
+    const overlay = editOverlayRef.current;
+    if (!map || !overlay) return;
+    focusMapOnEditOverlay(map, overlay);
+  }, []);
   const toggleLayers = React.useCallback(() => {
     setSelectedFeature(null);
     setInspectorOpen((open) => !open);
@@ -1029,6 +1143,17 @@ export function GeoMapPreview({
               />
             </span>
           ) : null}
+          {editOverlay?.activePin ? (
+            <IconButton
+              label="Center on active pin"
+              size="xs"
+              tooltip="kit"
+              data-map-center-pin=""
+              onClick={centerActivePin}
+            >
+              <LocateFixed size={13} />
+            </IconButton>
+          ) : null}
           <IconButton label="Reset north" size="xs" onClick={resetNorth}>
             <Compass size={13} />
           </IconButton>
@@ -1074,6 +1199,7 @@ export function GeoMapPreview({
       },
     };
   }, [
+    centerActivePin,
     closeFeature,
     closeLayers,
     descriptor.layers,

@@ -16,13 +16,20 @@ import type {
   ArtifactViewerNode,
 } from "../../artifacts/artifact-viewer";
 import { topologicalOrder } from "../panels/steps/steps-model";
-import { previewKindOfType } from "../review/reviewable";
+import { previewKindOfType, type TypeIdentity } from "../review/reviewable";
 
 import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
 import type { PaneSource } from "./stage-types";
 
 /** The step a decision queue is opened on. */
 export const TABLE_APPLY_DECISIONS_OPERATOR_ID = "table.apply_decisions";
+
+/**
+ * The composed map: layers a person assembled, the one artifact a pin can be
+ * dropped on. Other `preview_kind: "map"` types — a single layer, a bare
+ * feature collection — are maps on the canvas, but not the map a queue wants.
+ */
+export const GEO_MAP_DOCUMENT_TYPE_ID = "geo.map_document";
 
 /** The step's table input, and where its authored decisions come back in. */
 export const DECISION_ITEMS_PORT = "items";
@@ -148,6 +155,12 @@ interface CompanionGraph {
   readonly artifactTypes: readonly ArtifactTypeSpec[];
 }
 
+/**
+ * Which maps a search accepts. `document` is the composed map a pin is dropped
+ * on; `any` also takes a single layer or a bare feature collection.
+ */
+type MapMatch = "document" | "any";
+
 function nodeById(
   graph: CompanionGraph,
   nodeId: string,
@@ -166,78 +179,92 @@ function cardProducerOf(
   return null;
 }
 
-/** Whether one output port of a step publishes a map. */
-function portIsMap(
-  node: WorkflowNode,
+/** The type one output port publishes; null for a service port or a bare one. */
+function portTypeOf(
+  node: WorkflowNode | undefined,
   portName: string,
-  artifactTypes: readonly ArtifactTypeSpec[],
-): boolean {
-  const port = node.data.spec.outputs.find((item) => item.name === portName);
-  if (!port || portIsService(port)) return false;
+): TypeIdentity | null {
+  const port = node?.data.spec.outputs.find((item) => item.name === portName);
+  if (!port || portIsService(port)) return null;
   const type = port.artifact_type;
-  if (!type) return false;
-  return (
-    previewKindOfType(
-      { id: type.id, schema_version: type.schema_version },
-      artifactTypes,
-    ) === "map"
-  );
+  return type ? { id: type.id, schema_version: type.schema_version } : null;
 }
 
-/** The first map output a step publishes, in port order. */
+/** Whether an artifact type is a map of the kind a search accepts. */
+function typeIsMap(
+  type: TypeIdentity | null,
+  artifactTypes: readonly ArtifactTypeSpec[],
+  match: MapMatch,
+): boolean {
+  if (!type) return false;
+  if (match === "document") return type.id === GEO_MAP_DOCUMENT_TYPE_ID;
+  return previewKindOfType(type, artifactTypes) === "map";
+}
+
+/** Whether one output port of a step publishes a map of the accepted kind. */
+function portIsMap(
+  node: WorkflowNode | undefined,
+  portName: string,
+  graph: CompanionGraph,
+  match: MapMatch,
+): boolean {
+  return typeIsMap(portTypeOf(node, portName), graph.artifactTypes, match);
+}
+
+/** The first output of the accepted kind a step publishes, in port order. */
 function mapOutputOf(
   graph: CompanionGraph,
   producerId: string,
+  match: MapMatch,
 ): PaneSource | null {
   const node = nodeById(graph, producerId);
   if (!node) return null;
   for (const port of node.data.spec.outputs) {
-    if (portIsMap(node, port.name, graph.artifactTypes)) {
+    if (portIsMap(node, port.name, graph, match)) {
       return { kind: "output", nodeId: producerId, port: port.name };
     }
   }
   return null;
 }
 
-/** A card on the canvas showing a map made by `producerId`. */
+/** A card showing a map of the accepted kind made by `producerId`. */
 function mapCardOf(
   graph: CompanionGraph,
   producerId: string,
+  match: MapMatch,
 ): PaneSource | null {
+  const producer = nodeById(graph, producerId);
+  if (!producer) return null;
   for (const card of graph.viewers) {
     const feed = cardProducerOf(graph, card.id);
     if (!feed || feed.source !== producerId) continue;
-    const producer = nodeById(graph, producerId);
     const portName = feed.data?.sourcePortName;
-    if (!producer || !portName) continue;
-    if (portIsMap(producer, portName, graph.artifactTypes)) {
+    if (!portName) continue;
+    if (portIsMap(producer, portName, graph, match)) {
       return { kind: "card", cardId: card.id };
     }
   }
   return null;
 }
 
-/** A standalone map card on the canvas (not fed by any step edge). */
-function standaloneMapCard(graph: CompanionGraph): PaneSource | null {
+/** A standalone card of the accepted kind, one that no step edge feeds. */
+function standaloneMapCard(
+  graph: CompanionGraph,
+  match: MapMatch,
+): PaneSource | null {
   for (const card of graph.viewers) {
     if (cardProducerOf(graph, card.id)) continue;
     const ref = cardArtifactRefs(card.data.artifactRef)[0];
     if (!ref) continue;
-    const kind = previewKindOfType(
-      { id: ref.artifact_type, schema_version: ref.schema_version },
-      graph.artifactTypes,
-    );
-    if (kind === "map") return { kind: "card", cardId: card.id };
+    const type: TypeIdentity = {
+      id: ref.artifact_type,
+      schema_version: ref.schema_version,
+    };
+    if (typeIsMap(type, graph.artifactTypes, match)) {
+      return { kind: "card", cardId: card.id };
+    }
   }
   return null;
-}
-
-/** What a step makes that is worth opening beside the queue: its card first. */
-function mapPaneOf(
-  graph: CompanionGraph,
-  producerId: string,
-): PaneSource | null {
-  return mapCardOf(graph, producerId) ?? mapOutputOf(graph, producerId);
 }
 
 /** Every step this one feeds, in edge order. */
@@ -251,13 +278,85 @@ function downstreamIds(graph: CompanionGraph, producerId: string): string[] {
 }
 
 /**
+ * Every step reachable from `startNodeId` along enabled edges, in the breadth-
+ * first order the search walked them, and without the start itself. A Graph may
+ * hold a cycle, so a step joins the queue exactly once.
+ */
+function reachableDownstreamIds(
+  graph: CompanionGraph,
+  startNodeId: string,
+): string[] {
+  const seen = new Set<string>([startNodeId]);
+  const found: string[] = [];
+  const queue: string[] = [startNodeId];
+  for (let index = 0; index < queue.length; index += 1) {
+    const current = queue[index];
+    if (current === undefined) continue;
+    for (const id of downstreamIds(graph, current)) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      found.push(id);
+      queue.push(id);
+    }
+  }
+  return found;
+}
+
+/** Every card these steps feed, before any of their outputs. */
+function mapCardFromSteps(
+  graph: CompanionGraph,
+  producerIds: readonly string[],
+  match: MapMatch,
+): PaneSource | null {
+  for (const id of producerIds) {
+    const card = mapCardOf(graph, id, match);
+    if (card) return card;
+  }
+  return null;
+}
+
+function mapOutputFromSteps(
+  graph: CompanionGraph,
+  producerIds: readonly string[],
+  match: MapMatch,
+): PaneSource | null {
+  for (const id of producerIds) {
+    const output = mapOutputOf(graph, id, match);
+    if (output) return output;
+  }
+  return null;
+}
+
+/** One search scope: every card of it first, then every output of it. */
+function mapPaneInScope(
+  graph: CompanionGraph,
+  producerIds: readonly string[],
+  match: MapMatch,
+): PaneSource | null {
+  return (
+    mapCardFromSteps(graph, producerIds, match) ??
+    mapOutputFromSteps(graph, producerIds, match)
+  );
+}
+
+/**
  * The map a decision queue opens beside. A pin wants the map the Graph already
  * makes, never a fresh empty one, so the search runs from what is closest to
  * the queue's own result out to anything map-shaped in the Graph:
  *
- * 1. a map the step itself makes or feeds — its resolved rows on a map;
- * 2. a map made from the same items table the queue is reading;
- * 3. any map card or map output the Graph has.
+ * a. the step itself and every step transitively downstream of it, so the map
+ *    shows the queue's resolved rows;
+ * b. the step that feeds the queue's `items` table and everything downstream of
+ *    it, so a map of the same places stands in when the queue's own branch
+ *    draws none;
+ * c. the whole Graph, every card — one a step feeds or one that holds its map
+ *    on its own — before any output.
+ *
+ * Each scope is searched twice, first for a composed `geo.map_document` and
+ * only then for any other map, and inside one scope a card always beats an
+ * output. So a composed map three steps down the line beats the intermediate
+ * `geo.map_layer` that leads to it, and a composed map anywhere beats a plain
+ * layer the Graph happens to make first.
  *
  * Null leaves the queue alone in a full-width pane.
  */
@@ -281,32 +380,147 @@ export function findCompanionMapSourceForDecisionNode(input: {
   const queueIsStep =
     nodeById(graph, input.nodeId) !== undefined ||
     graph.viewers.some((card) => card.id === input.nodeId);
-  if (queueIsStep) {
-    const own = mapPaneOf(graph, input.nodeId);
-    if (own) return own;
-    for (const downstream of downstreamIds(graph, input.nodeId)) {
-      const made = mapPaneOf(graph, downstream);
-      if (made) return made;
-    }
-  }
+  const ownScope = queueIsStep
+    ? [input.nodeId, ...reachableDownstreamIds(graph, input.nodeId)]
+    : [];
   const itemsEdge = graph.edges.find(
     (edge) =>
       edge.target === input.nodeId &&
       edge.targetPort === DECISION_ITEMS_PORT &&
       edgeIsEnabled(edge),
   );
-  if (itemsEdge) {
-    const sameTable = mapPaneOf(graph, itemsEdge.source);
-    if (sameTable) return sameTable;
-    for (const sibling of downstreamIds(graph, itemsEdge.source)) {
-      if (sibling === input.nodeId) continue;
-      const made = mapPaneOf(graph, sibling);
+  // The queue sits between its items table and its own result, so it is left
+  // out of the siblings' scope: the branch beside it is what that scope is for.
+  const siblingScope = itemsEdge
+    ? [
+        itemsEdge.source,
+        ...reachableDownstreamIds(graph, itemsEdge.source),
+      ].filter((id) => id !== input.nodeId)
+    : [];
+  const everyStep = graph.nodes.map((node) => node.id);
+  for (const match of ["document", "any"] as const) {
+    for (const scope of [ownScope, siblingScope]) {
+      const made = mapPaneInScope(graph, scope, match);
       if (made) return made;
     }
+    const held =
+      mapCardFromSteps(graph, everyStep, match) ??
+      standaloneMapCard(graph, match);
+    if (held) return held;
+    const output = mapOutputFromSteps(graph, everyStep, match);
+    if (output) return output;
   }
-  for (const node of graph.nodes) {
-    const made = mapPaneOf(graph, node.id);
-    if (made) return made;
+  return null;
+}
+
+// --- Reading a pane's source back as a map, or as somebody's queue ------------
+
+/**
+ * Whether a pane already shows a map, so a surface that would open the Graph's
+ * companion map does not open a second one. A card counts through the step that
+ * feeds it, or through the artifact it holds when nothing feeds it.
+ */
+export function isMapPaneSource(
+  source: PaneSource,
+  input: {
+    readonly nodes: readonly WorkflowNode[];
+    readonly viewers: readonly ArtifactViewerNode[];
+    readonly viewerEdges?: readonly ArtifactViewerEdge[];
+    readonly artifactTypes: readonly ArtifactTypeSpec[];
+  },
+): boolean {
+  const graph: CompanionGraph = {
+    nodes: input.nodes,
+    edges: [],
+    viewers: input.viewers,
+    viewerEdges: input.viewerEdges ?? [],
+    artifactTypes: input.artifactTypes,
+  };
+  if (source.kind === "output") {
+    const node = nodeById(graph, source.nodeId);
+    return node !== undefined && portIsMap(node, source.port, graph, "any");
   }
-  return standaloneMapCard(graph);
+  if (source.kind !== "card") return false;
+  const card = graph.viewers.find((item) => item.id === source.cardId);
+  if (!card) return false;
+  const feed = cardProducerOf(graph, card.id);
+  const portName = feed?.data?.sourcePortName;
+  const producer = feed ? nodeById(graph, feed.source) : undefined;
+  if (producer && portName) {
+    return portIsMap(producer, portName, graph, "any");
+  }
+  const ref = cardArtifactRefs(card.data.artifactRef)[0];
+  if (!ref) return false;
+  return typeIsMap(
+    { id: ref.artifact_type, schema_version: ref.schema_version },
+    graph.artifactTypes,
+    "any",
+  );
+}
+
+/** The authored origin on a step's input port, as far as this search needs it. */
+export interface TableSourceOrigin {
+  readonly id: string;
+  readonly to_node: string;
+  readonly to_port: string;
+  readonly source_card_ids?: readonly (string | null)[] | null;
+}
+
+/** The step reading `(producerId, portName)` on its `items` port, if any. */
+function decisionNodeReading(
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  producerId: string,
+  portName: string,
+): string | null {
+  for (const edge of edges) {
+    if (!edgeIsEnabled(edge)) continue;
+    if (edge.source !== producerId || edge.sourcePort !== portName) continue;
+    if (edge.targetPort !== DECISION_ITEMS_PORT) continue;
+    const target = nodes.find((node) => node.id === edge.target);
+    if (target && isDecisionStep(target)) return target.id;
+  }
+  return null;
+}
+
+/**
+ * The decision queue that reads this table, so a `table.data` card or output
+ * can open on the queue holding those records instead of on the table itself.
+ *
+ * An output is read by the queue it is wired into. A card is read through the
+ * origin authored from it (`source_card_ids`), or through the step feeding the
+ * card when no origin names the card. Null means the table is nobody's queue
+ * and the pane keeps showing the table.
+ */
+export function findDecisionNodeForTableSource(
+  source: PaneSource,
+  input: {
+    readonly nodes: readonly WorkflowNode[];
+    readonly edges: readonly WorkflowEdge[];
+    readonly origins?: readonly TableSourceOrigin[];
+    readonly viewerEdges?: readonly ArtifactViewerEdge[];
+  },
+): string | null {
+  if (source.kind === "output") {
+    return decisionNodeReading(
+      input.nodes,
+      input.edges,
+      source.nodeId,
+      source.port,
+    );
+  }
+  if (source.kind !== "card") return null;
+  for (const origin of input.origins ?? []) {
+    if (origin.to_port !== DECISION_ITEMS_PORT) continue;
+    const cards = origin.source_card_ids ?? [];
+    if (!cards.includes(source.cardId)) continue;
+    const node = input.nodes.find((item) => item.id === origin.to_node);
+    if (node && isDecisionStep(node)) return node.id;
+  }
+  const feed = (input.viewerEdges ?? []).find(
+    (edge) => edge.target === source.cardId,
+  );
+  const portName = feed?.data?.sourcePortName;
+  if (!feed || !portName) return null;
+  return decisionNodeReading(input.nodes, input.edges, feed.source, portName);
 }
