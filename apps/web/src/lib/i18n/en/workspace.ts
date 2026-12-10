@@ -84,7 +84,6 @@ export const workspace = {
   "projects.menu.label": "Actions for {name}",
   "projects.star.add": "Star {name}",
   "projects.star.remove": "Unstar {name}",
-  "projects.open.label": "Open {name}",
   "projects.documentTitle": "Projects · {workspace} — Grafy",
   "projects.loading": "Loading projects",
   "projects.loadFailed": "Projects couldn't be loaded.",

@@ -153,7 +153,7 @@ body.grafy-side-panel-resizing {
   }
 
   option:disabled {
-    color: light-dark(#7a828f, #7d8594);
+    color: light-dark(#626a77, #9199a8);
   }
 
   a {
@@ -1095,7 +1095,7 @@ body.grafy-side-panel-resizing {
   }
 
   .grafy-workspace-rail__account-menu-item--danger {
-    color: light-dark(#dc5c5c, #f87171);
+    color: light-dark(#c03a3a, #f87171);
   }
 
   .grafy-workspace-rail__spin {

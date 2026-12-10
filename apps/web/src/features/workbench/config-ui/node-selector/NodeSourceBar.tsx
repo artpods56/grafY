@@ -110,7 +110,7 @@ export function NodeSourceBar({
               }}
               xstyle={[s.chip, active ? s.chipActive : null]}
             >
-              {source.title}
+              {source.title}{" "}
               <span aria-hidden="true" {...stylex.props(s.count)}>
                 {count}
               </span>
