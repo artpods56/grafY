@@ -43,6 +43,8 @@ export interface CellPipeMetadata {
   conversionLabel?: string | null;
   sourcePortLabel?: string;
   incompatible?: boolean;
+  /** What the pipe's remove control says, worded for the connection it cuts. */
+  removeLabel?: string;
 }
 
 /**
@@ -81,6 +83,8 @@ export function buildCellPipes(
         conversionLabel: link.conversionCount
           ? `${link.conversionCount} conv`
           : null,
+        removeLabel:
+          options.pipeMetadataById?.get(link.id)?.removeLabel ?? "Disconnect",
       });
     }
   } else {
@@ -109,8 +113,9 @@ export function buildCellPipes(
         ) {
           continue;
         }
+        const id = `artifact-origin:${origin.id}:${viewer.id}`;
         originPipes.push({
-          id: `artifact-origin:${origin.id}:${viewer.id}`,
+          id,
           sourceCardId: viewer.id,
           sourcePortId: "artifact-card-output",
           targetCardId: origin.to_node,
@@ -124,6 +129,8 @@ export function buildCellPipes(
           conversionLabel: origin.conversion_path.length
             ? `${origin.conversion_path.length} conv`
             : null,
+          removeLabel:
+            options?.pipeMetadataById?.get(id)?.removeLabel ?? "Disconnect",
         });
         if (origin.source_card_ids == null) {
           for (const ref of refs) remaining.delete(ref.artifact_id);
@@ -160,6 +167,7 @@ export function buildCellPipes(
               ? `${edge.conversion_path.length} conv`
               : null,
         ...(meta?.incompatible ? { incompatible: true } : {}),
+        removeLabel: meta?.removeLabel ?? "Remove connection",
       };
     }),
     ...originPipes,
@@ -187,6 +195,7 @@ export function buildCellPipes(
                 ? link.projection.path.join(".")
                 : null,
           conversionLabel: null,
+          removeLabel: meta?.removeLabel ?? "Unlink (keep snapshot)",
         },
       ];
     }),

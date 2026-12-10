@@ -3,6 +3,7 @@ import type {
   AnnotationColor,
   AnnotationLayout,
 } from "../authoring/annotations";
+import type { ArtifactCardValue } from "./artifact-card";
 import type {
   ArtifactViewerCanvasState,
   ArtifactViewerEdgeUpdate,
@@ -55,6 +56,45 @@ export function withViewerTitle(
         : node,
     ),
   };
+}
+
+/** Freeze the shown output onto one card. */
+export interface ViewerArtifactRefUpdate {
+  readonly nodeId: string;
+  readonly artifactRef: ArtifactCardValue | null | undefined;
+}
+
+/**
+ * Writes the output a linked card shows onto the card itself, which is how an
+ * unlink keeps the picture while dropping the live link. Nothing is saved to
+ * the Workspace Library: the card carries the reference, and a card that keeps
+ * its link resolves its producer instead. Title, position, layout, mode and
+ * every other field of the card are left exactly as they were.
+ */
+export function withViewerArtifactRef(
+  state: ArtifactViewerCanvasState,
+  nodeId: string,
+  artifactRef: ArtifactCardValue | null | undefined,
+): ArtifactViewerCanvasState {
+  return withViewerArtifactRefs(state, [{ nodeId, artifactRef }]);
+}
+
+/** {@link withViewerArtifactRef} for several cards in one commit. */
+export function withViewerArtifactRefs(
+  state: ArtifactViewerCanvasState,
+  updates: readonly ViewerArtifactRefUpdate[],
+): ArtifactViewerCanvasState {
+  if (updates.length === 0) return state;
+  const refs = new Map(
+    updates.map(({ nodeId, artifactRef }) => [nodeId, artifactRef]),
+  );
+  let changed = false;
+  const nodes = state.nodes.map((node) => {
+    if (!refs.has(node.id)) return node;
+    changed = true;
+    return { ...node, data: { ...node.data, artifactRef: refs.get(node.id) } };
+  });
+  return changed ? { ...state, nodes } : state;
 }
 
 export function withViewerEdge(

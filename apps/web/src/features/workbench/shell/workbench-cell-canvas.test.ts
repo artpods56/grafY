@@ -11,15 +11,20 @@ import {
 } from "@/lib/api";
 import { imagePath, imageThumbnailUrl } from "@/lib/api/images";
 import { ARTIFACT_CARD_OUTPUT_HANDLE } from "../artifacts/artifact-connections";
+import { cardArtifactRefs } from "../artifacts/artifact-card";
 import {
   ARTIFACT_ORIGIN_EDGE_TYPE,
   type ArtifactOriginEdge,
 } from "../artifacts/artifact-origin-edge";
+import type { ArtifactCardValue } from "../artifacts/artifact-card";
 import {
   ARTIFACT_VIEWER_EDGE_TYPE,
   ARTIFACT_VIEWER_INPUT_HANDLE,
+  ARTIFACT_VIEWER_NODE_TYPE,
   artifactViewersFromPresentation,
+  type ArtifactViewerCanvasState,
   type ArtifactViewerEdge,
+  type ArtifactViewerNode,
   type GraphPresentation,
 } from "../artifacts/artifact-viewer";
 import { hydrateAuthoredGraphDocument } from "../authoring/saved-graph";
@@ -43,11 +48,13 @@ import {
   buildWorkbenchCellScene,
   cellConnectionToWorkbenchConnection,
   cellRemotePeersFromParticipants,
+  classifyViewerEdgeRemoval,
   planWorkbenchCanvasCleanup,
   resolveCellPortEndpoint,
   partitionCellMoves,
   partitionCellRemovals,
   partitionCellSelection,
+  viewerRemoveActionFor,
 } from "./workbench-cell-canvas";
 
 const type = { id: "scalar.text", schema_version: 2 };
@@ -1181,10 +1188,355 @@ it("partitions removals and includes links incident to removed cards", () => {
     removedViewerIds: ["card"],
     removedAnnotationIds: ["note"],
     removedViewerEdgeIds: ["link"],
+    frozenViewers: [],
+    removedEmptyPreviewViewerIds: [],
   });
   expect(
     partitionCellRemovals([], ["link"], graph, viewers).removedViewerEdgeIds,
   ).toEqual(["link"]);
+});
+
+/**
+ * An output preview is a card wired to a step's output. Cutting that wire is
+ * not a deletion, so the partition has to say what becomes of the card.
+ */
+describe("unlinking an output preview", () => {
+  const picture = {
+    artifact_id: "pic",
+    artifact_type: "file.png",
+    schema_version: 1,
+  };
+  const picture2 = { ...picture, artifact_id: "pic-2" };
+  const single: ArtifactCardValue = { ...picture };
+  const sequence: ArtifactCardValue = {
+    artifact_type: "file.png",
+    schema_version: 1,
+    item_refs: [picture, picture2],
+    ordered: true,
+    index_key: "order_index",
+  };
+
+  const runProducing = (value: ArtifactCardValue): WorkflowNode => ({
+    ...sourceNode,
+    data: {
+      ...sourceNode.data,
+      run: {
+        node_id: "source",
+        status: "succeeded",
+        error: null,
+        outputs: [
+          {
+            port: "result",
+            kind: "item_refs" in value ? "sequence" : "single",
+            artifacts: cardArtifactRefs(value).map((ref) => ({
+              ...ref,
+              content_hash: null,
+            })),
+            value,
+          },
+        ],
+        result_fingerprint: "result",
+        created_at: null,
+      },
+    },
+  });
+
+  const feed: ArtifactViewerEdge = {
+    id: "link",
+    type: ARTIFACT_VIEWER_EDGE_TYPE,
+    source: "source",
+    target: "card",
+    targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+    data: { sourcePortName: "result" },
+  };
+
+  const card = (
+    data: Partial<ArtifactViewerNode["data"]> = {},
+  ): ArtifactViewerNode => ({
+    id: "card",
+    type: ARTIFACT_VIEWER_NODE_TYPE,
+    position: { x: 0, y: 300 },
+    data: { layout: null, mode: "artifact", title: "Scan", ...data },
+  });
+
+  const preview = (
+    node: ArtifactViewerNode,
+    edges: readonly ArtifactViewerEdge[] = [feed],
+  ): ArtifactViewerCanvasState => ({
+    nodes: [node],
+    edges: [...edges],
+    bindings: [],
+    annotations: [],
+  });
+
+  const originEdge = (
+    over: Partial<ArtifactOriginEdge> = {},
+  ): ArtifactOriginEdge => ({
+    id: "origin-edge",
+    type: ARTIFACT_ORIGIN_EDGE_TYPE,
+    source: "card",
+    target: "target",
+    targetPort: "items",
+    targetPlug: "plug-a",
+    data: { originId: "origin-1" },
+    ...over,
+  });
+
+  const classify = (
+    state: ArtifactViewerCanvasState,
+    workflowNodes: readonly WorkflowNode[],
+    originEdges: readonly ArtifactOriginEdge[] = [],
+    document: AuthoredGraphDocument = graph,
+    options?: Parameters<typeof classifyViewerEdgeRemoval>[5],
+  ) =>
+    classifyViewerEdgeRemoval(
+      feed,
+      document,
+      state,
+      originEdges,
+      workflowNodes,
+      options,
+    );
+
+  it("freezes the single output the card shows onto the card", () => {
+    expect(classify(preview(card()), [runProducing(single)])).toEqual({
+      kind: "freeze-snapshot",
+      viewerId: "card",
+      artifactRef: single,
+    });
+  });
+
+  it("freezes a whole sequence, not just its first item", () => {
+    const effect = classify(preview(card()), [runProducing(sequence)]);
+    expect(effect).toEqual({
+      kind: "freeze-snapshot",
+      viewerId: "card",
+      artifactRef: sequence,
+    });
+  });
+
+  it("keeps the artifacts a card already carried when its feed had nothing", () => {
+    // The producer never ran, so the card resolves nothing; what it holds is
+    // its own, and an unlink never throws that away.
+    expect(
+      classify(preview(card({ artifactRef: single })), [sourceNode]),
+    ).toEqual({ kind: "unlink-only", viewerId: "card" });
+  });
+
+  it("removes a preview that has nothing to show and nothing downstream", () => {
+    expect(classify(preview(card()), [sourceNode])).toEqual({
+      kind: "remove-empty-preview",
+      viewerId: "card",
+    });
+  });
+
+  it("keeps an empty preview a step still reads from", () => {
+    expect(classify(preview(card()), [sourceNode], [originEdge()])).toEqual({
+      kind: "unlink-only",
+      viewerId: "card",
+    });
+    // The card goes only when the wire below it goes in the same gesture.
+    expect(
+      classify(preview(card()), [sourceNode], [originEdge()], graph, {
+        removedPipeIds: new Set(["origin-edge"]),
+      }),
+    ).toEqual({ kind: "remove-empty-preview", viewerId: "card" });
+    expect(
+      classify(preview(card()), [sourceNode], [originEdge()], graph, {
+        removedCardIds: new Set(["target"]),
+      }),
+    ).toEqual({ kind: "remove-empty-preview", viewerId: "card" });
+  });
+
+  it("keeps an empty preview an input still names, by ownership", () => {
+    const owned: AuthoredGraphDocument = {
+      ...graph,
+      origins: [
+        {
+          id: "origin-1",
+          to_node: "target",
+          to_port: "items",
+          to_plug: "plug-a",
+          collection_mode: "direct",
+          value: single,
+          source_card_ids: ["card"],
+          conversion_path: [],
+        },
+      ],
+    };
+    expect(classify(preview(card()), [sourceNode], [], owned)).toEqual({
+      kind: "unlink-only",
+      viewerId: "card",
+    });
+    // The step it fed is going too, so nothing is left to protect.
+    expect(
+      classify(preview(card()), [sourceNode], [], owned, {
+        removedCardIds: new Set(["target"]),
+      }),
+    ).toEqual({ kind: "remove-empty-preview", viewerId: "card" });
+  });
+
+  it("says nothing about a feed whose card is already gone", () => {
+    const empty: ArtifactViewerCanvasState = {
+      nodes: [],
+      edges: [feed],
+      bindings: [],
+      annotations: [],
+    };
+    expect(classify(empty, [sourceNode])).toEqual({
+      kind: "unlink-only",
+      viewerId: "card",
+    });
+  });
+
+  const partition = (
+    state: ArtifactViewerCanvasState,
+    workflowNodes: readonly WorkflowNode[],
+    originEdges: readonly ArtifactOriginEdge[] = [],
+  ) =>
+    partitionCellRemovals(
+      [],
+      ["link"],
+      graph,
+      state,
+      originEdges,
+      workflowNodes,
+    );
+
+  it("freezes the card and cuts only its feed, keeping the card and its wires", () => {
+    const removal = partition(
+      preview(card({ title: "Scan", mode: "artifact" })),
+      [runProducing(sequence)],
+      [originEdge()],
+    );
+    expect(removal.removedViewerEdgeIds).toEqual(["link"]);
+    expect(removal.removedViewerIds).toEqual([]);
+    expect(removal.removedEmptyPreviewViewerIds).toEqual([]);
+    expect(removal.frozenViewers).toEqual([
+      { id: "card", artifactRef: sequence },
+    ]);
+    expect(removal.graphCommands).toEqual([]);
+  });
+
+  it("removes the empty preview along with its feed", () => {
+    const removal = partition(preview(card()), [sourceNode]);
+    expect(removal.removedViewerEdgeIds).toEqual(["link"]);
+    expect(removal.removedViewerIds).toEqual(["card"]);
+    expect(removal.removedEmptyPreviewViewerIds).toEqual(["card"]);
+    expect(removal.frozenViewers).toEqual([]);
+  });
+
+  it("leaves an empty preview that a step still reads from", () => {
+    const removal = partition(preview(card()), [sourceNode], [originEdge()]);
+    expect(removal.removedViewerIds).toEqual([]);
+    expect(removal.removedEmptyPreviewViewerIds).toEqual([]);
+    expect(removal.frozenViewers).toEqual([]);
+  });
+
+  it("takes a card the person selected itself without doubling it", () => {
+    const removal = partitionCellRemovals(
+      ["card"],
+      ["link"],
+      graph,
+      preview(card()),
+      [],
+      [sourceNode],
+    );
+    expect(removal.removedViewerIds).toEqual(["card"]);
+    expect(removal.removedEmptyPreviewViewerIds).toEqual([]);
+    expect(removal.frozenViewers).toEqual([]);
+  });
+
+  it("still partitions plain workflow and origin removals as before", () => {
+    const removal = partitionCellRemovals(
+      ["source"],
+      [],
+      graph,
+      preview(card()),
+      [originEdge()],
+      [sourceNode],
+    );
+    expect(removal.frozenViewers).toEqual([]);
+    expect(removal.removedEmptyPreviewViewerIds).toEqual([]);
+    // The card lost the step it followed, so its feed went with it — and only it.
+    expect(removal.removedViewerEdgeIds).toEqual(["link"]);
+    expect(removal.removedViewerIds).toEqual([]);
+  });
+
+  it("maps each unlink effect to honest non-destructive or empty-preview copy", () => {
+    expect(
+      viewerRemoveActionFor({
+        kind: "freeze-snapshot",
+        viewerId: "card",
+        artifactRef: picture,
+      }),
+    ).toEqual({
+      label: "Unlink (keep snapshot)",
+      hint: "Keeps the current output as a Project snapshot on the canvas (not saved to Library).",
+      destructive: false,
+    });
+    expect(
+      viewerRemoveActionFor({
+        kind: "remove-empty-preview",
+        viewerId: "card",
+      }),
+    ).toEqual({
+      label: "Remove empty preview",
+      hint: "No output yet — removes this empty preview card.",
+      destructive: true,
+    });
+    expect(
+      viewerRemoveActionFor({
+        kind: "unlink-only",
+        viewerId: "card",
+      }),
+    ).toEqual({
+      label: "Unlink preview",
+      hint: "Disconnects this output link while keeping the card.",
+      destructive: false,
+    });
+  });
+
+  it("assigns Remove empty preview on an unrun preview pipe in buildWorkbenchCellScene", () => {
+    const emptyPresentation: GraphPresentation = {
+      ...presentation,
+      viewers: [
+        {
+          id: "card",
+          position: { x: 0, y: 300 },
+          artifact_ref: null,
+          mode: "artifact",
+        },
+      ],
+      links: [
+        {
+          id: "link",
+          source_node_id: "source",
+          source_port_name: "result",
+          target_viewer_id: "card",
+        },
+      ],
+    };
+    const viewers = artifactViewersFromPresentation(emptyPresentation);
+    const { nodes: hydratedNodes } = hydrateAuthoredGraphDocument(
+      graph,
+      registry,
+    );
+    const built = buildWorkbenchCellScene({
+      document: graph,
+      registry,
+      presentation: emptyPresentation,
+      nodes: hydratedNodes,
+      nodeInstanceStates: {},
+      collapsedAppendices: new Set(),
+      canRun: true,
+      artifactViewerNodes: viewers.nodes,
+      artifactViewerEdges: viewers.edges,
+    });
+    expect(built.graph.pipes.find((p) => p.id === "link")).toMatchObject({
+      removeLabel: "Remove empty preview",
+    });
+  });
 });
 
 it("wires workflow metadata, live viewer outputs, origin edges, service providers, and origin deletions", () => {
@@ -1386,15 +1738,21 @@ it("wires workflow metadata, live viewer outputs, origin edges, service provider
     projectionLabel: "Text body",
     conversionLabel: "CSV → Table",
     incompatible: true,
+    removeLabel: "Remove connection",
+  });
+  expect(built.graph.pipes.find((p) => p.id === "link")).toMatchObject({
+    removeLabel: "Unlink (keep snapshot)",
   });
   expect(built.graph.pipes.find((p) => p.id === "link-proj")).toMatchObject({
     projectionLabel: "Body",
+    removeLabel: "Unlink preview",
   });
   expect(
     built.graph.pipes.find((p) => p.id === "artifact-origin:origin-1:card"),
   ).toMatchObject({
     collectionMode: "map",
     sourcePortLabel: "artifact",
+    removeLabel: "Disconnect",
   });
 
   const removal = partitionCellRemovals(

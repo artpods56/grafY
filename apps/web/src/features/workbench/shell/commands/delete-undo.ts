@@ -5,8 +5,10 @@ import type {
   ArtifactViewerCanvasState,
   ArtifactViewerEdge,
   ArtifactViewerNode,
+  CanvasWorkflowNode,
 } from "../../artifacts/artifact-viewer";
 import {
+  withViewerArtifactRefs,
   withoutAnnotation,
   withoutViewer,
   withoutViewerEdgesFromNodes,
@@ -30,10 +32,11 @@ import { partitionCellRemovals } from "../workbench-cell-canvas";
  *
  * Nothing here is a document-wide undo. The snapshot holds the removed nodes,
  * pipes, origins, Agents, cards, notes and card wiring, plus the state the delete
- * left its surviving neighbours in. Undo re-adds the removed things with the
- * same ids, and only while everything is "still as we left them": no removed id
- * has come back, and no neighbour has changed since (a peer's move does not
- * count; a peer's edit does).
+ * left its surviving neighbours in — including a card that kept its place but had
+ * its shown output frozen onto it by an unlink. Undo re-adds the removed things
+ * with the same ids, and only while everything is "still as we left them": no
+ * removed id has come back, and no neighbour or rewritten card has changed since
+ * (a peer's move does not count; a peer's edit does).
  */
 
 /** The canvas as the room holds it: the authored document and its presentation. */
@@ -59,6 +62,11 @@ export interface DeleteSnapshot {
   /** Surviving steps a removed pipe or origin touched, as the delete left them. */
   readonly neighbours: readonly AuthoredGraphNode[];
   readonly viewers: readonly ArtifactViewerNode[];
+  /** Surviving artifact cards whose data the delete rewrote (e.g. frozen snapshot on unlink). */
+  readonly changedViewers: readonly {
+    readonly before: ArtifactViewerNode;
+    readonly after: ArtifactViewerNode;
+  }[];
   readonly viewerEdges: readonly ArtifactViewerEdge[];
   readonly bindings: readonly ArtifactViewerBinding[];
   readonly annotations: readonly AnnotationNode[];
@@ -91,6 +99,7 @@ export function headAfterDelete(
     ArtifactOriginEdge,
     "id" | "source" | "target" | "data"
   >[] = [],
+  nodes: readonly CanvasWorkflowNode[] = [],
 ): CanvasHead {
   const removals = partitionCellRemovals(
     cardIds,
@@ -98,6 +107,7 @@ export function headAfterDelete(
     head.document,
     head.presentation,
     originEdges,
+    nodes,
   );
   let document = head.document;
   for (const command of removals.graphCommands) {
@@ -139,6 +149,13 @@ export function headAfterDelete(
   presentation = withoutViewerEdgesFromNodes(
     presentation,
     removals.removedWorkflowNodeIds,
+  );
+  presentation = withViewerArtifactRefs(
+    presentation,
+    removals.frozenViewers.map(({ id, artifactRef }) => ({
+      nodeId: id,
+      artifactRef,
+    })),
   );
   return { document, presentation };
 }
@@ -228,6 +245,17 @@ export function snapshotDelete(
       : [];
   });
 
+  // A surviving card the delete rewrote, which is an unlink freezing the output
+  // it showed. Where a card sits is presentation of its own, so a move is not a
+  // rewrite; its data is what Undo has to put back.
+  const afterViewers = byId(after.presentation.nodes);
+  const changedViewers = before.presentation.nodes.flatMap((node) => {
+    const next = afterViewers.get(node.id);
+    return next && !sameValue(node.data, next.data)
+      ? [{ before: node, after: next }]
+      : [];
+  });
+
   const afterNodes = byId(after.document.nodes);
   const touched = new Set<string>();
   for (const edge of edges) {
@@ -250,6 +278,7 @@ export function snapshotDelete(
     pipeCount === 0 &&
     origins.length === 0 &&
     changedOrigins.length === 0 &&
+    changedViewers.length === 0 &&
     bindings.length === 0
   ) {
     return null;
@@ -264,6 +293,7 @@ export function snapshotDelete(
     changedOrigins,
     neighbours,
     viewers,
+    changedViewers,
     viewerEdges,
     bindings,
     annotations,
@@ -291,7 +321,7 @@ function idReused(snapshot: DeleteSnapshot, head: CanvasHead): boolean {
   );
 }
 
-/** True when a neighbour or a rewritten origin is no longer as the delete left it. */
+/** True when a neighbour, a rewritten origin or a frozen card is no longer as the delete left it. */
 function neighbourChanged(snapshot: DeleteSnapshot, head: CanvasHead): boolean {
   const nodes = byId(head.document.nodes);
   for (const neighbour of snapshot.neighbours) {
@@ -304,6 +334,13 @@ function neighbourChanged(snapshot: DeleteSnapshot, head: CanvasHead): boolean {
   for (const { after } of snapshot.changedOrigins) {
     const now = origins.get(after.id);
     if (!now || !sameValue(now, after)) return true;
+  }
+  const viewers = byId(head.presentation.nodes);
+  for (const { after } of snapshot.changedViewers) {
+    const now = viewers.get(after.id);
+    // A card dragged somewhere else is still the card this delete left; one
+    // whose contents someone changed is not, and its snapshot is no longer ours.
+    if (!now || !sameValue(now.data, after.data)) return true;
   }
   return false;
 }
@@ -342,14 +379,24 @@ export function undoBatch(
   const restoresPresentation =
     snapshot.viewers.length +
       snapshot.viewerEdges.length +
+      snapshot.changedViewers.length +
       snapshot.bindings.length +
       snapshot.annotations.length >
     0;
+  // The cards an unlink froze go back to what they held before — their own
+  // artifacts, or none — and the restored link above shows the live output
+  // again. Where a person moved one since is left where they put it.
+  const frozenBack = new Map(
+    snapshot.changedViewers.map(({ before, after }) => [after.id, before]),
+  );
   const presentation = restoresPresentation
     ? {
         ...head.presentation,
         nodes: [
-          ...head.presentation.nodes,
+          ...head.presentation.nodes.map((node) => {
+            const before = frozenBack.get(node.id);
+            return before ? { ...node, data: before.data } : node;
+          }),
           ...snapshot.viewers.map((node) => ({ ...node, selected: false })),
         ],
         edges: [...head.presentation.edges, ...snapshot.viewerEdges],
@@ -371,4 +418,50 @@ export function undoBatch(
       annotationIds: snapshot.annotations.map((node) => node.id),
     },
   };
+}
+
+/** The delete notices a canvas delete can report. */
+export type DeleteNoticeKind =
+  | "notice.unlinkedSnapshot"
+  | "notice.removedEmptyPreview"
+  | "notice.deleted"
+  | "notice.deletedPipes";
+
+/**
+ * What one delete is really telling the person, so the toast never claims a
+ * deletion that did not happen. Unlinking a preview that had something to show
+ * kept it; a preview with nothing to show and nothing reading it went with its
+ * link; anything else is the deletion the person asked for.
+ */
+export function deleteNoticeFor(
+  snapshot: DeleteSnapshot,
+  cardIds: readonly string[],
+): { readonly kind: DeleteNoticeKind; readonly count: number } {
+  if (
+    snapshot.cardCount === 0 &&
+    snapshot.changedViewers.length > 0 &&
+    snapshot.edges.length === 0 &&
+    snapshot.origins.length === 0 &&
+    snapshot.changedOrigins.length === 0
+  ) {
+    return {
+      kind: "notice.unlinkedSnapshot",
+      count: snapshot.changedViewers.length,
+    };
+  }
+  if (
+    cardIds.length === 0 &&
+    snapshot.viewers.length > 0 &&
+    snapshot.nodes.length === 0 &&
+    snapshot.agents.length === 0 &&
+    snapshot.annotations.length === 0
+  ) {
+    return {
+      kind: "notice.removedEmptyPreview",
+      count: snapshot.viewers.length,
+    };
+  }
+  return snapshot.cardCount > 0
+    ? { kind: "notice.deleted", count: snapshot.cardCount }
+    : { kind: "notice.deletedPipes", count: snapshot.pipeCount };
 }

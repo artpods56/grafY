@@ -304,6 +304,14 @@ export const shell = {
     one: "Removed {count} connection.",
     other: "Removed {count} connections.",
   },
+  "notice.unlinkedSnapshot": {
+    one: "Unlinked — snapshot kept.",
+    other: "Unlinked {count} previews — snapshots kept.",
+  },
+  "notice.removedEmptyPreview": {
+    one: "Removed empty preview.",
+    other: "Removed {count} empty previews.",
+  },
   "notice.region": "Notifications",
   "notice.dismiss": "Dismiss",
   "notice.dismissNamed": "Dismiss {title}",

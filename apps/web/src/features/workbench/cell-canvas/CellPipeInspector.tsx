@@ -119,6 +119,20 @@ const s = stylex.create({
     borderTopStyle: "solid",
     borderTopColor: tokens.colorDivider,
   },
+  footerWithHint: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: "6px",
+  },
+  footerHint: {
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+    lineHeight: 1.3,
+    overflowWrap: "anywhere",
+  },
+  footerAction: {
+    alignSelf: "flex-end",
+  },
 });
 
 export type CellInspectedPipe =
@@ -133,11 +147,28 @@ export interface CellServicePipePreviewAction {
   readonly onInspect: () => void;
 }
 
+/**
+ * How a viewer feed's remove action reads. Cutting a live output feed keeps
+ * the card's current output as a Project snapshot, so the default is calm; a
+ * card with nothing to keep is removed outright and says so (`destructive`).
+ */
+export interface CellViewerPipeRemoveAction {
+  readonly label: string;
+  readonly hint?: string;
+  readonly destructive?: boolean;
+}
+
+const DEFAULT_VIEWER_REMOVE_LABEL = "Unlink (keep snapshot)";
+const DEFAULT_VIEWER_REMOVE_HINT =
+  "Keeps the current output as a Project snapshot on the canvas (not saved to Library).";
+
 export interface CellPipeInspectorProps {
   pipe: CellInspectedPipe;
   anchor: WorldPoint;
   editable: boolean;
   servicePreview?: CellServicePipePreviewAction | null;
+  /** The viewer feed's remove action; defaults to unlinking and keeping a snapshot. */
+  viewerRemoveAction?: CellViewerPipeRemoveAction | null;
   onClose: () => void;
   onUpdateWorkflowEdge: (edgeId: string, update: WorkflowEdgeUpdate) => void;
   onUpdateOriginCollectionMode: (
@@ -180,6 +211,7 @@ export function CellPipeInspector({
   anchor,
   editable,
   servicePreview = null,
+  viewerRemoveAction = null,
   onClose,
   onUpdateWorkflowEdge,
   onUpdateOriginCollectionMode,
@@ -290,6 +322,7 @@ export function CellPipeInspector({
           <ViewerPipeInspectorBody
             edge={pipe.edge}
             editable={editable}
+            removeAction={viewerRemoveAction}
             onUpdate={onUpdateViewerEdge}
             onRemove={(edgeId) => {
               onRemovePipe(edgeId);
@@ -520,11 +553,13 @@ function OriginPipeInspectorBody({
 function ViewerPipeInspectorBody({
   edge,
   editable,
+  removeAction,
   onUpdate,
   onRemove,
 }: {
   edge: ArtifactViewerEdge;
   editable: boolean;
+  removeAction: CellViewerPipeRemoveAction | null;
   onUpdate: (edgeId: string, update: ArtifactViewerEdgeUpdate) => void;
   onRemove: (edgeId: string) => void;
 }) {
@@ -532,6 +567,13 @@ function ViewerPipeInspectorBody({
     edge.data?.sourcePortName ?? "",
     edge.data?.routeOptions ?? [],
   );
+  const destructive = removeAction?.destructive === true;
+  const removeLabel = removeAction?.label ?? DEFAULT_VIEWER_REMOVE_LABEL;
+  // A destructive action shows only the hint its caller wrote; the default
+  // hint promises a snapshot, which a destructive removal does not keep.
+  const removeHint = destructive
+    ? removeAction?.hint
+    : (removeAction?.hint ?? DEFAULT_VIEWER_REMOVE_HINT);
 
   return (
     <>
@@ -570,14 +612,23 @@ function ViewerPipeInspectorBody({
         </div>
       ) : null}
 
-      <div {...stylex.props(s.footer)}>
+      <div
+        data-viewer-remove-action={destructive ? "destructive" : "keep"}
+        {...stylex.props(s.footer, removeHint ? s.footerWithHint : null)}
+      >
+        {removeHint ? (
+          <span data-viewer-remove-hint="" {...stylex.props(s.footerHint)}>
+            {removeHint}
+          </span>
+        ) : null}
         <Button
           size="xs"
-          variant="danger"
+          variant={destructive ? "danger" : "secondary"}
           disabled={!editable}
+          xstyle={s.footerAction}
           onClick={() => onRemove(edge.id)}
         >
-          Remove link
+          {removeLabel}
         </Button>
       </div>
     </>
