@@ -7,7 +7,8 @@ import { expect, type Locator, type Screen } from "e2e";
  * what the screen shows (the Sync status, the URL) and never on time.
  */
 
-const SAVED_PROJECT_URL = /\/workspaces\/[^/]+\/projects\/[0-9a-f-]{36}$/;
+const SAVED_PROJECT_URL =
+  /\/workspaces\/[^/]+\/projects\/[0-9a-f-]{36}(?:\?.*)?$/;
 
 export interface WorkbenchHandles {
   readonly screen: Screen;
@@ -27,7 +28,8 @@ export async function openNewProject({
 }
 
 /**
- * Add a catalog step from the toolbar and return its canvas card. The
+ * Add a catalog step from the toolbar and return the canvas cards titled
+ * `title` (one, unless the canvas already held some). The
  * empty-canvas starter covers the middle of a new canvas, so the toolbar is the
  * one reliable way in.
  */
@@ -49,13 +51,14 @@ export async function addStep(
     exact: true,
   });
   await search.fill(title);
-  await screen
-    .getByRole("option", { name: new RegExp(`^${title}`) })
-    .dblclick();
   const card = browser
     .locator('[data-cell-card="true"]')
     .filter({ hasText: title });
-  await expect(card).toHaveCount(1);
+  const before = await card.count();
+  await screen
+    .getByRole("option", { name: new RegExp(`^${title}`) })
+    .dblclick();
+  await expect(card).toHaveCount(before + 1);
   return card;
 }
 
@@ -94,4 +97,39 @@ export async function expectRoomCurrent({
 /** The project bar's Run button, which names its count in full ("Run 1 step"). */
 export function projectRunButton(screen: Screen): Locator {
   return screen.getByRole("button", { name: /^Run \d+ steps?$/ });
+}
+
+/** The ids a saved Project's URL carries, and the Workspace's id for the API. */
+export interface SavedProject {
+  readonly workspaceId: string;
+  readonly projectId: string;
+}
+
+/**
+ * Read from the page's own session (cookies included), so a flow can ask the
+ * server what it holds without a second login. GET only: a write goes through
+ * the UI the flow is testing.
+ */
+export async function getJson<T>(browser: Browser, path: string): Promise<T> {
+  return browser.evaluate(async (target: string) => {
+    const response = await fetch(`/api${target}`);
+    if (!response.ok) throw new Error(`GET ${target}: HTTP ${response.status}`);
+    return (await response.json()) as unknown;
+  }, path) as Promise<T>;
+}
+
+/** The open saved Project's ids: its Workspace's id comes from the API, because the URL holds a slug. */
+export async function currentProject(browser: Browser): Promise<SavedProject> {
+  const match = /\/workspaces\/([^/]+)\/projects\/([0-9a-f-]{36})/.exec(
+    await browser.evaluate(() => window.location.pathname),
+  );
+  if (!match?.[1] || !match[2]) throw new Error("No saved Project is open");
+  const slug = match[1];
+  const workspaces = await getJson<readonly { id: string; slug: string }[]>(
+    browser,
+    "/v1/workspaces",
+  );
+  const workspace = workspaces.find((candidate) => candidate.slug === slug);
+  if (!workspace) throw new Error(`No Workspace with slug ${slug}`);
+  return { workspaceId: workspace.id, projectId: match[2] };
 }
