@@ -174,7 +174,13 @@ export function DialogHost({
       </DialogBoundary>
 
       {schemaBuilderConversion ? (
-        <ConvertSchemaBuilderDialog {...schemaBuilderConversion} />
+        <DialogBoundary
+          name="schema builder conversion dialog"
+          open={schemaBuilderConversion.open}
+          onClose={schemaBuilderConversion.onClose}
+        >
+          <ConvertSchemaBuilderDialog {...schemaBuilderConversion} />
+        </DialogBoundary>
       ) : null}
 
       <DialogBoundary

@@ -98,6 +98,7 @@ import { FeedbackControl } from "@/features/workspaces/FeedbackControl";
 import { FlaskConical, SlidersHorizontal } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { ConfirmDialog } from "./dialogs/ConfirmDialog";
+import { DialogBoundary } from "./dialogs/DialogBoundary";
 import { CopyLinkDialog } from "./dialogs/CopyLinkDialog";
 import { ProjectBar } from "./project-bar/ProjectBar";
 import { VersionHistoryDialog } from "./project-bar/VersionHistoryDialog";
@@ -2761,80 +2762,122 @@ function WorkbenchBody({
         </>
       ) : null}
 
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <DialogBoundary
+        name="shortcuts dialog"
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      >
+        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      </DialogBoundary>
       {projectActionDialogs}
       {projectId !== null ? (
-        <VersionHistoryDialog
+        <DialogBoundary
+          name="version history dialog"
           open={versionHistoryOpen}
-          onOpenChange={setVersionHistoryOpen}
-          workspaceId={workspaceId}
-          projectId={projectId}
-          projectName={projectName}
-          head={projectRoom.head}
-          canRestore={
-            canEditProject &&
-            workspace.capabilities.includes("checkpoint_project")
-          }
-          runActive={running || (projectRoom.activeRuns?.length ?? 0) > 0}
-          onRestored={(message) =>
-            showToast({ title: message, type: "success" })
-          }
-        />
+          onClose={() => setVersionHistoryOpen(false)}
+        >
+          <VersionHistoryDialog
+            open={versionHistoryOpen}
+            onOpenChange={setVersionHistoryOpen}
+            workspaceId={workspaceId}
+            projectId={projectId}
+            projectName={projectName}
+            head={projectRoom.head}
+            canRestore={
+              canEditProject &&
+              workspace.capabilities.includes("checkpoint_project")
+            }
+            runActive={running || (projectRoom.activeRuns?.length ?? 0) > 0}
+            onRestored={(message) =>
+              showToast({ title: message, type: "success" })
+            }
+          />
+        </DialogBoundary>
       ) : null}
 
-      <BeforeYouRun
+      <DialogBoundary
+        name="before you run dialog"
         open={preflightOpen}
-        onOpenChange={setPreflightOpen}
-        preflight={runFlow.preflight}
-        compact={compact}
-        onFix={fixBlocker}
-        onRunReady={runReady}
-      />
-      <LargeRunDialog
-        run={largeRun}
-        onConfirm={() => runWorkflow("all")}
-        onOpenChange={(open) => {
-          if (!open) setLargeRun(null);
-        }}
-      />
-      <AddKeyDialog
-        target={addKeyTarget}
-        workspaceId={workspaceId}
-        workspaceName={workspaceCrumbLabel(workspace)}
-        credentials={credentials}
-        canManage={canManageSecrets}
-        onSaved={async (target, saved) => {
-          await refreshCredentialRows();
-          await selectCredential(target.engineNodeId, target.secretName, {
-            mode: "credential",
-            credential_id: saved.id,
-          });
-          showToast({
-            title: t("key.saved", { engine: target.engineTitle }),
-            type: "success",
-          });
-        }}
-        onOpenChange={(open) => {
-          if (!open) setAddKeyTarget(null);
-        }}
-      />
+        onClose={() => setPreflightOpen(false)}
+      >
+        <BeforeYouRun
+          open={preflightOpen}
+          onOpenChange={setPreflightOpen}
+          preflight={runFlow.preflight}
+          compact={compact}
+          onFix={fixBlocker}
+          onRunReady={runReady}
+        />
+      </DialogBoundary>
+      <DialogBoundary
+        name="large run dialog"
+        open={largeRun !== null}
+        onClose={() => setLargeRun(null)}
+      >
+        <LargeRunDialog
+          run={largeRun}
+          onConfirm={() => runWorkflow("all")}
+          onOpenChange={(open) => {
+            if (!open) setLargeRun(null);
+          }}
+        />
+      </DialogBoundary>
+      <DialogBoundary
+        name="add key dialog"
+        open={addKeyTarget !== null}
+        onClose={() => setAddKeyTarget(null)}
+      >
+        <AddKeyDialog
+          target={addKeyTarget}
+          workspaceId={workspaceId}
+          workspaceName={workspaceCrumbLabel(workspace)}
+          credentials={credentials}
+          canManage={canManageSecrets}
+          onSaved={async (target, saved) => {
+            await refreshCredentialRows();
+            await selectCredential(target.engineNodeId, target.secretName, {
+              mode: "credential",
+              credential_id: saved.id,
+            });
+            showToast({
+              title: t("key.saved", { engine: target.engineTitle }),
+              type: "success",
+            });
+          }}
+          onOpenChange={(open) => {
+            if (!open) setAddKeyTarget(null);
+          }}
+        />
+      </DialogBoundary>
 
-      <CopyLinkDialog
-        href={manualCopyHref}
-        workspaceName={workspaceCrumbLabel(workspace)}
+      <DialogBoundary
+        name="copy link dialog"
+        open={manualCopyHref !== null}
         onClose={() => setManualCopyHref(null)}
-      />
-      <ConfirmDialog
+      >
+        <CopyLinkDialog
+          href={manualCopyHref}
+          workspaceName={workspaceCrumbLabel(workspace)}
+          onClose={() => setManualCopyHref(null)}
+        />
+      </DialogBoundary>
+      <DialogBoundary
+        name="leave confirmation"
         open={leaveRequest !== null}
-        title={t("project.leave.leave")}
-        message={t("project.leave.confirm")}
-        confirmLabel={t("project.leave.leave")}
-        cancelLabel={t("project.leave.stay")}
-        onConfirm={() => resolveLeave(true)}
-        onOpenChange={(open) => {
-          if (!open) resolveLeave(false);
-        }}
-      />
+        onClose={() => resolveLeave(false)}
+      >
+        <ConfirmDialog
+          open={leaveRequest !== null}
+          title={t("project.leave.leave")}
+          message={t("project.leave.confirm")}
+          confirmLabel={t("project.leave.leave")}
+          cancelLabel={t("project.leave.stay")}
+          onConfirm={() => resolveLeave(true)}
+          onOpenChange={(open) => {
+            if (!open) resolveLeave(false);
+          }}
+        />
+      </DialogBoundary>
 
       <FeedbackControl workspaceId={workspaceId} />
 
@@ -2866,45 +2909,57 @@ function WorkbenchBody({
         }}
       />
 
-      <AddFilesDialog
-        request={fileDialogs.addFiles}
-        projectName={projectName}
-        folders={libraryTree.data?.folders ?? NO_FOLDERS}
+      <DialogBoundary
+        name="add files dialog"
+        open={fileDialogs.addFiles !== null}
         onClose={fileDialogs.closeAddFiles}
-        onAdd={(choice) => {
-          void uploadFilesOntoCanvas(
-            choice.files,
-            fileDialogs.addFiles?.point ?? null,
-            { layout: choice.layout, folder: choice.folder },
-          );
-        }}
-      />
-      <UseInStepDialog
-        request={fileDialogs.useInStep}
-        context={fileDialogs.useInStepContext}
+      >
+        <AddFilesDialog
+          request={fileDialogs.addFiles}
+          projectName={projectName}
+          folders={libraryTree.data?.folders ?? NO_FOLDERS}
+          onClose={fileDialogs.closeAddFiles}
+          onAdd={(choice) => {
+            void uploadFilesOntoCanvas(
+              choice.files,
+              fileDialogs.addFiles?.point ?? null,
+              { layout: choice.layout, folder: choice.folder },
+            );
+          }}
+        />
+      </DialogBoundary>
+      <DialogBoundary
+        name="use in step dialog"
+        open={fileDialogs.useInStep !== null}
         onClose={fileDialogs.closeUseInStep}
-        onUse={(choice) => {
-          const stepId = canvas.putFilesInStep(choice);
-          if (!stepId) return;
-          toastManager.add(
-            noticeToast({
-              key: noticeKey("authoring", "useInStep", stepId),
-              channel: "authoring",
-              kind: "info",
-              title: t("useIn.done", {
-                step: choice.target.stepTitle,
-                count: choice.added,
+      >
+        <UseInStepDialog
+          request={fileDialogs.useInStep}
+          context={fileDialogs.useInStepContext}
+          onClose={fileDialogs.closeUseInStep}
+          onUse={(choice) => {
+            const stepId = canvas.putFilesInStep(choice);
+            if (!stepId) return;
+            toastManager.add(
+              noticeToast({
+                key: noticeKey("authoring", "useInStep", stepId),
+                channel: "authoring",
+                kind: "info",
+                title: t("useIn.done", {
+                  step: choice.target.stepTitle,
+                  count: choice.added,
+                }),
+                actions: [
+                  {
+                    label: t("run.button.plain"),
+                    onClick: () => runWorkflow("selected", [stepId]),
+                  },
+                ],
               }),
-              actions: [
-                {
-                  label: t("run.button.plain"),
-                  onClick: () => runWorkflow("selected", [stepId]),
-                },
-              ],
-            }),
-          );
-        }}
-      />
+            );
+          }}
+        />
+      </DialogBoundary>
 
       <DialogHost
         workspaceId={workspaceId}
