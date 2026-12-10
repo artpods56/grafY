@@ -197,11 +197,11 @@ export const workspace = {
   "settings.section.mcp": "MCP",
   "settings.mcp.title": "Connect an MCP client",
   "settings.mcp.intro":
-    "Let an AI client such as Claude Code or Codex work in this workspace: find nodes, build and edit projects, run them and read the results.",
-  "settings.mcp.prompt.title": "Let your agent connect itself",
+    "Let an AI client such as Claude Code or Codex work in this workspace: find steps, build and edit projects, run them and read the outputs.",
+  "settings.mcp.prompt.title": "Let your AI client connect itself",
   "settings.mcp.prompt.text":
-    "Copy this prompt and paste it into Claude Code, Codex or any agent that supports MCP. It adds this server for you and checks the connection. The prompt holds no token.",
-  "settings.mcp.prompt.copy": "Copy prompt for your agent",
+    "Copy this prompt and paste it into Claude Code, Codex or any AI client that supports MCP. It adds this server for you and checks the connection. The prompt holds no token.",
+  "settings.mcp.prompt.copy": "Copy prompt for your AI client",
   "settings.mcp.prompt.copied": "Prompt copied",
   "settings.mcp.manual": "Or set it up yourself",
   "settings.mcp.step.token": "1. Create an access token",
@@ -215,7 +215,7 @@ export const workspace = {
   "settings.mcp.client.claude": "Claude Code",
   "settings.mcp.client.codex": "Codex",
   "settings.mcp.client.json": "Other clients",
-  "settings.mcp.hint.claude-code": "Run this in a terminal.",
+  "settings.mcp.hint.claudeCode": "Run this in a terminal.",
   "settings.mcp.hint.codex": "Add this to ~/.codex/config.toml.",
   "settings.mcp.hint.json":
     "Add this to the client's MCP servers file, for example .cursor/mcp.json.",

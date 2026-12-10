@@ -14,6 +14,13 @@ import { workspaceSettingsStyles as settings } from "./workspace-settings.styles
 
 type ClientId = "claude-code" | "codex" | "json";
 
+/** The id is the CLI's name; catalog key segments are lowerCamel. */
+const HINT_KEY = {
+  "claude-code": "claudeCode",
+  codex: "codex",
+  json: "json",
+} as const;
+
 /** The MCP endpoint behind the gateway: the API is served under `/api`. */
 export function mcpEndpoint(origin: string): string {
   return `${origin}${API_BASE}/mcp`;
@@ -228,7 +235,7 @@ export function WorkspaceMcp() {
             ]}
           />
           <p {...stylex.props(settings.muted)}>
-            {t(`settings.mcp.hint.${client}`)}
+            {t(`settings.mcp.hint.${HINT_KEY[client]}`)}
           </p>
           <CopyBlock
             label={t("settings.mcp.copySnippet")}
