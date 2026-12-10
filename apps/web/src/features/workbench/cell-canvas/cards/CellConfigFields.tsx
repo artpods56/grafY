@@ -31,6 +31,13 @@ import {
   type StringListSchemaField,
 } from "../../config-ui/config-schema";
 import { configControlKind } from "../../config-ui/field-footprints";
+import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
+import {
+  suggestDecisionColumnPatch,
+  type PortTableSource,
+  type TableColumnFetchScope,
+} from "../../config-ui/table-columns";
+import { usePortTableColumns } from "../../config-ui/usePortTableColumns";
 import { configShelfPlacements, fieldDenseRows } from "../cell-card-geometry";
 import {
   ADVANCED_SECTION_KEY,
@@ -497,6 +504,16 @@ interface FieldContext {
   connectedPorts?: ConnectedInputPortMap;
   /** Set on the one card that can ask its own family for choices. */
   fieldOptions?: CellFieldOptionsSource;
+  /** Operator id for card-level helpers such as decision column auto-fill. */
+  operatorId?: string;
+  /** Upstream table sources keyed by input port name for column pickers. */
+  tableColumnSources?: Readonly<Record<string, PortTableSource>>;
+  /** Workspace/graph scope for reading upstream table column schemas. */
+  tableColumnScope?: TableColumnFetchScope | null;
+  /** Current top-level field values on this card, for computing auto-fill patches. */
+  currentConfig?: Readonly<Record<string, unknown>>;
+  /** Applies a multi-field column patch (e.g. 1-click Auto-fill). */
+  onAutoFillColumns?: (patch: Record<string, string>) => void;
   /** Unset on a card that cannot be edited. */
   onToggleSection?: ToggleSection;
   readOnly: boolean;
@@ -647,6 +664,81 @@ function ColorControl({
   );
 }
 
+function PortColumnScalarControl({
+  field,
+  value,
+  onChange,
+  readOnly,
+  issue,
+  labelAction,
+  context,
+}: {
+  field: ScalarSchemaField;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  readOnly: boolean;
+  issue?: string;
+  labelAction?: React.ReactNode;
+  context: FieldContext;
+}) {
+  const columnFromPort = field.columnFromPort!;
+  const source = context.tableColumnSources?.[columnFromPort.port];
+  const state = usePortTableColumns(source, context.tableColumnScope ?? null);
+  const autoFillPatch = React.useMemo(() => {
+    if (
+      readOnly ||
+      context.operatorId !== "table.apply_decisions" ||
+      columnFromPort.port !== "items" ||
+      !context.onAutoFillColumns ||
+      state.status !== "ready"
+    ) {
+      return null;
+    }
+    const patch = suggestDecisionColumnPatch(
+      state.columns,
+      context.currentConfig ?? {},
+    );
+    return Object.keys(patch).length > 0 ? patch : null;
+  }, [
+    readOnly,
+    context.operatorId,
+    context.onAutoFillColumns,
+    context.currentConfig,
+    columnFromPort.port,
+    state,
+  ]);
+  return (
+    <ColumnPickerField
+      size="dense"
+      title={fieldDisplayTitle(field)}
+      label={<FieldLabel field={field} issue={issue} />}
+      labelAside={
+        labelAction ? (
+          <span {...stylex.props(s.labelAside)}>{labelAction}</span>
+        ) : undefined
+      }
+      value={value}
+      nullable={field.nullable}
+      placeholder={
+        typeof field.defaultValue === "string" ? field.defaultValue : undefined
+      }
+      minLength={field.minLength}
+      maxLength={field.maxLength}
+      issue={issue}
+      readOnly={readOnly}
+      valueTypes={columnFromPort.valueTypes}
+      state={state}
+      onAutoFill={
+        autoFillPatch && context.onAutoFillColumns
+          ? () => context.onAutoFillColumns?.(autoFillPatch)
+          : undefined
+      }
+      xstyle={s.labelled}
+      onChange={onChange}
+    />
+  );
+}
+
 function ScalarControl({
   field,
   value,
@@ -654,6 +746,7 @@ function ScalarControl({
   readOnly,
   issue,
   fieldOptions,
+  context,
   labelAction,
 }: {
   field: ScalarSchemaField;
@@ -662,6 +755,7 @@ function ScalarControl({
   readOnly: boolean;
   issue?: string;
   fieldOptions?: CellFieldOptionsSource;
+  context: FieldContext;
   /** A control for the right end of the label row (promote to a port). */
   labelAction?: React.ReactNode;
 }) {
@@ -678,6 +772,24 @@ function ScalarControl({
   // An unset value draws as the schema default the run would use.
   const effective = value === undefined ? field.defaultValue : value;
   const kind = configControlKind(field);
+
+  if (
+    field.type === "string" &&
+    field.columnFromPort !== undefined &&
+    !field.enumValues?.length
+  ) {
+    return (
+      <PortColumnScalarControl
+        field={field}
+        value={effective}
+        onChange={onChange}
+        readOnly={readOnly}
+        issue={issue}
+        labelAction={labelAction}
+        context={context}
+      />
+    );
+  }
 
   if (
     field.type === "string" &&
@@ -1834,6 +1946,7 @@ function SchemaFieldControl({
         <ScalarControl
           field={field}
           fieldOptions={context.fieldOptions}
+          context={context}
           labelAction={labelAction}
           {...shared}
         />
@@ -2027,6 +2140,14 @@ export interface CellConfigBandProps {
   connectedPorts?: ConnectedInputPortMap;
   /** Unset on a surface whose fields have no family to ask for choices. */
   fieldOptions?: CellFieldOptionsSource;
+  /** Operator id for card-level config helpers (e.g. decision column auto-fill). */
+  operatorId?: string;
+  /** Upstream table sources keyed by input port name for column pickers. */
+  tableColumnSources?: Readonly<Record<string, PortTableSource>>;
+  /** Workspace/graph scope used to read upstream table column schemas. */
+  tableColumnScope?: TableColumnFetchScope | null;
+  /** Applies a multi-field column patch (e.g. 1-click Auto-fill on `table.apply_decisions`). */
+  onAutoFillColumns?: (patch: Record<string, string>) => void;
   /** The band's top and height on the plate, from the card's layout plan. */
   style: React.CSSProperties;
   /** Unset on a card that cannot be edited: its controls draw disabled. */
@@ -2062,6 +2183,10 @@ export function CellConfigBand({
   sections,
   connectedPorts,
   fieldOptions,
+  operatorId,
+  tableColumnSources,
+  tableColumnScope,
+  onAutoFillColumns,
   style,
   onChange,
   onToggleSection,
@@ -2071,10 +2196,22 @@ export function CellConfigBand({
   onPromote,
 }: CellConfigBandProps) {
   const { placements } = configShelfPlacements(fields);
+  const currentConfig = React.useMemo(() => {
+    const map: Record<string, unknown> = {};
+    for (const entry of fields) {
+      if (entry.schemaField) map[entry.id] = entry.rawValue;
+    }
+    return map;
+  }, [fields]);
   const context: FieldContext = {
     sections,
     connectedPorts,
     fieldOptions,
+    operatorId,
+    tableColumnSources,
+    tableColumnScope,
+    currentConfig,
+    onAutoFillColumns,
     onToggleSection,
     readOnly: onChange === undefined,
   };

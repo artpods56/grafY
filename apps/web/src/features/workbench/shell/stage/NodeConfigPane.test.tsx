@@ -3,6 +3,7 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -10,7 +11,20 @@ import type {
   CredentialVerification,
   NodeSpec,
   Port,
+  TableSchema,
 } from "@/lib/api";
+
+const tableApi = vi.hoisted(() => ({
+  getArtifactTableSchema: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    getArtifactTableSchema: tableApi.getArtifactTableSchema,
+  };
+});
 
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import type { CellSecretInputSpec } from "../../cell-canvas/cell-contracts";
@@ -600,5 +614,114 @@ describe("NodeConfigPane sections", () => {
     expect(row.textContent).toContain("145 pages");
     click(buttonNamed(row, "Open Transcript beside"));
     expect(onOpenOutputBeside).toHaveBeenCalledWith("transcript");
+  });
+
+  it("renders declarative column pickers and 1-click Auto-fill on table.apply_decisions", async () => {
+    const schema: TableSchema = {
+      columns: [
+        { id: "seat_id", title: "Seat ID", value_type: "text" },
+        { id: "seat_name", title: "Seat name", value_type: "text" },
+        { id: "decided_lon", title: "Longitude", value_type: "number" },
+        { id: "decided_lat", title: "Latitude", value_type: "number" },
+      ],
+      total_rows: 145,
+    };
+    tableApi.getArtifactTableSchema.mockResolvedValue(schema);
+    const onConfigChange = vi.fn();
+    const onConfigPatch = vi.fn();
+    const decisionSpec: NodeSpec = {
+      ...spec,
+      operator_id: "table.apply_decisions",
+      title: "Review decisions",
+      inputs: [
+        port({
+          name: "items",
+          title: "Items",
+          required: true,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+      ],
+      outputs: [],
+      config_schema: {
+        type: "object",
+        properties: {
+          key_column: {
+            type: "string",
+            title: "Key column",
+            "x-grafy-column-from-port": { port: "items" },
+          },
+          label_column: {
+            anyOf: [{ type: "string" }, { type: "null" }],
+            title: "Label column",
+            "x-grafy-column-from-port": { port: "items" },
+          },
+          lon_column: {
+            anyOf: [{ type: "string" }, { type: "null" }],
+            title: "Longitude column",
+            "x-grafy-column-from-port": {
+              port: "items",
+              valueTypes: ["number", "integer", "decimal"],
+            },
+          },
+          lat_column: {
+            anyOf: [{ type: "string" }, { type: "null" }],
+            title: "Latitude column",
+            "x-grafy-column-from-port": {
+              port: "items",
+              valueTypes: ["number", "integer", "decimal"],
+            },
+          },
+        },
+      },
+    };
+    const container = mount(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <NodeConfigPane
+          {...paneProps({
+            spec: decisionSpec,
+            title: "Review decisions",
+            config: { key_column: "" },
+            onConfigChange,
+            onConfigPatch,
+            portTableSources: {
+              items: {
+                kind: "origin",
+                artifactId: "tbl-1",
+                sourceLabel: "Matched places",
+              },
+            },
+            tableColumnScope: {
+              workspaceId: "ws-1",
+              projectId: "proj-1",
+              graphId: "graph-1",
+              refreshToken: 0,
+            },
+          })}
+        />
+      </SWRConfig>,
+    );
+
+    await React.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(tableApi.getArtifactTableSchema).toHaveBeenCalledWith(
+      "ws-1",
+      "tbl-1",
+    );
+    const keyRow = container.querySelector('[data-config-field="key_column"]')!;
+    expect(keyRow.querySelector('[role="combobox"]')).not.toBeNull();
+
+    const autoFillButton = container.querySelector<HTMLButtonElement>(
+      "[data-decision-auto-fill]",
+    );
+    expect(autoFillButton).not.toBeNull();
+    click(autoFillButton!);
+    expect(onConfigPatch).toHaveBeenCalledExactlyOnceWith({
+      key_column: "seat_id",
+      lon_column: "decided_lon",
+      lat_column: "decided_lat",
+      label_column: "seat_name",
+    });
   });
 });

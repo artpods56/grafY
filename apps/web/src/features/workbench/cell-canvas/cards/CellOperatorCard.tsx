@@ -2968,6 +2968,10 @@ function CellOperatorCardImpl(props: CellOperatorCardProps) {
           sections={surface.configSections}
           connectedPorts={surface.connectedInputPorts}
           fieldOptions={fieldOptions}
+          operatorId={surface.operatorId}
+          tableColumnSources={surface.tableColumnSources}
+          tableColumnScope={surface.tableColumnScope}
+          onAutoFillColumns={surface.onAutoFillColumns}
           cardId={card.id}
           onPromote={
             onPromoteConfigField

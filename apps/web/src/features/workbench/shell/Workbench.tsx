@@ -693,6 +693,7 @@ function WorkbenchBody({
     workspaceId,
     projectId,
     openGraphId,
+    refreshToken: projectRoom.instancesRevision,
     registry,
     authoredDocument,
     graphSemantics,
@@ -2528,6 +2529,7 @@ function WorkbenchBody({
     canEdit: canEditProject && localAuthoringEnabled,
     canStartRun: canStartRun && !running,
     onConfigChange: updateConfig,
+    onConfigPatch: updateConfigPatch,
     onRunNode: (nodeId) => {
       void runWorkflow("selected", [nodeId]);
     },
