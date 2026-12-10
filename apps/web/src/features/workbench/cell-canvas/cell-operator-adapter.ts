@@ -676,7 +676,39 @@ export function buildOperatorCardsAndSurfaces(
         document.origins,
         inputReasons,
       );
-      return caption ? { ...port, mutedCaption: caption } : port;
+      let nextPort = caption ? { ...port, mutedCaption: caption } : port;
+      if (
+        !caption &&
+        node.operator_id === "table.apply_decisions" &&
+        port.direction === "input" &&
+        port.id === "decisions"
+      ) {
+        const hasEdge = document.edges.some(
+          (edge) =>
+            edge.to_node === node.id &&
+            edge.to_port === "decisions" &&
+            edge.enabled !== false,
+        );
+        const origin = document.origins.find(
+          (entry) => entry.to_node === node.id && entry.to_port === "decisions",
+        );
+        const isCardOrigin =
+          (origin?.source_card_ids?.filter(Boolean).length ?? 0) > 0;
+        if (!hasEdge && !isCardOrigin) {
+          nextPort = origin
+            ? {
+                ...nextPort,
+                helperCaption: "saved",
+                helperTitle: "Auto-managed in Review",
+              }
+            : {
+                ...nextPort,
+                helperCaption: "auto",
+                helperTitle: "Auto-created on first save",
+              };
+        }
+      }
+      return nextPort;
     });
     const groups = built.groups;
     const nextRow = built.nextRow;

@@ -5,6 +5,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef, RunNodeResult } from "@/lib/api";
+import {
+  WorkspaceContextScope,
+  type WorkspaceContextValue,
+} from "@/features/workspaces/workspace-context";
 
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -31,6 +35,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const api = vi.hoisted(() => ({
   callNodeTool: vi.fn(),
   fetchArtifactJsonPayload: vi.fn(),
+  getArtifactTableSchema: vi.fn(),
+  getArtifactTablePage: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -39,6 +45,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     callNodeTool: api.callNodeTool,
     fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+    getArtifactTableSchema: api.getArtifactTableSchema,
+    getArtifactTablePage: api.getArtifactTablePage,
   };
 });
 
@@ -546,5 +554,196 @@ describe("StagePaneHost", () => {
     );
     const trigger = buttonNamed(container, "Run on selection");
     expect(trigger.disabled).toBe(true);
+  });
+
+  it("forwards selection-link interaction context for card and output panes", () => {
+    const selectionInteractionFor = vi.fn().mockReturnValue({
+      outgoingFields: new Set(["seat_id"]),
+      selection: { kind: "key-selection", items: [] },
+      incoming: [],
+      onFieldsChange: vi.fn(),
+      onSelectionChange: vi.fn(),
+      onActivityChange: vi.fn(),
+    });
+    renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({ selectionInteractionFor }),
+      [cardOption],
+    );
+    expect(selectionInteractionFor).toHaveBeenCalledWith({
+      kind: "card",
+      cardId: "card-1",
+    });
+
+    selectionInteractionFor.mockClear();
+    renderHost(
+      { kind: "output", nodeId: "step-1", port: "transcript" },
+      data({
+        selectionInteractionFor,
+        outputOverride: {
+          [stageOutputKey("step-1", "transcript")]: fileRef,
+        },
+      }),
+      [outputOption],
+    );
+    expect(selectionInteractionFor).toHaveBeenCalledWith({
+      kind: "output",
+      nodeId: "step-1",
+      port: "transcript",
+      historyId: undefined,
+    });
+  });
+
+  it("offers Review decisions on a table pane when a decision step reads it, and Start reviewing rows otherwise", () => {
+    api.getArtifactTableSchema.mockResolvedValue({
+      columns: [],
+      total_rows: 0,
+    });
+    api.getArtifactTablePage.mockResolvedValue({
+      columns: [],
+      rows: [],
+      offset: 0,
+      total_rows: 0,
+    });
+    const workspaceScope = {
+      workspace: {
+        id: "workspace",
+        slug: "ws",
+        name: "WS",
+        kind: "personal",
+        role: "owner",
+        capabilities: [],
+      },
+      workspaces: [],
+    } as unknown as WorkspaceContextValue;
+    const tableRef: ArtifactRef = {
+      artifact_id: "table-1",
+      artifact_type: "table.data",
+      schema_version: 1,
+    };
+    const tableArtifactTypes = [
+      { key: { id: "table.data", schema_version: 1 }, preview_kind: "table" },
+    ] as unknown as StagePaneData["artifactTypes"];
+    const decisionNode = {
+      id: "decide-1",
+      position: { x: 0, y: 0 },
+      data: createWorkflowNodeData(
+        nodeSpecFixture({
+          operator_id: "table.apply_decisions",
+          title: "Review decisions",
+          inputs: [
+            artifactPortFixture({
+              name: "items",
+              direction: "input",
+              artifact_type: { id: "table.data", schema_version: 1 },
+            }),
+          ],
+          outputs: [],
+        }),
+      ),
+    };
+    const onOpenDecisionQueue = vi.fn();
+    const onStartTableReview = vi.fn();
+
+    const wiredContainer = mount(
+      <WorkspaceContextScope value={workspaceScope}>
+        <StagePaneProvider
+          value={data({
+            artifactTypes: tableArtifactTypes,
+            nodes: [step, decisionNode],
+            edges: [
+              {
+                id: "e1",
+                source: "step-1",
+                sourcePort: "transcript",
+                target: "decide-1",
+                targetPort: "items",
+                data: {
+                  enabled: true,
+                  collectionMode: "direct",
+                  conversionPath: [],
+                },
+              },
+            ],
+            outputOverride: {
+              [stageOutputKey("step-1", "transcript")]: tableRef,
+            },
+            onOpenDecisionQueue,
+            onStartTableReview,
+          })}
+        >
+          <StagePaneHost
+            pane={{
+              id: "pane-a",
+              source: { kind: "output", nodeId: "step-1", port: "transcript" },
+            }}
+            meta={meta()}
+            options={[outputOption]}
+            openSources={[
+              { kind: "output", nodeId: "step-1", port: "transcript" },
+            ]}
+            onSplit={() => undefined}
+            onClosePane={() => undefined}
+            onToggleMaximize={() => undefined}
+            onSetSource={() => undefined}
+          />
+        </StagePaneProvider>
+      </WorkspaceContextScope>,
+    );
+    const reviewBtn = wiredContainer.querySelector<HTMLButtonElement>(
+      "[data-table-review-decisions]",
+    );
+    expect(reviewBtn).not.toBeNull();
+    expect(reviewBtn?.textContent).toContain("Review decisions");
+    React.act(() => reviewBtn?.click());
+    expect(onOpenDecisionQueue).toHaveBeenCalledWith("decide-1");
+
+    const unwiredContainer = mount(
+      <WorkspaceContextScope value={workspaceScope}>
+        <StagePaneProvider
+          value={data({
+            artifactTypes: tableArtifactTypes,
+            nodes: [step],
+            edges: [],
+            outputOverride: {
+              [stageOutputKey("step-1", "transcript")]: tableRef,
+            },
+            onOpenDecisionQueue,
+            onStartTableReview,
+          })}
+        >
+          <StagePaneHost
+            pane={{
+              id: "pane-a",
+              source: { kind: "output", nodeId: "step-1", port: "transcript" },
+            }}
+            meta={meta()}
+            options={[outputOption]}
+            openSources={[
+              { kind: "output", nodeId: "step-1", port: "transcript" },
+            ]}
+            onSplit={() => undefined}
+            onClosePane={() => undefined}
+            onToggleMaximize={() => undefined}
+            onSetSource={() => undefined}
+          />
+        </StagePaneProvider>
+      </WorkspaceContextScope>,
+    );
+    const startBtn = unwiredContainer.querySelector<HTMLButtonElement>(
+      "[data-table-start-review]",
+    );
+    expect(startBtn).not.toBeNull();
+    expect(startBtn?.textContent).toContain("Start reviewing rows");
+    React.act(() => startBtn?.click());
+    expect(onStartTableReview).toHaveBeenCalledWith(
+      {
+        kind: "output",
+        nodeId: "step-1",
+        port: "transcript",
+        historyId: undefined,
+      },
+      tableRef,
+    );
   });
 });
