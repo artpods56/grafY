@@ -19,6 +19,8 @@ import {
   withAnnotationColor,
   withAnnotationLayout,
   withAnnotationText,
+  withViewerArtifactRef,
+  withViewerArtifactRefs,
   withViewerBindingSaved,
   withViewerEdge,
   withViewerEdgeRoute,
@@ -330,6 +332,71 @@ describe("duplicateArtifactViewers", () => {
       expect(state.edges).toHaveLength(1);
     },
   );
+});
+
+const frozenRef = {
+  artifact_id: "pic",
+  artifact_type: "file.png",
+  schema_version: 1,
+};
+
+it("freezes the shown output onto a card without touching anything else", () => {
+  const state: ArtifactViewerCanvasState = {
+    nodes: [
+      {
+        id: "card",
+        type: ARTIFACT_VIEWER_NODE_TYPE,
+        position: { x: 40, y: 80 },
+        selected: true,
+        data: {
+          layout: { width: 300, bodyHeight: 200, appendixHeight: 0 },
+          mode: "table",
+          title: "Scan",
+        },
+      },
+      viewer("other", { artifactRef: frozenRef }),
+    ],
+    edges: [viewerEdge("edge", "step", "card")],
+    bindings: [],
+    annotations: [],
+  };
+  const frozen = withViewerArtifactRef(state, "card", frozenRef);
+  expect(frozen.nodes[0]?.data).toEqual({
+    layout: { width: 300, bodyHeight: 200, appendixHeight: 0 },
+    mode: "table",
+    title: "Scan",
+    artifactRef: frozenRef,
+  });
+  // The card keeps its place, its selection and its wiring.
+  expect(frozen.nodes[0]?.position).toEqual({ x: 40, y: 80 });
+  expect(frozen.nodes[0]?.selected).toBe(true);
+  expect(frozen.edges).toEqual(state.edges);
+  expect(frozen.nodes[1]).toBe(state.nodes[1]);
+  // A round trip through the saved presentation keeps the frozen artifacts.
+  const reloaded = artifactViewersFromPresentation(
+    presentationFromArtifactViewers(frozen),
+  );
+  expect(reloaded.nodes[0]?.data.artifactRef).toEqual(frozenRef);
+});
+
+it("writes several cards at once and leaves a state nobody changed alone", () => {
+  const state: ArtifactViewerCanvasState = {
+    nodes: [viewer("a"), viewer("b")],
+    edges: [],
+    bindings: [],
+    annotations: [],
+  };
+  const both = withViewerArtifactRefs(state, [
+    { nodeId: "a", artifactRef: frozenRef },
+    { nodeId: "b", artifactRef: null },
+  ]);
+  expect(both.nodes[0]?.data.artifactRef).toEqual(frozenRef);
+  expect(both.nodes[1]?.data.artifactRef).toBeNull();
+  expect(withViewerArtifactRefs(state, [])).toBe(state);
+  // A card that is no longer on the canvas is simply skipped.
+  expect(
+    withViewerArtifactRefs(state, [{ nodeId: "gone", artifactRef: frozenRef }]),
+  ).toBe(state);
 });
 
 it("duplicates interaction bindings only between copied cards", () => {

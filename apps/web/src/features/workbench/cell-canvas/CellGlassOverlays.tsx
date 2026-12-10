@@ -578,7 +578,7 @@ export function CellEdgeSelectorPill({
                 size="2xs"
                 variant="ghost"
                 shape="round"
-                label={`Remove ${attachment.label}`}
+                label={attachment.removeLabel ?? "Remove connection"}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();

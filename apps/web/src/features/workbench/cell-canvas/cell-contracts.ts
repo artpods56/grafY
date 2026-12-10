@@ -71,6 +71,8 @@ export interface CellPipeAttachment {
   color: string;
   enabled: boolean;
   isDocked: boolean;
+  /** The remove control's label and tooltip; the pill falls back to "Remove connection". */
+  removeLabel?: string;
 }
 
 export interface CellSelectionSnapshot {

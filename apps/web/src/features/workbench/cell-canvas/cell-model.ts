@@ -170,6 +170,11 @@ export interface CellPipeModel {
   /** Port label fallback shown on hover/selection when no projection/conversion label exists. */
   sourcePortLabel?: string;
   incompatible?: boolean;
+  /**
+   * What the pipe's remove control says. It names the connection being cut,
+   * never the port: "Remove decisions" reads as deleting the data.
+   */
+  removeLabel?: string;
 }
 
 export interface CellGraph {

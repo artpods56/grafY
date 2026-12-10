@@ -15,6 +15,7 @@ import {
   cardArtifactRefs,
   declaredArtifactContentType,
   isImageArtifact,
+  type ArtifactCardValue,
 } from "../artifacts/artifact-card";
 import type { PdfPageInfoState } from "../artifacts/use-pdf-page-infos";
 import { artifactTypeKey } from "../artifacts/artifact-type-key";
@@ -30,6 +31,7 @@ import {
   type ArtifactViewerCanvasState,
   type ArtifactViewerEdge,
   type ArtifactViewerNode,
+  type CanvasWorkflowNode,
   type GraphPresentation,
 } from "../artifacts/artifact-viewer";
 import {
@@ -57,6 +59,7 @@ import type {
   CellCardMove,
   CellConnectionEnds,
 } from "../cell-canvas/CellCanvas";
+import type { CellViewerPipeRemoveAction } from "../cell-canvas/CellPipeInspector";
 import type { TableColumnFetchScope } from "../config-ui/table-columns";
 import type {
   ArtifactCardSurfaceData,
@@ -1160,14 +1163,26 @@ export function buildWorkbenchCellScene({
         incompatible: Boolean(edge.data?.compatibilityIssues?.length),
       });
     }
+    const viewerState = {
+      nodes: artifactViewerNodes ?? [],
+      edges: artifactViewerEdges ?? [],
+    };
     for (const edge of artifactViewerEdges ?? []) {
       const projection = edge.data?.projection;
+      const effect = classifyViewerEdgeRemoval(
+        edge,
+        document,
+        viewerState,
+        artifactOriginEdges ?? [],
+        nodes,
+      );
       pipeMetadataById.set(edge.id, {
         projectionLabel: projection
           ? (edge.data?.projectionTitle ?? projection.path.join("."))
           : null,
         conversionLabel: null,
         sourcePortLabel: edge.data?.sourcePortName,
+        removeLabel: viewerRemoveActionFor(effect).label,
       });
     }
   }
@@ -1378,6 +1393,118 @@ export function partitionCellMoves(
   };
 }
 
+/**
+ * What removing one output-preview feed (`Step output -> artifact card`) does
+ * to the card it fed. The card is presentation, so the answer decides between
+ * three honest outcomes: keep the picture the person was looking at, take away
+ * a card that had nothing to show, or leave the card to the wiring below it.
+ */
+export type ViewerEdgeUnlinkEffect =
+  | {
+      readonly kind: "freeze-snapshot";
+      readonly viewerId: string;
+      readonly artifactRef: ArtifactCardValue;
+    }
+  | { readonly kind: "remove-empty-preview"; readonly viewerId: string }
+  | { readonly kind: "unlink-only"; readonly viewerId: string };
+
+/**
+ * The connection-accurate tooltip and inspector copy for removing one viewer
+ * feed edge, matching the exact effect `classifyViewerEdgeRemoval` predicts.
+ */
+export function viewerRemoveActionFor(
+  effect: ViewerEdgeUnlinkEffect,
+): CellViewerPipeRemoveAction {
+  switch (effect.kind) {
+    case "freeze-snapshot":
+      return {
+        label: "Unlink (keep snapshot)",
+        hint: "Keeps the current output as a Project snapshot on the canvas (not saved to Library).",
+        destructive: false,
+      };
+    case "remove-empty-preview":
+      return {
+        label: "Remove empty preview",
+        hint: "No output yet — removes this empty preview card.",
+        destructive: true,
+      };
+    case "unlink-only":
+      return {
+        label: "Unlink preview",
+        hint: "Disconnects this output link while keeping the card.",
+        destructive: false,
+      };
+  }
+}
+
+/**
+ * The effect of cutting one preview feed, read from the same canonical resolver
+ * the card paints with, so the frozen snapshot is exactly what was on screen.
+ *
+ * A card that shows something keeps it; a card that already carries one is never
+ * overwritten; a card the graph still reads from stays; only a card left with
+ * nothing to show and nothing downstream goes with its link.
+ */
+export function classifyViewerEdgeRemoval(
+  edge: ArtifactViewerEdge,
+  document: AuthoredGraphDocument,
+  artifactViewers: {
+    readonly nodes: readonly ArtifactViewerNode[];
+    readonly edges: readonly ArtifactViewerEdge[];
+  },
+  artifactOriginEdges: readonly Pick<
+    ArtifactOriginEdge,
+    "id" | "source" | "target" | "data"
+  >[],
+  nodes: readonly CanvasWorkflowNode[],
+  options?: {
+    readonly removedCardIds?: ReadonlySet<string>;
+    readonly removedPipeIds?: ReadonlySet<string>;
+  },
+): ViewerEdgeUnlinkEffect {
+  const card = artifactViewers.nodes.find((node) => node.id === edge.target);
+  if (!card) return { kind: "unlink-only", viewerId: edge.target };
+
+  const resolved = artifactCardConnectionValue(
+    card,
+    artifactViewers.edges,
+    nodes,
+  );
+  if (resolved && cardArtifactRefs(resolved).length > 0) {
+    return {
+      kind: "freeze-snapshot",
+      viewerId: card.id,
+      artifactRef: resolved,
+    };
+  }
+  // A card that already holds its own artifacts keeps them: unlinking the live
+  // feed falls back to what it carried, it never discards it.
+  if (cardArtifactRefs(card.data.artifactRef).length > 0) {
+    return { kind: "unlink-only", viewerId: card.id };
+  }
+  // Anything still reading from the card needs it to stay where it is.
+  const hasDownstreamOrigin = artifactOriginEdges.some(
+    (originEdge) =>
+      originEdge.source === card.id &&
+      !options?.removedPipeIds?.has(originEdge.id) &&
+      !options?.removedCardIds?.has(originEdge.target),
+  );
+  if (hasDownstreamOrigin) return { kind: "unlink-only", viewerId: card.id };
+  for (const origin of document.origins) {
+    if (options?.removedCardIds?.has(origin.to_node)) continue;
+    if (origin.source_card_ids?.includes(card.id) ?? false) {
+      return { kind: "unlink-only", viewerId: card.id };
+    }
+  }
+  return { kind: "remove-empty-preview", viewerId: card.id };
+}
+
+/** A card whose shown output the removal froze onto `data.artifactRef`. */
+export interface FrozenViewer {
+  readonly id: string;
+  readonly artifactRef: ArtifactCardValue;
+}
+
 export function partitionCellRemovals(
   cardIds: readonly string[],
   pipeIds: readonly string[],
@@ -1387,6 +1514,7 @@ export function partitionCellRemovals(
     ArtifactOriginEdge,
     "id" | "source" | "target" | "data"
   >[] = [],
+  nodes: readonly CanvasWorkflowNode[] = [],
 ) {
   const cards = new Set(cardIds);
   const pipes = new Set(pipeIds);
@@ -1421,6 +1549,39 @@ export function partitionCellRemovals(
     const sources = removedOriginSources.get(origin.id);
     return sources ? changeOriginCardReferences(origin, sources) : [];
   });
+
+  // An unlink of a preview feed is not a deletion of the card, but it does end
+  // what the card was showing, so each cut feed decides the card's fate.
+  const frozen = new Map<string, ArtifactCardValue>();
+  const removedEmptyPreviewViewerIds: string[] = [];
+  for (const edge of artifactViewers.edges) {
+    if (!pipes.has(edge.id) || cards.has(edge.target)) continue;
+    const effect = classifyViewerEdgeRemoval(
+      edge,
+      document,
+      artifactViewers,
+      artifactOriginEdges,
+      nodes,
+      { removedCardIds: cards, removedPipeIds: pipes },
+    );
+    if (effect.kind === "freeze-snapshot") {
+      if (!frozen.has(effect.viewerId)) {
+        frozen.set(effect.viewerId, effect.artifactRef);
+      }
+    } else if (effect.kind === "remove-empty-preview") {
+      if (!removedViewerIds.includes(effect.viewerId)) {
+        removedViewerIds.push(effect.viewerId);
+      }
+      if (!removedEmptyPreviewViewerIds.includes(effect.viewerId)) {
+        removedEmptyPreviewViewerIds.push(effect.viewerId);
+      }
+    }
+  }
+
+  const frozenViewers: FrozenViewer[] = [...frozen.entries()].map(
+    ([id, artifactRef]) => ({ id, artifactRef }),
+  );
+
   return {
     graphCommands: [
       ...graphCommandsFromCellDeleteForDocument(document, cardIds, pipeIds),
@@ -1430,6 +1591,8 @@ export function partitionCellRemovals(
     removedViewerIds,
     removedAnnotationIds,
     removedViewerEdgeIds,
+    frozenViewers,
+    removedEmptyPreviewViewerIds,
   };
 }
 
