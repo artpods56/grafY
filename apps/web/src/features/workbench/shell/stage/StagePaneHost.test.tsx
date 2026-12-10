@@ -84,6 +84,26 @@ function mount(element: React.ReactElement): HTMLElement {
   return container;
 }
 
+/**
+ * Rests the pointer on `target` the way a mouse does, then lets `ms` of real
+ * time pass so a chrome tooltip's open delay elapses.
+ */
+async function restPointerOn(target: Element, ms: number): Promise<void> {
+  await React.act(async () => {
+    target.dispatchEvent(
+      new PointerEvent("pointerenter", {
+        bubbles: false,
+        pointerType: "mouse",
+      }),
+    );
+    target.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+  });
+  await React.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
 const fileRef: ArtifactRef = {
   artifact_id: "art-1",
   artifact_type: "file.bin",
@@ -622,7 +642,7 @@ describe("StagePaneHost", () => {
     });
   });
 
-  it("offers Review decisions on a table pane when a decision step reads it, and Start reviewing rows otherwise", () => {
+  it("offers Review decisions on a table pane when a decision step reads it, and Start reviewing rows otherwise", async () => {
     api.getArtifactTableSchema.mockResolvedValue({
       columns: [],
       total_rows: 0,
@@ -658,7 +678,7 @@ describe("StagePaneHost", () => {
       data: createWorkflowNodeData(
         nodeSpecFixture({
           operator_id: "table.apply_decisions",
-          title: "Review decisions",
+          title: "Check seats",
           inputs: [
             artifactPortFixture({
               name: "items",
@@ -726,6 +746,11 @@ describe("StagePaneHost", () => {
     React.act(() => reviewBtn?.click());
     expect(onOpenDecisionQueue).toHaveBeenCalledWith("decide-1");
 
+    await restPointerOn(reviewBtn as Element, 650);
+    expect(document.body.textContent).toContain(
+      'Opens "Check seats", the review step reading this table',
+    );
+
     const unwiredContainer = mount(
       <WorkspaceContextScope value={workspaceScope}>
         <StagePaneProvider
@@ -772,6 +797,11 @@ describe("StagePaneHost", () => {
         historyId: undefined,
       },
       tableRef,
+    );
+
+    await restPointerOn(startBtn as Element, 650);
+    expect(document.body.textContent).toContain(
+      "Adds a review step that reads this table and opens it",
     );
   });
 });

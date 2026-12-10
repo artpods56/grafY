@@ -6,6 +6,7 @@ import { ChevronDown, ListChecks } from "lucide-react";
 import useSWR from "swr";
 
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
   getArtifactTableSchema,
   type ArtifactPreviewKind,
@@ -484,34 +485,50 @@ function TableReviewChrome({
     [data.edges, data.nodes, data.origins, data.viewerEdges, source],
   );
   const { onOpenDecisionQueue, onStartTableReview, canEdit } = data;
+  const existingDecisionTitle = React.useMemo(
+    () =>
+      data.nodes.find((node) => node.id === existingDecisionNodeId)?.data.spec
+        .title,
+    [data.nodes, existingDecisionNodeId],
+  );
   const slots = React.useMemo<PaneChromeSlots | null>(() => {
     if (existingDecisionNodeId && onOpenDecisionQueue) {
       return {
         headerTools: (
-          <Button
-            size="xs"
-            variant="ghost"
-            data-table-review-decisions=""
-            onClick={() => onOpenDecisionQueue(existingDecisionNodeId)}
+          <Tooltip
+            label={
+              existingDecisionTitle
+                ? `Opens "${existingDecisionTitle}", the review step reading this table`
+                : "Opens the review step reading this table"
+            }
           >
-            <ListChecks size={13} aria-hidden="true" />
-            Review decisions
-          </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              data-table-review-decisions=""
+              onClick={() => onOpenDecisionQueue(existingDecisionNodeId)}
+            >
+              <ListChecks size={13} aria-hidden="true" />
+              Review decisions
+            </Button>
+          </Tooltip>
         ),
       };
     }
     if (canEdit && onStartTableReview) {
       return {
         headerTools: (
-          <Button
-            size="xs"
-            variant="ghost"
-            data-table-start-review=""
-            onClick={() => onStartTableReview(source, artifact)}
-          >
-            <ListChecks size={13} aria-hidden="true" />
-            Start reviewing rows…
-          </Button>
+          <Tooltip label="Adds a review step that reads this table and opens it">
+            <Button
+              size="xs"
+              variant="ghost"
+              data-table-start-review=""
+              onClick={() => onStartTableReview(source, artifact)}
+            >
+              <ListChecks size={13} aria-hidden="true" />
+              Start reviewing rows…
+            </Button>
+          </Tooltip>
         ),
       };
     }
@@ -520,6 +537,7 @@ function TableReviewChrome({
     artifact,
     canEdit,
     existingDecisionNodeId,
+    existingDecisionTitle,
     onOpenDecisionQueue,
     onStartTableReview,
     source,
