@@ -56,7 +56,6 @@ test("rename, file, star, duplicate, archive and delete a Project", async ({
   await view.getByRole("radio", { name: "Starred" }).click();
   await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
   await view.getByRole("radio", { name: "All" }).click();
-
   // The rename, folder and star are saved on the server, not only on screen.
   await app.open(projects);
   await view.getByRole("radio", { name: "All" }).click();

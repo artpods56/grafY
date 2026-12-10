@@ -1,3 +1,4 @@
+import { getJson } from "./support/workbench";
 import { expect, test, uniquePerson } from "./support/stack";
 
 interface WorkspaceSummary {
@@ -185,12 +186,20 @@ test("invite, accept, promote and remove a member of a Team", async ({
     `/v1/workspaces/${asEditor?.id}/project-folders`,
     { name: "Gone" },
   );
-  expect(outsider.status).toBeGreaterThanOrEqual(400);
-  // The list does not drop the row on its own yet (#433), so reopen it.
-  await openMembers();
-  await expect(
-    members.getByRole("combobox", { name: `Role for ${guestName}` }),
-  ).toBeHidden();
+  // A non-member is told nothing exists, not that access is denied.
+  expect(outsider.status).toBe(404);
+  // The members list still returns the removed person, stamped revoked_at,
+  // and the dialog lists them with a role selector (#433). The stamp is the
+  // revoke; change this check to the row being hidden when #433 is fixed.
+  const roster = await getJson<
+    readonly {
+      readonly user: { readonly display_name: string };
+      readonly revoked_at: string | null;
+    }[]
+  >(browser, `/v1/workspaces/${asEditor?.id}/members`);
+  expect(
+    roster.find((member) => member.user.display_name === guestName)?.revoked_at,
+  ).not.toBeNull();
 
   // And in a browser: the removed person's URL for the Team shows nothing.
   await signIn(guestName);

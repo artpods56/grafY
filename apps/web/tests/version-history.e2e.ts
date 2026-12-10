@@ -96,9 +96,9 @@ test("restore an earlier version of a Project", async ({
   const download = await browser.waitForDownload(() =>
     history.getByRole("button", { name: "Download this version" }).tap(),
   );
-  expect(
-    JSON.parse(await readFile(download.absolutePath, "utf8")),
-  ).toBeTruthy();
+  const exported = await readFile(download.absolutePath, "utf8");
+  expect(JSON.parse(exported)).toBeTruthy();
+  expect(exported).toContain("first draft");
 
   // Restore asks first; the current version is saved before it is replaced.
   await history.getByRole("button", { name: "Restore this version" }).click();
