@@ -293,11 +293,23 @@ function selectBaseRow(
   return first;
 }
 
+/**
+ * An unsaved adjustment — a candidate picked, a field edited, a pin moved, a
+ * note written — is work in hand on a record nobody has settled yet. It keeps
+ * the record in the pending queue, so the person can finish reviewing it;
+ * only a settled record (approved, rejected) or a saved one leaves. A saved
+ * decision is presented merged (`RecordDecision`), a never-saved draft as
+ * itself (`RecordDraft`), which is how the two are told apart here.
+ */
 function bucketOf(
   item: DecisionQueueItem,
 ): "pending" | "verified" | "rejected" {
-  if (item.decision?.status === "rejected") return "rejected";
-  if (item.decision || item.autoResolved) return "verified";
+  const decision = item.decision;
+  if (decision?.status === "rejected") return "rejected";
+  if (decision && "dirty" in decision && decision.status !== "approved") {
+    return "pending";
+  }
+  if (decision || item.autoResolved) return "verified";
   return "pending";
 }
 

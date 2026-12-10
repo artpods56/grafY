@@ -394,6 +394,41 @@ describe("useDecisionQueueSession", () => {
     expect(harness.session().activeIndex).toBe(0);
   });
 
+  it("keeps the record in hand while it is being edited, and moves on only when it is settled", async () => {
+    const harness = await mount({ decisionsId: null });
+    expect(harness.session().activeItem?.key).toBe("a");
+
+    // An unsaved edit is work in hand, not a decision: the record stays in
+    // the pending queue and under the person's hands, so a field, a note and
+    // a pin can all be set on the same record.
+    await React.act(async () => {
+      harness.session().editField("name", "Alpha edited");
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(harness.session().counts.pending).toBe(2);
+    expect(harness.session().dirtyCount).toBe(1);
+
+    await React.act(async () => {
+      harness.session().setNote("check the northern pin");
+      harness.session().moveOrDropPin(21, 22);
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().activeItem?.isDirty).toBe(true);
+
+    // Approve settles the record, so the queue moves on to the next one.
+    await React.act(async () => {
+      harness.session().approveAndNext();
+    });
+    expect(harness.session().activeItem?.key).toBe("b");
+    expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
+      "b",
+    ]);
+  });
+
   it("moves the selection with the filter, and off it when the filter is empty", async () => {
     publish("dec-1", {
       a: decision("a", { basedOnHash: hashA, lon: 11, lat: 12 }),

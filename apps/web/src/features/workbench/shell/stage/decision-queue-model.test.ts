@@ -316,6 +316,72 @@ describe("buildDecisionQueueRows", () => {
     ).toEqual(["human"]);
   });
 
+  it("keeps an unsaved adjustment in the pending queue until it is settled or saved", () => {
+    const rows = [
+      { seat_id: "picked", name: "Picked", longitude: 1, latitude: 2 },
+      { seat_id: "edited", name: "Edited", longitude: 3, latitude: 4 },
+      { seat_id: "approved", name: "Approved", longitude: 5, latitude: 6 },
+      { seat_id: "refused", name: "Refused", longitude: 7, latitude: 8 },
+      { seat_id: "saved", name: "Saved", longitude: 9, latitude: 10 },
+      { seat_id: "untouched", name: "Untouched", longitude: 11, latitude: 12 },
+    ];
+    const rowByKey = (key: string) => {
+      const row = rows.find((entry) => entry.seat_id === key);
+      if (!row) throw new Error(`missing row ${key}`);
+      return row;
+    };
+    const drafts: Record<string, RecordDraft> = {};
+    for (const [key, status] of [
+      ["picked", "picked"],
+      ["edited", "edited"],
+      ["approved", "approved"],
+      ["refused", "rejected"],
+    ] as const) {
+      drafts[key] = {
+        key,
+        status,
+        pickedCandidate: null,
+        lon: null,
+        lat: null,
+        note: null,
+        fieldOverrides: {},
+        basedOnHash: computeRowSnapshotHash([rowByKey(key)]),
+        dirty: true,
+      };
+    }
+    const queue = buildDecisionQueueRows(
+      table(rows),
+      config(),
+      state({
+        committed: {
+          saved: decision("saved", {
+            basedOnHash: computeRowSnapshotHash([rowByKey("saved")]),
+          }),
+        },
+        drafts,
+      }),
+    );
+
+    // A candidate picked or a field edited is work in hand, so the record
+    // stays where the person can keep reviewing it.
+    expect(queue.counts).toEqual({
+      pending: 3,
+      verified: 2,
+      rejected: 1,
+      newData: 0,
+      all: 6,
+    });
+    expect(
+      filterItems(queue.items, "pending", "").map((item) => item.key),
+    ).toEqual(["picked", "edited", "untouched"]);
+    expect(
+      filterItems(queue.items, "verified", "").map((item) => item.key),
+    ).toEqual(["approved", "saved"]);
+    expect(
+      filterItems(queue.items, "rejected", "").map((item) => item.key),
+    ).toEqual(["refused"]);
+  });
+
   it("flags a hash mismatch, a rejection, and decisions whose key left the table", () => {
     const row = { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 };
     const current = computeRowSnapshotHash([row]);
