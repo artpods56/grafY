@@ -13,7 +13,8 @@ export default {
       app: { url },
     },
   ],
-  tests: "tests/core-flow.e2e.ts",
+  // Every flow on the desktop target. The phone flow has its own config.
+  tests: ["tests/**/*.e2e.ts", "!tests/*-phone.e2e.ts"],
   workers: 1,
   retries: 0,
   timeout: 300_000,

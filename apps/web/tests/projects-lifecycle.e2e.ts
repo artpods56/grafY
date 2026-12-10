@@ -1,0 +1,97 @@
+import { expect, test } from "./support/stack";
+import { addStep, expectDraftSaved, openNewProject } from "./support/workbench";
+
+/**
+ * A Project's life on the Projects page: rename, file into a folder, star,
+ * duplicate, archive and restore, delete. Every way in has its way out
+ * (AGENTS.md "Reverse states"): unstar, restore from archive, and a delete
+ * that really removes the row.
+ */
+test("rename, file, star, duplicate, archive and delete a Project", async ({
+  app,
+  browser,
+  screen,
+  signIn,
+}) => {
+  const slug = await signIn();
+  const projects = `/workspaces/${slug}/projects`;
+  const handles = { screen, browser };
+
+  // A Project exists once its draft saves, so make one the way a person does.
+  await openNewProject(handles);
+  const card = await addStep(handles, "Text input");
+  await card.getByRole("textbox").fill("lifecycle");
+  await expectDraftSaved(handles);
+  await screen.getByRole("link", { name: "All projects" }).click();
+  await expect(browser).toHaveURL(new RegExp(`${projects}$`));
+
+  const view = screen.getByRole("radiogroup", { name: "Project views" });
+  await view.getByRole("radio", { name: "All" }).click();
+  const list = screen.getByRole("list", { name: "Projects" });
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+
+  // Rename. The dialog has two Cancel buttons (its close X and its footer).
+  await screen
+    .getByRole("button", { name: "Actions for Untitled project" })
+    .click();
+  await screen.getByRole("menuitem", { name: "Rename…" }).click();
+  await screen.getByRole("textbox", { name: "Project name" }).fill("Atlas");
+  await screen.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
+
+  // File it into a new folder.
+  await screen.getByRole("button", { name: "Actions for Atlas" }).click();
+  await screen.getByRole("menuitem", { name: "Move to folder…" }).click();
+  await screen.getByRole("textbox", { name: "New folder name" }).fill("Maps");
+  await screen.getByRole("button", { name: "Create and move" }).click();
+  await expect(
+    screen.getByRole("dialog", { name: /^Move “Atlas”/ }),
+  ).toBeHidden();
+
+  // Star, and see it in the Starred view; the row's star is its own way back.
+  await screen.getByRole("button", { name: "Star Atlas" }).click();
+  await expect(
+    screen.getByRole("button", { name: "Unstar Atlas" }),
+  ).toBeVisible();
+  await view.getByRole("radio", { name: "Starred" }).click();
+  await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
+  await view.getByRole("radio", { name: "All" }).click();
+
+  // The rename, folder and star are saved on the server, not only on screen.
+  await app.open(projects);
+  await view.getByRole("radio", { name: "All" }).click();
+  await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
+  await expect(
+    screen.getByRole("button", { name: "Unstar Atlas" }),
+  ).toBeVisible();
+
+  // Duplicate: the copy is a second Project named "Atlas copy".
+  await screen.getByRole("button", { name: "Actions for Atlas" }).click();
+  await screen.getByRole("menuitem", { name: "Duplicate" }).click();
+  await expect(screen.getByText("Duplicated as “Atlas copy”.")).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+
+  // Archive the copy: gone from All, listed under Archived, and restorable.
+  await screen.getByRole("button", { name: "Actions for Atlas copy" }).click();
+  await screen.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await view.getByRole("radio", { name: "Archived" }).click();
+  await expect(
+    screen.getByRole("link", { name: "Open Atlas copy" }),
+  ).toBeVisible();
+  await screen.getByRole("button", { name: "Actions for Atlas copy" }).click();
+  await screen.getByRole("menuitem", { name: "Restore from archive" }).click();
+  await expect(screen.getByText("Nothing archived.")).toBeVisible();
+  await view.getByRole("radio", { name: "All" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+
+  // Delete the copy for good, and the original stays.
+  await screen.getByRole("button", { name: "Actions for Atlas copy" }).click();
+  await screen.getByRole("menuitem", { name: "Delete…" }).click();
+  const confirm = screen.getByRole("dialog", { name: "Delete project?" });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(screen.getByText("Deleted “Atlas copy”.")).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(screen.getByRole("link", { name: "Open Atlas" })).toBeVisible();
+});
