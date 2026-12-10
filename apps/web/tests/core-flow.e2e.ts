@@ -1,5 +1,13 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
+import {
+  addStep,
+  expectDraftSaved,
+  expectRoomCurrent,
+  openNewProject,
+  projectRunButton,
+  syncStatus as sync,
+} from "./support/workbench";
 
 test("sign in, create a Graph, and run after a live edit", async ({
   app,
@@ -15,12 +23,8 @@ test("sign in, create a Graph, and run after a live edit", async ({
   await expect(accountMenu).toContainText("dev@grafy.local");
   await accountMenu.press("Escape");
 
-  // The header and the empty state both offer New project.
-  await screen.getByRole("button", { name: "New project" }).first().click();
-  await expect(browser).toHaveURL(/\/workspaces\/[^/]+\/projects\/new$/, {
-    timeout: 120_000,
-  });
-  await expect(screen.getByRole("button", { name: "Zoom in" })).toBeVisible();
+  const handles = { screen, browser };
+  await openNewProject(handles);
   const workbenchTouchAction = await browser.evaluate(() => {
     const zoomControls = document.querySelector(
       '[aria-label="Canvas zoom controls"]',
@@ -33,40 +37,21 @@ test("sign in, create a Graph, and run after a live edit", async ({
   const canvasActions = screen.getByRole("complementary", {
     name: "Canvas actions",
   });
-  const addNode = canvasActions.getByRole("button", {
-    name: "Add step",
-    exact: true,
-  });
-  await expect(addNode).toBeVisible();
+  // The toolbar must be drawn before an absent button means anything.
+  await expect(
+    canvasActions.getByRole("button", { name: "Add step", exact: true }),
+  ).toBeVisible();
   await expect(
     canvasActions.getByRole("button", { name: "Add Agent", exact: true }),
   ).toHaveCount(0);
-  // The empty-canvas starter covers the middle of a new canvas, so add the
-  // step from the toolbar.
-  await addNode.click();
-  const search = screen.getByRole("textbox", {
-    name: "Search steps",
-    exact: true,
-  });
-  await search.fill("Text input");
-  await screen.getByRole("option", { name: /^Text input/ }).dblclick();
-  const node = browser
-    .locator('[data-cell-card="true"]')
-    .filter({ hasText: "Text input" });
-  await expect(node).toHaveCount(1);
+  const node = await addStep(handles, "Text input");
   await node.getByRole("textbox").fill("Hello from e2e");
   // The draft saves itself a second after the edit, with no name prompt.
-  await expect(browser).toHaveURL(
-    /\/workspaces\/[^/]+\/projects\/[0-9a-f-]{36}$/,
-  );
-  const syncStatus = screen.getByRole("status", { name: "Sync status" });
-  await expect(syncStatus).toHaveText(/Saved/);
+  await expectDraftSaved(handles);
+  const syncStatus = sync(screen);
 
   // Saving opens the Project's live room, which drops the selection as it loads.
-  await expect(
-    browser.locator('[role="status"]').filter({ hasText: "Graph current" }),
-  ).toHaveCount(1);
-  await expect(screen.getByRole("button", { name: /^Graph: / })).toBeVisible();
+  await expectRoomCurrent(handles);
   const sectionSelection = await browser.evaluate(() => {
     const section = document.querySelector('section[aria-label="Canvas"]');
     return section ? getComputedStyle(section).userSelect : null;
@@ -96,9 +81,7 @@ test("sign in, create a Graph, and run after a live edit", async ({
   await expect(syncStatus).toHaveText(/Saved/);
   // The project bar's Run names its count in full; the anchored pattern never
   // matches the card's own "Run Text input".
-  await expect(
-    screen.getByRole("button", { name: /^Run \d+ steps?$/ }),
-  ).toBeEnabled();
+  await expect(projectRunButton(screen)).toBeEnabled();
   await run.click();
   await expect(
     node.getByRole("status", { name: "Text input done", exact: true }),

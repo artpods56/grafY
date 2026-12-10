@@ -12,10 +12,32 @@ bun run --cwd apps/web test:e2e
 The web engine downloads Chromium on its first run. On Linux, install browser
 system libraries with `cd apps/web && bun --bun run e2e-web install chromium --with-deps`.
 
-The single test signs in through the API's dev login, creates and saves a
-Project with a Graph, adds a builtin Text input, runs it, and checks its
-successful execution status. No model, provider login, API key, or agent step is
-configured.
+The flows under `apps/web/tests/*.e2e.ts` run on one disposable stack. None
+configures a model, a provider login, an API key, or an agent step:
+
+| File | What it covers |
+| --- | --- |
+| `core-flow.e2e.ts` | Sign in through the SSO button, create and save a Project, add a Text input, run after a live edit, open Review of the output. |
+| `projects-lifecycle.e2e.ts` | Rename, file into a folder, star, duplicate, archive and restore, and delete a Project on the Projects page. |
+| `team-members.e2e.ts` | Create a Team, invite a second person, cancel, invite again, accept as viewer, promote to editor, remove; the server's answer is checked after each state. |
+| `table-pipeline.e2e.ts` | Upload a CSV, read it as a table, run, read the Table in Review, download it as CSV. |
+| `version-history.e2e.ts` | Cut two versions, open Version history, download one, restore the oldest, and check history only grew. |
+| `core-flow-phone.e2e.ts` | The core flow at 390×844 (`test:e2e:phone`, its own config). |
+
+Each flow signs in as its own dev-login user (`/api/v1/auth/oidc/login?as=<name>`),
+so flows share a stack without sharing data and run in any order.
+`tests/support/stack.ts` holds that sign-in and `apiAs`, a second person's API
+session for the other side of a membership. `tests/support/workbench.ts` holds
+the Project steps every flow repeats. Neither file ends in `.e2e.ts`, so the
+runner does not collect it as a test.
+
+Everything after `test:e2e` goes to `e2e run`, so one file or one title runs
+on a fresh stack:
+
+```sh
+bun run --cwd apps/web test:e2e tests/table-pipeline.e2e.ts
+bun run --cwd apps/web test:e2e --grep "restore an earlier version"
+```
 
 The launcher creates free ports, a temporary SQLite database and workspace, and
 fresh application keys. It starts FastAPI with `GRAFY_AUTH_DEV_LOGIN` and Next,
@@ -33,9 +55,15 @@ for run in 1 2 3 4 5; do
 done
 ```
 
-This pilot covers only the basic flow;
-responsive layouts, gestures, artifact management, and agent interactions need
-manual checks. Unit, backend, lint, type, and API contract checks remain separate.
+These flows cover the paths a person takes on a bare stack. Gestures and touch
+(`tests/sheets.playwright.ts`), the sandbox spikes (`tests/canvas.playwright.ts`),
+TIFF and tile rendering, the geo map, agent interactions, and anything that
+needs a provider need other checks. Unit, backend, lint, type, and API contract
+checks remain separate.
+
+A Project's first dev-server page load compiles the route, so a cold stack
+spends minutes before the first assertion; a flow takes one to two minutes on
+top of that.
 
 Framework docs ship in `apps/web/node_modules/e2e/docs`. Run
 `cd apps/web && bun run e2e guide` for the installed version's guide.

@@ -80,7 +80,7 @@ sent to the browser.
 
 ## Run the end-to-end pilot
 
-See [how to run e2e](../../docs/how-to-run-e2e.md) for the single real-backend flow.
+See [how to run e2e](../../docs/how-to-run-e2e.md) for the real-backend flows.
 
 ## Browser-local preferences
 
