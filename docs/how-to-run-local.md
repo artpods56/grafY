@@ -75,3 +75,34 @@ The Next.js rewrite uses the existing API on port 8000 by default. Both
 frontends share the session and CSRF cookies when you use `localhost` for both
 ports. With an OIDC provider, sign in through the frontend at
 `GRAFY_PUBLIC_ORIGIN`, where the provider sends its callback.
+
+## See one trace across the stack
+
+Tracing is off by default. With no destination set, the API and the tiler export
+nothing and open no connection. To read the trace of a request, run a local
+Jaeger and point both services at it.
+
+1. Start the viewer: `just observability-up`. Its UI is at
+   http://localhost:16686 and it takes OTLP over HTTP on port 4318. Traces are
+   kept in memory and are gone when it stops (`just observability-down`).
+2. In `.env`, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`. If a port
+   is taken, set `GRAFY_JAEGER_UI_PORT` or `GRAFY_OTLP_HTTP_PORT` and use the
+   same port in the endpoint.
+3. Run `just dev` (restart it if it was running) and use the app.
+4. In Jaeger, choose the `grafy-api` service. A request that reads a TIFF shows
+   `grafy-api` and `grafy-tiler` spans in the same trace.
+
+Every response carries `X-Request-ID`. Search Jaeger for the tag
+`grafy.request_id=<that value>` to find its trace, and the API's JSON log lines
+carry `trace_id` and `span_id` to go the other way (`GRAFY_LOG_RENDERER=json`).
+Room traffic is traced as separate short traces named `room.open`, `room.hydrate`
+and `room.command`; heartbeats and presence are not traced.
+
+Spans hold identifiers, sizes and outcomes. They never hold query strings,
+client addresses, headers, tokens, file contents or exception messages.
+
+To send traces to Logfire instead, set `LOGFIRE_TOKEN` to a write token and leave
+`OTEL_EXPORTER_OTLP_ENDPOINT` empty. To turn tracing off again while keeping the
+values, set `OTEL_SDK_DISABLED=true`. The choice of plain OpenTelemetry is
+recorded in
+[ADR 0031](adr/0031-observability-is-opt-in-opentelemetry.md).
