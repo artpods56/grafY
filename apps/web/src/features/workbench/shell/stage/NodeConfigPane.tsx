@@ -35,6 +35,7 @@ import {
   type SchemaField,
 } from "../../config-ui/config-schema";
 import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
+import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
 import {
   suggestDecisionColumnPatch,
   type PortTableSource,
@@ -1385,16 +1386,23 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
   const renderField = (field: SchemaField) => {
     const driven = isDriven(spec, field.name, connectedConfigPorts);
     return (
-      <SettingRow
+      <CommitOnBlur
         key={field.name}
-        field={field}
         value={config[field.name] ?? field.defaultValue}
-        driven={driven}
-        disabled={!canEdit || driven}
-        portTableSources={portTableSources}
-        tableColumnScope={tableColumnScope}
         onChange={(value) => onConfigChange(field.name, value)}
-      />
+      >
+        {(value, change) => (
+          <SettingRow
+            field={field}
+            value={value}
+            driven={driven}
+            disabled={!canEdit || driven}
+            portTableSources={portTableSources}
+            tableColumnScope={tableColumnScope}
+            onChange={change}
+          />
+        )}
+      </CommitOnBlur>
     );
   };
 
