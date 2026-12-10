@@ -25,6 +25,8 @@ const map = vi.hoisted(() => {
     construct: vi.fn<(options: MapOptions) => void>(),
     addControl: vi.fn(),
     fitBounds: vi.fn(),
+    easeTo: vi.fn(),
+    getZoom: vi.fn(() => 14),
     remove: vi.fn(),
     resize: vi.fn(),
     zoomIn: vi.fn(),
@@ -57,6 +59,8 @@ vi.mock("maplibre-gl", () => ({
       }
       addControl = map.addControl;
       fitBounds = map.fitBounds;
+      easeTo = map.easeTo;
+      getZoom = map.getZoom;
       remove = map.remove;
       resize = map.resize;
       zoomIn = map.zoomIn;
@@ -126,6 +130,9 @@ let root: Root;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // `clearAllMocks` keeps implementations, so the camera starts every test at a
+  // zoom of its own, and one test's override cannot leak into the next.
+  map.getZoom.mockImplementation(() => 14);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -640,7 +647,7 @@ describe("GeoMapPreview", () => {
   });
 
   it("survives a map double that throws while installing the edit source", async () => {
-    map.addSource.mockImplementation(() => {
+    map.addSource.mockImplementationOnce(() => {
       throw new Error("style not ready");
     });
     await mount(
@@ -660,6 +667,301 @@ describe("GeoMapPreview", () => {
     );
     await fireMapLoad();
     expect(container.querySelector("[data-grafy-geo-map]")).not.toBeNull();
+  });
+});
+
+describe("GeoMapPreview edit camera", () => {
+  const ACTIVE_PIN = { lon: 30.6262, lat: 53.9507 };
+  const CANDIDATE = {
+    id: "geonames",
+    label: "Mahilyow",
+    source: "geonames",
+    lon: 30.35,
+    lat: 53.92,
+  };
+
+  function editOverlayFixture(
+    overrides: Partial<GeoMapEditOverlay> = {},
+  ): GeoMapEditOverlay {
+    return {
+      activeKey: "12",
+      toolMode: "select",
+      onToolModeChange: () => {},
+      activePin: ACTIVE_PIN,
+      originalPin: { lon: 30.5, lat: 53.9 },
+      candidates: [],
+      radiusKm: null,
+      onMoveOrDropPin: () => {},
+      ...overrides,
+    };
+  }
+
+  function renderEdit(editOverlay: GeoMapEditOverlay) {
+    return act(async () => {
+      root.render(
+        <SWRConfig
+          value={{ provider: () => new Map(), shouldRetryOnError: false }}
+        >
+          <PaneShell headerLeading="Map" ariaLabel="Map pane">
+            <GeoMapPreview descriptor={DESCRIPTOR} editOverlay={editOverlay} />
+          </PaneShell>
+        </SWRConfig>,
+      );
+    });
+  }
+
+  async function mountEdit(editOverlay: GeoMapEditOverlay) {
+    await renderEdit(editOverlay);
+    await fireMapLoad();
+  }
+
+  function mapClickHandler() {
+    const handler = map.on.mock.calls.find((call) => call[0] === "click")?.[1];
+    if (!isMapClickHandler(handler)) {
+      throw new Error("Missing map click handler");
+    }
+    return handler;
+  }
+
+  function addedLayer(id: string): Record<string, unknown> | undefined {
+    const call = map.addLayer.mock.calls.find((entry) => {
+      const layer = entry[0] as { id?: string } | undefined;
+      return layer?.id === id;
+    })?.[0];
+    return typeof call === "object" && call !== null
+      ? (call as Record<string, unknown>)
+      : undefined;
+  }
+
+  it("pans to the active pin when the review item changes and keeps the zoom", async () => {
+    await mountEdit(editOverlayFixture());
+    expect(map.easeTo).toHaveBeenCalledExactlyOnceWith({
+      center: [30.6262, 53.9507],
+      zoom: 14,
+      duration: 350,
+    });
+    expect(map.fitBounds).not.toHaveBeenCalled();
+
+    await renderEdit(
+      editOverlayFixture({
+        activeKey: "13",
+        activePin: { lon: 31.5, lat: 54.5 },
+      }),
+    );
+    expect(map.easeTo).toHaveBeenCalledTimes(2);
+    expect(map.easeTo).toHaveBeenLastCalledWith({
+      center: [31.5, 54.5],
+      zoom: 14,
+      duration: 350,
+    });
+  });
+
+  it("does not zoom in when the map already sits closer than the floor", async () => {
+    map.getZoom.mockImplementation(() => 9);
+    await mountEdit(editOverlayFixture());
+    expect(map.easeTo).toHaveBeenCalledExactlyOnceWith({
+      center: [30.6262, 53.9507],
+      zoom: 11.5,
+      duration: 350,
+    });
+  });
+
+  it("frames the candidates instead of centering on the pin", async () => {
+    await mountEdit(editOverlayFixture({ candidates: [CANDIDATE] }));
+    expect(map.easeTo).not.toHaveBeenCalled();
+    expect(map.fitBounds).toHaveBeenCalledExactlyOnceWith(
+      [
+        [30.35, 53.92],
+        [30.6262, 53.9507],
+      ],
+      { padding: 48, maxZoom: 12.5, duration: 350 },
+    );
+  });
+
+  it("frames the radius ring when the pin stands alone", async () => {
+    await mountEdit(editOverlayFixture({ radiusKm: 15 }));
+    expect(map.easeTo).not.toHaveBeenCalled();
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+    const bounds = map.fitBounds.mock.calls[0]?.[0] as [
+      [number, number],
+      [number, number],
+    ];
+    expect(bounds[0][0]).toBeLessThan(ACTIVE_PIN.lon);
+    expect(bounds[0][1]).toBeLessThan(ACTIVE_PIN.lat);
+    expect(bounds[1][0]).toBeGreaterThan(ACTIVE_PIN.lon);
+    expect(bounds[1][1]).toBeGreaterThan(ACTIVE_PIN.lat);
+    expect(map.fitBounds.mock.calls[0]?.[1]).toEqual({
+      padding: 48,
+      maxZoom: 12.5,
+      duration: 350,
+    });
+  });
+
+  it("leaves the camera alone when the same item's pin moves", async () => {
+    await mountEdit(editOverlayFixture());
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+
+    // A drag drop writes a new pin for the same review item.
+    await renderEdit(
+      editOverlayFixture({ activePin: { lon: 30.9, lat: 54.1 }, radiusKm: 30 }),
+    );
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it("draws decided pins as their own quiet layer", async () => {
+    await mountEdit(
+      editOverlayFixture({
+        decidedPins: [
+          {
+            key: "9",
+            lon: 30.1,
+            lat: 53.8,
+            status: "approved",
+            label: "Minsk",
+          },
+          { key: "12", lon: 30.2, lat: 53.85, status: "edited" },
+        ],
+      }),
+    );
+
+    expect(featureKinds(map.addSource.mock.calls[0]?.[1])).toEqual([
+      "displacement-line",
+      "decided-pin",
+      "active-pin",
+    ]);
+    const layer = addedLayer("grafy-edit-decided-pins");
+    if (!layer) throw new Error("Missing decided pin layer");
+    expect(layer["filter"]).toEqual(["==", ["get", "kind"], "decided-pin"]);
+    expect(layer["paint"]).toMatchObject({
+      "circle-radius": 5,
+      "circle-color": [
+        "match",
+        ["get", "status"],
+        "manual_pin",
+        "#0f766e",
+        "edited",
+        "#0f766e",
+        "#16a34a",
+      ],
+      "circle-opacity": 0.78,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 1.5,
+    });
+    expect(
+      map.addLayer.mock.calls
+        .map((call) => (call[0] as { id?: string } | undefined)?.id)
+        .indexOf("grafy-edit-decided-pins"),
+    ).toBeLessThan(
+      map.addLayer.mock.calls
+        .map((call) => (call[0] as { id?: string } | undefined)?.id)
+        .indexOf("grafy-edit-candidates"),
+    );
+  });
+
+  it("opens the review item behind a clicked decided pin", async () => {
+    const onSelectDecidedPin = vi.fn();
+    const onPickCandidate = vi.fn();
+    await mountEdit(
+      editOverlayFixture({ onSelectDecidedPin, onPickCandidate }),
+    );
+    map.queryRenderedFeatures.mockReturnValue([
+      {
+        properties: {
+          kind: "decided-pin",
+          recordKey: "77",
+          status: "approved",
+        },
+        layer: { id: "grafy-edit-decided-pins" },
+        geometry: { type: "Point" },
+      },
+    ]);
+
+    await act(async () =>
+      mapClickHandler()({
+        point: { x: 4, y: 5 },
+        lngLat: { lng: 31, lat: 55 },
+      }),
+    );
+    expect(onSelectDecidedPin).toHaveBeenCalledWith("77");
+    expect(onPickCandidate).not.toHaveBeenCalled();
+  });
+
+  it("prefers a candidate when a click lands on both markers", async () => {
+    const onSelectDecidedPin = vi.fn();
+    const onPickCandidate = vi.fn();
+    await mountEdit(
+      editOverlayFixture({ onSelectDecidedPin, onPickCandidate }),
+    );
+    map.queryRenderedFeatures.mockReturnValue([
+      {
+        properties: {
+          kind: "candidate",
+          candidateId: "geonames",
+          recordKey: "77",
+        },
+        layer: { id: "grafy-edit-candidates" },
+        geometry: { type: "Point" },
+      },
+    ]);
+
+    await act(async () =>
+      mapClickHandler()({
+        point: { x: 4, y: 5 },
+        lngLat: { lng: 31, lat: 55 },
+      }),
+    );
+    expect(onPickCandidate).toHaveBeenCalledWith("geonames");
+    expect(onSelectDecidedPin).not.toHaveBeenCalled();
+  });
+
+  it("ignores a decided pin click when a pin tool is armed", async () => {
+    const onSelectDecidedPin = vi.fn();
+    await mountEdit(
+      editOverlayFixture({
+        toolMode: "drop-pin",
+        onMoveOrDropPin: vi.fn(),
+        onSelectDecidedPin,
+      }),
+    );
+    map.queryRenderedFeatures.mockReturnValue([
+      {
+        properties: {
+          kind: "decided-pin",
+          recordKey: "77",
+          status: "approved",
+        },
+        layer: { id: "grafy-edit-decided-pins" },
+        geometry: { type: "Point" },
+      },
+    ]);
+
+    await act(async () =>
+      mapClickHandler()({
+        point: { x: 4, y: 5 },
+        lngLat: { lng: 31, lat: 55 },
+      }),
+    );
+    expect(onSelectDecidedPin).not.toHaveBeenCalled();
+  });
+
+  it("re-centers on the same item from the header control", async () => {
+    await mountEdit(editOverlayFixture());
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+
+    const center = button("Center on active pin");
+    if (!center) throw new Error("Missing center on active pin");
+    expect(center.getAttribute("data-map-center-pin")).toBe("");
+    await act(async () => center.click());
+    expect(map.easeTo).toHaveBeenCalledTimes(2);
+    expect(map.easeTo).toHaveBeenLastCalledWith({
+      center: [30.6262, 53.9507],
+      zoom: 14,
+      duration: 350,
+    });
+
+    await renderEdit(editOverlayFixture({ activeKey: null, activePin: null }));
+    expect(button("Center on active pin")).toBeUndefined();
   });
 });
 

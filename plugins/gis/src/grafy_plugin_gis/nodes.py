@@ -297,6 +297,7 @@ class TableToGeoFeaturesConfig(NodeConfig):
     geometry_column: StrictStr = Field(
         min_length=1,
         description="Table column id or unique title containing exact WKT geometry.",
+        json_schema_extra=field_ui(column_from_port="table", column_types=("text",)),
     )
     source_crs: StrictStr = Field(
         min_length=1,
@@ -305,6 +306,7 @@ class TableToGeoFeaturesConfig(NodeConfig):
     feature_id_column: StrictStr | None = Field(
         default=None,
         description="Optional table column id or unique title used as the GeoJSON feature id.",
+        json_schema_extra=field_ui(column_from_port="table"),
     )
     source_name: StrictStr = Field(
         default="Table features",

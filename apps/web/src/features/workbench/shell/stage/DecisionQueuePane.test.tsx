@@ -365,6 +365,31 @@ describe("DecisionQueueHeader", () => {
     expect(props.onShowOnCanvas).toHaveBeenCalledOnce();
     expect(root.querySelector('[role="group"]')).toBeNull();
   });
+
+  it("opens the companion map beside the queue only when offered", () => {
+    const bare = mount(<DecisionQueueHeader {...headerProps()} />);
+    expect(bare.querySelector("[data-decision-open-map]")).toBeNull();
+
+    const props = headerProps({ onOpenMapBeside: vi.fn() });
+    const root = mount(<DecisionQueueHeader {...props} />);
+    const open = query<HTMLButtonElement>(root, "[data-decision-open-map]");
+    expect(open.textContent?.trim()).toBe("Open map beside");
+    click(open);
+    expect(props.onOpenMapBeside).toHaveBeenCalledOnce();
+
+    const compact = mount(
+      <DecisionQueueHeader
+        {...headerProps({
+          compact: true,
+          onOpenMapBeside: vi.fn(),
+          openMapLabel: "Open Mohilew map",
+        })}
+      />,
+    );
+    const icon = query(compact, "[data-decision-open-map]");
+    expect(icon.getAttribute("aria-label")).toBe("Open Mohilew map");
+    expect(icon.textContent?.trim()).toBe("");
+  });
 });
 
 // --- Banners -----------------------------------------------------------------
@@ -677,25 +702,68 @@ describe("DecisionQueuePane", () => {
     expect(heard).toEqual(["Meta+s", "j"]);
   });
 
-  it("says when the filter is empty and offers All", () => {
+  it("celebrates a cleared Pending queue and offers every item", () => {
     const onShowAll = vi.fn();
     const root = mount(
       <DecisionQueuePane
         {...paneProps({ items: [], activeItem: null, onShowAll })}
       />,
     );
-    expect(query(root, "[data-decision-empty]").textContent).toContain(
-      "All items verified.",
-    );
-    click(buttonNamed(root, "Show all"));
+    const empty = query(root, "[data-decision-empty]");
+    expect(empty.getAttribute("data-decision-empty")).toBe("cleared");
+    expect(empty.textContent).toContain("All items reviewed.");
+    click(buttonNamed(root, "Show all items"));
     expect(onShowAll).toHaveBeenCalledOnce();
     expect(root.textContent).toContain("Select an item to review it.");
+  });
 
-    const rejected = renderToStaticMarkup(
+  it("names what each empty filter is missing", () => {
+    const say = (filter: DecisionQueuePaneProps["filter"]) =>
+      renderToStaticMarkup(
+        <DecisionQueuePane
+          {...paneProps({ items: [], activeItem: null, filter })}
+        />,
+      );
+    expect(say("verified")).toContain("No verified items yet.");
+    expect(say("rejected")).toContain("No rejected items.");
+    expect(say("new_data")).toContain("No items with new data.");
+    const all = say("all");
+    expect(all).toContain("No items to review.");
+    // All is already every item: there is nothing wider to show.
+    expect(all).not.toContain("Show all items");
+  });
+
+  it("heads the item in hand with its status, key and coordinates", () => {
+    const root = mount(
       <DecisionQueuePane
-        {...paneProps({ items: [], activeItem: null, filter: "rejected" })}
+        {...paneProps({ activeItem: item({ decision: decision() }) })}
       />,
     );
-    expect(rejected).toContain("No items match this filter.");
+    const detail = query(root, "[data-decision-detail]");
+    expect(query(detail, "[data-decision-detail-status]").textContent).toBe(
+      "Picked",
+    );
+    expect(query(detail, "[data-decision-coordinates]").textContent).toBe(
+      "53.90070, 30.33130",
+    );
+
+    const unplaced = mount(
+      <DecisionQueuePane
+        {...paneProps({
+          activeItem: item({
+            decision: draft(),
+            isDirty: true,
+            effectiveLat: null,
+            effectiveLon: null,
+          }),
+        })}
+      />,
+    );
+    expect(query(unplaced, "[data-decision-detail-status]").textContent).toBe(
+      "Unsaved",
+    );
+    expect(query(unplaced, "[data-decision-coordinates]").textContent).toBe(
+      "No coordinates",
+    );
   });
 });

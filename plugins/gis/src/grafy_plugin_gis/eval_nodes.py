@@ -440,25 +440,61 @@ class GeodesicPointScorerNode(
 
 class EvalGeoPointsConfig(NodeConfig):
     predicted_lon_column: StrictStr = Field(
-        default="longitude", min_length=1, title="Predicted longitude column"
+        default="longitude",
+        min_length=1,
+        title="Predicted longitude column",
+        json_schema_extra=field_ui(
+            column_from_port="predicted", column_types=("number", "integer", "decimal")
+        ),
     )
     predicted_lat_column: StrictStr = Field(
-        default="latitude", min_length=1, title="Predicted latitude column"
+        default="latitude",
+        min_length=1,
+        title="Predicted latitude column",
+        json_schema_extra=field_ui(
+            column_from_port="predicted", column_types=("number", "integer", "decimal")
+        ),
     )
     predicted_name_column: StrictStr = Field(
-        default="text", title="Predicted name column"
+        default="text",
+        title="Predicted name column",
+        json_schema_extra=field_ui(
+            column_from_port="predicted", column_types=("text",)
+        ),
     )
-    predicted_key_column: StrictStr = Field(default="", title="Predicted key column")
+    predicted_key_column: StrictStr = Field(
+        default="",
+        title="Predicted key column",
+        json_schema_extra=field_ui(column_from_port="predicted"),
+    )
     reference_lon_column: StrictStr = Field(
-        default="longitude", min_length=1, title="Reference longitude column"
+        default="longitude",
+        min_length=1,
+        title="Reference longitude column",
+        json_schema_extra=field_ui(
+            column_from_port="reference", column_types=("number", "integer", "decimal")
+        ),
     )
     reference_lat_column: StrictStr = Field(
-        default="latitude", min_length=1, title="Reference latitude column"
+        default="latitude",
+        min_length=1,
+        title="Reference latitude column",
+        json_schema_extra=field_ui(
+            column_from_port="reference", column_types=("number", "integer", "decimal")
+        ),
     )
     reference_name_column: StrictStr = Field(
-        default="name", title="Reference name column"
+        default="name",
+        title="Reference name column",
+        json_schema_extra=field_ui(
+            column_from_port="reference", column_types=("text",)
+        ),
     )
-    reference_key_column: StrictStr = Field(default="", title="Reference key column")
+    reference_key_column: StrictStr = Field(
+        default="",
+        title="Reference key column",
+        json_schema_extra=field_ui(column_from_port="reference"),
+    )
     item_key: StrictStr = ""
     item_label: StrictStr | None = None
 

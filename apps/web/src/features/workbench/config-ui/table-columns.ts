@@ -1,0 +1,381 @@
+import type { NodeSpec, SavedGraphOrigin } from "@/lib/api";
+
+import { cardArtifactRefs } from "../artifacts/artifact-card";
+import { schemaFields, type SchemaField } from "./config-schema";
+
+/**
+ * Which table a column-naming config field reads, and where that table comes
+ * from on the canvas. The listing itself lives in a stored artifact, so a
+ * source says whose output to read before anyone can be asked to pick a name.
+ */
+
+/** One column of the upstream table, as the table schema endpoint names it. */
+export interface PortTableColumn {
+  readonly id: string;
+  readonly title: string;
+  readonly value_type: string;
+}
+
+/** What feeds one input port: an edge, a Library drop, or nothing yet. */
+export type PortTableSource =
+  | { readonly kind: "unconnected"; readonly portLabel: string }
+  | {
+      readonly kind: "origin";
+      readonly artifactId: string;
+      readonly sourceLabel: string;
+    }
+  | {
+      readonly kind: "edge";
+      readonly producerNodeId: string;
+      readonly producerPort: string;
+      /** The producer's stored output; null when it has never run. */
+      readonly producerResultFingerprint: string | null;
+      readonly sourceLabel: string;
+    };
+
+/** What the column listing for one port looks like from the field's side. */
+export type PortTableColumnState =
+  | { readonly status: "unconnected"; readonly portLabel: string }
+  | { readonly status: "not_run"; readonly sourceLabel: string }
+  | { readonly status: "loading"; readonly sourceLabel: string }
+  | {
+      readonly status: "ready";
+      readonly columns: readonly PortTableColumn[];
+      readonly sourceLabel: string;
+    }
+  | {
+      readonly status: "error";
+      readonly message: string;
+      readonly sourceLabel: string;
+    };
+
+/** Where to read a stored table from, and when to read it again. */
+export interface TableColumnFetchScope {
+  readonly workspaceId: string;
+  readonly projectId: string | null;
+  readonly graphId: string | null;
+  /** The room's instance revision: each bump re-reads the stored output. */
+  readonly refreshToken: number;
+}
+
+/** What a column picker is pointed at, before any value is read. */
+export interface PortTableSourcesInput {
+  readonly nodeId: string;
+  readonly spec: Pick<NodeSpec, "config_schema" | "inputs">;
+  readonly nodes: readonly { readonly id: string; readonly title: string }[];
+  readonly edges: readonly {
+    readonly source: string;
+    readonly sourcePort: string;
+    readonly target: string;
+    readonly targetPort: string;
+    readonly enabled?: boolean;
+  }[];
+  readonly origins: readonly SavedGraphOrigin[];
+  /** The producer steps' stored output fingerprints, by step id. */
+  readonly fingerprintsByNodeId: Readonly<
+    Record<string, string | null | undefined>
+  >;
+  /** A Library card's own name, so a dropped table is not called "table". */
+  readonly cardTitlesById?: Readonly<Record<string, string | undefined>>;
+}
+
+function addFieldPorts(field: SchemaField, ports: Set<string>): void {
+  if (field.columnFromPort) ports.add(field.columnFromPort.port);
+  if (field.type === "object") {
+    for (const child of field.fields) addFieldPorts(child, ports);
+  } else if (field.type === "object-list") {
+    for (const child of field.itemFields) addFieldPorts(child, ports);
+  } else if (field.type === "discriminated-union") {
+    for (const branch of field.branches) {
+      for (const child of branch.fields) addFieldPorts(child, ports);
+    }
+  }
+}
+
+/**
+ * The input ports the node's config fields name columns of, in the order the
+ * schema first mentions them. Ports no field points at are not listed: a
+ * column picker is the only reason to read a stored table's shape.
+ */
+export function columnPortsReferencedBySchema(rawSchema: unknown): string[] {
+  const ports = new Set<string>();
+  for (const field of schemaFields(rawSchema)) addFieldPorts(field, ports);
+  return [...ports];
+}
+
+/** The step a wired input reads from, named the way the canvas names it. */
+function edgeSource(
+  edge: PortTableSourcesInput["edges"][number],
+  input: PortTableSourcesInput,
+): PortTableSource {
+  const producerTitle = input.nodes.find(
+    (node) => node.id === edge.source,
+  )?.title;
+  return {
+    kind: "edge",
+    producerNodeId: edge.source,
+    producerPort: edge.sourcePort,
+    producerResultFingerprint: input.fingerprintsByNodeId[edge.source] ?? null,
+    sourceLabel: producerTitle?.trim() || edge.source,
+  };
+}
+
+/** The Library table dropped on this port, or null when nothing was dropped. */
+function originSource(
+  port: string,
+  input: PortTableSourcesInput,
+): PortTableSource | null {
+  const origin = input.origins.find(
+    (candidate) =>
+      candidate.to_node === input.nodeId && candidate.to_port === port,
+  );
+  const ref = origin ? cardArtifactRefs(origin.value)[0] : undefined;
+  if (!ref) return null;
+  const sourceCardId = origin?.source_card_ids?.find(
+    (id): id is string => typeof id === "string" && id.length > 0,
+  );
+  const cardTitle =
+    (sourceCardId ? input.cardTitlesById?.[sourceCardId]?.trim() : undefined) ||
+    input.cardTitlesById?.[ref.artifact_id]?.trim();
+  return {
+    kind: "origin",
+    artifactId: ref.artifact_id,
+    sourceLabel: cardTitle || "Library table",
+  };
+}
+
+function portLabelFor(port: string, input: PortTableSourcesInput): string {
+  return (
+    input.spec.inputs
+      .find((candidate) => candidate.name === port)
+      ?.title?.trim() || port
+  );
+}
+
+/**
+ * Where each column-naming field's table comes from, keyed by input port.
+ * An enabled edge wins over a dropped table, because what is wired is what
+ * runs; a port with neither has no listing to show until it is connected.
+ */
+export function resolvePortTableSources(
+  input: PortTableSourcesInput,
+): Record<string, PortTableSource> {
+  const sources: Record<string, PortTableSource> = {};
+  for (const port of columnPortsReferencedBySchema(input.spec.config_schema)) {
+    const edge = input.edges.find(
+      (candidate) =>
+        candidate.target === input.nodeId &&
+        candidate.targetPort === port &&
+        candidate.enabled !== false,
+    );
+    const origin = edge ? null : originSource(port, input);
+    sources[port] =
+      edge !== undefined
+        ? edgeSource(edge, input)
+        : (origin ?? {
+            kind: "unconnected",
+            portLabel: portLabelFor(port, input),
+          });
+  }
+  return sources;
+}
+
+/**
+ * The columns the field expects, then the rest of the table. The others stay
+ * in the listing: a text column holding numbers is still a fair pick.
+ */
+export function orderColumnsForField(
+  columns: readonly PortTableColumn[],
+  valueTypes?: readonly string[],
+): { matching: PortTableColumn[]; other: PortTableColumn[] } {
+  const matching: PortTableColumn[] = [];
+  const other: PortTableColumn[] = [];
+  if (!valueTypes || valueTypes.length === 0) {
+    return { matching: [...columns], other };
+  }
+  const wanted = new Set(valueTypes);
+  for (const column of columns) {
+    (wanted.has(column.value_type) ? matching : other).push(column);
+  }
+  return { matching, other };
+}
+
+/** Columns whose title, id, or value type contains the query, any case. */
+export function filterPortColumns(
+  columns: readonly PortTableColumn[],
+  query: string,
+): PortTableColumn[] {
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) return [...columns];
+  return columns.filter(
+    (column) =>
+      column.title.toLowerCase().includes(needle) ||
+      column.id.toLowerCase().includes(needle) ||
+      column.value_type.toLowerCase().includes(needle),
+  );
+}
+
+/**
+ * Whether a stored value names one column: any exact id, or a title only one
+ * column carries. The same rule as `resolve_table_column` on the server, so a
+ * field is never quiet about a name a run would reject, or loud about one it
+ * would accept.
+ */
+export function columnMatchesValue(
+  columns: readonly PortTableColumn[],
+  rawValue: string,
+): boolean {
+  if (columns.some((column) => column.id === rawValue)) return true;
+  return columns.filter((column) => column.title === rawValue).length === 1;
+}
+
+const KEY_COLUMN_NAMES = ["id", "key", "record_key", "seat_id"];
+const LABEL_COLUMN_NAMES = [
+  "name",
+  "label",
+  "title",
+  "seat",
+  "seat_name",
+  "place",
+  "place_name",
+  "toponym",
+];
+const LONGITUDE_NAMES = [
+  "lon",
+  "lng",
+  "longitude",
+  "x",
+  "coord_lon",
+  "decided_lon",
+];
+const EXACT_LONGITUDE_NAMES = ["lon", "longitude"];
+const LATITUDE_NAMES = ["lat", "latitude", "y", "coord_lat", "decided_lat"];
+const EXACT_LATITUDE_NAMES = ["lat", "latitude"];
+const NUMERIC_VALUE_TYPES = new Set(["number", "integer", "decimal"]);
+
+/** `Seat Id` and `seat_id` name the same column to a person and to the config. */
+function normalizedName(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+}
+
+function columnNameIsAny(
+  column: PortTableColumn,
+  names: readonly string[],
+): boolean {
+  const id = normalizedName(column.id);
+  const title = normalizedName(column.title);
+  return names.some((name) => id === name || title === name);
+}
+
+function isCoordinateColumn(column: PortTableColumn): boolean {
+  return NUMERIC_VALUE_TYPES.has(column.value_type);
+}
+
+function isTextColumn(column: PortTableColumn): boolean {
+  return column.value_type === "text";
+}
+
+/** True when the field holds nothing a run could read as a column name. */
+function isUnsetColumn(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === "string" && value.trim() === "")
+  );
+}
+
+function pickKeyColumn(
+  columns: readonly PortTableColumn[],
+  taken: ReadonlySet<string>,
+): PortTableColumn | undefined {
+  const free = columns.filter((column) => !taken.has(column.id));
+  return (
+    free.find((column) => columnNameIsAny(column, KEY_COLUMN_NAMES)) ??
+    free.find((column) =>
+      [column.id, column.title].some((name) =>
+        normalizedName(name).endsWith("_id"),
+      ),
+    ) ??
+    free[0]
+  );
+}
+
+function pickCoordinateColumn(
+  columns: readonly PortTableColumn[],
+  names: readonly string[],
+  exactNames: readonly string[],
+  taken: ReadonlySet<string>,
+): PortTableColumn | undefined {
+  const candidates = columns.filter(
+    (column) =>
+      isCoordinateColumn(column) &&
+      !taken.has(column.id) &&
+      columnNameIsAny(column, names),
+  );
+  return (
+    candidates.find((column) => columnNameIsAny(column, exactNames)) ??
+    candidates[0]
+  );
+}
+
+function pickLabelColumn(
+  columns: readonly PortTableColumn[],
+  taken: ReadonlySet<string>,
+): PortTableColumn | undefined {
+  const texts = columns.filter(
+    (column) => isTextColumn(column) && !taken.has(column.id),
+  );
+  return (
+    texts.find((column) => columnNameIsAny(column, LABEL_COLUMN_NAMES)) ??
+    texts[0]
+  );
+}
+
+/**
+ * The column settings a decision queue still lacks, filled in from the table it
+ * reads. Only blank fields are answered, and every answer is a column id, so a
+ * person's own choice is never overwritten and never needs a title lookup. The
+ * label avoids every column the key or the coordinates ended up on, because two
+ * settings naming one column say nothing a run cannot do with one.
+ */
+export function suggestDecisionColumnPatch(
+  columns: readonly PortTableColumn[],
+  currentConfig: Readonly<Record<string, unknown>>,
+): Record<string, string> {
+  const patch: Record<string, string> = {};
+  const named = new Set<string>();
+  for (const field of [
+    "key_column",
+    "label_column",
+    "lon_column",
+    "lat_column",
+  ]) {
+    const value = currentConfig[field];
+    if (typeof value === "string" && value.trim()) named.add(value.trim());
+  }
+  const used = new Set(named);
+  const fill = (field: string, column: PortTableColumn | undefined) => {
+    if (!isUnsetColumn(currentConfig[field]) || !column) return;
+    patch[field] = column.id;
+    used.add(column.id);
+  };
+  fill("key_column", pickKeyColumn(columns, used));
+  fill(
+    "lon_column",
+    pickCoordinateColumn(
+      columns,
+      LONGITUDE_NAMES,
+      EXACT_LONGITUDE_NAMES,
+      named,
+    ),
+  );
+  fill(
+    "lat_column",
+    pickCoordinateColumn(columns, LATITUDE_NAMES, EXACT_LATITUDE_NAMES, named),
+  );
+  fill("label_column", pickLabelColumn(columns, used));
+  return patch;
+}

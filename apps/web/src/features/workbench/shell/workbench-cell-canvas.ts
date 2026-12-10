@@ -60,6 +60,7 @@ import type {
   CellConnectionEnds,
 } from "../cell-canvas/CellCanvas";
 import type { CellViewerPipeRemoveAction } from "../cell-canvas/CellPipeInspector";
+import type { TableColumnFetchScope } from "../config-ui/table-columns";
 import type {
   ArtifactCardSurfaceData,
   CellExecutionAppendixOutput,
@@ -780,6 +781,7 @@ export function buildWorkbenchCellScene({
   pdfPageInfos,
   onRetryPdfInfo,
   onOperatorConfigChange,
+  tableColumnScope,
   liveRun,
 }: {
   /** Names the content route for inline pictures; without it cards stay placeholders. */
@@ -814,6 +816,8 @@ export function buildWorkbenchCellScene({
   onRetryPdfInfo?: (artifactId: string) => void;
   /** Writes the TIFF window fields as one configuration patch. */
   onOperatorConfigChange?: ConfigPatch;
+  /** Workspace/graph fetch scope for upstream table column pickers. */
+  tableColumnScope?: TableColumnFetchScope | null;
   /** Live progress and per-node cancel for the open graph. */
   liveRun?: CellLiveRunInput;
 }) {
@@ -1183,6 +1187,16 @@ export function buildWorkbenchCellScene({
     }
   }
 
+  const fingerprintsByNodeId: Record<string, string | null> = {};
+  for (const [nodeId, instance] of Object.entries(nodeInstanceStates)) {
+    fingerprintsByNodeId[nodeId] = instance.last_result_fingerprint ?? null;
+  }
+  const cardTitlesById: Record<string, string | undefined> = {};
+  for (const card of artifactViewerNodes ?? []) {
+    const title = card.data.title?.trim();
+    if (title) cardTitlesById[card.id] = title;
+  }
+
   const scene = cellGraphFromAuthoredDocument(document, registry, {
     semantics: semantics ?? undefined,
     presentation,
@@ -1200,6 +1214,10 @@ export function buildWorkbenchCellScene({
     viewerArtifacts,
     viewerTiffWindows,
     viewerTiffTexts,
+    fingerprintsByNodeId,
+    cardTitlesById,
+    tableColumnScope,
+    onOperatorConfigChange,
   });
   return liveRun ? applyLiveRun(scene, nodeInstanceStates, liveRun) : scene;
 }

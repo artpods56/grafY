@@ -36,6 +36,7 @@ import {
   type SharedEditState,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
 import {
+  buildDecidedPinsForOverlay,
   buildDecisionQueueRows,
   buildMapEditOverlayForItem,
   buildDecisionOriginCommands,
@@ -45,6 +46,7 @@ import {
   type DecisionQueueColumnView,
   type DecisionQueueConfig,
   type DecisionQueueCounts,
+  type DecisionQueueDecidedPin,
   type DecisionQueueFilter,
   type DecisionQueueItem,
   type DecisionQueueRows,
@@ -104,6 +106,11 @@ export interface UseDecisionQueueSessionResult {
   readonly radiusKm: DecisionQueueRadiusKm;
   readonly setRadiusKm: (km: DecisionQueueRadiusKm) => void;
   readonly editOverlay: GeoMapEditOverlay | null;
+  /**
+   * Every decided record but the one in hand, so the companion map shows the
+   * work already done. Tapping one takes the queue back to that record.
+   */
+  readonly decidedPins: readonly DecisionQueueDecidedPin[];
   readonly selectKey: (key: string | null) => void;
   readonly selectNext: () => void;
   readonly selectPrev: () => void;
@@ -212,6 +219,39 @@ function errorText(error: unknown): string | null {
   if (!error) return null;
   if (error instanceof Error && error.message) return error.message;
   return "The table could not be loaded.";
+}
+
+/**
+ * The record the queue is on. A key still on screen is kept, so a click on a
+ * row survives the next render, and a filter, a search, or a decision that
+ * moves a record out of the current list hands the queue to the first record a
+ * person can still see. An empty list is on no record at all.
+ */
+export function autoSelectQueueKey(
+  visibleItems: readonly DecisionQueueItem[],
+  activeKey: string | null,
+): string | null {
+  if (activeKey !== null) {
+    const kept = visibleItems.find((item) => item.key === activeKey);
+    if (kept) return activeKey;
+  }
+  return visibleItems[0]?.key ?? null;
+}
+
+/**
+ * The session with its selection moved to `key`, or the same session when it
+ * already sits there, so the sync below settles instead of looping.
+ */
+function withActiveKey(
+  session: QueueSession,
+  key: string | null,
+): QueueSession {
+  const edit = reduceSharedEdit(
+    session.edit,
+    { type: "select_key", key },
+    () => {},
+  );
+  return edit === session.edit ? session : { ...session, edit };
 }
 
 function isRadius(km: number | null): km is DecisionQueueRadiusKm {
@@ -333,6 +373,8 @@ export function useDecisionQueueSession(
   const shownUi = ui.scope === scope ? ui : initialUi(scope);
   if (shownUi !== ui) setUi(shownUi);
 
+  // Choosing a record cannot change what the queue holds, so the rows are read
+  // from the session as it stands and the selection is settled from them.
   const edit = projected.edit;
   const loadedTable = itemsArtifactRef ? itemsTable : NO_TABLE;
   const model =
@@ -344,16 +386,28 @@ export function useDecisionQueueSession(
     shownUi.filter,
     shownUi.searchQuery,
   );
+  // The queue is never left without a record while it has one to show, so a
+  // decision that moves a row out of the filter hands it to the next row. The
+  // render-phase sync is the one the remote hydration already uses.
+  const shown = withActiveKey(
+    projected,
+    autoSelectQueueKey(visibleItems, edit.activeKey),
+  );
+  if (shown !== projected) setSession(shown);
   const activeItem =
-    model.items.find((item) => item.key === edit.activeKey) ?? null;
+    model.items.find((item) => item.key === shown.edit.activeKey) ?? null;
   const activeIndex = activeItem
     ? visibleItems.findIndex((item) => item.key === activeItem.key)
     : -1;
+  const decidedPins = buildDecidedPinsForOverlay(
+    model.items,
+    activeItem?.key ?? null,
+  );
   const radiusDefault: DecisionQueueRadiusKm =
     config?.lonColumn && config.latColumn ? 15 : null;
   const radiusKm = shownUi.radiusKm ?? radiusDefault;
 
-  const sessionRef = React.useRef(projected);
+  const sessionRef = React.useRef(shown);
   const uiRef = React.useRef(shownUi);
   const tableRef = React.useRef<TablePayload | null>(loadedTable);
   const configRef = React.useRef(config);
@@ -373,7 +427,7 @@ export function useDecisionQueueSession(
   );
 
   React.useLayoutEffect(() => {
-    sessionRef.current = projected;
+    sessionRef.current = shown;
     uiRef.current = shownUi;
     tableRef.current = loadedTable;
     configRef.current = config;
@@ -654,6 +708,8 @@ export function useDecisionQueueSession(
       },
       onMoveOrDropPin: moveOrDropPin,
       onPickCandidate: pickCandidate,
+      decidedPins,
+      onSelectDecidedPin: selectKey,
     };
   }, [
     activeItem,
@@ -663,6 +719,8 @@ export function useDecisionQueueSession(
     setRadiusKm,
     moveOrDropPin,
     pickCandidate,
+    decidedPins,
+    selectKey,
   ]);
 
   const failure = errorText(itemsSwr.error) ?? errorText(decisionsSwr.error);
@@ -691,6 +749,7 @@ export function useDecisionQueueSession(
     radiusKm,
     setRadiusKm,
     editOverlay,
+    decidedPins,
     selectKey,
     selectNext,
     selectPrev,

@@ -8,6 +8,7 @@ from pydantic import Field, StrictStr, StringConstraints
 
 from grafy_core.artifact_contracts import MarkdownValue
 from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
+from grafy_core.config_ui import field_ui
 from grafy_core.contracts.ocr import TextReading
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import (
@@ -122,7 +123,11 @@ type ColumnId = Annotated[
 
 
 class TransliterateConfig(NodeConfig):
-    source_column: ColumnId = Field(default="name", title="Source column ID")
+    source_column: ColumnId = Field(
+        default="name",
+        title="Source column ID",
+        json_schema_extra=field_ui(column_from_port="table", column_types=("text",)),
+    )
     output_column: ColumnId = Field(default="name_latin", title="New column ID")
 
 

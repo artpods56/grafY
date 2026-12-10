@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildEditOverlayGeoJson,
+  computeEditOverlayCameraTarget,
+  EDIT_OVERLAY_LAYER_IDS,
   formatEditPinStatus,
   geodesicCirclePolygon,
   haversineKm,
+  type GeoMapDecidedPin,
   type GeoMapEditOverlay,
 } from "./edit-overlay";
 
@@ -34,6 +37,20 @@ function overlay(
     ...overrides,
   };
 }
+
+describe("EDIT_OVERLAY_LAYER_IDS", () => {
+  it("paints decided pins under the candidates and the active pin", () => {
+    expect(EDIT_OVERLAY_LAYER_IDS).toEqual([
+      "grafy-edit-radius-fill",
+      "grafy-edit-radius-line",
+      "grafy-edit-displacement-line",
+      "grafy-edit-decided-pins",
+      "grafy-edit-candidates",
+      "grafy-edit-candidates-label",
+      "grafy-edit-active-pin",
+    ]);
+  });
+});
 
 describe("haversineKm", () => {
   it("is zero at one point and one degree of longitude on the equator", () => {
@@ -103,6 +120,188 @@ describe("buildEditOverlayGeoJson", () => {
     expect(
       collection.features.map((feature) => feature.properties.kind),
     ).toEqual(["active-pin"]);
+  });
+
+  it("draws decided pins between the move line and the candidates", () => {
+    const decided: GeoMapDecidedPin[] = [
+      { key: "9", lon: 30.1, lat: 53.8, status: "approved", label: "Minsk" },
+      { key: "10", lon: 30.2, lat: 53.85, status: "edited" },
+    ];
+    const collection = buildEditOverlayGeoJson(
+      overlay({ decidedPins: decided }),
+    );
+    expect(
+      collection.features.map((feature) => feature.properties.kind),
+    ).toEqual([
+      "radius-circle",
+      "displacement-line",
+      "decided-pin",
+      "decided-pin",
+      "candidate",
+      "active-pin",
+    ]);
+    expect(collection.features[2]?.properties).toEqual({
+      kind: "decided-pin",
+      recordKey: "9",
+      status: "approved",
+      label: "Minsk",
+    });
+    expect(collection.features[3]?.properties).toEqual({
+      kind: "decided-pin",
+      recordKey: "10",
+      status: "edited",
+      label: "",
+    });
+    expect(collection.features[2]?.geometry).toEqual({
+      type: "Point",
+      coordinates: [30.1, 53.8],
+    });
+  });
+
+  it("skips the active item's own pin, rejected pins, and dead coordinates", () => {
+    const decided: GeoMapDecidedPin[] = [
+      { key: "12", lon: 29, lat: 53, status: "approved" },
+      { key: "13", lon: 29.5, lat: 53.5, status: "rejected" },
+      { key: "14", lon: Number.NaN, lat: 53.5, status: "picked" },
+      {
+        key: "15",
+        lon: 29.6,
+        lat: Number.POSITIVE_INFINITY,
+        status: "manual_pin",
+      },
+      { key: "16", lon: 29.7, lat: 53.7, status: "manual_pin" },
+    ];
+    const collection = buildEditOverlayGeoJson(
+      overlay({ decidedPins: decided }),
+    );
+    expect(
+      collection.features
+        .filter((feature) => feature.properties.kind === "decided-pin")
+        .map((feature) => feature.properties.recordKey),
+    ).toEqual(["16"]);
+  });
+
+  it("draws nothing for decided pins when the overlay has none", () => {
+    const collection = buildEditOverlayGeoJson(overlay({ decidedPins: [] }));
+    expect(
+      collection.features
+        .map((feature) => feature.properties.kind)
+        .filter((kind) => kind === "decided-pin"),
+    ).toEqual([]);
+  });
+});
+
+describe("computeEditOverlayCameraTarget", () => {
+  const pin = { lon: 30.6262, lat: 53.9507 };
+
+  it("centers on the active pin when nothing else has to fit", () => {
+    expect(
+      computeEditOverlayCameraTarget(
+        overlay({ activePin: pin, candidates: [], radiusKm: null }),
+      ),
+    ).toEqual({
+      kind: "point",
+      center: [30.6262, 53.9507],
+      minZoom: 11.5,
+    });
+  });
+
+  it("frames the active pin with its candidates", () => {
+    const target = computeEditOverlayCameraTarget(
+      overlay({
+        activePin: pin,
+        radiusKm: null,
+        candidates: [
+          {
+            id: "geonames",
+            label: "Mahilyow",
+            source: "geonames",
+            lon: 30.35,
+            lat: 53.92,
+          },
+        ],
+      }),
+    );
+    expect(target).toEqual({
+      kind: "bounds",
+      bounds: [
+        [30.35, 53.92],
+        [30.6262, 53.9507],
+      ],
+      maxZoom: 12.5,
+    });
+  });
+
+  it("frames the radius ring around the active pin", () => {
+    const target = computeEditOverlayCameraTarget(
+      overlay({ activePin: pin, candidates: [], radiusKm: 15 }),
+    );
+    if (target?.kind !== "bounds") throw new Error("expected a bounds target");
+    const ring = geodesicCirclePolygon(pin.lon, pin.lat, 15, 32);
+    const lons = ring.map(([lon]) => lon);
+    const lats = ring.map(([, lat]) => lat);
+    expect(target.bounds[0][0]).toBeCloseTo(Math.min(...lons), 10);
+    expect(target.bounds[0][1]).toBeCloseTo(Math.min(...lats), 10);
+    expect(target.bounds[1][0]).toBeCloseTo(Math.max(...lons), 10);
+    expect(target.bounds[1][1]).toBeCloseTo(Math.max(...lats), 10);
+    expect(target.maxZoom).toBe(12.5);
+  });
+
+  it("drops a candidate that has no usable coordinate", () => {
+    expect(
+      computeEditOverlayCameraTarget(
+        overlay({
+          activePin: pin,
+          radiusKm: null,
+          candidates: [
+            {
+              id: "broken",
+              label: "Nowhere",
+              source: "geonames",
+              lon: Number.NaN,
+              lat: 53.9,
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ kind: "point", center: [30.6262, 53.9507], minZoom: 11.5 });
+  });
+
+  it("falls back to a point when every focus point is the same place", () => {
+    expect(
+      computeEditOverlayCameraTarget(
+        overlay({
+          activePin: pin,
+          radiusKm: null,
+          candidates: [
+            {
+              id: "same",
+              label: "Here",
+              source: "geonames",
+              lon: pin.lon,
+              lat: pin.lat,
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ kind: "point", center: [30.6262, 53.9507], minZoom: 11.5 });
+  });
+
+  it("has no target without an active pin", () => {
+    expect(
+      computeEditOverlayCameraTarget(
+        overlay({ activePin: null, candidates: [], radiusKm: null }),
+      ),
+    ).toBeNull();
+    expect(
+      computeEditOverlayCameraTarget(
+        overlay({
+          activePin: { lon: Number.NaN, lat: 53.9 },
+          candidates: [],
+          radiusKm: null,
+        }),
+      ),
+    ).toBeNull();
   });
 });
 
