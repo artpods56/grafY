@@ -2,7 +2,16 @@
 
 ### Issue tracker
 
-Issues and specs live in GitHub Issues on `artpods56/grafY` (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
+Two GitHub trackers, both via `gh`: work lives on `artpods56/grafY`, and in-app reports
+arrive on the private `artpods56/grafY-feedback`. See `docs/agents/issue-tracker.md`.
+
+Every pull request body names the issue it finishes with a closing keyword on its own
+line: `Closes #431`, or `Closes artpods56/grafY-feedback#52` for a report — the
+`owner/repo` prefix is what closes across the two trackers. Nothing may sit between the
+keyword and the number: `Fixes the report tracked in artpods56/grafY-feedback#52` reads as
+prose and closes nothing, which is how 28 fixed reports stayed open. A comment, a commit
+message, or a bare `#52` closes nothing either. Use `Closes` only when the issue is fully
+done and verified, `Refs` when the change only advances it.
 
 ### Triage labels
 
@@ -58,6 +67,9 @@ elsewhere. Walk this list and say which entries applied:
 - **Reverse states.** Every way in needs the way out and the way to see it.
   Membership grant needs revoke. Graph archive needs unarchive. `just
   db-upgrade` has `just db-downgrade`. A one-way door is a bug.
+- **Issue closure.** A finished issue that stays open is a defect in the workflow, not a
+  tidy backlog: the PR body carried no `Closes` line. Same for the private report —
+  `Closes artpods56/grafY-feedback#N`, written when the PR opens, not later.
 - **Docs.** `CONTEXT.md` vocabulary, the relevant `docs/design/*.md`, and
   `docs/adr/*` go stale when a decision changes, not when code compiles.
 - **Web traps.** Frontend work follows `apps/web/AGENTS.md`; read it before
