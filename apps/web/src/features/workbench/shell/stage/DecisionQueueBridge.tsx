@@ -116,6 +116,10 @@ export interface DecisionQueueBridgeProps {
   readonly onShowOnCanvas?: () => void;
   /** Opens this step's settings, where the missing column is set. */
   readonly onOpenNodeSettings?: () => void;
+  /** Companion map source in this Graph, offered when no map pane is open. */
+  readonly companionMapSource?: PaneSource | null;
+  /** True when the Stage already displays a map pane beside the queue. */
+  readonly hasOpenMapPane?: boolean;
   /**
    * The open Graph, for a place-name lookup run on the record in hand. Absent
    * where no Graph is open, and the queue offers no lookup then.
@@ -223,6 +227,8 @@ export function DecisionQueueBridge({
   onBack,
   onShowOnCanvas,
   onOpenNodeSettings,
+  companionMapSource,
+  hasOpenMapPane = false,
   liveGraph,
   onToggleMaximize,
   onActivatePane,
@@ -340,6 +346,14 @@ export function DecisionQueueBridge({
   ]);
 
   const openSources = Object.values(stageView.panes).map((pane) => pane.source);
+  const queuePaneId =
+    Object.values(stageView.panes).find(
+      (pane) => pane.source.kind === "decision-queue",
+    )?.id ?? stageView.activePaneId;
+  const openMapBeside =
+    companionMapSource && !hasOpenMapPane
+      ? () => onSplitPane(queuePaneId, "row", companionMapSource)
+      : undefined;
   const missing = missingQueueInput(itemsArtifactRef, session.config !== null);
   const setFilter = session.setFilter;
 
@@ -580,6 +594,7 @@ export function DecisionQueueBridge({
           onSave={() => void saveAll()}
           onApproveAndNext={approveAndNext}
           onShowOnCanvas={onShowOnCanvas}
+          onOpenMapBeside={openMapBeside}
           liveToolControl={liveToolControl}
         />
       }

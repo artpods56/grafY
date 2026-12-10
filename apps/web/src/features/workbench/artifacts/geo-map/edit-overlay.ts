@@ -22,6 +22,22 @@ export interface GeoMapCandidatePin {
   readonly selected?: boolean;
 }
 
+/** How a pin that already carries a decision got it. */
+export type GeoMapDecidedPinStatus =
+  "approved" | "picked" | "manual_pin" | "edited" | "rejected";
+
+/**
+ * A row whose pin is settled. It sits under the candidates so the person sees
+ * what the review already agreed on without covering what is still open.
+ */
+export interface GeoMapDecidedPin {
+  readonly key: string;
+  readonly lon: number;
+  readonly lat: number;
+  readonly status: GeoMapDecidedPinStatus;
+  readonly label?: string;
+}
+
 export interface GeoMapEditOverlay {
   readonly activeKey: string | null;
   readonly toolMode: GeoMapToolMode;
@@ -33,6 +49,10 @@ export interface GeoMapEditOverlay {
   readonly onRadiusKmChange?: (km: number | null) => void;
   readonly onMoveOrDropPin: (lon: number, lat: number) => void;
   readonly onPickCandidate?: (candidateId: string) => void;
+  /** Pins of the other review items, drawn quietly beneath the candidates. */
+  readonly decidedPins?: readonly GeoMapDecidedPin[];
+  /** Opens the review item a clicked decided pin belongs to. */
+  readonly onSelectDecidedPin?: (key: string) => void;
 }
 
 export const EDIT_OVERLAY_SOURCE_ID = "grafy-edit-overlay";
@@ -41,6 +61,7 @@ export const EDIT_OVERLAY_LAYER_IDS = [
   "grafy-edit-radius-fill",
   "grafy-edit-radius-line",
   "grafy-edit-displacement-line",
+  "grafy-edit-decided-pins",
   "grafy-edit-candidates",
   "grafy-edit-candidates-label",
   "grafy-edit-active-pin",
@@ -196,6 +217,107 @@ export function formatEditPinStatus(
   return `Moved ${label} km · ${coords}`;
 }
 
+/**
+ * What the camera should show for an overlay: the whole working extent when
+ * there is one, or the active pin alone when it has nothing beside it.
+ */
+export type EditOverlayCameraTarget =
+  | {
+      readonly kind: "bounds";
+      readonly bounds: readonly [
+        readonly [number, number],
+        readonly [number, number],
+      ];
+      readonly maxZoom: number;
+    }
+  | {
+      readonly kind: "point";
+      readonly center: readonly [number, number];
+      readonly minZoom: number;
+    };
+
+/** The camera never comes closer than this when it frames an extent. */
+const CAMERA_BOUNDS_MAX_ZOOM = 12.5;
+/** The camera never goes further than this when it centers on one pin. */
+const CAMERA_POINT_MIN_ZOOM = 11.5;
+/** Enough vertices to frame a radius ring without a coarse box. */
+const CAMERA_RING_STEPS = 32;
+
+function focusPoints(overlay: GeoMapEditOverlay): Position[] {
+  const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
+  const points: Position[] = [];
+  if (active) points.push([active.lon, active.lat]);
+  for (const candidate of overlay.candidates) {
+    if (!Number.isFinite(candidate.lon) || !Number.isFinite(candidate.lat)) {
+      continue;
+    }
+    points.push([candidate.lon, candidate.lat]);
+  }
+  const radiusKm = overlay.radiusKm;
+  if (!active || typeof radiusKm !== "number" || !(radiusKm > 0)) {
+    return points;
+  }
+  for (const [lon, lat] of geodesicCirclePolygon(
+    active.lon,
+    active.lat,
+    radiusKm,
+    CAMERA_RING_STEPS,
+  )) {
+    if (Number.isFinite(lon) && Number.isFinite(lat)) points.push([lon, lat]);
+  }
+  return points;
+}
+
+/** The camera move that shows the active pin and everything beside it. */
+export function computeEditOverlayCameraTarget(
+  overlay: GeoMapEditOverlay,
+): EditOverlayCameraTarget | null {
+  const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
+  const radiusKm = overlay.radiusKm;
+  const hasExtent =
+    overlay.candidates.some(
+      (candidate) =>
+        Number.isFinite(candidate.lon) && Number.isFinite(candidate.lat),
+    ) ||
+    (active !== null && typeof radiusKm === "number" && radiusKm > 0);
+  if (!hasExtent) {
+    if (!active) return null;
+    return {
+      kind: "point",
+      center: [active.lon, active.lat],
+      minZoom: CAMERA_POINT_MIN_ZOOM,
+    };
+  }
+
+  const points = focusPoints(overlay);
+  if (points.length === 0) return null;
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  for (const [lon, lat] of points) {
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+  if (minLon === maxLon && minLat === maxLat) {
+    return {
+      kind: "point",
+      center: [minLon, minLat],
+      minZoom: CAMERA_POINT_MIN_ZOOM,
+    };
+  }
+  return {
+    kind: "bounds",
+    bounds: [
+      [minLon, minLat],
+      [maxLon, maxLat],
+    ],
+    maxZoom: CAMERA_BOUNDS_MAX_ZOOM,
+  };
+}
+
 /** One feature collection for the edit source: ring, move line, candidates, pin. */
 export function buildEditOverlayGeoJson(
   overlay: GeoMapEditOverlay,
@@ -231,6 +353,22 @@ export function buildEditOverlayGeoJson(
         },
       });
     }
+  }
+
+  for (const pin of overlay.decidedPins ?? []) {
+    if (pin.status === "rejected") continue;
+    if (pin.key === overlay.activeKey) continue;
+    if (!Number.isFinite(pin.lon) || !Number.isFinite(pin.lat)) continue;
+    features.push({
+      type: "Feature",
+      properties: {
+        kind: "decided-pin",
+        recordKey: pin.key,
+        status: pin.status,
+        label: pin.label ?? "",
+      },
+      geometry: { type: "Point", coordinates: [pin.lon, pin.lat] },
+    });
   }
 
   for (const candidate of overlay.candidates) {

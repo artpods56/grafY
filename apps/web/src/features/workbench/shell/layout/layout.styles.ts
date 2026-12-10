@@ -60,18 +60,36 @@ export const layoutStyles = stylex.create({
   /**
    * While Review is open the canvas keeps its box, so its viewport and the
    * fit maths see an unchanged size (§8.2); it is only hidden and inert.
+   *
+   * `visibility: hidden` alone is not enough: a MapLibre attribution that has
+   * been clicked carries `.maplibregl-compact-show`, whose own
+   * `visibility: visible` from `maplibre-gl.css` wins over the inherited
+   * hidden, and its controls sit at `z-index: 2`. So the canvas is also made
+   * transparent, takes no pointer, and is stacked below the review frame while
+   * being cut off from it by `isolation`, which keeps the attribution's
+   * `z-index` from reaching out of the canvas and painting over the pane.
    */
   canvasHidden: {
     visibility: "hidden",
+    opacity: 0,
+    pointerEvents: "none",
+    isolation: "isolate",
+    zIndex: 0,
   },
   /**
    * Review takes the canvas's region beside the activity bar and the panel.
    * On a phone it takes the whole screen, its own top bar over the project
    * bar's, and the tab bar hides (§3.6).
+   *
+   * It sits one above the hidden canvas rather than at `auto`, because a
+   * MapLibre control inside that canvas is at `z-index: 2`, and its own
+   * stacking context (`isolation` here, and the one on `canvasHidden`) is what
+   * keeps the two orders from meeting in the middle.
    */
   review: {
     position: "absolute",
-    zIndex: { default: "auto", [breakpoints.compact]: layers.frame },
+    zIndex: { default: 1, [breakpoints.compact]: layers.frame },
+    isolation: "isolate",
     top: {
       default:
         "calc(var(--grafy-project-bar-height, 48px) + env(safe-area-inset-top, 0px))",

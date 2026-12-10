@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Search, X } from "lucide-react";
+import { Check, Search, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { TextArea, TextInput } from "@/components/ui/field";
@@ -390,6 +390,16 @@ const s = stylex.create({
     fontVariantNumeric: "tabular-nums",
     color: tokens.colorText,
   },
+  coordinatesMissing: {
+    color: tokens.colorSubtle,
+  },
+  detailStatus: {
+    flexShrink: 0,
+    marginLeft: "auto",
+    fontSize: tokens.fontSizeXs,
+    whiteSpace: "nowrap",
+    color: tokens.colorMuted,
+  },
   actionRow: {
     display: "flex",
     flexWrap: "wrap",
@@ -552,6 +562,18 @@ const s = stylex.create({
   },
   emptyText: {
     margin: 0,
+  },
+  // A cleared queue says so in the colour of a settled row.
+  emptyDone: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    color: tokens.colorText,
+    fontWeight: 500,
+  },
+  emptyDoneIcon: {
+    flexShrink: 0,
+    color: tokens.colorSuccess,
   },
 });
 
@@ -817,14 +839,28 @@ function ActiveItemDetail({
         <div {...stylex.props(s.detailTitleLine)}>
           <StatusMark mark={status.mark} />
           <h3 {...stylex.props(s.detailTitle)}>{item.title}</h3>
+          <span
+            data-decision-detail-status=""
+            {...stylex.props(
+              s.detailStatus,
+              status.mark === "attention" && s.rowStatusAttention,
+            )}
+          >
+            {status.label}
+          </span>
         </div>
         <div {...stylex.props(s.detailMeta)}>
           <span {...stylex.props(s.tabular)}>{item.key}</span>
           {item.subtitle ? <span>{item.subtitle}</span> : null}
-          <span data-decision-coordinates="" {...stylex.props(s.coordinates)}>
+          <span
+            data-decision-coordinates=""
+            {...stylex.props(
+              s.coordinates,
+              coordinates === null && s.coordinatesMissing,
+            )}
+          >
             {coordinates ?? "No coordinates"}
           </span>
-          <span>{status.label}</span>
         </div>
         <div {...stylex.props(s.actionRow)}>
           {item.isDirty ? (
@@ -853,6 +889,7 @@ function ActiveItemDetail({
             disabled={!canEdit}
             onClick={() => onReject(item)}
           >
+            <X size={13} aria-hidden="true" />
             Reject
           </Button>
           <Button
@@ -861,6 +898,7 @@ function ActiveItemDetail({
             disabled={!canEdit}
             onClick={() => onApprove(item)}
           >
+            <Check size={13} aria-hidden="true" />
             Approve
           </Button>
         </div>
@@ -903,6 +941,15 @@ function matchesQuery(item: DecisionQueueItem, query: string): boolean {
 }
 
 // --- Pane --------------------------------------------------------------------
+
+/** What an empty filter says. Pending's cleared state is drawn on its own. */
+const EMPTY: Record<DecisionQueueFilter, string> = {
+  pending: "All items reviewed.",
+  verified: "No verified items yet.",
+  rejected: "No rejected items.",
+  new_data: "No items with new data.",
+  all: "No items to review.",
+};
 
 /**
  * The queue in a pane: a search box, the rows the header's filter lets
@@ -952,22 +999,33 @@ export function DecisionQueuePane({
   let empty: React.ReactNode = null;
   if (visible.length === 0) {
     const searching = query.trim() !== "" && items.length > 0;
+    const cleared = !searching && filter === "pending";
     empty = (
-      <div data-decision-empty="" {...stylex.props(s.empty, s.listEmpty)}>
-        <p {...stylex.props(s.emptyText)}>
-          {searching
-            ? `No items match “${query.trim()}”.`
-            : filter === "pending"
-              ? "All items verified."
-              : "No items match this filter."}
-        </p>
+      <div
+        data-decision-empty={cleared ? "cleared" : ""}
+        {...stylex.props(s.empty, s.listEmpty)}
+      >
+        {cleared ? (
+          <p {...stylex.props(s.emptyText, s.emptyDone)}>
+            <Check
+              size={16}
+              aria-hidden="true"
+              {...stylex.props(s.emptyDoneIcon)}
+            />
+            All items reviewed.
+          </p>
+        ) : (
+          <p {...stylex.props(s.emptyText)}>
+            {searching ? `No items match “${query.trim()}”.` : EMPTY[filter]}
+          </p>
+        )}
         {searching ? (
           <Button variant="secondary" size="xs" onClick={() => setQuery("")}>
             Clear search
           </Button>
         ) : filter !== "all" && onShowAll ? (
           <Button variant="secondary" size="xs" onClick={onShowAll}>
-            Show all
+            Show all items
           </Button>
         ) : null}
       </div>

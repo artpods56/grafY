@@ -3487,4 +3487,101 @@ describe("engine picker and pre-run output dimming", () => {
     expect(html).toContain('data-port-caption="Using Text"');
     expect(html).toContain('data-port-caption="Connect Recognized text"');
   });
+
+  it("marks the auto-managed Decisions port on table.apply_decisions cards", () => {
+    const decisionSpec: NodeSpec = nodeSpecFixture({
+      operator_id: "table.apply_decisions",
+      title: "Review decisions",
+      description: "Apply keyed human decisions onto source rows.",
+      config_schema: { type: "object", properties: {} },
+      inputs: [
+        artifactPortFixture({
+          name: "items",
+          title: "Items",
+          direction: "input",
+          required: true,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+        artifactPortFixture({
+          name: "decisions",
+          title: "Decisions",
+          direction: "input",
+          required: false,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+      ],
+      outputs: [
+        artifactPortFixture({
+          name: "resolved",
+          title: "Resolved table",
+          direction: "output",
+          required: true,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+      ],
+    });
+    const registry: NodeRegistry = {
+      areas: [],
+      artifact_conversions: [],
+      artifact_types: [],
+      nodes: [decisionSpec],
+      packs: [],
+      plugins: [],
+      tasks: [],
+    };
+    const baseNode = fixtureNode("review-1", decisionSpec, {});
+    const unconnected = buildOperatorCardsAndSurfaces(
+      {
+        name: "Test",
+        nodes: [baseNode],
+        edges: [],
+        origins: [],
+        agents: [],
+      },
+      registry,
+    );
+    const unconnectedPort = unconnected.cards[0]?.ports.find(
+      (port) => port.direction === "input" && port.id === "decisions",
+    );
+    expect(unconnectedPort?.helperCaption).toBe("auto");
+    expect(unconnectedPort?.helperTitle).toBe("Auto-created on first save");
+    const unconnectedSurface = unconnected.surfaces.get("review-1");
+    if (!unconnected.cards[0] || unconnectedSurface?.kind !== "operator") {
+      throw new Error("expected operator card");
+    }
+    expect(paintOperator(unconnected.cards[0], unconnectedSurface)).toContain(
+      'data-port-helper="auto"',
+    );
+
+    const saved = buildOperatorCardsAndSurfaces(
+      {
+        name: "Test",
+        nodes: [baseNode],
+        edges: [],
+        origins: [
+          {
+            id: "origin-dec",
+            to_node: "review-1",
+            to_port: "decisions",
+            to_plug: null,
+            value: {
+              artifact_id: "dec-1",
+              artifact_type: "table.data",
+              schema_version: 1,
+            },
+            source_card_ids: null,
+            collection_mode: "direct",
+            conversion_path: [],
+          },
+        ],
+        agents: [],
+      },
+      registry,
+    );
+    const savedPort = saved.cards[0]?.ports.find(
+      (port) => port.direction === "input" && port.id === "decisions",
+    );
+    expect(savedPort?.helperCaption).toBe("saved");
+    expect(savedPort?.helperTitle).toBe("Auto-managed in Review");
+  });
 });

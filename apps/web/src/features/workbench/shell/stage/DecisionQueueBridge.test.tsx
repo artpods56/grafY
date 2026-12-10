@@ -129,6 +129,8 @@ interface MountOptions {
   } | null;
   readonly canEdit?: boolean;
   readonly liveGraph?: PaneLiveToolGraph;
+  readonly companionMapSource?: import("./stage-types").PaneSource | null;
+  readonly hasOpenMapPane?: boolean;
 }
 
 function mount(options: MountOptions = {}) {
@@ -162,6 +164,8 @@ function mount(options: MountOptions = {}) {
           options={OPTIONS}
           onBack={onBack}
           onOpenNodeSettings={onOpenNodeSettings}
+          companionMapSource={options.companionMapSource}
+          hasOpenMapPane={options.hasOpenMapPane}
           liveGraph={options.liveGraph}
           onToggleMaximize={() => undefined}
           onActivatePane={() => undefined}
@@ -274,7 +278,7 @@ describe("DecisionQueueBridge", () => {
       container.querySelector('section[aria-label="Review decisions"]'),
     ).not.toBeNull();
     expect(text(container)).toContain("Review seats");
-    expect(pager(container)).toBe("0 of 2");
+    expect(pager(container)).toBe("1 of 2");
     expect(rows(container)).toHaveLength(2);
   });
 
@@ -283,7 +287,7 @@ describe("DecisionQueueBridge", () => {
     const { container } = mount();
     await settle(() => text(container).includes("Beta"));
 
-    await press(window, { key: "j" });
+    // Auto-select lands on the first pending item immediately.
     expect(pager(container)).toBe("1 of 2");
 
     await press(window, { key: "j" });
@@ -319,7 +323,6 @@ describe("DecisionQueueBridge", () => {
     const { container } = mount();
     await settle(() => text(container).includes("Alpha"));
 
-    await press(window, { key: "j" });
     await press(window, { key: "x" });
 
     // The approved row leaves the Pending filter; the next one is in hand.
@@ -335,7 +338,6 @@ describe("DecisionQueueBridge", () => {
     const { container, commitCommands } = mount();
     await settle(() => text(container).includes("Alpha"));
 
-    await press(window, { key: "j" });
     await press(window, { key: "x" });
     expect(
       container.querySelector("[data-decision-dirty]")?.textContent,
@@ -368,7 +370,6 @@ describe("DecisionQueueBridge", () => {
     });
     await settle(() => text(container).includes("Alpha"));
 
-    await press(window, { key: "j" });
     await press(window, { key: "x" });
     await press(window, { key: "s", metaKey: true });
     await settle(() => commitCommands.mock.calls.length > 0);
@@ -427,6 +428,35 @@ describe("DecisionQueueBridge", () => {
 
     await click(container, "Open step settings");
     expect(onOpenNodeSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Open map beside when a companion map exists and no map pane is open", async () => {
+    mockArtifacts();
+    const companionMapSource = {
+      kind: "output" as const,
+      nodeId: "compose-map",
+      port: "map",
+    };
+    const { container, onSplitPane } = mount({
+      companionMapSource,
+      hasOpenMapPane: false,
+    });
+    await settle(() => text(container).includes("Alpha"));
+
+    const button = container.querySelector("[data-decision-open-map]");
+    expect(button).not.toBeNull();
+    await click(container, "Open map beside");
+    expect(onSplitPane).toHaveBeenCalledWith("p0", "row", companionMapSource);
+  });
+
+  it("hides Open map beside while a map pane is already open", async () => {
+    mockArtifacts();
+    const { container } = mount({
+      companionMapSource: { kind: "card", cardId: "map-card" },
+      hasOpenMapPane: true,
+    });
+    await settle(() => text(container).includes("Alpha"));
+    expect(container.querySelector("[data-decision-open-map]")).toBeNull();
   });
 
   it("says what is missing when the key column is unset", async () => {
@@ -547,24 +577,30 @@ async function runLookup(container: ParentNode, title: string): Promise<void> {
 }
 
 describe("DecisionQueueBridge lookup", () => {
-  it("offers no lookup until a record is in hand", async () => {
+  it("offers no lookup when the active filter has no record in hand", async () => {
     mockLookup();
     const { container } = mount({ liveGraph });
     await settle(() => text(container).includes("Alpha"));
-    // The queue opens with no record selected, so there is nothing to look up.
-    expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
-
-    await press(window, { key: "j" });
+    // Auto-select lands on Alpha immediately, so Lookup is ready on arrival.
     expect(
       container.querySelector("[data-live-tool-menu]")?.textContent,
     ).toContain("Lookup");
+
+    // Switching to an empty filter clears the selection and hides Lookup.
+    const verifiedChip = container.querySelector<HTMLButtonElement>(
+      "[data-decision-filter='verified']",
+    );
+    await React.act(async () => {
+      verifiedChip?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
   });
 
   it("runs the lookup the record's words allow", async () => {
     mockLookup();
     const { container } = mount({ liveGraph });
     await settle(() => text(container).includes("Alpha"));
-    await press(window, { key: "j" });
 
     await runLookup(container, "step-lookup");
 
@@ -596,7 +632,6 @@ describe("DecisionQueueBridge lookup", () => {
     mockLookup();
     const { container } = mount({ liveGraph });
     await settle(() => text(container).includes("Alpha"));
-    await press(window, { key: "j" });
     await runLookup(container, "step-lookup");
 
     await settle(() =>
@@ -618,7 +653,6 @@ describe("DecisionQueueBridge lookup", () => {
     mockLookup();
     const { container, onSplitPane } = mount({ liveGraph });
     await settle(() => text(container).includes("Alpha"));
-    await press(window, { key: "j" });
     await runLookup(container, "step-lookup");
     await settle(() =>
       Boolean(container.querySelector("[data-live-tool-bar='preview']")),

@@ -40,10 +40,13 @@ import { DecisionQueueBridge } from "./stage/DecisionQueueBridge";
 import { StagePaneHost, StagePaneProvider } from "./stage/StagePaneHost";
 import type { StagePaneData } from "./stage/StagePaneHost";
 import {
+  DECISION_ITEMS_PORT,
   findCompanionMapSourceForDecisionNode,
+  isMapPaneSource,
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage/stage-sources";
+import { suggestDecisionColumns } from "./stage/decision-queue-model";
 import { useDecisionQueueInputs } from "./stage/useDecisionQueueInputs";
 import type { PaneSource } from "./stage/stage-types";
 import { useStageSession } from "./stage/useStageSession";
@@ -104,6 +107,7 @@ import { syncStatus } from "./project-bar/sync-status-model";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
 import {
+  getArtifactTableSchema,
   libraryFoldersApi,
   markProjectOpened,
   type ArtifactRef,
@@ -888,24 +892,6 @@ function WorkbenchBody({
     },
     [openSequenceReview],
   );
-  const openReviewFromCard = React.useCallback(
-    (stepId: string, output: { readonly port: string }) => {
-      if (!isReviewable(stepId, output.port)) return false;
-      openReviewAt(stepId, output.port);
-      return true;
-    },
-    [isReviewable, openReviewAt],
-  );
-  const openReviewToEdit = React.useCallback(
-    (stepId: string, port: string, index: number) => {
-      if (!isReviewable(stepId, port)) return false;
-      openReviewAt(stepId, port, { edit: true, index });
-      return true;
-    },
-    [isReviewable, openReviewAt],
-  );
-  // A `table.apply_decisions` step is a queue the Stage opens on its own, with
-  // the Graph's map beside it so a pin lands where the record is.
   const isDecisionStep = React.useCallback(
     (nodeId: string) =>
       nodes.some(
@@ -941,6 +927,26 @@ function WorkbenchBody({
       openStageDecisionQueue,
       registry,
     ],
+  );
+  const openReviewFromCard = React.useCallback(
+    (stepId: string, output: { readonly port: string }) => {
+      if (isDecisionStep(stepId)) {
+        openDecisionQueue(stepId);
+        return true;
+      }
+      if (!isReviewable(stepId, output.port)) return false;
+      openReviewAt(stepId, output.port);
+      return true;
+    },
+    [isDecisionStep, isReviewable, openDecisionQueue, openReviewAt],
+  );
+  const openReviewToEdit = React.useCallback(
+    (stepId: string, port: string, index: number) => {
+      if (!isReviewable(stepId, port)) return false;
+      openReviewAt(stepId, port, { edit: true, index });
+      return true;
+    },
+    [isReviewable, openReviewAt],
   );
   // A queue opens as a coordinator, and a pane switched to "Review decisions"
   // names the same thing without one. Either way the bridge draws it; a view
@@ -1395,6 +1401,10 @@ function WorkbenchBody({
     canReviewDecisions: isDecisionStep,
     reviewDecisions: openDecisionQueue,
     reviewOutput: (nodeId, port, options) => {
+      if (isDecisionStep(nodeId)) {
+        openDecisionQueue(nodeId);
+        return;
+      }
       const output = port
         ? { nodeId, port }
         : reviewOutputs.find((candidate) => candidate.nodeId === nodeId);
@@ -1499,27 +1509,43 @@ function WorkbenchBody({
     }
     setEmptyReviewOpen(true);
   };
-  const selectionReviewTarget = (() => {
+  const selectionReviewTarget = (():
+    | { readonly kind: "decision-queue"; readonly nodeId: string }
+    | {
+        readonly kind: "sequence";
+        readonly nodeId: string;
+        readonly port: string;
+      }
+    | null => {
     if (!onlySelectedCardId || selectedNodeIds.length !== 1) return null;
+    if (isDecisionStep(onlySelectedCardId)) {
+      return { kind: "decision-queue", nodeId: onlySelectedCardId };
+    }
     const own = reviewOutputs.find(
       (output) => output.nodeId === onlySelectedCardId,
     );
-    if (own) return own;
+    if (own) return { kind: "sequence", nodeId: own.nodeId, port: own.port };
     const feed = artifactViewers.edges.find(
       (edge) => edge.target === onlySelectedCardId,
     );
+    if (feed && isDecisionStep(feed.source)) {
+      return { kind: "decision-queue", nodeId: feed.source };
+    }
     const port = feed?.data?.sourcePortName;
     return feed && port && isReviewable(feed.source, port)
-      ? { nodeId: feed.source, port }
+      ? { kind: "sequence", nodeId: feed.source, port }
       : null;
   })();
 
   const commandHandlers: CommandHandlers = {
     "mode.review": () => (stageOpen ? closeReview() : openStageDefault()),
     "canvas.review": () => {
-      if (selectionReviewTarget) {
-        openReviewAt(selectionReviewTarget.nodeId, selectionReviewTarget.port);
+      if (!selectionReviewTarget) return;
+      if (selectionReviewTarget.kind === "decision-queue") {
+        openDecisionQueue(selectionReviewTarget.nodeId);
+        return;
       }
+      openReviewAt(selectionReviewTarget.nodeId, selectionReviewTarget.port);
     },
     "canvas.addStep": ({ at }) => {
       setLabPanelOpen(false);
@@ -2253,8 +2279,15 @@ function WorkbenchBody({
   React.useEffect(() => {
     if (runOutcome && runsInView) clearRunOutcome();
   }, [clearRunOutcome, runOutcome, runsInView]);
-  // Run finished: Review the last target's output, or compare it with the
-  // one before (§7.1, §8.1), when B7 has an earlier one.
+  // Run finished: Review the last target's output (or decision queue), or
+  // compare it with the one before (§7.1, §8.1), when B7 has an earlier one.
+  const runDecisionTarget = (() => {
+    if (runOutcome?.status !== "succeeded") return null;
+    const lastId = [...progressSnapshot]
+      .reverse()
+      .find((id) => isDecisionStep(id));
+    return lastId ?? null;
+  })();
   const runReviewTarget = (() => {
     if (runOutcome?.status !== "succeeded") return null;
     // The last step of the Run that has something to review, and its first
@@ -2297,32 +2330,42 @@ function WorkbenchBody({
         channel: "run",
         kind: "success",
         title: t("notice.run.done", { count: done }),
-        actions: runReviewTarget
+        actions: runDecisionTarget
           ? [
               {
-                label: t("notice.run.review"),
+                label: t("steps.action.reviewDecisions"),
                 onClick: () => {
                   clearRunOutcome();
-                  openReviewAt(runReviewTarget.nodeId, runReviewTarget.port);
+                  openDecisionQueue(runDecisionTarget);
                 },
               },
-              ...(runCanCompare
-                ? [
-                    {
-                      label: t("notice.run.compare"),
-                      onClick: () => {
-                        clearRunOutcome();
-                        openReviewAt(
-                          runReviewTarget.nodeId,
-                          runReviewTarget.port,
-                          { compare: COMPARE_PREVIOUS },
-                        );
-                      },
-                    },
-                  ]
-                : []),
             ]
-          : undefined,
+          : runReviewTarget
+            ? [
+                {
+                  label: t("notice.run.review"),
+                  onClick: () => {
+                    clearRunOutcome();
+                    openReviewAt(runReviewTarget.nodeId, runReviewTarget.port);
+                  },
+                },
+                ...(runCanCompare
+                  ? [
+                      {
+                        label: t("notice.run.compare"),
+                        onClick: () => {
+                          clearRunOutcome();
+                          openReviewAt(
+                            runReviewTarget.nodeId,
+                            runReviewTarget.port,
+                            { compare: COMPARE_PREVIOUS },
+                          );
+                        },
+                      },
+                    ]
+                  : []),
+              ]
+            : undefined,
         ...dismiss,
       };
     }
@@ -2511,6 +2554,201 @@ function WorkbenchBody({
     },
     [setPaneSource],
   );
+  const selectionInteractionFor = React.useCallback(
+    (source: PaneSource) => {
+      if (source.kind === "card") {
+        return selectionLinks.context.interactionFor(source.cardId);
+      }
+      if (source.kind === "output") {
+        const feed = artifactViewers.edges.find(
+          (edge) =>
+            edge.source === source.nodeId &&
+            edge.data?.sourcePortName === source.port,
+        );
+        if (feed) {
+          return selectionLinks.context.interactionFor(feed.target);
+        }
+      }
+      return undefined;
+    },
+    [artifactViewers.edges, selectionLinks.context],
+  );
+  const openMapPaneInStage = React.useMemo(() => {
+    if (!stageView) return null;
+    const artifactTypes = registry?.artifact_types ?? [];
+    const mapPane = Object.values(stageView.panes).find((pane) =>
+      isMapPaneSource(pane.source, {
+        nodes,
+        viewers: artifactViewers.nodes,
+        viewerEdges: artifactViewers.edges,
+        artifactTypes,
+      }),
+    );
+    return mapPane?.source ?? null;
+  }, [
+    artifactViewers.edges,
+    artifactViewers.nodes,
+    nodes,
+    registry?.artifact_types,
+    stageView,
+  ]);
+  const setStagePaneSource = React.useCallback(
+    (paneId: string, source: PaneSource) => {
+      if (
+        source.kind === "decision-queue" &&
+        stageView &&
+        Object.keys(stageView.panes).length === 1 &&
+        !openMapPaneInStage
+      ) {
+        openDecisionQueue(source.nodeId);
+        return;
+      }
+      setPaneSource(paneId, source);
+    },
+    [openDecisionQueue, openMapPaneInStage, setPaneSource, stageView],
+  );
+  const startingTableReviewRef = React.useRef(false);
+  const startTableReview = React.useCallback(
+    (source: PaneSource, artifact: ArtifactRef) => {
+      if (
+        startingTableReviewRef.current ||
+        !canEditProject ||
+        !localAuthoringEnabled
+      ) {
+        return;
+      }
+      const decisionSpec = registry?.nodes.find(
+        (spec) => spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID,
+      );
+      if (!decisionSpec) return;
+      const anchorId =
+        source.kind === "output"
+          ? source.nodeId
+          : source.kind === "card"
+            ? (artifactViewers.edges.find(
+                (edge) => edge.target === source.cardId,
+              )?.source ?? source.cardId)
+            : null;
+      if (!anchorId) return;
+      startingTableReviewRef.current = true;
+      void (async () => {
+        try {
+          let suggestedConfig: Record<string, unknown> = {};
+          try {
+            const schema = await getArtifactTableSchema(
+              workspaceId,
+              artifact.artifact_id,
+            );
+            suggestedConfig = { ...suggestDecisionColumns(schema.columns) };
+          } catch {
+            // Schema lookup is best-effort; the queue's settings still let the user pick columns.
+          }
+          const created = canvas.newStepBeside(decisionSpec, anchorId, {});
+          if (!created) return;
+          const nodeWithConfig = {
+            ...created,
+            config: { ...created.config, ...suggestedConfig },
+          };
+          const commands: Parameters<
+            typeof applyAuthoringCommands
+          >[0][number][] = [{ kind: "add_node", node: nodeWithConfig }];
+          let itemsSourceNodeId: string | null = null;
+          let itemsSourcePort: string | null = null;
+          if (source.kind === "output") {
+            itemsSourceNodeId = source.nodeId;
+            itemsSourcePort = source.port;
+          } else if (source.kind === "card") {
+            const feed = artifactViewers.edges.find(
+              (edge) => edge.target === source.cardId,
+            );
+            if (feed?.data?.sourcePortName) {
+              itemsSourceNodeId = feed.source;
+              itemsSourcePort = feed.data.sourcePortName;
+            } else {
+              commands.push({
+                kind: "add_origin",
+                origin: {
+                  id: `origin-${createUuid()}`,
+                  to_node: nodeWithConfig.id,
+                  to_port: DECISION_ITEMS_PORT,
+                  to_plug: null,
+                  value: artifact,
+                  source_card_ids: [source.cardId],
+                  collection_mode: "direct",
+                  conversion_path: [],
+                },
+              });
+            }
+          }
+          if (itemsSourceNodeId && itemsSourcePort) {
+            commands.push({
+              kind: "add_edge",
+              edge: {
+                id: `edge-${createUuid()}`,
+                from_node: itemsSourceNodeId,
+                from_port: itemsSourcePort,
+                to_node: nodeWithConfig.id,
+                to_port: DECISION_ITEMS_PORT,
+                to_plug: null,
+                enabled: true,
+                collection_mode: "direct",
+                projection: null,
+                conversion_path: [],
+              },
+            });
+          }
+          applyAuthoringCommands(commands);
+          const companion =
+            openMapPaneInStage ??
+            findCompanionMapSourceForDecisionNode({
+              nodeId: nodeWithConfig.id,
+              nodes,
+              edges:
+                itemsSourceNodeId && itemsSourcePort
+                  ? [
+                      ...edges,
+                      {
+                        id: "pending-items-edge",
+                        source: itemsSourceNodeId,
+                        sourcePort: itemsSourcePort,
+                        target: nodeWithConfig.id,
+                        targetPort: DECISION_ITEMS_PORT,
+                        data: {
+                          enabled: true,
+                          collectionMode: "direct",
+                          conversionPath: [],
+                        },
+                      },
+                    ]
+                  : edges,
+              viewers: artifactViewers.nodes,
+              viewerEdges: artifactViewers.edges,
+              registry: registry
+                ? { artifact_types: registry.artifact_types }
+                : null,
+            });
+          setEmptyReviewGraph(null);
+          openStageDecisionQueue(nodeWithConfig.id, companion);
+        } finally {
+          startingTableReviewRef.current = false;
+        }
+      })();
+    },
+    [
+      applyAuthoringCommands,
+      artifactViewers.edges,
+      artifactViewers.nodes,
+      canEditProject,
+      canvas,
+      edges,
+      localAuthoringEnabled,
+      nodes,
+      openMapPaneInStage,
+      openStageDecisionQueue,
+      registry,
+      workspaceId,
+    ],
+  );
   const stagePaneData: StagePaneData = {
     workspaceId,
     projectId,
@@ -2539,6 +2777,8 @@ function WorkbenchBody({
       showStep(nodeId);
     },
     onOpenDecisionQueue: openDecisionQueue,
+    onStartTableReview: startTableReview,
+    selectionInteractionFor,
     onSplitBeside: splitBeside,
     onAdoptPaneArtifact: adoptPaneArtifact,
     onPickServiceEngine: pickEngineFor,
@@ -2574,6 +2814,24 @@ function WorkbenchBody({
     },
     [applyAuthoringCommands],
   );
+  const decisionQueueCompanionMap = React.useMemo(() => {
+    if (!decisionQueueNodeId) return null;
+    return findCompanionMapSourceForDecisionNode({
+      nodeId: decisionQueueNodeId,
+      nodes,
+      edges,
+      viewers: artifactViewers.nodes,
+      viewerEdges: artifactViewers.edges,
+      registry: registry ? { artifact_types: registry.artifact_types } : null,
+    });
+  }, [
+    artifactViewers.edges,
+    artifactViewers.nodes,
+    decisionQueueNodeId,
+    edges,
+    nodes,
+    registry,
+  ]);
   const stageReview =
     stageView && decisionQueueNodeId && decisionQueueNode ? (
       <StagePaneProvider value={stagePaneData}>
@@ -2596,13 +2854,15 @@ function WorkbenchBody({
             showStep(decisionQueueNodeId);
           }}
           onOpenNodeSettings={() => openInStage([decisionQueueNodeId])}
+          companionMapSource={decisionQueueCompanionMap}
+          hasOpenMapPane={openMapPaneInStage !== null}
           liveGraph={liveToolGraph}
           onToggleMaximize={stageSession.toggleMaximize}
           onActivatePane={stageSession.activatePane}
           onResizeSplit={stageSession.setSplitRatio}
           onSplitPane={stageSession.splitPane}
           onClosePane={stageSession.closePane}
-          onSetSource={stageSession.setPaneSource}
+          onSetSource={setStagePaneSource}
         />
       </StagePaneProvider>
     ) : reviewCoordinator && stageView ? (
@@ -2618,7 +2878,7 @@ function WorkbenchBody({
           onResizeSplit={stageSession.setSplitRatio}
           onSplitPane={stageSession.splitPane}
           onClosePane={stageSession.closePane}
-          onSetSource={stageSession.setPaneSource}
+          onSetSource={setStagePaneSource}
         />
       </StagePaneProvider>
     ) : stageView ? (
@@ -2644,7 +2904,7 @@ function WorkbenchBody({
               onSplit={stageSession.splitPane}
               onClosePane={stageSession.closePane}
               onToggleMaximize={stageSession.toggleMaximize}
-              onSetSource={stageSession.setPaneSource}
+              onSetSource={setStagePaneSource}
             />
           )}
         />

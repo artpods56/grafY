@@ -101,6 +101,11 @@ export interface NodeConfigPaneProps {
    * can read the records instead of only their settings. Absent elsewhere.
    */
   readonly onOpenDecisionQueue?: () => void;
+  /**
+   * How many decisions Review has saved into a `table.apply_decisions` step's
+   * `decisions` table, when known. Absent or `null`: not counted.
+   */
+  readonly decisionsSavedCount?: number | null;
 }
 
 // --- Styles ------------------------------------------------------------------
@@ -872,11 +877,49 @@ const SOURCE_CAPTION = {
   origin: "Origin",
 } as const satisfies Record<NodeConfigInputSource["kind"], string>;
 
+/**
+ * The `decisions` port of `table.apply_decisions`: Review writes its table and
+ * attaches it as a cardless origin on the first save, so nobody wires it.
+ */
+function isReviewDecisionsPort(spec: NodeSpec, port: Port): boolean {
+  return (
+    spec.operator_id === "table.apply_decisions" && port.name === "decisions"
+  );
+}
+
+/** What an input row says about its connection. */
+function portConnectionCopy(
+  source: NodeConfigInputSource | undefined,
+  prompt: ServicePortPrompt | undefined,
+  reviewDecisions: boolean,
+  decisionsSavedCount: number | null | undefined,
+): { caption: string | null; name: string | null } {
+  if (reviewDecisions) {
+    if (!source) return { caption: "Auto-created on first save", name: null };
+    if (source.kind === "origin") {
+      if (decisionsSavedCount != null && decisionsSavedCount > 0) {
+        const noun = decisionsSavedCount === 1 ? "decision" : "decisions";
+        return {
+          caption: "Auto-managed",
+          name: `${decisionsSavedCount} ${noun} saved`,
+        };
+      }
+      return { caption: "Auto-managed", name: "Saved in Review" };
+    }
+  }
+  if (source)
+    return { caption: SOURCE_CAPTION[source.kind], name: source.title };
+  if (prompt?.mode === "empty") return { caption: prompt.label, name: null };
+  return { caption: "Not connected", name: null };
+}
+
 function InputRow({
   port,
   catalog,
   source,
   prompt,
+  reviewDecisions,
+  decisionsSavedCount,
   onOpenBeside,
   onPickEngine,
 }: {
@@ -884,17 +927,28 @@ function InputRow({
   catalog: ArtifactTypeCatalog;
   source: NodeConfigInputSource | undefined;
   prompt: ServicePortPrompt | undefined;
+  /** Review attaches this input itself: never a warning, said as optional. */
+  reviewDecisions: boolean;
+  decisionsSavedCount: number | null | undefined;
   onOpenBeside?: (portName: string) => void;
   onPickEngine?: (portName: string) => void;
 }) {
   const type = portTypeLabel(port, catalog);
-  const missing = !source && port.required;
+  const missing = !source && port.required && !reviewDecisions;
+  const copy = portConnectionCopy(
+    source,
+    prompt,
+    reviewDecisions,
+    decisionsSavedCount,
+  );
   return (
     <li data-input-port={port.name} {...stylex.props(s.portRow)}>
       <div {...stylex.props(s.portMain)}>
         <div {...stylex.props(s.portTitleLine)}>
           <span {...stylex.props(s.portTitle)}>{portTitle(port)}</span>
-          {port.required ? (
+          {reviewDecisions ? (
+            <span {...stylex.props(s.caption)}>Optional</span>
+          ) : port.required ? (
             <span {...stylex.props(s.caption)}>Required</span>
           ) : null}
         </div>
@@ -918,16 +972,12 @@ function InputRow({
                     : s.markOff,
             )}
           />
-          {source ? (
-            <>
-              <span>{SOURCE_CAPTION[source.kind]}</span>
-              <span {...stylex.props(s.connectionName)}>{source.title}</span>
-            </>
-          ) : (
-            <span {...stylex.props(missing && s.captionWarning)}>
-              {prompt?.mode === "empty" ? prompt.label : "Not connected"}
-            </span>
-          )}
+          <span {...stylex.props(missing && s.captionWarning)}>
+            {copy.caption}
+          </span>
+          {copy.name ? (
+            <span {...stylex.props(s.connectionName)}>{copy.name}</span>
+          ) : null}
         </span>
       </div>
       <div {...stylex.props(s.portActions)}>
@@ -1111,6 +1161,7 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
     failureMessage,
     onShowOnCanvas,
     onOpenDecisionQueue,
+    decisionsSavedCount,
   } = props;
   const catalog = registry?.artifact_types ?? null;
 
@@ -1237,6 +1288,8 @@ export function NodeConfigPane(props: NodeConfigPaneProps) {
                   catalog={catalog}
                   source={inputSources?.[port.name]}
                   prompt={servicePortPrompts?.[port.name]}
+                  reviewDecisions={isReviewDecisionsPort(spec, port)}
+                  decisionsSavedCount={decisionsSavedCount}
                   onOpenBeside={onOpenInputBeside}
                   onPickEngine={onPickServiceEngine}
                 />
