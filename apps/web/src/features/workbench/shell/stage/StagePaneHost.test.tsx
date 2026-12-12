@@ -325,13 +325,6 @@ async function click(root: ParentNode, name: string): Promise<void> {
   });
 }
 
-/** The open runner menu, which Base UI draws in a portal outside the pane. */
-function openMenu(): HTMLElement {
-  const menu = document.body.querySelector<HTMLElement>('[role="menu"]');
-  if (!menu) throw new Error("the runner menu did not open");
-  return menu;
-}
-
 describe("StagePaneHost", () => {
   it("draws a card through the presentation registry", () => {
     const container = renderHost({ kind: "card", cardId: "card-1" }, data(), [
@@ -530,15 +523,10 @@ describe("StagePaneHost", () => {
       [cardOption],
     );
 
-    await click(container, "Run on selection");
-    const items = [
-      ...openMenu().querySelectorAll<HTMLElement>("[data-live-tool-node]"),
-    ];
-    expect(items.map((item) => item.textContent)).toContain("Transcribe pages");
-    await React.act(async () => {
-      items[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    // The only matching step: a button named after it, no menu to open.
+    const trigger = buttonNamed(container, "Transcribe pages");
+    expect(trigger.hasAttribute("aria-haspopup")).toBe(false);
+    await click(container, "Transcribe pages");
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
     const [workspace, project, graph, nodeId, body] =
@@ -585,7 +573,7 @@ describe("StagePaneHost", () => {
       liveData({ canStartRun: false }),
       [cardOption],
     );
-    const trigger = buttonNamed(container, "Run on selection");
+    const trigger = buttonNamed(container, "Transcribe pages");
     expect(trigger.disabled).toBe(true);
   });
 

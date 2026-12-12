@@ -94,22 +94,62 @@ describe("LiveToolRunnerMenu", () => {
     ).toBe("");
   });
 
-  it("draws the trigger with the default label or an override", () => {
+  it("names the menu Tools, or by what the tools run on", () => {
     const plain = renderToStaticMarkup(<LiveToolRunnerMenu {...menuProps()} />);
-    expect(plain).toContain("Run on selection");
+    expect(plain).toContain("Tools");
+    expect(plain).not.toContain("Run on selection");
     expect(plain).toContain('aria-haspopup="menu"');
 
     const counted = renderToStaticMarkup(
-      <LiveToolRunnerMenu {...menuProps({ label: "Run on 3 regions" })} />,
+      <LiveToolRunnerMenu {...menuProps({ label: "3 regions" })} />,
     );
-    expect(counted).toContain("Run on 3 regions");
+    expect(counted).toContain("3 regions");
+  });
+
+  it("runs a lone matching step from a button named after it", async () => {
+    const onRunTool = vi.fn();
+    const container = await mount(
+      <LiveToolRunnerMenu
+        {...menuProps({ tools: [detect], label: "1 region", onRunTool })}
+      />,
+    );
+    const trigger = buttonNamed(container, "Detect text");
+    expect(trigger.hasAttribute("aria-haspopup")).toBe(false);
+    expect(trigger.getAttribute("data-live-tool-node")).toBe("n1");
+    expect(container.textContent).not.toContain("1 region");
+    const wrap = container.querySelector("[data-live-tool-menu]");
+    expect(wrap?.getAttribute("title")).toBe(
+      "1 region: Detect text (Mistral OCR)",
+    );
+
+    await click(trigger);
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    expect(onRunTool).toHaveBeenCalledExactlyOnceWith(detect);
+  });
+
+  it("disables a lone step and says why without run permission", async () => {
+    const onRunTool = vi.fn();
+    const container = await mount(
+      <LiveToolRunnerMenu
+        {...menuProps({ tools: [transcribe], canStartRun: false, onRunTool })}
+      />,
+    );
+    const trigger = buttonNamed(container, "Transcribe lines");
+    expect(trigger.disabled).toBe(true);
+    const wrap = container.querySelector("[data-live-tool-menu]");
+    expect(wrap?.getAttribute("title")).toMatch(
+      /^Transcribe lines\n.*permission/,
+    );
+
+    await click(trigger);
+    expect(onRunTool).not.toHaveBeenCalled();
   });
 
   it("disables the trigger and says why without run permission", async () => {
     const container = await mount(
       <LiveToolRunnerMenu {...menuProps({ canStartRun: false })} />,
     );
-    const trigger = buttonNamed(container, "Run on selection");
+    const trigger = buttonNamed(container, "Tools");
     expect(trigger.disabled).toBe(true);
     const wrap = container.querySelector("[data-live-tool-menu]");
     expect(wrap?.getAttribute("title")).toMatch(/permission/);
@@ -126,10 +166,10 @@ describe("LiveToolRunnerMenu", () => {
     const wrap = container.querySelector("[data-live-tool-menu]");
     expect(wrap?.hasAttribute("title")).toBe(false);
 
-    await click(buttonNamed(container, "Run on selection"));
+    await click(buttonNamed(container, "Tools"));
     const menu = document.body.querySelector<HTMLElement>('[role="menu"]');
     if (!menu) throw new Error("expected the menu to open");
-    expect(menu.getAttribute("aria-label")).toBe("Run on selection");
+    expect(menu.getAttribute("aria-label")).toBe("Tools");
 
     const items = Array.from(
       menu.querySelectorAll<HTMLElement>('[role="menuitem"]'),

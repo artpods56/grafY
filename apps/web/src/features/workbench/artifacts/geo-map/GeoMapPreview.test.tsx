@@ -496,9 +496,8 @@ describe("GeoMapPreview", () => {
     expect(paneShell.className).toContain("paneShell");
   });
 
-  it("publishes pin tools, a radius switch, and the edit source in a pane", async () => {
+  it("publishes pin tools and the edit source in a pane, with no radius switch", async () => {
     const onToolModeChange = vi.fn();
-    const onRadiusKmChange = vi.fn();
     const onMoveOrDropPin = vi.fn();
     const onPickCandidate = vi.fn();
     const editOverlay: GeoMapEditOverlay = {
@@ -517,8 +516,8 @@ describe("GeoMapPreview", () => {
           selected: true,
         },
       ],
+      // A spatial search that filters by distance opts in to the ring.
       radiusKm: 15,
-      onRadiusKmChange,
       onMoveOrDropPin,
       onPickCandidate,
     };
@@ -536,19 +535,13 @@ describe("GeoMapPreview", () => {
     await click("Move pin");
     expect(onToolModeChange).toHaveBeenCalledWith("move-pin");
 
-    const radius = container.querySelector('[aria-label="Radius circle"]');
-    expect(radius?.textContent).toContain("Off");
-    expect(radius?.textContent).toContain("15 km");
-    const fifteen = [
-      ...(radius?.querySelectorAll('[role="radio"]') ?? []),
-    ].find((node) => node.textContent === "15 km");
-    expect(fifteen?.getAttribute("aria-checked")).toBe("true");
-    const three = [...(radius?.querySelectorAll('[role="radio"]') ?? [])].find(
-      (node) => node.textContent === "3 km",
+    // The header carries no unlabeled radius pills, even while a ring shows.
+    expect(container.querySelector('[aria-label="Radius circle"]')).toBeNull();
+    const headerTools = container.querySelector(
+      "[data-pane-slot='header-tools']",
     );
-    if (!(three instanceof HTMLElement)) throw new Error("Missing 3 km");
-    await act(async () => three.click());
-    expect(onRadiusKmChange).toHaveBeenCalledWith(3);
+    expect(headerTools?.textContent).toContain("Layers");
+    expect(headerTools?.textContent).not.toContain("km");
 
     expect(
       container.querySelector("[data-pane-slot='viewport-bar']")?.textContent,

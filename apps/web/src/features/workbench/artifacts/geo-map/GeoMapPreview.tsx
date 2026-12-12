@@ -26,7 +26,6 @@ import {
 import { useWorkspaceContext } from "@/features/workspaces/WorkspaceLayout";
 import { Button, IconButton } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Surface } from "@/components/ui/surface";
 
 import type {
@@ -101,15 +100,6 @@ const EDIT_CAMERA_DURATION_MS = 350;
 /** Room kept around the framed extent, in pixels of the map surface. */
 const EDIT_CAMERA_PADDING_PX = 48;
 
-const RADIUS_CHOICES = [
-  { value: "off", label: "Off" },
-  { value: "3", label: "3 km" },
-  { value: "15", label: "15 km" },
-  { value: "30", label: "30 km" },
-] as const;
-
-type RadiusChoice = (typeof RADIUS_CHOICES)[number]["value"];
-
 const EDIT_TOOLS: readonly {
   id: string;
   mode: GeoMapToolMode;
@@ -142,13 +132,6 @@ const EDIT_TOOLS: readonly {
 
 const installedOverlays = new WeakSet<maplibregl.Map>();
 const boundOverlayGestures = new WeakSet<maplibregl.Map>();
-
-function radiusChoice(radiusKm: number | null): RadiusChoice {
-  if (radiusKm === 3) return "3";
-  if (radiusKm === 15) return "15";
-  if (radiusKm === 30) return "30";
-  return "off";
-}
 
 function hasOverlayApi(map: maplibregl.Map): boolean {
   return (
@@ -1117,7 +1100,6 @@ export function GeoMapPreview({
             ),
           }
         : null;
-    const onRadiusKmChange = editOverlay?.onRadiusKmChange;
     return {
       headerTools: (
         <>
@@ -1130,19 +1112,6 @@ export function GeoMapPreview({
             <Layers3 size={13} aria-hidden="true" />
             Layers ({layers.length})
           </Button>
-          {onRadiusKmChange ? (
-            <span onKeyDown={(event) => event.stopPropagation()}>
-              <SegmentedControl
-                aria-label="Radius circle"
-                size="sm"
-                value={radiusChoice(editOverlay?.radiusKm ?? null)}
-                onValueChange={(value) => {
-                  onRadiusKmChange(value === "off" ? null : Number(value));
-                }}
-                options={RADIUS_CHOICES}
-              />
-            </span>
-          ) : null}
           {editOverlay?.activePin ? (
             <IconButton
               label="Center on active pin"
