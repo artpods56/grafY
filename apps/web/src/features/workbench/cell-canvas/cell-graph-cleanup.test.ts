@@ -298,7 +298,7 @@ function viewers(
   edges: ArtifactViewerEdge[] = [],
   annotations: AnnotationNode[] = [],
 ): ArtifactViewerCanvasState {
-  return { nodes, edges, bindings: [], annotations };
+  return { views: [], nodes, edges, bindings: [], annotations };
 }
 
 function documentOf(

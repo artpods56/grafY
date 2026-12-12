@@ -3868,6 +3868,11 @@ export interface components {
              * @default []
              */
             readonly viewers: readonly components["schemas"]["GraphPresentationViewer"][];
+            /**
+             * Views
+             * @default []
+             */
+            readonly views: readonly components["schemas"]["GraphPresentationView"][];
         };
         /** GraphPresentationLink */
         readonly GraphPresentationLink: {
@@ -3881,6 +3886,27 @@ export interface components {
             readonly source_port_name: string;
             /** Target Viewer Id */
             readonly target_viewer_id: string;
+        };
+        /** GraphPresentationView */
+        readonly GraphPresentationView: {
+            /**
+             * Coordinator Kind
+             * @default none
+             * @enum {string}
+             */
+            readonly coordinator_kind: "none" | "sequence-review" | "decision-queue";
+            /** Coordinator Node Id */
+            readonly coordinator_node_id?: string | null;
+            /** Coordinator Port */
+            readonly coordinator_port?: string | null;
+            /** Id */
+            readonly id: string;
+            /** Panes */
+            readonly panes: readonly components["schemas"]["GraphPresentationViewPane"][];
+            /** Root */
+            readonly root: components["schemas"]["GraphPresentationViewSplitLeaf"] | components["schemas"]["GraphPresentationViewSplitBranch"];
+            /** Title */
+            readonly title: string;
         };
         /** GraphPresentationViewer */
         readonly GraphPresentationViewer: {
@@ -3906,6 +3932,106 @@ export interface components {
             readonly body_height?: number | null;
             /** Width */
             readonly width?: number | null;
+        };
+        /** GraphPresentationViewPane */
+        readonly GraphPresentationViewPane: {
+            /** Id */
+            readonly id: string;
+            /** Mode */
+            readonly mode?: string | null;
+            /** Source */
+            readonly source: components["schemas"]["GraphPresentationViewPaneSourceOutput"] | components["schemas"]["GraphPresentationViewPaneSourceCard"] | components["schemas"]["GraphPresentationViewPaneSourceNode"] | components["schemas"]["GraphPresentationViewPaneSourceDecisionQueue"] | components["schemas"]["GraphPresentationViewPaneSourceReviewSlot"];
+            /** Sync Mode */
+            readonly sync_mode?: ("follow" | "filter" | "off") | null;
+        };
+        /** GraphPresentationViewPaneSourceCard */
+        readonly GraphPresentationViewPaneSourceCard: {
+            /** Card Id */
+            readonly card_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "card";
+        };
+        /** GraphPresentationViewPaneSourceDecisionQueue */
+        readonly GraphPresentationViewPaneSourceDecisionQueue: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "decision-queue";
+            /** Node Id */
+            readonly node_id: string;
+        };
+        /** GraphPresentationViewPaneSourceNode */
+        readonly GraphPresentationViewPaneSourceNode: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "node";
+            /** Node Id */
+            readonly node_id: string;
+        };
+        /** GraphPresentationViewPaneSourceOutput */
+        readonly GraphPresentationViewPaneSourceOutput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "output";
+            /** Node Id */
+            readonly node_id: string;
+            /** Port */
+            readonly port: string;
+        };
+        /** GraphPresentationViewPaneSourceReviewSlot */
+        readonly GraphPresentationViewPaneSourceReviewSlot: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "review-slot";
+            /**
+             * Role
+             * @enum {string}
+             */
+            readonly role: "source" | "output";
+        };
+        /** GraphPresentationViewSplitBranch */
+        readonly GraphPresentationViewSplitBranch: {
+            /**
+             * Axis
+             * @enum {string}
+             */
+            readonly axis: "row" | "col";
+            /** First */
+            readonly first: components["schemas"]["GraphPresentationViewSplitLeaf"] | components["schemas"]["GraphPresentationViewSplitBranch"];
+            /** Id */
+            readonly id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "split";
+            /**
+             * Ratio
+             * @default 0.5
+             */
+            readonly ratio: number;
+            /** Second */
+            readonly second: components["schemas"]["GraphPresentationViewSplitLeaf"] | components["schemas"]["GraphPresentationViewSplitBranch"];
+        };
+        /** GraphPresentationViewSplitLeaf */
+        readonly GraphPresentationViewSplitLeaf: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "leaf";
+            /** Pane Id */
+            readonly pane_id: string;
         };
         /** GraphProjection */
         readonly GraphProjection: {

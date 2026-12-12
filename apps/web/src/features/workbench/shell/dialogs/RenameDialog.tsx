@@ -28,6 +28,12 @@ export interface RenameDialogProps {
   /** Called with the trimmed name, only when it is non-empty and changed. */
   readonly onRename: (name: string) => void;
   readonly onOpenChange: (open: boolean) => void;
+  /** The submit button's label; Rename by default. */
+  readonly submitLabel?: string;
+  /** The longest name accepted; {@link NAME_MAX_LENGTH} by default. */
+  readonly maxLength?: number;
+  /** Accept the initial name unchanged, as naming something new does. */
+  readonly acceptUnchanged?: boolean;
 }
 
 /** One name field in a compact kit dialog; it replaces `window.prompt`. */
@@ -38,6 +44,9 @@ export function RenameDialog({
   initialName,
   onRename,
   onOpenChange,
+  submitLabel = t("app.dialog.rename"),
+  maxLength = NAME_MAX_LENGTH,
+  acceptUnchanged = false,
 }: RenameDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -50,11 +59,14 @@ export function RenameDialog({
             <RenameForm
               label={label}
               initialName={initialName}
+              submitLabel={submitLabel}
+              maxLength={maxLength}
               onCancel={() => onOpenChange(false)}
               onSubmit={(name) => {
                 onOpenChange(false);
-                const next = name.trim().slice(0, NAME_MAX_LENGTH);
-                if (next !== "" && next !== initialName) onRename(next);
+                const next = name.trim().slice(0, maxLength);
+                if (next === "") return;
+                if (acceptUnchanged || next !== initialName) onRename(next);
               }}
             />
           ) : null}
@@ -67,11 +79,15 @@ export function RenameDialog({
 function RenameForm({
   label,
   initialName,
+  submitLabel,
+  maxLength,
   onCancel,
   onSubmit,
 }: {
   label: string;
   initialName: string;
+  submitLabel: string;
+  maxLength: number;
   onCancel: () => void;
   onSubmit: (name: string) => void;
 }) {
@@ -88,7 +104,7 @@ function RenameForm({
         <TextInput
           autoFocus
           value={name}
-          maxLength={NAME_MAX_LENGTH}
+          maxLength={maxLength}
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => setName(event.currentTarget.value)}
         />
@@ -108,7 +124,7 @@ function RenameForm({
           xstyle={phoneTouch.on}
           disabled={name.trim() === ""}
         >
-          {t("app.dialog.rename")}
+          {submitLabel}
         </Button>
       </div>
     </form>

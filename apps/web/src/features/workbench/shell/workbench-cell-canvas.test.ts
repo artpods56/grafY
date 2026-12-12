@@ -185,6 +185,7 @@ const graph: AuthoredGraphDocument = {
   origins: [],
 };
 const presentation: GraphPresentation = {
+  views: [],
   viewers: [
     {
       id: "card",
@@ -1318,6 +1319,7 @@ describe("unlinking an output preview", () => {
     node: ArtifactViewerNode,
     edges: readonly ArtifactViewerEdge[] = [feed],
   ): ArtifactViewerCanvasState => ({
+    views: [],
     nodes: [node],
     edges: [...edges],
     bindings: [],
@@ -1433,6 +1435,7 @@ describe("unlinking an output preview", () => {
 
   it("says nothing about a feed whose card is already gone", () => {
     const empty: ArtifactViewerCanvasState = {
+      views: [],
       nodes: [],
       edges: [feed],
       bindings: [],
@@ -1866,6 +1869,7 @@ describe("artifact card downloads", () => {
     "derives export choices for $id",
     ({ id, bundle, previewKind, authorable, formats, expected }) => {
       const presentation: GraphPresentation = {
+        views: [],
         viewers: [
           {
             id: "downloadable",
@@ -1928,6 +1932,7 @@ describe("artifact card pictures", () => {
     schema_version: 1,
   });
   const pictures: GraphPresentation = {
+    views: [],
     viewers: [
       {
         id: "png",
@@ -2146,6 +2151,7 @@ describe("artifact card pictures", () => {
       schema_version: 1,
     };
     const textPresentation: GraphPresentation = {
+      views: [],
       viewers: [
         {
           id: "regions",
@@ -2264,6 +2270,7 @@ describe("artifact card pictures", () => {
       ],
     };
     const waiting: GraphPresentation = {
+      views: [],
       viewers: [
         {
           id: "regions",
@@ -2537,6 +2544,7 @@ describe("artifact card pictures", () => {
       document: { ...graph, nodes: [], edges: [] },
       registry: pdfRegistry,
       presentation: {
+        views: [],
         bindings: [],
         viewers: [
           {
@@ -2589,6 +2597,7 @@ describe("artifact card pictures", () => {
       document: { ...graph, nodes: [], edges: [] },
       registry: pdfRegistry,
       presentation: {
+        views: [],
         bindings: [],
         viewers: [
           {
@@ -2664,6 +2673,7 @@ describe("planWorkbenchCanvasCleanup", () => {
     };
     const hydrated = hydrateAuthoredGraphDocument(scrambled, registry);
     const viewers = artifactViewersFromPresentation({
+      views: [],
       viewers: [
         {
           id: "card-stray",

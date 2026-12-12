@@ -91,6 +91,7 @@ function state(
   overrides: Partial<ArtifactViewerCanvasState> = {},
 ): ArtifactViewerCanvasState {
   return {
+    views: [],
     nodes: [],
     edges: [],
     bindings: [],
@@ -301,6 +302,7 @@ describe("duplicateArtifactViewers", () => {
     "preserves the exact producer port when copying its card (copy producer: %s)",
     (copyProducer) => {
       const state: ArtifactViewerCanvasState = {
+        views: [],
         nodes: [viewer("card", { mode: "artifact", artifactRef: null })],
         edges: [
           viewerEdge("feed", "producer", "card", {
@@ -342,6 +344,7 @@ const frozenRef = {
 
 it("freezes the shown output onto a card without touching anything else", () => {
   const state: ArtifactViewerCanvasState = {
+    views: [],
     nodes: [
       {
         id: "card",
@@ -381,6 +384,7 @@ it("freezes the shown output onto a card without touching anything else", () => 
 
 it("writes several cards at once and leaves a state nobody changed alone", () => {
   const state: ArtifactViewerCanvasState = {
+    views: [],
     nodes: [viewer("a"), viewer("b")],
     edges: [],
     bindings: [],
@@ -409,6 +413,7 @@ it("duplicates interaction bindings only between copied cards", () => {
     emptySelection: "show_all",
   };
   const state: ArtifactViewerCanvasState = {
+    views: [],
     nodes: [viewer("a"), viewer("b")],
     edges: [],
     bindings: [binding],

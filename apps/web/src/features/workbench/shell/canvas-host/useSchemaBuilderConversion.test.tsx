@@ -111,6 +111,7 @@ describe("Schema Builder conversion on the canvas", () => {
       agents: [],
     };
     const initialPresentation: ArtifactViewerCanvasState = {
+      views: [],
       nodes: [original],
       bindings: [],
       edges: [],

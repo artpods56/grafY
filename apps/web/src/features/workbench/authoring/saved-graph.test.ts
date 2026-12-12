@@ -141,6 +141,7 @@ function graphWithEdge(
         },
       ],
       presentation: {
+        views: [],
         viewers: [],
         links: [],
         bindings: [],
@@ -330,6 +331,7 @@ describe("saved edge enablement", () => {
       document: {
         ...base.document,
         presentation: {
+          views: [],
           viewers: [
             {
               id: "viewer-1",
@@ -830,7 +832,13 @@ function mappedStepGraph(edges: readonly SavedGraphEdge[]): SavedGraph {
         savedStep("boxes", "test.boxes", 600),
       ],
       edges: [...edges],
-      presentation: { viewers: [], links: [], bindings: [], annotations: [] },
+      presentation: {
+        views: [],
+        viewers: [],
+        links: [],
+        bindings: [],
+        annotations: [],
+      },
     },
   };
 }
@@ -925,6 +933,7 @@ function graphWithCollectPlugs(): SavedGraph {
         },
       ],
       presentation: {
+        views: [],
         viewers: [],
         links: [],
         bindings: [],
@@ -1103,6 +1112,7 @@ function graphWithGenericCollectBinding(): SavedGraph {
         },
       ],
       presentation: {
+        views: [],
         viewers: [],
         links: [],
         bindings: [],
@@ -1253,7 +1263,13 @@ describe("saved Module nodes", () => {
             route_offset: null,
           },
         ],
-        presentation: { viewers: [], links: [], bindings: [], annotations: [] },
+        presentation: {
+          views: [],
+          viewers: [],
+          links: [],
+          bindings: [],
+          annotations: [],
+        },
       },
     };
   }
@@ -1380,7 +1396,13 @@ describe("call nodes whose callee interface moved", () => {
         origins: [],
         agents: [],
         edges: [],
-        presentation: { viewers: [], links: [], bindings: [], annotations: [] },
+        presentation: {
+          views: [],
+          viewers: [],
+          links: [],
+          bindings: [],
+          annotations: [],
+        },
         nodes: [
           {
             id: "in",

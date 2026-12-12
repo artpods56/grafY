@@ -408,6 +408,7 @@ describe("ProjectRoomCommandOutbox", () => {
             origins: [],
             agents: [],
             presentation: {
+              views: [],
               viewers: [{ id: viewerId, position: { x: 1, y: 1 } }],
               links: [],
               bindings: [],

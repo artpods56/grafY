@@ -4635,6 +4635,15 @@
             },
             "title": "Viewers",
             "type": "array"
+          },
+          "views": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationView"
+            },
+            "maxItems": 20,
+            "title": "Views",
+            "type": "array"
           }
         },
         "title": "GraphPresentationDocument",
@@ -4695,6 +4704,386 @@
           "target_viewer_id"
         ],
         "title": "GraphPresentationLink",
+        "type": "object"
+      },
+      "GraphPresentationView": {
+        "additionalProperties": false,
+        "properties": {
+          "coordinator_kind": {
+            "default": "none",
+            "enum": [
+              "none",
+              "sequence-review",
+              "decision-queue"
+            ],
+            "title": "Coordinator Kind",
+            "type": "string"
+          },
+          "coordinator_node_id": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coordinator Node Id"
+          },
+          "coordinator_port": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coordinator Port"
+          },
+          "id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "panes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphPresentationViewPane"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Panes",
+            "type": "array"
+          },
+          "root": {
+            "discriminator": {
+              "mapping": {
+                "leaf": "#/components/schemas/GraphPresentationViewSplitLeaf",
+                "split": "#/components/schemas/GraphPresentationViewSplitBranch"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewSplitLeaf"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewSplitBranch"
+              }
+            ],
+            "title": "Root"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "root",
+          "panes"
+        ],
+        "title": "GraphPresentationView",
+        "type": "object"
+      },
+      "GraphPresentationViewPane": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "card": "#/components/schemas/GraphPresentationViewPaneSourceCard",
+                "decision-queue": "#/components/schemas/GraphPresentationViewPaneSourceDecisionQueue",
+                "node": "#/components/schemas/GraphPresentationViewPaneSourceNode",
+                "output": "#/components/schemas/GraphPresentationViewPaneSourceOutput",
+                "review-slot": "#/components/schemas/GraphPresentationViewPaneSourceReviewSlot"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewPaneSourceOutput"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewPaneSourceCard"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewPaneSourceNode"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewPaneSourceDecisionQueue"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewPaneSourceReviewSlot"
+              }
+            ],
+            "title": "Source"
+          },
+          "sync_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "follow",
+                  "filter",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Mode"
+          }
+        },
+        "required": [
+          "id",
+          "source"
+        ],
+        "title": "GraphPresentationViewPane",
+        "type": "object"
+      },
+      "GraphPresentationViewPaneSourceCard": {
+        "additionalProperties": false,
+        "properties": {
+          "card_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Card Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "card",
+            "default": "card",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_id"
+        ],
+        "title": "GraphPresentationViewPaneSourceCard",
+        "type": "object"
+      },
+      "GraphPresentationViewPaneSourceDecisionQueue": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "decision-queue",
+            "default": "decision-queue",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "GraphPresentationViewPaneSourceDecisionQueue",
+        "type": "object"
+      },
+      "GraphPresentationViewPaneSourceNode": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "node",
+            "default": "node",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "GraphPresentationViewPaneSourceNode",
+        "type": "object"
+      },
+      "GraphPresentationViewPaneSourceOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "output",
+            "default": "output",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          },
+          "port": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "port"
+        ],
+        "title": "GraphPresentationViewPaneSourceOutput",
+        "type": "object"
+      },
+      "GraphPresentationViewPaneSourceReviewSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "review-slot",
+            "default": "review-slot",
+            "title": "Kind",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "source",
+              "output"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "GraphPresentationViewPaneSourceReviewSlot",
+        "type": "object"
+      },
+      "GraphPresentationViewSplitBranch": {
+        "additionalProperties": false,
+        "properties": {
+          "axis": {
+            "enum": [
+              "row",
+              "col"
+            ],
+            "title": "Axis",
+            "type": "string"
+          },
+          "first": {
+            "discriminator": {
+              "mapping": {
+                "leaf": "#/components/schemas/GraphPresentationViewSplitLeaf",
+                "split": "#/components/schemas/GraphPresentationViewSplitBranch"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewSplitLeaf"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewSplitBranch"
+              }
+            ],
+            "title": "First"
+          },
+          "id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "split",
+            "default": "split",
+            "title": "Kind",
+            "type": "string"
+          },
+          "ratio": {
+            "default": 0.5,
+            "maximum": 0.8,
+            "minimum": 0.2,
+            "title": "Ratio",
+            "type": "number"
+          },
+          "second": {
+            "discriminator": {
+              "mapping": {
+                "leaf": "#/components/schemas/GraphPresentationViewSplitLeaf",
+                "split": "#/components/schemas/GraphPresentationViewSplitBranch"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewSplitLeaf"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewSplitBranch"
+              }
+            ],
+            "title": "Second"
+          }
+        },
+        "required": [
+          "id",
+          "axis",
+          "first",
+          "second"
+        ],
+        "title": "GraphPresentationViewSplitBranch",
+        "type": "object"
+      },
+      "GraphPresentationViewSplitLeaf": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "leaf",
+            "default": "leaf",
+            "title": "Kind",
+            "type": "string"
+          },
+          "pane_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Pane Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pane_id"
+        ],
+        "title": "GraphPresentationViewSplitLeaf",
         "type": "object"
       },
       "GraphPresentationViewer": {

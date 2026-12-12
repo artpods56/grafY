@@ -39,7 +39,13 @@ function graphDocument(
     edges: [],
     origins: [],
     agents: [],
-    presentation: { viewers: [], links: [], bindings: [], annotations: [] },
+    presentation: {
+      views: [],
+      viewers: [],
+      links: [],
+      bindings: [],
+      annotations: [],
+    },
     ...overrides,
   };
 }
@@ -354,6 +360,7 @@ describe("room-command-bridge", () => {
             links: [],
             bindings: [],
             annotations: [],
+            views: [],
           },
         },
       },
@@ -394,6 +401,7 @@ describe("room-command-bridge", () => {
           origins: [],
           agents: [],
           presentation: {
+            views: [],
             viewers: [],
             links: [],
             bindings: [],
@@ -420,6 +428,7 @@ describe("room-command-bridge", () => {
             links: [],
             bindings: [],
             annotations: [],
+            views: [],
           },
         },
       },
@@ -640,6 +649,7 @@ describe("room-command-bridge", () => {
       toInGraphCommand(GRAPH_ID, {
         kind: "replace_presentation",
         presentation: {
+          views: [],
           viewers: [
             {
               id: "artifact-viewer-1",
@@ -679,6 +689,7 @@ describe("room-command-bridge", () => {
       toInGraphCommand(OTHER_GRAPH_ID, {
         kind: "replace_presentation",
         presentation: {
+          views: [],
           viewers: [
             {
               id: "other-viewer",
@@ -814,6 +825,7 @@ describe("room-command-bridge", () => {
       toInGraphCommand(GRAPH_ID, {
         kind: "replace_presentation",
         presentation: {
+          views: [],
           viewers: [
             {
               id: "artifact-viewer-1",

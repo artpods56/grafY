@@ -544,6 +544,7 @@ async def move_items(
                     )
                     for annotation in presentation.annotations
                 ),
+                views=presentation.views,
             ),
         )
         missing = sorted(set(by_id) - found)
@@ -1054,6 +1055,13 @@ async def remove_items(
             raise ToolError(f"Nothing to remove with id {', '.join(unknown)}")
         nodes = {node.id for node in document.nodes} & wanted
         cards = {viewer.id for viewer in presentation.viewers} & wanted
+        # A saved view loses the panes pointing at what was deleted, and goes
+        # once no pane survives it.
+        surviving_views = (
+            presentation.prune_for_removed_nodes(nodes)
+            .prune_for_removed_viewers(cards)
+            .views
+        )
         return document.with_topology(
             nodes=tuple(node for node in document.nodes if node.id not in wanted),
             edges=tuple(
@@ -1095,6 +1103,7 @@ async def remove_items(
                     for annotation in presentation.annotations
                     if annotation.id not in wanted
                 ),
+                views=surviving_views,
             ),
         )
 

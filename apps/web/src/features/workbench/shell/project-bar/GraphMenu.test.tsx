@@ -31,7 +31,13 @@ function graph(
       edges: [],
       origins: [],
       agents: [],
-      presentation: { viewers: [], links: [], bindings: [], annotations: [] },
+      presentation: {
+        views: [],
+        viewers: [],
+        links: [],
+        bindings: [],
+        annotations: [],
+      },
     },
   };
 }

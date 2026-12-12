@@ -949,6 +949,20 @@ publishing its fields and selection and by applying effects; tables and maps do.
 The canvas draws a link as a dashed line between its cards, and the card menu
 creates, edits and removes it.
 
+### Named view
+
+A saved split layout of up to four panes over one Graph, stored in
+`GraphPresentationDocument.views` and shared by every participant: panes point
+at a node output, an artifact card, a node, a decision queue, or a review slot,
+and a recursive row/column split tree with bounded ratios places them. A view
+may name a coordinator (a decision-queue or sequence-review step). Views prune
+with the graph: removing a node or card drops its panes and collapses the
+parent splits, a view goes when its last pane or its coordinator goes, and a
+presentation replacement that omits views keeps them. A portable transfer keeps
+the panes that reference steps and drops the ones pointing at workspace-local
+artifact-ref cards.
+_Avoid_: per-user saved views, dangling panes, wiping views on canvas edits
+
 ### Workbench
 
 The user-facing graph editor and its execution interface. Ordinary node

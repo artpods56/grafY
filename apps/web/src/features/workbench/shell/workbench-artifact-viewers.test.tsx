@@ -17,6 +17,7 @@ import {
 } from "./workbench-artifact-viewers";
 
 const EMPTY_STATE: ArtifactViewerCanvasState = {
+  views: [],
   nodes: [],
   edges: [],
   bindings: [],

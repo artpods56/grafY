@@ -49,6 +49,14 @@ export type StageLineageAction =
   | { readonly type: "prune_panes"; readonly openPaneIds: readonly string[] }
   | {
       /**
+       * A saved view opened: its panes take the modes it was saved with, and
+       * a pin held on any earlier pane is let go.
+       */
+      readonly type: "apply_sync_modes";
+      readonly modes: Readonly<Record<string, PaneSyncMode>>;
+    }
+  | {
+      /**
        * The pane now draws another artifact: a chooser was answered, its
        * source was switched, or its step ran again.
        */
@@ -193,6 +201,8 @@ export function reduceStageLineage(
         requestSeq: state.requestSeq + 1,
       };
     }
+    case "apply_sync_modes":
+      return { ...state, syncModes: { ...action.modes }, pinnedIncoming: {} };
     case "pane_artifact_changed": {
       const { paneId } = action;
       // A pin is a snapshot of items in the old artifact; drawn on the new one

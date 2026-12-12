@@ -11,7 +11,10 @@ import {
 } from "../artifacts/selection-links/selection-links-reducer";
 import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLinks";
 import { useStageLineageLinks } from "../artifacts/selection-links/useStageLineageLinks";
-import type { ArtifactViewerInteractionContext } from "../artifacts/artifact-interactions";
+import type {
+  ArtifactViewerInteractionContext,
+  PaneSyncMode,
+} from "../artifacts/artifact-interactions";
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
 import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
 import { workbenchStyles as s } from "./Workbench.styles";
@@ -21,7 +24,7 @@ import { layoutStyles } from "./layout/layout.styles";
 import { PanelHost } from "./panels/PanelHost";
 import { useWorkbenchPanel } from "./panels/panel-state";
 import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
-import { ModeSwitch } from "./project-bar/ModeSwitch";
+import { ViewBar } from "./project-bar/ViewBar";
 import type { ReviewFilter } from "./review/review-reducer";
 import { defaultReviewTarget } from "./review/reviewable";
 import type { ReviewTarget } from "./review/use-review-route";
@@ -60,6 +63,18 @@ import {
 import { useDecisionQueueInputs } from "./stage/useDecisionQueueInputs";
 import type { PaneSource } from "./stage/stage-types";
 import { useStageSession } from "./stage/useStageSession";
+import {
+  MAX_SAVED_VIEWS,
+  SAVED_VIEW_ID_PREFIX,
+  SAVED_VIEW_TITLE_MAX_LENGTH,
+  canSaveStageView,
+  defaultSavedViewTitle,
+  isSavedViewId,
+  savedViewHasUnsavedChanges,
+  stageViewToPresentation,
+  uniqueSavedViewTitle,
+  type SavedPresentationView,
+} from "./stage/stage-views-adapter";
 import type { PanelView } from "./panels/panel-views";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
@@ -802,12 +817,27 @@ function WorkbenchBody({
   const onMissingStageTarget = React.useCallback(() => {
     toastManager.add({ title: t("review.missing"), type: "info" });
   }, [toastManager]);
+  const savedViews = artifactViewers.views;
+  // The lineage links are set up further down, beside the panes they link; a
+  // saved view opened from the URL reaches them through this ref.
+  const applySyncModesRef = React.useRef<
+    (modes: Readonly<Record<string, PaneSyncMode>>) => void
+  >(() => {});
+  const onSavedViewOpened = React.useCallback(
+    (
+      _saved: SavedPresentationView,
+      syncModes: Readonly<Record<string, PaneSyncMode>>,
+    ) => applySyncModesRef.current(syncModes),
+    [],
+  );
   const stageSession = useStageSession({
     knownNodeIds,
     knownCardIds,
     graphReady: documentLoaded,
     resolveLegacyFocusKind,
     onMissingTarget: onMissingStageTarget,
+    savedViews,
+    onSavedViewOpened,
   });
   const stageView = stageSession.view;
   const reviewCoordinator =
@@ -1997,53 +2027,6 @@ function WorkbenchBody({
     ? () => navigateAway(workspaceFeedbackReportsPath(workspaceSlug))
     : undefined;
 
-  const projectBar = (
-    <ProjectBar
-      homeHref={workspaceProjectsPath(workspaceSlug)}
-      crumb={projectCrumb}
-      projectName={projectName}
-      canRename={canRenameProject}
-      onRename={renameProject}
-      onCopyLink={copyViewLink}
-      onExport={exportProject}
-      projectActions={projectActions}
-      graphMenu={graphMenu}
-      sync={projectSyncStatus}
-      presenceStore={projectId === null ? null : projectRoom.presenceStore}
-      onNavigate={navigateAway}
-      compact={compact}
-      projectSheetOpen={projectSheetOpen}
-      onOpenProjectSheet={() =>
-        openFromCompact(() => setProjectSheetOpen(true))
-      }
-      modeSwitch={
-        compact ? null : (
-          <ModeSwitch
-            mode={stageOpen ? "view" : "canvas"}
-            onChange={(mode) => {
-              if (mode === "view" && !stageOpen) openStageDefault();
-              if (mode === "canvas" && stageOpen) closeReview();
-            }}
-          />
-        )
-      }
-      run={
-        <RunButton
-          model={runFlow.model}
-          compact={compact}
-          commands={commands}
-          onRun={() => commands.run("run.outOfDate")}
-          onStop={() => commands.run("run.stop")}
-          onShowStep={showStep}
-          onShowRuns={() => togglePanelView("runs")}
-        />
-      }
-      progress={
-        compact ? null : <RunProgressLine progress={runFlow.model.progress} />
-      }
-    />
-  );
-
   const activityBar = compact ? null : (
     <ActivityBar
       open={panel.open}
@@ -2614,6 +2597,10 @@ function WorkbenchBody({
     openPanes: stageLineagePanes,
     graphArtifactIds: stageGraphIds,
   });
+  const { applySyncModes, paneModes } = stageLineage;
+  React.useLayoutEffect(() => {
+    applySyncModesRef.current = applySyncModes;
+  }, [applySyncModes]);
   const selectionInteractionFor = React.useCallback(
     (source: PaneSource, paneId?: string, artifactId?: string | null) => {
       let manual: ArtifactViewerInteractionContext | undefined;
@@ -3121,6 +3108,165 @@ function WorkbenchBody({
         onBack={closeReview}
       />
     ) : null;
+
+  // Saved Named Views (`presentation.views`): shared through the presentation,
+  // so every write is one `commitArtifactViewers` the room hears.
+  const activeSavedView =
+    stageView && isSavedViewId(stageView.id)
+      ? (savedViews.find((view) => view.id === stageView.id) ?? null)
+      : null;
+  const activeViewDirty =
+    activeSavedView !== null &&
+    stageView !== null &&
+    savedViewHasUnsavedChanges(activeSavedView, stageView, paneModes);
+  const canEditViews = canEditProject && localAuthoringEnabled;
+  const savedViewTitles = savedViews.map((view) => view.title);
+  const suggestedSaveTitle = stageView
+    ? defaultSavedViewTitle(stageView, stageOptions, savedViewTitles)
+    : "";
+  const { openSavedView, dismissStage: dismissSavedStage } = stageSession;
+  const selectSavedView = (viewId: string) => {
+    const saved = savedViews.find((view) => view.id === viewId);
+    if (!saved) return;
+    setEmptyReviewGraph(null);
+    // The open view's own tab keeps the person's tweaks; Reset drops them.
+    if (activeSavedView?.id === viewId) return;
+    openSavedView(saved);
+  };
+  const saveNewView = (title: string) => {
+    if (!stageView || savedViews.length >= MAX_SAVED_VIEWS) return;
+    const saved = stageViewToPresentation(stageView, title, {
+      id: `${SAVED_VIEW_ID_PREFIX}${createUuid()}`,
+      syncModes: paneModes,
+    });
+    if (!saved) return;
+    const committed = commitArtifactViewers((current) => ({
+      ...current,
+      views: [...current.views, saved],
+    }));
+    if (committed) openSavedView(saved);
+  };
+  const updateActiveView = () => {
+    if (!activeSavedView || !stageView) return;
+    const next = stageViewToPresentation(stageView, activeSavedView.title, {
+      id: activeSavedView.id,
+      syncModes: paneModes,
+    });
+    if (!next) return;
+    commitArtifactViewers((current) => ({
+      ...current,
+      views: current.views.map((view) => (view.id === next.id ? next : view)),
+    }));
+  };
+  const resetActiveView = () => {
+    if (activeSavedView) openSavedView(activeSavedView);
+  };
+  const renameView = (viewId: string, title: string) => {
+    const trimmed = title.trim().slice(0, SAVED_VIEW_TITLE_MAX_LENGTH).trim();
+    if (!trimmed) return;
+    commitArtifactViewers((current) => ({
+      ...current,
+      views: current.views.map((view) =>
+        view.id === viewId ? { ...view, title: trimmed } : view,
+      ),
+    }));
+  };
+  const duplicateView = (viewId: string) => {
+    const source = savedViews.find((view) => view.id === viewId);
+    if (!source || savedViews.length >= MAX_SAVED_VIEWS) return;
+    const copy: SavedPresentationView = {
+      ...source,
+      id: `${SAVED_VIEW_ID_PREFIX}${createUuid()}`,
+      title: uniqueSavedViewTitle(
+        t("mode.views.copyTitle", { title: source.title }),
+        savedViewTitles,
+      ),
+    };
+    const committed = commitArtifactViewers((current) => ({
+      ...current,
+      views: [...current.views, copy],
+    }));
+    if (committed) {
+      setEmptyReviewGraph(null);
+      openSavedView(copy);
+    }
+  };
+  const deleteView = (viewId: string) => {
+    const committed = commitArtifactViewers((current) => ({
+      ...current,
+      views: current.views.filter((view) => view.id !== viewId),
+    }));
+    // Closing forgets the view too: a Stage reopened on a deleted view would
+    // keep a `?view=` that no longer opens anything.
+    if (committed && activeSavedView?.id === viewId) dismissSavedStage();
+  };
+  const newBlankView = () => {
+    setEmptyReviewGraph(null);
+    stageSession.openSingle({ kind: "chooser" });
+  };
+
+  const projectBar = (
+    <ProjectBar
+      homeHref={workspaceProjectsPath(workspaceSlug)}
+      crumb={projectCrumb}
+      projectName={projectName}
+      canRename={canRenameProject}
+      onRename={renameProject}
+      onCopyLink={copyViewLink}
+      onExport={exportProject}
+      projectActions={projectActions}
+      graphMenu={graphMenu}
+      sync={projectSyncStatus}
+      presenceStore={projectId === null ? null : projectRoom.presenceStore}
+      onNavigate={navigateAway}
+      compact={compact}
+      projectSheetOpen={projectSheetOpen}
+      onOpenProjectSheet={() =>
+        openFromCompact(() => setProjectSheetOpen(true))
+      }
+      modeSwitch={
+        compact ? null : (
+          <ViewBar
+            savedViews={savedViews}
+            activeSavedViewId={activeSavedView?.id ?? null}
+            stageOpen={stageOpen}
+            activeViewDirty={activeViewDirty}
+            canEdit={canEditViews}
+            canSaveCurrent={canSaveStageView(stageView)}
+            suggestedSaveTitle={suggestedSaveTitle}
+            onSelectCanvas={() => {
+              if (stageOpen) closeReview();
+            }}
+            onSelectAdHocView={() => {
+              if (!stageOpen) openStageDefault();
+            }}
+            onSelectSavedView={selectSavedView}
+            onSaveNewView={saveNewView}
+            onUpdateActiveView={updateActiveView}
+            onResetActiveView={resetActiveView}
+            onRenameView={renameView}
+            onDuplicateView={duplicateView}
+            onDeleteView={deleteView}
+            onNewBlankView={newBlankView}
+          />
+        )
+      }
+      run={
+        <RunButton
+          model={runFlow.model}
+          compact={compact}
+          commands={commands}
+          onRun={() => commands.run("run.outOfDate")}
+          onStop={() => commands.run("run.stop")}
+          onShowStep={showStep}
+          onShowRuns={() => togglePanelView("runs")}
+        />
+      }
+      progress={
+        compact ? null : <RunProgressLine progress={runFlow.model.progress} />
+      }
+    />
+  );
 
   return (
     <WorkbenchLayout

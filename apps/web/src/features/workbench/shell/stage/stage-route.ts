@@ -1,8 +1,9 @@
 /**
  * Stage's URL, parsed and written as plain data.
  *
- * `?review=&output=` still opens sequence review. `?pane=` and `?layout=`
- * open any other view. `?focus=` is the old one-or-two card link. Parsing the
+ * `?view=<id>` opens a saved Named View, which the Graph's presentation holds,
+ * so the URL names it and nothing else. `?review=&output=` still opens
+ * sequence review. `?pane=` and `?layout=` open any other view. `?focus=` is the old one-or-two card link. Parsing the
  * same URL twice returns the same view: pane ids are `p0`, `p1`, … and split
  * ids are `s0`, `s1`, … in preorder.
  *
@@ -25,6 +26,7 @@ import {
   STAGE_EXTRA_PARAM,
   STAGE_LAYOUT_PARAM,
   STAGE_PANE_PARAM,
+  STAGE_VIEW_PARAM,
 } from "../../routes";
 import {
   MAX_STAGE_PANES,
@@ -35,6 +37,11 @@ import {
   type StagePane,
   type StageView,
 } from "./stage-types";
+import {
+  isSavedViewId,
+  presentationToStageView,
+  type SavedPresentationView,
+} from "./stage-views-adapter";
 
 const STAGE_VIEW_ID = "stage";
 const PARSED_RATIO = 0.5;
@@ -53,7 +60,13 @@ function parseFocusParam(value: string | null): string[] {
   return ids;
 }
 
-type StageParams = Pick<URLSearchParams, "get" | "getAll">;
+export type StageParams = Pick<URLSearchParams, "get" | "getAll">;
+
+/** The saved view `?view=` names, or null when it names none. */
+export function parseStageViewId(params: StageParams | null): string | null {
+  const id = params?.get(STAGE_VIEW_PARAM)?.trim() ?? "";
+  return isSavedViewId(id) ? id : null;
+}
 
 type LayoutNode =
   | { readonly kind: "leaf"; readonly index: number }
@@ -64,11 +77,21 @@ type LayoutNode =
       readonly second: LayoutNode;
     };
 
+/**
+ * The view the URL opens. A `?view=` the resolver cannot find (not loaded yet,
+ * or deleted) opens nothing; the caller decides whether to wait or clear it.
+ */
 export function parseStageUrl(
   params: StageParams | null,
   resolveLegacyFocusKind?: (id: string) => "card" | "node",
+  resolveSavedView?: (viewId: string) => SavedPresentationView | null,
 ): StageView | null {
   if (!params) return null;
+  const viewId = parseStageViewId(params);
+  if (viewId !== null) {
+    const saved = resolveSavedView?.(viewId) ?? null;
+    return saved ? presentationToStageView(saved).view : null;
+  }
   const review = parseReview(params);
   if (review) return review;
   if (paneParamPresent(params)) {
@@ -96,6 +119,9 @@ export function serializeStageUrl(
   view: StageView | null,
 ): Record<string, string | null> {
   if (!view) return cleared();
+  if (isSavedViewId(view.id)) {
+    return { ...cleared(), [STAGE_VIEW_PARAM]: view.id };
+  }
   if (view.coordinator?.kind === "sequence-review") {
     return sequenceReviewParams(view, view.coordinator);
   }
@@ -118,7 +144,7 @@ export function serializeStageUrl(
  * `planHistoryParamWrite`: opening pushes, a change replaces, and closing
  * goes back only when this writer pushed the current entry.
  *
- * Stage is open when any of `review`, `pane`, or legacy `focus` parses, so
+ * Stage is open when any of `review`, `pane`, `view`, or legacy `focus` parses, so
  * this cannot be one `createHistoryParamWriter` param. A change from a pane
  * to Review stays on the entry Stage already pushed.
  */
@@ -131,13 +157,18 @@ export function planStageUrlWrite({
   readonly next: StageView | null;
   readonly ownsEntry: boolean;
 }): HistoryParamWrite {
-  const wasOpen = parseStageUrl(new URL(href).searchParams) !== null;
+  const wasOpen = stageUrlOpen(new URL(href).searchParams);
   const opening = next !== null;
   const url = hrefWithParams(href, serializeStageUrl(next));
   if (opening && !wasOpen) return { kind: "push", url };
   if (!opening && wasOpen && ownsEntry) return { kind: "back" };
   if (url === relativeHref(href)) return { kind: "none" };
   return { kind: "replace", url };
+}
+
+/** Whether the URL holds a Stage, counting a `?view=` not resolved yet. */
+export function stageUrlOpen(params: StageParams): boolean {
+  return parseStageViewId(params) !== null || parseStageUrl(params) !== null;
 }
 
 function sequenceReviewParams(
@@ -167,6 +198,7 @@ function cleared(): Record<string, string | null> {
     [STAGE_PANE_PARAM]: null,
     [STAGE_LAYOUT_PARAM]: null,
     [STAGE_EXTRA_PARAM]: null,
+    [STAGE_VIEW_PARAM]: null,
   };
 }
 

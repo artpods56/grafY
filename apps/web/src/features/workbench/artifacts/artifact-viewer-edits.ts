@@ -8,6 +8,7 @@ import type {
   ArtifactViewerCanvasState,
   ArtifactViewerEdgeUpdate,
 } from "./artifact-viewer";
+import { pruneSavedViews } from "./saved-views";
 import type { WorkflowEdgeRouteOffset } from "../authoring/types";
 
 /**
@@ -190,11 +191,13 @@ export function withoutViewer(
       (binding) =>
         binding.sourceViewerId !== nodeId && binding.targetViewerId !== nodeId,
     ),
+    views: pruneSavedViews(state.views, { card: (id) => id === nodeId }),
   };
 }
 
 /**
- * A deleted workflow node leaves its card links behind because nothing else prunes them.
+ * A deleted workflow node leaves its card links and saved-view panes behind because
+ * nothing else prunes them.
  * Every `remove_nodes` goes through this, whichever gesture produced it, so a card never
  * keeps pointing at a node the document dropped. It mirrors what the room does to its own
  * head in `GraphPresentationDocument.prune_for_removed_nodes`.
@@ -206,8 +209,11 @@ export function withoutViewerEdgesFromNodes(
   const removed = new Set(removedNodeIds);
   if (!removed.size) return state;
   const edges = state.edges.filter((edge) => !removed.has(edge.source));
-  if (edges.length === state.edges.length) return state;
-  return { ...state, edges };
+  const views = pruneSavedViews(state.views, { node: (id) => removed.has(id) });
+  if (edges.length === state.edges.length && views === state.views) {
+    return state;
+  }
+  return { ...state, edges, views };
 }
 
 export function withAnnotationLayout(

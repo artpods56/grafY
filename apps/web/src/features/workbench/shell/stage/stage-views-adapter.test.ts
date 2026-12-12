@@ -1,0 +1,377 @@
+import { describe, expect, it } from "vitest";
+
+import type { PaneSourceOption } from "./pane-source-options";
+import {
+  canSaveStageView,
+  defaultSavedViewTitle,
+  isSavedViewId,
+  persistableSyncMode,
+  presentationToStageView,
+  savedViewHasUnsavedChanges,
+  stageViewToPresentation,
+  type SavedPresentationView,
+} from "./stage-views-adapter";
+import type { StageView } from "./stage-types";
+
+const MATCH = { kind: "output", nodeId: "match", port: "places" } as const;
+const MAP = { kind: "card", cardId: "card-map" } as const;
+
+function pairView(overrides: Partial<StageView> = {}): StageView {
+  return {
+    id: "adhoc-1",
+    root: {
+      kind: "split",
+      id: "s-root",
+      axis: "row",
+      ratio: 0.37,
+      first: { kind: "leaf", paneId: "pa" },
+      second: { kind: "leaf", paneId: "pb" },
+    },
+    panes: {
+      pa: {
+        id: "pa",
+        source: { ...MATCH, historyId: "run-7" },
+        mode: " table ",
+      },
+      pb: { id: "pb", source: MAP },
+    },
+    activePaneId: "pb",
+    maximizedPaneId: "pb",
+    coordinator: null,
+    ...overrides,
+  };
+}
+
+const OPTIONS: PaneSourceOption[] = [
+  {
+    id: "o1",
+    group: "outputs",
+    mark: { kind: "artifact", artifactTypeId: null },
+    label: "Match places",
+    source: MATCH,
+  },
+  {
+    id: "o2",
+    group: "cards",
+    mark: { kind: "artifact", artifactTypeId: null },
+    label: "Compose map",
+    source: MAP,
+  },
+];
+
+describe("saved view ids and sync modes", () => {
+  it("knows a saved view id by its prefix", () => {
+    expect(isSavedViewId("view-1")).toBe(true);
+    expect(isSavedViewId("stage")).toBe(false);
+    expect(isSavedViewId(null)).toBe(false);
+    expect(isSavedViewId(undefined)).toBe(false);
+  });
+
+  it("saves a pin as follow and an unknown pane as nothing", () => {
+    expect(persistableSyncMode("filter")).toBe("filter");
+    expect(persistableSyncMode("off")).toBe("off");
+    expect(persistableSyncMode("follow")).toBe("follow");
+    expect(persistableSyncMode("pinned")).toBe("follow");
+    expect(persistableSyncMode(undefined)).toBeNull();
+  });
+});
+
+describe("stageViewToPresentation", () => {
+  it("writes the wire shape: snake_case sources, modes, sync modes, no history", () => {
+    const saved = stageViewToPresentation(pairView(), "  Places  ", {
+      syncModes: { pa: "filter", pb: "pinned" },
+      createId: () => "abc",
+    });
+    expect(saved).toEqual({
+      id: "view-abc",
+      title: "Places",
+      root: {
+        kind: "split",
+        id: "s-root",
+        axis: "row",
+        ratio: 0.37,
+        first: { kind: "leaf", pane_id: "pa" },
+        second: { kind: "leaf", pane_id: "pb" },
+      },
+      panes: [
+        {
+          id: "pa",
+          source: { kind: "output", node_id: "match", port: "places" },
+          mode: "table",
+          sync_mode: "filter",
+        },
+        {
+          id: "pb",
+          source: { kind: "card", card_id: "card-map" },
+          mode: null,
+          sync_mode: "follow",
+        },
+      ],
+      coordinator_kind: "none",
+      coordinator_node_id: null,
+      coordinator_port: null,
+    });
+  });
+
+  it("refuses a blank title and clamps a long one", () => {
+    expect(stageViewToPresentation(pairView(), "   ")).toBeNull();
+    const saved = stageViewToPresentation(pairView(), "x".repeat(200));
+    expect(saved?.title).toHaveLength(120);
+  });
+
+  it("keeps a saved id, takes the view's own saved id, or mints one", () => {
+    expect(
+      stageViewToPresentation(pairView(), "A", { id: "view-keep" })?.id,
+    ).toBe("view-keep");
+    expect(stageViewToPresentation(pairView({ id: "view-own" }), "A")?.id).toBe(
+      "view-own",
+    );
+    expect(
+      stageViewToPresentation(pairView(), "A", { createId: () => "new" })?.id,
+    ).toBe("view-new");
+  });
+
+  it("drops chooser and artifact panes and collapses their splits", () => {
+    const view: StageView = {
+      id: "v",
+      root: {
+        kind: "split",
+        id: "s0",
+        axis: "row",
+        ratio: 0.95,
+        first: { kind: "leaf", paneId: "pa" },
+        second: {
+          kind: "split",
+          id: "s1",
+          axis: "col",
+          ratio: 0.1,
+          first: { kind: "leaf", paneId: "pc" },
+          second: {
+            kind: "split",
+            id: "s2",
+            axis: "row",
+            ratio: 0.5,
+            first: { kind: "leaf", paneId: "pb" },
+            second: { kind: "leaf", paneId: "pd" },
+          },
+        },
+      },
+      panes: {
+        pa: { id: "pa", source: MATCH },
+        pb: { id: "pb", source: MAP },
+        pc: { id: "pc", source: { kind: "chooser" } },
+        pd: {
+          id: "pd",
+          source: {
+            kind: "artifact",
+            ref: { artifact_id: "a", artifact_type: "t", schema_version: 1 },
+          },
+        },
+      },
+      activePaneId: "pa",
+      maximizedPaneId: null,
+      coordinator: null,
+    };
+    const saved = stageViewToPresentation(view, "Two");
+    expect(saved?.root).toEqual({
+      kind: "split",
+      id: "s0",
+      axis: "row",
+      ratio: 0.8,
+      first: { kind: "leaf", pane_id: "pa" },
+      second: { kind: "leaf", pane_id: "pb" },
+    });
+    expect(saved?.panes.map((pane) => pane.id)).toEqual(["pa", "pb"]);
+  });
+
+  it("is null when no pane can be saved", () => {
+    const chooserOnly: StageView = {
+      id: "v",
+      root: { kind: "leaf", paneId: "c" },
+      panes: { c: { id: "c", source: { kind: "chooser" } } },
+      activePaneId: "c",
+      maximizedPaneId: null,
+      coordinator: null,
+    };
+    expect(stageViewToPresentation(chooserOnly, "Nothing")).toBeNull();
+    expect(canSaveStageView(chooserOnly)).toBe(false);
+    expect(canSaveStageView(null)).toBe(false);
+    expect(canSaveStageView(pairView())).toBe(true);
+  });
+
+  it("stores a coordinator's node and, for review, its port", () => {
+    const queue = stageViewToPresentation(
+      pairView({ coordinator: { kind: "decision-queue", nodeId: "apply" } }),
+      "Q",
+    );
+    expect(queue).toMatchObject({
+      coordinator_kind: "decision-queue",
+      coordinator_node_id: "apply",
+      coordinator_port: null,
+    });
+    const review = stageViewToPresentation(
+      pairView({
+        coordinator: {
+          kind: "sequence-review",
+          nodeId: "ocr",
+          port: "pages",
+          itemIndex: 4,
+          compare: "run-1",
+          history: null,
+        },
+      }),
+      "R",
+    );
+    expect(review).toMatchObject({
+      coordinator_kind: "sequence-review",
+      coordinator_node_id: "ocr",
+      coordinator_port: "pages",
+    });
+  });
+});
+
+describe("presentationToStageView", () => {
+  it("round-trips layout, sources, modes and sync modes", () => {
+    const saved = stageViewToPresentation(pairView(), "Places", {
+      id: "view-1",
+      syncModes: { pa: "off" },
+    });
+    if (!saved) throw new Error("expected a saved view");
+    const { view, syncModes } = presentationToStageView(saved);
+    expect(view).toEqual({
+      id: "view-1",
+      title: "Places",
+      root: pairView().root,
+      panes: {
+        pa: { id: "pa", source: MATCH, mode: "table" },
+        pb: { id: "pb", source: MAP },
+      },
+      activePaneId: "pa",
+      maximizedPaneId: null,
+      coordinator: null,
+    });
+    expect(syncModes).toEqual({ pa: "off" });
+  });
+
+  it("reopens sequence review on its first page", () => {
+    const saved: SavedPresentationView = {
+      id: "view-r",
+      title: "Review",
+      root: { kind: "leaf", pane_id: "p" },
+      panes: [{ id: "p", source: { kind: "review-slot", role: "source" } }],
+      coordinator_kind: "sequence-review",
+      coordinator_node_id: "ocr",
+      coordinator_port: "pages",
+    };
+    expect(presentationToStageView(saved).view.coordinator).toEqual({
+      kind: "sequence-review",
+      nodeId: "ocr",
+      port: "pages",
+      itemIndex: 0,
+      compare: null,
+      history: null,
+    });
+  });
+});
+
+describe("savedViewHasUnsavedChanges", () => {
+  const saved = stageViewToPresentation(pairView(), "Places", {
+    id: "view-1",
+    syncModes: { pa: "filter" },
+  });
+  if (!saved) throw new Error("expected a saved view");
+  const reopened = presentationToStageView(saved);
+
+  it("is clean right after opening, whatever is active or maximized", () => {
+    expect(
+      savedViewHasUnsavedChanges(saved, reopened.view, reopened.syncModes),
+    ).toBe(false);
+    expect(
+      savedViewHasUnsavedChanges(
+        saved,
+        { ...reopened.view, activePaneId: "pb", maximizedPaneId: "pb" },
+        reopened.syncModes,
+      ),
+    ).toBe(false);
+  });
+
+  it("ignores absent versus null fields and sub-millimetre ratio drift", () => {
+    const sparse: SavedPresentationView = {
+      ...saved,
+      panes: saved.panes.map((pane) =>
+        pane.id === "pb" ? { id: pane.id, source: pane.source } : pane,
+      ),
+    };
+    const drifted = {
+      ...reopened.view,
+      root: { ...reopened.view.root, ratio: 0.37004 } as StageView["root"],
+    };
+    expect(
+      savedViewHasUnsavedChanges(sparse, drifted, reopened.syncModes),
+    ).toBe(false);
+  });
+
+  it("notices a ratio, a mode, a sync mode or a source change", () => {
+    const resized = {
+      ...reopened.view,
+      root: { ...reopened.view.root, ratio: 0.6 } as StageView["root"],
+    };
+    expect(savedViewHasUnsavedChanges(saved, resized, reopened.syncModes)).toBe(
+      true,
+    );
+    expect(
+      savedViewHasUnsavedChanges(saved, reopened.view, { pa: "off" }),
+    ).toBe(true);
+    const remoded = {
+      ...reopened.view,
+      panes: {
+        ...reopened.view.panes,
+        pb: { id: "pb", source: MAP, mode: "map" },
+      },
+    };
+    expect(savedViewHasUnsavedChanges(saved, remoded, reopened.syncModes)).toBe(
+      true,
+    );
+    const resourced = {
+      ...reopened.view,
+      panes: {
+        ...reopened.view.panes,
+        pb: { id: "pb", source: { kind: "card", cardId: "other" } as const },
+      },
+    };
+    expect(
+      savedViewHasUnsavedChanges(saved, resourced, reopened.syncModes),
+    ).toBe(true);
+  });
+});
+
+describe("defaultSavedViewTitle", () => {
+  it("names the view after its panes and numbers past taken titles", () => {
+    expect(defaultSavedViewTitle(pairView(), OPTIONS, [])).toBe(
+      "Match places + Compose map",
+    );
+    expect(
+      defaultSavedViewTitle(pairView(), OPTIONS, [
+        "match places + compose map",
+        "Match places + Compose map 2",
+      ]),
+    ).toBe("Match places + Compose map 3");
+  });
+
+  it("calls a decision queue a review and falls back to View", () => {
+    expect(
+      defaultSavedViewTitle(
+        pairView({ coordinator: { kind: "decision-queue", nodeId: "q" } }),
+        OPTIONS,
+        [],
+      ),
+    ).toBe("Review decisions");
+    expect(defaultSavedViewTitle(pairView(), [], ["View"])).toBe("View 2");
+  });
+
+  it("prefers a title the view was opened with", () => {
+    expect(
+      defaultSavedViewTitle(pairView({ title: "Scan 12" }), OPTIONS, []),
+    ).toBe("Scan 12");
+  });
+});

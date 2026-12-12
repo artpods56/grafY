@@ -84,6 +84,7 @@ function state(
   annotations: readonly AnnotationNode[] = [],
 ): ArtifactViewerCanvasState {
   return {
+    views: [],
     nodes: [...nodes],
     edges: [],
     bindings: [],

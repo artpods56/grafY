@@ -72,6 +72,7 @@ async function mount(start: {
     );
     const [viewers, setArtifactViewers] =
       React.useState<ArtifactViewerCanvasState>({
+        views: [],
         nodes: [...(start.viewers ?? [])],
         edges: [],
         bindings: [],

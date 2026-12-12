@@ -17,6 +17,12 @@ import {
   type StageCoordinator,
   type StageView,
 } from "./stage-types";
+import {
+  isSavedViewId,
+  presentationToStageView,
+  type SavedPresentationView,
+  type SavedSyncMode,
+} from "./stage-views-adapter";
 import { useStageRoute } from "./use-stage-route";
 
 export interface UseStageSessionOptions {
@@ -26,8 +32,18 @@ export interface UseStageSessionOptions {
   readonly graphReady: boolean;
   /** Optional classifier for legacy `?focus=<id>` URLs. */
   readonly resolveLegacyFocusKind?: (id: string) => "card" | "node";
-  /** Called when a deep-linked URL pointed to a missing step/card and Stage closed. */
+  /** Called when a deep-linked URL pointed to a missing step/card/view and Stage closed. */
   readonly onMissingTarget?: () => void;
+  /** The open Graph's saved views; `?view=<id>` resolves against them once `graphReady`. */
+  readonly savedViews?: readonly SavedPresentationView[];
+  /**
+   * A saved view opened, from `openSavedView` or from the URL (a deep link,
+   * Back or Forward). The caller restores its panes' sync modes.
+   */
+  readonly onSavedViewOpened?: (
+    saved: SavedPresentationView,
+    syncModes: Readonly<Record<string, SavedSyncMode>>,
+  ) => void;
 }
 
 export interface OpenPairOptions {
@@ -65,6 +81,8 @@ export interface StageSession {
    */
   openDecisionQueue(nodeId: string, companionSource?: PaneSource | null): void;
   openCardsOrNodes(sources: readonly PaneSource[]): void;
+  /** Open a saved view as it was saved (also a reset of local tweaks); writes `?view=<id>`. */
+  openSavedView(saved: SavedPresentationView): void;
   splitPane(targetPaneId: string, axis: SplitAxis, newSource: PaneSource): void;
   closePane(paneId: string): void;
   setSplitRatio(splitId: string, ratio: number): void;
@@ -97,7 +115,23 @@ function stageUrlKey(view: StageView | null): string {
  */
 function ignoreEffect(_effect: StageEffect): void {}
 
-function adoptUrl(prev: StageState, urlView: StageView | null): StageState {
+/**
+ * A `?view=` that does not resolve yet keys apart from one that does, so the
+ * moment the saved views arrive counts as a URL change and is adopted.
+ */
+function routeKey(urlViewId: string | null, urlView: StageView | null): string {
+  if (urlViewId !== null && urlView === null) return `pending:${urlViewId}`;
+  return stageUrlKey(urlView);
+}
+
+function adoptUrl(
+  prev: StageState,
+  urlView: StageView | null,
+  urlViewId: string | null,
+): StageState {
+  // An unresolved saved view neither opens nor closes anything: it is still
+  // loading, it was saved a moment ago, or it is gone and gets cleared.
+  if (urlViewId !== null && urlView === null) return prev;
   if (stageUrlKey(prev.view) === stageUrlKey(urlView)) return prev;
   if (urlView === null) return { view: null, lastView: prev.view };
   return { view: urlView, lastView: prev.lastView };
@@ -119,16 +153,38 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     graphReady,
     resolveLegacyFocusKind,
     onMissingTarget,
+    savedViews,
+    onSavedViewOpened,
   } = options;
 
-  const route = useStageRoute(resolveLegacyFocusKind);
+  // Until the Graph has loaded, its saved views are not known: `?view=` waits
+  // instead of reading as a view that does not exist.
+  const resolveSavedView = React.useMemo(
+    () =>
+      graphReady
+        ? (viewId: string) =>
+            savedViews?.find((saved) => saved.id === viewId) ?? null
+        : undefined,
+    [graphReady, savedViews],
+  );
+  const route = useStageRoute(resolveLegacyFocusKind, resolveSavedView);
   const urlView = route.urlView;
-  const urlKey = stageUrlKey(urlView);
+  const urlViewId = route.urlViewId;
+  const urlKey = routeKey(urlViewId, urlView);
 
   const [state, setState] = React.useState<StageState>(() => ({
     view: urlView,
     lastView: null,
   }));
+  const [openedSaved, setOpenedSaved] = React.useState<{
+    readonly viewId: string;
+    readonly epoch: number;
+  } | null>(() =>
+    urlView !== null && isSavedViewId(urlView.id)
+      ? { viewId: urlView.id, epoch: 1 }
+      : null,
+  );
+  const [missingViewId, setMissingViewId] = React.useState<string | null>(null);
   const [trackedUrlKey, setTrackedUrlKey] = React.useState(urlKey);
   const [popEpoch, setPopEpoch] = React.useState(0);
   const [appliedPop, setAppliedPop] = React.useState(0);
@@ -141,12 +197,25 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
 
   if (urlKey !== trackedUrlKey) {
     nextTracked = urlKey;
-    nextState = adoptUrl(nextState, urlView);
+    nextState = adoptUrl(nextState, urlView, urlViewId);
   }
   if (popEpoch !== appliedPop) {
     nextAppliedPop = popEpoch;
-    nextState = adoptUrl(nextState, urlView);
+    nextState = adoptUrl(nextState, urlView, urlViewId);
   }
+  const adoptedView = nextState.view;
+  const adoptedSaved =
+    adoptedView !== state.view &&
+    adoptedView !== null &&
+    isSavedViewId(adoptedView.id) &&
+    stageUrlKey(adoptedView) === stageUrlKey(urlView);
+  // A `?view=` the loaded Graph does not hold, and that this session did not
+  // just open (a save still on its way echoes the same id), is cleared once.
+  const savedViewMissing =
+    graphReady &&
+    urlViewId !== null &&
+    urlView === null &&
+    nextState.view?.id !== urlViewId;
   if (graphReady && nextState.view !== null) {
     const open = nextState;
     const pruned = reduceStage(
@@ -164,12 +233,26 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
   if (nextAppliedPop !== appliedPop) setAppliedPop(nextAppliedPop);
   if (nextState !== state) setState(nextState);
   if (reportMissing) setMissingEpoch((epoch) => epoch + 1);
+  if (adoptedSaved) {
+    setOpenedSaved((prev) => ({
+      viewId: adoptedView.id,
+      epoch: (prev?.epoch ?? 0) + 1,
+    }));
+  }
+  if (savedViewMissing && missingViewId !== urlViewId) {
+    setMissingViewId(urlViewId);
+  } else if (!savedViewMissing && missingViewId !== null) {
+    setMissingViewId(null);
+  }
 
   const stateRef = React.useRef(state);
   const syncRef = React.useRef(route.syncView);
   const dismissRef = React.useRef(route.dismiss);
   const onMissingRef = React.useRef(onMissingTarget);
   const resolveRef = React.useRef(resolveLegacyFocusKind);
+  const resolveSavedRef = React.useRef(resolveSavedView);
+  const savedViewsRef = React.useRef(savedViews);
+  const onSavedOpenedRef = React.useRef(onSavedViewOpened);
   const syncedKeyRef = React.useRef<string | null>(null);
 
   React.useLayoutEffect(() => {
@@ -178,11 +261,17 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     dismissRef.current = route.dismiss;
     onMissingRef.current = onMissingTarget;
     resolveRef.current = resolveLegacyFocusKind;
+    resolveSavedRef.current = resolveSavedView;
+    savedViewsRef.current = savedViews;
+    onSavedOpenedRef.current = onSavedViewOpened;
   }, [
     onMissingTarget,
+    onSavedViewOpened,
     resolveLegacyFocusKind,
+    resolveSavedView,
     route.dismiss,
     route.syncView,
+    savedViews,
     state,
   ]);
 
@@ -198,6 +287,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     const live = parseStageUrl(
       new URL(window.location.href).searchParams,
       resolveRef.current,
+      resolveSavedRef.current,
     );
     if (stageUrlKey(live) === stateKey) {
       syncedKeyRef.current = stateKey;
@@ -211,6 +301,25 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     if (missingEpoch === 0) return;
     onMissingRef.current?.();
   }, [missingEpoch]);
+
+  React.useEffect(() => {
+    if (missingViewId === null) return;
+    dismissRef.current();
+    onMissingRef.current?.();
+  }, [missingViewId]);
+
+  React.useEffect(() => {
+    if (openedSaved === null) return;
+    const saved = savedViewsRef.current?.find(
+      (candidate) => candidate.id === openedSaved.viewId,
+    );
+    if (saved) {
+      onSavedOpenedRef.current?.(
+        saved,
+        presentationToStageView(saved).syncModes,
+      );
+    }
+  }, [openedSaved]);
 
   const dispatch = React.useCallback((action: StageAction) => {
     const effects: StageEffect[] = [];
@@ -380,6 +489,15 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     [dispatch, openSingle],
   );
 
+  const openSavedView = React.useCallback(
+    (saved: SavedPresentationView) => {
+      const opened = presentationToStageView(saved);
+      dispatch({ kind: "open_view", view: opened.view });
+      onSavedOpenedRef.current?.(saved, opened.syncModes);
+    },
+    [dispatch],
+  );
+
   const closePane = React.useCallback(
     (paneId: string) => dispatch({ kind: "close_pane", paneId }),
     [dispatch],
@@ -443,6 +561,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     openSequenceReview,
     openDecisionQueue,
     openCardsOrNodes,
+    openSavedView,
     splitPane,
     closePane,
     setSplitRatio,

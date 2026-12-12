@@ -309,4 +309,27 @@ describe("useStageLineageLinks", () => {
     expect(view.links.syncModeFor("pane-map")).toBe("follow");
     expect(view.links.incomingFor("pane-map", "map-2")).toBeNull();
   });
+
+  it("exposes every pane's mode and restores a saved view's modes at once", () => {
+    const view = mount({
+      workspaceId: "ws-1",
+      openPanes: PANES,
+      graphArtifactIds: [],
+    });
+    act(() => view.links.setSyncMode("pane-map", "off"));
+    expect(view.links.paneModes).toEqual({ "pane-map": "off" });
+
+    act(() =>
+      view.links.applySyncModes({
+        "pane-table": "filter",
+        "pane-map": "follow",
+      }),
+    );
+    expect(view.links.paneModes).toEqual({
+      "pane-table": "filter",
+      "pane-map": "follow",
+    });
+    expect(view.links.syncModeFor("pane-table")).toBe("filter");
+    expect(view.links.syncModeFor("pane-map")).toBe("follow");
+  });
 });

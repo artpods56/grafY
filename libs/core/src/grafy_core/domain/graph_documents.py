@@ -459,11 +459,280 @@ class GraphPresentationBinding(GraphValue):
         return self
 
 
+GRAPH_PRESENTATION_VIEW_TITLE_MAX_LENGTH = 120
+GRAPH_PRESENTATION_VIEW_MODE_MAX_LENGTH = 64
+GRAPH_PRESENTATION_VIEW_MAX_PANES = 4
+GRAPH_PRESENTATION_VIEWS_MAX_COUNT = 20
+GRAPH_PRESENTATION_VIEW_MIN_RATIO = 0.2
+GRAPH_PRESENTATION_VIEW_MAX_RATIO = 0.8
+
+
+class GraphPresentationViewSplitLeaf(GraphValue):
+    kind: Literal["leaf"] = "leaf"
+    pane_id: GraphIdentifier
+
+
+class GraphPresentationViewSplitBranch(GraphValue):
+    # Recursive models otherwise emit identical -Input/-Output schema duplicates in
+    # Pydantic's OpenAPI pass, which cascades up through GraphPresentationDocument
+    # and GraphDocument. Input and output shapes here are identical.
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        extra="forbid",
+        frozen=True,
+        allow_inf_nan=False,
+        json_schema_mode_override="validation",
+    )
+
+    kind: Literal["split"] = "split"
+    id: GraphIdentifier
+    axis: Literal["row", "col"]
+    ratio: float = Field(
+        default=0.5,
+        ge=GRAPH_PRESENTATION_VIEW_MIN_RATIO,
+        le=GRAPH_PRESENTATION_VIEW_MAX_RATIO,
+    )
+    first: "GraphPresentationViewSplitNode"
+    second: "GraphPresentationViewSplitNode"
+
+
+GraphPresentationViewSplitNode = Annotated[
+    GraphPresentationViewSplitLeaf | GraphPresentationViewSplitBranch,
+    Field(discriminator="kind"),
+]
+GraphPresentationViewSplitBranch.model_rebuild()
+
+
+class GraphPresentationViewPaneSourceOutput(GraphValue):
+    kind: Literal["output"] = "output"
+    node_id: GraphIdentifier
+    port: GraphIdentifier
+
+
+class GraphPresentationViewPaneSourceCard(GraphValue):
+    kind: Literal["card"] = "card"
+    card_id: GraphIdentifier
+
+
+class GraphPresentationViewPaneSourceNode(GraphValue):
+    kind: Literal["node"] = "node"
+    node_id: GraphIdentifier
+
+
+class GraphPresentationViewPaneSourceDecisionQueue(GraphValue):
+    kind: Literal["decision-queue"] = "decision-queue"
+    node_id: GraphIdentifier
+
+
+class GraphPresentationViewPaneSourceReviewSlot(GraphValue):
+    kind: Literal["review-slot"] = "review-slot"
+    role: Literal["source", "output"]
+
+
+GraphPresentationViewPaneSource = Annotated[
+    GraphPresentationViewPaneSourceOutput
+    | GraphPresentationViewPaneSourceCard
+    | GraphPresentationViewPaneSourceNode
+    | GraphPresentationViewPaneSourceDecisionQueue
+    | GraphPresentationViewPaneSourceReviewSlot,
+    Field(discriminator="kind"),
+]
+
+GraphPresentationViewSyncMode = Literal["follow", "filter", "off"]
+
+
+class GraphPresentationViewPane(GraphValue):
+    id: GraphIdentifier
+    source: GraphPresentationViewPaneSource
+    mode: str | None = Field(
+        default=None, max_length=GRAPH_PRESENTATION_VIEW_MODE_MAX_LENGTH
+    )
+    sync_mode: GraphPresentationViewSyncMode | None = None
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def normalize_mode(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
+GraphPresentationViewCoordinatorKind = Literal[
+    "none", "sequence-review", "decision-queue"
+]
+
+
+class GraphPresentationView(GraphValue):
+    id: GraphIdentifier
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=GRAPH_PRESENTATION_VIEW_TITLE_MAX_LENGTH,
+        ),
+    ]
+    root: GraphPresentationViewSplitNode
+    panes: tuple[GraphPresentationViewPane, ...] = Field(
+        min_length=1, max_length=GRAPH_PRESENTATION_VIEW_MAX_PANES
+    )
+    coordinator_kind: GraphPresentationViewCoordinatorKind = "none"
+    coordinator_node_id: GraphIdentifier | None = None
+    coordinator_port: GraphIdentifier | None = None
+
+    @field_validator("id")
+    @classmethod
+    def validate_view_id(cls, value: str) -> str:
+        if not value.startswith("view-"):
+            raise ValueError("Presentation view id must start with 'view-'")
+        return value
+
+    @model_validator(mode="after")
+    def validate_split_and_coordinator(self) -> Self:
+        pane_ids = [pane.id for pane in self.panes]
+        if len(pane_ids) != len(set(pane_ids)):
+            raise ValueError(f"Presentation view {self.id} pane ids must be unique")
+        known_pane_ids = set(pane_ids)
+        leaf_pane_ids: set[str] = set()
+        split_ids: set[str] = set()
+        stack: list[GraphPresentationViewSplitNode] = [self.root]
+        while stack:
+            node = stack.pop()
+            if node.kind == "leaf":
+                if node.pane_id in leaf_pane_ids:
+                    raise ValueError(
+                        f"Presentation view {self.id} places pane {node.pane_id} "
+                        "in more than one split leaf"
+                    )
+                leaf_pane_ids.add(node.pane_id)
+            else:
+                if node.id in split_ids:
+                    raise ValueError(
+                        f"Presentation view {self.id} has duplicate split id {node.id}"
+                    )
+                split_ids.add(node.id)
+                stack.append(node.first)
+                stack.append(node.second)
+        if split_ids & known_pane_ids:
+            raise ValueError(
+                f"Presentation view {self.id} split ids must not collide with pane ids"
+            )
+        orphan_pane_ids = known_pane_ids - leaf_pane_ids
+        if orphan_pane_ids:
+            raise ValueError(
+                f"Presentation view {self.id} pane {sorted(orphan_pane_ids)[0]} is "
+                "not placed in the view's split tree"
+            )
+        dangling_leaf_pane_ids = leaf_pane_ids - known_pane_ids
+        if dangling_leaf_pane_ids:
+            raise ValueError(
+                f"Presentation view {self.id} split tree references missing pane "
+                f"{sorted(dangling_leaf_pane_ids)[0]}"
+            )
+        if self.coordinator_kind == "none":
+            if (
+                self.coordinator_node_id is not None
+                or self.coordinator_port is not None
+            ):
+                raise ValueError(
+                    f"Presentation view {self.id} without a coordinator must not "
+                    "name one"
+                )
+        elif self.coordinator_kind == "decision-queue":
+            if self.coordinator_node_id is None or self.coordinator_port is not None:
+                raise ValueError(
+                    f"Presentation view {self.id} decision-queue coordinator "
+                    "needs a node and no port"
+                )
+        elif self.coordinator_node_id is None or self.coordinator_port is None:
+            raise ValueError(
+                f"Presentation view {self.id} sequence-review coordinator needs "
+                "a node and a port"
+            )
+        return self
+
+
+def _pane_source_node_id(
+    source: GraphPresentationViewPaneSource,
+) -> GraphIdentifier | None:
+    """The step a pane's source points at; a card or a review slot has none."""
+    if (
+        source.kind == "output"
+        or source.kind == "node"
+        or source.kind == ("decision-queue")
+    ):
+        return source.node_id
+    return None
+
+
+def _prune_split_node(
+    node: GraphPresentationViewSplitNode,
+    dropped_pane_ids: set[str],
+) -> GraphPresentationViewSplitNode | None:
+    """The split tree without its dropped panes, collapsing empty branches."""
+    if node.kind == "leaf":
+        return None if node.pane_id in dropped_pane_ids else node
+    first = _prune_split_node(node.first, dropped_pane_ids)
+    second = _prune_split_node(node.second, dropped_pane_ids)
+    if first is None:
+        return second
+    if second is None:
+        return first
+    return node.model_copy(update={"first": first, "second": second})
+
+
+def _prune_views(
+    views: tuple[GraphPresentationView, ...],
+    *,
+    removed_node_ids: set[str],
+    removed_viewer_ids: set[str],
+) -> tuple[GraphPresentationView, ...]:
+    """The views that survive a removal, with dropped panes collapsed away.
+
+    A view loses its coordinator wholesale when that node goes, loses each pane
+    whose node or card goes, and goes itself once no pane survives.
+    """
+    pruned: list[GraphPresentationView] = []
+    for view in views:
+        if (
+            view.coordinator_node_id is not None
+            and view.coordinator_node_id in removed_node_ids
+        ):
+            continue
+        dropped_pane_ids: set[str] = set()
+        for pane in view.panes:
+            source = pane.source
+            if source.kind == "card":
+                if source.card_id in removed_viewer_ids:
+                    dropped_pane_ids.add(pane.id)
+                continue
+            node_id = _pane_source_node_id(source)
+            if node_id is not None and node_id in removed_node_ids:
+                dropped_pane_ids.add(pane.id)
+        if not dropped_pane_ids:
+            pruned.append(view)
+            continue
+        new_root = _prune_split_node(view.root, dropped_pane_ids)
+        surviving_panes = tuple(
+            pane for pane in view.panes if pane.id not in dropped_pane_ids
+        )
+        if new_root is None or not surviving_panes:
+            continue
+        pruned.append(
+            view.model_copy(update={"root": new_root, "panes": surviving_panes})
+        )
+    return tuple(pruned)
+
+
 class GraphPresentationDocument(GraphValue):
     viewers: tuple[GraphPresentationViewer, ...] = ()
     links: tuple[GraphPresentationLink, ...] = ()
     bindings: tuple[GraphPresentationBinding, ...] = ()
     annotations: tuple[GraphPresentationAnnotation, ...] = ()
+    views: tuple[GraphPresentationView, ...] = Field(
+        default=(),
+        max_length=GRAPH_PRESENTATION_VIEWS_MAX_COUNT,
+    )
 
     @model_validator(mode="after")
     def validate_presentation(self) -> Self:
@@ -515,6 +784,20 @@ class GraphPresentationDocument(GraphValue):
         annotation_ids = [annotation.id for annotation in self.annotations]
         if len(annotation_ids) != len(set(annotation_ids)):
             raise ValueError("Presentation annotation ids must be unique")
+
+        view_ids = [view.id for view in self.views]
+        if len(view_ids) != len(set(view_ids)):
+            raise ValueError("Presentation view ids must be unique")
+        for view in self.views:
+            for pane in view.panes:
+                if (
+                    pane.source.kind == "card"
+                    and pane.source.card_id not in known_viewers
+                ):
+                    raise ValueError(
+                        f"Presentation view {view.id} pane {pane.id} references "
+                        f"missing card {pane.source.card_id}"
+                    )
         return self
 
     def prune_for_removed_nodes(
@@ -532,6 +815,40 @@ class GraphPresentationDocument(GraphValue):
             ),
             bindings=self.bindings,
             annotations=self.annotations,
+            views=_prune_views(
+                self.views,
+                removed_node_ids=removed_node_ids,
+                removed_viewer_ids=set(),
+            ),
+        )
+
+    def prune_for_removed_viewers(
+        self,
+        removed_viewer_ids: set[str],
+    ) -> "GraphPresentationDocument":
+        if not removed_viewer_ids:
+            return self
+        return GraphPresentationDocument(
+            viewers=tuple(
+                viewer for viewer in self.viewers if viewer.id not in removed_viewer_ids
+            ),
+            links=tuple(
+                link
+                for link in self.links
+                if link.target_viewer_id not in removed_viewer_ids
+            ),
+            bindings=tuple(
+                binding
+                for binding in self.bindings
+                if binding.source_viewer_id not in removed_viewer_ids
+                and binding.target_viewer_id not in removed_viewer_ids
+            ),
+            annotations=self.annotations,
+            views=_prune_views(
+                self.views,
+                removed_node_ids=set(),
+                removed_viewer_ids=removed_viewer_ids,
+            ),
         )
 
 
@@ -816,6 +1133,22 @@ class GraphDocument(GraphValue):
                     f"Presentation link {link.id} references missing source node "
                     f"{link.source_node_id}"
                 )
+        for view in self.presentation.views:
+            if (
+                view.coordinator_node_id is not None
+                and view.coordinator_node_id not in known_nodes
+            ):
+                raise ValueError(
+                    f"Presentation view {view.id} references missing coordinator "
+                    f"node {view.coordinator_node_id}"
+                )
+            for pane in view.panes:
+                node_id = _pane_source_node_id(pane.source)
+                if node_id is not None and node_id not in known_nodes:
+                    raise ValueError(
+                        f"Presentation view {view.id} pane {pane.id} references "
+                        f"missing node {node_id}"
+                    )
         return self
 
     def with_topology(

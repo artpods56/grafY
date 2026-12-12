@@ -22,6 +22,9 @@ import {
   type ArtifactCardValue,
 } from "./artifact-card";
 import type { ArtifactViewerBinding } from "./artifact-interactions";
+import { pruneSavedViews, type SavedPresentationView } from "./saved-views";
+
+export { pruneSavedViews, type SavedPresentationView } from "./saved-views";
 
 export type GraphPresentation = NonNullable<SavedGraphDocument["presentation"]>;
 
@@ -80,18 +83,24 @@ export interface ArtifactViewerCanvasState {
   edges: ArtifactViewerEdge[];
   bindings: ArtifactViewerBinding[];
   annotations: AnnotationNode[];
+  /**
+   * Saved Stage views. They ride along with the cards so every card edit, which
+   * replaces the whole presentation, sends them back instead of wiping them.
+   */
+  views: readonly SavedPresentationView[];
 }
 
 export function emptyGraphPresentation(): GraphPresentation {
-  return { viewers: [], links: [], bindings: [], annotations: [] };
+  return { viewers: [], links: [], bindings: [], annotations: [], views: [] };
 }
 
 export function presentationFromArtifactViewers(
   state: Pick<
     ArtifactViewerCanvasState,
-    "nodes" | "edges" | "bindings" | "annotations"
+    "nodes" | "edges" | "bindings" | "annotations" | "views"
   >,
 ): GraphPresentation {
+  const cardIds = new Set(state.nodes.map((node) => node.id));
   return {
     viewers: state.nodes.map((node) => ({
       id: node.id,
@@ -130,6 +139,9 @@ export function presentationFromArtifactViewers(
       empty_selection: binding.emptySelection,
     })),
     annotations: serializeAnnotations(state.annotations),
+    views: [
+      ...pruneSavedViews(state.views, { card: (id) => !cardIds.has(id) }),
+    ],
   };
 }
 
@@ -246,7 +258,13 @@ export function artifactViewersFromPresentation(
 
   const annotations = annotationsFromPresentation(presentation);
 
-  return { nodes, edges, bindings, annotations };
+  // A view whose card pane names a card this presentation dropped would be
+  // refused on the next save, so it is pruned the way the room prunes it.
+  const views = pruneSavedViews(presentation?.views ?? [], {
+    card: (id) => !nodeIds.has(id),
+  });
+
+  return { nodes, edges, bindings, annotations, views };
 }
 
 /** The canvas furniture of one Graph. Presentation lives per Graph. */
@@ -260,5 +278,6 @@ export function presentationFromGraphDocument(
     links: [...presentation.links],
     bindings: [...presentation.bindings],
     annotations: [...presentation.annotations],
+    views: [...presentation.views],
   };
 }

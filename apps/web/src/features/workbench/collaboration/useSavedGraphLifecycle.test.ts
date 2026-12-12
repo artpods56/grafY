@@ -95,6 +95,7 @@ function savedGraph(id: string, name: string, revision = 1): SavedGraph {
       origins: [],
       agents: [],
       presentation: {
+        views: [],
         viewers: [],
         links: [],
         bindings: [],
@@ -1117,6 +1118,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
   function presentationCanvas() {
     const held = {
       presentation: {
+        views: [],
         viewers: [],
         links: [],
         bindings: [],
@@ -1138,6 +1140,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
         ...savedGraph(GRAPH_A_ID, "Graph with cards", 4).document,
         nodes: [producerNode],
         presentation: {
+          views: [],
           viewers: [cardViewer],
           links: [cardLink],
           bindings: [],
@@ -1214,6 +1217,7 @@ describe("useSavedGraphLifecycle presentation ownership", () => {
         ...savedGraph(GRAPH_A_ID, "Graph with cards", 4).document,
         nodes: [producerNode],
         presentation: {
+          views: [],
           viewers: [cardViewer],
           links: [cardLink],
           bindings: [],

@@ -1,4 +1,6 @@
 import type { GraphDraft, SavedGraphOrigin } from "@/lib/api";
+
+import { pruneSavedViews } from "../artifacts/saved-views";
 import type {
   SavedGraphAgent,
   SavedGraphDocument,
@@ -206,7 +208,7 @@ export function createGraphDraft(
 type PresentationBody = NonNullable<SavedGraphDocument["presentation"]>;
 
 function emptyPresentation(): PresentationBody {
-  return { viewers: [], links: [], bindings: [], annotations: [] };
+  return { viewers: [], links: [], bindings: [], annotations: [], views: [] };
 }
 
 /**
@@ -235,13 +237,18 @@ function presentationForDocument(
       viewerIds.has(binding.source_viewer_id) &&
       viewerIds.has(binding.target_viewer_id),
   );
+  const views = pruneSavedViews(presentation.views, {
+    node: (id) => !nodeIds.has(id),
+    card: (id) => !viewerIds.has(id),
+  });
   if (
     links.length === presentation.links.length &&
-    bindings.length === presentation.bindings.length
+    bindings.length === presentation.bindings.length &&
+    views === presentation.views
   ) {
     return presentation;
   }
-  return { ...presentation, links, bindings };
+  return { ...presentation, links, bindings, views: [...views] };
 }
 
 export function projectSavedGraphNode(node: SavedGraphNode): SavedGraphNode {
