@@ -671,10 +671,11 @@ describe("StagePaneHost", () => {
       data({ selectionInteractionFor }),
       [cardOption],
     );
-    expect(selectionInteractionFor).toHaveBeenCalledWith({
-      kind: "card",
-      cardId: "card-1",
-    });
+    expect(selectionInteractionFor).toHaveBeenCalledWith(
+      { kind: "card", cardId: "card-1" },
+      "pane-a",
+      "art-1",
+    );
 
     selectionInteractionFor.mockClear();
     renderHost(
@@ -687,12 +688,66 @@ describe("StagePaneHost", () => {
       }),
       [outputOption],
     );
-    expect(selectionInteractionFor).toHaveBeenCalledWith({
-      kind: "output",
-      nodeId: "step-1",
-      port: "transcript",
-      historyId: undefined,
+    expect(selectionInteractionFor).toHaveBeenCalledWith(
+      {
+        kind: "output",
+        nodeId: "step-1",
+        port: "transcript",
+        historyId: undefined,
+      },
+      "pane-a",
+      "art-1",
+    );
+
+    selectionInteractionFor.mockClear();
+    renderHost(
+      { kind: "artifact", ref: fileRef, title: "Library file" },
+      data({ selectionInteractionFor }),
+      [],
+    );
+    expect(selectionInteractionFor).toHaveBeenCalledWith(
+      { kind: "artifact", ref: fileRef },
+      "pane-a",
+      "art-1",
+    );
+  });
+
+  it("puts the linked-selection control in the header once a second pane is open", () => {
+    const onModeChange = vi.fn();
+    const paneSyncFor = vi.fn().mockReturnValue({
+      mode: "filter",
+      onModeChange,
+      receiving: true,
     });
+    const split = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({ paneSyncFor }),
+      [cardOption],
+    );
+    expect(paneSyncFor).toHaveBeenCalledWith("pane-a", {
+      kind: "card",
+      cardId: "card-1",
+    });
+    const trigger = split.querySelector('[data-pane-sync="filter"]');
+    expect(trigger?.getAttribute("aria-label")).toBe(
+      "Linked selection: Filter",
+    );
+
+    const alone = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({ paneSyncFor }),
+      [cardOption],
+      {},
+      meta({ paneCount: 1 }),
+    );
+    expect(alone.querySelector("[data-pane-sync]")).toBeNull();
+
+    const unlinked = renderHost(
+      { kind: "node", nodeId: "step-1" },
+      data({ paneSyncFor: () => null }),
+      [],
+    );
+    expect(unlinked.querySelector("[data-pane-sync]")).toBeNull();
   });
 
   it("offers Review decisions on a table pane when a decision step reads it, and Start reviewing rows otherwise", () => {

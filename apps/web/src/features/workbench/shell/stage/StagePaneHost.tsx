@@ -20,7 +20,10 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
-import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
+import type {
+  ArtifactViewerInteractionContext,
+  PaneSyncMode,
+} from "../../artifacts/artifact-interactions";
 import type {
   ArtifactViewerEdge,
   ArtifactViewerNode,
@@ -65,6 +68,7 @@ import {
   type PaneRunState,
 } from "./PaneRunStatusControl";
 import { PaneSourcePicker, type PaneSourceOption } from "./PaneSourcePicker";
+import { PaneSyncControl } from "./PaneSyncControl";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import {
   complementaryPaneSource,
@@ -149,13 +153,24 @@ export interface StagePaneData {
     artifact: ArtifactRef,
   ) => void;
   /**
-   * Resolves selection-link interaction context for a Stage pane (a card, or an
-   * output whose producer feeds a linked card), so clicking a table row focuses
-   * the linked map in `View`.
+   * Resolves the interaction context for a Stage pane: its manual selection
+   * link (a card, or an output whose producer feeds a linked card) merged with
+   * record-lineage brushing across panes (ADR 0031). `artifactId` is the
+   * artifact the pane draws, which the body knows once it has read it.
    */
   readonly selectionInteractionFor?: (
     source: PaneSource,
+    paneId?: string,
+    artifactId?: string | null,
   ) => ArtifactViewerInteractionContext | undefined;
+  /**
+   * The pane's linked-selection mode and how to change it, or null for a pane
+   * that draws no artifact. Session state only.
+   */
+  readonly paneSyncFor?: (
+    paneId: string,
+    source: PaneSource,
+  ) => PaneSync | null;
   /** Split `paneId` to the right, showing `source`. */
   readonly onSplitBeside: (paneId: string, source: PaneSource) => void;
   /**
@@ -174,6 +189,13 @@ export interface StagePaneData {
    */
   readonly outputOverride?: Readonly<Record<string, ArtifactRef | null>>;
   readonly progressFor?: (nodeId: string) => PaneRunProgress | null;
+}
+
+export interface PaneSync {
+  readonly mode: PaneSyncMode;
+  readonly onModeChange: (mode: PaneSyncMode) => void;
+  /** The pane is showing another pane's linked items right now. */
+  readonly receiving?: boolean;
 }
 
 const StagePaneDataContext = React.createContext<StagePaneData | null>(null);
@@ -551,11 +573,13 @@ function TableReviewChrome({
 }
 
 function CardBody({
+  paneId,
   cardId,
   active,
   mapEditOverlay,
   liveTools,
 }: {
+  readonly paneId: string;
   cardId: string;
   active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
@@ -582,7 +606,11 @@ function CardBody({
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
     data.artifactTypes,
   );
-  const interaction = data.selectionInteractionFor?.(source);
+  const interaction = data.selectionInteractionFor?.(
+    source,
+    paneId,
+    artifact.artifact_id,
+  );
   const isTable =
     artifact.artifact_type === "table.data" && previewKind === "table";
   return (
@@ -632,6 +660,15 @@ function ArtifactBody({
   // there: whether it is being edited, and what the pane shows once a save has
   // written a new artifact over the one it was opened on.
   const [editing, setEditing] = React.useState(false);
+  const source = React.useMemo<PaneSource>(
+    () => ({ kind: "artifact", ref: artifact }),
+    [artifact],
+  );
+  const interaction = data.selectionInteractionFor?.(
+    source,
+    paneId,
+    artifact.artifact_id,
+  );
   const canAdopt = data.canEdit && data.onAdoptPaneArtifact !== undefined;
   const onSaveArtifact =
     canAdopt && data.onAdoptPaneArtifact
@@ -647,6 +684,7 @@ function ArtifactBody({
       previewKind={previewKind}
       title={title?.trim() || "Artifact"}
       mode={mode}
+      interaction={interaction}
       canEdit={data.canEdit}
       active={active}
       mapEditOverlay={mapEditOverlay}
@@ -722,6 +760,7 @@ function storedArtifact(stored: StoredOutput | undefined): ArtifactRef | null {
 }
 
 function OutputBody({
+  paneId,
   nodeId,
   port,
   historyId,
@@ -729,6 +768,7 @@ function OutputBody({
   mapEditOverlay,
   liveTools,
 }: {
+  readonly paneId: string;
   readonly nodeId: string;
   readonly port: string;
   readonly historyId?: string | null;
@@ -802,7 +842,11 @@ function OutputBody({
         data.artifactTypes,
       )
     : null;
-  const interaction = data.selectionInteractionFor?.(source);
+  const interaction = data.selectionInteractionFor?.(
+    source,
+    paneId,
+    artifact?.artifact_id ?? null,
+  );
   const isTable =
     artifact !== null &&
     artifact.artifact_type === "table.data" &&
@@ -1090,6 +1134,7 @@ function PaneBody({
     case "card":
       return (
         <CardBody
+          paneId={pane.id}
           cardId={source.cardId}
           active={active}
           mapEditOverlay={mapEditOverlay}
@@ -1099,6 +1144,7 @@ function PaneBody({
     case "output":
       return (
         <OutputBody
+          paneId={pane.id}
           nodeId={source.nodeId}
           port={source.port}
           historyId={source.historyId}
@@ -1229,6 +1275,11 @@ function StageDataPaneHost({
   const data = useStagePaneData();
   const title = titleFor(pane, data);
   const { onSplitBeside } = data;
+  // Linking only means something once another pane is open to link to.
+  const sync =
+    meta.paneCount > 1
+      ? (data.paneSyncFor?.(pane.id, pane.source) ?? null)
+      : null;
   // The Graph this pane may run a step of. It is one object per pane because the
   // pane, not the Graph, is what a result comes back to.
   const liveTools = React.useMemo<PaneLiveToolHost>(
@@ -1275,6 +1326,15 @@ function StageDataPaneHost({
           currentSource={pane.source}
           onSelect={(source) => onSetSource(pane.id, source)}
         />
+      }
+      headerActions={
+        sync ? (
+          <PaneSyncControl
+            mode={sync.mode}
+            onModeChange={sync.onModeChange}
+            receiving={sync.receiving}
+          />
+        ) : undefined
       }
       {...windowControls}
     >

@@ -1,0 +1,275 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import * as React from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ResolveLineageResponse } from "@/lib/api";
+
+import type { ArtifactViewerInteractionContext } from "../artifact-interactions";
+import {
+  useStageLineageLinks,
+  type StageLineageLinks,
+  type UseStageLineageLinksOptions,
+} from "./useStageLineageLinks";
+
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+const api = vi.hoisted(() => ({ resolveArtifactLineage: vi.fn() }));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return { ...actual, resolveArtifactLineage: api.resolveArtifactLineage };
+});
+
+const PANES = [
+  { paneId: "pane-table", artifactId: "table-1" },
+  { paneId: "pane-map", artifactId: "map-1" },
+];
+
+function answer(rowOrFeature: number): ResolveLineageResponse {
+  return {
+    source_artifact_id: "table-1",
+    targets: {
+      "map-1": {
+        artifact_id: "map-1",
+        artifact_type: "geo.map_document",
+        relationship: "downstream",
+        status: "resolved",
+        matches: [
+          {
+            artifact_id: "features-1",
+            kind: "feature",
+            index: rowOrFeature,
+            layer_id: "layer-1",
+          },
+        ],
+      },
+    },
+  };
+}
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+describe("useStageLineageLinks", () => {
+  const roots: Root[] = [];
+
+  beforeEach(() => {
+    api.resolveArtifactLineage.mockReset();
+  });
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      act(() => root.unmount());
+    }
+  });
+
+  function mount(options: UseStageLineageLinksOptions) {
+    const view: { current: StageLineageLinks | null } = { current: null };
+    function Harness(props: UseStageLineageLinksOptions) {
+      view.current = useStageLineageLinks(props);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    roots.push(root);
+    act(() => root.render(<Harness {...options} />));
+    return {
+      get links(): StageLineageLinks {
+        if (!view.current) throw new Error("not mounted");
+        return view.current;
+      },
+      rerender(next: UseStageLineageLinksOptions) {
+        act(() => root.render(<Harness {...next} />));
+      },
+    };
+  }
+
+  it("resolves a published row onto the other panes and never echoes it back", async () => {
+    api.resolveArtifactLineage.mockResolvedValue(answer(4));
+    const view = mount({
+      workspaceId: "ws-1",
+      openPanes: PANES,
+      graphArtifactIds: ["table-1", "map-1", "table-1"],
+    });
+
+    act(() =>
+      view.links.publishSelection("pane-table", {
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 3 }],
+      }),
+    );
+    await flush();
+
+    expect(api.resolveArtifactLineage).toHaveBeenCalledTimes(1);
+    const [workspaceId, body, signal] =
+      api.resolveArtifactLineage.mock.calls[0] ?? [];
+    expect(workspaceId).toBe("ws-1");
+    expect(body).toEqual({
+      source_artifact_id: "table-1",
+      items: [{ kind: "row", index: 3 }],
+      target_artifact_ids: ["map-1"],
+      graph_artifact_ids: ["table-1", "map-1"],
+      max_hops: 8,
+    });
+    expect(signal).toBeInstanceOf(AbortSignal);
+
+    expect(view.links.incomingFor("pane-map", "map-1")).toMatchObject({
+      syncMode: "follow",
+      sourcePaneId: "pane-table",
+      status: "resolved",
+      featureMatches: [
+        { artifactId: "features-1", layerId: "layer-1", featureIndex: 4 },
+      ],
+    });
+    expect(view.links.incomingFor("pane-table", "table-1")).toBeNull();
+  });
+
+  it("asks nothing for a pane that is off, and pins what a pane showed", async () => {
+    api.resolveArtifactLineage.mockResolvedValue(answer(4));
+    const view = mount({
+      workspaceId: "ws-1",
+      openPanes: PANES,
+      graphArtifactIds: [],
+    });
+    act(() => view.links.setSyncMode("pane-map", "off"));
+    act(() =>
+      view.links.publishSelection("pane-table", {
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 3 }],
+      }),
+    );
+    await flush();
+    expect(api.resolveArtifactLineage).not.toHaveBeenCalled();
+    expect(view.links.syncModeFor("pane-map")).toBe("off");
+
+    act(() => view.links.setSyncMode("pane-map", "follow"));
+    await flush();
+    expect(api.resolveArtifactLineage).toHaveBeenCalledTimes(1);
+
+    act(() => view.links.setSyncMode("pane-map", "pinned"));
+    api.resolveArtifactLineage.mockResolvedValue(answer(9));
+    act(() =>
+      view.links.publishSelection("pane-table", {
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 5 }],
+      }),
+    );
+    await flush();
+    // A pinned pane is no longer a target, and keeps the old feature.
+    expect(api.resolveArtifactLineage).toHaveBeenCalledTimes(1);
+    expect(view.links.incomingFor("pane-map", "map-1")).toMatchObject({
+      syncMode: "pinned",
+      featureMatches: [{ featureIndex: 4 }],
+    });
+  });
+
+  it("aborts a resolve the next selection replaces", async () => {
+    const signals: AbortSignal[] = [];
+    api.resolveArtifactLineage.mockImplementation(
+      (_workspace: string, _body: unknown, signal: AbortSignal) => {
+        signals.push(signal);
+        return new Promise(() => {});
+      },
+    );
+    const view = mount({
+      workspaceId: "ws-1",
+      openPanes: PANES,
+      graphArtifactIds: [],
+    });
+    act(() =>
+      view.links.publishSelection("pane-table", {
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 1 }],
+      }),
+    );
+    act(() =>
+      view.links.publishSelection("pane-table", {
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 2 }],
+      }),
+    );
+    expect(signals).toHaveLength(2);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+  });
+
+  it("keeps a manual link and the same context object across renders", async () => {
+    api.resolveArtifactLineage.mockResolvedValue(answer(4));
+    const view = mount({
+      workspaceId: "ws-1",
+      openPanes: PANES,
+      graphArtifactIds: [],
+    });
+    const onSelectionChange = vi.fn();
+    const manual: ArtifactViewerInteractionContext = {
+      outgoingFields: ["name"],
+      selection: { kind: "key-selection", items: [] },
+      incoming: [],
+      onFieldsChange: vi.fn(),
+      onSelectionChange,
+      onActivityChange: vi.fn(),
+    };
+
+    expect(view.links.mergeInteraction("pane-map", null, manual)).toBe(manual);
+
+    const first = view.links.mergeInteraction("pane-map", "map-1", manual);
+    expect(first?.outgoingFields).toEqual(["name"]);
+    expect(first?.onSelectionChange).toBe(onSelectionChange);
+    expect(first?.lineageIncoming).toBeNull();
+    expect(view.links.mergeInteraction("pane-map", "map-1", manual)).toBe(
+      first,
+    );
+
+    const bare = view.links.mergeInteraction("pane-table", "table-1");
+    expect(bare?.incoming).toEqual([]);
+    expect(() => bare?.onActivityChange(null)).not.toThrow();
+
+    act(() =>
+      bare?.onLineageSelectionChange?.({
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 3 }],
+      }),
+    );
+    await flush();
+
+    // The publisher shows its row as selected without a manual link.
+    expect(
+      view.links.mergeInteraction("pane-table", "table-1")?.selection.items,
+    ).toEqual([{ values: {}, sourceIndex: 3 }]);
+    const linked = view.links.mergeInteraction("pane-map", "map-1", manual);
+    expect(linked).not.toBe(first);
+    expect(linked?.lineageIncoming?.featureMatches).toHaveLength(1);
+    expect(view.links.mergeInteraction("pane-map", "map-1", manual)).toBe(
+      linked,
+    );
+  });
+
+  it("forgets the selection when its pane closes", async () => {
+    api.resolveArtifactLineage.mockResolvedValue(answer(4));
+    const view = mount({
+      workspaceId: "ws-1",
+      openPanes: PANES,
+      graphArtifactIds: [],
+    });
+    act(() =>
+      view.links.publishSelection("pane-table", {
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 3 }],
+      }),
+    );
+    await flush();
+    expect(view.links.incomingFor("pane-map", "map-1")).not.toBeNull();
+
+    view.rerender({
+      workspaceId: "ws-1",
+      openPanes: [{ paneId: "pane-map", artifactId: "map-1" }],
+      graphArtifactIds: [],
+    });
+    expect(view.links.incomingFor("pane-map", "map-1")).toBeNull();
+  });
+});

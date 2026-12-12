@@ -255,16 +255,47 @@ function TableArtifactRendererState({
         ? [{ rows: binding.rows.map((values) => ({ values })) }]
         : [],
     ) ?? [];
-  const filterSignature = JSON.stringify(filterGroups);
+  // Another Stage pane's selection, resolved by record lineage onto this
+  // table's rows. Filter asks the server for those rows only; Follow and
+  // Pinned mark them on the page already shown, so no extra query is made.
+  const lineage = interaction?.lineageIncoming ?? null;
+  const resolvedLineage = lineage?.status === "resolved" ? lineage : null;
+  const lineageFilterRows =
+    resolvedLineage?.syncMode === "filter" ? resolvedLineage.rowIndices : null;
+  const lineageMarkedRows =
+    resolvedLineage && resolvedLineage.syncMode !== "filter"
+      ? resolvedLineage.rowIndices
+      : null;
+  const followFirstIndex =
+    resolvedLineage?.syncMode === "follow"
+      ? (resolvedLineage.rowIndices[0] ?? null)
+      : null;
+  const followSignature =
+    followFirstIndex === null || !resolvedLineage
+      ? ""
+      : `${resolvedLineage.sourcePaneId}\u0000${resolvedLineage.rowIndices.join(",")}`;
+  const lineageFilterSignature = lineageFilterRows
+    ? lineageFilterRows.join(",")
+    : null;
+  const filterSignature = JSON.stringify([
+    filterGroups,
+    lineageFilterSignature,
+  ]);
   const offset =
     requestedPage.filterSignature === filterSignature
       ? requestedPage.offset
       : 0;
   const interactionQuery: TableQueryInput | null =
-    filterGroups.length || highlightGroups.length
+    filterGroups.length || highlightGroups.length || lineageFilterRows
       ? {
           filter_groups: filterGroups,
           highlight_groups: highlightGroups,
+          ...(lineageFilterRows
+            ? {
+                filter_row_indices: [...lineageFilterRows],
+                highlight_row_indices: [...lineageFilterRows],
+              }
+            : {}),
           offset,
           limit: pageSize,
           ...(selectedColumnIds.length
@@ -276,6 +307,7 @@ function TableArtifactRendererState({
   const interactionQuerySignature = JSON.stringify({
     filter_groups: filterGroups,
     highlight_groups: highlightGroups,
+    filter_row_indices: lineageFilterSignature,
   });
   const pageKey = [
     interactionQuery ? "table-artifact-query" : "table-artifact-page",
@@ -345,6 +377,50 @@ function TableArtifactRendererState({
     const viewport = viewportRef.current;
     if (viewport) viewport.scrollTop = 0;
   }, [shownOffset, pageSize, filterSignature]);
+
+  // Following another pane: a new match turns to its page once and scrolls to
+  // it. Each match is focused once, so paging away afterwards stays put. The
+  // page turns while rendering, from the match the last render saw.
+  const manualFilterActive = filterGroups.length > 0;
+  const [focusedFollowSignature, setFocusedFollowSignature] =
+    React.useState("");
+  if (focusedFollowSignature !== followSignature) {
+    setFocusedFollowSignature(followSignature);
+    // Under a manual filter a page offset counts filtered rows, not source
+    // rows, so only a match already on the page is scrolled to.
+    if (
+      followFirstIndex !== null &&
+      !manualFilterActive &&
+      (followFirstIndex < offset || followFirstIndex >= offset + pageSize)
+    ) {
+      setSelectedCell(null);
+      setRequestedPage({
+        filterSignature,
+        offset: Math.floor(followFirstIndex / pageSize) * pageSize,
+      });
+    }
+  }
+  const scrolledFollowRef = React.useRef("");
+  React.useEffect(() => {
+    if (!followSignature || followFirstIndex === null) {
+      scrolledFollowRef.current = "";
+      return;
+    }
+    if (scrolledFollowRef.current === followSignature || !page) return;
+    const onPage = page.rows.some(
+      (_, pageRowIndex) =>
+        (page.row_indices?.[pageRowIndex] ?? page.offset + pageRowIndex) ===
+        followFirstIndex,
+    );
+    if (!onPage) return;
+    scrolledFollowRef.current = followSignature;
+    const row = viewportRef.current?.querySelector(
+      `tr[data-row-index="${followFirstIndex}"]`,
+    );
+    if (row && typeof row.scrollIntoView === "function") {
+      row.scrollIntoView({ block: "nearest" });
+    }
+  }, [followFirstIndex, followSignature, page]);
 
   React.useEffect(
     () => () => {
@@ -572,7 +648,10 @@ function TableArtifactRendererState({
       item.sourceIndex === undefined ? [] : [item.sourceIndex],
     ) ?? [],
   );
-  const highlightedSourceIndices = new Set(page.highlighted_row_indices);
+  const highlightedSourceIndices = new Set([
+    ...(page.highlighted_row_indices ?? []),
+    ...(lineageMarkedRows ?? []),
+  ]);
   const cancelPreviewClick = () => {
     if (previewClickTimer.current === null) return;
     window.clearTimeout(previewClickTimer.current);
@@ -621,6 +700,28 @@ function TableArtifactRendererState({
       interaction.onSelectionChange({
         kind: "key-selection",
         items: [],
+      });
+      interaction.onLineageSelectionChange?.(null);
+      return;
+    }
+    // Record lineage addresses the row by its index alone, so the other Stage
+    // panes hear about it before any cell is read.
+    interaction.onLineageSelectionChange?.({
+      artifactId: artifact.artifact_id,
+      items: [{ kind: "row", index: rowIndex }],
+    });
+    if (
+      interaction.onLineageSelectionChange &&
+      interaction.outgoingFields.length === 0
+    ) {
+      // No manual link reads values from this table: keep the row selected
+      // without reading every column of it.
+      selectionRequestRef.current?.abort();
+      selectionRequestRef.current = null;
+      interaction.onActivityChange(null);
+      interaction.onSelectionChange({
+        kind: "key-selection",
+        items: [{ values: {}, sourceIndex: rowIndex }],
       });
       return;
     }
@@ -976,6 +1077,7 @@ function TableArtifactRendererState({
                   return (
                     <tr
                       key={rowIndex}
+                      data-row-index={rowIndex}
                       tabIndex={interaction ? 0 : undefined}
                       aria-selected={interaction ? selected : undefined}
                       {...stylex.props(

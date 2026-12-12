@@ -10,13 +10,21 @@ import {
   interactionEffectFilter,
 } from "./layer-filters";
 import { categoryLayerId, layerId, layerRenderIds } from "./layer-identity";
+import { lineageFeatureFilter } from "./lineage-overlay";
 import { setLayerVisibility, setPaint } from "./map-style";
 import { DEFAULT_LABEL_STYLE } from "./style-constants";
 
+/**
+ * Applies the manual selection links, and the lineage filter when a pane
+ * follows another in Filter: `lineageIndices` maps each feature layer to the
+ * stored feature indices it keeps. A layer with no entry is not filtered by
+ * lineage; a layer with an empty list shows none of its features.
+ */
 export function applyInteractionOverrides(
   map: maplibregl.Map,
   layers: readonly GeoRenderLayer[],
   incoming: readonly ArtifactViewerIncomingBinding[],
+  lineageIndices: ReadonlyMap<string, readonly number[]> | null = null,
 ) {
   applyLayerOverrides(map, layers);
   const filter = interactionEffectFilter(incoming, "filter");
@@ -28,11 +36,16 @@ export function applyInteractionOverrides(
     if (layer.style.kind === "raster") {
       continue;
     }
+    const indices = lineageIndices?.get(layer.id);
+    const layerFilter = filtersTogether(
+      filter,
+      indices ? lineageFeatureFilter(indices) : null,
+    );
     for (const renderId of layerRenderIds(layer)) {
       if (map.getLayer(renderId)) {
         map.setFilter(
           renderId,
-          filtersTogether(baseRenderFilter(layer, renderId), filter),
+          filtersTogether(baseRenderFilter(layer, renderId), layerFilter),
         );
       }
     }

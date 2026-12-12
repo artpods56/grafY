@@ -15,10 +15,12 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import type { FeatureCollection } from "geojson";
 import maplibregl from "maplibre-gl";
 import useSWR from "swr";
 
 import {
+  getArtifactGeoExactFeature,
   queryArtifactGeoFeatures,
   type GeoRenderDescriptor,
   type GeoRenderLayer,
@@ -60,7 +62,23 @@ import {
 } from "./layer-identity";
 import { mapInteractionProps } from "./map-interaction-props";
 import { MapWheelRoot } from "./use-map-surface-wheel";
-import { createGeoMapStyle, fitBounds, normalizedMapBounds } from "./map-style";
+import {
+  FEATURE_INDEX_PROPERTY,
+  MAX_LINEAGE_HIGHLIGHT_FEATURES,
+  lineageCameraTarget,
+  lineageHighlightCollection,
+  lineageIndicesByLayer,
+  matchBelongsToLayer,
+  raiseLineageHighlight,
+  removeLineageHighlight,
+  syncLineageHighlight,
+} from "./lineage-overlay";
+import {
+  createGeoMapStyle,
+  fitBounds,
+  normalizedMapBounds,
+  sourceArtifactIdFromGeoJsonUrl,
+} from "./map-style";
 import { s } from "./styles";
 import {
   DEFAULT_LABEL_STYLE,
@@ -94,6 +112,13 @@ const [
   EDIT_CANDIDATES_LABEL,
   EDIT_ACTIVE_PIN,
 ] = EDIT_OVERLAY_LAYER_IDS;
+
+/** Follow eases to a single linked point at least this close. */
+const LINEAGE_POINT_ZOOM = 11;
+/** Follow frames several linked features no closer than this. */
+const LINEAGE_BOUNDS_MAX_ZOOM = 14;
+const LINEAGE_CAMERA_PADDING_PX = 64;
+const LINEAGE_CAMERA_DURATION_MS = 350;
 
 /** How long the camera takes to reach another review item's pin. */
 const EDIT_CAMERA_DURATION_MS = 350;
@@ -417,6 +442,149 @@ function formatMapZoom(zoom: number): string {
   return Number.isInteger(rounded) ? `z ${rounded}` : `z ${rounded.toFixed(1)}`;
 }
 
+function propertyText(rawValue: unknown): string {
+  if (rawValue === null) return "null";
+  if (
+    typeof rawValue === "string" ||
+    typeof rawValue === "number" ||
+    typeof rawValue === "boolean"
+  ) {
+    return String(rawValue);
+  }
+  return JSON.stringify(rawValue) ?? String(rawValue);
+}
+
+/**
+ * The distinct features under a click, top layer first. One feature drawn by
+ * several render layers (a polygon's fill and outline) counts once, by its
+ * stored index; without an index only the topmost feature is offered.
+ */
+function describeFeatureHits(
+  features: readonly maplibregl.MapGeoJSONFeature[],
+  layers: readonly GeoRenderLayer[],
+  lngLat: { lng: number; lat: number },
+  fallbackArtifactId: string,
+): SelectedGeoFeature[] {
+  const hits: SelectedGeoFeature[] = [];
+  const seen = new Set<string>();
+  for (const feature of features) {
+    const ownerLayer = layers.find((layer) =>
+      layerRenderIds(layer).includes(feature.layer.id),
+    );
+    const rawProperties: Record<string, unknown> =
+      feature.properties && typeof feature.properties === "object"
+        ? feature.properties
+        : {};
+    const rawIndex = rawProperties[FEATURE_INDEX_PROPERTY];
+    const featureIndex =
+      typeof rawIndex === "number" && Number.isInteger(rawIndex)
+        ? rawIndex
+        : null;
+    const layerKey = ownerLayer?.id ?? feature.layer.id;
+    if (featureIndex === null) {
+      // Without an index two render hits cannot be told apart.
+      if (hits.length > 0) continue;
+    } else {
+      const key = `${layerKey}:${featureIndex}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    // The feature route's index is plumbing for lineage, not a property
+    // a person put on the feature.
+    const ownProperties = Object.entries(rawProperties).filter(
+      ([name]) => name !== FEATURE_INDEX_PROPERTY,
+    );
+    const titleProperty =
+      ownerLayer?.style.kind === "vector" ||
+      ownerLayer?.style.kind === "categorized_points"
+        ? (ownerLayer.style.label?.property ?? DEFAULT_LABEL_STYLE.property)
+        : DEFAULT_LABEL_STYLE.property;
+    const titleValue = rawProperties[titleProperty];
+    const featureId =
+      feature.id === undefined || feature.id === null
+        ? null
+        : String(feature.id);
+    const title =
+      typeof titleValue === "string" && titleValue.trim()
+        ? titleValue
+        : featureId
+          ? `Feature ${featureId}`
+          : `${feature.geometry.type} feature`;
+    hits.push({
+      layerId: layerKey,
+      layerTitle: ownerLayer?.title ?? "Map feature",
+      title,
+      geometryType: feature.geometry.type,
+      featureId,
+      longitude: lngLat.lng,
+      latitude: lngLat.lat,
+      properties: ownProperties
+        .map(([name, rawValue]) => ({ name, value: propertyText(rawValue) }))
+        .sort((left, right) => left.name.localeCompare(right.name)),
+      selectionValues: Object.fromEntries(
+        ownProperties.flatMap(([name, value]) =>
+          value === null ||
+          typeof value === "string" ||
+          typeof value === "number" ||
+          typeof value === "boolean"
+            ? [[name, value]]
+            : [],
+        ),
+      ),
+      featureIndex,
+      sourceArtifactId:
+        ownerLayer?.source.kind === "geojson"
+          ? (sourceArtifactIdFromGeoJsonUrl(ownerLayer.source.data_url) ??
+            fallbackArtifactId)
+          : fallbackArtifactId,
+    });
+    if (featureIndex === null) break;
+  }
+  return hits;
+}
+
+/** The "several features at this point" switcher, for the pane and the card. */
+function FeatureHitChooser({
+  hits,
+  selected,
+  onSelect,
+}: {
+  readonly hits: readonly SelectedGeoFeature[];
+  readonly selected: SelectedGeoFeature;
+  readonly onSelect: (hit: SelectedGeoFeature) => void;
+}) {
+  if (hits.length < 2) return null;
+  const position = hits.indexOf(selected) + 1;
+  return (
+    <div
+      role="group"
+      aria-label="Multiple features here"
+      data-feature-hits=""
+      {...stylex.props(s.featureHits)}
+    >
+      <span {...stylex.props(s.featureHitsHeading)}>
+        Multiple features here, {position || 1} of {hits.length} at this point
+      </span>
+      {hits.map((hit) => {
+        const current = hit === selected;
+        return (
+          <Button
+            key={`${hit.layerId}:${hit.featureIndex ?? hit.featureId ?? hit.title}`}
+            size="xs"
+            variant="ghost"
+            aria-pressed={current}
+            xstyle={[s.featureHit, current && s.featureHitCurrent]}
+            onClick={() => onSelect(hit)}
+          >
+            <span {...stylex.props(s.featureHitTitle)}>{hit.title}</span>
+            <span {...stylex.props(s.featureHitLayer)}>{hit.layerTitle}</span>
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
 export interface GeoMapPreviewProps {
   descriptor: GeoRenderDescriptor;
   availableHeight?: number;
@@ -448,6 +616,14 @@ export function GeoMapPreview({
   const [mapError, setMapError] = React.useState<string | null>(null);
   const [selectedFeature, setSelectedFeature] =
     React.useState<SelectedGeoFeature | null>(null);
+  /** Every distinct feature under the last click, so a stack can be walked. */
+  const [featureHits, setFeatureHits] = React.useState<
+    readonly SelectedGeoFeature[]
+  >([]);
+  const [lineageHighlight, setLineageHighlight] = React.useState<{
+    key: string;
+    collection: FeatureCollection;
+  } | null>(null);
   const [mapChrome, setMapChrome] =
     React.useState<MapChromeState>(IDLE_MAP_CHROME);
   const layersRef = React.useRef(layers);
@@ -497,6 +673,63 @@ export function GeoMapPreview({
       rows: focusRows.map((values) => ({ values })),
     }),
   );
+
+  // Another Stage pane's selection, resolved by record lineage onto the
+  // features this map draws. Filter hides the rest; Follow and Pinned ring the
+  // matches, and Follow also brings them into view once.
+  const lineage = interaction?.lineageIncoming ?? null;
+  const resolvedLineage = lineage?.status === "resolved" ? lineage : null;
+  const lineageSyncMode = resolvedLineage?.syncMode ?? null;
+  const lineageSourcePaneId = resolvedLineage?.sourcePaneId ?? null;
+  const incomingFeatureMatches = resolvedLineage?.featureMatches;
+  const lineageMatches = React.useMemo(
+    () =>
+      (incomingFeatureMatches ?? []).filter(
+        (match) =>
+          match.artifactId === descriptor.artifact_id ||
+          descriptor.layers.some((layer) => matchBelongsToLayer(match, layer)),
+      ),
+    [descriptor.artifact_id, descriptor.layers, incomingFeatureMatches],
+  );
+  const lineageFilter = React.useMemo(
+    () =>
+      lineageSyncMode === "filter"
+        ? lineageIndicesByLayer(descriptor.layers, lineageMatches)
+        : null,
+    [descriptor.layers, lineageMatches, lineageSyncMode],
+  );
+  const lineageHighlightKey =
+    lineageSyncMode === "follow" || lineageSyncMode === "pinned"
+      ? lineageMatches
+          .slice(0, MAX_LINEAGE_HIGHLIGHT_FEATURES)
+          .map((match) => `${match.artifactId}\u0000${match.featureIndex}`)
+          .join("\u0001")
+      : "";
+  const shownLineageHighlight =
+    lineageHighlightKey && lineageHighlight?.key === lineageHighlightKey
+      ? lineageHighlight.collection
+      : null;
+  const lineageCameraRef = React.useRef<{
+    map: maplibregl.Map;
+    key: string;
+  } | null>(null);
+
+  const selectFeature = React.useCallback((hit: SelectedGeoFeature) => {
+    setSelectedFeature(hit);
+    const current = interactionRef.current;
+    current?.onSelectionChange({
+      kind: "key-selection",
+      items: [{ values: hit.selectionValues }],
+    });
+    current?.onLineageSelectionChange?.(
+      hit.featureIndex !== null && hit.sourceArtifactId
+        ? {
+            artifactId: hit.sourceArtifactId,
+            items: [{ kind: "feature", index: hit.featureIndex }],
+          }
+        : null,
+    );
+  }, []);
 
   React.useEffect(() => {
     layersRef.current = layers;
@@ -736,83 +969,26 @@ export function GeoMapPreview({
         }
       }
       const { features, lngLat } = renderedFeaturesAt(event);
-      const feature = features[0];
-      if (!feature) {
+      const hits = describeFeatureHits(
+        features,
+        layersRef.current,
+        lngLat,
+        descriptor.artifact_id,
+      );
+      const first = hits[0];
+      if (!first) {
         setSelectedFeature(null);
+        setFeatureHits([]);
         interactionRef.current?.onSelectionChange({
           kind: "key-selection",
           items: [],
         });
+        interactionRef.current?.onLineageSelectionChange?.(null);
         return;
       }
-
-      const ownerLayer = layersRef.current.find((layer) =>
-        layerRenderIds(layer).includes(feature.layer.id),
-      );
-      const rawProperties: Record<string, unknown> =
-        feature.properties && typeof feature.properties === "object"
-          ? feature.properties
-          : {};
-      const titleProperty =
-        ownerLayer?.style.kind === "vector" ||
-        ownerLayer?.style.kind === "categorized_points"
-          ? (ownerLayer.style.label?.property ?? DEFAULT_LABEL_STYLE.property)
-          : DEFAULT_LABEL_STYLE.property;
-      const titleValue = rawProperties[titleProperty];
-      const featureId =
-        feature.id === undefined || feature.id === null
-          ? null
-          : String(feature.id);
-      const properties = Object.entries(rawProperties)
-        .map(([name, rawValue]) => {
-          let value: string;
-          if (rawValue === null) {
-            value = "null";
-          } else if (
-            typeof rawValue === "string" ||
-            typeof rawValue === "number" ||
-            typeof rawValue === "boolean"
-          ) {
-            value = String(rawValue);
-          } else {
-            value = JSON.stringify(rawValue) ?? String(rawValue);
-          }
-          return { name, value };
-        })
-        .sort((left, right) => left.name.localeCompare(right.name));
-      const selectionValues = Object.fromEntries(
-        Object.entries(rawProperties).flatMap(([name, value]) =>
-          value === null ||
-          typeof value === "string" ||
-          typeof value === "number" ||
-          typeof value === "boolean"
-            ? [[name, value]]
-            : [],
-        ),
-      );
-      const title =
-        typeof titleValue === "string" && titleValue.trim()
-          ? titleValue
-          : featureId
-            ? `Feature ${featureId}`
-            : `${feature.geometry.type} feature`;
-
       setInspectorOpen(false);
-      setSelectedFeature({
-        layerId: ownerLayer?.id ?? feature.layer.id,
-        layerTitle: ownerLayer?.title ?? "Map feature",
-        title,
-        geometryType: feature.geometry.type,
-        featureId,
-        longitude: lngLat.lng,
-        latitude: lngLat.lat,
-        properties,
-        selectionValues,
-      });
-      interactionRef.current?.onSelectionChange({
-        kind: "key-selection",
-        items: [{ values: selectionValues }],
-      });
+      setFeatureHits(hits);
+      selectFeature(first);
     });
     map.on("zoom", publishZoom);
     map.on("load", () => {
@@ -834,19 +1010,111 @@ export function GeoMapPreview({
       pinDragRef.current = null;
       lastFocusedKeyRef.current = null;
       removeEditOverlay(map);
+      removeLineageHighlight(map);
+      lineageCameraRef.current = null;
       resizeObserver?.disconnect();
       mapRef.current = null;
       map.getCanvasContainer().classList.remove("maplibregl-track-pointer");
       map.remove();
       setMapChrome(IDLE_MAP_CHROME);
     };
-  }, [descriptor, workspaceId]);
+  }, [descriptor, selectFeature, workspaceId]);
 
   React.useEffect(() => {
     const map = mapRef.current;
     if (!mapReady || !map?.isStyleLoaded()) return;
-    applyInteractionOverrides(map, layers, interaction?.incoming ?? []);
-  }, [interaction?.incoming, layers, mapReady]);
+    applyInteractionOverrides(
+      map,
+      layers,
+      interaction?.incoming ?? [],
+      lineageFilter,
+    );
+    raiseLineageHighlight(map);
+  }, [interaction?.incoming, layers, lineageFilter, mapReady]);
+
+  // The matched features' own geometry, read exactly by stored index.
+  React.useEffect(() => {
+    if (!lineageHighlightKey) return;
+    const controller = new AbortController();
+    const requests = lineageHighlightKey.split("\u0001").map((entry) => {
+      const [artifactId = "", index = ""] = entry.split("\u0000");
+      return getArtifactGeoExactFeature(
+        workspaceId,
+        artifactId,
+        Number(index),
+        controller.signal,
+      );
+    });
+    void Promise.allSettled(requests).then((results) => {
+      if (controller.signal.aborted) return;
+      const features = results.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value.feature] : [],
+      );
+      setLineageHighlight({
+        key: lineageHighlightKey,
+        collection: lineageHighlightCollection(features),
+      });
+    });
+    return () => controller.abort();
+  }, [lineageHighlightKey, workspaceId]);
+
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    syncLineageHighlight(map, shownLineageHighlight);
+  }, [shownLineageHighlight, mapReady]);
+
+  // Follow brings each new match into view once, never zooming out from a
+  // closer look, so a person's own pan and zoom are not fought afterwards.
+  React.useEffect(() => {
+    if (!lineageHighlightKey) {
+      lineageCameraRef.current = null;
+      return;
+    }
+    const map = mapRef.current;
+    if (
+      lineageSyncMode !== "follow" ||
+      !shownLineageHighlight ||
+      !map ||
+      !mapReady
+    ) {
+      return;
+    }
+    const key = `${lineageSourcePaneId ?? ""}\u0002${lineageHighlightKey}`;
+    const focused = lineageCameraRef.current;
+    if (focused?.map === map && focused.key === key) return;
+    const target = lineageCameraTarget(shownLineageHighlight);
+    if (!target) return;
+    lineageCameraRef.current = { map, key };
+    if (target.kind === "point") {
+      if (typeof map.easeTo !== "function") return;
+      const zoom = typeof map.getZoom === "function" ? map.getZoom() : 0;
+      map.easeTo({
+        center: [target.center[0], target.center[1]],
+        zoom: Math.max(Number.isFinite(zoom) ? zoom : 0, LINEAGE_POINT_ZOOM),
+        duration: LINEAGE_CAMERA_DURATION_MS,
+      });
+      return;
+    }
+    if (typeof map.fitBounds !== "function") return;
+    map.fitBounds(
+      [
+        [target.bounds[0][0], target.bounds[0][1]],
+        [target.bounds[1][0], target.bounds[1][1]],
+      ],
+      {
+        padding: LINEAGE_CAMERA_PADDING_PX,
+        maxZoom: LINEAGE_BOUNDS_MAX_ZOOM,
+        duration: LINEAGE_CAMERA_DURATION_MS,
+      },
+    );
+  }, [
+    shownLineageHighlight,
+    lineageHighlightKey,
+    lineageSourcePaneId,
+    lineageSyncMode,
+    mapReady,
+  ]);
 
   React.useEffect(() => {
     if (!focusRows.length) {
@@ -1014,10 +1282,12 @@ export function GeoMapPreview({
   const closeLayers = React.useCallback(() => setInspectorOpen(false), []);
   const closeFeature = React.useCallback(() => {
     setSelectedFeature(null);
+    setFeatureHits([]);
     interactionRef.current?.onSelectionChange({
       kind: "key-selection",
       items: [],
     });
+    interactionRef.current?.onLineageSelectionChange?.(null);
   }, []);
   const resetLayers = React.useCallback(() => {
     setLayers(descriptor.layers.map(cloneLayer));
@@ -1030,6 +1300,11 @@ export function GeoMapPreview({
           onClose: closeFeature,
           body: (
             <>
+              <FeatureHitChooser
+                hits={featureHits}
+                selected={feature}
+                onSelect={selectFeature}
+              />
               <span {...stylex.props(s.featureKicker)}>
                 {feature.layerTitle} · {feature.geometryType}
               </span>
@@ -1174,6 +1449,7 @@ export function GeoMapPreview({
     descriptor.layers,
     editOverlay,
     expandedLayerId,
+    featureHits,
     fitDescriptor,
     inspectorOpen,
     layers,
@@ -1182,6 +1458,7 @@ export function GeoMapPreview({
     onUnload,
     resetLayers,
     resetNorth,
+    selectFeature,
     selectedFeature,
     toggleLayers,
     updateLayer,
@@ -1344,17 +1621,13 @@ export function GeoMapPreview({
                 {selectedFeature.longitude.toFixed(5)},{" "}
                 {selectedFeature.latitude.toFixed(5)}
               </span>
+              <FeatureHitChooser
+                hits={featureHits}
+                selected={selectedFeature}
+                onSelect={selectFeature}
+              />
             </span>
-            <IconButton
-              label="Close feature details"
-              onClick={() => {
-                setSelectedFeature(null);
-                interaction?.onSelectionChange({
-                  kind: "key-selection",
-                  items: [],
-                });
-              }}
-            >
+            <IconButton label="Close feature details" onClick={closeFeature}>
               <X size={13} />
             </IconButton>
           </header>
