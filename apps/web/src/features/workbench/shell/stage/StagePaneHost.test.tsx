@@ -475,20 +475,39 @@ describe("StagePaneHost", () => {
     expect(onClosePane).toHaveBeenCalledWith("pane-a");
   });
 
-  it("hides split once four panes are open", () => {
+  it("disables split with an explanatory tooltip once the pane ceiling is reached", () => {
+    const onSplit = vi.fn();
     const container = renderHost(
       { kind: "card", cardId: "card-1" },
       data(),
       [cardOption],
-      {},
-      meta({ canSplit: false, paneCount: 4 }),
+      { onSplit },
+      meta({ canSplit: false, paneCount: 8 }),
     );
-    expect(
-      container.querySelector("button[aria-label='Split right']"),
-    ).toBeNull();
+    const splitRight = container.querySelector<HTMLButtonElement>(
+      "button[aria-label='Split right']",
+    );
+    const splitDown = container.querySelector<HTMLButtonElement>(
+      "button[aria-label='Split down']",
+    );
+    expect(splitRight).not.toBeNull();
+    expect(splitRight?.disabled).toBe(true);
+    expect(splitRight?.getAttribute("title")).toContain("Up to 8 panes");
+    expect(splitDown?.disabled).toBe(true);
     expect(
       container.querySelector("button[aria-label='Close pane']"),
     ).not.toBeNull();
+  });
+
+  it("renders a Data flow tile inside PaneShell", () => {
+    const container = renderHost(
+      { kind: "flow" },
+      data(),
+      [cardOption],
+      {},
+      meta({ paneCount: 2 }),
+    );
+    expect(container.querySelector("[data-stage-pane='flow']")).not.toBeNull();
   });
 
   it("hides maximize while the pane is the Stage's only one", () => {

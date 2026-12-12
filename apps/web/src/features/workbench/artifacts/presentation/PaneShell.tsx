@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { GripVertical } from "lucide-react";
 
+import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { PaneChromeSlots } from "./chrome-types";
@@ -54,6 +56,24 @@ export const s = stylex.create({
   headActive: {
     boxShadow: `inset 0 2px 0 0 ${tokens.colorAccent}`,
     color: tokens.colorText,
+  },
+  /** The empty stretch of a draggable header says it can be picked up. */
+  headDraggable: { cursor: "grab" },
+  grip: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: 14,
+    height: 20,
+    marginInlineEnd: -4,
+    borderRadius: tokens.radiusSm,
+    color: {
+      default: tokens.colorSubtle,
+      ":hover": tokens.colorText,
+    },
+    cursor: { default: "grab", ":active": "grabbing" },
+    touchAction: "none",
   },
   leading: {
     display: "flex",
@@ -167,10 +187,18 @@ export interface PaneShellProps {
   headerActions?: React.ReactNode;
   /** The pane fills the Stage. The maximize control then reads Restore. */
   maximized?: boolean;
-  /** Opens a pane to the right. Absent when the Stage already has four. */
+  /** Opens a pane to the right. */
   onSplitRight?: () => void;
-  /** Opens a pane below. Absent when the Stage already has four. */
+  /** Opens a pane below. */
   onSplitDown?: () => void;
+  /** The Stage is full: Split stays drawn but disabled, with `splitDisabledReason` as its tooltip. */
+  splitDisabled?: boolean;
+  splitDisabledReason?: string;
+  /**
+   * A press on the header that may start dragging this pane to another place
+   * in the Stage. With it the header draws a grip before the title.
+   */
+  onHeaderDragStart?: (event: React.PointerEvent<HTMLElement>) => void;
   /** Maximizes this pane, or restores the split when it already fills the Stage. */
   onToggleMaximize?: () => void;
   /** Closes this pane. The last pane closes the Stage. */
@@ -218,6 +246,9 @@ export function PaneShell({
   maximized = false,
   onSplitRight,
   onSplitDown,
+  splitDisabled,
+  splitDisabledReason,
+  onHeaderDragStart,
   onToggleMaximize,
   onClose,
   active = false,
@@ -242,6 +273,8 @@ export function PaneShell({
     maximized,
     onSplitRight,
     onSplitDown,
+    splitDisabled,
+    splitDisabledReason,
     onToggleMaximize,
     onClose,
   } satisfies PaneWindowControlActions);
@@ -268,9 +301,24 @@ export function PaneShell({
     >
       <header
         onKeyDown={isolateChromeKeys}
-        {...stylex.props(s.head, active && s.headActive)}
+        onPointerDown={onHeaderDragStart}
+        {...stylex.props(
+          s.head,
+          active && s.headActive,
+          onHeaderDragStart !== undefined && s.headDraggable,
+        )}
       >
         <div {...stylex.props(s.leading)}>
+          {onHeaderDragStart ? (
+            <span
+              data-pane-drag-handle=""
+              aria-hidden="true"
+              title={t("stage.dragPane")}
+              {...stylex.props(s.grip)}
+            >
+              <GripVertical size={12} />
+            </span>
+          ) : null}
           {headerLeading}
           {headerMeta != null ? (
             <span {...stylex.props(s.meta)}>{headerMeta}</span>

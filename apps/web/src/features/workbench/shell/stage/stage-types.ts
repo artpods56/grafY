@@ -1,13 +1,13 @@
 /**
- * The Stage laid over the canvas: at most four panes in one split tree.
+ * The Stage laid over the canvas: at most eight panes in one split tree.
  * Every value here is JSON, so a URL and a saved layout can both store a view.
  * This module imports no React, DOM, or fetch.
  */
 
 import type { ArtifactRef } from "@/lib/api";
 
-/** A Stage never opens a fifth pane. */
-export const MAX_STAGE_PANES = 4;
+/** A Stage never opens a ninth pane. The room stores no more in a saved view. */
+export const MAX_STAGE_PANES = 8;
 
 /** The narrowest share of a split, so neither pane collapses to a sliver. */
 export const MIN_SPLIT_RATIO = 0.2;
@@ -44,6 +44,8 @@ export type PaneSource =
   | { readonly kind: "node"; readonly nodeId: string }
   | { readonly kind: "review-slot"; readonly role: "source" | "output" }
   | { readonly kind: "decision-queue"; readonly nodeId: string }
+  /** The Graph as an interactive data-flow map that drives the other panes. */
+  | { readonly kind: "flow" }
   | {
       /**
        * What a fresh split opens on: a chooser that asks what to show beside
@@ -55,6 +57,22 @@ export type PaneSource =
       /** Materialized artifact id of the origin pane when Split was clicked, if any. */
       readonly originArtifactId?: string | null;
     };
+
+/** An edge of a pane, or of the whole Stage, that a dragged pane docks along. */
+export type PaneDropSide = "left" | "right" | "top" | "bottom";
+/** Where a dragged pane lands on another pane: swapped in, or docked to a side. */
+export type PaneDropZone = "center" | PaneDropSide;
+/**
+ * Where a pane dragged by its header goes: onto another pane, or along a whole
+ * edge of the Stage (full width across the top or bottom, full height left or right).
+ */
+export type StageDropTarget =
+  | {
+      readonly kind: "pane";
+      readonly paneId: string;
+      readonly zone: PaneDropZone;
+    }
+  | { readonly kind: "root"; readonly side: PaneDropSide };
 
 export interface StagePane {
   readonly id: string;

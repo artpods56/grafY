@@ -470,6 +470,19 @@ describe("SplitChooserPane", () => {
       expect(onSelectSource).toHaveBeenCalledExactlyOnceWith(MATCHES.source);
     });
 
+    it("opens a Data flow tile in one click from the chooser", () => {
+      const onSelectSource = vi.fn<(source: PaneSource) => void>();
+      const { container } = mount(
+        <SplitChooserPane {...props({ flowGraph: FLOW, onSelectSource })} />,
+      );
+      const flowButton = container.querySelector<HTMLButtonElement>(
+        "[data-chooser-open-flow]",
+      );
+      expect(flowButton).not.toBeNull();
+      React.act(() => flowButton?.click());
+      expect(onSelectSource).toHaveBeenCalledExactlyOnceWith({ kind: "flow" });
+    });
+
     it("dims what a search misses, lists its matches and opens one with Enter", () => {
       const onSelectSource = vi.fn<(source: PaneSource) => void>();
       const { container } = mount(

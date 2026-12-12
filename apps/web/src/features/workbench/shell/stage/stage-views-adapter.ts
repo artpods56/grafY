@@ -273,6 +273,8 @@ function savedSource(source: PaneSource): SavedPaneSource | null {
       return { kind: "decision-queue", node_id: source.nodeId };
     case "review-slot":
       return { kind: "review-slot", role: source.role };
+    case "flow":
+      return { kind: "flow" };
     case "artifact":
     case "chooser":
       return null;
@@ -295,6 +297,8 @@ function stageSource(source: SavedPaneSource): PaneSource {
       return { kind: "decision-queue", nodeId: source.node_id };
     case "review-slot":
       return { kind: "review-slot", role: source.role };
+    case "flow":
+      return { kind: "flow" };
     default: {
       const exhaustive: never = source;
       return exhaustive;
@@ -390,6 +394,8 @@ function canonicalSource(source: SavedPaneSource): unknown[] {
       return [source.kind, source.node_id];
     case "review-slot":
       return [source.kind, source.role];
+    case "flow":
+      return [source.kind];
     default: {
       const exhaustive: never = source;
       return exhaustive;

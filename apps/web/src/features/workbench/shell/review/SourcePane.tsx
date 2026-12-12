@@ -71,12 +71,15 @@ export function SourcePane({
   view,
   onShowEarlier,
   windowControls,
+  onHeaderDragStart,
 }: {
   view: ReviewView;
   /** Compare is on: brings the earlier output back in the scan's place. */
   onShowEarlier?: () => void;
   /** Stage split, maximize and close, drawn with this pane's own actions. */
   windowControls?: React.ReactNode;
+  /** A press on the header that may drag this pane elsewhere in the Stage. */
+  onHeaderDragStart?: (event: React.PointerEvent<HTMLElement>) => void;
 }) {
   const entry = view.entryAt(view.state.index);
   const level = view.levels.find(
@@ -86,6 +89,7 @@ export function SourcePane({
   return (
     <PaneShell
       ariaLabel={t("review.source")}
+      onHeaderDragStart={onHeaderDragStart}
       markers={{ "review-pane": "source" }}
       headerLeading={
         view.levels.length > 0 ? (

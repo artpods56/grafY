@@ -14,6 +14,14 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {
+  IDLE_PANE_DRAG,
+  reducePaneDrag,
+  resolveStageDropTarget,
+  type PaneDragAction,
+  type PaneDragEffect,
+  type PaneDragState,
+} from "./stage-drop-target";
+import {
   clampRatio,
   DEFAULT_SPLIT_RATIO,
   listLeafPaneIds,
@@ -24,6 +32,7 @@ import {
   MIN_SPLIT_RATIO,
   type SplitAxis,
   type SplitNode,
+  type StageDropTarget,
   type StagePane,
   type StageView,
 } from "./stage-types";
@@ -34,6 +43,12 @@ export interface SplitPaneRenderMeta {
   readonly paneCount: number;
   readonly canSplit: boolean;
   readonly canClose: boolean;
+  /**
+   * Hand to the pane header's `onPointerDown` (`PaneShell`'s
+   * `onHeaderDragStart`): a press there can drag the pane elsewhere in the
+   * Stage. Absent on compact, while a pane is maximized, and for a lone pane.
+   */
+  readonly onHeaderDragStart?: (event: React.PointerEvent<HTMLElement>) => void;
 }
 
 export interface SplitTreeRendererProps {
@@ -47,8 +62,10 @@ export interface SplitTreeRendererProps {
   readonly onResizeSplit: (splitId: string, ratio: number) => void;
   /** Restores the split while a pane is maximized. */
   readonly onRestoreSplit?: () => void;
-  /** A pane outlined from outside, as the Flow drawer points at it. */
+  /** A pane outlined from outside, as the Data flow tile points at it. */
   readonly highlightedPaneId?: string | null;
+  /** A pane dragged by its header dropped on another pane or a Stage edge. */
+  readonly onMovePane?: (sourcePaneId: string, target: StageDropTarget) => void;
   readonly renderPane: (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
@@ -63,6 +80,28 @@ const DIVIDER_HIT = 7;
 
 /** The compact switcher's value for "both panes stacked". Never a pane id. */
 const BOTH = "stage:both";
+
+/**
+ * A press on one of these inside a pane header is that control's own: it
+ * never starts a pane drag. The header's grip is the one exception.
+ */
+const NO_PANE_DRAG_SELECTOR = [
+  "button",
+  "a",
+  "input",
+  "select",
+  "textarea",
+  '[role="button"]',
+  '[role="menuitem"]',
+  '[role="combobox"]',
+  "[data-no-pane-drag]",
+].join(", ");
+
+function startsPaneDrag(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest("[data-pane-drag-handle]")) return true;
+  return target.closest(NO_PANE_DRAG_SELECTOR) === null;
+}
 
 /** A box as fractions of the Stage's split area, 0..1 on each axis. */
 export interface SplitRect {
@@ -382,6 +421,35 @@ const s = stylex.create({
     backgroundColor: tokens.colorBg,
   },
   hidden: { display: "none" },
+  cellDragging: { opacity: 0.55 },
+  areaPaneDragging: { userSelect: "none", cursor: "grabbing" },
+  // Where the dragged pane would land: one quiet box over the panes, never
+  // taking a pointer event from the drag it follows.
+  dropPreview: {
+    position: "absolute",
+    zIndex: 4,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    boxSizing: "border-box",
+    pointerEvents: "none",
+    borderWidth: 2,
+    borderStyle: "dashed",
+    borderColor: tokens.colorAccent,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: tokens.colorAccentSoft,
+  },
+  dropPreviewRoot: { borderStyle: "solid" },
+  dropLabel: {
+    paddingBlock: 2,
+    paddingInline: tokens.space2,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: tokens.colorAccent,
+    color: tokens.colorOnAccent,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    whiteSpace: "nowrap",
+  },
   // Inset, so the outline sits on the pane and never on its neighbour; drawn
   // on an overlay because the pane's own background would cover the cell's.
   cellFlowHighlighted: {
@@ -502,10 +570,12 @@ export function SplitTreeRenderer({
   onResizeSplit,
   onRestoreSplit,
   highlightedPaneId = null,
+  onMovePane,
   renderPane,
 }: SplitTreeRendererProps) {
   const areaRef = React.useRef<HTMLDivElement>(null);
   const [drag, setDrag] = React.useState<DragState | null>(null);
+  const [paneDrag, setPaneDrag] = React.useState<PaneDragState>(IDLE_PANE_DRAG);
   const [compactBoth, setCompactBoth] = React.useState(true);
 
   const layout = React.useMemo(() => layoutSplitTree(view.root), [view.root]);
@@ -523,6 +593,104 @@ export function SplitTreeRenderer({
   const activeId = leafIds.includes(view.activePaneId)
     ? view.activePaneId
     : (leafIds[0] ?? null);
+
+  const paneDragEnabled =
+    onMovePane !== undefined && !compact && maximized === null && paneCount > 1;
+  const paneDragRef = React.useRef(paneDrag);
+  const layoutRef = React.useRef(layout);
+  const onMovePaneRef = React.useRef(onMovePane);
+  React.useLayoutEffect(() => {
+    layoutRef.current = layout;
+    onMovePaneRef.current = onMovePane;
+    paneDragRef.current = paneDrag;
+  }, [layout, onMovePane, paneDrag]);
+  const dispatchPaneDrag = React.useCallback((action: PaneDragAction) => {
+    const effects: PaneDragEffect[] = [];
+    const prev = paneDragRef.current;
+    const next = reducePaneDrag(prev, action, (effect) => effects.push(effect));
+    paneDragRef.current = next;
+    if (next !== prev) setPaneDrag(next);
+    for (const effect of effects) {
+      onMovePaneRef.current?.(effect.paneId, effect.target);
+    }
+  }, []);
+  const paneDragActive = paneDrag.kind !== "idle";
+  // The gesture outlives the header it started on, so it listens on the
+  // window: a move over another pane's map still reaches it.
+  React.useEffect(() => {
+    if (!paneDragActive) return;
+    const onMove = (event: PointerEvent) => {
+      const current = paneDragRef.current;
+      if (current.kind === "idle" || event.pointerId !== current.pointerId) {
+        return;
+      }
+      const area = areaRef.current?.getBoundingClientRect();
+      const preview = area
+        ? resolveStageDropTarget({
+            containerWidth: area.width,
+            containerHeight: area.height,
+            panes: layoutRef.current.panes,
+            draggedPaneId: current.paneId,
+            pointerX: event.clientX - area.left,
+            pointerY: event.clientY - area.top,
+          })
+        : null;
+      // Past the press, the drag owns the pointer: no text selection, no pan.
+      if (current.kind === "dragging") event.preventDefault();
+      dispatchPaneDrag({
+        kind: "move",
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        preview,
+      });
+    };
+    const onUp = (event: PointerEvent) =>
+      dispatchPaneDrag({ kind: "release", pointerId: event.pointerId });
+    const onCancel = () => dispatchPaneDrag({ kind: "cancel" });
+    // Capture, so Escape ends the drag before the Stage reads it as Close.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      dispatchPaneDrag({ kind: "cancel" });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onCancel);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [dispatchPaneDrag, paneDragActive]);
+  // A layout that stops allowing drags (compact, maximize) ends one in flight.
+  React.useEffect(() => {
+    if (!paneDragEnabled) dispatchPaneDrag({ kind: "cancel" });
+  }, [dispatchPaneDrag, paneDragEnabled]);
+  const beginPaneDrag = React.useCallback(
+    (event: React.PointerEvent<HTMLElement>, paneId: string) => {
+      if (event.button !== 0 || !startsPaneDrag(event.target)) return;
+      setPaneDrag({
+        kind: "pressed",
+        paneId,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+      });
+    },
+    [],
+  );
+  const draggedPaneId = paneDrag.kind === "dragging" ? paneDrag.paneId : null;
+  const dropPreview = paneDrag.kind === "dragging" ? paneDrag.preview : null;
+  const previewBox = stylex.props(
+    s.dropPreview,
+    dropPreview?.target.kind === "root" && s.dropPreviewRoot,
+  );
 
   const showBar = compact && maximized === null && paneCount >= 2;
   const canBoth = paneCount === 2;
@@ -641,6 +809,7 @@ export function SplitTreeRenderer({
         {...stylex.props(
           s.area,
           drag !== null && s.areaDragging,
+          draggedPaneId !== null && s.areaPaneDragging,
           drag?.axis === "row" && s.areaDraggingRow,
           drag?.axis === "col" && s.areaDraggingCol,
         )}
@@ -651,10 +820,12 @@ export function SplitTreeRenderer({
           const box = boxFor(paneId, rect);
           const isActive = paneId === activeId;
           const flowHighlighted = paneId === highlightedPaneId && box !== null;
+          const dragging = paneId === draggedPaneId;
           const cell = stylex.props(
             s.cell,
             box === null && s.hidden,
             flowHighlighted && s.cellFlowHighlighted,
+            dragging && s.cellDragging,
           );
           return (
             <div
@@ -664,6 +835,7 @@ export function SplitTreeRenderer({
               data-stage-pane-flow-highlighted={
                 flowHighlighted ? "true" : undefined
               }
+              data-stage-pane-dragging={dragging ? "true" : undefined}
               aria-hidden={box === null ? true : undefined}
               onPointerDownCapture={() => {
                 if (!isActive) onActivatePane(paneId);
@@ -677,10 +849,30 @@ export function SplitTreeRenderer({
                 paneCount,
                 canSplit: paneCount < MAX_STAGE_PANES,
                 canClose: paneCount > 1,
+                onHeaderDragStart: paneDragEnabled
+                  ? (event) => beginPaneDrag(event, paneId)
+                  : undefined,
               })}
             </div>
           );
         })}
+        {dropPreview !== null ? (
+          <div
+            data-stage-drop-preview=""
+            data-stage-drop-kind={dropPreview.target.kind}
+            aria-hidden="true"
+            className={previewBox.className}
+            style={{
+              ...previewBox.style,
+              left: pct(dropPreview.previewRect.x),
+              top: pct(dropPreview.previewRect.y),
+              width: pct(dropPreview.previewRect.w),
+              height: pct(dropPreview.previewRect.h),
+            }}
+          >
+            <span {...stylex.props(s.dropLabel)}>{dropPreview.label}</span>
+          </div>
+        ) : null}
         {collapse !== null && collapse.rails.length > 0
           ? collapse.rails.map((rail) => {
               const vertical = rail.side === "left" || rail.side === "right";

@@ -185,38 +185,23 @@ describe("useStageSession", () => {
     );
   });
 
-  it("splits up to four panes and ignores a fifth", () => {
-    render({ knownCardIds: new Set(["a", "b", "c", "d", "e"]) });
+  it("splits up to eight panes and ignores a ninth", () => {
+    const nine = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    render({ knownCardIds: new Set(nine) });
     React.act(() => {
       session.openSingle(card("a"));
     });
-    for (const id of ["b", "c", "d", "e"]) {
+    for (const id of nine.slice(1)) {
       React.act(() => {
         session.splitPane(session.view!.activePaneId, "row", card(id));
       });
     }
-    expect(sourcesOf(session.view!)).toEqual([
-      card("a"),
-      card("b"),
-      card("c"),
-      card("d"),
-    ]);
+    expect(sourcesOf(session.view!)).toEqual(nine.slice(0, 8).map(card));
 
     React.act(() => {
-      session.openCardsOrNodes([
-        card("a"),
-        card("b"),
-        card("c"),
-        card("d"),
-        card("e"),
-      ]);
+      session.openCardsOrNodes(nine.map(card));
     });
-    expect(sourcesOf(session.view!)).toEqual([
-      card("a"),
-      card("b"),
-      card("c"),
-      card("d"),
-    ]);
+    expect(sourcesOf(session.view!)).toEqual(nine.slice(0, 8).map(card));
 
     React.act(() => {
       session.openCardsOrNodes([card("b")]);

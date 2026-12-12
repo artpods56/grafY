@@ -314,7 +314,8 @@ function findNodeByArtifact<Node extends ArtifactBearing>(
 
 /**
  * The Stage's open panes as the flow graph reads them, numbered in the order
- * given. Chooser panes show nothing, so they are left out.
+ * given. Chooser panes show nothing and a Data flow pane is the map itself,
+ * not a place on it, so both are left out.
  */
 export function stageFlowOpenPanes(
   panes: readonly { readonly id: string; readonly source: PaneSource }[],
@@ -326,7 +327,7 @@ export function stageFlowOpenPanes(
 ): StageFlowOpenPane[] {
   const open: StageFlowOpenPane[] = [];
   panes.forEach((pane, index) => {
-    if (pane.source.kind === "chooser") return;
+    if (pane.source.kind === "chooser" || pane.source.kind === "flow") return;
     open.push({
       paneId: pane.id,
       paneNumber: index + 1,
