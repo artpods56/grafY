@@ -10,6 +10,7 @@ from grafy_core.artifacts import (
     ArtifactTypeKey,
     JsonObject,
 )
+from grafy_core.lineage import PortLineageRegistration
 from grafy_core.nodes import (
     NodeExecutionContext,
     OutputContract,
@@ -28,6 +29,10 @@ class ArtifactWriteContext:
     provenance: MaterializationProvenance
     item_index: int | None = None
     metadata: JsonObject = field(default_factory=dict)
+    # The item-level lineage the operator registered for this one output
+    # port (ADR 0031); ``None`` leaves the written artifact without a
+    # record-lineage sidecar.
+    record_lineage: PortLineageRegistration | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +120,7 @@ class OutputPersister:
                     provenance=provenance,
                     item_index=context.invocation_index,
                     metadata={} if metadata is None else metadata,
+                    record_lineage=context.output_lineage.get(name),
                 ),
             )
 
@@ -205,6 +211,10 @@ class OutputPersister:
                         # every read that asks "was this written by the current build?"
                         # answered no.
                         metadata=context.metadata,
+                        # Port-level lineage describes the sequence as one output;
+                        # each item keeps its own artifact identity, so no item
+                        # carries the port's lineage document.
+                        record_lineage=None,
                     ),
                 )
                 for index, item in enumerate(items)

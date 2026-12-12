@@ -16,6 +16,7 @@ from pydantic import Field, StringConstraints, ValidationError
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui
+from grafy_core.lineage import PortExplicitLineage
 from grafy_core.node_context import (
     MAX_NODE_ERROR_MESSAGE_LENGTH,
     UserFacingNodeError,
@@ -166,11 +167,13 @@ def _optional_column(columns: list[TableColumn], reference: str | None) -> str |
 
 def _index_decisions(
     decisions: Table | None,
-) -> dict[str, dict[str, TableValue]]:
+) -> tuple[dict[str, dict[str, TableValue]], dict[str, int]]:
+    """Decision rows by key, plus the 0-based source row index of each key."""
     if decisions is None:
-        return {}
+        return {}, {}
     by_key: dict[str, dict[str, TableValue]] = {}
-    for row in decisions.rows:
+    row_indices: dict[str, int] = {}
+    for row_index, row in enumerate(decisions.rows):
         key = _record_key(row.get(DECISION_KEY_COL))
         if key is None:
             continue
@@ -179,14 +182,17 @@ def _index_decisions(
                 f"Duplicate decision for key {key!r}. Remove one in Review."
             )
         by_key[key] = dict(row)
-    return by_key
+        row_indices[key] = row_index
+    return by_key, row_indices
 
 
 def _group_rows(
     rows: list[dict[str, TableValue]], key_column: str
-) -> dict[str, list[dict[str, TableValue]]]:
+) -> tuple[dict[str, list[dict[str, TableValue]]], dict[str, list[int]]]:
+    """Group rows by key, plus the 0-based source row indices of each group."""
     groups: dict[str, list[dict[str, TableValue]]] = {}
-    for row in rows:
+    group_indices: dict[str, list[int]] = {}
+    for row_index, row in enumerate(rows):
         key = _record_key(row.get(key_column))
         if key is None:
             raise UserFacingNodeError(
@@ -196,8 +202,10 @@ def _group_rows(
         if group is None:
             group = []
             groups[key] = group
+            group_indices[key] = []
         group.append(dict(row))
-    return groups
+        group_indices[key].append(row_index)
+    return groups, group_indices
 
 
 def _same_candidate(value: TableValue, picked: TableValue) -> bool:
@@ -423,7 +431,6 @@ class ApplyTableDecisionsNode(
         inputs: ApplyTableDecisionsInput,
         /,
     ) -> ApplyTableDecisionsOutput:
-        del context
         columns = inputs.items.columns
         try:
             key_column = resolve_table_column(columns, config.key_column)
@@ -436,15 +443,20 @@ class ApplyTableDecisionsNode(
         except TableColumnLookupError as exc:
             raise UserFacingNodeError(str(exc)) from exc
 
-        decisions_by_key = _index_decisions(inputs.decisions)
-        groups = _group_rows(inputs.items.rows, key_column)
+        decisions_by_key, decision_indices = _index_decisions(inputs.decisions)
+        groups, group_indices = _group_rows(inputs.items.rows, key_column)
         resolved_rows: list[dict[str, TableValue]] = []
         verified_rows: list[dict[str, TableValue]] = []
+        resolved_item_pairs: list[tuple[int, int]] = []
+        resolved_decision_pairs: list[tuple[int, int]] = []
+        verified_item_pairs: list[tuple[int, int]] = []
+        verified_decision_pairs: list[tuple[int, int]] = []
         extra_types: dict[str, TableValueType] = {}
         source_ids = {column.id for column in columns}
 
         for key, group_rows in groups.items():
             decision = decisions_by_key.get(key)
+            dec_idx = decision_indices.get(key)
             base = _select_base(
                 group_rows,
                 decision,
@@ -458,7 +470,10 @@ class ApplyTableDecisionsNode(
                 row_out = dict(base)
                 row_out[DECISION_STATUS_COL] = status
                 row_out[DECISION_NOTE_COL] = None
+                out_idx = len(resolved_rows)
                 resolved_rows.append(row_out)
+                for src_idx in group_indices[key]:
+                    resolved_item_pairs.append((out_idx, src_idx))
                 continue
 
             status = _decision_status(decision)
@@ -468,14 +483,64 @@ class ApplyTableDecisionsNode(
             keep_resolved = not (status == "rejected" and config.drop_rejected)
             keep_verified = status not in _GOLD_EXCLUDED_STATUSES
             if keep_resolved:
+                out_idx = len(resolved_rows)
                 resolved_rows.append(row_out)
+                for src_idx in group_indices[key]:
+                    resolved_item_pairs.append((out_idx, src_idx))
+                if dec_idx is not None:
+                    resolved_decision_pairs.append((out_idx, dec_idx))
             if keep_verified:
+                out_idx = len(verified_rows)
                 verified_rows.append(row_out)
+                for src_idx in group_indices[key]:
+                    verified_item_pairs.append((out_idx, src_idx))
+                if dec_idx is not None:
+                    verified_decision_pairs.append((out_idx, dec_idx))
             if keep_resolved or keep_verified:
                 _remember_extra_types(row_out, source_ids, extra_types)
 
         out_columns = _with_decision_columns(columns, extra_types)
         column_ids = [column.id for column in out_columns]
+        resolved_mappings: list[PortExplicitLineage] = [
+            PortExplicitLineage(
+                input_port="items",
+                item_kind="row",
+                role="item",
+                pairs=tuple(resolved_item_pairs),
+            )
+        ]
+        if resolved_decision_pairs:
+            resolved_mappings.append(
+                PortExplicitLineage(
+                    input_port="decisions",
+                    item_kind="row",
+                    role="decision",
+                    pairs=tuple(resolved_decision_pairs),
+                )
+            )
+        verified_mappings: list[PortExplicitLineage] = [
+            PortExplicitLineage(
+                input_port="items",
+                item_kind="row",
+                role="item",
+                pairs=tuple(verified_item_pairs),
+            )
+        ]
+        if verified_decision_pairs:
+            verified_mappings.append(
+                PortExplicitLineage(
+                    input_port="decisions",
+                    item_kind="row",
+                    role="decision",
+                    pairs=tuple(verified_decision_pairs),
+                )
+            )
+        context.record_lineage(
+            "resolved", output_kind="row", mappings=resolved_mappings
+        )
+        context.record_lineage(
+            "decisions", output_kind="row", mappings=verified_mappings
+        )
         return ApplyTableDecisionsOutput(
             resolved=_table_or_error(
                 out_columns, [_align_row(row, column_ids) for row in resolved_rows]

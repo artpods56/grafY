@@ -29,7 +29,15 @@ import {
   applyLayerOverrides,
 } from "./layer-overrides";
 import { categoryLayerId, layerId } from "./layer-identity";
-import { createGeoMapStyle } from "./map-style";
+import {
+  FEATURE_INDEX_PROPERTY,
+  lineageIndicesByLayer,
+} from "./lineage-overlay";
+import {
+  appendFeatureIndicesParam,
+  createGeoMapStyle,
+  sourceArtifactIdFromGeoJsonUrl,
+} from "./map-style";
 import { OSM_LAYER_ID, OSM_SOURCE_ID } from "./style-constants";
 
 const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
@@ -403,7 +411,10 @@ describe("createGeoMapStyle", () => {
       const style = build("none", [layer]);
       const source = sourceOf(style, "grafy-geo-source-layer-points");
 
-      expect(source).toEqual({ type: "geojson", data: `/api${FEATURES_URL}` });
+      expect(source).toEqual({
+        type: "geojson",
+        data: `/api${FEATURES_URL}?include_indices=1`,
+      });
       expect(style.layers.map((candidate) => candidate.id)).toEqual([
         layerId(layer, "fill"),
         layerId(layer, "outline"),
@@ -500,6 +511,57 @@ describe("createGeoMapStyle", () => {
       ]);
       expect(styleErrors(style)).toEqual([]);
       expect(undefinedStylePaths(style)).toEqual([]);
+    });
+
+    it("keeps only a layer's lineage matches in Filter, and hides a layer with none", () => {
+      const points = featureLayer();
+      const towns = featureLayer(CATEGORY_STYLE, (layer) => ({
+        ...layer,
+        id: "layer-towns",
+        source: {
+          ...layer.source,
+          artifact_id: "88888888-8888-4888-8888-888888888888",
+          data_url: FEATURES_URL.replace("7777", "8888"),
+        },
+      }));
+      const layers = [points, towns];
+      const style = build("none", layers);
+      const indices = lineageIndicesByLayer(layers, [
+        {
+          artifactId: "77777777-7777-4777-8777-777777777777",
+          layerId: null,
+          featureIndex: 4,
+          roles: [],
+        },
+        {
+          artifactId: "77777777-7777-4777-8777-777777777777",
+          layerId: null,
+          featureIndex: 1,
+          roles: [],
+        },
+      ]);
+      expect([...indices]).toEqual([
+        ["layer-points", [4, 1]],
+        ["layer-towns", []],
+      ]);
+
+      applyInteractionOverrides(styleAsMap(style), layers, [], indices);
+
+      expect(layerOf(style, layerId(points, "point")).filter).toEqual([
+        "all",
+        expect.anything(),
+        ["in", ["get", FEATURE_INDEX_PROPERTY], ["literal", [4, 1]]],
+      ]);
+      const [town] = CATEGORY_STYLE.categories;
+      if (!town) throw new Error("fixture has a category");
+      expect(
+        layerOf(style, categoryLayerId(towns, town, "point")).filter,
+      ).toEqual([
+        "all",
+        expect.anything(),
+        ["in", ["get", FEATURE_INDEX_PROPERTY], ["literal", []]],
+      ]);
+      expect(styleErrors(style)).toEqual([]);
     });
   });
 
@@ -639,5 +701,26 @@ describe("createGeoMapStyle", () => {
       expect(layerOf(style, layerId(layer, "raster"))).toEqual(before);
       expect(styleErrors(style)).toEqual([]);
     });
+  });
+});
+
+describe("feature index helpers", () => {
+  it("asks for feature indices with the right separator", () => {
+    expect(appendFeatureIndicesParam("/a/geo/features.geojson")).toBe(
+      "/a/geo/features.geojson?include_indices=1",
+    );
+    expect(appendFeatureIndicesParam("/a/geo/features.geojson?v=2")).toBe(
+      "/a/geo/features.geojson?v=2&include_indices=1",
+    );
+  });
+
+  it("reads the feature collection a GeoJSON URL names", () => {
+    expect(sourceArtifactIdFromGeoJsonUrl(FEATURES_URL)).toBe(
+      "77777777-7777-4777-8777-777777777777",
+    );
+    expect(
+      sourceArtifactIdFromGeoJsonUrl(`${FEATURES_URL}?include_indices=1`),
+    ).toBe("77777777-7777-4777-8777-777777777777");
+    expect(sourceArtifactIdFromGeoJsonUrl("/v1/tiles/x.json")).toBeNull();
   });
 });

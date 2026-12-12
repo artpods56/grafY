@@ -123,6 +123,7 @@ function PlainTiffPane({
         <PaneLiveToolDock
           liveTool={liveTool}
           canStartRun={liveTools.canStartRun}
+          label="Selected area"
           preview={preview}
         />
       ) : null}

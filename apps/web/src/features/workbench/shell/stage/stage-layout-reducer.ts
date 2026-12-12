@@ -130,6 +130,7 @@ export function isSourceValid(
       return knownCardIds.has(source.cardId);
     case "artifact":
     case "review-slot":
+    case "chooser":
       return true;
     default: {
       const exhaustive: never = source;
@@ -627,6 +628,12 @@ function sameSource(a: PaneSource, b: PaneSource): boolean {
       return b.kind === "review-slot" && a.role === b.role;
     case "decision-queue":
       return b.kind === "decision-queue" && a.nodeId === b.nodeId;
+    case "chooser":
+      return (
+        b.kind === "chooser" &&
+        (a.originPaneId ?? null) === (b.originPaneId ?? null) &&
+        (a.originArtifactId ?? null) === (b.originArtifactId ?? null)
+      );
     default: {
       const exhaustive: never = a;
       return exhaustive;

@@ -38,6 +38,7 @@ from grafy_api.artifacts.tiler_client import HttpTiler
 from grafy_shared.config.tiler import TilerConfig
 from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
+from grafy_api.artifacts.lineage import ArtifactLineageService
 from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.wms import WmsTileClient
 from grafy_api.library.folders import LibraryFoldersService
@@ -60,6 +61,7 @@ class WorkbenchComponents:
     artifact_tables: ArtifactTableService
     artifact_geo: ArtifactGeoService
     artifact_geo_tiles: ArtifactGeoTileService
+    artifact_lineage: ArtifactLineageService
     wms: WmsTileClient
     library: LibraryService
     library_folders: LibraryFoldersService
@@ -191,6 +193,7 @@ def build_workbench_components(
         tiler=tiler,
         tiler_config=resolved_tiler_config,
     )
+    artifact_lineage = ArtifactLineageService(uow, resolved_storage)
     library = LibraryService(
         uow,
         artifact_content,
@@ -235,6 +238,7 @@ def build_workbench_components(
         artifact_tables=artifact_tables,
         artifact_geo=artifact_geo,
         artifact_geo_tiles=artifact_geo_tiles,
+        artifact_lineage=artifact_lineage,
         wms=wms,
         library=library,
         library_folders=library_folders,

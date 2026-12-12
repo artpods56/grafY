@@ -47,4 +47,8 @@ export type SelectedGeoFeature = {
   latitude: number;
   properties: Array<{ name: string; value: string }>;
   selectionValues: Record<string, ArtifactInteractionScalar>;
+  /** The feature's stored position in its collection, when the route sent it. */
+  featureIndex: number | null;
+  /** The `geo.feature_collection` that position counts in. */
+  sourceArtifactId: string | null;
 };

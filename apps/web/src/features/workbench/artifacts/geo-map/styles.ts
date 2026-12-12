@@ -289,6 +289,38 @@ export const s = stylex.create({
     margin: "10px",
     alignSelf: "start",
   },
+  /** Several features under one click: one row each, the shown one marked. */
+  featureHits: {
+    minWidth: 0,
+    display: "grid",
+    gap: "2px",
+    marginBlock: "4px",
+  },
+  featureHitsHeading: {
+    color: tokens.colorMuted,
+    fontSize: "10px",
+  },
+  featureHit: {
+    width: "100%",
+    minWidth: 0,
+    justifyContent: "space-between",
+    gap: "8px",
+  },
+  featureHitCurrent: {
+    backgroundColor: tokens.colorAccentSoft,
+    color: tokens.colorTextEmphasis,
+  },
+  featureHitTitle: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  featureHitLayer: {
+    flexShrink: 0,
+    color: tokens.colorMuted,
+    fontSize: "10px",
+  },
   rawShell: { display: "grid", gap: "7px" },
   rawHeader: {
     display: "flex",

@@ -68,7 +68,10 @@ export function useLiveToolPayload(
 export interface PaneLiveToolDockProps {
   readonly liveTool: UseLiveNodeToolResult;
   readonly canStartRun: boolean;
-  /** Overrides the trigger's words, e.g. `Lookup` on a decision record. */
+  /**
+   * What the tools run on, e.g. `Selected area`: the menu's name when several
+   * steps match, tooltip context when one does.
+   */
   readonly label?: string;
   readonly preview: PaneToolResultPreview | null;
 }

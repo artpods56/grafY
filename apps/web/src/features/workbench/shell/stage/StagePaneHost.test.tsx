@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ArtifactRef, RunNodeResult } from "@/lib/api";
 import { reportClientError } from "@/lib/report-client-error";
@@ -40,6 +40,7 @@ const api = vi.hoisted(() => ({
   fetchArtifactJsonPayload: vi.fn(),
   getArtifactTableSchema: vi.fn(),
   getArtifactTablePage: vi.fn(),
+  getRelatedArtifactLineage: vi.fn(),
 }));
 
 vi.mock("@/lib/report-client-error", () => ({ reportClientError: vi.fn() }));
@@ -52,6 +53,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
     getArtifactTableSchema: api.getArtifactTableSchema,
     getArtifactTablePage: api.getArtifactTablePage,
+    getRelatedArtifactLineage: api.getRelatedArtifactLineage,
   };
 });
 
@@ -325,13 +327,6 @@ async function click(root: ParentNode, name: string): Promise<void> {
   });
 }
 
-/** The open runner menu, which Base UI draws in a portal outside the pane. */
-function openMenu(): HTMLElement {
-  const menu = document.body.querySelector<HTMLElement>('[role="menu"]');
-  if (!menu) throw new Error("the runner menu did not open");
-  return menu;
-}
-
 describe("StagePaneHost", () => {
   it("draws a card through the presentation registry", () => {
     const container = renderHost({ kind: "card", cardId: "card-1" }, data(), [
@@ -468,8 +463,14 @@ describe("StagePaneHost", () => {
     click("Split down");
     click("Maximize");
     click("Close pane");
-    expect(onSplit).toHaveBeenCalledWith("pane-a", "row", outputOption.source);
-    expect(onSplit).toHaveBeenCalledWith("pane-a", "col", outputOption.source);
+    // A split opens a chooser that remembers the pane and what it draws.
+    const chooser: PaneSource = {
+      kind: "chooser",
+      originPaneId: "pane-a",
+      originArtifactId: "art-1",
+    };
+    expect(onSplit).toHaveBeenCalledWith("pane-a", "row", chooser);
+    expect(onSplit).toHaveBeenCalledWith("pane-a", "col", chooser);
     expect(onToggleMaximize).toHaveBeenCalledWith("pane-a");
     expect(onClosePane).toHaveBeenCalledWith("pane-a");
   });
@@ -530,15 +531,10 @@ describe("StagePaneHost", () => {
       [cardOption],
     );
 
-    await click(container, "Run on selection");
-    const items = [
-      ...openMenu().querySelectorAll<HTMLElement>("[data-live-tool-node]"),
-    ];
-    expect(items.map((item) => item.textContent)).toContain("Transcribe pages");
-    await React.act(async () => {
-      items[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    // The only matching step: a button named after it, no menu to open.
+    const trigger = buttonNamed(container, "Transcribe pages");
+    expect(trigger.hasAttribute("aria-haspopup")).toBe(false);
+    await click(container, "Transcribe pages");
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
     const [workspace, project, graph, nodeId, body] =
@@ -585,7 +581,7 @@ describe("StagePaneHost", () => {
       liveData({ canStartRun: false }),
       [cardOption],
     );
-    const trigger = buttonNamed(container, "Run on selection");
+    const trigger = buttonNamed(container, "Transcribe pages");
     expect(trigger.disabled).toBe(true);
   });
 
@@ -683,10 +679,11 @@ describe("StagePaneHost", () => {
       data({ selectionInteractionFor }),
       [cardOption],
     );
-    expect(selectionInteractionFor).toHaveBeenCalledWith({
-      kind: "card",
-      cardId: "card-1",
-    });
+    expect(selectionInteractionFor).toHaveBeenCalledWith(
+      { kind: "card", cardId: "card-1" },
+      "pane-a",
+      "art-1",
+    );
 
     selectionInteractionFor.mockClear();
     renderHost(
@@ -699,12 +696,66 @@ describe("StagePaneHost", () => {
       }),
       [outputOption],
     );
-    expect(selectionInteractionFor).toHaveBeenCalledWith({
-      kind: "output",
-      nodeId: "step-1",
-      port: "transcript",
-      historyId: undefined,
+    expect(selectionInteractionFor).toHaveBeenCalledWith(
+      {
+        kind: "output",
+        nodeId: "step-1",
+        port: "transcript",
+        historyId: undefined,
+      },
+      "pane-a",
+      "art-1",
+    );
+
+    selectionInteractionFor.mockClear();
+    renderHost(
+      { kind: "artifact", ref: fileRef, title: "Library file" },
+      data({ selectionInteractionFor }),
+      [],
+    );
+    expect(selectionInteractionFor).toHaveBeenCalledWith(
+      { kind: "artifact", ref: fileRef },
+      "pane-a",
+      "art-1",
+    );
+  });
+
+  it("puts the linked-selection control in the header once a second pane is open", () => {
+    const onModeChange = vi.fn();
+    const paneSyncFor = vi.fn().mockReturnValue({
+      mode: "filter",
+      onModeChange,
+      receiving: true,
     });
+    const split = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({ paneSyncFor }),
+      [cardOption],
+    );
+    expect(paneSyncFor).toHaveBeenCalledWith("pane-a", {
+      kind: "card",
+      cardId: "card-1",
+    });
+    const trigger = split.querySelector('[data-pane-sync="filter"]');
+    expect(trigger?.getAttribute("aria-label")).toBe(
+      "Linked selection: Filter",
+    );
+
+    const alone = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({ paneSyncFor }),
+      [cardOption],
+      {},
+      meta({ paneCount: 1 }),
+    );
+    expect(alone.querySelector("[data-pane-sync]")).toBeNull();
+
+    const unlinked = renderHost(
+      { kind: "node", nodeId: "step-1" },
+      data({ paneSyncFor: () => null }),
+      [],
+    );
+    expect(unlinked.querySelector("[data-pane-sync]")).toBeNull();
   });
 
   it("offers Review decisions on a table pane when a decision step reads it, and Start reviewing rows otherwise", () => {
@@ -858,5 +909,195 @@ describe("StagePaneHost", () => {
       },
       tableRef,
     );
+  });
+});
+
+describe("StagePaneHost chooser pane", () => {
+  beforeEach(() => {
+    api.callNodeTool.mockReset();
+    api.getRelatedArtifactLineage.mockReset();
+  });
+
+  const transcriptRef: RunNodeResult["outputs"][number]["artifacts"][number] = {
+    artifact_id: "art-tx",
+    artifact_type: "scalar.text",
+    schema_version: 1,
+    content_hash: null,
+  };
+  const ranStep = {
+    ...step,
+    data: {
+      ...step.data,
+      run: {
+        node_id: "step-1",
+        status: "succeeded",
+        error: null,
+        outputs: [
+          {
+            port: "transcript",
+            kind: "single",
+            artifacts: [transcriptRef],
+            value: transcriptRef,
+          },
+        ],
+        result_fingerprint: "fp",
+        created_at: null,
+      } satisfies RunNodeResult,
+    },
+  };
+  const chooserSource: PaneSource = {
+    kind: "chooser",
+    originPaneId: "pane-origin",
+    originArtifactId: "art-1",
+  };
+
+  function renderChooser(
+    paneData: StagePaneData,
+    options: readonly PaneSourceOption[],
+    originSource: PaneSource,
+    handlers: {
+      onSetSource?: (paneId: string, source: PaneSource) => void;
+      onClosePane?: (paneId: string) => void;
+    } = {},
+  ): HTMLElement {
+    const origin: StagePane = { id: "pane-origin", source: originSource };
+    const chooser: StagePane = { id: "pane-a", source: chooserSource };
+    return mount(
+      <StagePaneProvider
+        value={{
+          ...paneData,
+          stagePanes: { "pane-origin": origin, "pane-a": chooser },
+        }}
+      >
+        <StagePaneHost
+          pane={chooser}
+          meta={meta()}
+          options={options}
+          openSources={[originSource, chooserSource]}
+          onSplit={() => undefined}
+          onClosePane={(paneId) => handlers.onClosePane?.(paneId)}
+          onToggleMaximize={() => undefined}
+          onSetSource={(paneId, source) =>
+            handlers.onSetSource?.(paneId, source)
+          }
+        />
+      </StagePaneProvider>,
+    );
+  }
+
+  it("suggests what lineage relates to the origin pane and opens it in one click", async () => {
+    api.getRelatedArtifactLineage.mockResolvedValue({
+      artifact_id: "art-1",
+      related: [
+        {
+          artifact_id: "art-tx",
+          artifact_type: "scalar.text",
+          relationship: "downstream",
+          hops: 1,
+          has_record_lineage: true,
+          roles: [],
+        },
+      ],
+    });
+    const onSetSource = vi.fn<(paneId: string, source: PaneSource) => void>();
+    const onClosePane = vi.fn<(paneId: string) => void>();
+    const container = renderChooser(
+      data({ nodes: [ranStep] }),
+      [cardOption, outputOption],
+      { kind: "card", cardId: "card-1" },
+      { onSetSource, onClosePane },
+    );
+
+    expect(
+      container.querySelector("[data-stage-pane='chooser']"),
+    ).not.toBeNull();
+    expect(container.textContent).toContain("Open beside Parish register");
+    // A chooser asks one question at a time: it cannot be split again.
+    expect(
+      container.querySelector("button[aria-label='Split right']"),
+    ).toBeNull();
+    expect(container.querySelector("[data-pane-sync]")).toBeNull();
+
+    await settle(() =>
+      Boolean(
+        container.querySelector(`[data-chooser-row='${outputOption.id}']`),
+      ),
+    );
+    expect(api.getRelatedArtifactLineage).toHaveBeenCalledWith("workspace", {
+      artifact_id: "art-1",
+      candidate_artifact_ids: ["art-tx"],
+      max_hops: 8,
+    });
+    const row = container.querySelector(
+      `[data-chooser-section='related'] [data-chooser-row='${outputOption.id}']`,
+    );
+    expect(row?.textContent).toContain("Linked · Downstream");
+
+    React.act(() => {
+      row?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onSetSource).toHaveBeenCalledExactlyOnceWith(
+      "pane-a",
+      outputOption.source,
+    );
+
+    React.act(() => buttonNamed(container, "Close pane").click());
+    expect(onClosePane).toHaveBeenCalledWith("pane-a");
+  });
+
+  it("runs a tool on the origin's artifact and turns into its answer", async () => {
+    api.callNodeTool.mockResolvedValue({
+      fingerprint: "fp-1",
+      outputs: { transcript: liveOutput },
+    });
+    const onSetSource = vi.fn<(paneId: string, source: PaneSource) => void>();
+    const container = renderChooser(
+      liveData(),
+      [cardOption],
+      { kind: "artifact", ref: fileRef, title: "Register" },
+      { onSetSource },
+    );
+
+    const tool = container.querySelector(
+      "[data-chooser-section='tools'] [data-chooser-row='tool:step-live']",
+    );
+    expect(tool?.textContent).toContain("Transcribe pages");
+    await React.act(async () => {
+      tool?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await settle(() => onSetSource.mock.calls.length > 0);
+
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+    expect(api.callNodeTool.mock.calls[0]?.[4]).toMatchObject({
+      arguments: [{ to_port: "scan", value: fileRef }],
+    });
+    expect(onSetSource).toHaveBeenCalledExactlyOnceWith("pane-a", {
+      kind: "artifact",
+      ref: liveOutput,
+      title: "Transcribe pages",
+    });
+  });
+
+  it("closes on Escape without letting the Stage see the key", () => {
+    const onClosePane = vi.fn<(paneId: string) => void>();
+    const container = renderChooser(
+      data(),
+      [cardOption, outputOption],
+      { kind: "card", cardId: "card-1" },
+      { onClosePane },
+    );
+    const stageListener = vi.fn();
+    document.addEventListener("keydown", stageListener);
+    const search = container.querySelector("[data-split-chooser-search]");
+    expect(document.activeElement).toBe(search);
+    React.act(() => {
+      search?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    document.removeEventListener("keydown", stageListener);
+    expect(onClosePane).toHaveBeenCalledExactlyOnceWith("pane-a");
+    expect(stageListener).not.toHaveBeenCalled();
   });
 });

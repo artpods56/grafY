@@ -1,6 +1,7 @@
 import json
 from collections.abc import Callable
 from typing import Annotated, Self, cast, final, override
+from uuid import uuid4
 
 from grafy_core.artifacts import (
     ArtifactRef,
@@ -13,6 +14,7 @@ from grafy_core.artifacts import (
 from grafy_core.config_ui import field_ui
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.egress import validated_public_destination
+from grafy_core.lineage import PortIdentityLineage
 from grafy_core.documents import GeoJsonFile, JsonFile, TiffFile
 from grafy_core.nodes import (
     Node,
@@ -179,118 +181,149 @@ def _table_value_type(values: list[TableValue]) -> TableValueType:
     return TableValueType.MIXED
 
 
-@GIS.function_node(
+@GIS.node(
     operator_id="gis.features.to_table",
     version=1,
     title="Geo features to table",
     cache_policy=NodeCachePolicy.EXACT,
 )
+@final
+class GeoFeaturesToTableNode(
+    Node[GeoFeaturesToTableConfig, GeoFeaturesToTableInput, GeoFeaturesToTableOutput]
+):
+    """Turns map places into a table, and keeps each place's location."""
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: GeoFeaturesToTableConfig,
+        inputs: GeoFeaturesToTableInput,
+        /,
+    ) -> GeoFeaturesToTableOutput:
+        property_ids: list[str] = []
+        properties_by_feature: list[dict[str, TableValue]] = []
+        for feature_index, feature in enumerate(inputs.features.features):
+            raw_properties = feature.get("properties")
+            if raw_properties is None:
+                properties: dict[str, TableValue] = {}
+            elif isinstance(raw_properties, dict):
+                properties = cast(dict[str, TableValue], raw_properties)
+            else:
+                raise GeoFeaturesToTableError(
+                    f"Feature {feature_index} properties must be an object or null"
+                )
+            for property_id in properties:
+                if property_id not in property_ids:
+                    property_ids.append(property_id)
+            properties_by_feature.append(properties)
+
+        reserved_columns = {config.geometry_column}
+        if config.feature_id_column is not None:
+            reserved_columns.add(config.feature_id_column)
+        collisions = sorted(reserved_columns.intersection(property_ids))
+        if collisions:
+            raise GeoFeaturesToTableError(
+                "GeoJSON properties collide with configured output columns "
+                f"{collisions!r}; choose different column names"
+            )
+
+        rows: list[dict[str, TableValue]] = []
+        for feature_index, (feature, properties) in enumerate(
+            zip(inputs.features.features, properties_by_feature, strict=True)
+        ):
+            row: dict[str, TableValue] = {}
+            if config.feature_id_column is not None:
+                feature_id = feature.get("id")
+                if feature_id is not None and (
+                    isinstance(feature_id, bool)
+                    or not isinstance(feature_id, str | int)
+                ):
+                    raise GeoFeaturesToTableError(
+                        f"Feature {feature_index} id must be text, integer, or null"
+                    )
+                row[config.feature_id_column] = feature_id
+            for property_id in property_ids:
+                row[property_id] = properties.get(property_id)
+
+            raw_geometry = feature.get("geometry")
+            if raw_geometry is None:
+                geometry_wkt = None
+            else:
+                try:
+                    geometry = _parse_geojson(
+                        json.dumps(
+                            raw_geometry,
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        )
+                    )
+                    geometry_wkt = _serialize_wkt(
+                        geometry,
+                        rounding_precision=-1,
+                        trim=True,
+                    )
+                except Exception as exc:
+                    raise GeoFeaturesToTableError(
+                        f"Feature {feature_index} geometry could not be converted to WKT"
+                    ) from exc
+            row[config.geometry_column] = geometry_wkt
+            rows.append(row)
+
+        columns: list[TableColumn] = []
+        if config.feature_id_column is not None:
+            columns.append(
+                TableColumn(
+                    id=config.feature_id_column,
+                    title="Feature id",
+                    value_type=_table_value_type(
+                        [row[config.feature_id_column] for row in rows]
+                    ),
+                )
+            )
+        for property_id in property_ids:
+            columns.append(
+                TableColumn(
+                    id=property_id,
+                    title=property_id,
+                    value_type=_table_value_type([row[property_id] for row in rows]),
+                )
+            )
+        columns.append(
+            TableColumn(
+                id=config.geometry_column,
+                title="WGS84 geometry (WKT)",
+                value_type=TableValueType.TEXT,
+            )
+        )
+        try:
+            table = Table(columns=columns, rows=rows)
+        except ValueError as exc:
+            raise GeoFeaturesToTableError(
+                "Feature collection could not be represented as a table"
+            ) from exc
+        context.record_lineage(
+            "table",
+            output_kind="row",
+            mappings=[
+                PortIdentityLineage(
+                    input_port="features",
+                    item_kind="feature",
+                    count=len(rows),
+                )
+            ],
+        )
+        return GeoFeaturesToTableOutput(table=table)
+
+
 async def geo_features_to_table(
     config: GeoFeaturesToTableConfig,
     inputs: GeoFeaturesToTableInput,
 ) -> GeoFeaturesToTableOutput:
-    """Turns map places into a table, and keeps each place's location."""
-    property_ids: list[str] = []
-    properties_by_feature: list[dict[str, TableValue]] = []
-    for feature_index, feature in enumerate(inputs.features.features):
-        raw_properties = feature.get("properties")
-        if raw_properties is None:
-            properties: dict[str, TableValue] = {}
-        elif isinstance(raw_properties, dict):
-            properties = cast(dict[str, TableValue], raw_properties)
-        else:
-            raise GeoFeaturesToTableError(
-                f"Feature {feature_index} properties must be an object or null"
-            )
-        for property_id in properties:
-            if property_id not in property_ids:
-                property_ids.append(property_id)
-        properties_by_feature.append(properties)
-
-    reserved_columns = {config.geometry_column}
-    if config.feature_id_column is not None:
-        reserved_columns.add(config.feature_id_column)
-    collisions = sorted(reserved_columns.intersection(property_ids))
-    if collisions:
-        raise GeoFeaturesToTableError(
-            "GeoJSON properties collide with configured output columns "
-            f"{collisions!r}; choose different column names"
-        )
-
-    rows: list[dict[str, TableValue]] = []
-    for feature_index, (feature, properties) in enumerate(
-        zip(inputs.features.features, properties_by_feature, strict=True)
-    ):
-        row: dict[str, TableValue] = {}
-        if config.feature_id_column is not None:
-            feature_id = feature.get("id")
-            if feature_id is not None and (
-                isinstance(feature_id, bool) or not isinstance(feature_id, str | int)
-            ):
-                raise GeoFeaturesToTableError(
-                    f"Feature {feature_index} id must be text, integer, or null"
-                )
-            row[config.feature_id_column] = feature_id
-        for property_id in property_ids:
-            row[property_id] = properties.get(property_id)
-
-        raw_geometry = feature.get("geometry")
-        if raw_geometry is None:
-            geometry_wkt = None
-        else:
-            try:
-                geometry = _parse_geojson(
-                    json.dumps(
-                        raw_geometry,
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    )
-                )
-                geometry_wkt = _serialize_wkt(
-                    geometry,
-                    rounding_precision=-1,
-                    trim=True,
-                )
-            except Exception as exc:
-                raise GeoFeaturesToTableError(
-                    f"Feature {feature_index} geometry could not be converted to WKT"
-                ) from exc
-        row[config.geometry_column] = geometry_wkt
-        rows.append(row)
-
-    columns: list[TableColumn] = []
-    if config.feature_id_column is not None:
-        columns.append(
-            TableColumn(
-                id=config.feature_id_column,
-                title="Feature id",
-                value_type=_table_value_type(
-                    [row[config.feature_id_column] for row in rows]
-                ),
-            )
-        )
-    for property_id in property_ids:
-        columns.append(
-            TableColumn(
-                id=property_id,
-                title=property_id,
-                value_type=_table_value_type([row[property_id] for row in rows]),
-            )
-        )
-    columns.append(
-        TableColumn(
-            id=config.geometry_column,
-            title="WGS84 geometry (WKT)",
-            value_type=TableValueType.TEXT,
-        )
+    """Direct-call shim: run GeoFeaturesToTableNode with a throwaway context."""
+    return await GeoFeaturesToTableNode().run(
+        NodeExecutionContext(workspace_id=uuid4()), config, inputs
     )
-    try:
-        table = Table(columns=columns, rows=rows)
-    except ValueError as exc:
-        raise GeoFeaturesToTableError(
-            "Feature collection could not be represented as a table"
-        ) from exc
-    return GeoFeaturesToTableOutput(table=table)
 
 
 class TableToGeoFeaturesConfig(NodeConfig):
@@ -339,87 +372,122 @@ class TableToGeoFeaturesOutput(NodeOutput):
     ]
 
 
-@GIS.function_node(
+@GIS.node(
     operator_id="gis.table.to_features",
     version=1,
     title="Table to geo features",
     cache_policy=NodeCachePolicy.EXACT,
 )
+@final
+class TableToGeoFeaturesNode(
+    Node[TableToGeoFeaturesConfig, TableToGeoFeaturesInput, TableToGeoFeaturesOutput]
+):
+    """Parses exact table WKT geometries and normalizes them to WGS84."""
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: TableToGeoFeaturesConfig,
+        inputs: TableToGeoFeaturesInput,
+        /,
+    ) -> TableToGeoFeaturesOutput:
+        columns = inputs.table.columns
+        try:
+            geometry_column = resolve_table_column(columns, config.geometry_column)
+            feature_id_column = None
+            if config.feature_id_column is not None:
+                feature_id_column = resolve_table_column(
+                    columns, config.feature_id_column
+                )
+        except TableColumnLookupError as exc:
+            raise TableToGeoFeaturesError(str(exc)) from exc
+        try:
+            source_crs = _parse_crs(config.source_crs)
+            transformer = Transformer.from_crs(
+                source_crs,
+                CRS.from_epsg(4326),
+                always_xy=True,
+            )
+        except Exception as exc:
+            raise TableToGeoFeaturesError(
+                f"Invalid source CRS {config.source_crs!r}"
+            ) from exc
+
+        features: list[JsonObject] = []
+        for row_index, row in enumerate(inputs.table.rows):
+            raw_geometry = row[geometry_column]
+            geometry: JsonObject | None = None
+            if raw_geometry is not None:
+                if not isinstance(raw_geometry, str):
+                    raise TableToGeoFeaturesError(
+                        f"Table row {row_index} geometry column "
+                        f"{config.geometry_column!r} must contain WKT text or null"
+                    )
+                try:
+                    parsed = _parse_wkt(raw_geometry)
+                    if parsed.is_empty:
+                        raise ValueError("geometry is empty")
+                    projected = transform(transformer.transform, parsed)
+                    geometry = cast(
+                        JsonObject, json.loads(_serialize_geojson(projected))
+                    )
+                except Exception as exc:
+                    raise TableToGeoFeaturesError(
+                        f"Failed to convert WKT in table row {row_index}, geometry "
+                        f"column {config.geometry_column!r}: {exc}"
+                    ) from exc
+
+            properties: JsonObject = {
+                column.id: row[column.id]
+                for column in inputs.table.columns
+                if column.id not in {geometry_column, feature_id_column}
+            }
+            feature: JsonObject = {
+                "type": "Feature",
+                "properties": properties,
+                "geometry": geometry,
+            }
+            if feature_id_column is not None:
+                feature_id = row[feature_id_column]
+                if feature_id is not None and not isinstance(feature_id, str | int):
+                    raise TableToGeoFeaturesError(
+                        f"Table row {row_index} feature id column "
+                        f"{config.feature_id_column!r} must contain text, integer, "
+                        "or null"
+                    )
+                if feature_id is not None:
+                    feature["id"] = feature_id
+            features.append(feature)
+
+        try:
+            collection = GeoFeatureCollection.from_features(features, config.source_name)
+        except ValueError as exc:
+            raise TableToGeoFeaturesError(
+                f"Converted table contains invalid WGS84 geometry: {exc}"
+            ) from exc
+        context.record_lineage(
+            "features",
+            output_kind="feature",
+            mappings=[
+                PortIdentityLineage(
+                    input_port="table",
+                    item_kind="row",
+                    count=len(features),
+                )
+            ],
+        )
+        return TableToGeoFeaturesOutput(features=collection)
+
+
 async def table_to_geo_features(
     config: TableToGeoFeaturesConfig,
     inputs: TableToGeoFeaturesInput,
 ) -> TableToGeoFeaturesOutput:
-    """Parses exact table WKT geometries and normalizes them to WGS84."""
-    columns = inputs.table.columns
-    try:
-        geometry_column = resolve_table_column(columns, config.geometry_column)
-        feature_id_column = None
-        if config.feature_id_column is not None:
-            feature_id_column = resolve_table_column(columns, config.feature_id_column)
-    except TableColumnLookupError as exc:
-        raise TableToGeoFeaturesError(str(exc)) from exc
-    try:
-        source_crs = _parse_crs(config.source_crs)
-        transformer = Transformer.from_crs(
-            source_crs,
-            CRS.from_epsg(4326),
-            always_xy=True,
-        )
-    except Exception as exc:
-        raise TableToGeoFeaturesError(
-            f"Invalid source CRS {config.source_crs!r}"
-        ) from exc
-
-    features: list[JsonObject] = []
-    for row_index, row in enumerate(inputs.table.rows):
-        raw_geometry = row[geometry_column]
-        geometry: JsonObject | None = None
-        if raw_geometry is not None:
-            if not isinstance(raw_geometry, str):
-                raise TableToGeoFeaturesError(
-                    f"Table row {row_index} geometry column "
-                    f"{config.geometry_column!r} must contain WKT text or null"
-                )
-            try:
-                parsed = _parse_wkt(raw_geometry)
-                if parsed.is_empty:
-                    raise ValueError("geometry is empty")
-                projected = transform(transformer.transform, parsed)
-                geometry = cast(JsonObject, json.loads(_serialize_geojson(projected)))
-            except Exception as exc:
-                raise TableToGeoFeaturesError(
-                    f"Failed to convert WKT in table row {row_index}, geometry "
-                    f"column {config.geometry_column!r}: {exc}"
-                ) from exc
-
-        properties: JsonObject = {
-            column.id: row[column.id]
-            for column in inputs.table.columns
-            if column.id not in {geometry_column, feature_id_column}
-        }
-        feature: JsonObject = {
-            "type": "Feature",
-            "properties": properties,
-            "geometry": geometry,
-        }
-        if feature_id_column is not None:
-            feature_id = row[feature_id_column]
-            if feature_id is not None and not isinstance(feature_id, str | int):
-                raise TableToGeoFeaturesError(
-                    f"Table row {row_index} feature id column "
-                    f"{config.feature_id_column!r} must contain text, integer, or null"
-                )
-            if feature_id is not None:
-                feature["id"] = feature_id
-        features.append(feature)
-
-    try:
-        collection = GeoFeatureCollection.from_features(features, config.source_name)
-    except ValueError as exc:
-        raise TableToGeoFeaturesError(
-            f"Converted table contains invalid WGS84 geometry: {exc}"
-        ) from exc
-    return TableToGeoFeaturesOutput(features=collection)
+    """Direct-call shim: run TableToGeoFeaturesNode with a throwaway context."""
+    return await TableToGeoFeaturesNode().run(
+        NodeExecutionContext(workspace_id=uuid4()), config, inputs
+    )
 
 
 class GeoJsonParseInput(NodeInput):
@@ -865,13 +933,14 @@ __all__ = [
     "ComposeMapConfig",
     "ComposeMapInput",
     "ComposeMapOutput",
-    "GeoJsonParseError",
-    "GeoJsonParseInput",
-    "GeoJsonParseOutput",
     "GeoFeaturesToTableConfig",
     "GeoFeaturesToTableError",
     "GeoFeaturesToTableInput",
+    "GeoFeaturesToTableNode",
     "GeoFeaturesToTableOutput",
+    "GeoJsonParseError",
+    "GeoJsonParseInput",
+    "GeoJsonParseOutput",
     "ImportWfsNode",
     "MapLayerOutput",
     "ParseGeoJsonNode",
@@ -882,6 +951,7 @@ __all__ = [
     "TableToGeoFeaturesConfig",
     "TableToGeoFeaturesError",
     "TableToGeoFeaturesInput",
+    "TableToGeoFeaturesNode",
     "VectorLayerConfig",
     "VectorLayerInput",
     "WfsImportConfig",

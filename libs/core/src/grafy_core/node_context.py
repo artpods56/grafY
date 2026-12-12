@@ -8,6 +8,11 @@ from pydantic import BaseModel, SecretStr
 from grafy_core.artifacts import ArtifactTypeKey
 from grafy_core.domain.node_secrets import JsonValue
 from grafy_core.domain.run_failures import FailureCode, FailureDetail
+from grafy_core.lineage import (
+    LineageItemKind,
+    PortLineageMapping,
+    PortLineageRegistration,
+)
 from grafy_core.ports.node_secrets import (
     NodeSecretResolverPort,
     ResolvedNodeSecret,
@@ -287,12 +292,42 @@ class NodeExecutionContext:
         repr=False,
         compare=False,
     )
+    # Item-level lineage an operator registers per output port (ADR 0031).
+    # The runtime resolves it against the materialization provenance when the
+    # port's artifact is written.
+    output_lineage: dict[str, PortLineageRegistration] = dataclass_field(
+        default_factory=dict,
+        repr=False,
+        compare=False,
+    )
 
     actor_user_id: UUID | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "call_path", tuple(self.call_path))
         object.__setattr__(self, "invocation_path", tuple(self.invocation_path))
+
+    def record_lineage(
+        self,
+        output_port: str,
+        *,
+        output_kind: LineageItemKind,
+        mappings: Sequence[PortLineageMapping],
+    ) -> None:
+        """Attach item-level lineage for one output port of this node run.
+
+        The mappings name only input port names and item locators; the runtime
+        resolves them against the run's materialization provenance and stores
+        the resulting record-lineage document beside the port's artifact.
+        """
+
+        normalized = output_port.strip()
+        if normalized == "":
+            raise ValueError("Lineage output_port must not be blank")
+        self.output_lineage[normalized] = PortLineageRegistration(
+            output_kind=output_kind,
+            mappings=tuple(mappings),
+        )
 
     async def progress(
         self,

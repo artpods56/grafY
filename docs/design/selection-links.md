@@ -56,11 +56,39 @@ step, shares one pure draft between the left `DecisionQueuePane` and the right
 `GeoMapPreview`. That draft is the `SharedRecordEditSession` in
 `artifacts/presentation/shared-record-edit-reducer.ts` (`reduceSharedEdit`).
 Field edits and the map pin for one `record_key` sit in it together.
-`GeoMapPreview`'s `editOverlay` draws the active pin, candidate pins, and a
-geodesic radius ring. Its tools are Select, Move pin, and Drop pin, and those
-tools write the draft. The map still publishes a selection for a selection
-link. Placing a pin or picking a candidate leaves that published selection
-as it was.
+`GeoMapPreview`'s `editOverlay` draws the active pin, candidate pins, and an
+opt-in geodesic radius ring only when an active spatial search supplies a
+positive radius (no permanent radius pills sit in the map header). Its tools
+are Select, Move pin, and Drop pin, and those tools write the draft. The map
+still publishes a selection for a selection link. Placing a pin or picking a
+candidate leaves that published selection as it was.
+
+## Record lineage linking and contextual Split in Stage (ADR 0031)
+
+In Stage, panes whose artifacts share backend record lineage
+(`POST /artifacts/lineage/resolve`) link automatically across any number of
+intermediate steps (`table.match_places`, `table.apply_decisions`,
+`table.concat`, `gis.table.to_features`, `gis.features.to_table`,
+`ocr.places_table`, `ocr.collect_map_places`, `ocr.georeference_places`,
+`ocr.filter_tiff_readings`, `table.transliterate_cyrillic`,
+`extract.from_table`) without drawing dashed selection links on Canvas.
+
+- **Bidirectional exact indices:** table clicks publish 0-based `row` indices;
+  map clicks publish 0-based `feature` indices via `/geo/features.geojson?include_indices=1`
+  (internal `__grafy_feature_index` is stripped from user-facing property
+  inspectors, and coincident hits offer a chooser). Table `Filter` queries exact
+  rows via `filter_row_indices`; `Follow` highlights and jumps to the matched
+  page without re-publishing.
+- **Per-pane sync mode (session-only):** `Follow`, `Filter`, `Pinned` (freezes
+  the current match until unpinned or the pane's artifact changes), and `Off`
+  live in `artifacts/selection-links/stage-lineage-reducer.ts` and never enter
+  the saved graph document. Manual `SelectionLink` bindings remain for
+  unrelated datasets without shared execution lineage.
+- **Contextual Split:** clicking Split opens an ephemeral `chooser` pane
+  (omitted from `?pane=` URL serialization) backed by
+  `POST /artifacts/lineage/related`, ranking record-linked and artifact-linked
+  sources beside matching live tools and a searchable catalog of all graph
+  outputs, cards, and steps.
 
 Save authors a new immutable `table.data@1` artifact.
 `derived_from_artifact_id` names the decision table the draft started from,

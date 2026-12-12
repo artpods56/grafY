@@ -8,6 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GeoRenderDescriptor } from "@/lib/api";
 
+import type {
+  ArtifactLineageIncoming,
+  ArtifactViewerInteractionContext,
+} from "../artifact-interactions";
+
 import { GeoMapArtifactRenderer } from "../geo-map-artifact-renderer";
 import { PaneShell } from "../presentation/PaneShell";
 import {
@@ -16,6 +21,7 @@ import {
   type GeoMapEditOverlay,
 } from "./edit-overlay";
 import { GeoMapPreview } from "./GeoMapPreview";
+import { DEFAULT_LABEL_STYLE as DEFAULT_LABEL } from "./style-constants";
 
 const map = vi.hoisted(() => {
   const canvas = document.createElement("canvas");
@@ -34,7 +40,7 @@ const map = vi.hoisted(() => {
     resetNorthPitch: vi.fn(),
     getCanvas: () => canvas,
     on: vi.fn(),
-    getLayer: vi.fn(() => undefined),
+    getLayer: vi.fn((_id: string): unknown => undefined),
     isStyleLoaded: vi.fn(() => false),
     addSource: vi.fn(),
     addLayer: vi.fn(),
@@ -86,6 +92,16 @@ vi.mock("maplibre-gl", () => ({
     },
   },
 }));
+
+const api = vi.hoisted(() => ({ getArtifactGeoExactFeature: vi.fn() }));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    getArtifactGeoExactFeature: api.getArtifactGeoExactFeature,
+  };
+});
 
 vi.mock("@/features/workspaces/WorkspaceLayout", () => ({
   useWorkspaceContext: () => ({ workspace: { id: "workspace-1" } }),
@@ -462,7 +478,10 @@ describe("GeoMapPreview", () => {
     const style = map.construct.mock.calls[0]?.[0].style;
     expect(
       typeof style === "object" && style?.sources["grafy-geo-source-points"],
-    ).toEqual({ type: "geojson", data: `/api${pointsSource.data_url}` });
+    ).toEqual({
+      type: "geojson",
+      data: `/api${pointsSource.data_url}?include_indices=1`,
+    });
   });
 
   it("keeps the card controls and skips the edit source when no overlay is set", async () => {
@@ -496,9 +515,8 @@ describe("GeoMapPreview", () => {
     expect(paneShell.className).toContain("paneShell");
   });
 
-  it("publishes pin tools, a radius switch, and the edit source in a pane", async () => {
+  it("publishes pin tools and the edit source in a pane, with no radius switch", async () => {
     const onToolModeChange = vi.fn();
-    const onRadiusKmChange = vi.fn();
     const onMoveOrDropPin = vi.fn();
     const onPickCandidate = vi.fn();
     const editOverlay: GeoMapEditOverlay = {
@@ -517,8 +535,8 @@ describe("GeoMapPreview", () => {
           selected: true,
         },
       ],
+      // A spatial search that filters by distance opts in to the ring.
       radiusKm: 15,
-      onRadiusKmChange,
       onMoveOrDropPin,
       onPickCandidate,
     };
@@ -536,19 +554,13 @@ describe("GeoMapPreview", () => {
     await click("Move pin");
     expect(onToolModeChange).toHaveBeenCalledWith("move-pin");
 
-    const radius = container.querySelector('[aria-label="Radius circle"]');
-    expect(radius?.textContent).toContain("Off");
-    expect(radius?.textContent).toContain("15 km");
-    const fifteen = [
-      ...(radius?.querySelectorAll('[role="radio"]') ?? []),
-    ].find((node) => node.textContent === "15 km");
-    expect(fifteen?.getAttribute("aria-checked")).toBe("true");
-    const three = [...(radius?.querySelectorAll('[role="radio"]') ?? [])].find(
-      (node) => node.textContent === "3 km",
+    // The header carries no unlabeled radius pills, even while a ring shows.
+    expect(container.querySelector('[aria-label="Radius circle"]')).toBeNull();
+    const headerTools = container.querySelector(
+      "[data-pane-slot='header-tools']",
     );
-    if (!(three instanceof HTMLElement)) throw new Error("Missing 3 km");
-    await act(async () => three.click());
-    expect(onRadiusKmChange).toHaveBeenCalledWith(3);
+    expect(headerTools?.textContent).toContain("Layers");
+    expect(headerTools?.textContent).not.toContain("km");
 
     expect(
       container.querySelector("[data-pane-slot='viewport-bar']")?.textContent,
@@ -1040,5 +1052,266 @@ describe("GeoMapArtifactRenderer", () => {
 
     expect(container.textContent).toContain("Loading GIS render descriptor");
     expect(container.querySelector("[data-plate-shine]")).not.toBeNull();
+  });
+});
+
+describe("GeoMapPreview record lineage", () => {
+  const [scan] = DESCRIPTOR.layers;
+  if (!scan) throw new Error("fixture has a scan layer");
+  const POINTS_URL =
+    "/v1/workspaces/workspace-1/artifacts/points-artifact/geo/features.geojson";
+  const LINEAGE_DESCRIPTOR: GeoRenderDescriptor = {
+    ...DESCRIPTOR,
+    layers: [
+      scan,
+      {
+        ...scan,
+        id: "points",
+        title: "Volost centres",
+        source: {
+          kind: "geojson",
+          artifact_id: "points-artifact",
+          data_url: POINTS_URL,
+          bounds: [30, 54, 31, 55],
+          feature_count: 3,
+          fields: [{ id: "name", title: "Name", value_type: "text" }],
+        },
+        style: {
+          kind: "vector",
+          fill: { enabled: true, color: "#2563eb", opacity: 0.4 },
+          line: { enabled: true, color: "#2563eb", opacity: 1, width: 2 },
+          outline: { enabled: true, color: "#111827", opacity: 1, width: 1 },
+          point: {
+            enabled: true,
+            color: "#dc2626",
+            opacity: 1,
+            radius: 6,
+            stroke_color: "#ffffff",
+            stroke_width: 1,
+          },
+          label: { ...DEFAULT_LABEL, property: "name" },
+        },
+      },
+    ],
+  };
+
+  function interaction(
+    overrides: Partial<ArtifactViewerInteractionContext> = {},
+  ): ArtifactViewerInteractionContext {
+    return {
+      outgoingFields: [],
+      selection: { kind: "key-selection", items: [] },
+      incoming: [],
+      onFieldsChange: vi.fn(),
+      onSelectionChange: vi.fn(),
+      onActivityChange: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  function pointHit(name: string, index: number | null) {
+    return {
+      properties:
+        index === null ? { name } : { name, __grafy_feature_index: index },
+      layer: { id: "grafy-geo-points-point" },
+      geometry: { type: "Point" },
+    };
+  }
+
+  async function clickMap(features: ReturnType<typeof pointHit>[]) {
+    map.getLayer.mockImplementation((id: string) =>
+      id.startsWith("grafy-geo-points-") ? {} : undefined,
+    );
+    map.queryRenderedFeatures.mockReturnValueOnce(features);
+    const handler = map.on.mock.calls.find((call) => call[0] === "click")?.[1];
+    if (!isMapClickHandler(handler)) throw new Error("Missing click handler");
+    await act(async () =>
+      handler({ point: { x: 4, y: 5 }, lngLat: { lng: 30.5, lat: 54.5 } }),
+    );
+  }
+
+  afterEach(() => {
+    map.getLayer.mockImplementation(() => undefined);
+  });
+
+  it("publishes the clicked feature by its stored index and hides that index", async () => {
+    const onLineageSelectionChange = vi.fn();
+    await mount(
+      <GeoMapPreview
+        descriptor={LINEAGE_DESCRIPTOR}
+        interaction={interaction({ onLineageSelectionChange })}
+      />,
+    );
+    await clickMap([pointHit("Gorodishche", 2)]);
+
+    expect(onLineageSelectionChange).toHaveBeenLastCalledWith({
+      artifactId: "points-artifact",
+      items: [{ kind: "feature", index: 2 }],
+    });
+    const panel = container.querySelector(
+      '[aria-label="Selected feature details"]',
+    );
+    expect(panel?.textContent).toContain("Gorodishche");
+    expect(panel?.textContent).not.toContain("__grafy_feature_index");
+    expect(container.querySelector("[data-feature-hits]")).toBeNull();
+
+    await clickMap([]);
+    expect(onLineageSelectionChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("offers a switcher for coincident features and publishes the one chosen", async () => {
+    const onLineageSelectionChange = vi.fn();
+    const onSelectionChange = vi.fn();
+    await mount(
+      <GeoMapPreview
+        descriptor={LINEAGE_DESCRIPTOR}
+        interaction={interaction({
+          onLineageSelectionChange,
+          onSelectionChange,
+        })}
+      />,
+    );
+    await clickMap([
+      pointHit("Gorodishche", 2),
+      pointHit("Gorodishche", 2),
+      pointHit("Gorodishche", 7),
+    ]);
+
+    const chooser = container.querySelector("[data-feature-hits]");
+    expect(chooser?.textContent).toContain("Multiple features here");
+    expect(chooser?.textContent).toContain("1 of 2 at this point");
+    expect(onLineageSelectionChange).toHaveBeenLastCalledWith({
+      artifactId: "points-artifact",
+      items: [{ kind: "feature", index: 2 }],
+    });
+
+    const second = chooser?.querySelectorAll("button")[1];
+    if (!second) throw new Error("Missing second feature");
+    await act(async () => second.click());
+    expect(onLineageSelectionChange).toHaveBeenLastCalledWith({
+      artifactId: "points-artifact",
+      items: [{ kind: "feature", index: 7 }],
+    });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      kind: "key-selection",
+      items: [{ values: { name: "Gorodishche" } }],
+    });
+    expect(
+      container.querySelector("[data-feature-hits]")?.textContent,
+    ).toContain("2 of 2 at this point");
+  });
+
+  it("rings a followed match and eases to it once, never zooming out", async () => {
+    api.getArtifactGeoExactFeature.mockResolvedValue({
+      feature: {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [30.25, 54.75] },
+        properties: {},
+      },
+      feature_index: 2,
+      source_artifact_id: "points-artifact",
+    });
+    const lineageIncoming: ArtifactLineageIncoming = {
+      syncMode: "follow",
+      sourcePaneId: "pane-table",
+      status: "resolved",
+      relationship: "downstream",
+      rowIndices: [],
+      featureMatches: [
+        {
+          artifactId: "points-artifact",
+          layerId: null,
+          featureIndex: 2,
+          roles: [],
+        },
+        // Another map's feature is not this map's to fetch.
+        {
+          artifactId: "elsewhere",
+          layerId: "other-layer",
+          featureIndex: 9,
+          roles: [],
+        },
+      ],
+      regionIndices: [],
+    };
+    const linked = interaction({ lineageIncoming });
+    await mount(
+      <GeoMapPreview descriptor={LINEAGE_DESCRIPTOR} interaction={linked} />,
+    );
+    await fireMapLoad();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(api.getArtifactGeoExactFeature).toHaveBeenCalledTimes(1);
+    expect(api.getArtifactGeoExactFeature).toHaveBeenCalledWith(
+      "workspace-1",
+      "points-artifact",
+      2,
+      expect.any(AbortSignal),
+    );
+    expect(map.addSource).toHaveBeenCalledWith(
+      "grafy-lineage-highlight",
+      expect.objectContaining({ type: "geojson" }),
+    );
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+    expect(map.easeTo).toHaveBeenCalledWith({
+      center: [30.25, 54.75],
+      zoom: 14,
+      duration: 350,
+    });
+
+    await mount(
+      <GeoMapPreview
+        descriptor={LINEAGE_DESCRIPTOR}
+        interaction={interaction({ lineageIncoming })}
+      />,
+    );
+    expect(map.easeTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("rings a pinned match without moving the camera", async () => {
+    api.getArtifactGeoExactFeature.mockResolvedValue({
+      feature: {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [30.25, 54.75] },
+        properties: {},
+      },
+      feature_index: 2,
+      source_artifact_id: "points-artifact",
+    });
+    await mount(
+      <GeoMapPreview
+        descriptor={LINEAGE_DESCRIPTOR}
+        interaction={interaction({
+          lineageIncoming: {
+            syncMode: "pinned",
+            sourcePaneId: "pane-table",
+            status: "resolved",
+            relationship: "downstream",
+            rowIndices: [],
+            featureMatches: [
+              {
+                artifactId: "points-artifact",
+                layerId: null,
+                featureIndex: 2,
+                roles: [],
+              },
+            ],
+            regionIndices: [],
+          },
+        })}
+      />,
+    );
+    await fireMapLoad();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(map.addSource).toHaveBeenCalledWith(
+      "grafy-lineage-highlight",
+      expect.anything(),
+    );
+    expect(map.easeTo).not.toHaveBeenCalled();
+    expect(map.fitBounds).not.toHaveBeenCalled();
   });
 });

@@ -24,6 +24,22 @@ export function absoluteApiUrl(workspaceId: string, path: string): string {
 }
 
 /**
+ * Asks the feature route to stamp each feature with its stored position
+ * (`__grafy_feature_index`), the locator record lineage uses for a feature.
+ */
+export function appendFeatureIndicesParam(url: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}include_indices=1`;
+}
+
+const GEOJSON_FEATURES_PATH = /\/artifacts\/([^/?#]+)\/geo\/features\.geojson/;
+
+/** The `geo.feature_collection` a layer's GeoJSON URL reads, or null. */
+export function sourceArtifactIdFromGeoJsonUrl(dataUrl: string): string | null {
+  const match = GEOJSON_FEATURES_PATH.exec(dataUrl);
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}
+
+/**
  * A MapLibre raster source knows `attribution` as a string or not at all, and a
  * TileJSON without one reaches us as `null`. Writing the key with `undefined`
  * type-checks against the optional property but fails style validation when the
@@ -76,7 +92,10 @@ export function createGeoMapStyle(
     ) {
       sources[id] = {
         type: "geojson",
-        data: absoluteApiUrl(workspaceId, layer.source.data_url),
+        data: absoluteApiUrl(
+          workspaceId,
+          appendFeatureIndicesParam(layer.source.data_url),
+        ),
       };
       const label = layer.style.label ?? DEFAULT_LABEL_STYLE;
       for (const category of layer.style.categories) {
@@ -141,7 +160,10 @@ export function createGeoMapStyle(
     if (layer.source.kind === "geojson" && layer.style.kind === "vector") {
       sources[id] = {
         type: "geojson",
-        data: absoluteApiUrl(workspaceId, layer.source.data_url),
+        data: absoluteApiUrl(
+          workspaceId,
+          appendFeatureIndicesParam(layer.source.data_url),
+        ),
       };
       const label = layer.style.label ?? DEFAULT_LABEL_STYLE;
       renderLayers.push(

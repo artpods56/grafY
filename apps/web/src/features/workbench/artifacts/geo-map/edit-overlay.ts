@@ -46,7 +46,6 @@ export interface GeoMapEditOverlay {
   readonly originalPin: GeoPoint | null;
   readonly candidates: readonly GeoMapCandidatePin[];
   readonly radiusKm: number | null;
-  readonly onRadiusKmChange?: (km: number | null) => void;
   readonly onMoveOrDropPin: (lon: number, lat: number) => void;
   readonly onPickCandidate?: (candidateId: string) => void;
   /** Pins of the other review items, drawn quietly beneath the candidates. */
@@ -243,6 +242,18 @@ const CAMERA_POINT_MIN_ZOOM = 11.5;
 /** Enough vertices to frame a radius ring without a coarse box. */
 const CAMERA_RING_STEPS = 32;
 
+/**
+ * The radius to ring, or null. A ring is drawn only for a positive finite
+ * radius: a spatial search that filters by distance opts in by setting one.
+ */
+function ringRadiusKm(overlay: GeoMapEditOverlay): number | null {
+  const radiusKm = overlay.radiusKm;
+  if (radiusKm === null || !Number.isFinite(radiusKm) || radiusKm <= 0) {
+    return null;
+  }
+  return radiusKm;
+}
+
 function focusPoints(overlay: GeoMapEditOverlay): Position[] {
   const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
   const points: Position[] = [];
@@ -253,10 +264,8 @@ function focusPoints(overlay: GeoMapEditOverlay): Position[] {
     }
     points.push([candidate.lon, candidate.lat]);
   }
-  const radiusKm = overlay.radiusKm;
-  if (!active || typeof radiusKm !== "number" || !(radiusKm > 0)) {
-    return points;
-  }
+  const radiusKm = ringRadiusKm(overlay);
+  if (!active || radiusKm === null) return points;
   for (const [lon, lat] of geodesicCirclePolygon(
     active.lon,
     active.lat,
@@ -273,13 +282,12 @@ export function computeEditOverlayCameraTarget(
   overlay: GeoMapEditOverlay,
 ): EditOverlayCameraTarget | null {
   const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
-  const radiusKm = overlay.radiusKm;
   const hasExtent =
     overlay.candidates.some(
       (candidate) =>
         Number.isFinite(candidate.lon) && Number.isFinite(candidate.lat),
     ) ||
-    (active !== null && typeof radiusKm === "number" && radiusKm > 0);
+    (active !== null && ringRadiusKm(overlay) !== null);
   if (!hasExtent) {
     if (!active) return null;
     return {
@@ -324,8 +332,8 @@ export function buildEditOverlayGeoJson(
 ): EditOverlayFeatureCollection {
   const features: EditOverlayFeature[] = [];
   const center = circleCenter(overlay);
-  const radiusKm = overlay.radiusKm;
-  if (center && typeof radiusKm === "number" && radiusKm > 0) {
+  const radiusKm = ringRadiusKm(overlay);
+  if (center && radiusKm !== null) {
     features.push({
       type: "Feature",
       properties: { kind: "radius-circle", radiusKm },

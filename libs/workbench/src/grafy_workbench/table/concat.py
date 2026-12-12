@@ -6,6 +6,7 @@ from pydantic import Field, StringConstraints
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui, when_field_eq
+from grafy_core.lineage import PortIdentityLineage
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
@@ -110,16 +111,31 @@ class ConcatTablesNode(Node[ConcatTablesConfig, ConcatTablesInput, ConcatTablesO
         )
 
         out_rows: list[dict[str, TableValue]] = []
+        lineage_mappings: list[PortIdentityLineage] = []
+        output_offset = 0
         table_total = len(inputs.tables)
         if table_total:
             await context.progress("Stacking tables…", current=0, total=table_total)
-        for source_index, table in enumerate(inputs.tables, start=1):
+        for input_index, table in enumerate(inputs.tables):
+            source_index = input_index + 1
             if table_total > 1:
                 await context.progress(
                     f"Stacking table {source_index} of {table_total}",
                     current=source_index,
                     total=table_total,
                 )
+            if len(table.rows) > 0:
+                lineage_mappings.append(
+                    PortIdentityLineage(
+                        input_port="tables",
+                        input_index=input_index,
+                        item_kind="row",
+                        output_offset=output_offset,
+                        source_offset=0,
+                        count=len(table.rows),
+                    )
+                )
+                output_offset += len(table.rows)
             for raw_row in table.rows:
                 row: dict[str, TableValue] = {}
                 if config.add_source_index:
@@ -128,4 +144,7 @@ class ConcatTablesNode(Node[ConcatTablesConfig, ConcatTablesInput, ConcatTablesO
                     row[col_id] = raw_row.get(col_id)
                 out_rows.append(row)
 
+        context.record_lineage(
+            "table", output_kind="row", mappings=lineage_mappings
+        )
         return ConcatTablesOutput(table=Table(columns=out_columns, rows=out_rows))

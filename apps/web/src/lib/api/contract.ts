@@ -60,7 +60,16 @@ export type GeoRenderCategorizedPointStyle =
 export type GeoRenderRasterStyle = Schemas["GeoRasterStyle"];
 export type GeoRenderLayer = Schemas["GeoRenderLayerResponse"];
 export type GeoRenderDescriptor = Schemas["GeoRenderResponse"];
+export type GeoExactFeature = Schemas["GeoExactFeatureResponse"];
 export type GeoFeatureQuery = Schemas["GeoFeatureQueryResponse"];
+export type LineageItemLocator = Schemas["LineageItemLocatorModel"];
+export type ResolveLineageRequest = Schemas["ResolveLineageRequest"];
+export type ResolvedLineageMatch = Schemas["ResolvedLineageMatchResponse"];
+export type ResolvedLineageTarget = Schemas["ResolvedLineageTargetResponse"];
+export type ResolveLineageResponse = Schemas["ResolveLineageResponse"];
+export type RelatedLineageRequest = Schemas["RelatedLineageRequest"];
+export type RelatedLineageArtifact = Schemas["RelatedLineageArtifactResponse"];
+export type RelatedLineageResponse = Schemas["RelatedLineageResponse"];
 
 // --- Graph documents -------------------------------------------------------
 // A Graph is the unit of authoring. It always lives inside a Project, so a

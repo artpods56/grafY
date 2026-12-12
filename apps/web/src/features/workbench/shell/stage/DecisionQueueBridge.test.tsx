@@ -559,17 +559,12 @@ function mockLookup() {
   });
 }
 
-/** The runner menu Base UI draws in a portal, outside the mounted tree. */
-function openLookup(container: ParentNode): Promise<void> {
-  return click(container, "Lookup");
-}
-
-async function runLookup(container: ParentNode, title: string): Promise<void> {
-  await openLookup(container);
-  const item = document.body.querySelector<HTMLElement>(
-    `[data-live-tool-node='${title}']`,
+/** The one lookup step is a header button named after it, not a menu. */
+async function runLookup(container: ParentNode, nodeId: string): Promise<void> {
+  const item = container.querySelector<HTMLElement>(
+    `[data-live-tool-node='${nodeId}']`,
   );
-  if (!item) throw new Error(`the lookup menu has no ${title}`);
+  if (!item) throw new Error(`the header offers no ${nodeId}`);
   await React.act(async () => {
     item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -581,12 +576,13 @@ describe("DecisionQueueBridge lookup", () => {
     mockLookup();
     const { container } = mount({ liveGraph });
     await settle(() => text(container).includes("Alpha"));
-    // Auto-select lands on Alpha immediately, so Lookup is ready on arrival.
-    expect(
-      container.querySelector("[data-live-tool-menu]")?.textContent,
-    ).toContain("Lookup");
+    // Auto-select lands on Alpha immediately, so the lookup is ready on
+    // arrival, named after its step.
+    const offered = container.querySelector("[data-live-tool-menu]");
+    expect(offered?.textContent).toContain("Place-name lookup");
+    expect(offered?.getAttribute("title")).toContain("Search nearby");
 
-    // Switching to an empty filter clears the selection and hides Lookup.
+    // Switching to an empty filter clears the selection and hides the lookup.
     const verifiedChip = container.querySelector<HTMLButtonElement>(
       "[data-decision-filter='verified']",
     );
@@ -626,6 +622,9 @@ describe("DecisionQueueBridge lookup", () => {
       arguments: [{ to_port: "query", value: { artifact_id: "dec-new" } }],
       config_overrides: { lon: 1, lat: 2 },
     });
+    // No radius rides along: the queue draws no ring, and the step keeps its
+    // own configured distance.
+    expect(body?.config_overrides).not.toHaveProperty("radius_km");
   });
 
   it("shows what it found and uses the first match as the pin", async () => {

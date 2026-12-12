@@ -520,7 +520,7 @@ export function TiffTextArtifact({
           canStartRun={liveTools.canStartRun}
           label={
             selection?.kind === "tiff-regions-subset"
-              ? `Run on ${selection.regionCount} ${selection.regionCount === 1 ? "region" : "regions"}`
+              ? `${selection.regionCount} ${selection.regionCount === 1 ? "region" : "regions"}`
               : undefined
           }
           preview={preview}

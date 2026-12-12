@@ -1,5 +1,7 @@
+import json
 from collections.abc import Sequence
 from hashlib import sha256
+from typing import cast
 from uuid import UUID
 
 from grafy_core.artifact_collections import (
@@ -138,7 +140,12 @@ class ArtifactGeoTileService:
                 f"Could not load feature {feature_index} from artifact {artifact.id}"
             ) from exc
 
-    async def load_feature_geojson(self, artifact: ArtifactObject) -> bytes:
+    async def load_feature_geojson(
+        self,
+        artifact: ArtifactObject,
+        *,
+        include_indices: bool = False,
+    ) -> bytes:
         """The stored features of one collection, as the GeoJSON a map draws."""
         if (
             artifact.artifact_type != GEO_FEATURE_COLLECTION_ARTIFACT_TYPE
@@ -174,7 +181,23 @@ class ArtifactGeoTileService:
             raise ArtifactContentUnavailableError(
                 f"Could not load the features of artifact {artifact.id}"
             ) from exc
-        return loaded.content
+        if not include_indices:
+            return loaded.content
+        features: list[dict[str, object]] = []
+        for idx, feature in enumerate(loaded.payload.features):
+            raw_props = feature.get("properties")
+            props: dict[str, object] = (
+                dict(cast(dict[str, object], raw_props))
+                if isinstance(raw_props, dict)
+                else {}
+            )
+            props["__grafy_feature_index"] = idx
+            features.append({**feature, "properties": props})
+        return json.dumps(
+            {"type": "FeatureCollection", "features": features},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
 
     async def load_raster_tilejson(
         self,

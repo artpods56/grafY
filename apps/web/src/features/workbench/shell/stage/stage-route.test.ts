@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { hrefWithParams } from "@/lib/url/history-param";
 
+import { reduceStage } from "./stage-layout-reducer";
 import {
   parseStageUrl,
   planStageUrlWrite,
@@ -288,6 +289,65 @@ describe("parseStageUrl", () => {
     expect(url.searchParams.get("graph")).toBe("g1");
     expect(url.searchParams.get("pane")).toBe("node:n");
     expect(parseApplied(opened)).toEqual(parseStageUrl(params("pane=node:n")));
+  });
+});
+
+describe("serializeStageUrl with a chooser pane", () => {
+  function split(view: StageView, paneId: string, axis: "row" | "col") {
+    const state = reduceStage(
+      { view, lastView: null },
+      {
+        kind: "split_pane",
+        targetPaneId: paneId,
+        axis,
+        newSource: {
+          kind: "chooser",
+          originPaneId: paneId,
+          originArtifactId: "artifact-1",
+        },
+        newPaneId: `chooser-${paneId}`,
+        splitId: `split-${paneId}`,
+      },
+      () => {},
+    );
+    if (!state.view) throw new Error("split closed the stage");
+    return state.view;
+  }
+
+  it("leaves the URL showing only the real panes", () => {
+    const single = parseStageUrl(params("pane=card:a"));
+    if (!single) throw new Error("no view");
+    const withChooser = split(single, "p0", "row");
+    expect(Object.keys(withChooser.panes)).toHaveLength(2);
+    expect(serializeStageUrl(withChooser)).toEqual(serializeStageUrl(single));
+    expect(apply(START, withChooser)).toBe(apply(START, single));
+    expect(apply(START, withChooser)).not.toContain("chooser");
+
+    const three = parseStageUrl(
+      params("pane=card:a,node:b,card:c&layout=c(0,r(1,2))"),
+    );
+    if (!three) throw new Error("no view");
+    // A chooser inside a nested split collapses its parent split away.
+    const nested = split(three, "p1", "col");
+    expect(serializeStageUrl(nested)).toEqual(serializeStageUrl(three));
+    expect(parseApplied(apply(START, nested))).toEqual(three);
+  });
+
+  it("closes the URL when every pane left is a chooser", () => {
+    const single = parseStageUrl(params("pane=card:a"));
+    if (!single) throw new Error("no view");
+    const lone: StageView = {
+      ...single,
+      panes: { p0: { id: "p0", source: { kind: "chooser" } } },
+    };
+    expect(serializeStageUrl(lone)).toEqual(serializeStageUrl(null));
+  });
+
+  it("drops a chooser from a review's extra panes", () => {
+    const review = parseStageUrl(params("review=n1&output=out&extra=card:a"));
+    if (!review) throw new Error("no view");
+    const withChooser = split(review, "p2", "row");
+    expect(serializeStageUrl(withChooser).extra).toBe("card:a");
   });
 });
 

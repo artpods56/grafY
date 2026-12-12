@@ -1461,3 +1461,251 @@ describe("GIS map artifact rendering", () => {
     await act(async () => root.unmount());
   });
 });
+
+describe("Table record lineage in a Stage pane", () => {
+  const COLUMNS: TablePage["columns"] = [
+    { id: "place", title: "Place", value_type: "text" },
+  ];
+
+  function pageAt(offset: number, limit: number, total = 120): TablePage {
+    const count = Math.max(0, Math.min(limit, total - offset));
+    return {
+      columns: COLUMNS,
+      rows: Array.from({ length: count }, (_, position) => ({
+        place: {
+          display: `Place ${offset + position}`,
+          truncated: false,
+          original_length: null,
+        },
+      })),
+      offset,
+      limit,
+      total_rows: total,
+      column_offset: 0,
+      column_limit: 25,
+      total_columns: 1,
+    };
+  }
+
+  function stubTableFetch() {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), "http://test.local");
+        if (url.pathname.endsWith("/table/schema")) {
+          return Promise.resolve(
+            jsonResponse({ columns: COLUMNS, total_rows: 120 }),
+          );
+        }
+        if (url.pathname.endsWith("/table/query")) {
+          const body = JSON.parse(String(init?.body)) as {
+            filter_row_indices?: number[];
+            offset: number;
+            limit: number;
+          };
+          const indices = body.filter_row_indices ?? [];
+          return Promise.resolve(
+            jsonResponse({
+              ...pageAt(0, body.limit, indices.length),
+              rows: indices.map((index) => ({
+                place: {
+                  display: `Place ${index}`,
+                  truncated: false,
+                  original_length: null,
+                },
+              })),
+              row_indices: indices,
+              highlighted_row_indices: indices,
+            }),
+          );
+        }
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const limit = Number(url.searchParams.get("limit") ?? 50);
+        return Promise.resolve(jsonResponse(pageAt(offset, limit)));
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  function stageInteraction(
+    overrides: Partial<ArtifactViewerInteractionContext> = {},
+  ): ArtifactViewerInteractionContext {
+    return {
+      outgoingFields: [],
+      selection: { kind: "key-selection", items: [] },
+      incoming: [],
+      onFieldsChange: vi.fn(),
+      onSelectionChange: vi.fn(),
+      onActivityChange: vi.fn(),
+      onLineageSelectionChange: vi.fn(),
+      lineageIncoming: null,
+      ...overrides,
+    };
+  }
+
+  function lineage(
+    syncMode: "follow" | "filter" | "pinned",
+    rowIndices: number[],
+  ): ArtifactViewerInteractionContext["lineageIncoming"] {
+    return {
+      syncMode,
+      sourcePaneId: "pane-map",
+      status: "resolved",
+      relationship: "upstream",
+      rowIndices,
+      featureMatches: [],
+      regionIndices: [],
+    };
+  }
+
+  async function mountTable(interaction: ArtifactViewerInteractionContext) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const render = async (next: ArtifactViewerInteractionContext) => {
+      await act(async () => {
+        root.render(
+          createElement(
+            SWRConfig,
+            {
+              value: { provider: () => new Map(), shouldRetryOnError: false },
+            },
+            createElement(TableArtifactRenderer, {
+              artifact: TABLE_ARTIFACT,
+              mode: "table",
+              interaction: next,
+            }),
+          ),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    await render(interaction);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return {
+      container,
+      render,
+      async unmount() {
+        await act(async () => root.unmount());
+        container.remove();
+      },
+    };
+  }
+
+  async function settle() {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  }
+
+  it("publishes a clicked row by index without reading its cells", async () => {
+    const fetchMock = stubTableFetch();
+    const onLineageSelectionChange = vi.fn();
+    const onSelectionChange = vi.fn();
+    const view = await mountTable(
+      stageInteraction({ onLineageSelectionChange, onSelectionChange }),
+    );
+    const row = view.container.querySelector<HTMLElement>(
+      'tr[data-row-index="4"]',
+    );
+    if (!row) throw new Error("Missing row 4");
+    await act(async () => row.click());
+
+    expect(onLineageSelectionChange).toHaveBeenCalledWith({
+      artifactId: "table-artifact",
+      items: [{ kind: "row", index: 4 }],
+    });
+    expect(onSelectionChange).toHaveBeenCalledWith({
+      kind: "key-selection",
+      items: [{ values: {}, sourceIndex: 4 }],
+    });
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes("/table/cell"),
+      ),
+    ).toBe(false);
+    await view.unmount();
+  });
+
+  it("asks only for the linked rows in Filter", async () => {
+    const fetchMock = stubTableFetch();
+    const view = await mountTable(
+      stageInteraction({ lineageIncoming: lineage("filter", [3, 81]) }),
+    );
+    await settle();
+    const queryCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes("/table/query"),
+    );
+    expect(JSON.parse(String(queryCall?.[1]?.body))).toMatchObject({
+      filter_row_indices: [3, 81],
+      highlight_row_indices: [3, 81],
+      offset: 0,
+    });
+    expect(
+      [...view.container.querySelectorAll("tbody tr[data-row-index]")].map(
+        (row) => row.getAttribute("data-row-index"),
+      ),
+    ).toEqual(["3", "81"]);
+    await view.unmount();
+  });
+
+  it("turns to a followed row's page once and marks it with no extra query", async () => {
+    const fetchMock = stubTableFetch();
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const view = await mountTable(stageInteraction());
+      await view.render(
+        stageInteraction({ lineageIncoming: lineage("follow", [75]) }),
+      );
+      await settle();
+
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/table/query"),
+        ),
+      ).toBe(false);
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("offset=50"),
+        ),
+      ).toBe(true);
+      const row = view.container.querySelector('tr[data-row-index="75"]');
+      expect(row).not.toBeNull();
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+
+      // The same match again leaves a person's own paging alone.
+      const pageCalls = fetchMock.mock.calls.length;
+      await view.render(
+        stageInteraction({ lineageIncoming: lineage("follow", [75]) }),
+      );
+      await settle();
+      expect(fetchMock.mock.calls.length).toBe(pageCalls);
+      await view.unmount();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("marks a pinned row without turning the page", async () => {
+    const fetchMock = stubTableFetch();
+    const view = await mountTable(
+      stageInteraction({ lineageIncoming: lineage("pinned", [2, 75]) }),
+    );
+    await settle();
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes("offset=50"),
+      ),
+    ).toBe(false);
+    const marked = view.container.querySelector('tr[data-row-index="2"]');
+    const plain = view.container.querySelector('tr[data-row-index="3"]');
+    expect(marked?.className).not.toBe(plain?.className);
+    await view.unmount();
+  });
+});

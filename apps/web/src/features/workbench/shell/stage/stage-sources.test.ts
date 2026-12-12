@@ -15,6 +15,8 @@ import {
   findDecisionNodeForTableSource,
   GEO_MAP_DOCUMENT_TYPE_ID,
   isMapPaneSource,
+  resolveStagePaneArtifactId,
+  stageGraphArtifactIds,
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage-sources";
@@ -598,5 +600,105 @@ describe("findDecisionNodeForTableSource", () => {
         { nodes: [DECISION, TABLE], edges: [into] },
       ),
     ).toBeNull();
+  });
+});
+
+describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
+  const tableRef = {
+    artifact_id: "table-1",
+    artifact_type: "table.data",
+    schema_version: 1,
+  };
+  const producer: WorkflowNode = {
+    id: "match",
+    position: { x: 0, y: 0 },
+    data: {
+      ...createWorkflowNodeData(
+        nodeSpecFixture({
+          operator_id: "table.match_places",
+          outputs: [port("matches", "output", "table.data")],
+        }),
+      ),
+      run: {
+        node_id: "match",
+        status: "succeeded",
+        error: null,
+        result_fingerprint: "fp",
+        created_at: null,
+        outputs: [
+          {
+            port: "matches",
+            kind: "single",
+            artifacts: [
+              {
+                artifact_id: "matches-1",
+                artifact_type: "table.data",
+                schema_version: 1,
+                content_hash: null,
+              },
+            ],
+            value: {
+              artifact_id: "matches-1",
+              artifact_type: "table.data",
+              schema_version: 1,
+            },
+          },
+        ],
+      },
+    },
+  };
+  const card: ArtifactViewerNode = {
+    id: "card-1",
+    position: { x: 0, y: 0 },
+    data: {
+      layout: null,
+      mode: null,
+      title: "Register",
+      artifactRef: tableRef,
+    },
+  };
+  const graph = { nodes: [producer], viewers: [card], viewerEdges: [] };
+
+  it("reads each pane's artifact from what the Graph already holds", () => {
+    expect(
+      resolveStagePaneArtifactId({ kind: "card", cardId: "card-1" }, graph),
+    ).toBe("table-1");
+    expect(
+      resolveStagePaneArtifactId(
+        { kind: "output", nodeId: "match", port: "matches" },
+        graph,
+      ),
+    ).toBe("matches-1");
+    expect(
+      resolveStagePaneArtifactId(
+        { kind: "artifact", ref: { ...tableRef, artifact_id: "lib-1" } },
+        graph,
+      ),
+    ).toBe("lib-1");
+  });
+
+  it("names no artifact for history, steps, queues and missing cards", () => {
+    expect(
+      resolveStagePaneArtifactId(
+        { kind: "output", nodeId: "match", port: "matches", historyId: "h" },
+        graph,
+      ),
+    ).toBeNull();
+    expect(
+      resolveStagePaneArtifactId({ kind: "node", nodeId: "match" }, graph),
+    ).toBeNull();
+    expect(
+      resolveStagePaneArtifactId(
+        { kind: "decision-queue", nodeId: "match" },
+        graph,
+      ),
+    ).toBeNull();
+    expect(
+      resolveStagePaneArtifactId({ kind: "card", cardId: "gone" }, graph),
+    ).toBeNull();
+  });
+
+  it("lists every output and card artifact once", () => {
+    expect(stageGraphArtifactIds(graph)).toEqual(["matches-1", "table-1"]);
   });
 });

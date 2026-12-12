@@ -1,17 +1,19 @@
 """Nodes that turn detected label boxes into place names and a places table."""
 
 from typing import Annotated, final, override
+from uuid import UUID
 
 from pydantic import Field
 
 from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
+from grafy_core.lineage import PortExplicitLineage
 from grafy_core.nodes import Node, NodeExecutionContext, Plugs
 from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
 
 from grafy_plugin_map_toponyms.declaration import MAP_TOPONYMS
 from grafy_plugin_map_toponyms.label_spans import (
-    filter_readings,
-    places_table,
+    filter_readings_with_indices,
+    places_table_with_indices,
     prepare_labels,
 )
 from grafy_plugin_map_toponyms.tiff_recognition import TiffRecognizedText
@@ -159,15 +161,27 @@ class FilterReadingsNode(
         /,
     ) -> FilterReadingsOutput:
         recognized = inputs.text
+        regions, pairs = filter_readings_with_indices(
+            recognized.regions,
+            min_confidence=config.min_confidence,
+            min_letters=config.min_letters,
+        )
+        context.record_lineage(
+            "text",
+            output_kind="region",
+            mappings=[
+                PortExplicitLineage(
+                    input_port="text",
+                    item_kind="region",
+                    pairs=tuple(pairs),
+                )
+            ],
+        )
         return FilterReadingsOutput(
             text=TiffRecognizedText(
                 source=recognized.source,
                 window=recognized.window,
-                regions=filter_readings(
-                    recognized.regions,
-                    min_confidence=config.min_confidence,
-                    min_letters=config.min_letters,
-                ),
+                regions=regions,
             )
         )
 
@@ -197,7 +211,19 @@ class PlacesTableNode(Node[NoConfig, PlacesTableInput, PlacesTableOutput]):
         inputs: PlacesTableInput,
         /,
     ) -> PlacesTableOutput:
-        return PlacesTableOutput(places=places_table(inputs.text))
+        places, pairs = places_table_with_indices(inputs.text)
+        context.record_lineage(
+            "places",
+            output_kind="row",
+            mappings=[
+                PortExplicitLineage(
+                    input_port="text",
+                    item_kind="region",
+                    pairs=tuple(pairs),
+                )
+            ],
+        )
+        return PlacesTableOutput(places=places)
 
 
 class CollectMapPlacesInput(NodeInput):
@@ -223,10 +249,25 @@ class CollectMapPlacesNode(Node[NoConfig, CollectMapPlacesInput, PlacesTableOutp
         inputs: CollectMapPlacesInput,
         /,
     ) -> PlacesTableOutput:
-        sheets = [
-            (reading.source.artifact_id, places_table(reading))
-            for reading in inputs.readings
-        ]
+        sheets: list[tuple[UUID, Table]] = []
+        lineage_mappings: list[PortExplicitLineage] = []
+        row_offset = 0
+        for sheet_idx, reading in enumerate(inputs.readings):
+            sheet, pairs = places_table_with_indices(reading)
+            shifted_pairs = tuple(
+                (out_row_idx + row_offset, src_region_idx)
+                for out_row_idx, src_region_idx in pairs
+            )
+            lineage_mappings.append(
+                PortExplicitLineage(
+                    input_port="readings",
+                    input_index=sheet_idx,
+                    item_kind="region",
+                    pairs=shifted_pairs,
+                )
+            )
+            sheets.append((reading.source.artifact_id, sheet))
+            row_offset += len(sheet.rows)
         columns = [
             *sheets[0][1].columns,
             TableColumn(
@@ -239,4 +280,7 @@ class CollectMapPlacesNode(Node[NoConfig, CollectMapPlacesInput, PlacesTableOutp
         for artifact_id, sheet in sheets:
             source_id = str(artifact_id)
             rows.extend({**row, "source_artifact_id": source_id} for row in sheet.rows)
+        context.record_lineage(
+            "places", output_kind="row", mappings=lineage_mappings
+        )
         return PlacesTableOutput(places=Table(columns=columns, rows=rows))

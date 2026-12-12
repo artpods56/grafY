@@ -1,0 +1,330 @@
+import * as React from "react";
+
+import { resolveArtifactLineage } from "@/lib/api";
+
+import {
+  EMPTY_ARTIFACT_KEY_SELECTION,
+  type ArtifactKeySelection,
+  type ArtifactLineageIncoming,
+  type ArtifactLineageSelection,
+  type ArtifactViewerInteractionContext,
+  type PaneSyncMode,
+} from "../artifact-interactions";
+import {
+  convertResolvedTarget,
+  incomingLineageForPane,
+  INITIAL_STAGE_LINEAGE_STATE,
+  lineageTargetArtifactIds,
+  reduceStageLineage,
+  resolvedLineageForPane,
+  syncModeForPane,
+  type StageLineagePane,
+} from "./stage-lineage-reducer";
+
+/** How far the backend walks the lineage DAG; the service's own default. */
+const LINEAGE_MAX_HOPS = 8;
+/** The graph bound a resolve sends, so a large Graph keeps the body small. */
+export const MAX_GRAPH_ARTIFACT_IDS = 256;
+
+export interface UseStageLineageLinksOptions {
+  readonly workspaceId: string;
+  /** Every open Stage pane, with the artifact it draws when that is known. */
+  readonly openPanes: readonly StageLineagePane[];
+  /** The materialized artifacts of the open Graph, bounding discovery. */
+  readonly graphArtifactIds: readonly string[];
+}
+
+export interface StageLineageLinks {
+  syncModeFor(paneId: string): PaneSyncMode;
+  setSyncMode(paneId: string, mode: PaneSyncMode): void;
+  publishSelection(
+    paneId: string,
+    selection: ArtifactLineageSelection | null,
+  ): void;
+  incomingFor(
+    paneId: string,
+    artifactId: string | null,
+  ): ArtifactLineageIncoming | null;
+  mergeInteraction(
+    paneId: string,
+    artifactId: string | null,
+    manual?: ArtifactViewerInteractionContext,
+  ): ArtifactViewerInteractionContext | undefined;
+}
+
+function ignore(): void {}
+
+function sameIncoming(
+  left: ArtifactLineageIncoming | null,
+  right: ArtifactLineageIncoming | null,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.syncMode === right.syncMode &&
+    left.sourcePaneId === right.sourcePaneId &&
+    left.status === right.status &&
+    left.relationship === right.relationship &&
+    left.rowIndices === right.rowIndices &&
+    left.featureMatches === right.featureMatches &&
+    left.regionIndices === right.regionIndices
+  );
+}
+
+interface MergedEntry {
+  readonly manual: ArtifactViewerInteractionContext | undefined;
+  readonly artifactId: string;
+  readonly incoming: ArtifactLineageIncoming | null;
+  readonly selection: ArtifactKeySelection;
+  readonly merged: ArtifactViewerInteractionContext;
+}
+
+/**
+ * Brushing and linking across Stage panes through backend record lineage
+ * (ADR 0031). It holds the session's sync modes, resolves the publishing
+ * pane's selection onto the listening panes' artifacts, and hands each pane an
+ * interaction context that keeps any manual selection link it already had.
+ */
+export function useStageLineageLinks({
+  workspaceId,
+  openPanes,
+  graphArtifactIds,
+}: UseStageLineageLinksOptions): StageLineageLinks {
+  const [state, dispatch] = React.useReducer(
+    reduceStageLineage,
+    INITIAL_STAGE_LINEAGE_STATE,
+  );
+
+  // Each pane keeps one callback and one context object for as long as what
+  // it shows is unchanged: a viewer reacts to a new context by publishing its
+  // fields and activity again, which would loop through the Workbench.
+  const lineageCallbacks = React.useRef(
+    new Map<string, (selection: ArtifactLineageSelection | null) => void>(),
+  );
+  const merged = React.useRef(new Map<string, MergedEntry>());
+
+  const openPaneKey = openPanes.map((pane) => pane.paneId).join("\u0000");
+  React.useEffect(() => {
+    const openPaneIds = openPaneKey ? openPaneKey.split("\u0000") : [];
+    const open = new Set(openPaneIds);
+    for (const cache of [lineageCallbacks.current, merged.current]) {
+      for (const paneId of cache.keys()) {
+        if (!open.has(paneId)) cache.delete(paneId);
+      }
+    }
+    dispatch({ type: "prune_panes", openPaneIds });
+  }, [openPaneKey]);
+
+  // What each pane drew last time, so a pane that moves to another artifact
+  // drops the pin and the selection it held on the old one.
+  const paneArtifacts = React.useRef(new Map<string, string | null>());
+  const paneArtifactKey = openPanes
+    .map((pane) => `${pane.paneId}\u0001${pane.artifactId ?? ""}`)
+    .join("\u0000");
+  React.useEffect(() => {
+    const seen = paneArtifacts.current;
+    const next = new Map<string, string | null>();
+    for (const entry of paneArtifactKey
+      ? paneArtifactKey.split("\u0000")
+      : []) {
+      const [paneId = "", artifactId = ""] = entry.split("\u0001");
+      const current = artifactId || null;
+      next.set(paneId, current);
+      if (seen.has(paneId) && seen.get(paneId) !== current) {
+        dispatch({ type: "pane_artifact_changed", paneId });
+      }
+    }
+    paneArtifacts.current = next;
+  }, [paneArtifactKey]);
+
+  const targetKey = lineageTargetArtifactIds(state, openPanes).join("\u0000");
+  const graphIds = React.useMemo(
+    () => [...new Set(graphArtifactIds)].slice(0, MAX_GRAPH_ARTIFACT_IDS),
+    [graphArtifactIds],
+  );
+  const graphKey = graphIds.join("\u0000");
+  const graphIdsRef = React.useRef(graphIds);
+  React.useEffect(() => {
+    graphIdsRef.current = graphIds;
+  }, [graphIds]);
+
+  const { activeSelection, activeSourcePaneId, requestSeq } = state;
+  React.useEffect(() => {
+    if (!activeSelection || !activeSourcePaneId || !targetKey) return;
+    const targetIds = targetKey.split("\u0000");
+    const controller = new AbortController();
+    const graph = new Set(graphKey ? graphIdsRef.current : []);
+    graph.add(activeSelection.artifactId);
+    for (const id of targetIds) graph.add(id);
+    resolveArtifactLineage(
+      workspaceId,
+      {
+        source_artifact_id: activeSelection.artifactId,
+        items: activeSelection.items.map((item) => ({
+          kind: item.kind,
+          ...(item.index !== undefined ? { index: item.index } : {}),
+          ...(item.id !== undefined ? { id: item.id } : {}),
+        })),
+        target_artifact_ids: targetIds,
+        graph_artifact_ids: [...graph].slice(0, MAX_GRAPH_ARTIFACT_IDS),
+        max_hops: LINEAGE_MAX_HOPS,
+      },
+      controller.signal,
+    ).then(
+      (response) => {
+        if (controller.signal.aborted) return;
+        const resolvedByArtifactId: Record<string, ArtifactLineageIncoming> =
+          {};
+        for (const [artifactId, target] of Object.entries(response.targets)) {
+          resolvedByArtifactId[artifactId] = convertResolvedTarget(
+            activeSourcePaneId,
+            target,
+          );
+        }
+        dispatch({
+          type: "resolution_received",
+          requestSeq,
+          resolvedByArtifactId,
+        });
+      },
+      () => {
+        // A failed resolve links nothing rather than leaving the previous
+        // selection's answer on screen.
+        if (controller.signal.aborted) return;
+        dispatch({
+          type: "resolution_received",
+          requestSeq,
+          resolvedByArtifactId: {},
+        });
+      },
+    );
+    return () => controller.abort();
+  }, [
+    activeSelection,
+    activeSourcePaneId,
+    graphKey,
+    requestSeq,
+    targetKey,
+    workspaceId,
+  ]);
+
+  const stateRef = React.useRef(state);
+  React.useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  const publishSelection = React.useCallback(
+    (paneId: string, selection: ArtifactLineageSelection | null) => {
+      dispatch({ type: "publish_selection", paneId, selection });
+    },
+    [],
+  );
+
+  const openPanesRef = React.useRef(openPanes);
+  React.useEffect(() => {
+    openPanesRef.current = openPanes;
+  }, [openPanes]);
+
+  const setSyncMode = React.useCallback(
+    (paneId: string, mode: PaneSyncMode) => {
+      const current = stateRef.current;
+      const artifactId =
+        openPanesRef.current.find((pane) => pane.paneId === paneId)
+          ?.artifactId ?? null;
+      // Pinning holds what the pane shows now: its pin if it had one, or the
+      // live answer for its artifact.
+      const snapshotIncoming =
+        mode === "pinned"
+          ? (incomingLineageForPane(current, paneId, artifactId) ??
+            resolvedLineageForPane(current, paneId, artifactId))
+          : null;
+      dispatch({ type: "set_sync_mode", paneId, mode, snapshotIncoming });
+    },
+    [],
+  );
+
+  const sourceSelection = React.useMemo<ArtifactKeySelection>(() => {
+    if (!activeSelection) return EMPTY_ARTIFACT_KEY_SELECTION;
+    const items = activeSelection.items.flatMap((item) =>
+      typeof item.index === "number"
+        ? [{ values: {}, sourceIndex: item.index }]
+        : [],
+    );
+    return items.length
+      ? { kind: "key-selection", items }
+      : EMPTY_ARTIFACT_KEY_SELECTION;
+  }, [activeSelection]);
+
+  return React.useMemo<StageLineageLinks>(() => {
+    const incomingFor = (paneId: string, artifactId: string | null) => {
+      const next = incomingLineageForPane(state, paneId, artifactId);
+      const previous = merged.current.get(paneId);
+      // The selector spreads a new object each call; hand back the one the
+      // pane already holds when nothing in it changed.
+      if (previous && sameIncoming(previous.incoming, next)) {
+        return previous.incoming;
+      }
+      return next;
+    };
+    return {
+      syncModeFor: (paneId) => syncModeForPane(state, paneId),
+      setSyncMode,
+      publishSelection,
+      incomingFor,
+      mergeInteraction(paneId, artifactId, manual) {
+        if (artifactId === null) return manual;
+        let onLineageSelectionChange = lineageCallbacks.current.get(paneId);
+        if (!onLineageSelectionChange) {
+          onLineageSelectionChange = (selection) =>
+            publishSelection(paneId, selection);
+          lineageCallbacks.current.set(paneId, onLineageSelectionChange);
+        }
+        const incoming = incomingFor(paneId, artifactId);
+        // Without a manual link, the publisher still shows its own row as
+        // selected; every other pane shows none.
+        const selection =
+          paneId === activeSourcePaneId &&
+          activeSelection?.artifactId === artifactId
+            ? sourceSelection
+            : EMPTY_ARTIFACT_KEY_SELECTION;
+        const previous = merged.current.get(paneId);
+        if (
+          previous &&
+          previous.manual === manual &&
+          previous.artifactId === artifactId &&
+          previous.incoming === incoming &&
+          (manual !== undefined || previous.selection === selection)
+        ) {
+          return previous.merged;
+        }
+        const context: ArtifactViewerInteractionContext = manual
+          ? { ...manual, lineageIncoming: incoming, onLineageSelectionChange }
+          : {
+              outgoingFields: [],
+              selection,
+              incoming: [],
+              onFieldsChange: ignore,
+              onSelectionChange: ignore,
+              onActivityChange: ignore,
+              lineageIncoming: incoming,
+              onLineageSelectionChange,
+            };
+        merged.current.set(paneId, {
+          manual,
+          artifactId,
+          incoming,
+          selection,
+          merged: context,
+        });
+        return context;
+      },
+    };
+  }, [
+    activeSelection,
+    activeSourcePaneId,
+    publishSelection,
+    setSyncMode,
+    sourceSelection,
+    state,
+  ]);
+}

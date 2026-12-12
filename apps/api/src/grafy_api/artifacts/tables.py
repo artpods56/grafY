@@ -185,6 +185,8 @@ class ArtifactTableService:
         *,
         filter_groups: list[TableExactMatchGroup],
         highlight_groups: list[TableExactMatchGroup],
+        filter_row_indices: list[int] | None = None,
+        highlight_row_indices: list[int] | None = None,
         offset: int,
         limit: int,
     ) -> TableQueryPage:
@@ -231,16 +233,28 @@ class ArtifactTableService:
                 f"{missing_fields!r}"
             )
 
+        filter_index_set = (
+            set(filter_row_indices) if filter_row_indices is not None else None
+        )
+        highlight_index_set = (
+            set(highlight_row_indices) if highlight_row_indices is not None else None
+        )
+
         matched: list[tuple[int, dict[str, TableValue]]] = []
         highlighted_indices: set[int] = set()
         for row_index, row in enumerate(table.rows):
+            if filter_index_set is not None and row_index not in filter_index_set:
+                continue
             if filter_groups and not all(
                 _table_row_matches_group(row, group) for group in filter_groups
             ):
                 continue
             matched.append((row_index, row))
-            if highlight_groups and any(
-                _table_row_matches_group(row, group) for group in highlight_groups
+            if (highlight_index_set is not None and row_index in highlight_index_set) or (
+                highlight_groups
+                and any(
+                    _table_row_matches_group(row, group) for group in highlight_groups
+                )
             ):
                 highlighted_indices.add(row_index)
 
