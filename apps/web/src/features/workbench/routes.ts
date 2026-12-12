@@ -38,6 +38,8 @@ export const STAGE_PANE_PARAM = "pane";
 export const STAGE_LAYOUT_PARAM = "layout";
 /** Panes beside Review's source and output (`?extra=`). */
 export const STAGE_EXTRA_PARAM = "extra";
+/** `?view=<id>`: a saved Named View of the open Graph, opened in the Stage. */
+export const STAGE_VIEW_PARAM = "view";
 
 /** One output of one step, and the 1-based item Review shows. */
 export interface ReviewAddress {

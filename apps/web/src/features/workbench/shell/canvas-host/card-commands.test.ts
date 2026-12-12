@@ -267,6 +267,7 @@ describe("useCardCommands", () => {
           surfaceById: {},
         },
         artifactViewers: {
+          views: [],
           nodes: [
             {
               id: "card",
@@ -340,6 +341,7 @@ describe("useCardCommands", () => {
         setArtifactEditor,
         duplicateArtifactCard,
         artifactViewers: {
+          views: [],
           nodes: [
             {
               id: "card",
@@ -377,6 +379,7 @@ describe("useCardCommands", () => {
       setArtifactEditor,
       duplicateArtifactCard,
       artifactViewers: {
+        views: [],
         nodes: [
           {
             id: "table-card",

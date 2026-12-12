@@ -37,6 +37,10 @@ export interface UseStageLineageLinksOptions {
 export interface StageLineageLinks {
   syncModeFor(paneId: string): PaneSyncMode;
   setSyncMode(paneId: string, mode: PaneSyncMode): void;
+  /** Every pane's chosen mode; a pane missing here follows. */
+  readonly paneModes: Readonly<Record<string, PaneSyncMode>>;
+  /** Replace every pane's mode at once, as opening a saved view does. */
+  applySyncModes(modes: Readonly<Record<string, PaneSyncMode>>): void;
   publishSelection(
     paneId: string,
     selection: ArtifactLineageSelection | null,
@@ -243,6 +247,13 @@ export function useStageLineageLinks({
     [],
   );
 
+  const applySyncModes = React.useCallback(
+    (modes: Readonly<Record<string, PaneSyncMode>>) => {
+      dispatch({ type: "apply_sync_modes", modes });
+    },
+    [],
+  );
+
   const sourceSelection = React.useMemo<ArtifactKeySelection>(() => {
     if (!activeSelection) return EMPTY_ARTIFACT_KEY_SELECTION;
     const items = activeSelection.items.flatMap((item) =>
@@ -269,6 +280,8 @@ export function useStageLineageLinks({
     return {
       syncModeFor: (paneId) => syncModeForPane(state, paneId),
       setSyncMode,
+      paneModes: state.syncModes,
+      applySyncModes,
       publishSelection,
       incomingFor,
       mergeInteraction(paneId, artifactId, manual) {
@@ -322,6 +335,7 @@ export function useStageLineageLinks({
   }, [
     activeSelection,
     activeSourcePaneId,
+    applySyncModes,
     publishSelection,
     setSyncMode,
     sourceSelection,

@@ -216,6 +216,7 @@ const libraryOrigin: AuthoredGraphOrigin = {
   conversion_path: [],
 };
 const presentation: NonNullable<SavedGraphDocument["presentation"]> = {
+  views: [],
   annotations: [
     {
       id: "note",
@@ -1108,6 +1109,7 @@ describe("cell document adapter", () => {
       agents: [],
     };
     const docPresentation: SavedGraphDocument["presentation"] = {
+      views: [],
       annotations: [],
       viewers: [
         {

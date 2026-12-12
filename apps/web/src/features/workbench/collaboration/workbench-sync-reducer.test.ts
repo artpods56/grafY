@@ -24,6 +24,7 @@ const GRAPH_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_GRAPH_ID = "66666666-6666-4666-8666-666666666666";
 
 const EMPTY_PRESENTATION = {
+  views: [],
   viewers: [],
   links: [],
   bindings: [],
@@ -785,6 +786,7 @@ describe("graph switching and the call stack", () => {
 
 describe("planRemoteCommandBatch", () => {
   const presentation = {
+    views: [],
     viewers: [
       {
         id: "viewer-1",

@@ -10,14 +10,22 @@ import {
 
 import {
   parseStageUrl,
+  parseStageViewId,
   planStageUrlWrite,
   serializeStageUrl,
+  stageUrlOpen,
 } from "./stage-route";
 import type { StageView } from "./stage-types";
+import type { SavedPresentationView } from "./stage-views-adapter";
 
 export interface StageRoute {
   /** The view the current query parses to, or null when Stage is closed. */
   readonly urlView: StageView | null;
+  /**
+   * The saved view `?view=` names, resolved or not. With `urlView` null it is
+   * a view that has not loaded yet or no longer exists.
+   */
+  readonly urlViewId: string | null;
   /** Opens (push), changes (replace), or closes (back, or replace on a loaded link). */
   readonly syncView: (next: StageView | null) => void;
   /** Clears Stage's params in place. A Graph switch uses this. */
@@ -33,7 +41,7 @@ type StageHistoryWriter = {
 };
 
 /**
- * Stage is open when `review`, `pane`, or a legacy `focus` parses, and a
+ * Stage is open when `view`, `review`, `pane`, or a legacy `focus` parses, and a
  * change from one of those to another has to stay on the same history entry.
  * `createHistoryParamWriter` watches a single param, so the choice itself is
  * `planStageUrlWrite` (the same push / replace / back rules) and the entry is
@@ -105,6 +113,7 @@ function createStageHistoryWriter(): StageHistoryWriter {
 
 export function useStageRoute(
   resolveLegacyFocusKind?: (id: string) => "card" | "node",
+  resolveSavedView?: (viewId: string) => SavedPresentationView | null,
 ): StageRoute {
   // Null outside the App Router, whatever the type says.
   const searchParams: URLSearchParams | null = useSearchParams();
@@ -114,8 +123,13 @@ export function useStageRoute(
       parseStageUrl(
         query ? new URLSearchParams(query) : null,
         resolveLegacyFocusKind,
+        resolveSavedView,
       ),
-    [query, resolveLegacyFocusKind],
+    [query, resolveLegacyFocusKind, resolveSavedView],
+  );
+  const urlViewId = React.useMemo(
+    () => parseStageViewId(query ? new URLSearchParams(query) : null),
+    [query],
   );
 
   const writerRef = React.useRef<StageHistoryWriter | null>(null);
@@ -140,7 +154,7 @@ export function useStageRoute(
 
   const dismiss = React.useCallback(() => {
     const href = window.location.href;
-    if (parseStageUrl(new URL(href).searchParams) === null) return;
+    if (!stageUrlOpen(new URL(href).searchParams)) return;
     window.history.replaceState(
       null,
       "",
@@ -155,5 +169,5 @@ export function useStageRoute(
     [],
   );
 
-  return { urlView, syncView, dismiss, ownsEntry };
+  return { urlView, urlViewId, syncView, dismiss, ownsEntry };
 }

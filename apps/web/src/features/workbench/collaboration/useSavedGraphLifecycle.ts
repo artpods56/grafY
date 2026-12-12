@@ -115,6 +115,7 @@ function presentationOf(graph: SavedGraph): GraphPresentation {
         links: [...presentation.links],
         bindings: [...presentation.bindings],
         annotations: [...presentation.annotations],
+        views: [...presentation.views],
       };
 }
 

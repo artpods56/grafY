@@ -98,6 +98,7 @@ def test_head_serializes_metadata_and_the_document_only(
         "links": [],
         "bindings": [],
         "annotations": [],
+        "views": [],
     }
 
 

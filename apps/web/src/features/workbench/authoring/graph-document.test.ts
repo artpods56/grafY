@@ -79,6 +79,7 @@ describe("authored graph document", () => {
           links: [],
           bindings: [],
           annotations: [],
+          views: [],
         },
       },
     });
@@ -172,6 +173,7 @@ describe("authored graph document", () => {
           },
         ],
         presentation: {
+          views: [],
           viewers: [],
           links: [],
           bindings: [],
@@ -267,6 +269,7 @@ describe("authored graph document", () => {
           links: [],
           bindings: [],
           annotations: [],
+          views: [],
         },
       },
     });
@@ -311,6 +314,7 @@ describe("authored graph document", () => {
         origins: [],
         agents: [],
         presentation: {
+          views: [],
           viewers: [],
           links: [],
           bindings: [],
@@ -895,6 +899,7 @@ describe("saved graph request presentation", () => {
         agents: [],
       },
       {
+        views: [],
         viewers: [viewer("artifact-viewer-1"), viewer("artifact-viewer-2")],
         links: [
           link("artifact-viewer-edge-1", "source", "artifact-viewer-1"),
@@ -925,6 +930,7 @@ describe("saved graph request presentation", () => {
         agents: [],
       },
       {
+        views: [],
         viewers: [viewer("artifact-viewer-1")],
         links: [
           link("artifact-viewer-edge-1", "source", "artifact-viewer-1"),
@@ -952,6 +958,7 @@ describe("saved graph request presentation", () => {
 
   it("keeps a presentation the document agrees with untouched", () => {
     const presentation: Presentation = {
+      views: [],
       viewers: [viewer("artifact-viewer-1")],
       links: [link("artifact-viewer-edge-1", "source", "artifact-viewer-1")],
       bindings: [],

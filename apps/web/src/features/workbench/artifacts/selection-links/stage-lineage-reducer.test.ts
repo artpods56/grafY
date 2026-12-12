@@ -175,6 +175,26 @@ describe("reduceStageLineage", () => {
     expect(pruned.resolvedByArtifactId).toEqual({});
   });
 
+  it("applies a saved view's modes whole and lets go of earlier pins", () => {
+    let state = withAnswer(published(), { "map-b": resolved() });
+    state = reduceStageLineage(state, {
+      type: "set_sync_mode",
+      paneId: "pane-b",
+      mode: "pinned",
+      snapshotIncoming: resolved(),
+    });
+    const modes = { "pane-x": "filter", "pane-y": "off" } as const;
+    const applied = reduceStageLineage(state, {
+      type: "apply_sync_modes",
+      modes,
+    });
+    expect(applied.syncModes).toEqual(modes);
+    expect(applied.syncModes).not.toBe(modes);
+    expect(applied.pinnedIncoming).toEqual({});
+    // The live selection is the publisher's business, not the view's.
+    expect(applied.activeSelection).toEqual(ROW_3);
+  });
+
   it("unpins a pane that moves to another artifact, so the old pin never leaks", () => {
     let state = withAnswer(published(), { "map-b": resolved() });
     state = reduceStageLineage(state, {

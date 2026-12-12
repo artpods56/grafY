@@ -153,6 +153,7 @@ function viewers(): ArtifactViewerCanvasState {
     data: { sourcePortName: COLLECTION_PORT },
   };
   return {
+    views: [],
     nodes: [card("card-fed-by-collection")],
     edges: [edge],
     bindings: [],
