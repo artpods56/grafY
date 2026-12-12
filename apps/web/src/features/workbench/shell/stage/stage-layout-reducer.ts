@@ -445,45 +445,38 @@ function swapPanes(
   );
 }
 
-function movePane(
-  state: StageState,
-  action: Extract<StageAction, { kind: "move_pane" }>,
-  exec: StageExec,
-): StageState {
-  const view = state.view;
-  const { sourcePaneId, target, splitId } = action;
-  if (!view || !view.panes[sourcePaneId]) return state;
-  if (!containsLeaf(view.root, sourcePaneId)) return state;
-  const leafCount = listLeafPaneIds(view.root).length;
-  if (leafCount <= 1) return state;
+/**
+ * Computes the split tree after moving `sourcePaneId` onto `target`, or null
+ * when the move is invalid or a no-op (e.g. already docked on that Stage edge).
+ * Shared by live drag-preview and committed `move_pane` so the preview always
+ * matches the exact post-drop layout.
+ */
+export function previewMovePaneRoot(
+  root: SplitNode,
+  sourcePaneId: string,
+  target: StageDropTarget,
+  splitId: string,
+): SplitNode | null {
+  if (!containsLeaf(root, sourcePaneId)) return null;
+  const leafCount = listLeafPaneIds(root).length;
+  if (leafCount <= 1) return null;
   if (target.kind === "pane") {
-    if (target.paneId === sourcePaneId || !view.panes[target.paneId]) {
-      return state;
+    if (target.paneId === sourcePaneId || !containsLeaf(root, target.paneId)) {
+      return null;
     }
-    if (!containsLeaf(view.root, target.paneId)) return state;
     if (target.zone === "center") {
-      return replaceView(
-        state,
-        {
-          ...view,
-          root: swapLeaves(view.root, sourcePaneId, target.paneId),
-          activePaneId: sourcePaneId,
-          maximizedPaneId: null,
-        },
-        exec,
-      );
+      return swapLeaves(root, sourcePaneId, target.paneId);
     }
   }
-  const rest = removeLeaf(view.root, sourcePaneId);
-  if (rest === null) return state;
+  const rest = removeLeaf(root, sourcePaneId);
+  if (rest === null) return null;
   const side = target.kind === "pane" ? target.zone : target.side;
-  if (side === "center") return state;
+  if (side === "center") return null;
   const placedFirst = side === "left" || side === "top";
-  if (target.kind === "root" && alreadyDocked(view.root, sourcePaneId, side)) {
-    return state;
+  if (target.kind === "root" && alreadyDocked(root, sourcePaneId, side)) {
+    return null;
   }
   const moved: SplitNode = { kind: "leaf", paneId: sourcePaneId };
-  let root: SplitNode;
   if (target.kind === "pane") {
     const placed = replaceLeaf(
       rest,
@@ -493,17 +486,28 @@ function movePane(
         paneId: target.paneId,
       }),
     );
-    if (!placed.found) return state;
-    root = placed.node;
-  } else {
-    root = dockSplit(
-      splitId,
-      side,
-      leafCount === 2 ? DEFAULT_SPLIT_RATIO : rootDockRatio(placedFirst),
-      moved,
-      rest,
-    );
+    return placed.found ? placed.node : null;
   }
+  return dockSplit(
+    splitId,
+    side,
+    leafCount === 2 ? DEFAULT_SPLIT_RATIO : rootDockRatio(placedFirst),
+    moved,
+    rest,
+  );
+}
+
+function movePane(
+  state: StageState,
+  action: Extract<StageAction, { kind: "move_pane" }>,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  const { sourcePaneId, target, splitId } = action;
+  if (!view || !view.panes[sourcePaneId]) return state;
+  if (target.kind === "pane" && !view.panes[target.paneId]) return state;
+  const root = previewMovePaneRoot(view.root, sourcePaneId, target, splitId);
+  if (root === null) return state;
   return replaceView(
     state,
     { ...view, root, activePaneId: sourcePaneId, maximizedPaneId: null },

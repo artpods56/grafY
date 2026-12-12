@@ -668,6 +668,78 @@ describe("SplitTreeRenderer pane drag", () => {
       ["a", "b", "c"].map((id) => paneCell(container, id).querySelector("p")),
     ).toEqual(before);
   });
+
+  it("previews the true post-drop layout live during drag and suppresses no-op root edges", () => {
+    const onMovePane = vi.fn();
+    // Three columns: a (50%), b (25%), c (25%) — same shape as 3 side-by-side panes.
+    const threeCols = viewOf(
+      split(
+        "outer",
+        "row",
+        leaf("a"),
+        split("inner", "row", leaf("b"), leaf("c")),
+      ),
+    );
+    const { container } = mount(
+      <SplitTreeRenderer {...draggable({ view: threeCols, onMovePane })} />,
+    );
+
+    // Drag middle pane `b` over the bottom band of right pane `c` (Move below).
+    const titleB = container.querySelector("[data-title='b']")!;
+    React.act(() => {
+      titleB.dispatchEvent(pointer("pointerdown", 500, 100));
+    });
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 520, 120));
+    });
+    // Pointer at (875, 520) is inside frozen `c` (x: 750..1000, y: 0..600) bottom 28% band,
+    // away from the outer 24px Stage edge.
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 875, 520));
+    });
+
+    const preview = container.querySelector<HTMLElement>(
+      "[data-stage-drop-preview]",
+    );
+    expect(preview?.textContent).toBe("Move below");
+    // Once `b` leaves the middle column, `c` and `b` share the full right 50% (not 25%!).
+    expect(preview?.style.left).toBe("50%");
+    expect(preview?.style.width).toBe("50%");
+    expect(preview?.style.top).toBe("50%");
+    expect(preview?.style.height).toBe("50%");
+    expect(paneCell(container, "c").style.width).toBe("calc(50% - 1px)");
+    expect(paneCell(container, "c").style.height).toBe("50%");
+    expect(paneCell(container, "b").style.width).toBe("calc(50% - 1px)");
+    expect(paneCell(container, "b").style.top).toBe("calc(50% + 1px)");
+
+    // Cancelling with Escape restores the original 3-column layout.
+    React.act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(container.querySelector("[data-stage-drop-preview]")).toBeNull();
+    expect(paneCell(container, "c").style.width).toBe("calc(25% - 1px)");
+    expect(paneCell(container, "c").style.height).toBe("100%");
+
+    // Dragging `a` (already docked full-left) onto Stage's outer left edge is a no-op: no preview.
+    const titleA = container.querySelector("[data-title='a']")!;
+    React.act(() => {
+      titleA.dispatchEvent(pointer("pointerdown", 200, 100));
+    });
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 8, 300));
+    });
+    expect(container.querySelector("[data-stage-drop-preview]")).toBeNull();
+    React.act(() => {
+      window.dispatchEvent(pointer("pointerup", 8, 300));
+    });
+    expect(onMovePane).not.toHaveBeenCalled();
+  });
 });
 
 describe("SplitTreeRenderer on compact", () => {

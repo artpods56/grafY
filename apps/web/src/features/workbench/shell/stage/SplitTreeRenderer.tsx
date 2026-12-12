@@ -25,6 +25,7 @@ import {
   clampRatio,
   DEFAULT_SPLIT_RATIO,
   listLeafPaneIds,
+  previewMovePaneRoot,
 } from "./stage-layout-reducer";
 import {
   MAX_SPLIT_RATIO,
@@ -472,6 +473,8 @@ const s = stylex.create({
   },
   hidden: { display: "none" },
   cellDragging: { opacity: 0.55, transform: "scale(0.985)" },
+  /** Dragged pane seated inside its live post-drop landing slot. */
+  cellDraggingLanding: { opacity: 0.35 },
   areaPaneDragging: { userSelect: "none", cursor: "grabbing" },
   // Where the dragged pane would land: one quiet box over the panes, never
   // taking a pointer event from the drag it follows.
@@ -660,13 +663,15 @@ export function SplitTreeRenderer({
   const hasCommittedLayoutRef = React.useRef(false);
   const prevLayoutKeyRef = React.useRef<string | null>(null);
 
+  const rootRef = React.useRef(view.root);
   const layoutRef = React.useRef(layout);
   const onMovePaneRef = React.useRef(onMovePane);
   React.useLayoutEffect(() => {
+    rootRef.current = view.root;
     layoutRef.current = layout;
     onMovePaneRef.current = onMovePane;
     paneDragRef.current = paneDrag;
-  }, [layout, onMovePane, paneDrag]);
+  }, [layout, onMovePane, paneDrag, view.root]);
   const dispatchPaneDrag = React.useCallback((action: PaneDragAction) => {
     const effects: PaneDragEffect[] = [];
     const prev = paneDragRef.current;
@@ -689,7 +694,9 @@ export function SplitTreeRenderer({
         return;
       }
       const area = areaRef.current?.getBoundingClientRect();
-      const preview = area
+      // Always hit-test against the frozen pre-drag layout so moving panes into
+      // their live preview slots never causes target oscillation.
+      const rawPreview = area
         ? resolveStageDropTarget({
             containerWidth: area.width,
             containerHeight: area.height,
@@ -699,6 +706,25 @@ export function SplitTreeRenderer({
             pointerY: event.clientY - area.top,
           })
         : null;
+      let preview = rawPreview;
+      if (rawPreview !== null) {
+        const nextRoot = previewMovePaneRoot(
+          rootRef.current,
+          current.paneId,
+          rawPreview.target,
+          "__drag_preview__",
+        );
+        if (nextRoot === null) {
+          preview = null;
+        } else {
+          const nextRect = layoutSplitTree(nextRoot).panes.find(
+            (entry) => entry.paneId === current.paneId,
+          )?.rect;
+          if (nextRect) {
+            preview = { ...rawPreview, previewRect: nextRect };
+          }
+        }
+      }
       // Past the press, the drag owns the pointer: no text selection, no pan.
       if (current.kind === "dragging") event.preventDefault();
       dispatchPaneDrag({
@@ -751,6 +777,27 @@ export function SplitTreeRenderer({
   );
   const draggedPaneId = paneDrag.kind === "dragging" ? paneDrag.paneId : null;
   const dropPreview = paneDrag.kind === "dragging" ? paneDrag.preview : null;
+  const previewRoot = React.useMemo(
+    () =>
+      draggedPaneId !== null && dropPreview !== null
+        ? previewMovePaneRoot(
+            view.root,
+            draggedPaneId,
+            dropPreview.target,
+            "__drag_preview__",
+          )
+        : null,
+    [draggedPaneId, dropPreview, view.root],
+  );
+  const displayLayout = React.useMemo(
+    () => (previewRoot ? layoutSplitTree(previewRoot) : layout),
+    [layout, previewRoot],
+  );
+  const displayRectByPaneId = React.useMemo(
+    () =>
+      new Map(displayLayout.panes.map((entry) => [entry.paneId, entry.rect])),
+    [displayLayout],
+  );
   const previewBox = stylex.props(
     s.dropPreview,
     dropPreview?.target.kind === "root" && s.dropPreviewRoot,
@@ -760,7 +807,10 @@ export function SplitTreeRenderer({
   const canBoth = paneCount === 2;
   const switcherValue = canBoth && compactBoth ? BOTH : (activeId ?? BOTH);
 
-  const layoutKey = `${compact ? (compactBoth ? "cb" : `c:${activeId ?? ""}`) : "d"}|${maximized ?? ""}|${layout.panes
+  const layoutKey = `${compact ? (compactBoth ? "cb" : `c:${activeId ?? ""}`) : "d"}|${maximized ?? ""}|${[
+    ...displayLayout.panes,
+  ]
+    .sort((left, right) => left.paneId.localeCompare(right.paneId))
     .map(
       ({ paneId, rect }) =>
         `${paneId}:${rect.x.toFixed(4)},${rect.y.toFixed(4)},${rect.w.toFixed(4)},${rect.h.toFixed(4)}`,
@@ -950,7 +1000,7 @@ export function SplitTreeRenderer({
     setDrag(null);
   };
 
-  const showDividers = !compact && maximized === null;
+  const showDividers = !compact && maximized === null && draggedPaneId === null;
 
   return (
     <div
@@ -1001,15 +1051,18 @@ export function SplitTreeRenderer({
         {layout.panes.map(({ paneId, rect }) => {
           const pane = view.panes[paneId];
           if (!pane) return null;
-          const box = boxFor(paneId, rect);
+          const shownRect = displayRectByPaneId.get(paneId) ?? rect;
+          const box = boxFor(paneId, shownRect);
           const isActive = paneId === activeId;
           const flowHighlighted = paneId === highlightedPaneId && box !== null;
           const dragging = paneId === draggedPaneId;
+          const landing = dragging && previewRoot !== null;
           const cell = stylex.props(
             s.cell,
             box === null && s.hidden,
             flowHighlighted && s.cellFlowHighlighted,
-            dragging && s.cellDragging,
+            dragging && !landing && s.cellDragging,
+            landing && s.cellDraggingLanding,
           );
           return (
             <div
