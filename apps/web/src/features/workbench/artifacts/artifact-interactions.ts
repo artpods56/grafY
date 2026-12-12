@@ -46,6 +46,45 @@ export interface ArtifactInteractionField {
   valueType: string;
 }
 
+/**
+ * How a Stage pane answers a selection made in another pane (ADR 0031). Session
+ * state only: it never enters the graph document.
+ */
+export type PaneSyncMode = "follow" | "filter" | "pinned" | "off";
+
+/** One selected item, addressed the way record lineage addresses it. */
+export interface ArtifactLineageSelectionItem {
+  readonly kind: "row" | "feature" | "region" | "page" | "item";
+  readonly index?: number;
+  readonly id?: string;
+}
+
+/** What a viewer selected, in the artifact it draws. */
+export interface ArtifactLineageSelection {
+  readonly artifactId: string;
+  readonly items: readonly ArtifactLineageSelectionItem[];
+}
+
+export interface ArtifactLineageFeatureMatch {
+  /** The leaf `geo.feature_collection` the feature index counts in. */
+  readonly artifactId: string;
+  readonly layerId: string | null;
+  readonly featureIndex: number;
+  readonly roles: readonly string[];
+}
+
+/** Another pane's selection, resolved through backend lineage onto this artifact. */
+export interface ArtifactLineageIncoming {
+  readonly syncMode: PaneSyncMode;
+  readonly sourcePaneId: string;
+  readonly status: "resolved" | "artifact_only" | "unrelated";
+  readonly relationship:
+    "self" | "downstream" | "upstream" | "sibling" | "unrelated";
+  readonly rowIndices: readonly number[];
+  readonly featureMatches: readonly ArtifactLineageFeatureMatch[];
+  readonly regionIndices: readonly number[];
+}
+
 export interface ArtifactViewerInteractionContext {
   outgoingFields: string[];
   selection: ArtifactKeySelection;
@@ -53,6 +92,12 @@ export interface ArtifactViewerInteractionContext {
   onFieldsChange: (fields: ArtifactInteractionField[]) => void;
   onSelectionChange: (selection: ArtifactKeySelection) => void;
   onActivityChange: (activity: ArtifactViewerActivity | null) => void;
+  /** A Stage pane's selection resolved by record lineage; absent on a canvas card. */
+  readonly lineageIncoming?: ArtifactLineageIncoming | null;
+  /** Publishes this viewer's exact item selection to the other Stage panes. */
+  readonly onLineageSelectionChange?: (
+    selection: ArtifactLineageSelection | null,
+  ) => void;
 }
 
 export const EMPTY_ARTIFACT_KEY_SELECTION: ArtifactKeySelection = {

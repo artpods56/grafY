@@ -99,9 +99,13 @@ export function serializeStageUrl(
   if (view.coordinator?.kind === "sequence-review") {
     return sequenceReviewParams(view, view.coordinator);
   }
-  const indexes = paneIndexes(view.root);
+  // A chooser pane is a question, not a view: a reload or a shared link opens
+  // the panes that show something, as if the chooser had never been split off.
+  const root = withoutChooserLeaves(view.root, view.panes);
+  if (root === null) return cleared();
+  const indexes = paneIndexes(root);
   const sources = sourcesInIndexOrder(view, indexes);
-  const layout = layoutParam(view.root, indexes);
+  const layout = layoutParam(root, indexes);
   return {
     ...cleared(),
     [STAGE_PANE_PARAM]: sources.length > 0 ? encodeSources(sources) : null,
@@ -268,6 +272,9 @@ function encodePaneSource(source: PaneSource): string {
       return `decision-queue:${encodePart(source.nodeId)}`;
     case "review-slot":
       return `review-slot:${source.role}`;
+    case "chooser":
+      // Never reached: serialization drops chooser panes before encoding.
+      return "";
     default: {
       const exhaustive: never = source;
       return exhaustive;
@@ -367,7 +374,9 @@ function extraSources(view: StageView): PaneSource[] {
   const sources: PaneSource[] = [];
   for (const paneId of leafPaneIds(view.root)) {
     const source = view.panes[paneId]?.source;
-    if (source && source.kind !== "review-slot") sources.push(source);
+    if (source && source.kind !== "review-slot" && source.kind !== "chooser") {
+      sources.push(source);
+    }
   }
   return sources;
 }
@@ -575,6 +584,25 @@ function sourcesInIndexOrder(
     if (source) ordered.push(source);
   }
   return ordered;
+}
+
+/**
+ * The tree without its chooser leaves. A split that loses one side collapses
+ * into the side it keeps; null when every pane is a chooser.
+ */
+function withoutChooserLeaves(
+  node: SplitNode,
+  panes: Readonly<Record<string, StagePane>>,
+): SplitNode | null {
+  if (node.kind === "leaf") {
+    return panes[node.paneId]?.source.kind === "chooser" ? null : node;
+  }
+  const first = withoutChooserLeaves(node.first, panes);
+  const second = withoutChooserLeaves(node.second, panes);
+  if (first === null) return second;
+  if (second === null) return first;
+  if (first === node.first && second === node.second) return node;
+  return { ...node, first, second };
 }
 
 function leafPaneIds(node: SplitNode): string[] {

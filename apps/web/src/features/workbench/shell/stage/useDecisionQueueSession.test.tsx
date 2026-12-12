@@ -220,7 +220,10 @@ describe("useDecisionQueueSession", () => {
     });
     const harness = await mount({ decisionsId: "dec-1" });
     const hydrated = harness.session();
-    expect(hydrated.radiusKm).toBe(15);
+    // Opening a queue draws no radius ring: the map stays a plain review map.
+    expect(hydrated.editOverlay).not.toBeNull();
+    expect(hydrated.editOverlay?.radiusKm).toBeNull();
+    expect(hydrated.editOverlay).not.toHaveProperty("onRadiusKmChange");
     expect(hydrated.filter).toBe("pending");
     expect(hydrated.visibleItems.map((item) => item.key)).toEqual(["b"]);
     expect(

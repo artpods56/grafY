@@ -5793,6 +5793,53 @@
         ],
         "type": "string"
       },
+      "LineageItemLocatorModel": {
+        "additionalProperties": false,
+        "description": "One item inside a source artifact: a 0-based index or a nonblank id.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index"
+          },
+          "kind": {
+            "enum": [
+              "row",
+              "feature",
+              "region",
+              "page",
+              "item"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LineageItemLocatorModel",
+        "type": "object"
+      },
       "MagicSegmentResponse": {
         "properties": {
           "offset": {
@@ -7931,6 +7978,112 @@
         "title": "RefreshNodeCommand",
         "type": "object"
       },
+      "RelatedLineageArtifactResponse": {
+        "properties": {
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_type": {
+            "title": "Artifact Type",
+            "type": "string"
+          },
+          "has_record_lineage": {
+            "title": "Has Record Lineage",
+            "type": "boolean"
+          },
+          "hops": {
+            "title": "Hops",
+            "type": "integer"
+          },
+          "relationship": {
+            "enum": [
+              "downstream",
+              "upstream",
+              "sibling"
+            ],
+            "title": "Relationship",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "via_input_ports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Via Input Ports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "artifact_type",
+          "relationship",
+          "hops",
+          "has_record_lineage"
+        ],
+        "title": "RelatedLineageArtifactResponse",
+        "type": "object"
+      },
+      "RelatedLineageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "candidate_artifact_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Candidate Artifact Ids",
+            "type": "array"
+          },
+          "max_hops": {
+            "default": 8,
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Max Hops",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifact_id"
+        ],
+        "title": "RelatedLineageRequest",
+        "type": "object"
+      },
+      "RelatedLineageResponse": {
+        "properties": {
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/RelatedLineageArtifactResponse"
+            },
+            "title": "Related",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "related"
+        ],
+        "title": "RelatedLineageResponse",
+        "type": "object"
+      },
       "RemoveAgentCommand": {
         "additionalProperties": false,
         "properties": {
@@ -8193,6 +8346,205 @@
           "feature"
         ],
         "title": "RequiresServiceFeatureResponse",
+        "type": "object"
+      },
+      "ResolveLineageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "graph_artifact_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Graph Artifact Ids",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LineageItemLocatorModel"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "max_hops": {
+            "default": 8,
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Max Hops",
+            "type": "integer"
+          },
+          "source_artifact_id": {
+            "format": "uuid",
+            "title": "Source Artifact Id",
+            "type": "string"
+          },
+          "target_artifact_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Target Artifact Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_artifact_id",
+          "items",
+          "target_artifact_ids"
+        ],
+        "title": "ResolveLineageRequest",
+        "type": "object"
+      },
+      "ResolveLineageResponse": {
+        "properties": {
+          "source_artifact_id": {
+            "format": "uuid",
+            "title": "Source Artifact Id",
+            "type": "string"
+          },
+          "targets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ResolvedLineageTargetResponse"
+            },
+            "title": "Targets",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source_artifact_id",
+          "targets"
+        ],
+        "title": "ResolveLineageResponse",
+        "type": "object"
+      },
+      "ResolvedLineageMatchResponse": {
+        "properties": {
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index"
+          },
+          "kind": {
+            "enum": [
+              "row",
+              "feature",
+              "region",
+              "page",
+              "item"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "layer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer Id"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "kind"
+        ],
+        "title": "ResolvedLineageMatchResponse",
+        "type": "object"
+      },
+      "ResolvedLineageTargetResponse": {
+        "properties": {
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_type": {
+            "title": "Artifact Type",
+            "type": "string"
+          },
+          "hops": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hops"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedLineageMatchResponse"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "relationship": {
+            "enum": [
+              "self",
+              "downstream",
+              "upstream",
+              "sibling",
+              "unrelated"
+            ],
+            "title": "Relationship",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "resolved",
+              "artifact_only",
+              "unrelated"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "artifact_type",
+          "status",
+          "relationship"
+        ],
+        "title": "ResolvedLineageTargetResponse",
         "type": "object"
       },
       "RunListResponse": {
@@ -9270,6 +9622,22 @@
             "title": "Filter Groups",
             "type": "array"
           },
+          "filter_row_indices": {
+            "anyOf": [
+              {
+                "items": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "maxItems": 5000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Row Indices"
+          },
           "highlight_groups": {
             "items": {
               "$ref": "#/components/schemas/TableExactMatchGroup"
@@ -9277,6 +9645,22 @@
             "maxItems": 8,
             "title": "Highlight Groups",
             "type": "array"
+          },
+          "highlight_row_indices": {
+            "anyOf": [
+              {
+                "items": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "maxItems": 5000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highlight Row Indices"
           },
           "limit": {
             "default": 50,
@@ -11582,6 +11966,170 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/artifacts/lineage/related": {
+      "post": {
+        "description": "Rank candidate artifacts by how they relate to the active artifact.",
+        "operationId": "get_related_artifact_lineage_v1_workspaces__workspace_id__artifacts_lineage_related_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelatedLineageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatedLineageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Artifact not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Artifact content is unavailable"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Related Artifact Lineage",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/artifacts/lineage/resolve": {
+      "post": {
+        "description": "Propagate selected items onto target artifacts across the graph (ADR 0031).",
+        "operationId": "resolve_artifact_lineage_v1_workspaces__workspace_id__artifacts_lineage_resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveLineageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveLineageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Source artifact not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchErrorResponse"
+                }
+              }
+            },
+            "description": "Artifact content is unavailable"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resolve Artifact Lineage",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/content": {
       "get": {
         "operationId": "get_artifact_content_v1_workspaces__workspace_id__artifacts__artifact_id__content_get",
@@ -13290,6 +13838,16 @@
               "format": "uuid",
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_indices",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Indices",
+              "type": "boolean"
             }
           }
         ],

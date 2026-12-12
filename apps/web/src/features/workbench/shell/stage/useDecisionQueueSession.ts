@@ -55,12 +55,9 @@ import {
 
 export type { DecisionQueueFilter, DecisionQueueCounts, DecisionQueueItem };
 
-export type DecisionQueueRadiusKm = null | 3 | 15 | 30;
-
 /** Stand-ins so the pure overlay builder is not handed ref-backed handlers. */
 const INERT_OVERLAY_CALLBACKS = {
   onToolModeChange: () => {},
-  onRadiusKmChange: () => {},
   onMoveOrDropPin: () => {},
   onPickCandidate: () => {},
 };
@@ -103,8 +100,6 @@ export interface UseDecisionQueueSessionResult {
   readonly setSearchQuery: (query: string) => void;
   readonly toolMode: GeoMapToolMode;
   readonly setToolMode: (mode: GeoMapToolMode) => void;
-  readonly radiusKm: DecisionQueueRadiusKm;
-  readonly setRadiusKm: (km: DecisionQueueRadiusKm) => void;
   readonly editOverlay: GeoMapEditOverlay | null;
   /**
    * Every decided record but the one in hand, so the companion map shows the
@@ -148,7 +143,6 @@ interface QueueUi {
   readonly filter: DecisionQueueFilter;
   readonly searchQuery: string;
   readonly toolMode: GeoMapToolMode;
-  readonly radiusKm: DecisionQueueRadiusKm | undefined;
 }
 
 interface QueueSession {
@@ -184,7 +178,6 @@ function initialUi(scope: string): QueueUi {
     filter: "pending",
     searchQuery: "",
     toolMode: "select",
-    radiusKm: undefined,
   };
 }
 
@@ -252,10 +245,6 @@ function withActiveKey(
     () => {},
   );
   return edit === session.edit ? session : { ...session, edit };
-}
-
-function isRadius(km: number | null): km is DecisionQueueRadiusKm {
-  return km === null || km === 3 || km === 15 || km === 30;
 }
 
 function payloadRecord(
@@ -403,9 +392,6 @@ export function useDecisionQueueSession(
     model.items,
     activeItem?.key ?? null,
   );
-  const radiusDefault: DecisionQueueRadiusKm =
-    config?.lonColumn && config.latColumn ? 15 : null;
-  const radiusKm = shownUi.radiusKm ?? radiusDefault;
 
   const sessionRef = React.useRef(shown);
   const uiRef = React.useRef(shownUi);
@@ -685,27 +671,19 @@ export function useDecisionQueueSession(
     setUi(next);
   }, []);
 
-  const setRadiusKm = React.useCallback((km: DecisionQueueRadiusKm) => {
-    if (!isRadius(km)) return;
-    const next = { ...uiRef.current, radiusKm: km };
-    uiRef.current = next;
-    setUi(next);
-  }, []);
-
   const editOverlay = React.useMemo(() => {
     if (!activeItem) return null;
     const built = buildMapEditOverlayForItem(
       activeItem,
       shownUi.toolMode,
-      radiusKm,
+      // No radius ring while reviewing: a ring belongs to a spatial search
+      // that is actually filtering by distance.
+      null,
       INERT_OVERLAY_CALLBACKS,
     );
     return {
       ...built,
       onToolModeChange: setToolMode,
-      onRadiusKmChange: (km: number | null) => {
-        if (isRadius(km)) setRadiusKm(km);
-      },
       onMoveOrDropPin: moveOrDropPin,
       onPickCandidate: pickCandidate,
       decidedPins,
@@ -714,9 +692,7 @@ export function useDecisionQueueSession(
   }, [
     activeItem,
     shownUi.toolMode,
-    radiusKm,
     setToolMode,
-    setRadiusKm,
     moveOrDropPin,
     pickCandidate,
     decidedPins,
@@ -746,8 +722,6 @@ export function useDecisionQueueSession(
     setSearchQuery,
     toolMode: shownUi.toolMode,
     setToolMode,
-    radiusKm,
-    setRadiusKm,
     editOverlay,
     decidedPins,
     selectKey,

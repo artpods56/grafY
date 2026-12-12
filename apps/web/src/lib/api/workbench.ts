@@ -1,8 +1,13 @@
 import { API_BASE, putUploadBytes, request } from "./client";
 import type { components, paths } from "./generated/grafy";
 import type {
+  GeoExactFeature,
   GeoFeatureQuery,
   GeoRenderDescriptor,
+  RelatedLineageRequest,
+  RelatedLineageResponse,
+  ResolveLineageRequest,
+  ResolveLineageResponse,
   TableCell,
   TablePage,
   TableSchema,
@@ -24,6 +29,8 @@ export interface TableExactMatchGroupInput {
 export interface TableQueryInput {
   filter_groups: TableExactMatchGroupInput[];
   highlight_groups: TableExactMatchGroupInput[];
+  filter_row_indices?: number[];
+  highlight_row_indices?: number[];
   offset: number;
   limit: number;
   column_ids?: string[];
@@ -190,6 +197,43 @@ export function queryArtifactGeoFeatures(
     "POST",
     `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(artifactId)}/geo/query`,
     { body: query, signal },
+  );
+}
+
+export function getArtifactGeoExactFeature(
+  workspaceId: string,
+  sourceArtifactId: string,
+  featureIndex: number,
+  signal?: AbortSignal,
+) {
+  return request<GeoExactFeature>(
+    "GET",
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/${encodeURIComponent(sourceArtifactId)}/geo/features/${featureIndex}`,
+    { signal },
+  );
+}
+
+export function resolveArtifactLineage(
+  workspaceId: string,
+  body: ResolveLineageRequest,
+  signal?: AbortSignal,
+) {
+  return request<ResolveLineageResponse>(
+    "POST",
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/lineage/resolve`,
+    { body, signal },
+  );
+}
+
+export function getRelatedArtifactLineage(
+  workspaceId: string,
+  body: RelatedLineageRequest,
+  signal?: AbortSignal,
+) {
+  return request<RelatedLineageResponse>(
+    "POST",
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}/artifacts/lineage/related`,
+    { body, signal },
   );
 }
 

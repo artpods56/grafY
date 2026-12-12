@@ -19,28 +19,21 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 import { ArtifactTypeIcon } from "../../artifacts/artifact-type-icon";
 import { artifactTypeColor } from "../../config-ui/nodes.css";
 
+import {
+  PANE_SOURCE_GROUPS,
+  samePaneSource,
+  type PaneSourceMark,
+  type PaneSourceOption,
+} from "./pane-source-options";
 import type { PaneSource } from "./stage-types";
 
-export type PaneSourceGroup = "outputs" | "cards" | "steps";
-
-/**
- * The row's leading mark. An artifact row carries its artifact type, so the
- * picker tints the icon with the same colour the type's ports and pipes wear
- * on the canvas; settings and decision rows name their fixed kind.
- */
-export type PaneSourceMark =
-  | { readonly kind: "artifact"; readonly artifactTypeId: string | null }
-  | { readonly kind: "settings" }
-  | { readonly kind: "decisions" };
-
-export interface PaneSourceOption {
-  readonly id: string;
-  readonly group: PaneSourceGroup;
-  readonly mark: PaneSourceMark;
-  readonly label: string;
-  readonly detail?: string;
-  readonly source: PaneSource;
-}
+export {
+  PANE_SOURCE_GROUPS,
+  samePaneSource,
+  type PaneSourceGroup,
+  type PaneSourceMark,
+  type PaneSourceOption,
+} from "./pane-source-options";
 
 export interface PaneSourcePickerProps {
   /** The button that opens the menu: a pane title, a Split right action. */
@@ -52,59 +45,8 @@ export interface PaneSourcePickerProps {
   readonly emptyLabel?: string;
 }
 
-const GROUPS: readonly {
-  readonly id: PaneSourceGroup;
-  readonly label: string;
-}[] = [
-  // Cards come first: a graph holds a few of them and they carry the author's
-  // own titles, while step outputs repeat operator names.
-  { id: "cards", label: "Canvas cards" },
-  { id: "outputs", label: "Step outputs" },
-  { id: "steps", label: "Step settings" },
-];
-
 /** No option has this id, so a pane with no matching option checks nothing. */
 const NO_OPTION = "";
-
-/**
- * Whether two sources name the same thing. An artifact is compared by its ref,
- * not its display title, and a missing `historyId` is the latest run.
- */
-export function samePaneSource(
-  a: PaneSource | null | undefined,
-  b: PaneSource | null | undefined,
-): boolean {
-  if (!a || !b) return false;
-  switch (a.kind) {
-    case "output":
-      return (
-        b.kind === "output" &&
-        a.nodeId === b.nodeId &&
-        a.port === b.port &&
-        (a.historyId ?? null) === (b.historyId ?? null)
-      );
-    case "card":
-      return b.kind === "card" && a.cardId === b.cardId;
-    case "artifact":
-      return (
-        b.kind === "artifact" &&
-        a.ref.artifact_id === b.ref.artifact_id &&
-        a.ref.artifact_type === b.ref.artifact_type &&
-        a.ref.schema_version === b.ref.schema_version &&
-        (a.ref.content_hash ?? null) === (b.ref.content_hash ?? null)
-      );
-    case "node":
-      return b.kind === "node" && a.nodeId === b.nodeId;
-    case "review-slot":
-      return b.kind === "review-slot" && a.role === b.role;
-    case "decision-queue":
-      return b.kind === "decision-queue" && a.nodeId === b.nodeId;
-    default: {
-      const exhaustive: never = a;
-      return exhaustive;
-    }
-  }
-}
 
 const s = stylex.create({
   panel: { minWidth: "240px", maxWidth: "min(360px, calc(100vw - 16px))" },
@@ -123,7 +65,11 @@ const s = stylex.create({
  * the colour its type wears on the canvas, or the fixed mark of a settings or
  * decision row. Lucide icons draw with `currentColor`, so the span tints them.
  */
-function MarkIcon({ mark }: { readonly mark: PaneSourceMark }) {
+export function PaneSourceMarkIcon({
+  mark,
+}: {
+  readonly mark: PaneSourceMark;
+}) {
   const color =
     mark.kind === "artifact"
       ? artifactTypeColor(mark.artifactTypeId ?? "", tokens.colorMuted)
@@ -159,7 +105,7 @@ export function PaneSourcePicker({
   const current =
     options.find((option) => samePaneSource(option.source, currentSource))
       ?.id ?? NO_OPTION;
-  const groups = GROUPS.map((group) => ({
+  const groups = PANE_SOURCE_GROUPS.map((group) => ({
     ...group,
     options: options.filter((option) => option.group === group.id),
   })).filter((group) => group.options.length > 0);
@@ -189,7 +135,7 @@ export function PaneSourcePicker({
                     <MenuRadioItem
                       key={option.id}
                       value={option.id}
-                      icon={<MarkIcon mark={option.mark} />}
+                      icon={<PaneSourceMarkIcon mark={option.mark} />}
                       detail={option.detail}
                       closeOnClick
                     >

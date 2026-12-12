@@ -122,6 +122,21 @@ describe("buildEditOverlayGeoJson", () => {
     ).toEqual(["active-pin"]);
   });
 
+  it("rings only a positive finite radius", () => {
+    for (const radiusKm of [
+      null,
+      0,
+      -3,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      const kinds = buildEditOverlayGeoJson(overlay({ radiusKm })).features.map(
+        (feature) => feature.properties.kind,
+      );
+      expect(kinds).not.toContain("radius-circle");
+    }
+  });
+
   it("draws decided pins between the move line and the candidates", () => {
     const decided: GeoMapDecidedPin[] = [
       { key: "9", lon: 30.1, lat: 53.8, status: "approved", label: "Minsk" },

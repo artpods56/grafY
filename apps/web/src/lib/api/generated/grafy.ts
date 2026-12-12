@@ -701,6 +701,46 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/lineage/related": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Get Related Artifact Lineage
+         * @description Rank candidate artifacts by how they relate to the active artifact.
+         */
+        readonly post: operations["get_related_artifact_lineage_v1_workspaces__workspace_id__artifacts_lineage_related_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/lineage/resolve": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Resolve Artifact Lineage
+         * @description Propagate selected items onto target artifacts across the graph (ADR 0031).
+         */
+        readonly post: operations["resolve_artifact_lineage_v1_workspaces__workspace_id__artifacts_lineage_resolve_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/credentials": {
         readonly parameters: {
             readonly query?: never;
@@ -4170,6 +4210,21 @@ export interface components {
         };
         /** @enum {string} */
         readonly LibrarySource: "instance" | "upload" | "authored";
+        /**
+         * LineageItemLocatorModel
+         * @description One item inside a source artifact: a 0-based index or a nonblank id.
+         */
+        readonly LineageItemLocatorModel: {
+            /** Id */
+            readonly id?: string | null;
+            /** Index */
+            readonly index?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "row" | "feature" | "region" | "page" | "item";
+        };
         /** MagicSegmentResponse */
         readonly MagicSegmentResponse: {
             /** Offset */
@@ -5065,6 +5120,54 @@ export interface components {
             /** Node Id */
             readonly node_id: string;
         };
+        /** RelatedLineageArtifactResponse */
+        readonly RelatedLineageArtifactResponse: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Artifact Type */
+            readonly artifact_type: string;
+            /** Has Record Lineage */
+            readonly has_record_lineage: boolean;
+            /** Hops */
+            readonly hops: number;
+            /**
+             * Relationship
+             * @enum {string}
+             */
+            readonly relationship: "downstream" | "upstream" | "sibling";
+            /** Roles */
+            readonly roles?: readonly string[];
+            /** Via Input Ports */
+            readonly via_input_ports?: readonly string[];
+        };
+        /** RelatedLineageRequest */
+        readonly RelatedLineageRequest: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Candidate Artifact Ids */
+            readonly candidate_artifact_ids?: readonly string[];
+            /**
+             * Max Hops
+             * @default 8
+             */
+            readonly max_hops: number;
+        };
+        /** RelatedLineageResponse */
+        readonly RelatedLineageResponse: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Related */
+            readonly related: readonly components["schemas"]["RelatedLineageArtifactResponse"][];
+        };
         /** RemoveAgentCommand */
         readonly RemoveAgentCommand: {
             /** Agent Id */
@@ -5178,6 +5281,82 @@ export interface components {
             readonly feature: string;
             /** Input Port */
             readonly input_port: string;
+        };
+        /** ResolvedLineageMatchResponse */
+        readonly ResolvedLineageMatchResponse: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Id */
+            readonly id?: string | null;
+            /** Index */
+            readonly index?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "row" | "feature" | "region" | "page" | "item";
+            /** Layer Id */
+            readonly layer_id?: string | null;
+            /** Roles */
+            readonly roles?: readonly string[];
+        };
+        /** ResolvedLineageTargetResponse */
+        readonly ResolvedLineageTargetResponse: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            readonly artifact_id: string;
+            /** Artifact Type */
+            readonly artifact_type: string;
+            /** Hops */
+            readonly hops?: number | null;
+            /** Matches */
+            readonly matches?: readonly components["schemas"]["ResolvedLineageMatchResponse"][];
+            /**
+             * Relationship
+             * @enum {string}
+             */
+            readonly relationship: "self" | "downstream" | "upstream" | "sibling" | "unrelated";
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "resolved" | "artifact_only" | "unrelated";
+        };
+        /** ResolveLineageRequest */
+        readonly ResolveLineageRequest: {
+            /** Graph Artifact Ids */
+            readonly graph_artifact_ids?: readonly string[];
+            /** Items */
+            readonly items: readonly components["schemas"]["LineageItemLocatorModel"][];
+            /**
+             * Max Hops
+             * @default 8
+             */
+            readonly max_hops: number;
+            /**
+             * Source Artifact Id
+             * Format: uuid
+             */
+            readonly source_artifact_id: string;
+            /** Target Artifact Ids */
+            readonly target_artifact_ids: readonly string[];
+        };
+        /** ResolveLineageResponse */
+        readonly ResolveLineageResponse: {
+            /**
+             * Source Artifact Id
+             * Format: uuid
+             */
+            readonly source_artifact_id: string;
+            /** Targets */
+            readonly targets: {
+                readonly [key: string]: components["schemas"]["ResolvedLineageTargetResponse"];
+            };
         };
         /**
          * RunListResponse
@@ -5579,8 +5758,12 @@ export interface components {
             readonly column_offset: number;
             /** Filter Groups */
             readonly filter_groups?: readonly components["schemas"]["TableExactMatchGroup"][];
+            /** Filter Row Indices */
+            readonly filter_row_indices?: readonly number[] | null;
             /** Highlight Groups */
             readonly highlight_groups?: readonly components["schemas"]["TableExactMatchGroup"][];
+            /** Highlight Row Indices */
+            readonly highlight_row_indices?: readonly number[] | null;
             /**
              * Limit
              * @default 50
@@ -7874,7 +8057,9 @@ export interface operations {
     };
     readonly get_geo_features_geojson_v1_workspaces__workspace_id__artifacts__source_id__geo_features_geojson_get: {
         readonly parameters: {
-            readonly query?: never;
+            readonly query?: {
+                readonly include_indices?: boolean;
+            };
             readonly header?: never;
             readonly path: {
                 readonly source_id: string;
@@ -8209,6 +8394,112 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    readonly get_related_artifact_lineage_v1_workspaces__workspace_id__artifacts_lineage_related_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RelatedLineageRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RelatedLineageResponse"];
+                };
+            };
+            /** @description Artifact not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Artifact content is unavailable */
+            readonly 500: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly resolve_artifact_lineage_v1_workspaces__workspace_id__artifacts_lineage_resolve_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ResolveLineageRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ResolveLineageResponse"];
+                };
+            };
+            /** @description Source artifact not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Artifact content is unavailable */
+            readonly 500: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WorkbenchErrorResponse"];
+                };
             };
         };
     };

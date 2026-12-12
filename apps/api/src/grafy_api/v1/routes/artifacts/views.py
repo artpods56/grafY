@@ -16,6 +16,12 @@ from grafy_api.artifacts.models import (
     GeoRenderResponse,
     TableCellResponse,
     TableColumnResponse,
+    RelatedLineageRequest,
+    RelatedLineageResponse,
+    RelatedLineageArtifactResponse,
+    ResolveLineageRequest,
+    ResolveLineageResponse,
+    ResolvedLineageTargetResponse,
     TableRowTextArtifact,
     TableTextArtifactsRequest,
     TableTextArtifactsResponse,
@@ -41,6 +47,7 @@ from .dependencies import (
     ArtifactContentDependency,
     ArtifactGeoDependency,
     ArtifactGeoTileDependency,
+    ArtifactLineageDependency,
     ArtifactTableDependency,
 )
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
@@ -112,6 +119,87 @@ def _geo_error(exc: WorkbenchOperationError | ImageProxyError) -> HTTPException:
     if isinstance(exc, ArtifactContentUnavailableError):
         return HTTPException(status_code=500, detail=str(exc))
     return HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post(
+    "/artifacts/lineage/resolve",
+    response_model=ResolveLineageResponse,
+    responses={
+        404: {
+            "model": WorkbenchErrorResponse,
+            "description": "Source artifact not found",
+        },
+        500: {
+            "model": WorkbenchErrorResponse,
+            "description": "Artifact content is unavailable",
+        },
+    },
+)
+async def resolve_artifact_lineage(
+    body: ResolveLineageRequest,
+    service: ArtifactLineageDependency,
+    access: ViewArtifacts,
+) -> ResolveLineageResponse:
+    """Propagate selected items onto target artifacts across the graph (ADR 0031)."""
+    try:
+        resolved = await service.resolve(
+            access.workspace_id,
+            source_artifact_id=body.source_artifact_id,
+            items=[locator.as_item_locator() for locator in body.items],
+            target_artifact_ids=body.target_artifact_ids,
+            graph_artifact_ids=body.graph_artifact_ids,
+            max_hops=body.max_hops,
+        )
+    except ArtifactContentUnavailableError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    return ResolveLineageResponse(
+        source_artifact_id=body.source_artifact_id,
+        targets={
+            str(target_id): ResolvedLineageTargetResponse.from_target(target)
+            for target_id, target in resolved.items()
+        },
+    )
+
+
+@router.post(
+    "/artifacts/lineage/related",
+    response_model=RelatedLineageResponse,
+    responses={
+        404: {
+            "model": WorkbenchErrorResponse,
+            "description": "Artifact not found",
+        },
+        500: {
+            "model": WorkbenchErrorResponse,
+            "description": "Artifact content is unavailable",
+        },
+    },
+)
+async def get_related_artifact_lineage(
+    body: RelatedLineageRequest,
+    service: ArtifactLineageDependency,
+    access: ViewArtifacts,
+) -> RelatedLineageResponse:
+    """Rank candidate artifacts by how they relate to the active artifact."""
+    try:
+        related = await service.related(
+            access.workspace_id,
+            artifact_id=body.artifact_id,
+            candidate_artifact_ids=body.candidate_artifact_ids,
+            max_hops=body.max_hops,
+        )
+    except ArtifactContentUnavailableError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if related is None:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    return RelatedLineageResponse(
+        artifact_id=body.artifact_id,
+        related=[
+            RelatedLineageArtifactResponse.from_entry(entry) for entry in related
+        ],
+    )
 
 
 @router.post(
@@ -256,13 +344,16 @@ async def get_geo_features_geojson(
     source_id: UUID,
     service: ArtifactGeoTileDependency,
     access: ViewArtifacts,
+    include_indices: Annotated[bool, Query()] = False,
 ) -> Response:
     """Every stored feature of one collection, as the GeoJSON the map draws."""
     artifact = await service.get(access.workspace_id, source_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
     try:
-        content = await service.load_feature_geojson(artifact)
+        content = await service.load_feature_geojson(
+            artifact, include_indices=include_indices
+        )
     except ArtifactResponseTooLargeError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
     except ArtifactContentUnavailableError as exc:
@@ -274,7 +365,8 @@ async def get_geo_features_geojson(
         "Cache-Control": "private, max-age=300",
     }
     if artifact.sha256 is not None:
-        headers["ETag"] = f'"{artifact.sha256}"'
+        etag_suffix = "-idx" if include_indices else ""
+        headers["ETag"] = f'"{artifact.sha256}{etag_suffix}"'
     return Response(
         content=content,
         media_type="application/geo+json",
@@ -514,6 +606,8 @@ async def query_table_artifact_page(
             artifact,
             filter_groups=query.filter_groups,
             highlight_groups=query.highlight_groups,
+            filter_row_indices=query.filter_row_indices,
+            highlight_row_indices=query.highlight_row_indices,
             offset=query.offset,
             limit=query.limit,
         )
@@ -728,10 +822,12 @@ __all__ = [
     "get_geo_raster_tile",
     "get_geo_raster_tilejson",
     "get_geo_render_descriptor",
+    "get_related_artifact_lineage",
     "query_geo_features",
     "get_table_artifact_cell",
     "get_table_artifact_page",
     "get_table_artifact_schema",
     "query_table_artifact_page",
+    "resolve_artifact_lineage",
     "router",
 ]

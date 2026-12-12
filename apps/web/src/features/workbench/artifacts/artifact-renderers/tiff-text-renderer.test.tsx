@@ -208,14 +208,17 @@ async function click(root: ParentNode, name: string): Promise<void> {
   });
 }
 
-/** One run of the offered detector, from the menu the pane's header carries. */
+/**
+ * One run of the offered detector. The only matching step, so the pane's
+ * header carries it as a button named after the step, not a menu.
+ */
 async function runDetector(container: ParentNode): Promise<void> {
   await settle(() => Boolean(container.querySelector("[data-live-tool-menu]")));
-  await click(container, "Run on selection");
-  const item = document.querySelector<HTMLElement>(
+  const item = container.querySelector<HTMLElement>(
     "[data-live-tool-node='step-detect']",
   );
   if (!item) throw new Error("the detector was not offered");
+  expect(item.hasAttribute("aria-haspopup")).toBe(false);
   await React.act(async () => {
     item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));

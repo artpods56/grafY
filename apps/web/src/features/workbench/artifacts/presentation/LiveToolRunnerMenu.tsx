@@ -13,7 +13,7 @@ import type {
   PaneToolResultPreview,
 } from "./selection-tools";
 
-const DEFAULT_LABEL = "Run on selection";
+const DEFAULT_LABEL = "Tools";
 const NO_RUN_PERMISSION = "You need permission to run this Project's Graphs.";
 
 const pulse = stylex.keyframes({
@@ -118,7 +118,10 @@ export interface LiveToolRunnerMenuProps {
   readonly tools: readonly MatchedGraphTool[];
   readonly canStartRun: boolean;
   readonly runningTool: MatchedGraphTool | null;
-  /** Optional label override, e.g. "Run on selection" or "Run on 3 regions". */
+  /**
+   * What the tools run on, e.g. "Selected area" or "3 regions". It names the
+   * menu when several steps match and adds context to a lone step's tooltip.
+   */
   readonly label?: string;
   readonly onRunTool: (tool: MatchedGraphTool) => void;
   readonly onCancel: () => void;
@@ -126,8 +129,9 @@ export interface LiveToolRunnerMenuProps {
 
 /**
  * A pane header's way to run a Graph step on what is selected in the pane.
- * Nothing while no step matches the selection; a menu of the matching steps
- * otherwise; a live mark with Stop while one of them runs.
+ * Nothing while no step matches the selection; the step itself, by name, when
+ * only one matches; a menu of the matching steps otherwise; a live mark with
+ * Stop while one of them runs.
  */
 export function LiveToolRunnerMenu({
   tools,
@@ -159,6 +163,28 @@ export function LiveToolRunnerMenu({
   }
 
   if (tools.length === 0) return null;
+
+  const [onlyTool] = tools;
+  if (tools.length === 1 && onlyTool) {
+    return (
+      <span
+        title={directToolTitle(onlyTool, label, canStartRun)}
+        data-live-tool-menu=""
+        {...stylex.props(s.triggerWrap)}
+      >
+        <Button
+          size="xs"
+          variant="secondary"
+          disabled={!canStartRun}
+          data-live-tool-node={onlyTool.nodeId}
+          onClick={() => onRunTool(onlyTool)}
+        >
+          <Play size={12} aria-hidden="true" {...stylex.props(s.triggerIcon)} />
+          {onlyTool.title}
+        </Button>
+      </span>
+    );
+  }
 
   const triggerLabel = label ?? DEFAULT_LABEL;
   return (
@@ -197,6 +223,18 @@ export function LiveToolRunnerMenu({
       </Menu>
     </span>
   );
+}
+
+/** "1 region: Detect text (Tesseract)", and why it cannot run when it cannot. */
+function directToolTitle(
+  tool: MatchedGraphTool,
+  label: string | undefined,
+  canStartRun: boolean,
+): string {
+  let title = tool.title;
+  if (tool.engineLabel) title = `${title} (${tool.engineLabel})`;
+  if (label) title = `${label}: ${title}`;
+  return canStartRun ? title : `${title}\n${NO_RUN_PERMISSION}`;
 }
 
 export interface LiveToolResultBarProps {

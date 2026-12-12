@@ -256,7 +256,6 @@ export function DecisionQueueBridge({
     selectNext,
     selectPrev,
     setToolMode,
-    radiusKm,
     editOverlay,
     moveOrDropPin,
   } = session;
@@ -358,8 +357,8 @@ export function DecisionQueueBridge({
   const setFilter = session.setFilter;
 
   // --- a place-name lookup run on the record in hand -------------------------
-  // The queue's own `PaneSelection` is the record: its words, where its pin
-  // stands, and the radius the person has focused the map to.
+  // The queue's own `PaneSelection` is the record: its words and where its pin
+  // stands. No radius: the lookup tool keeps its own configured distance.
   const lookupSelection = React.useMemo<PaneSelection | null>(() => {
     if (!liveGraph || !activeItem) return null;
     if (activeItem.title.trim().length === 0) return null;
@@ -368,9 +367,9 @@ export function DecisionQueueBridge({
       queryText: activeItem.title,
       lon: activeItem.effectiveLon,
       lat: activeItem.effectiveLat,
-      radiusKm,
+      radiusKm: null,
     };
-  }, [activeItem, liveGraph, radiusKm]);
+  }, [activeItem, liveGraph]);
 
   const liveTool = useLiveNodeTool({
     workspaceId,
@@ -479,7 +478,7 @@ export function DecisionQueueBridge({
       tools={lookupTools}
       canStartRun={liveGraph?.canStartRun ?? false}
       runningTool={runningLookup}
-      label="Lookup"
+      label="Search nearby"
       onRunTool={(tool) => {
         void runLookup(tool);
       }}

@@ -110,7 +110,6 @@ export interface DecisionQueueRows {
 
 export interface DecisionQueueOverlayCallbacks {
   readonly onToolModeChange: (mode: GeoMapToolMode) => void;
-  readonly onRadiusKmChange?: (km: number | null) => void;
   readonly onMoveOrDropPin: (lon: number, lat: number) => void;
   readonly onPickCandidate?: (candidateId: string) => void;
 }
@@ -582,7 +581,6 @@ export function buildMapEditOverlayForItem(
     originalPin: item.originalPin,
     candidates,
     radiusKm,
-    onRadiusKmChange: callbacks.onRadiusKmChange,
     onMoveOrDropPin: callbacks.onMoveOrDropPin,
     onPickCandidate: callbacks.onPickCandidate,
   };

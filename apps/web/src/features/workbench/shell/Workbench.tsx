@@ -10,6 +10,8 @@ import {
   type SelectionLinkCard,
 } from "../artifacts/selection-links/selection-links-reducer";
 import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLinks";
+import { useStageLineageLinks } from "../artifacts/selection-links/useStageLineageLinks";
+import type { ArtifactViewerInteractionContext } from "../artifacts/artifact-interactions";
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
 import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
 import { workbenchStyles as s } from "./Workbench.styles";
@@ -39,11 +41,13 @@ import { StageBoundary } from "./stage/StageBoundary";
 import { StageHost } from "./stage/StageHost";
 import { DecisionQueueBridge } from "./stage/DecisionQueueBridge";
 import { StagePaneHost, StagePaneProvider } from "./stage/StagePaneHost";
-import type { StagePaneData } from "./stage/StagePaneHost";
+import type { PaneSync, StagePaneData } from "./stage/StagePaneHost";
 import {
   DECISION_ITEMS_PORT,
   findCompanionMapSourceForDecisionNode,
   isMapPaneSource,
+  resolveStagePaneArtifactId,
+  stageGraphArtifactIds,
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage/stage-sources";
@@ -768,7 +772,15 @@ function WorkbenchBody({
       ),
     [reviewOutputs],
   );
-  const documentLoaded = scene.cellScene !== null;
+  // A saved Project builds an empty cellScene as soon as the registry lands,
+  // before the room or open request hydrates the Graph's nodes and cards.
+  // Pruning a deep-linked Stage URL before that hydration drops valid targets.
+  const documentLoaded =
+    scene.cellScene !== null &&
+    (projectId === null ||
+      (openingGraphId === null &&
+        (projectHasNoGraph ||
+          (openGraphId !== null && activeGraph?.id === projectId))));
   const knownNodeIds = React.useMemo(
     () => new Set(nodes.map((node) => node.id)),
     [nodes],
@@ -2557,24 +2569,82 @@ function WorkbenchBody({
     },
     [setPaneSource],
   );
+  // Brushing and linking across Stage panes through record lineage (ADR 0031).
+  // Sync modes live here, in the session, never in the graph document.
+  const stagePaneGraph = React.useMemo(
+    () => ({
+      nodes,
+      viewers: artifactViewers.nodes,
+      viewerEdges: artifactViewers.edges,
+    }),
+    [artifactViewers.edges, artifactViewers.nodes, nodes],
+  );
+  const stageLineagePanes = React.useMemo(
+    () =>
+      stageView
+        ? Object.values(stageView.panes).map((pane) => ({
+            paneId: pane.id,
+            artifactId: resolveStagePaneArtifactId(pane.source, stagePaneGraph),
+          }))
+        : [],
+    [stageView, stagePaneGraph],
+  );
+  const stageGraphIds = React.useMemo(
+    () => stageGraphArtifactIds(stagePaneGraph),
+    [stagePaneGraph],
+  );
+  const stageLineage = useStageLineageLinks({
+    workspaceId,
+    openPanes: stageLineagePanes,
+    graphArtifactIds: stageGraphIds,
+  });
   const selectionInteractionFor = React.useCallback(
-    (source: PaneSource) => {
+    (source: PaneSource, paneId?: string, artifactId?: string | null) => {
+      let manual: ArtifactViewerInteractionContext | undefined;
       if (source.kind === "card") {
-        return selectionLinks.context.interactionFor(source.cardId);
-      }
-      if (source.kind === "output") {
+        manual = selectionLinks.context.interactionFor(source.cardId);
+      } else if (source.kind === "output") {
         const feed = artifactViewers.edges.find(
           (edge) =>
             edge.source === source.nodeId &&
             edge.data?.sourcePortName === source.port,
         );
-        if (feed) {
-          return selectionLinks.context.interactionFor(feed.target);
-        }
+        if (feed) manual = selectionLinks.context.interactionFor(feed.target);
       }
-      return undefined;
+      if (paneId === undefined) return manual;
+      return stageLineage.mergeInteraction(
+        paneId,
+        artifactId ?? resolveStagePaneArtifactId(source, stagePaneGraph),
+        manual,
+      );
     },
-    [artifactViewers.edges, selectionLinks.context],
+    [
+      artifactViewers.edges,
+      selectionLinks.context,
+      stageLineage,
+      stagePaneGraph,
+    ],
+  );
+  const paneSyncFor = React.useCallback(
+    (paneId: string, source: PaneSource): PaneSync | null => {
+      if (
+        source.kind !== "card" &&
+        source.kind !== "output" &&
+        source.kind !== "artifact"
+      ) {
+        return null;
+      }
+      const incoming = stageLineage.incomingFor(
+        paneId,
+        resolveStagePaneArtifactId(source, stagePaneGraph),
+      );
+      return {
+        mode: stageLineage.syncModeFor(paneId),
+        onModeChange: (mode) => stageLineage.setSyncMode(paneId, mode),
+        receiving: incoming?.status === "resolved",
+      };
+    },
+    [stageLineage, stagePaneGraph],
   );
   const openMapPaneInStage = React.useMemo(() => {
     if (!stageView) return null;
@@ -2783,6 +2853,7 @@ function WorkbenchBody({
     onOpenDecisionQueue: openDecisionQueue,
     onStartTableReview: startTableReview,
     selectionInteractionFor,
+    paneSyncFor,
     onSplitBeside: splitBeside,
     onAdoptPaneArtifact: adoptPaneArtifact,
     onPickServiceEngine: pickEngineFor,
@@ -2790,6 +2861,7 @@ function WorkbenchBody({
       const items = itemsOf(nodeId);
       return items ? { current: items.done, total: items.total } : null;
     },
+    stagePanes: stageView?.panes,
   };
   // The queue runs a place-name lookup of its own, and picks the pane to open
   // the answer in itself, so it takes the Graph without a pane callback.
@@ -2895,9 +2967,11 @@ function WorkbenchBody({
           onActivatePane={stageSession.activatePane}
           onResizeSplit={stageSession.setSplitRatio}
           paneLabel={(pane, index) =>
-            stageOptions.find((option) =>
-              samePaneSource(option.source, pane.source),
-            )?.label ?? `Pane ${index + 1}`
+            pane.source.kind === "chooser"
+              ? "Open in pane"
+              : (stageOptions.find((option) =>
+                  samePaneSource(option.source, pane.source),
+                )?.label ?? `Pane ${index + 1}`)
           }
           renderPane={(pane, meta) => (
             <StagePaneHost

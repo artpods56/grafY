@@ -23,6 +23,11 @@ from grafy_core.artifacts import (
     JsonObject,
 )
 from grafy_core.domain.errors import NotFoundError
+from grafy_core.lineage import (
+    RECORD_LINEAGE_METADATA_KEY,
+    RecordLineageDescriptor,
+    build_record_lineage_document,
+)
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort, SaveFileCommand, StoredFile
 from grafy_core.runtime.persistence import ArtifactWriteContext
@@ -61,6 +66,23 @@ class ArtifactFiles:
                 stream=BytesIO(content),
                 content_type=content_type,
                 metadata={"artifact_kind": spec.key.id, "sha256": digest},
+                allow_overwrite=True,
+            )
+        )
+
+    async def save_lineage(self, content: bytes) -> StoredFile:
+        """Store one record-lineage sidecar, addressed by its own digest."""
+
+        digest = sha256(content).hexdigest()
+        return await self.storage.save(
+            SaveFileCommand(
+                bucket=self.bucket,
+                path=(
+                    f"workspaces/{self.workspace_id}/artifacts/lineage/{digest}.json"
+                ),
+                stream=BytesIO(content),
+                content_type="application/json",
+                metadata={"artifact_kind": "record_lineage", "sha256": digest},
                 allow_overwrite=True,
             )
         )
@@ -303,6 +325,33 @@ class ArtifactValues:
         if provenance:
             metadata["provenance"] = provenance
         metadata.update(encoded.metadata)
+        record_lineage = context.record_lineage
+        if record_lineage is not None:
+            lineage_document = build_record_lineage_document(
+                record_lineage,
+                context.provenance.refs_by_input,
+            )
+            if lineage_document is not None:
+                lineage_bytes = json.dumps(
+                    lineage_document.model_dump(mode="json"),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+                stored_lineage = await files.save_lineage(lineage_bytes)
+                source_artifact_ids: list[str] = []
+                for source in lineage_document.sources:
+                    source_id = str(source.artifact_id)
+                    if source_id not in source_artifact_ids:
+                        source_artifact_ids.append(source_id)
+                metadata[RECORD_LINEAGE_METADATA_KEY] = RecordLineageDescriptor(
+                    bucket=stored_lineage.bucket,
+                    object_key=stored_lineage.path,
+                    byte_size=len(lineage_bytes),
+                    sha256=stored_lineage.sha256,
+                    output_kind=lineage_document.output_kind,
+                    source_artifact_ids=source_artifact_ids,
+                ).model_dump(mode="json")
         stored = encoded.stored
         artifact = ArtifactObject(
             workspace_id=context.node_context.workspace_id,

@@ -449,17 +449,17 @@ describe("buildMapEditOverlayForItem", () => {
     const onToolModeChange = vi.fn();
     const onMoveOrDropPin = vi.fn();
     const onPickCandidate = vi.fn();
-    const onRadiusKmChange = vi.fn();
     const overlay = buildMapEditOverlayForItem(item, "move-pin", 15, {
       onToolModeChange,
       onMoveOrDropPin,
       onPickCandidate,
-      onRadiusKmChange,
     });
 
     expect(overlay.activeKey).toBe("a");
     expect(overlay.toolMode).toBe("move-pin");
+    // The radius is carried as given; the map rings only a positive one.
     expect(overlay.radiusKm).toBe(15);
+    expect(overlay).not.toHaveProperty("onRadiusKmChange");
     expect(overlay.originalPin).toEqual({ lon: 1, lat: 2 });
     expect(overlay.candidates).toEqual([
       expect.objectContaining({
@@ -473,11 +473,9 @@ describe("buildMapEditOverlayForItem", () => {
     overlay.onToolModeChange("select");
     overlay.onMoveOrDropPin(4, 5);
     overlay.onPickCandidate?.("ocr");
-    overlay.onRadiusKmChange?.(null);
     expect(onToolModeChange).toHaveBeenCalledWith("select");
     expect(onMoveOrDropPin).toHaveBeenCalledWith(4, 5);
     expect(onPickCandidate).toHaveBeenCalledWith("ocr");
-    expect(onRadiusKmChange).toHaveBeenCalledWith(null);
   });
 });
 

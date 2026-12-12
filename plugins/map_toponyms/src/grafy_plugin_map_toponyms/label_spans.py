@@ -366,15 +366,20 @@ def prepare_labels(
     return sorted(prepared, key=lambda region: _lowest_point(region.polygon))
 
 
-def filter_readings(
+def filter_readings_with_indices(
     regions: Sequence[TiffRecognizedRegion],
     *,
     min_confidence: float = 0.4,
     min_letters: int = 3,
-) -> list[TiffRecognizedRegion]:
-    """Keep the readings that could be the name of a place."""
+) -> tuple[list[TiffRecognizedRegion], list[tuple[int, int]]]:
+    """Keep the readings that could be the name of a place.
+
+    Also returns ``(output_index, source_index)`` pairs so callers can record
+    which input region each kept reading came from.
+    """
     kept: list[TiffRecognizedRegion] = []
-    for region in regions:
+    pairs: list[tuple[int, int]] = []
+    for src_idx, region in enumerate(regions):
         reading = region.reading
         if reading is None:
             continue
@@ -395,7 +400,21 @@ def filter_readings(
             continue
         if letters / nonspace < _NAME_LETTER_SHARE:
             continue
+        pairs.append((len(kept), src_idx))
         kept.append(region)
+    return kept, pairs
+
+
+def filter_readings(
+    regions: Sequence[TiffRecognizedRegion],
+    *,
+    min_confidence: float = 0.4,
+    min_letters: int = 3,
+) -> list[TiffRecognizedRegion]:
+    """Keep the readings that could be the name of a place."""
+    kept, _pairs = filter_readings_with_indices(
+        regions, min_confidence=min_confidence, min_letters=min_letters
+    )
     return kept
 
 
@@ -444,14 +463,31 @@ def _place(region: TiffRecognizedRegion, page: int) -> _Place | None:
     )
 
 
-def places_table(recognized: TiffRecognizedText) -> Table:
-    """One row per reading, with where it sits on the page."""
-    places: list[_Place] = []
-    for region in recognized.regions:
+def places_table_with_indices(
+    recognized: TiffRecognizedText,
+) -> tuple[Table, list[tuple[int, int]]]:
+    """One row per reading, with where it sits on the page.
+
+    Also returns ``(output_row_index, source_region_index)`` pairs, preserved
+    across the output sort, so callers can record record-level lineage.
+    """
+    places: list[tuple[int, _Place]] = []
+    for src_idx, region in enumerate(recognized.regions):
         place = _place(region, int(recognized.window.page))
         if place is not None:
-            places.append(place)
-    places.sort(key=lambda place: (place.y, place.x, place.name))
-    return Table(
-        columns=list(_PLACES_COLUMNS), rows=[place.as_row() for place in places]
+            places.append((src_idx, place))
+    places.sort(key=lambda item: (item[1].y, item[1].x, item[1].name))
+    pairs = [
+        (out_idx, src_idx) for out_idx, (src_idx, _place) in enumerate(places)
+    ]
+    table = Table(
+        columns=list(_PLACES_COLUMNS),
+        rows=[place.as_row() for _src_idx, place in places],
     )
+    return table, pairs
+
+
+def places_table(recognized: TiffRecognizedText) -> Table:
+    """One row per reading, with where it sits on the page."""
+    table, _pairs = places_table_with_indices(recognized)
+    return table

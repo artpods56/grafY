@@ -1,4 +1,4 @@
-import type { ArtifactTypeSpec } from "@/lib/api";
+import type { ArtifactRef, ArtifactTypeSpec } from "@/lib/api";
 
 import {
   GRAPH_INPUT_OPERATOR_ID,
@@ -11,6 +11,7 @@ import {
   type WorkflowNode,
 } from "../../authoring/types";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
+import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type {
   ArtifactViewerEdge,
   ArtifactViewerNode,
@@ -18,7 +19,7 @@ import type {
 import { topologicalOrder } from "../panels/steps/steps-model";
 import { previewKindOfType, type TypeIdentity } from "../review/reviewable";
 
-import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
+import type { PaneSourceOption } from "./pane-source-options";
 import type { PaneSource } from "./stage-types";
 
 /** The step a decision queue is opened on. */
@@ -117,27 +118,6 @@ export function stageSourceOptions(input: {
     });
   }
   return options;
-}
-
-/**
- * What a new split pane opens on: the next source not already on screen, else
- * any other source, else a copy of the pane that was split.
- */
-export function complementaryPaneSource(
-  current: PaneSource,
-  options: readonly PaneSourceOption[],
-  open: readonly PaneSource[],
-): PaneSource {
-  const unused = options.find(
-    (option) =>
-      !samePaneSource(option.source, current) &&
-      !open.some((source) => samePaneSource(source, option.source)),
-  );
-  if (unused) return unused.source;
-  const other = options.find(
-    (option) => !samePaneSource(option.source, current),
-  );
-  return other?.source ?? current;
 }
 
 // --- The decision queue's companion map --------------------------------------
@@ -523,4 +503,84 @@ export function findDecisionNodeForTableSource(
   const portName = feed?.data?.sourcePortName;
   if (!feed || !portName) return null;
   return decisionNodeReading(input.nodes, input.edges, feed.source, portName);
+}
+
+/** What a Stage pane's artifact is read from, without a request. */
+export interface StagePaneArtifactGraph {
+  readonly nodes: readonly WorkflowNode[];
+  readonly viewers: readonly ArtifactViewerNode[];
+  readonly viewerEdges: readonly ArtifactViewerEdge[];
+}
+
+/**
+ * The artifact a pane draws, as far as the open Graph already knows it: a
+ * card's value, an output's latest run, an artifact pane's own ref. A
+ * historic output, a step, a queue, a review slot or a chooser names none.
+ */
+export function resolveStagePaneArtifactRef(
+  source: PaneSource,
+  graph: StagePaneArtifactGraph,
+): ArtifactRef | null {
+  switch (source.kind) {
+    case "artifact":
+      return source.ref;
+    case "card": {
+      const card = graph.viewers.find((item) => item.id === source.cardId);
+      if (!card) return null;
+      const value = artifactCardConnectionValue(
+        card,
+        graph.viewerEdges,
+        graph.nodes,
+      );
+      return cardArtifactRefs(value)[0] ?? null;
+    }
+    case "output": {
+      if (source.historyId) return null;
+      const run = graph.nodes.find((node) => node.id === source.nodeId)?.data
+        .run;
+      if (run?.status !== "succeeded") return null;
+      const output = run.outputs.find((item) => item.port === source.port);
+      return output?.artifacts[0] ?? null;
+    }
+    case "node":
+    case "decision-queue":
+    case "review-slot":
+    case "chooser":
+      return null;
+    default: {
+      const exhaustive: never = source;
+      return exhaustive;
+    }
+  }
+}
+
+/** The id of the artifact `resolveStagePaneArtifactRef` finds. */
+export function resolveStagePaneArtifactId(
+  source: PaneSource,
+  graph: StagePaneArtifactGraph,
+): string | null {
+  return resolveStagePaneArtifactRef(source, graph)?.artifact_id ?? null;
+}
+
+/**
+ * Every materialized artifact the open Graph shows: each step's latest outputs
+ * and each card's value. A lineage resolve walks no further than these.
+ */
+export function stageGraphArtifactIds(
+  graph: Pick<StagePaneArtifactGraph, "nodes" | "viewers">,
+): string[] {
+  const ids = new Set<string>();
+  for (const node of graph.nodes) {
+    const run = node.data.run;
+    if (run?.status !== "succeeded") continue;
+    for (const output of run.outputs) {
+      for (const artifact of output.artifacts) ids.add(artifact.artifact_id);
+    }
+  }
+  for (const card of graph.viewers) {
+    for (const ref of cardArtifactRefs(card.data.artifactRef)) {
+      ids.add(ref.artifact_id);
+    }
+  }
+  return [...ids];
 }

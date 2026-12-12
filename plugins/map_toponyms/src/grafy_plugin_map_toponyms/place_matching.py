@@ -9,6 +9,7 @@ from pydantic import Field, StringConstraints
 
 from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui, when_any, when_field_truthy
+from grafy_core.lineage import PortExplicitLineage
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
@@ -329,9 +330,9 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
 
         # Precompute normalized forms for all candidate rows once.
         prepared_candidates: list[
-            tuple[dict[str, TableValue], list[str], set[str]]
+            tuple[dict[str, TableValue], list[str], set[str], int]
         ] = []
-        for cand_row in candidates.rows:
+        for cand_idx, cand_row in enumerate(candidates.rows):
             raw_name = cand_row[cand_col.id]
             if not isinstance(raw_name, str) or not raw_name.strip():
                 continue
@@ -343,7 +344,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                 if use_scope and cand_scope_col is not None
                 else set()
             )
-            prepared_candidates.append((cand_row, forms, cand_scopes))
+            prepared_candidates.append((cand_row, forms, cand_scopes, cand_idx))
 
         # Build output column schema without collisions, preferring readable titles
         # when imported CSV columns carry positional ids like "col_1".
@@ -442,6 +443,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                 bool,
                 dict[str, TableValue],
                 dict[str, TableValue] | None,
+                int | None,
             ]
         ] = []
         for idx, ref_row in enumerate(reference.rows):
@@ -457,10 +459,11 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
             best_score = 0.0
             best_in_scope = False
             best_cand: dict[str, TableValue] | None = None
+            best_cand_idx: int | None = None
 
             target = "".join(normalize_place_tokens(ref_text))
             if len(target) >= 3:
-                for cand_row, cand_forms, cand_scopes in prepared_candidates:
+                for cand_row, cand_forms, cand_scopes, cand_idx in prepared_candidates:
                     score = _score_target_against_forms(target, cand_forms)
                     if score <= 0.0:
                         continue
@@ -473,6 +476,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                         best_score = score
                         best_in_scope = in_scope
                         best_cand = cand_row
+                        best_cand_idx = cand_idx
 
             if best_cand is not None and best_score >= config.strong_score:
                 status = "matched"
@@ -485,7 +489,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                 continue
 
             pending_matches.append(
-                (idx, status, best_score, best_in_scope, ref_row, best_cand)
+                (idx, status, best_score, best_in_scope, ref_row, best_cand, best_cand_idx)
             )
 
         if config.sort_by == "score_desc":
@@ -494,14 +498,21 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
             )
 
         out_rows: list[dict[str, TableValue]] = []
+        ref_pairs: list[tuple[int, int]] = []
+        cand_pairs: list[tuple[int, int]] = []
         for match_id, (
-            _,
+            ref_idx,
             status,
             best_score,
             best_in_scope,
             ref_row,
             best_cand,
+            best_cand_idx,
         ) in enumerate(pending_matches, start=1):
+            out_idx = match_id - 1
+            ref_pairs.append((out_idx, ref_idx))
+            if status != "unmatched" and best_cand_idx is not None:
+                cand_pairs.append((out_idx, best_cand_idx))
             row: dict[str, TableValue] = {
                 "match_id": match_id,
                 "match_status": status,
@@ -517,4 +528,22 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                     row[dst_id] = best_cand[src_id]
             out_rows.append(row)
 
+        mappings: list[PortExplicitLineage] = [
+            PortExplicitLineage(
+                input_port="reference",
+                item_kind="row",
+                role="reference",
+                pairs=tuple(ref_pairs),
+            )
+        ]
+        if cand_pairs:
+            mappings.append(
+                PortExplicitLineage(
+                    input_port="candidates",
+                    item_kind="row",
+                    role="candidate",
+                    pairs=tuple(cand_pairs),
+                )
+            )
+        context.record_lineage("matched", output_kind="row", mappings=mappings)
         return MatchPlacesOutput(matched=Table(columns=out_columns, rows=out_rows))

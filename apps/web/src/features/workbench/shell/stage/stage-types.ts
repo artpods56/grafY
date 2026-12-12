@@ -43,7 +43,18 @@ export type PaneSource =
     }
   | { readonly kind: "node"; readonly nodeId: string }
   | { readonly kind: "review-slot"; readonly role: "source" | "output" }
-  | { readonly kind: "decision-queue"; readonly nodeId: string };
+  | { readonly kind: "decision-queue"; readonly nodeId: string }
+  | {
+      /**
+       * What a fresh split opens on: a chooser that asks what to show beside
+       * the pane that was split. It is ephemeral, so it never enters a URL.
+       */
+      readonly kind: "chooser";
+      /** The pane the person clicked Split on; drives contextual lineage suggestions. */
+      readonly originPaneId?: string | null;
+      /** Materialized artifact id of the origin pane when Split was clicked, if any. */
+      readonly originArtifactId?: string | null;
+    };
 
 export interface StagePane {
   readonly id: string;

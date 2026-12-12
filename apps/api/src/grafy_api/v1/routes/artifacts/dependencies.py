@@ -8,6 +8,7 @@ from grafy_api.artifacts.content import ArtifactContentService
 from grafy_api.artifacts.images import ArtifactImageService
 from grafy_api.artifacts.geo import ArtifactGeoService
 from grafy_api.artifacts.geo_tiles import ArtifactGeoTileService
+from grafy_api.artifacts.lineage import ArtifactLineageService
 from grafy_api.artifacts.pdfs import ArtifactPdfService
 from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.thumbnails import ArtifactThumbnailService
@@ -27,6 +28,10 @@ def artifact_table_service(request: Request) -> ArtifactTableService:
 
 def artifact_geo_service(request: Request) -> ArtifactGeoService:
     return get_resources(request.app).workbench.artifact_geo
+
+
+def artifact_lineage_service(request: Request) -> ArtifactLineageService:
+    return get_resources(request.app).workbench.artifact_lineage
 
 
 def artifact_geo_tile_service(request: Request) -> ArtifactGeoTileService:
@@ -76,11 +81,16 @@ ArtifactGeoTileDependency = Annotated[
     ArtifactGeoTileService,
     Depends(artifact_geo_tile_service),
 ]
+ArtifactLineageDependency = Annotated[
+    ArtifactLineageService,
+    Depends(artifact_lineage_service),
+]
 
 __all__ = [
     "ArtifactAuthoringDependency",
     "ArtifactContentDependency",
     "ArtifactImageDependency",
+    "ArtifactLineageDependency",
     "ArtifactPdfDependency",
     "ArtifactThumbnailDependency",
     "artifact_image_service",
@@ -93,5 +103,6 @@ __all__ = [
     "artifact_authoring_service",
     "artifact_geo_service",
     "artifact_geo_tile_service",
+    "artifact_lineage_service",
     "artifact_table_service",
 ]
