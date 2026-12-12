@@ -174,6 +174,55 @@ describe("reduceStageLineage", () => {
     expect(pruned.activeSelection).toBeNull();
     expect(pruned.resolvedByArtifactId).toEqual({});
   });
+
+  it("unpins a pane that moves to another artifact, so the old pin never leaks", () => {
+    let state = withAnswer(published(), { "map-b": resolved() });
+    state = reduceStageLineage(state, {
+      type: "set_sync_mode",
+      paneId: "pane-b",
+      mode: "pinned",
+      snapshotIncoming: resolved(),
+    });
+    state = reduceStageLineage(state, {
+      type: "set_sync_mode",
+      paneId: "pane-c",
+      mode: "off",
+      snapshotIncoming: null,
+    });
+    const changed = reduceStageLineage(state, {
+      type: "pane_artifact_changed",
+      paneId: "pane-b",
+    });
+    expect(changed.syncModes).toEqual({ "pane-c": "off" });
+    expect(changed.pinnedIncoming).toEqual({});
+    // Another pane's selection is still the one being linked.
+    expect(changed.activeSourcePaneId).toBe("pane-a");
+    expect(changed.activeSelection).toEqual(ROW_3);
+    expect(changed.requestSeq).toBe(state.requestSeq);
+    expect(incomingLineageForPane(changed, "pane-b", "map-b")).toEqual(
+      resolved(),
+    );
+
+    // A pane that is neither pinned nor publishing keeps its mode untouched.
+    expect(
+      reduceStageLineage(changed, {
+        type: "pane_artifact_changed",
+        paneId: "pane-c",
+      }),
+    ).toBe(changed);
+  });
+
+  it("drops the selection when its publisher moves to another artifact", () => {
+    const state = withAnswer(published(), { "map-b": resolved() });
+    const changed = reduceStageLineage(state, {
+      type: "pane_artifact_changed",
+      paneId: "pane-a",
+    });
+    expect(changed.activeSourcePaneId).toBeNull();
+    expect(changed.activeSelection).toBeNull();
+    expect(changed.resolvedByArtifactId).toEqual({});
+    expect(changed.requestSeq).toBe(state.requestSeq + 1);
+  });
 });
 
 describe("convertResolvedTarget", () => {

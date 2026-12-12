@@ -115,6 +115,28 @@ export function useStageLineageLinks({
     dispatch({ type: "prune_panes", openPaneIds });
   }, [openPaneKey]);
 
+  // What each pane drew last time, so a pane that moves to another artifact
+  // drops the pin and the selection it held on the old one.
+  const paneArtifacts = React.useRef(new Map<string, string | null>());
+  const paneArtifactKey = openPanes
+    .map((pane) => `${pane.paneId}\u0001${pane.artifactId ?? ""}`)
+    .join("\u0000");
+  React.useEffect(() => {
+    const seen = paneArtifacts.current;
+    const next = new Map<string, string | null>();
+    for (const entry of paneArtifactKey
+      ? paneArtifactKey.split("\u0000")
+      : []) {
+      const [paneId = "", artifactId = ""] = entry.split("\u0001");
+      const current = artifactId || null;
+      next.set(paneId, current);
+      if (seen.has(paneId) && seen.get(paneId) !== current) {
+        dispatch({ type: "pane_artifact_changed", paneId });
+      }
+    }
+    paneArtifacts.current = next;
+  }, [paneArtifactKey]);
+
   const targetKey = lineageTargetArtifactIds(state, openPanes).join("\u0000");
   const graphIds = React.useMemo(
     () => [...new Set(graphArtifactIds)].slice(0, MAX_GRAPH_ARTIFACT_IDS),

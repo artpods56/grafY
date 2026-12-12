@@ -9,15 +9,18 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import {
   getArtifactTableSchema,
+  getRelatedArtifactLineage,
   type ArtifactPreviewKind,
   type ArtifactRef,
   type ArtifactTypeSpec,
   type NodeRegistry,
+  type RelatedLineageArtifact,
   type SavedGraphOrigin,
 } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
+import { MAX_GRAPH_ARTIFACT_IDS } from "../../artifacts/selection-links/useStageLineageLinks";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type {
@@ -35,6 +38,7 @@ import { paneWindowControls } from "../../artifacts/presentation/pane-window-con
 import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
 import { PaneLiveToolDock } from "../../artifacts/presentation/pane-live-tools";
 import type {
+  LiveToolResult,
   PaneSelection,
   PaneToolResultPreview,
 } from "../../artifacts/presentation/selection-tools";
@@ -69,11 +73,13 @@ import {
 } from "./PaneRunStatusControl";
 import { PaneSourcePicker, type PaneSourceOption } from "./PaneSourcePicker";
 import { PaneSyncControl } from "./PaneSyncControl";
+import { SplitChooserPane } from "./SplitChooserPane";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import {
-  complementaryPaneSource,
   DECISION_DECISIONS_PORT,
   findDecisionNodeForTableSource,
+  resolveStagePaneArtifactId,
+  resolveStagePaneArtifactRef,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage-sources";
 import type { PaneSource, SplitAxis, StagePane } from "./stage-types";
@@ -189,6 +195,11 @@ export interface StagePaneData {
    */
   readonly outputOverride?: Readonly<Record<string, ArtifactRef | null>>;
   readonly progressFor?: (nodeId: string) => PaneRunProgress | null;
+  /**
+   * Every pane of the open Stage, so a chooser pane reads the pane it was
+   * split from as it is now: its title, its source and the artifact it draws.
+   */
+  readonly stagePanes?: Readonly<Record<string, StagePane>>;
 }
 
 export interface PaneSync {
@@ -339,12 +350,19 @@ function titleFor(pane: StagePane, data: StagePaneData): string {
       return "Decisions";
     case "review-slot":
       return source.role === "output" ? "Output" : "Source";
+    case "chooser":
+      return CHOOSER_TITLE;
     default: {
       const exhaustive: never = source;
       return exhaustive;
     }
   }
 }
+
+const CHOOSER_TITLE = "Open in pane";
+/** How far the related-artifacts walk goes; the lineage service's own default. */
+const RELATED_MAX_HOPS = 8;
+const NO_RELATED: readonly RelatedLineageArtifact[] = [];
 
 /** What a pane shows, as one string, so a boundary can tell a new source from a re-render. */
 function paneSourceKey(source: PaneSource): string {
@@ -360,6 +378,8 @@ function paneSourceKey(source: PaneSource): string {
       return `${source.kind}:${source.nodeId}`;
     case "review-slot":
       return `review-slot:${source.role}`;
+    case "chooser":
+      return `chooser:${source.originPaneId ?? ""}`;
     default: {
       const exhaustive: never = source;
       return exhaustive;
@@ -1173,6 +1193,7 @@ function PaneBody({
         <PaneNotice>This pane follows the open decision queue.</PaneNotice>
       );
     case "review-slot":
+    case "chooser":
       return null;
     default: {
       const exhaustive: never = source;
@@ -1199,16 +1220,25 @@ export function StagePaneHost({
   renderReviewSlot,
   renderDecisionQueueSlot,
 }: StagePaneHostProps) {
+  // Read without the throwing hook: Review's and the queue's panes are drawn
+  // before the provider is needed, and stand alone in a test.
+  const data = React.useContext(StagePaneDataContext);
+  // A split asks what to open beside this pane rather than guessing.
   const split = (axis: SplitAxis) =>
-    onSplit(
-      pane.id,
-      axis,
-      complementaryPaneSource(pane.source, options, openSources),
-    );
+    onSplit(pane.id, axis, {
+      kind: "chooser",
+      originPaneId: pane.id,
+      originArtifactId: data
+        ? resolveStagePaneArtifactId(pane.source, data)
+        : null,
+    });
+  // A chooser is already the question a split asks; splitting it again would
+  // stack two questions.
+  const canSplit = meta.canSplit && pane.source.kind !== "chooser";
   const windowControls = {
     maximized: meta.isMaximized,
-    onSplitRight: meta.canSplit ? () => split("row") : undefined,
-    onSplitDown: meta.canSplit ? () => split("col") : undefined,
+    onSplitRight: canSplit ? () => split("row") : undefined,
+    onSplitDown: canSplit ? () => split("col") : undefined,
     // A lone pane already fills the Stage, so maximizing it would change
     // nothing; the control is only offered once there is a pane to collapse.
     onToggleMaximize:
@@ -1245,6 +1275,20 @@ export function StagePaneHost({
       </>
     );
   }
+  if (pane.source.kind === "chooser") {
+    return (
+      <StageChooserPaneHost
+        pane={pane}
+        source={pane.source}
+        meta={meta}
+        options={options}
+        openSources={openSources}
+        windowControls={windowControls}
+        onSetSource={onSetSource}
+        onClose={() => onClosePane(pane.id)}
+      />
+    );
+  }
   return (
     <StageDataPaneHost
       pane={pane}
@@ -1254,6 +1298,167 @@ export function StagePaneHost({
       windowControls={windowControls}
       onSetSource={onSetSource}
     />
+  );
+}
+
+/**
+ * A chooser pane: what to open beside the pane it was split from. It reads
+ * that pane live, asks the backend which Graph artifacts are related to what
+ * it draws, offers the steps that can run on it, and turns into whatever is
+ * picked — or into the artifact a tool run answers with.
+ */
+function StageChooserPaneHost({
+  pane,
+  source,
+  meta,
+  options,
+  openSources,
+  windowControls,
+  onSetSource,
+  onClose,
+}: {
+  readonly pane: StagePane;
+  readonly source: Extract<PaneSource, { kind: "chooser" }>;
+  readonly meta: SplitPaneRenderMeta;
+  readonly options: readonly PaneSourceOption[];
+  readonly openSources: readonly PaneSource[];
+  readonly windowControls: Parameters<typeof paneWindowControls>[0];
+  readonly onSetSource: (paneId: string, source: PaneSource) => void;
+  readonly onClose: () => void;
+}) {
+  const data = useStagePaneData();
+  const { nodes, viewers, viewerEdges } = data;
+  const originPane = source.originPaneId
+    ? data.stagePanes?.[source.originPaneId]
+    : undefined;
+  const origin =
+    originPane && originPane.source.kind !== "chooser" ? originPane : null;
+  const originSource = origin?.source ?? null;
+  const originTitle = origin ? titleFor(origin, data) : null;
+  const originRef = originSource
+    ? resolveStagePaneArtifactRef(originSource, { nodes, viewers, viewerEdges })
+    : null;
+  // The live pane wins: it may have run again since Split was clicked. The id
+  // taken at the click stands in only while that pane is still open.
+  const originArtifactId =
+    originRef?.artifact_id ??
+    (origin ? (source.originArtifactId ?? null) : null);
+
+  const artifactIdForOption = React.useCallback(
+    (option: PaneSourceOption) =>
+      resolveStagePaneArtifactId(option.source, {
+        nodes,
+        viewers,
+        viewerEdges,
+      }),
+    [nodes, viewerEdges, viewers],
+  );
+  const candidateIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const option of options) {
+      const id = artifactIdForOption(option);
+      if (id !== null && id !== originArtifactId) ids.add(id);
+    }
+    return [...ids].sort().slice(0, MAX_GRAPH_ARTIFACT_IDS);
+  }, [artifactIdForOption, options, originArtifactId]);
+  const related = useSWR(
+    originArtifactId && candidateIds.length > 0
+      ? ([
+          "stage-lineage-related",
+          data.workspaceId,
+          originArtifactId,
+          candidateIds.join(","),
+        ] as const)
+      : null,
+    ([, workspaceId, artifactId, candidates]) =>
+      getRelatedArtifactLineage(workspaceId, {
+        artifact_id: artifactId,
+        candidate_artifact_ids: candidates.split(","),
+        max_hops: RELATED_MAX_HOPS,
+      }),
+    { revalidateOnFocus: false },
+  );
+
+  const originRefKey = originRef
+    ? `${originRef.artifact_id}\0${originRef.artifact_type}\0${originRef.schema_version}`
+    : "";
+  // One selection object per origin artifact: the card and output resolvers
+  // build a fresh ref each render, and a new selection would re-match every
+  // Graph step on every room tick.
+  const [held, setHeld] = React.useState<{
+    readonly key: string;
+    readonly selection: PaneSelection | null;
+  }>(() => ({
+    key: originRefKey,
+    selection: originRef ? { kind: "artifact-value", ref: originRef } : null,
+  }));
+  if (held.key !== originRefKey) {
+    setHeld({
+      key: originRefKey,
+      selection: originRef ? { kind: "artifact-value", ref: originRef } : null,
+    });
+  }
+  const selection = held.selection;
+  const onResult = React.useCallback(
+    (result: LiveToolResult) => {
+      if (!result.primaryRef) return;
+      onSetSource(pane.id, {
+        kind: "artifact",
+        ref: result.primaryRef,
+        title: result.tool.title,
+      });
+    },
+    [onSetSource, pane.id],
+  );
+  const liveTool = useLiveNodeTool({
+    workspaceId: data.workspaceId,
+    projectId: data.projectId,
+    graphId: data.graphId,
+    selection,
+    nodes: data.nodes,
+    edges: data.edges,
+    registry: data.registry,
+    canStartRun: data.canStartRun,
+    scopeKey: `chooser:${pane.id}:${originRefKey}`,
+    onResult,
+  });
+  const toolError =
+    liveTool.error ??
+    (liveTool.result && !liveTool.result.primaryRef
+      ? `${liveTool.result.tool.title} finished without an output to open.`
+      : null);
+
+  return (
+    <PaneShell
+      ariaLabel={CHOOSER_TITLE}
+      paneId={pane.id}
+      markers={{ "stage-pane": "chooser" }}
+      active={meta.isActive && meta.paneCount > 1}
+      headerLeading={<span {...stylex.props(s.title)}>{CHOOSER_TITLE}</span>}
+      {...windowControls}
+      onClose={onClose}
+    >
+      <ErrorBoundary boundary="pane" resetKeys={[pane.id, "chooser"]}>
+        <SplitChooserPane
+          originTitle={originTitle}
+          originSource={originSource}
+          originArtifactId={originArtifactId}
+          options={options}
+          openSources={openSources}
+          artifactIdForOption={artifactIdForOption}
+          relatedArtifacts={related.data?.related ?? NO_RELATED}
+          relatedLoading={related.isLoading}
+          matchingTools={liveTool.tools}
+          canStartRun={data.canStartRun}
+          runningTool={liveTool.runningTool}
+          toolError={toolError}
+          onSelectSource={(next) => onSetSource(pane.id, next)}
+          onRunTool={(tool) => void liveTool.run(tool)}
+          onCancelTool={liveTool.cancel}
+          onCancel={onClose}
+        />
+      </ErrorBoundary>
+    </PaneShell>
   );
 }
 

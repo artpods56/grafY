@@ -272,4 +272,41 @@ describe("useStageLineageLinks", () => {
     });
     expect(view.links.incomingFor("pane-map", "map-1")).toBeNull();
   });
+
+  it("drops a pin when its pane switches to another artifact", async () => {
+    api.resolveArtifactLineage.mockResolvedValue(answer(4));
+    const view = mount({
+      workspaceId: "ws-1",
+      openPanes: PANES,
+      graphArtifactIds: [],
+    });
+    act(() =>
+      view.links.publishSelection("pane-table", {
+        artifactId: "table-1",
+        items: [{ kind: "row", index: 3 }],
+      }),
+    );
+    await flush();
+    act(() => view.links.setSyncMode("pane-map", "pinned"));
+    expect(view.links.syncModeFor("pane-map")).toBe("pinned");
+
+    // The same artifact again is not a switch.
+    view.rerender({
+      workspaceId: "ws-1",
+      openPanes: [...PANES],
+      graphArtifactIds: [],
+    });
+    expect(view.links.syncModeFor("pane-map")).toBe("pinned");
+
+    view.rerender({
+      workspaceId: "ws-1",
+      openPanes: [
+        { paneId: "pane-table", artifactId: "table-1" },
+        { paneId: "pane-map", artifactId: "map-2" },
+      ],
+      graphArtifactIds: [],
+    });
+    expect(view.links.syncModeFor("pane-map")).toBe("follow");
+    expect(view.links.incomingFor("pane-map", "map-2")).toBeNull();
+  });
 });

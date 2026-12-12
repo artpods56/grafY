@@ -46,7 +46,15 @@ export type StageLineageAction =
       readonly mode: PaneSyncMode;
       readonly snapshotIncoming: ArtifactLineageIncoming | null;
     }
-  | { readonly type: "prune_panes"; readonly openPaneIds: readonly string[] };
+  | { readonly type: "prune_panes"; readonly openPaneIds: readonly string[] }
+  | {
+      /**
+       * The pane now draws another artifact: a chooser was answered, its
+       * source was switched, or its step ran again.
+       */
+      readonly type: "pane_artifact_changed";
+      readonly paneId: string;
+    };
 
 export const DEFAULT_PANE_SYNC_MODE: PaneSyncMode = "follow";
 
@@ -179,6 +187,33 @@ export function reduceStageLineage(
         ...state,
         syncModes,
         pinnedIncoming,
+        activeSourcePaneId: null,
+        activeSelection: null,
+        resolvedByArtifactId: NOTHING_RESOLVED,
+        requestSeq: state.requestSeq + 1,
+      };
+    }
+    case "pane_artifact_changed": {
+      const { paneId } = action;
+      // A pin is a snapshot of items in the old artifact; drawn on the new one
+      // it would point at unrelated rows, so the pane goes back to following.
+      const wasPinned = state.syncModes[paneId] === "pinned";
+      const wasSource = state.activeSourcePaneId === paneId;
+      if (!wasPinned && !wasSource) return state;
+      const next: StageLineageState = wasPinned
+        ? {
+            ...state,
+            syncModes: withoutKeys(state.syncModes, (key) => key !== paneId),
+            pinnedIncoming: withoutKeys(
+              state.pinnedIncoming,
+              (key) => key !== paneId,
+            ),
+          }
+        : state;
+      if (!wasSource) return next;
+      // The selection named items of the artifact the pane no longer shows.
+      return {
+        ...next,
         activeSourcePaneId: null,
         activeSelection: null,
         resolvedByArtifactId: NOTHING_RESOLVED,

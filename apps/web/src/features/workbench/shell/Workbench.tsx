@@ -2853,6 +2853,7 @@ function WorkbenchBody({
       const items = itemsOf(nodeId);
       return items ? { current: items.done, total: items.total } : null;
     },
+    stagePanes: stageView?.panes,
   };
   // The queue runs a place-name lookup of its own, and picks the pane to open
   // the answer in itself, so it takes the Graph without a pane callback.
@@ -2958,9 +2959,11 @@ function WorkbenchBody({
           onActivatePane={stageSession.activatePane}
           onResizeSplit={stageSession.setSplitRatio}
           paneLabel={(pane, index) =>
-            stageOptions.find((option) =>
-              samePaneSource(option.source, pane.source),
-            )?.label ?? `Pane ${index + 1}`
+            pane.source.kind === "chooser"
+              ? "Open in pane"
+              : (stageOptions.find((option) =>
+                  samePaneSource(option.source, pane.source),
+                )?.label ?? `Pane ${index + 1}`)
           }
           renderPane={(pane, meta) => (
             <StagePaneHost
