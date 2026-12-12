@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   COLLAPSED_RAIL_SIZE,
+  computePaneFlipTransform,
   layoutMaximizedCollapse,
   layoutSplitTree,
   ratioForSplitKey,
@@ -753,5 +754,104 @@ describe("SplitTreeRenderer on compact", () => {
     );
     expect(host.querySelector('[role="radiogroup"]')).toBeNull();
     expect(isHidden(paneCell(host, "b"))).toBe(true);
+  });
+});
+
+describe("pane FLIP transitions", () => {
+  it("computes translate-only for equal-size swaps, translate+scale for resizes, and null for negligible moves", () => {
+    expect(
+      computePaneFlipTransform(
+        { left: 0, top: 0, width: 400, height: 600 },
+        { left: 400, top: 0, width: 400, height: 600 },
+      ),
+    ).toBe("translate3d(-400px, 0px, 0)");
+
+    expect(
+      computePaneFlipTransform(
+        { left: 400, top: 0, width: 400, height: 600 },
+        { left: 0, top: 390, width: 800, height: 210 },
+      ),
+    ).toBe(`translate3d(400px, -390px, 0) scale(0.5, ${600 / 210})`);
+
+    expect(
+      computePaneFlipTransform(
+        { left: 10, top: 20, width: 400, height: 600 },
+        { left: 10.5, top: 20.5, width: 401, height: 599 },
+      ),
+    ).toBeNull();
+
+    expect(
+      computePaneFlipTransform(
+        { left: 0, top: 0, width: 400, height: 600 },
+        { left: 0, top: 0, width: 0, height: 600 },
+      ),
+    ).toBeNull();
+  });
+
+  it("animates both panes smoothly when they swap places", () => {
+    const boxes: Record<string, DOMRect> = {
+      a: new DOMRect(0, 0, 400, 600),
+      b: new DOMRect(400, 0, 400, 600),
+    };
+    const animateCalls: { paneId: string; keyframes: unknown }[] = [];
+    const origAnimate = HTMLElement.prototype.animate;
+    HTMLElement.prototype.animate = function mockAnimate(
+      this: HTMLElement,
+      keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+    ) {
+      const paneId = this.getAttribute("data-stage-pane-id") ?? "";
+      animateCalls.push({ paneId, keyframes });
+      return {
+        cancel: vi.fn(),
+        onfinish: null,
+        oncancel: null,
+      } as unknown as Animation;
+    };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function mockRect(this: HTMLElement) {
+        const paneId = this.getAttribute("data-stage-pane-id");
+        if (paneId && boxes[paneId]) return boxes[paneId];
+        return new DOMRect(0, 0, 800, 600);
+      },
+    );
+
+    try {
+      const { rerender } = mount(
+        <SplitTreeRenderer
+          {...props(viewOf(split("s", "row", leaf("a"), leaf("b"))))}
+        />,
+      );
+      expect(animateCalls).toHaveLength(0);
+
+      // Swap a and b
+      boxes.a = new DOMRect(400, 0, 400, 600);
+      boxes.b = new DOMRect(0, 0, 400, 600);
+      rerender(
+        <SplitTreeRenderer
+          {...props(viewOf(split("s", "row", leaf("b"), leaf("a"))))}
+        />,
+      );
+
+      expect(
+        [...animateCalls].sort((x, y) => x.paneId.localeCompare(y.paneId)),
+      ).toEqual([
+        {
+          paneId: "a",
+          keyframes: [
+            { transform: "translate3d(-400px, 0px, 0)" },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+        },
+        {
+          paneId: "b",
+          keyframes: [
+            { transform: "translate3d(400px, 0px, 0)" },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+        },
+      ]);
+    } finally {
+      HTMLElement.prototype.animate = origAnimate;
+    }
   });
 });

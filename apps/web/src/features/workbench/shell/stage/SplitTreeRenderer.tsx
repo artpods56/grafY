@@ -301,6 +301,50 @@ function maximizedBox(
   };
 }
 
+export interface PanePixelBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The starting CSS transform for a GPU-composited FLIP transition from `prev`
+ * to `next` (with `transform-origin: 0 0`), or null when the pane barely moved.
+ * Equal-sized swaps translate without scaling so text and maps stay sharp.
+ */
+export function computePaneFlipTransform(
+  prev: PanePixelBox,
+  next: PanePixelBox,
+): string | null {
+  if (next.width <= 0 || next.height <= 0) return null;
+  const dx = prev.left - next.left;
+  const dy = prev.top - next.top;
+  const sameWidth = Math.abs(prev.width - next.width) <= 2;
+  const sameHeight = Math.abs(prev.height - next.height) <= 2;
+  if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && sameWidth && sameHeight) {
+    return null;
+  }
+  if (sameWidth && sameHeight) {
+    return `translate3d(${dx}px, ${dy}px, 0)`;
+  }
+  const sx = prev.width / next.width;
+  const sy = prev.height / next.height;
+  return `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+const PANE_FLIP_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+const PANE_FLIP_DURATION_MS = 240;
+const PANE_ENTER_DURATION_MS = 180;
+
 /** The ratio a divider key asks for, or null for a key the divider ignores. */
 export function ratioForSplitKey(key: string, ratio: number): number | null {
   switch (key) {
@@ -419,9 +463,15 @@ const s = stylex.create({
     minHeight: 0,
     overflow: "hidden",
     backgroundColor: tokens.colorBg,
+    transitionProperty: "opacity, transform",
+    transitionDuration: {
+      default: "140ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
   },
   hidden: { display: "none" },
-  cellDragging: { opacity: 0.55 },
+  cellDragging: { opacity: 0.55, transform: "scale(0.985)" },
   areaPaneDragging: { userSelect: "none", cursor: "grabbing" },
   // Where the dragged pane would land: one quiet box over the panes, never
   // taking a pointer event from the drag it follows.
@@ -438,6 +488,12 @@ const s = stylex.create({
     borderColor: tokens.colorAccent,
     borderRadius: tokens.radiusSm,
     backgroundColor: tokens.colorAccentSoft,
+    transitionProperty: "left, top, width, height, opacity",
+    transitionDuration: {
+      default: "140ms",
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+    transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
   },
   dropPreviewRoot: { borderStyle: "solid" },
   dropLabel: {
@@ -597,6 +653,13 @@ export function SplitTreeRenderer({
   const paneDragEnabled =
     onMovePane !== undefined && !compact && maximized === null && paneCount > 1;
   const paneDragRef = React.useRef(paneDrag);
+  const paneElementsRef = React.useRef(new Map<string, HTMLDivElement>());
+  const prevBoxesRef = React.useRef(new Map<string, PanePixelBox>());
+  const animationsRef = React.useRef(new Map<string, Animation>());
+  const lastDroppedPaneIdRef = React.useRef<string | null>(null);
+  const hasCommittedLayoutRef = React.useRef(false);
+  const prevLayoutKeyRef = React.useRef<string | null>(null);
+
   const layoutRef = React.useRef(layout);
   const onMovePaneRef = React.useRef(onMovePane);
   React.useLayoutEffect(() => {
@@ -611,6 +674,7 @@ export function SplitTreeRenderer({
     paneDragRef.current = next;
     if (next !== prev) setPaneDrag(next);
     for (const effect of effects) {
+      lastDroppedPaneIdRef.current = effect.paneId;
       onMovePaneRef.current?.(effect.paneId, effect.target);
     }
   }, []);
@@ -695,6 +759,126 @@ export function SplitTreeRenderer({
   const showBar = compact && maximized === null && paneCount >= 2;
   const canBoth = paneCount === 2;
   const switcherValue = canBoth && compactBoth ? BOTH : (activeId ?? BOTH);
+
+  const layoutKey = `${compact ? (compactBoth ? "cb" : `c:${activeId ?? ""}`) : "d"}|${maximized ?? ""}|${layout.panes
+    .map(
+      ({ paneId, rect }) =>
+        `${paneId}:${rect.x.toFixed(4)},${rect.y.toFixed(4)},${rect.w.toFixed(4)},${rect.h.toFixed(4)}`,
+    )
+    .join(";")}`;
+
+  // GPU-composited FLIP transitions when panes swap, dock, split, close, or
+  // maximize. Skipped while dragging a split divider so resizing tracks 1:1
+  // without lag, and skipped under `prefers-reduced-motion: reduce`.
+  React.useLayoutEffect(() => {
+    const elements = paneElementsRef.current;
+    const animations = animationsRef.current;
+    for (const [paneId, animation] of animations) {
+      animation.cancel();
+      animations.delete(paneId);
+      const el = elements.get(paneId);
+      if (el) {
+        el.style.transformOrigin = "";
+        el.style.zIndex = "";
+        el.style.boxShadow = "";
+      }
+    }
+
+    const nextBoxes = new Map<string, PanePixelBox>();
+    for (const [paneId, el] of elements) {
+      if (el.getAttribute("aria-hidden") === "true") continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        nextBoxes.set(paneId, {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        });
+      }
+    }
+
+    const shouldAnimate =
+      hasCommittedLayoutRef.current &&
+      prevLayoutKeyRef.current !== layoutKey &&
+      drag === null &&
+      !prefersReducedMotion();
+
+    if (shouldAnimate) {
+      const droppedPaneId = lastDroppedPaneIdRef.current;
+      lastDroppedPaneIdRef.current = null;
+      for (const [paneId, nextBox] of nextBoxes) {
+        const el = elements.get(paneId);
+        if (!el || typeof el.animate !== "function") continue;
+        const prevBox = prevBoxesRef.current.get(paneId);
+        if (prevBox) {
+          const fromTransform = computePaneFlipTransform(prevBox, nextBox);
+          if (fromTransform === null) continue;
+          const elevated = paneId === droppedPaneId;
+          el.style.transformOrigin = "0 0";
+          if (elevated) {
+            el.style.zIndex = "3";
+            el.style.boxShadow = "0 12px 32px rgba(0, 0, 0, 0.18)";
+          }
+          const toTransform = fromTransform.includes("scale(")
+            ? "translate3d(0, 0, 0) scale(1, 1)"
+            : "translate3d(0, 0, 0)";
+          const animation = el.animate(
+            [{ transform: fromTransform }, { transform: toTransform }],
+            {
+              duration: PANE_FLIP_DURATION_MS,
+              easing: PANE_FLIP_EASING,
+            },
+          );
+          animations.set(paneId, animation);
+          const cleanup = () => {
+            if (animations.get(paneId) !== animation) return;
+            animations.delete(paneId);
+            el.style.transformOrigin = "";
+            if (elevated) {
+              el.style.zIndex = "";
+              el.style.boxShadow = "";
+            }
+          };
+          animation.onfinish = cleanup;
+          animation.oncancel = cleanup;
+        } else {
+          const animation = el.animate(
+            [
+              { opacity: 0, transform: "scale(0.97)" },
+              { opacity: 1, transform: "scale(1)" },
+            ],
+            {
+              duration: PANE_ENTER_DURATION_MS,
+              easing: PANE_FLIP_EASING,
+            },
+          );
+          animations.set(paneId, animation);
+          const cleanup = () => {
+            if (animations.get(paneId) === animation) {
+              animations.delete(paneId);
+            }
+          };
+          animation.onfinish = cleanup;
+          animation.oncancel = cleanup;
+        }
+      }
+    } else if (drag !== null) {
+      lastDroppedPaneIdRef.current = null;
+    }
+
+    prevBoxesRef.current = nextBoxes;
+    prevLayoutKeyRef.current = layoutKey;
+    hasCommittedLayoutRef.current = true;
+  }, [drag, layoutKey]);
+
+  React.useEffect(() => {
+    const animations = animationsRef.current;
+    return () => {
+      for (const animation of animations.values()) animation.cancel();
+      animations.clear();
+    };
+  }, []);
 
   /** Where each pane sits right now, or null when it is hidden. */
   const boxFor = (
@@ -830,6 +1014,10 @@ export function SplitTreeRenderer({
           return (
             <div
               key={paneId}
+              ref={(el) => {
+                if (el) paneElementsRef.current.set(paneId, el);
+                else paneElementsRef.current.delete(paneId);
+              }}
               data-stage-pane-id={paneId}
               data-stage-pane-active={isActive ? "true" : undefined}
               data-stage-pane-flow-highlighted={
