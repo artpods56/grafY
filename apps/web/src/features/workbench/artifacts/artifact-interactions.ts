@@ -83,6 +83,8 @@ export interface ArtifactLineageIncoming {
   readonly rowIndices: readonly number[];
   readonly featureMatches: readonly ArtifactLineageFeatureMatch[];
   readonly regionIndices: readonly number[];
+  /** Lineage steps between the source and this artifact, when the backend says. */
+  readonly hops?: number | null;
 }
 
 export interface ArtifactViewerInteractionContext {

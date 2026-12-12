@@ -54,6 +54,15 @@ export interface StageLineageLinks {
     artifactId: string | null,
     manual?: ArtifactViewerInteractionContext,
   ): ArtifactViewerInteractionContext | undefined;
+  /** The pane whose selection drives the others, while one does. */
+  readonly activeSourcePaneId: string | null;
+  readonly activeSelection: ArtifactLineageSelection | null;
+  /** The last resolve's answer for each listening artifact. */
+  readonly resolvedByArtifactId: Readonly<
+    Record<string, ArtifactLineageIncoming>
+  >;
+  /** Drops the driving selection, as the publisher clearing it would. */
+  clearSelection(): void;
 }
 
 function ignore(): void {}
@@ -71,7 +80,8 @@ function sameIncoming(
     left.relationship === right.relationship &&
     left.rowIndices === right.rowIndices &&
     left.featureMatches === right.featureMatches &&
-    left.regionIndices === right.regionIndices
+    left.regionIndices === right.regionIndices &&
+    (left.hops ?? null) === (right.hops ?? null)
   );
 }
 
@@ -224,6 +234,12 @@ export function useStageLineageLinks({
     [],
   );
 
+  const clearSelection = React.useCallback(() => {
+    const paneId = stateRef.current.activeSourcePaneId;
+    if (paneId === null) return;
+    dispatch({ type: "publish_selection", paneId, selection: null });
+  }, []);
+
   const openPanesRef = React.useRef(openPanes);
   React.useEffect(() => {
     openPanesRef.current = openPanes;
@@ -284,6 +300,10 @@ export function useStageLineageLinks({
       applySyncModes,
       publishSelection,
       incomingFor,
+      activeSourcePaneId,
+      activeSelection,
+      resolvedByArtifactId: state.resolvedByArtifactId,
+      clearSelection,
       mergeInteraction(paneId, artifactId, manual) {
         if (artifactId === null) return manual;
         let onLineageSelectionChange = lineageCallbacks.current.get(paneId);
@@ -336,6 +356,7 @@ export function useStageLineageLinks({
     activeSelection,
     activeSourcePaneId,
     applySyncModes,
+    clearSelection,
     publishSelection,
     setSyncMode,
     sourceSelection,

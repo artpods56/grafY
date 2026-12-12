@@ -79,16 +79,23 @@ intermediate steps (`table.match_places`, `table.apply_decisions`,
   inspectors, and coincident hits offer a chooser). Table `Filter` queries exact
   rows via `filter_row_indices`; `Follow` highlights and jumps to the matched
   page without re-publishing.
-- **Per-pane sync mode (session-only):** `Follow`, `Filter`, `Pinned` (freezes
-  the current match until unpinned or the pane's artifact changes), and `Off`
-  live in `artifacts/selection-links/stage-lineage-reducer.ts` and never enter
-  the saved graph document. Manual `SelectionLink` bindings remain for
-  unrelated datasets without shared execution lineage.
-- **Contextual Split:** clicking Split opens an ephemeral `chooser` pane
-  (omitted from `?pane=` URL serialization) backed by
-  `POST /artifacts/lineage/related`, ranking record-linked and artifact-linked
-  sources beside matching live tools and a searchable catalog of all graph
-  outputs, cards, and steps.
+- **Per-pane sync mode:** `Follow`, `Filter`, `Pinned` (freezes the current
+  match until unpinned or the pane's artifact changes), and `Off` live in
+  `artifacts/selection-links/stage-lineage-reducer.ts`. Saved Named Views
+  (`presentation.views`) may persist `"follow" | "filter" | "off"` per pane,
+  while `Pinned` stays session-only. `PaneSyncControl` surfaces which pane is
+  currently driving the linked selection (with hop count) and links directly to
+  the Stage Flow drawer. Manual `SelectionLink` bindings remain for unrelated
+  datasets without shared execution lineage.
+- **Contextual Split & Lineage Flow Graph:** clicking Split opens an ephemeral
+  `chooser` pane (omitted from `?pane=` URL serialization) backed by
+  `POST /artifacts/lineage/related`, defaulting to a visual read-only
+  `LineageFlowGraph` (with a `Graph | List` toggle and collapsible technical
+  plumbing steps) beside matching live tools and a searchable catalog. While
+  working in Stage, the collapsible bottom `StageFlowDrawer` (toggled from
+  `ViewBar` or `PaneSyncControl`) visualizes the same DAG, lights up the active
+  Record Lineage path across branches when brushing, highlights matching Stage
+  panes on hover, and opens or focuses nodes on click without remounting panes.
 
 Save authors a new immutable `table.data@1` artifact.
 `derived_from_artifact_id` names the decision table the draft started from,

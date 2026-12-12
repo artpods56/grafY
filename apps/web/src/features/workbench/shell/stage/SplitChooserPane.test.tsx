@@ -7,10 +7,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RelatedLineageArtifact } from "@/lib/api";
 
 import type { MatchedGraphTool } from "../../artifacts/presentation/selection-tools";
+import type { WorkflowNode } from "../../authoring/types";
+import { createWorkflowNodeData } from "../../authoring/types";
+import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 
 import type { PaneSourceOption } from "./pane-source-options";
 import {
   SplitChooserPane,
+  type SplitChooserFlowGraph,
   type SplitChooserPaneProps,
 } from "./SplitChooserPane";
 import type { PaneSource } from "./stage-types";
@@ -369,5 +373,154 @@ describe("SplitChooserPane", () => {
     expect(outside).not.toHaveBeenCalled();
     expect(escape.defaultPrevented).toBe(true);
     expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  describe("as a flow graph", () => {
+    function flowStep(id: string, title: string): WorkflowNode {
+      return {
+        id,
+        position: { x: 0, y: 0 },
+        data: createWorkflowNodeData(
+          nodeSpecFixture({
+            operator_id: `op.${id}`,
+            title,
+            inputs: [],
+            outputs: [
+              artifactPortFixture({
+                name: "out",
+                direction: "output",
+                artifact_type: { id: "table.data", schema_version: 1 },
+              }),
+            ],
+          }),
+        ),
+      };
+    }
+
+    const FLOW: SplitChooserFlowGraph = {
+      nodes: [
+        flowStep("register", "Register"),
+        flowStep("match", "Match places"),
+      ],
+      edges: [
+        {
+          id: "e",
+          source: "register",
+          sourcePort: "out",
+          target: "match",
+          targetPort: "in",
+        },
+      ],
+      origins: [],
+      viewers: [],
+      viewerEdges: [],
+      instanceStates: {},
+      artifactTypes: [],
+      stagePanes: {
+        "pane-1": { id: "pane-1", source: REGISTER.source },
+        "pane-2": { id: "pane-2", source: { kind: "chooser" } },
+      },
+    };
+
+    function viewRadio(container: HTMLElement, label: string): HTMLElement {
+      const radio = [
+        ...container.querySelectorAll<HTMLElement>("[role='radio']"),
+      ].find((item) => item.textContent === label);
+      if (!radio) throw new Error(`no ${label} toggle`);
+      return radio;
+    }
+
+    it("starts on the graph, with the origin marked and the lists folded away", () => {
+      const { container } = mount(
+        <SplitChooserPane
+          {...props({
+            flowGraph: FLOW,
+            relatedArtifacts: [related("a-matches")],
+          })}
+        />,
+      );
+      expect(container.querySelector("[data-chooser-graph]")).not.toBeNull();
+      const origin = container.querySelector(
+        "[data-flow-node='step:register']",
+      );
+      expect(origin?.getAttribute("data-flow-status")).toBe("source");
+      expect(origin?.textContent).toContain("Origin");
+      expect(origin?.textContent).toContain("P1");
+      expect(rowIds(container, "related")).toEqual([]);
+      expect(
+        container.querySelector("[data-chooser-section='browse']"),
+      ).toBeNull();
+      // Nothing is highlighted until a person types or moves.
+      expect(activeRow(container)).toBeNull();
+
+      React.act(() => viewRadio(container, "List").click());
+      expect(container.querySelector("[data-chooser-graph]")).toBeNull();
+      expect(rowIds(container, "related")).toEqual([MATCHES.id]);
+    });
+
+    it("opens a node's source in one click", () => {
+      const onSelectSource = vi.fn<(source: PaneSource) => void>();
+      const { container } = mount(
+        <SplitChooserPane {...props({ flowGraph: FLOW, onSelectSource })} />,
+      );
+      const main = container.querySelector<HTMLElement>(
+        "[data-flow-node='step:match'] [data-flow-node-main]",
+      );
+      React.act(() => main?.click());
+      expect(onSelectSource).toHaveBeenCalledExactlyOnceWith(MATCHES.source);
+    });
+
+    it("dims what a search misses, lists its matches and opens one with Enter", () => {
+      const onSelectSource = vi.fn<(source: PaneSource) => void>();
+      const { container } = mount(
+        <SplitChooserPane {...props({ flowGraph: FLOW, onSelectSource })} />,
+      );
+      type(container, "match");
+      expect(
+        container
+          .querySelector("[data-flow-node='step:register']")
+          ?.hasAttribute("data-flow-dimmed"),
+      ).toBe(true);
+      expect(
+        container
+          .querySelector("[data-flow-node='step:match']")
+          ?.hasAttribute("data-flow-dimmed"),
+      ).toBe(false);
+      expect(activeRow(container)).toBe(`browse:${MATCHES.id}`);
+      expect(
+        container
+          .querySelector("[data-flow-node='step:match']")
+          ?.hasAttribute("data-flow-highlighted"),
+      ).toBe(true);
+      press(container, "Enter");
+      expect(onSelectSource).toHaveBeenCalledExactlyOnceWith(MATCHES.source);
+    });
+
+    it("keeps tools under the graph without running one on a bare Enter", () => {
+      const onRunTool = vi.fn();
+      const { container } = mount(
+        <SplitChooserPane
+          {...props({ flowGraph: FLOW, matchingTools: [GEOCODE], onRunTool })}
+        />,
+      );
+      expect(rowIds(container, "tools")).toEqual(["tool:geocode"]);
+      press(container, "Enter");
+      expect(onRunTool).not.toHaveBeenCalled();
+      press(container, "ArrowDown");
+      press(container, "Enter");
+      expect(onRunTool).toHaveBeenCalledExactlyOnceWith(GEOCODE);
+    });
+
+    it("stays a list when the graph has fewer than two nodes", () => {
+      const { container } = mount(
+        <SplitChooserPane
+          {...props({
+            flowGraph: { ...FLOW, nodes: [FLOW.nodes[0]!], edges: [] },
+          })}
+        />,
+      );
+      expect(container.querySelector("[data-chooser-graph]")).toBeNull();
+      expect(container.querySelector("[role='radio']")).toBeNull();
+    });
   });
 });

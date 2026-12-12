@@ -43,7 +43,17 @@ import { samePaneSource } from "./stage/PaneSourcePicker";
 import { StageBoundary } from "./stage/StageBoundary";
 import { StageHost } from "./stage/StageHost";
 import { DecisionQueueBridge } from "./stage/DecisionQueueBridge";
-import { StagePaneHost, StagePaneProvider } from "./stage/StagePaneHost";
+import {
+  StagePaneHost,
+  StagePaneProvider,
+  stagePaneTitle,
+} from "./stage/StagePaneHost";
+import { StageFlowDrawer } from "./stage/StageFlowDrawer";
+import {
+  incomingLineageBadge,
+  selectionLineageBadge,
+  type StageFlowGraphData,
+} from "./stage/stage-flow-model";
 import type { PaneSync, StagePaneData } from "./stage/StagePaneHost";
 import {
   DECISION_ITEMS_PORT,
@@ -2542,6 +2552,7 @@ function WorkbenchBody({
     nodes,
     edges,
     viewers: artifactViewers.nodes,
+    origins: authoredDocument.origins,
   });
   // Stable identities, because a pane remembers its live tool calls by them: a
   // new function every render would re-match every Graph node on every room tick.
@@ -2568,24 +2579,27 @@ function WorkbenchBody({
     }),
     [artifactViewers.edges, artifactViewers.nodes, nodes],
   );
+  const stagePaneArtifactIdFor = React.useCallback(
+    (pane: { readonly source: PaneSource }): string | null =>
+      pane.source.kind === "decision-queue" &&
+      pane.source.nodeId === decisionQueueNodeId
+        ? (decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null)
+        : resolveStagePaneArtifactId(pane.source, stagePaneGraph),
+    [
+      decisionQueueInputs.itemsArtifactRef?.artifact_id,
+      decisionQueueNodeId,
+      stagePaneGraph,
+    ],
+  );
   const stageLineagePanes = React.useMemo(
     () =>
       stageView
         ? Object.values(stageView.panes).map((pane) => ({
             paneId: pane.id,
-            artifactId:
-              pane.source.kind === "decision-queue" &&
-              pane.source.nodeId === decisionQueueNodeId
-                ? (decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null)
-                : resolveStagePaneArtifactId(pane.source, stagePaneGraph),
+            artifactId: stagePaneArtifactIdFor(pane),
           }))
         : [],
-    [
-      decisionQueueInputs.itemsArtifactRef?.artifact_id,
-      decisionQueueNodeId,
-      stageView,
-      stagePaneGraph,
-    ],
+    [stagePaneArtifactIdFor, stageView],
   );
   const stageGraphIds = React.useMemo(() => {
     const ids = stageGraphArtifactIds(stagePaneGraph);
@@ -2628,6 +2642,27 @@ function WorkbenchBody({
       stagePaneGraph,
     ],
   );
+  // The Flow drawer is session chrome: open or closed, the panes stay put.
+  const [flowDrawerOpen, setFlowDrawerOpen] = React.useState(false);
+  const [hoveredFlowPaneId, setHoveredFlowPaneId] = React.useState<
+    string | null
+  >(null);
+  const toggleFlowDrawer = React.useCallback(() => {
+    setFlowDrawerOpen((open) => !open);
+    setHoveredFlowPaneId(null);
+  }, []);
+  const closeFlowDrawer = React.useCallback(() => {
+    setFlowDrawerOpen(false);
+    setHoveredFlowPaneId(null);
+  }, []);
+  const openFlowDrawer = React.useCallback(() => setFlowDrawerOpen(true), []);
+  const stagePaneTitleById = React.useCallback(
+    (paneId: string): string => {
+      const pane = stageView?.panes[paneId];
+      return pane ? stagePaneTitle(pane, stagePaneGraph) : "another pane";
+    },
+    [stagePaneGraph, stageView],
+  );
   const paneSyncFor = React.useCallback(
     (paneId: string, source: PaneSource): PaneSync | null => {
       if (
@@ -2641,13 +2676,52 @@ function WorkbenchBody({
         paneId,
         resolveStagePaneArtifactId(source, stagePaneGraph),
       );
+      const mode = stageLineage.syncModeFor(paneId);
+      const selection = stageLineage.activeSelection;
+      let provenanceSummary: string | null = null;
+      if (selection && paneId === stageLineage.activeSourcePaneId) {
+        provenanceSummary = `Driving linked panes (${selectionLineageBadge(selection)} selected)`;
+      } else if (incoming?.status === "resolved") {
+        const verb = mode === "filter" ? "Filtered by" : "Following";
+        const details = [incomingLineageBadge(incoming)];
+        if (typeof incoming.hops === "number") {
+          details.push(
+            `${incoming.hops} ${incoming.hops === 1 ? "hop" : "hops"}`,
+          );
+        }
+        provenanceSummary = `${verb} ${stagePaneTitleById(incoming.sourcePaneId)} (${details.join(" · ")})`;
+      } else if (incoming?.status === "artifact_only") {
+        provenanceSummary = `No record lineage from ${stagePaneTitleById(incoming.sourcePaneId)}`;
+      }
       return {
-        mode: stageLineage.syncModeFor(paneId),
-        onModeChange: (mode) => stageLineage.setSyncMode(paneId, mode),
+        mode,
+        onModeChange: (next) => stageLineage.setSyncMode(paneId, next),
         receiving: incoming?.status === "resolved",
+        provenanceSummary,
+        onInspectFlow: openFlowDrawer,
       };
     },
-    [stageLineage, stagePaneGraph],
+    [openFlowDrawer, stageLineage, stagePaneGraph, stagePaneTitleById],
+  );
+  const flowGraphData = React.useMemo<StageFlowGraphData>(
+    () => ({
+      nodes,
+      edges,
+      origins: authoredDocument.origins,
+      viewers: artifactViewers.nodes,
+      viewerEdges: artifactViewers.edges,
+      instanceStates: nodeInstanceStates,
+      artifactTypes: registry?.artifact_types ?? [],
+    }),
+    [
+      artifactViewers.edges,
+      artifactViewers.nodes,
+      authoredDocument.origins,
+      edges,
+      nodeInstanceStates,
+      nodes,
+      registry,
+    ],
   );
   const openMapPaneInStage = React.useMemo(() => {
     if (!stageView) return null;
@@ -3004,6 +3078,26 @@ function WorkbenchBody({
     decisionIncomingRowIndex !== null
       ? `${decisionIncomingLineage.sourcePaneId}\u0000${decisionIncomingLineage.rowIndices.join(",")}`
       : null;
+  const flowDrawer =
+    flowDrawerOpen && stageView ? (
+      <StageFlowDrawer
+        graph={flowGraphData}
+        view={stageView}
+        activeSourcePaneId={stageLineage.activeSourcePaneId}
+        activeSelection={stageLineage.activeSelection}
+        resolvedByArtifactId={stageLineage.resolvedByArtifactId}
+        paneTitle={stagePaneTitleById}
+        paneArtifactId={stagePaneArtifactIdFor}
+        onActivatePane={stageSession.activatePane}
+        onSplitBeside={splitBeside}
+        onSetSource={setStagePaneSource}
+        onClearSelection={stageLineage.clearSelection}
+        onOpenCanvas={closeReview}
+        onClose={closeFlowDrawer}
+        onHoverPane={setHoveredFlowPaneId}
+      />
+    ) : null;
+  const highlightedFlowPaneId = flowDrawerOpen ? hoveredFlowPaneId : null;
   const stageReview =
     stageView && decisionQueueNodeId && decisionQueueNode ? (
       <StagePaneProvider value={stagePaneData}>
@@ -3053,6 +3147,8 @@ function WorkbenchBody({
           onSplitPane={stageSession.splitPane}
           onClosePane={stageSession.closePane}
           onSetSource={setStagePaneSource}
+          flowDrawer={flowDrawer}
+          highlightedPaneId={highlightedFlowPaneId}
         />
       </StagePaneProvider>
     ) : reviewCoordinator && stageView ? (
@@ -3069,6 +3165,8 @@ function WorkbenchBody({
           onSplitPane={stageSession.splitPane}
           onClosePane={stageSession.closePane}
           onSetSource={setStagePaneSource}
+          flowDrawer={flowDrawer}
+          highlightedPaneId={highlightedFlowPaneId}
         />
       </StagePaneProvider>
     ) : stageView ? (
@@ -3076,6 +3174,8 @@ function WorkbenchBody({
         <StageHost
           view={stageView}
           compact={compact}
+          flowDrawer={flowDrawer}
+          highlightedPaneId={highlightedFlowPaneId}
           onCloseStage={closeReview}
           onToggleMaximize={stageSession.toggleMaximize}
           onActivatePane={stageSession.activatePane}
@@ -3248,6 +3348,8 @@ function WorkbenchBody({
             onDuplicateView={duplicateView}
             onDeleteView={deleteView}
             onNewBlankView={newBlankView}
+            flowOpen={flowDrawerOpen}
+            onToggleFlow={toggleFlowDrawer}
           />
         )
       }

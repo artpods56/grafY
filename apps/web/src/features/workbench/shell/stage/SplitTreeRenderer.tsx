@@ -47,6 +47,8 @@ export interface SplitTreeRendererProps {
   readonly onResizeSplit: (splitId: string, ratio: number) => void;
   /** Restores the split while a pane is maximized. */
   readonly onRestoreSplit?: () => void;
+  /** A pane outlined from outside, as the Flow drawer points at it. */
+  readonly highlightedPaneId?: string | null;
   readonly renderPane: (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
@@ -380,6 +382,18 @@ const s = stylex.create({
     backgroundColor: tokens.colorBg,
   },
   hidden: { display: "none" },
+  // Inset, so the outline sits on the pane and never on its neighbour; drawn
+  // on an overlay because the pane's own background would cover the cell's.
+  cellFlowHighlighted: {
+    "::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      boxShadow: `inset 0 0 0 2px ${tokens.colorAccent}`,
+      pointerEvents: "none",
+      zIndex: 2,
+    },
+  },
   divider: {
     position: "absolute",
     zIndex: 1,
@@ -487,6 +501,7 @@ export function SplitTreeRenderer({
   onActivatePane,
   onResizeSplit,
   onRestoreSplit,
+  highlightedPaneId = null,
   renderPane,
 }: SplitTreeRendererProps) {
   const areaRef = React.useRef<HTMLDivElement>(null);
@@ -635,12 +650,20 @@ export function SplitTreeRenderer({
           if (!pane) return null;
           const box = boxFor(paneId, rect);
           const isActive = paneId === activeId;
-          const cell = stylex.props(s.cell, box === null && s.hidden);
+          const flowHighlighted = paneId === highlightedPaneId && box !== null;
+          const cell = stylex.props(
+            s.cell,
+            box === null && s.hidden,
+            flowHighlighted && s.cellFlowHighlighted,
+          );
           return (
             <div
               key={paneId}
               data-stage-pane-id={paneId}
               data-stage-pane-active={isActive ? "true" : undefined}
+              data-stage-pane-flow-highlighted={
+                flowHighlighted ? "true" : undefined
+              }
               aria-hidden={box === null ? true : undefined}
               onPointerDownCapture={() => {
                 if (!isActive) onActivatePane(paneId);

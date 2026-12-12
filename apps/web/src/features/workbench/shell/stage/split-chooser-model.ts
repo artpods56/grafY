@@ -65,6 +65,45 @@ export interface SplitChooserInput {
   readonly artifactIdForOption: (option: PaneSourceOption) => string | null;
   readonly matchingTools: readonly MatchedGraphTool[];
   readonly query: string;
+  /**
+   * Whether an option is a technical intermediate (a `sequence.collect`
+   * step's output, say) beyond what its artifact type already says.
+   */
+  readonly isPlumbingOption?: (option: PaneSourceOption) => boolean;
+}
+
+/** Artifact types a person reads directly: they lead the related list. */
+const PRIMARY_ARTIFACT_TYPES: ReadonlySet<string> = new Set([
+  "table.data",
+  "geo.map_document",
+]);
+
+/** Intermediates on the way to a map: they trail the related list. */
+const PLUMBING_ARTIFACT_TYPES: ReadonlySet<string> = new Set(["geo.map_layer"]);
+
+/**
+ * 0 for what a person opens (cards, tables, composed maps), 2 for plumbing,
+ * 1 for the rest. Sorting by tier is stable, so the backend's rank still
+ * orders each tier.
+ */
+function relatedTier(
+  item: SplitChooserRelatedItem,
+  artifactType: string,
+  isPlumbingOption: ((option: PaneSourceOption) => boolean) | undefined,
+): number {
+  if (
+    PLUMBING_ARTIFACT_TYPES.has(artifactType) ||
+    isPlumbingOption?.(item.option)
+  ) {
+    return 2;
+  }
+  if (
+    item.option.group === "cards" ||
+    PRIMARY_ARTIFACT_TYPES.has(artifactType)
+  ) {
+    return 0;
+  }
+  return 1;
 }
 
 /**
@@ -137,7 +176,10 @@ export function buildSplitChooserSections(
     input.openSources.some((source) => samePaneSource(source, option.source));
 
   const relatedIds = new Set<string>();
-  const related: SplitChooserRelatedItem[] = [];
+  const ranked: {
+    readonly item: SplitChooserRelatedItem;
+    readonly tier: number;
+  }[] = [];
   for (const rel of input.relatedArtifacts) {
     if (rel.artifact_id === input.originArtifactId) continue;
     const candidates = input.options.filter(
@@ -152,7 +194,7 @@ export function buildSplitChooserSections(
     relatedIds.add(option.id);
     const relationLabel = relationLabelFor(rel);
     if (!matches(option.label, option.detail, relationLabel)) continue;
-    related.push({
+    const item: SplitChooserRelatedItem = {
       id: option.id,
       option,
       artifactId: rel.artifact_id,
@@ -162,8 +204,16 @@ export function buildSplitChooserSections(
       roles: rel.roles ?? [],
       alreadyOpen: isOpen(option),
       relationLabel,
+    };
+    ranked.push({
+      item,
+      tier: relatedTier(item, rel.artifact_type, input.isPlumbingOption),
     });
   }
+  const related = ranked
+    .map((entry, index) => ({ ...entry, index }))
+    .sort((left, right) => left.tier - right.tier || left.index - right.index)
+    .map((entry) => entry.item);
 
   const tools: SplitChooserToolItem[] = [];
   for (const tool of input.matchingTools) {
