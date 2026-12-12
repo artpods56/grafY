@@ -9622,6 +9622,22 @@
             "title": "Filter Groups",
             "type": "array"
           },
+          "filter_row_indices": {
+            "anyOf": [
+              {
+                "items": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "maxItems": 5000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Row Indices"
+          },
           "highlight_groups": {
             "items": {
               "$ref": "#/components/schemas/TableExactMatchGroup"
@@ -9629,6 +9645,22 @@
             "maxItems": 8,
             "title": "Highlight Groups",
             "type": "array"
+          },
+          "highlight_row_indices": {
+            "anyOf": [
+              {
+                "items": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "maxItems": 5000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highlight Row Indices"
           },
           "limit": {
             "default": 50,
@@ -13806,6 +13838,16 @@
               "format": "uuid",
               "title": "Workspace Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_indices",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Indices",
+              "type": "boolean"
             }
           }
         ],

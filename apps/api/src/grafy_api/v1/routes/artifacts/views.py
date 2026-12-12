@@ -344,13 +344,16 @@ async def get_geo_features_geojson(
     source_id: UUID,
     service: ArtifactGeoTileDependency,
     access: ViewArtifacts,
+    include_indices: Annotated[bool, Query()] = False,
 ) -> Response:
     """Every stored feature of one collection, as the GeoJSON the map draws."""
     artifact = await service.get(access.workspace_id, source_id)
     if artifact is None:
         raise HTTPException(status_code=404, detail="Artifact not found")
     try:
-        content = await service.load_feature_geojson(artifact)
+        content = await service.load_feature_geojson(
+            artifact, include_indices=include_indices
+        )
     except ArtifactResponseTooLargeError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
     except ArtifactContentUnavailableError as exc:
@@ -362,7 +365,8 @@ async def get_geo_features_geojson(
         "Cache-Control": "private, max-age=300",
     }
     if artifact.sha256 is not None:
-        headers["ETag"] = f'"{artifact.sha256}"'
+        etag_suffix = "-idx" if include_indices else ""
+        headers["ETag"] = f'"{artifact.sha256}{etag_suffix}"'
     return Response(
         content=content,
         media_type="application/geo+json",
@@ -602,6 +606,8 @@ async def query_table_artifact_page(
             artifact,
             filter_groups=query.filter_groups,
             highlight_groups=query.highlight_groups,
+            filter_row_indices=query.filter_row_indices,
+            highlight_row_indices=query.highlight_row_indices,
             offset=query.offset,
             limit=query.limit,
         )

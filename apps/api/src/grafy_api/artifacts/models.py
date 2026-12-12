@@ -277,6 +277,14 @@ class TableQueryRequest(BaseModel):
         default_factory=list,
         max_length=8,
     )
+    filter_row_indices: list[Annotated[StrictInt, Field(ge=0)]] | None = Field(
+        default=None,
+        max_length=5_000,
+    )
+    highlight_row_indices: list[Annotated[StrictInt, Field(ge=0)]] | None = Field(
+        default=None,
+        max_length=5_000,
+    )
     offset: StrictInt = Field(default=0, ge=0)
     limit: StrictInt = Field(default=50, ge=1, le=100)
     column_offset: StrictInt = Field(default=0, ge=0)

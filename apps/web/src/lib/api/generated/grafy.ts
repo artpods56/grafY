@@ -5758,8 +5758,12 @@ export interface components {
             readonly column_offset: number;
             /** Filter Groups */
             readonly filter_groups?: readonly components["schemas"]["TableExactMatchGroup"][];
+            /** Filter Row Indices */
+            readonly filter_row_indices?: readonly number[] | null;
             /** Highlight Groups */
             readonly highlight_groups?: readonly components["schemas"]["TableExactMatchGroup"][];
+            /** Highlight Row Indices */
+            readonly highlight_row_indices?: readonly number[] | null;
             /**
              * Limit
              * @default 50
@@ -8053,7 +8057,9 @@ export interface operations {
     };
     readonly get_geo_features_geojson_v1_workspaces__workspace_id__artifacts__source_id__geo_features_geojson_get: {
         readonly parameters: {
-            readonly query?: never;
+            readonly query?: {
+                readonly include_indices?: boolean;
+            };
             readonly header?: never;
             readonly path: {
                 readonly source_id: string;
