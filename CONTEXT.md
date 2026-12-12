@@ -922,6 +922,20 @@ Project commands are validated batches applied against the live head. An accepte
 batch is durable as soon as it commits. Checkpoints are immutable snapshots of the
 live head that can be restored as a new revision.
 
+### Record lineage
+
+Item-level provenance stored alongside an immutable Artifact so Stage and APIs
+can trace individual rows, map features, and OCR text regions across multi-hop
+Graph pipelines without mutating user schemas or guessing from display labels.
+An operator records port-relative mappings on `NodeExecutionContext`; the
+runtime resolves them against the run's materialized input artifacts, writes a
+digest-addressed `RecordLineageDocument` blob to object storage, and stores a
+compact descriptor in `artifact.metadata["record_lineage"]`. Multi-hop
+resolution walks upstream, downstream, and across shared ancestors (unpacking
+composed maps into their vector and raster sources) to drive Stage brushing,
+linking, and contextual Split suggestions.
+_Avoid_: hidden lineage columns, frontend topology guessing
+
 ### Selection link
 
 A stored presentation binding between two artifact cards: rows or features
