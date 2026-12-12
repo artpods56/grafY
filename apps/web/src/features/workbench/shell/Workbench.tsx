@@ -772,7 +772,15 @@ function WorkbenchBody({
       ),
     [reviewOutputs],
   );
-  const documentLoaded = scene.cellScene !== null;
+  // A saved Project builds an empty cellScene as soon as the registry lands,
+  // before the room or open request hydrates the Graph's nodes and cards.
+  // Pruning a deep-linked Stage URL before that hydration drops valid targets.
+  const documentLoaded =
+    scene.cellScene !== null &&
+    (projectId === null ||
+      (openingGraphId === null &&
+        (projectHasNoGraph ||
+          (openGraphId !== null && activeGraph?.id === projectId))));
   const knownNodeIds = React.useMemo(
     () => new Set(nodes.map((node) => node.id)),
     [nodes],
