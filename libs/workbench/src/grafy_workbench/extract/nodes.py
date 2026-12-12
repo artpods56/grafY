@@ -30,6 +30,7 @@ from grafy_core.contracts.extract import (
     StructuredExtractorFeature,
 )
 from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.lineage import PortExplicitLineage
 from grafy_core.nodes import (
     Node,
     NodeExecutionContext,
@@ -470,10 +471,24 @@ class ExtractFromTableNode(
                 raise
             raise failure
         output_rows: list[dict[str, TableValue]] = []
-        for batch in produced:
+        row_pairs: list[tuple[int, int]] = []
+        for (row_index, _source_row), batch in zip(sliced, produced, strict=True):
             if batch is None:
                 continue
-            output_rows.extend(batch)
+            for row in batch:
+                row_pairs.append((len(output_rows), row_index))
+                output_rows.append(row)
+        context.record_lineage(
+            "table",
+            output_kind="row",
+            mappings=[
+                PortExplicitLineage(
+                    input_port="table",
+                    item_kind="row",
+                    pairs=tuple(row_pairs),
+                )
+            ],
+        )
         return ExtractFromTableOutput(
             table=Table(columns=list(plan.columns), rows=output_rows)
         )

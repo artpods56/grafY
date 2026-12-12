@@ -5,6 +5,7 @@ from typing import final, override
 
 from grafy_core.artifacts import NoConfig, NodeInput, NodeOutput
 from grafy_core.contracts.ocr import PixelAffine, PixelPoint, TiffPageOpener
+from grafy_core.lineage import PortExplicitLineage, PortIdentityLineage
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
@@ -146,11 +147,13 @@ class GeoreferencePlacesNode(
         source_artifact_id = str(recognized.source.artifact_id)
 
         rows: list[dict[str, TableValue]] = []
+        region_pairs: list[tuple[int, int]] = []
         for index, region in enumerate(recognized.regions):
             col, row = _center(region.polygon)
             longitude, latitude = to_wgs84(col, row)
             outline = Polygon([to_wgs84(x, y) for x, y in region.polygon])
             reading = region.reading
+            region_pairs.append((len(rows), index))
             rows.append(
                 {
                     "region": index,
@@ -167,4 +170,21 @@ class GeoreferencePlacesNode(
                     "source_artifact_id": source_artifact_id,
                 }
             )
+        if all(out_idx == src_idx for out_idx, src_idx in region_pairs):
+            lineage_mapping: PortIdentityLineage | PortExplicitLineage = (
+                PortIdentityLineage(
+                    input_port="text",
+                    item_kind="region",
+                    count=len(rows),
+                )
+            )
+        else:
+            lineage_mapping = PortExplicitLineage(
+                input_port="text",
+                item_kind="region",
+                pairs=tuple(region_pairs),
+            )
+        context.record_lineage(
+            "places", output_kind="row", mappings=[lineage_mapping]
+        )
         return GeoreferencePlacesOutput(places=Table(columns=_COLUMNS, rows=rows))

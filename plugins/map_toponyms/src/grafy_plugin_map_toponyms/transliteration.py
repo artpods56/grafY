@@ -10,6 +10,7 @@ from grafy_core.artifact_contracts import MarkdownValue
 from grafy_core.artifacts import NoConfig, NodeConfig, NodeInput, NodeOutput
 from grafy_core.config_ui import field_ui
 from grafy_core.contracts.ocr import TextReading
+from grafy_core.lineage import PortIdentityLineage
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.nodes import (
     ExclusiveGroup,
@@ -186,6 +187,17 @@ class TransliterateCyrillicNode(
             id=config.output_column,
             title=config.output_column,
             value_type=TableValueType.TEXT,
+        )
+        context.record_lineage(
+            "table",
+            output_kind="row",
+            mappings=[
+                PortIdentityLineage(
+                    input_port="table",
+                    item_kind="row",
+                    count=len(rows),
+                )
+            ],
         )
         return TransliterateOutput(
             table=Table(columns=[*table.columns, column], rows=rows)
