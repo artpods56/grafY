@@ -2,18 +2,25 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { X } from "lucide-react";
+import { ChevronDown, GitBranch } from "lucide-react";
 
-import { Button, IconButton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type {
   ArtifactLineageIncoming,
   ArtifactLineageSelection,
 } from "../../artifacts/artifact-interactions";
+import { PaneShell } from "../../artifacts/presentation/PaneShell";
+import type { PaneWindowControlActions } from "../../artifacts/presentation/pane-window-controls";
 
 import { flowStepsToggleLabel, LineageFlowGraph } from "./LineageFlowGraph";
-import { samePaneSource } from "./pane-source-options";
+import {
+  PaneSourcePicker,
+  samePaneSource,
+  type PaneSourceOption,
+} from "./PaneSourcePicker";
+import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import {
   buildStageFlowLayout,
   selectionLineageBadge,
@@ -30,8 +37,8 @@ import {
   type StageView,
 } from "./stage-types";
 
-/** What a click in the drawer does to the Stage. */
-export type FlowDrawerAction =
+/** What a click inside the Data flow tile does to the Stage. */
+export type FlowTileAction =
   | { readonly kind: "activate"; readonly paneId: string }
   | {
       readonly kind: "split";
@@ -46,17 +53,19 @@ export type FlowDrawerAction =
 
 /**
  * A click focuses the pane already showing that source (or, on a node's body,
- * any pane showing the node); otherwise it opens the source beside the active
- * pane, or in it once the Stage is full.
+ * any pane showing the node); otherwise it opens the source beside a data pane
+ * (leaving the Data flow tile itself intact when another pane exists), or
+ * replaces that data pane once the Stage is full.
  */
-export function flowDrawerAction(input: {
+export function flowTileAction(input: {
   readonly source: PaneSource;
   readonly node: Pick<StageFlowNode, "openPaneIds">;
   readonly target: "node" | "port";
   readonly openPanes: readonly StageFlowOpenPane[];
   readonly paneCount: number;
   readonly activePaneId: string;
-}): FlowDrawerAction {
+  readonly flowPaneId: string;
+}): FlowTileAction {
   const exact = input.openPanes.find((pane) =>
     samePaneSource(pane.source, input.source),
   );
@@ -65,14 +74,18 @@ export function flowDrawerAction(input: {
   if (input.target === "node" && shown) {
     return { kind: "activate", paneId: shown };
   }
+  const preferredTarget =
+    input.activePaneId !== input.flowPaneId
+      ? input.activePaneId
+      : (input.openPanes.find((pane) => pane.paneId !== input.flowPaneId)
+          ?.paneId ?? input.flowPaneId);
   if (input.paneCount < MAX_STAGE_PANES) {
-    return { kind: "split", paneId: input.activePaneId, source: input.source };
+    return { kind: "split", paneId: preferredTarget, source: input.source };
   }
-  return { kind: "set", paneId: input.activePaneId, source: input.source };
+  return { kind: "set", paneId: preferredTarget, source: input.source };
 }
 
-export interface StageFlowDrawerProps {
-  readonly graph: StageFlowGraphData;
+export interface StageFlowPaneContext {
   readonly view: StageView;
   readonly activeSourcePaneId: string | null;
   readonly activeSelection: ArtifactLineageSelection | null;
@@ -80,74 +93,60 @@ export interface StageFlowDrawerProps {
     Record<string, ArtifactLineageIncoming>
   >;
   readonly paneTitle: (paneId: string) => string;
-  /** Optional artifact override per pane (e.g. a decision queue's upstream items table). */
   readonly paneArtifactId?: (pane: StagePane) => string | null;
   readonly onActivatePane: (paneId: string) => void;
-  readonly onSplitBeside: (paneId: string, source: PaneSource) => void;
-  readonly onSetSource: (paneId: string, source: PaneSource) => void;
   readonly onClearSelection: () => void;
   readonly onOpenCanvas: () => void;
-  readonly onClose: () => void;
-  /** The first open pane of the node under the pointer, or null. */
   readonly onHoverPane?: (paneId: string | null) => void;
 }
 
+export interface StageFlowPaneProps {
+  readonly pane: StagePane;
+  readonly meta: SplitPaneRenderMeta;
+  readonly options: readonly PaneSourceOption[];
+  readonly graph: StageFlowGraphData;
+  readonly flow: StageFlowPaneContext;
+  readonly windowControls: PaneWindowControlActions;
+  readonly onSplitBeside: (paneId: string, source: PaneSource) => void;
+  readonly onSetSource: (paneId: string, source: PaneSource) => void;
+}
+
 const s = stylex.create({
-  drawer: {
-    display: "flex",
-    flexDirection: "column",
-    height: "216px",
-    minWidth: 0,
-    borderTopWidth: 1,
-    borderTopStyle: "solid",
-    borderTopColor: tokens.colorDivider,
-    backgroundColor: tokens.colorSurface,
-  },
-  header: {
-    display: "flex",
+  titleRow: {
+    display: "inline-flex",
     alignItems: "center",
-    gap: tokens.space2,
-    flexShrink: 0,
-    height: "32px",
+    gap: tokens.space1,
     minWidth: 0,
-    paddingInlineStart: tokens.space3,
-    paddingInlineEnd: tokens.space1,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorDivider,
+  },
+  icon: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: tokens.colorAccent,
   },
   title: {
-    margin: 0,
-    flexShrink: 0,
-    fontSize: tokens.fontSizeSm,
-    fontWeight: 600,
-    color: tokens.colorTextEmphasis,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   status: {
-    display: "flex",
-    alignItems: "center",
-    gap: tokens.space2,
-    flexGrow: 1,
-    minWidth: 0,
-  },
-  statusText: {
-    minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
     fontSize: tokens.fontSizeXs,
     color: tokens.colorMuted,
   },
-  statusActive: { color: tokens.colorText },
-  actions: {
-    display: "flex",
-    alignItems: "center",
-    gap: 2,
-    flexShrink: 0,
+  statusActive: {
+    color: tokens.colorText,
   },
   body: {
-    flexGrow: 1,
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+    height: "100%",
+    minWidth: 0,
     minHeight: 0,
+    backgroundColor: tokens.colorSurface,
   },
 });
 
@@ -156,45 +155,50 @@ function plural(count: number, one: string, many: string): string {
 }
 
 /**
- * The Stage's docked data-flow drawer: the Graph as a small flow, with the
- * pane driving a selection, the panes it reaches and the path between them
- * lit. A click focuses or opens a step beside the active pane.
+ * First-class `Data flow` Stage tile: renders the live Lineage Flow Graph
+ * inside a standard `PaneShell` so it can be split, resized, dragged, docked
+ * across any edge, and saved in Named Views.
  */
-export function StageFlowDrawer({
+export function StageFlowPane({
+  pane,
+  meta,
+  options,
   graph,
-  view,
-  activeSourcePaneId,
-  activeSelection,
-  resolvedByArtifactId,
-  paneTitle,
-  paneArtifactId,
-  onActivatePane,
+  flow,
+  windowControls,
   onSplitBeside,
   onSetSource,
-  onClearSelection,
-  onOpenCanvas,
-  onClose,
-  onHoverPane,
-}: StageFlowDrawerProps) {
+}: StageFlowPaneProps) {
   const [showAllSteps, setShowAllSteps] = React.useState(false);
+  const { view, activeSourcePaneId, activeSelection, resolvedByArtifactId } =
+    flow;
+  const { onHoverPane } = flow;
+
+  React.useEffect(() => {
+    return () => {
+      onHoverPane?.(null);
+    };
+  }, [onHoverPane]);
+
   const leafIds = React.useMemo(() => listLeafPaneIds(view.root), [view.root]);
   const openPanes = React.useMemo(
     () =>
       stageFlowOpenPanes(
         leafIds.flatMap((paneId) => {
-          const pane = view.panes[paneId];
-          return pane ? [pane] : [];
+          const item = view.panes[paneId];
+          return item ? [item] : [];
         }),
         graph,
-        paneArtifactId
-          ? (pane) => {
-              const full = view.panes[pane.id];
-              return full ? paneArtifactId(full) : null;
+        flow.paneArtifactId
+          ? (item) => {
+              const full = view.panes[item.id];
+              return full ? (flow.paneArtifactId?.(full) ?? null) : null;
             }
           : undefined,
       ),
-    [graph, leafIds, paneArtifactId, view.panes],
+    [flow, graph, leafIds, view.panes],
   );
+
   const brushing = activeSelection !== null && activeSourcePaneId !== null;
   const layout = React.useMemo(
     () =>
@@ -221,15 +225,15 @@ export function StageFlowDrawer({
   );
 
   const linkedPaneCount = openPanes.filter(
-    (pane) =>
-      pane.paneId !== activeSourcePaneId &&
-      pane.artifactId !== null &&
-      resolvedByArtifactId[pane.artifactId]?.status === "resolved",
+    (item) =>
+      item.paneId !== activeSourcePaneId &&
+      item.artifactId !== null &&
+      resolvedByArtifactId[item.artifactId]?.status === "resolved",
   ).length;
   const status =
     brushing && activeSelection
-      ? `Path: ${paneTitle(activeSourcePaneId)} (${selectionLineageBadge(activeSelection)}) → ${plural(linkedPaneCount, "linked pane", "linked panes")}`
-      : `Active: ${paneTitle(view.activePaneId)} · Click a step to open beside or focus`;
+      ? `Path: ${flow.paneTitle(activeSourcePaneId)} (${selectionLineageBadge(activeSelection)}) → ${plural(linkedPaneCount, "linked pane", "linked panes")}`
+      : "Click a step to open or focus";
   const toggleLabel = flowStepsToggleLabel(layout, showAllSteps);
 
   const onSelectSource = (
@@ -237,49 +241,68 @@ export function StageFlowDrawer({
     node: StageFlowNode,
     target: "node" | "port",
   ) => {
-    const action = flowDrawerAction({
+    const action = flowTileAction({
       source,
       node,
       target,
       openPanes,
       paneCount: leafIds.length,
       activePaneId: view.activePaneId,
+      flowPaneId: pane.id,
     });
-    if (action.kind === "activate") onActivatePane(action.paneId);
+    if (action.kind === "activate") flow.onActivatePane(action.paneId);
     else if (action.kind === "split")
       onSplitBeside(action.paneId, action.source);
     else onSetSource(action.paneId, action.source);
   };
 
   return (
-    <section
-      aria-label="Data flow"
-      data-stage-flow-drawer=""
-      {...stylex.props(s.drawer)}
-    >
-      <div {...stylex.props(s.header)}>
-        <h2 {...stylex.props(s.title)}>Data flow</h2>
-        <div {...stylex.props(s.status)}>
-          <span
-            role="status"
-            title={status}
-            data-stage-flow-status={brushing ? "brushing" : "idle"}
-            {...stylex.props(s.statusText, brushing && s.statusActive)}
-          >
-            {status}
-          </span>
+    <PaneShell
+      ariaLabel="Data flow"
+      paneId={pane.id}
+      markers={{ "stage-pane": "flow" }}
+      active={meta.isActive && meta.paneCount > 1}
+      onHeaderDragStart={meta.onHeaderDragStart}
+      headerLeading={
+        <PaneSourcePicker
+          trigger={
+            <Button variant="ghost" size="xs" aria-label="Data flow">
+              <span {...stylex.props(s.titleRow)}>
+                <span aria-hidden="true" {...stylex.props(s.icon)}>
+                  <GitBranch size={13} />
+                </span>
+                <span {...stylex.props(s.title)}>Data flow</span>
+              </span>
+              <ChevronDown size={12} aria-hidden="true" />
+            </Button>
+          }
+          options={options}
+          currentSource={pane.source}
+          onSelect={(source) => onSetSource(pane.id, source)}
+        />
+      }
+      headerMeta={
+        <span
+          role="status"
+          title={status}
+          data-stage-flow-status={brushing ? "brushing" : "idle"}
+          {...stylex.props(s.status, brushing && s.statusActive)}
+        >
+          {status}
+        </span>
+      }
+      headerActions={
+        <>
           {brushing ? (
             <Button
               size="xs"
               variant="ghost"
               data-stage-flow-clear=""
-              onClick={onClearSelection}
+              onClick={flow.onClearSelection}
             >
               Clear
             </Button>
           ) : null}
-        </div>
-        <div {...stylex.props(s.actions)}>
           {toggleLabel ? (
             <Button
               size="xs"
@@ -295,21 +318,15 @@ export function StageFlowDrawer({
             size="xs"
             variant="ghost"
             data-stage-flow-canvas=""
-            onClick={onOpenCanvas}
+            onClick={flow.onOpenCanvas}
           >
             Canvas
           </Button>
-          <IconButton
-            label="Hide flow"
-            size="xs"
-            data-stage-flow-close=""
-            onClick={onClose}
-          >
-            <X size={14} />
-          </IconButton>
-        </div>
-      </div>
-      <div {...stylex.props(s.body)}>
+        </>
+      }
+      {...windowControls}
+    >
+      <div data-stage-flow-pane="" {...stylex.props(s.body)}>
         <LineageFlowGraph
           layout={layout}
           mode="drawer"
@@ -318,6 +335,6 @@ export function StageFlowDrawer({
           onHoverNode={(node) => onHoverPane?.(node?.openPaneIds[0] ?? null)}
         />
       </div>
-    </section>
+    </PaneShell>
   );
 }

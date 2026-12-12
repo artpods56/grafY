@@ -11,7 +11,7 @@ import {
   type StageEffect,
   type StageState,
 } from "./stage-layout-reducer";
-import type { PaneSource, StageView } from "./stage-types";
+import type { PaneSource, SplitNode, StageView } from "./stage-types";
 
 function run(state: StageState, ...actions: StageAction[]) {
   const effects: StageEffect[] = [];
@@ -170,7 +170,7 @@ describe("reduceStage", () => {
     expect(effects).toEqual([{ kind: "sync_url", view: opened }]);
   });
 
-  it("splits up to four panes, refuses a fifth, and leaves maximize", () => {
+  it("splits up to eight panes, refuses a ninth, and leaves maximize", () => {
     let state = run(INITIAL_STAGE_STATE, openSingle("a", "p0")).state;
     state = run(state, {
       kind: "toggle_maximize",
@@ -178,7 +178,7 @@ describe("reduceStage", () => {
     }).state;
     expect(viewOf(state).maximizedPaneId).toBe("p0");
 
-    const added = ["p1", "p2", "p3"] as const;
+    const added = ["p1", "p2", "p3", "p4", "p5", "p6", "p7"] as const;
     for (const [index, paneId] of added.entries()) {
       const leaves = listLeafPaneIds(viewOf(state).root);
       const target = leaves[leaves.length - 1];
@@ -196,20 +196,20 @@ describe("reduceStage", () => {
     }
 
     const full = viewOf(state);
-    expect(listLeafPaneIds(full.root)).toEqual(["p0", "p1", "p2", "p3"]);
+    expect(listLeafPaneIds(full.root)).toEqual([...["p0"], ...added]);
     expect(full.maximizedPaneId).toBeNull();
-    expect(full.activePaneId).toBe("p3");
+    expect(full.activePaneId).toBe("p7");
 
     const effects: StageEffect[] = [];
     const refused = reduceStage(
       state,
       {
         kind: "split_pane",
-        targetPaneId: "p3",
+        targetPaneId: "p7",
         axis: "row",
-        newSource: card("p4"),
-        newPaneId: "p4",
-        splitId: "s3",
+        newSource: card("p8"),
+        newPaneId: "p8",
+        splitId: "s7",
       },
       (effect) => {
         effects.push(effect);
@@ -577,5 +577,206 @@ describe("reduceStage", () => {
       nodeId: "other",
     });
     expect(moved.effects).toEqual([]);
+  });
+});
+
+/** `r(p0,c(p1,p2))`: one pane on the left, two stacked on the right. */
+function threePanes(): StageState {
+  const panes = ["p0", "p1", "p2"] as const;
+  return {
+    view: {
+      id: "v",
+      root: {
+        kind: "split",
+        id: "s0",
+        axis: "row",
+        ratio: 0.5,
+        first: { kind: "leaf", paneId: "p0" },
+        second: {
+          kind: "split",
+          id: "s1",
+          axis: "col",
+          ratio: 0.5,
+          first: { kind: "leaf", paneId: "p1" },
+          second: { kind: "leaf", paneId: "p2" },
+        },
+      },
+      panes: Object.fromEntries(
+        panes.map((id) => [id, { id, source: card(id) }]),
+      ),
+      activePaneId: "p0",
+      maximizedPaneId: "p1",
+      coordinator: null,
+    },
+    lastView: null,
+  };
+}
+
+/** The tree as `r(…)` / `c(…)` text, ratios left out. */
+function shape(node: SplitNode): string {
+  if (node.kind === "leaf") return node.paneId;
+  const axis = node.axis === "row" ? "r" : "c";
+  return `${axis}(${shape(node.first)},${shape(node.second)})`;
+}
+
+describe("move_pane", () => {
+  const move = (
+    state: StageState,
+    sourcePaneId: string,
+    target: Extract<StageAction, { kind: "move_pane" }>["target"],
+  ) => run(state, { kind: "move_pane", sourcePaneId, target, splitId: "s9" });
+
+  it("swaps on a pane's centre and takes focus", () => {
+    const moved = move(threePanes(), "p0", {
+      kind: "pane",
+      paneId: "p2",
+      zone: "center",
+    });
+    const view = viewOf(moved.state);
+    expect(shape(view.root)).toBe("r(p2,c(p1,p0))");
+    expect(view.activePaneId).toBe("p0");
+    expect(view.maximizedPaneId).toBeNull();
+    expect(moved.effects).toEqual([{ kind: "sync_url", view }]);
+  });
+
+  it("docks beside a pane, collapsing the split it left", () => {
+    const left = move(threePanes(), "p2", {
+      kind: "pane",
+      paneId: "p0",
+      zone: "left",
+    });
+    expect(shape(viewOf(left.state).root)).toBe("r(r(p2,p0),p1)");
+    const below = move(threePanes(), "p0", {
+      kind: "pane",
+      paneId: "p1",
+      zone: "bottom",
+    });
+    const view = viewOf(below.state);
+    expect(shape(view.root)).toBe("c(c(p1,p0),p2)");
+    expect(view.panes).toEqual(viewOf(threePanes()).panes);
+    expect(findSplitById(view.root, "s9")).toMatchObject({
+      axis: "col",
+      ratio: 0.5,
+    });
+  });
+
+  it("docks across the whole bottom: two on top, one wide below", () => {
+    const moved = move(threePanes(), "p2", { kind: "root", side: "bottom" });
+    const view = viewOf(moved.state);
+    expect(shape(view.root)).toBe("c(r(p0,p1),p2)");
+    // The wide pane takes a strip, not half the Stage.
+    expect(view.root).toMatchObject({ id: "s9", ratio: 0.65 });
+    expect(view.activePaneId).toBe("p2");
+    expect(moved.effects).toEqual([{ kind: "sync_url", view }]);
+
+    const top = move(threePanes(), "p1", { kind: "root", side: "top" });
+    expect(shape(viewOf(top.state).root)).toBe("c(p1,r(p0,p2))");
+    expect(viewOf(top.state).root).toMatchObject({ ratio: 0.35 });
+  });
+
+  it("halves the Stage when docking one of two panes", () => {
+    const pair = run(INITIAL_STAGE_STATE, {
+      kind: "open_pair",
+      first: card("a"),
+      second: card("b"),
+      paneIds: ["p0", "p1"],
+      splitId: "s0",
+      viewId: "v",
+    }).state;
+    const moved = move(pair, "p0", { kind: "root", side: "bottom" });
+    expect(shape(viewOf(moved.state).root)).toBe("c(p1,p0)");
+    expect(viewOf(moved.state).root).toMatchObject({ ratio: 0.5 });
+  });
+
+  it("leaves a pane that already runs along that edge alone", () => {
+    const docked = move(threePanes(), "p2", {
+      kind: "root",
+      side: "bottom",
+    }).state;
+    const again = move(docked, "p2", { kind: "root", side: "bottom" });
+    expect(again.state).toBe(docked);
+    expect(again.effects).toEqual([]);
+  });
+
+  it("ignores a lone pane, itself, and panes that are not there", () => {
+    const single = run(INITIAL_STAGE_STATE, openSingle()).state;
+    expect(move(single, "p0", { kind: "root", side: "left" }).state).toBe(
+      single,
+    );
+    const state = threePanes();
+    for (const target of [
+      { kind: "pane", paneId: "p0", zone: "left" },
+      { kind: "pane", paneId: "missing", zone: "center" },
+    ] as const) {
+      const result = move(state, "p0", target);
+      expect(result.state).toBe(state);
+      expect(result.effects).toEqual([]);
+    }
+    expect(move(state, "missing", { kind: "root", side: "top" }).state).toBe(
+      state,
+    );
+  });
+});
+
+describe("split_root", () => {
+  it("docks a new pane along a whole edge at a strip's share", () => {
+    const opened = threePanes();
+    const result = run(opened, {
+      kind: "split_root",
+      side: "bottom",
+      newSource: { kind: "flow" },
+      newPaneId: "p3",
+      splitId: "s9",
+    });
+    const view = viewOf(result.state);
+    expect(shape(view.root)).toBe("c(r(p0,c(p1,p2)),p3)");
+    expect(view.root).toMatchObject({ id: "s9", axis: "col", ratio: 0.65 });
+    expect(view.panes.p3).toEqual({ id: "p3", source: { kind: "flow" } });
+    expect(view.activePaneId).toBe("p3");
+    expect(view.maximizedPaneId).toBeNull();
+    expect(result.effects).toEqual([{ kind: "sync_url", view }]);
+
+    const left = run(opened, {
+      kind: "split_root",
+      side: "left",
+      newSource: card("x"),
+      newPaneId: "p3",
+      splitId: "s9",
+      ratio: 0.95,
+    });
+    expect(shape(viewOf(left.state).root)).toBe("r(p3,r(p0,c(p1,p2)))");
+    expect(viewOf(left.state).root).toMatchObject({ ratio: 0.8 });
+  });
+
+  it("refuses a pane past the ceiling, or with no Stage open", () => {
+    let state = run(INITIAL_STAGE_STATE, openSingle("a", "p0")).state;
+    for (let index = 1; index < 8; index += 1) {
+      state = run(state, {
+        kind: "split_root",
+        side: "right",
+        newSource: card(`c${index}`),
+        newPaneId: `p${index}`,
+        splitId: `s${index}`,
+      }).state;
+    }
+    expect(listLeafPaneIds(viewOf(state).root)).toHaveLength(8);
+    const refused = run(state, {
+      kind: "split_root",
+      side: "bottom",
+      newSource: { kind: "flow" },
+      newPaneId: "p8",
+      splitId: "s8",
+    });
+    expect(refused.state).toBe(state);
+    expect(refused.effects).toEqual([]);
+    expect(
+      run(INITIAL_STAGE_STATE, {
+        kind: "split_root",
+        side: "bottom",
+        newSource: { kind: "flow" },
+        newPaneId: "p0",
+        splitId: "s0",
+      }).state,
+    ).toBe(INITIAL_STAGE_STATE);
   });
 });

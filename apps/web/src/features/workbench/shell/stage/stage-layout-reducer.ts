@@ -11,16 +11,24 @@ import {
   MAX_SPLIT_RATIO,
   MAX_STAGE_PANES,
   MIN_SPLIT_RATIO,
+  type PaneDropSide,
   type PaneSource,
   type SplitAxis,
   type SplitNode,
   type StageCoordinator,
+  type StageDropTarget,
   type StagePane,
   type StageView,
 } from "./stage-types";
 
 /** The share a new split opens at, and the stand-in for a ratio that is not a number. */
 export const DEFAULT_SPLIT_RATIO = 0.5;
+
+/**
+ * The share a pane docked along a whole Stage edge takes when the rest of the
+ * Stage holds more than one pane: a strip across the bottom, not half of it.
+ */
+export const ROOT_DOCK_RATIO = 0.35;
 
 export interface StageState {
   readonly view: StageView | null;
@@ -80,6 +88,22 @@ export type StageAction =
     }
   | { readonly kind: "swap_panes"; readonly a: string; readonly b: string }
   | {
+      /** A pane dragged by its header onto another pane or a Stage edge. */
+      readonly kind: "move_pane";
+      readonly sourcePaneId: string;
+      readonly target: StageDropTarget;
+      readonly splitId: string;
+    }
+  | {
+      /** A new pane along a whole Stage edge: full width or full height. */
+      readonly kind: "split_root";
+      readonly side: PaneDropSide;
+      readonly newSource: PaneSource;
+      readonly newPaneId: string;
+      readonly splitId: string;
+      readonly ratio?: number;
+    }
+  | {
       readonly kind: "set_coordinator";
       readonly coordinator: StageCoordinator | null;
     }
@@ -130,6 +154,7 @@ export function isSourceValid(
       return knownCardIds.has(source.cardId);
     case "artifact":
     case "review-slot":
+    case "flow":
     case "chooser":
       return true;
     default: {
@@ -181,6 +206,10 @@ export function reduceStage(
       return setPaneMode(state, action.paneId, action.mode);
     case "swap_panes":
       return swapPanes(state, action.a, action.b, exec);
+    case "move_pane":
+      return movePane(state, action, exec);
+    case "split_root":
+      return splitRoot(state, action, exec);
     case "set_coordinator":
       return setCoordinator(state, action.coordinator, exec);
     case "prune_missing":
@@ -416,6 +445,149 @@ function swapPanes(
   );
 }
 
+function movePane(
+  state: StageState,
+  action: Extract<StageAction, { kind: "move_pane" }>,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  const { sourcePaneId, target, splitId } = action;
+  if (!view || !view.panes[sourcePaneId]) return state;
+  if (!containsLeaf(view.root, sourcePaneId)) return state;
+  const leafCount = listLeafPaneIds(view.root).length;
+  if (leafCount <= 1) return state;
+  if (target.kind === "pane") {
+    if (target.paneId === sourcePaneId || !view.panes[target.paneId]) {
+      return state;
+    }
+    if (!containsLeaf(view.root, target.paneId)) return state;
+    if (target.zone === "center") {
+      return replaceView(
+        state,
+        {
+          ...view,
+          root: swapLeaves(view.root, sourcePaneId, target.paneId),
+          activePaneId: sourcePaneId,
+          maximizedPaneId: null,
+        },
+        exec,
+      );
+    }
+  }
+  const rest = removeLeaf(view.root, sourcePaneId);
+  if (rest === null) return state;
+  const side = target.kind === "pane" ? target.zone : target.side;
+  if (side === "center") return state;
+  const placedFirst = side === "left" || side === "top";
+  if (target.kind === "root" && alreadyDocked(view.root, sourcePaneId, side)) {
+    return state;
+  }
+  const moved: SplitNode = { kind: "leaf", paneId: sourcePaneId };
+  let root: SplitNode;
+  if (target.kind === "pane") {
+    const placed = replaceLeaf(
+      rest,
+      target.paneId,
+      dockSplit(splitId, side, DEFAULT_SPLIT_RATIO, moved, {
+        kind: "leaf",
+        paneId: target.paneId,
+      }),
+    );
+    if (!placed.found) return state;
+    root = placed.node;
+  } else {
+    root = dockSplit(
+      splitId,
+      side,
+      leafCount === 2 ? DEFAULT_SPLIT_RATIO : rootDockRatio(placedFirst),
+      moved,
+      rest,
+    );
+  }
+  return replaceView(
+    state,
+    { ...view, root, activePaneId: sourcePaneId, maximizedPaneId: null },
+    exec,
+  );
+}
+
+function splitRoot(
+  state: StageState,
+  action: Extract<StageAction, { kind: "split_root" }>,
+  exec: StageExec,
+): StageState {
+  const view = state.view;
+  if (!view || view.panes[action.newPaneId]) return state;
+  if (listLeafPaneIds(view.root).length >= MAX_STAGE_PANES) return state;
+  const placedFirst = action.side === "left" || action.side === "top";
+  const root = dockSplit(
+    action.splitId,
+    action.side,
+    clampRatio(action.ratio ?? rootDockRatio(placedFirst)),
+    { kind: "leaf", paneId: action.newPaneId },
+    view.root,
+  );
+  return replaceView(
+    state,
+    {
+      ...view,
+      root,
+      panes: {
+        ...view.panes,
+        [action.newPaneId]: { id: action.newPaneId, source: action.newSource },
+      },
+      activePaneId: action.newPaneId,
+      maximizedPaneId: null,
+    },
+    exec,
+  );
+}
+
+/** Whether `paneId` already runs along the whole `side` of the Stage. */
+function alreadyDocked(
+  root: SplitNode,
+  paneId: string,
+  side: PaneDropSide,
+): boolean {
+  if (root.kind !== "split") return false;
+  if (root.axis !== (side === "left" || side === "right" ? "row" : "col")) {
+    return false;
+  }
+  const edge = side === "left" || side === "top" ? root.first : root.second;
+  return edge.kind === "leaf" && edge.paneId === paneId;
+}
+
+/**
+ * The first child's share that leaves a docked pane {@link ROOT_DOCK_RATIO}
+ * of the Stage, whichever side it docks on.
+ */
+function rootDockRatio(placedFirst: boolean): number {
+  return placedFirst ? ROOT_DOCK_RATIO : 1 - ROOT_DOCK_RATIO;
+}
+
+/**
+ * A split that puts `placed` on `side` of `other`: left and right cut a row,
+ * top and bottom a column, and left or top puts `placed` first. `ratio` is
+ * always the first child's share.
+ */
+function dockSplit(
+  id: string,
+  side: PaneDropSide,
+  ratio: number,
+  placed: SplitNode,
+  other: SplitNode,
+): SplitNode {
+  const placedFirst = side === "left" || side === "top";
+  return {
+    kind: "split",
+    id,
+    axis: side === "left" || side === "right" ? "row" : "col",
+    ratio: clampRatio(ratio),
+    first: placedFirst ? placed : other,
+    second: placedFirst ? other : placed,
+  };
+}
+
 function setCoordinator(
   state: StageState,
   coordinator: StageCoordinator | null,
@@ -628,6 +800,8 @@ function sameSource(a: PaneSource, b: PaneSource): boolean {
       return b.kind === "review-slot" && a.role === b.role;
     case "decision-queue":
       return b.kind === "decision-queue" && a.nodeId === b.nodeId;
+    case "flow":
+      return b.kind === "flow";
     case "chooser":
       return (
         b.kind === "chooser" &&

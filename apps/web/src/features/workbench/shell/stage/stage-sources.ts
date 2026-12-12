@@ -19,7 +19,7 @@ import type {
 import { topologicalOrder } from "../panels/steps/steps-model";
 import { previewKindOfType, type TypeIdentity } from "../review/reviewable";
 
-import type { PaneSourceOption } from "./pane-source-options";
+import { FLOW_PANE_OPTION, type PaneSourceOption } from "./pane-source-options";
 import type { PaneSource } from "./stage-types";
 
 /** The step a decision queue is opened on. */
@@ -127,6 +127,9 @@ export function stageSourceOptions(input: {
     })),
   );
   const options: PaneSourceOption[] = [];
+  if (steps.length > 0 || input.viewers.length > 0) {
+    options.push(FLOW_PANE_OPTION);
+  }
   for (const node of steps) {
     const subtitle = subtitles.get(node.id);
     for (const port of node.data.spec.outputs) {
@@ -601,6 +604,7 @@ export function resolveStagePaneArtifactRef(
     case "node":
     case "decision-queue":
     case "review-slot":
+    case "flow":
     case "chooser":
       return null;
     default: {

@@ -461,7 +461,7 @@ class GraphPresentationBinding(GraphValue):
 
 GRAPH_PRESENTATION_VIEW_TITLE_MAX_LENGTH = 120
 GRAPH_PRESENTATION_VIEW_MODE_MAX_LENGTH = 64
-GRAPH_PRESENTATION_VIEW_MAX_PANES = 4
+GRAPH_PRESENTATION_VIEW_MAX_PANES = 8
 GRAPH_PRESENTATION_VIEWS_MAX_COUNT = 20
 GRAPH_PRESENTATION_VIEW_MIN_RATIO = 0.2
 GRAPH_PRESENTATION_VIEW_MAX_RATIO = 0.8
@@ -528,12 +528,17 @@ class GraphPresentationViewPaneSourceReviewSlot(GraphValue):
     role: Literal["source", "output"]
 
 
+class GraphPresentationViewPaneSourceFlow(GraphValue):
+    kind: Literal["flow"] = "flow"
+
+
 GraphPresentationViewPaneSource = Annotated[
     GraphPresentationViewPaneSourceOutput
     | GraphPresentationViewPaneSourceCard
     | GraphPresentationViewPaneSourceNode
     | GraphPresentationViewPaneSourceDecisionQueue
-    | GraphPresentationViewPaneSourceReviewSlot,
+    | GraphPresentationViewPaneSourceReviewSlot
+    | GraphPresentationViewPaneSourceFlow,
     Field(discriminator="kind"),
 ]
 
@@ -655,7 +660,7 @@ class GraphPresentationView(GraphValue):
 def _pane_source_node_id(
     source: GraphPresentationViewPaneSource,
 ) -> GraphIdentifier | None:
-    """The step a pane's source points at; a card or a review slot has none."""
+    """The step a pane's source points at; a card, review slot, or flow tile has none."""
     if (
         source.kind == "output"
         or source.kind == "node"

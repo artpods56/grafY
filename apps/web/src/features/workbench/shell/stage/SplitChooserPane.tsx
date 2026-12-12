@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronRight, Play, Search } from "lucide-react";
+import { ChevronRight, GitBranch, Play, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/field";
@@ -545,6 +545,9 @@ export function SplitChooserPane({
   ]
     .filter((id) => id !== null)
     .join(" ");
+  const flowAvailable =
+    graphAvailable || options.some((option) => option.source.kind === "flow");
+  const flowAlreadyOpen = openSources.some((source) => source.kind === "flow");
   const relatedHeading = originTitle
     ? `Related to ${originTitle}`
     : "Related data";
@@ -595,6 +598,22 @@ export function SplitChooserPane({
               }}
             />
           </div>
+          {flowAvailable ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              data-chooser-open-flow=""
+              title={
+                flowAlreadyOpen
+                  ? "Data flow tile (already open)"
+                  : "Open interactive Data flow tile"
+              }
+              onClick={() => onSelectSource({ kind: "flow" })}
+            >
+              <GitBranch size={13} aria-hidden="true" />
+              Data flow
+            </Button>
+          ) : null}
           {graphAvailable ? (
             <SegmentedControl<ChooserView>
               aria-label="Show as"

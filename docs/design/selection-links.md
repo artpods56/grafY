@@ -84,18 +84,24 @@ intermediate steps (`table.match_places`, `table.apply_decisions`,
   `artifacts/selection-links/stage-lineage-reducer.ts`. Saved Named Views
   (`presentation.views`) may persist `"follow" | "filter" | "off"` per pane,
   while `Pinned` stays session-only. `PaneSyncControl` surfaces which pane is
-  currently driving the linked selection (with hop count) and links directly to
-  the Stage Flow drawer. Manual `SelectionLink` bindings remain for unrelated
-  datasets without shared execution lineage.
-- **Contextual Split & Lineage Flow Graph:** clicking Split opens an ephemeral
-  `chooser` pane (omitted from `?pane=` URL serialization) backed by
-  `POST /artifacts/lineage/related`, defaulting to a visual read-only
-  `LineageFlowGraph` (with a `Graph | List` toggle and collapsible technical
-  plumbing steps) beside matching live tools and a searchable catalog. While
-  working in Stage, the collapsible bottom `StageFlowDrawer` (toggled from
-  `ViewBar` or `PaneSyncControl`) visualizes the same DAG, lights up the active
-  Record Lineage path across branches when brushing, highlights matching Stage
-  panes on hover, and opens or focuses nodes on click without remounting panes.
+  currently driving the linked selection (with hop count) and offers a shortcut
+  that opens or focuses the Stage `Data flow` tile (docked full-width at the
+  bottom when opened from the menu). Manual `SelectionLink` bindings remain for
+  unrelated datasets without shared execution lineage.
+- **Contextual Split, `Data flow` Stage tile & pane rearrangement:** Stage holds
+  up to 8 panes (Split buttons stay visible and disable with a tooltip at the
+  ceiling). Clicking Split opens an ephemeral `chooser` pane (omitted from
+  `?pane=` URL serialization) backed by `POST /artifacts/lineage/related`,
+  defaulting to a visual read-only `LineageFlowGraph` (with `Graph | List`, a
+  1-click `Data flow` tile button, and collapsible technical plumbing steps)
+  beside matching live tools and a searchable catalog. The `Data flow` tile
+  (`kind: "flow"`, persisted in Named Views and `?pane=...,flow`) renders the
+  same DAG inside a standard `PaneShell`, lights up the active Record Lineage
+  path across branches when brushing, highlights matching Stage panes on hover,
+  and focuses or opens nodes on click. Any Stage pane can be rearranged by
+  dragging its header to another pane's center (swap), edge (split), or Stage's
+  outer edge (dock full-width / full-height) without remounting MapLibre or
+  OpenSeadragon panes.
 
 Save authors a new immutable `table.data@1` artifact.
 `derived_from_artifact_id` names the decision table the draft started from,
