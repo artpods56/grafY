@@ -480,6 +480,32 @@ describe("SplitTreeRenderer on a desktop", () => {
   });
 });
 
+describe("SplitTreeRenderer flow highlight", () => {
+  it("outlines only the pane the Flow drawer points at", () => {
+    const host = render(viewOf(split("s", "row", leaf("a"), leaf("b"))), {
+      highlightedPaneId: "b",
+    });
+    const highlighted = paneCell(host, "b");
+    expect(highlighted.getAttribute("data-stage-pane-flow-highlighted")).toBe(
+      "true",
+    );
+    expect(
+      paneCell(host, "a").hasAttribute("data-stage-pane-flow-highlighted"),
+    ).toBe(false);
+    expect(highlighted.className).not.toBe(paneCell(host, "a").className);
+  });
+
+  it("never outlines a hidden pane", () => {
+    const host = render(
+      viewOf(split("s", "row", leaf("a"), leaf("b")), { maximizedPaneId: "a" }),
+      { highlightedPaneId: "b" },
+    );
+    expect(
+      paneCell(host, "b").hasAttribute("data-stage-pane-flow-highlighted"),
+    ).toBe(false);
+  });
+});
+
 describe("SplitTreeRenderer on compact", () => {
   it("renders one pane full size with no switcher", () => {
     const host = render(viewOf(leaf("a")), { compact: true });

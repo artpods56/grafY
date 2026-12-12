@@ -6,11 +6,13 @@ import { ChevronRight, Play, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/field";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { RelatedLineageArtifact } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { MatchedGraphTool } from "../../artifacts/presentation/selection-tools";
 
+import { LineageFlowGraph } from "./LineageFlowGraph";
 import type { PaneSourceOption } from "./pane-source-options";
 import { PaneSourceMarkIcon } from "./PaneSourcePicker";
 import {
@@ -22,7 +24,24 @@ import {
   splitChooserEntryId,
   type SplitChooserEntry,
 } from "./split-chooser-model";
-import type { PaneSource } from "./stage-types";
+import {
+  buildStageFlowGraph,
+  flowNodeIdForSource,
+  layoutStageFlowGraph,
+  stageFlowOpenPanes,
+  type StageFlowGraphData,
+} from "./stage-flow-model";
+import type { PaneSource, StagePane } from "./stage-types";
+
+/** What the chooser's flow graph is drawn from: the open Graph and Stage. */
+export interface SplitChooserFlowGraph extends StageFlowGraphData {
+  /** Every pane of the open Stage, in reading order. */
+  readonly stagePanes?: Readonly<Record<string, StagePane>>;
+}
+
+type ChooserView = "graph" | "list";
+
+const NO_PANES: Readonly<Record<string, StagePane>> = {};
 
 export interface SplitChooserPaneProps {
   readonly originTitle: string | null;
@@ -41,6 +60,11 @@ export interface SplitChooserPaneProps {
   readonly onRunTool: (tool: MatchedGraphTool) => void;
   readonly onCancelTool: () => void;
   readonly onCancel: () => void;
+  /**
+   * The Graph and Stage to draw as a flow. Without it, or with fewer than two
+   * nodes to draw, the chooser is the searchable list alone.
+   */
+  readonly flowGraph?: SplitChooserFlowGraph;
 }
 
 const s = stylex.create({
@@ -54,7 +78,7 @@ const s = stylex.create({
     flexDirection: "column",
     gap: tokens.space5,
     width: "100%",
-    maxWidth: "500px",
+    maxWidth: "780px",
     marginInline: "auto",
     paddingBlock: tokens.space6,
     paddingInline: tokens.space4,
@@ -94,6 +118,27 @@ const s = stylex.create({
   searchInput: {
     width: "100%",
     paddingInlineStart: "32px",
+  },
+  searchRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+  },
+  searchGrow: {
+    flexGrow: 1,
+    minWidth: 0,
+  },
+  graph: {
+    display: "flex",
+    flexDirection: "column",
+    maxHeight: "360px",
+    minHeight: 0,
+    padding: tokens.space1,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.colorBorder,
+    borderRadius: tokens.radiusMd,
+    backgroundColor: tokens.colorSurfaceMuted,
   },
   section: {
     display: "flex",
@@ -260,9 +305,76 @@ export function SplitChooserPane({
   onRunTool,
   onCancelTool,
   onCancel,
+  flowGraph,
 }: SplitChooserPaneProps) {
   const baseId = React.useId();
   const [query, setQuery] = React.useState("");
+  const [chosenView, setChosenView] = React.useState<ChooserView | null>(null);
+  const [showAllSteps, setShowAllSteps] = React.useState(false);
+
+  const flowPanes = React.useMemo(() => {
+    if (!flowGraph) return [];
+    return stageFlowOpenPanes(
+      Object.values(flowGraph.stagePanes ?? NO_PANES),
+      flowGraph,
+    );
+  }, [flowGraph]);
+  const flowLayout = React.useMemo(() => {
+    if (!flowGraph) return null;
+    return layoutStageFlowGraph(
+      buildStageFlowGraph({
+        ...flowGraph,
+        openPanes: flowPanes,
+        activePaneId: null,
+        mode: "chooser",
+        showAllSteps,
+        query,
+        originSource,
+        originArtifactId,
+        relatedArtifacts,
+      }),
+    );
+  }, [
+    flowGraph,
+    flowPanes,
+    originArtifactId,
+    originSource,
+    query,
+    relatedArtifacts,
+    showAllSteps,
+  ]);
+  // Plumbing is judged on the whole graph, so the list ranks the same steps
+  // the graph folds away, whether or not they are folded right now.
+  const plumbingNodeIds = React.useMemo(() => {
+    if (!flowGraph) return null;
+    const whole = buildStageFlowGraph({
+      ...flowGraph,
+      openPanes: flowPanes,
+      activePaneId: null,
+      mode: "chooser",
+      showAllSteps: true,
+      originSource,
+    });
+    const ids = new Set<string>();
+    for (const node of whole.nodes) {
+      if (node.isPlumbing && node.nodeId) ids.add(node.nodeId);
+    }
+    return ids;
+  }, [flowGraph, flowPanes, originSource]);
+  const isPlumbingOption = React.useMemo(() => {
+    if (!plumbingNodeIds || plumbingNodeIds.size === 0) return undefined;
+    return (option: PaneSourceOption) =>
+      option.source.kind === "output" &&
+      plumbingNodeIds.has(option.source.nodeId);
+  }, [plumbingNodeIds]);
+  const graphAvailable =
+    flowLayout !== null &&
+    flowLayout.nodes.length + flowLayout.collapsedPlumbingCount >= 2;
+  const view: ChooserView = graphAvailable ? (chosenView ?? "graph") : "list";
+  const queryActive = query.trim() !== "";
+  // In the graph the lists are a search's results: they show once a person
+  // types, and only the tools list stands below the graph before that.
+  const listsShown = view === "list" || queryActive;
   const [browseOpened, setBrowseOpened] = React.useState(false);
   const [activeId, setActiveId] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
@@ -282,9 +394,11 @@ export function SplitChooserPane({
         artifactIdForOption,
         matchingTools,
         query,
+        isPlumbingOption,
       }),
     [
       artifactIdForOption,
+      isPlumbingOption,
       matchingTools,
       openSources,
       options,
@@ -296,17 +410,24 @@ export function SplitChooserPane({
   );
   const browseExpanded =
     browseOpened || !browseStartsCollapsed(sections, query);
-  const entries = React.useMemo(
-    () => splitChooserEntries(sections, browseExpanded),
-    [browseExpanded, sections],
-  );
+  const entries = React.useMemo(() => {
+    const all = splitChooserEntries(sections, browseExpanded);
+    return listsShown ? all : all.filter((entry) => entry.kind === "tool");
+  }, [browseExpanded, listsShown, sections]);
   const toolsBlocked = !canStartRun || runningTool !== null;
   // The first row is highlighted until a person moves, so Enter right after
   // typing opens the best match.
   const foundIndex = entries.findIndex(
     (entry) => splitChooserEntryId(entry) === activeId,
   );
-  const activeIndex = entries.length === 0 ? -1 : Math.max(0, foundIndex);
+  // An untouched graph highlights nothing, so Enter never runs a tool by
+  // accident; once a person types, the best match leads as in the list.
+  const activeIndex =
+    entries.length === 0
+      ? -1
+      : listsShown
+        ? Math.max(0, foundIndex)
+        : foundIndex;
   const activeEntry = activeIndex >= 0 ? entries[activeIndex] : undefined;
   const activeKey = activeEntry ? splitChooserEntryId(activeEntry) : null;
   const domId = React.useCallback(
@@ -400,11 +521,17 @@ export function SplitChooserPane({
     };
   };
 
+  const highlightedNodeId =
+    activeEntry?.kind === "related" || activeEntry?.kind === "browse"
+      ? flowNodeIdForSource(activeEntry.item.option.source)
+      : null;
+
   const relatedListId = `${baseId}-related`;
   const toolsListId = `${baseId}-tools`;
   const browseListId = `${baseId}-browse`;
   const browseCount = browseItemCount(sections.browse);
-  const showRelated = relatedLoading || sections.related.length > 0;
+  const showRelated =
+    listsShown && (relatedLoading || sections.related.length > 0);
   const showTools =
     sections.tools.length > 0 || runningTool !== null || toolError !== null;
   const nothingFound =
@@ -412,9 +539,9 @@ export function SplitChooserPane({
     sections.totalMatchCount === 0 &&
     !(relatedLoading && sections.related.length === 0);
   const controlledLists = [
-    sections.related.length > 0 ? relatedListId : null,
+    showRelated && sections.related.length > 0 ? relatedListId : null,
     sections.tools.length > 0 ? toolsListId : null,
-    browseExpanded && browseCount > 0 ? browseListId : null,
+    listsShown && browseExpanded && browseCount > 0 ? browseListId : null,
   ]
     .filter((id) => id !== null)
     .join(" ");
@@ -442,31 +569,66 @@ export function SplitChooserPane({
           </p>
         </div>
 
-        <div {...stylex.props(s.search)}>
-          <span aria-hidden="true" {...stylex.props(s.searchIcon)}>
-            <Search size={14} />
-          </span>
-          <TextInput
-            ref={inputRef}
-            type="search"
-            role="combobox"
-            aria-label="Search outputs, cards, steps and tools"
-            aria-expanded="true"
-            aria-autocomplete="list"
-            aria-controls={controlledLists || undefined}
-            aria-activedescendant={activeDomId}
-            placeholder="Search outputs, cards, steps…"
-            autoComplete="off"
-            spellCheck={false}
-            value={query}
-            data-split-chooser-search=""
-            xstyle={s.searchInput}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActiveId(null);
-            }}
-          />
+        <div {...stylex.props(s.searchRow)}>
+          <div {...stylex.props(s.search, s.searchGrow)}>
+            <span aria-hidden="true" {...stylex.props(s.searchIcon)}>
+              <Search size={14} />
+            </span>
+            <TextInput
+              ref={inputRef}
+              type="search"
+              role="combobox"
+              aria-label="Search outputs, cards, steps and tools"
+              aria-expanded="true"
+              aria-autocomplete="list"
+              aria-controls={controlledLists || undefined}
+              aria-activedescendant={activeDomId}
+              placeholder="Search outputs, cards, steps…"
+              autoComplete="off"
+              spellCheck={false}
+              value={query}
+              data-split-chooser-search=""
+              xstyle={s.searchInput}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActiveId(null);
+              }}
+            />
+          </div>
+          {graphAvailable ? (
+            <SegmentedControl<ChooserView>
+              aria-label="Show as"
+              size="sm"
+              value={view}
+              onValueChange={(next) => {
+                setChosenView(next);
+                setActiveId(null);
+                inputRef.current?.focus({ preventScroll: true });
+              }}
+              options={[
+                { value: "graph", label: "Graph" },
+                { value: "list", label: "List" },
+              ]}
+            />
+          ) : null}
         </div>
+
+        {view === "graph" && flowLayout ? (
+          <div data-chooser-graph="" {...stylex.props(s.graph)}>
+            <LineageFlowGraph
+              layout={flowLayout}
+              mode="chooser"
+              query={query}
+              showAllSteps={showAllSteps}
+              onToggleShowAllSteps={() => setShowAllSteps((shown) => !shown)}
+              highlightedNodeId={highlightedNodeId}
+              ariaLabel={
+                originTitle ? `Data flow around ${originTitle}` : "Data flow"
+              }
+              onSelectSource={(next) => onSelectSource(next)}
+            />
+          </div>
+        ) : null}
 
         {showRelated ? (
           <section
@@ -593,7 +755,7 @@ export function SplitChooserPane({
           </section>
         ) : null}
 
-        {browseCount > 0 ? (
+        {listsShown && browseCount > 0 ? (
           <section
             aria-labelledby={`${browseListId}-heading`}
             data-chooser-section="browse"

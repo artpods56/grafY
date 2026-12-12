@@ -33,6 +33,13 @@ export interface StageHostProps {
   /** A strip under the panes: the pages strip, a compact footer. */
   readonly footer?: React.ReactNode;
   /**
+   * The Flow drawer, docked between the panes and the footer. It has its own
+   * row, so opening or closing it never remounts the panes.
+   */
+  readonly flowDrawer?: React.ReactNode;
+  /** The pane the Flow drawer is pointing at, outlined while it is hovered. */
+  readonly highlightedPaneId?: string | null;
+  /**
    * Accessible name of the region. Sequence review keeps "Review"; other
    * views use the view title, or "View".
    */
@@ -73,7 +80,7 @@ const enter = stylex.keyframes({
 const s = stylex.create({
   host: {
     display: "grid",
-    gridTemplateRows: "auto auto minmax(0, 1fr) auto",
+    gridTemplateRows: "auto auto minmax(0, 1fr) auto auto",
     gridTemplateColumns: "minmax(0, 1fr)",
     width: "100%",
     height: "100%",
@@ -93,7 +100,8 @@ const s = stylex.create({
   headerRow: { gridRow: 1, minWidth: 0 },
   bannerRow: { gridRow: 2, display: "grid", minWidth: 0 },
   panesRow: { gridRow: 3, minWidth: 0, minHeight: 0 },
-  footerRow: { gridRow: 4, minWidth: 0 },
+  drawerRow: { gridRow: 4, minWidth: 0 },
+  footerRow: { gridRow: 5, minWidth: 0 },
   bar: {
     gridRow: 1,
     display: "flex",
@@ -157,6 +165,8 @@ export function StageHost({
   header,
   banners,
   footer,
+  flowDrawer,
+  highlightedPaneId = null,
   label,
   body,
   paneLabel,
@@ -243,6 +253,7 @@ export function StageHost({
             compact={compact}
             paneLabel={paneLabel}
             compactEditing={compactEditing}
+            highlightedPaneId={highlightedPaneId}
             onActivatePane={onActivatePane}
             onResizeSplit={onResizeSplit}
             onRestoreSplit={
@@ -254,6 +265,11 @@ export function StageHost({
           />
         )}
       </div>
+      {flowDrawer != null ? (
+        <div data-stage-flow-drawer-row="" {...stylex.props(s.drawerRow)}>
+          {flowDrawer}
+        </div>
+      ) : null}
       {footer != null ? (
         <div data-stage-footer="" {...stylex.props(s.footerRow)}>
           {footer}

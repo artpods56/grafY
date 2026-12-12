@@ -246,6 +246,21 @@ describe("reduceStageLineage", () => {
 });
 
 describe("convertResolvedTarget", () => {
+  it("keeps the backend's hop count when it sends one", () => {
+    const target: ResolvedLineageTarget = {
+      artifact_id: "table-b",
+      artifact_type: "table.data",
+      relationship: "downstream",
+      status: "resolved",
+      hops: 2,
+      matches: [{ artifact_id: "table-b", kind: "row", index: 1 }],
+    };
+    expect(convertResolvedTarget("pane-a", target).hops).toBe(2);
+    expect(
+      convertResolvedTarget("pane-a", { ...target, hops: null }),
+    ).not.toHaveProperty("hops");
+  });
+
   it("splits matches into rows, features and regions", () => {
     const target: ResolvedLineageTarget = {
       artifact_id: "map-b",

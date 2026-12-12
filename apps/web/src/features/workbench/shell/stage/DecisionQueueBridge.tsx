@@ -165,6 +165,10 @@ export interface DecisionQueueBridgeProps {
   ) => void;
   readonly onClosePane: (paneId: string) => void;
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
+  /** The Stage's Flow drawer, docked under the panes. */
+  readonly flowDrawer?: React.ReactNode;
+  /** The pane the Flow drawer points at. */
+  readonly highlightedPaneId?: string | null;
 }
 
 /**
@@ -326,6 +330,8 @@ export function DecisionQueueBridge({
   onSplitPane,
   onClosePane,
   onSetSource,
+  flowDrawer,
+  highlightedPaneId = null,
 }: DecisionQueueBridgeProps) {
   const session = useDecisionQueueSession({
     workspaceId,
@@ -807,6 +813,8 @@ export function DecisionQueueBridge({
       view={stageView}
       compact={compact}
       label="Review decisions"
+      flowDrawer={flowDrawer}
+      highlightedPaneId={highlightedPaneId}
       onCloseStage={onBack}
       onToggleMaximize={onToggleMaximize}
       onActivatePane={onActivatePane}

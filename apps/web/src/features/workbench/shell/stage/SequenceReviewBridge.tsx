@@ -131,6 +131,10 @@ export interface SequenceReviewBridgeProps {
   ) => void;
   readonly onClosePane: (paneId: string) => void;
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
+  /** The Stage's Flow drawer, docked under the panes. */
+  readonly flowDrawer?: React.ReactNode;
+  /** The pane the Flow drawer points at. */
+  readonly highlightedPaneId?: string | null;
 }
 
 /**
@@ -150,6 +154,8 @@ export function SequenceReviewBridge({
   onSplitPane,
   onClosePane,
   onSetSource,
+  flowDrawer,
+  highlightedPaneId = null,
 }: SequenceReviewBridgeProps) {
   const [left, setLeft] = React.useState<"earlier" | "source">("earlier");
   const comparing = Boolean(reviewView.compare?.on);
@@ -478,6 +484,8 @@ export function SequenceReviewBridge({
         }
         banners={banners}
         footer={footer}
+        flowDrawer={flowDrawer}
+        highlightedPaneId={highlightedPaneId}
         compactEditing={editingNow}
         disableEscapeClose
         body={blocked}

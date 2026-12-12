@@ -1017,6 +1017,13 @@ describe("StagePaneHost chooser pane", () => {
       container.querySelector("button[aria-label='Split right']"),
     ).toBeNull();
     expect(container.querySelector("[data-pane-sync]")).toBeNull();
+    // The Graph's flow leads; the related list is one click away.
+    expect(container.querySelector("[data-chooser-graph]")).not.toBeNull();
+    const listToggle = [
+      ...container.querySelectorAll<HTMLElement>("[role='radio']"),
+    ].find((radio) => radio.textContent === "List");
+    React.act(() => listToggle?.click());
+    expect(container.querySelector("[data-chooser-graph]")).toBeNull();
 
     await settle(() =>
       Boolean(

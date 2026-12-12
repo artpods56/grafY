@@ -179,6 +179,33 @@ describe("buildSplitChooserSections", () => {
     expect(sections.totalMatchCount).toBe(6);
   });
 
+  it("moves plumbing behind what a person opens, keeping each tier's order", () => {
+    const sections = buildSplitChooserSections(
+      input({
+        relatedArtifacts: [
+          rel("a-ocr", { artifact_type: "geo.map_layer" }),
+          rel("a-matches", { artifact_type: "scalar.text" }),
+          rel("a-map", { artifact_type: "geo.map_document" }),
+        ],
+      }),
+    );
+    expect(sections.related.map((item) => item.id)).toEqual([
+      MAP_CARD.id,
+      MATCHES.id,
+      OCR.id,
+    ]);
+    const collected = buildSplitChooserSections(
+      input({
+        relatedArtifacts: [rel("a-matches"), rel("a-ocr")],
+        isPlumbingOption: (option) => option.id === MATCHES.id,
+      }),
+    );
+    expect(collected.related.map((item) => item.id)).toEqual([
+      OCR.id,
+      MATCHES.id,
+    ]);
+  });
+
   it("never suggests the origin itself or a step's settings", () => {
     const sections = buildSplitChooserSections(
       input({

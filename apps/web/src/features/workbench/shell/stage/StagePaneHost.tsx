@@ -73,7 +73,10 @@ import {
 } from "./PaneRunStatusControl";
 import { PaneSourcePicker, type PaneSourceOption } from "./PaneSourcePicker";
 import { PaneSyncControl } from "./PaneSyncControl";
-import { SplitChooserPane } from "./SplitChooserPane";
+import {
+  SplitChooserPane,
+  type SplitChooserFlowGraph,
+} from "./SplitChooserPane";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import {
   DECISION_DECISIONS_PORT,
@@ -207,6 +210,10 @@ export interface PaneSync {
   readonly onModeChange: (mode: PaneSyncMode) => void;
   /** The pane is showing another pane's linked items right now. */
   readonly receiving?: boolean;
+  /** `Following P1 (1 row · 2 hops)`, `Driving linked panes (…)`, or null. */
+  readonly provenanceSummary?: string | null;
+  /** Opens the Stage's data-flow drawer. */
+  readonly onInspectFlow?: () => void;
 }
 
 const StagePaneDataContext = React.createContext<StagePaneData | null>(null);
@@ -311,7 +318,11 @@ function failureSentence(
   ).sentence;
 }
 
-function titleFor(pane: StagePane, data: StagePaneData): string {
+/** What a pane's header calls it: a card's title, `Step · Port`, and so on. */
+export function stagePaneTitle(
+  pane: StagePane,
+  data: Pick<StagePaneData, "nodes" | "viewers" | "viewerEdges">,
+): string {
   const source = pane.source;
   switch (source.kind) {
     case "card": {
@@ -1334,9 +1345,14 @@ function StageChooserPaneHost({
   const origin =
     originPane && originPane.source.kind !== "chooser" ? originPane : null;
   const originSource = origin?.source ?? null;
-  const originTitle = origin ? titleFor(origin, data) : null;
+  const originTitle = origin ? stagePaneTitle(origin, data) : null;
   const originRef = originSource
-    ? resolveStagePaneArtifactRef(originSource, { nodes, viewers, viewerEdges })
+    ? resolveStagePaneArtifactRef(
+        originSource.kind === "decision-queue"
+          ? { kind: "output", nodeId: originSource.nodeId, port: "resolved" }
+          : originSource,
+        { nodes, viewers, viewerEdges },
+      )
     : null;
   // The live pane wins: it may have run again since Split was clicked. The id
   // taken at the click stands in only while that pane is still open.
@@ -1422,6 +1438,28 @@ function StageChooserPaneHost({
     scopeKey: `chooser:${pane.id}:${originRefKey}`,
     onResult,
   });
+  const flowGraph = React.useMemo<SplitChooserFlowGraph>(
+    () => ({
+      nodes: data.nodes,
+      edges: data.edges,
+      origins: data.origins,
+      viewers: data.viewers,
+      viewerEdges: data.viewerEdges,
+      instanceStates: data.instanceStates,
+      artifactTypes: data.artifactTypes,
+      stagePanes: data.stagePanes,
+    }),
+    [
+      data.artifactTypes,
+      data.edges,
+      data.instanceStates,
+      data.nodes,
+      data.origins,
+      data.stagePanes,
+      data.viewerEdges,
+      data.viewers,
+    ],
+  );
   const toolError =
     liveTool.error ??
     (liveTool.result && !liveTool.result.primaryRef
@@ -1456,6 +1494,7 @@ function StageChooserPaneHost({
           onRunTool={(tool) => void liveTool.run(tool)}
           onCancelTool={liveTool.cancel}
           onCancel={onClose}
+          flowGraph={flowGraph}
         />
       </ErrorBoundary>
     </PaneShell>
@@ -1478,7 +1517,7 @@ function StageDataPaneHost({
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
 }) {
   const data = useStagePaneData();
-  const title = titleFor(pane, data);
+  const title = stagePaneTitle(pane, data);
   const { onSplitBeside } = data;
   // Linking only means something once another pane is open to link to.
   const sync =
@@ -1538,6 +1577,8 @@ function StageDataPaneHost({
             mode={sync.mode}
             onModeChange={sync.onModeChange}
             receiving={sync.receiving}
+            provenanceSummary={sync.provenanceSummary}
+            onInspectFlow={sync.onInspectFlow}
           />
         ) : undefined
       }

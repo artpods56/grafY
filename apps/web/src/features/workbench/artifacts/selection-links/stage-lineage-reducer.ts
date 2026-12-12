@@ -270,6 +270,7 @@ export function convertResolvedTarget(
     rowIndices: sortedUnique(rows),
     featureMatches,
     regionIndices: sortedUnique(regions),
+    ...(typeof target.hops === "number" ? { hops: target.hops } : {}),
   };
 }
 
