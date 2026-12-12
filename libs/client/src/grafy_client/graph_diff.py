@@ -159,6 +159,7 @@ def _presentation_commands(
         or not annotations_only_moved
         or before.links != after.links
         or before.bindings != after.bindings
+        or before.views != after.views
     ):
         return [ReplacePresentationCommand(presentation=after)]
     commands: list[GraphCommand] = []

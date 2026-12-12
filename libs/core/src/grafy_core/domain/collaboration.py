@@ -629,32 +629,16 @@ def sanitize_document_for_portable_transfer(
         stripped_corrections += removed_corrections
         sanitized_nodes.append(clean_node)
 
-    known_nodes = {node.id for node in sanitized_nodes}
     removed_viewer_ids = {
         viewer.id
         for viewer in document.presentation.viewers
         if viewer.artifact_ref is not None
     }
-    presentation = GraphPresentationDocument(
-        viewers=tuple(
-            viewer
-            for viewer in document.presentation.viewers
-            if viewer.artifact_ref is None
-        ),
-        links=tuple(
-            link
-            for link in document.presentation.links
-            if link.source_node_id in known_nodes
-            and link.target_viewer_id not in removed_viewer_ids
-        ),
-        bindings=tuple(
-            binding
-            for binding in document.presentation.bindings
-            if binding.source_viewer_id not in removed_viewer_ids
-            and binding.target_viewer_id not in removed_viewer_ids
-        ),
-        annotations=document.presentation.annotations,
-    )
+    # The artifact-ref cards stay home, so a saved view keeps only the panes that
+    # do not point at one: steps travel, workspace-local artifacts do not. No
+    # node is removed here, so the card-based prune covers the whole
+    # presentation, links to removed cards included.
+    presentation = document.presentation.prune_for_removed_viewers(removed_viewer_ids)
 
     stripped_library_context_links = 0
     stripped_card_context_links = 0
@@ -778,6 +762,7 @@ def sanitize_document_for_cross_workspace_copy(
         ),
         bindings=document.presentation.bindings,
         annotations=document.presentation.annotations,
+        views=document.presentation.views,
     )
     return GraphDocument(
         # A Library item belongs to the Workspace it was filed in, so an Agent's
@@ -870,6 +855,31 @@ def _surviving_edges_and_origins(
         or origin.to_plug in retained_plug_ids
     )
     return surviving_edges, surviving_origins
+
+
+def replace_presentation_keeping_views(
+    document: GraphDocument,
+    command: ReplacePresentationCommand,
+) -> GraphPresentationDocument:
+    """The presentation a replacement command leaves behind.
+
+    A command that sets ``views`` is honored as given, including an explicit
+    empty tuple. One that omits the field (an older client) keeps the views the
+    Graph already saved, pruned for any card the replacement dropped, so
+    replacing cards or links never wipes saved views by accident.
+    """
+    if "views" in command.presentation.model_fields_set:
+        return command.presentation
+    old_viewer_ids = {viewer.id for viewer in document.presentation.viewers}
+    new_viewer_ids = {viewer.id for viewer in command.presentation.viewers}
+    removed_viewer_ids = old_viewer_ids - new_viewer_ids
+    return command.presentation.model_copy(
+        update={
+            "views": document.presentation.prune_for_removed_viewers(
+                removed_viewer_ids
+            ).views
+        }
+    )
 
 
 def apply_graph_command(
@@ -1198,7 +1208,9 @@ def _apply_graph_command(
         return command.document
 
     if isinstance(command, ReplacePresentationCommand):
-        return document.with_topology(presentation=command.presentation)
+        return document.with_topology(
+            presentation=replace_presentation_keeping_views(document, command)
+        )
 
     if isinstance(command, MoveArtifactViewersCommand):
         for position in command.positions:
@@ -1218,6 +1230,7 @@ def _apply_graph_command(
                 links=document.presentation.links,
                 bindings=document.presentation.bindings,
                 annotations=document.presentation.annotations,
+                views=document.presentation.views,
             ),
         )
 
@@ -1239,6 +1252,7 @@ def _apply_graph_command(
                     else annotation
                     for annotation in document.presentation.annotations
                 ),
+                views=document.presentation.views,
             ),
         )
 
