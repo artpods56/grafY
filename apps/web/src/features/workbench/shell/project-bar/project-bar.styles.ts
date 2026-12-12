@@ -297,3 +297,107 @@ export const projectBarStyles = stylex.create({
     maxWidth: "280px",
   },
 });
+
+/** The views in the project bar (`ViewBar`): Canvas and saved views as tabs. */
+export const viewBarStyles = stylex.create({
+  row: { display: "flex", alignItems: "center", gap: tokens.space1 },
+  /* The same recessed well the segmented switch draws, so the bar does not
+   * jump when the first view is saved. */
+  well: {
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+    padding: "2px",
+    minWidth: 0,
+    boxSizing: "border-box",
+    borderRadius: tokens.radiusLg,
+    backgroundColor: tokens.colorSurfaceSunken,
+    boxShadow: `inset 0 0 0 1px ${tokens.colorDivider}`,
+  },
+  segment: {
+    display: "inline-flex",
+    alignItems: "center",
+    minWidth: 0,
+    borderRadius: tokens.radiusMd,
+  },
+  tab: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    height: "24px",
+    minWidth: 0,
+    boxSizing: "border-box",
+    paddingInline: "10px",
+    borderWidth: 0,
+    borderRadius: tokens.radiusMd,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": tokens.colorHover,
+    },
+    color: {
+      default: tokens.colorMuted,
+      ":hover": tokens.colorText,
+    },
+    fontFamily: "inherit",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-2px",
+  },
+  /* Inside a lifted segment the tab keeps the segment's background. */
+  tabInSegment: {
+    backgroundColor: "transparent",
+    color: "inherit",
+  },
+  on: {
+    backgroundColor: {
+      default: tokens.colorSurfaceElevated,
+      ":hover": tokens.colorSurfaceElevated,
+    },
+    boxShadow: tokens.shadowNode,
+    color: {
+      default: tokens.colorTextEmphasis,
+      ":hover": tokens.colorTextEmphasis,
+    },
+  },
+  caret: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "20px",
+    height: "24px",
+    padding: 0,
+    marginInlineStart: "-6px",
+    borderWidth: 0,
+    borderRadius: tokens.radiusMd,
+    backgroundColor: {
+      default: "transparent",
+      ":hover": tokens.colorHover,
+    },
+    color: "inherit",
+    cursor: "pointer",
+    outline: {
+      default: "none",
+      ":focus-visible": `2px solid ${tokens.colorAccentBorder}`,
+    },
+    outlineOffset: "-2px",
+  },
+  icon: { paddingInline: "6px" },
+  truncate: {
+    maxWidth: "160px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  dirty: {
+    width: "6px",
+    height: "6px",
+    flexShrink: 0,
+    borderRadius: "50%",
+    backgroundColor: tokens.colorAccent,
+  },
+});

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listLeafPaneIds } from "./stage-layout-reducer";
 import type { PaneSource, StageView } from "./stage-types";
+import type { SavedPresentationView } from "./stage-views-adapter";
 import {
   useStageSession,
   type StageSession,
@@ -57,6 +58,8 @@ describe("useStageSession", () => {
       graphReady: options?.graphReady ?? true,
       onMissingTarget: options?.onMissingTarget,
       resolveLegacyFocusKind: options?.resolveLegacyFocusKind,
+      savedViews: options?.savedViews,
+      onSavedViewOpened: options?.onSavedViewOpened,
       ...next,
     };
     React.act(() => {
@@ -341,5 +344,131 @@ describe("useStageSession", () => {
     expect(session.view).toBeNull();
     expect(session.lastView).not.toBeNull();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  describe("saved views", () => {
+    const SAVED: SavedPresentationView = {
+      id: "view-a",
+      title: "Places",
+      root: {
+        kind: "split",
+        id: "s-a",
+        axis: "row",
+        ratio: 0.3,
+        first: { kind: "leaf", pane_id: "pa" },
+        second: { kind: "leaf", pane_id: "pb" },
+      },
+      panes: [
+        {
+          id: "pa",
+          source: { kind: "card", card_id: "map" },
+          sync_mode: "filter",
+        },
+        { id: "pb", source: { kind: "node", node_id: "step" } },
+      ],
+      coordinator_kind: "none",
+    };
+    const known = {
+      knownNodeIds: new Set(["step"]),
+      knownCardIds: new Set(["map"]),
+    };
+    const viewParam = () =>
+      new URLSearchParams(window.location.search).get("view");
+
+    it("waits for the graph before reading ?view=, then opens it without a write", () => {
+      window.history.replaceState(null, "", `${START}&view=view-a`);
+      const push = vi.spyOn(window.history, "pushState");
+      const replace = vi.spyOn(window.history, "replaceState");
+      const onSavedViewOpened = vi.fn();
+      const onMissingTarget = vi.fn();
+      render({
+        ...known,
+        graphReady: false,
+        savedViews: [],
+        onSavedViewOpened,
+        onMissingTarget,
+      });
+      expect(session.view).toBeNull();
+      expect(viewParam()).toBe("view-a");
+
+      render({ graphReady: true, savedViews: [SAVED] });
+      expect(session.view?.id).toBe("view-a");
+      expect(sourcesOf(session.view!)).toEqual([card("map"), node("step")]);
+      expect(viewParam()).toBe("view-a");
+      expect(push).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+      expect(onMissingTarget).not.toHaveBeenCalled();
+      expect(onSavedViewOpened).toHaveBeenCalledTimes(1);
+      expect(onSavedViewOpened).toHaveBeenCalledWith(SAVED, { pa: "filter" });
+
+      render({ graphReady: true, savedViews: [SAVED] });
+      expect(onSavedViewOpened).toHaveBeenCalledTimes(1);
+    });
+
+    it("clears a ?view= the loaded graph does not hold, once", () => {
+      window.history.replaceState(null, "", `${START}&view=view-gone`);
+      const onMissingTarget = vi.fn();
+      render({ ...known, graphReady: false, savedViews: [], onMissingTarget });
+      expect(viewParam()).toBe("view-gone");
+      expect(onMissingTarget).not.toHaveBeenCalled();
+
+      render({ graphReady: true, savedViews: [SAVED] });
+      expect(viewParam()).toBeNull();
+      expect(new URLSearchParams(window.location.search).get("graph")).toBe(
+        "g1",
+      );
+      expect(session.view).toBeNull();
+      expect(onMissingTarget).toHaveBeenCalledTimes(1);
+
+      render({ graphReady: true, savedViews: [SAVED] });
+      expect(onMissingTarget).toHaveBeenCalledTimes(1);
+    });
+
+    it("opens a saved view by id and keeps that id through local edits", () => {
+      const onSavedViewOpened = vi.fn();
+      render({ ...known, savedViews: [SAVED], onSavedViewOpened });
+      React.act(() => {
+        session.openSavedView(SAVED);
+      });
+      expect(viewParam()).toBe("view-a");
+      expect(
+        new URLSearchParams(window.location.search).get("pane"),
+      ).toBeNull();
+      expect(onSavedViewOpened).toHaveBeenCalledWith(SAVED, { pa: "filter" });
+
+      React.act(() => {
+        session.setSplitRatio("s-a", 0.6);
+        session.setPaneMode("pa", "map");
+        session.toggleMaximize("pb");
+        session.splitPane("pb", "col", card("map"));
+      });
+      render();
+      expect(session.view?.id).toBe("view-a");
+      expect(listLeafPaneIds(session.view!.root)).toHaveLength(3);
+      expect(session.view?.panes.pa?.mode).toBe("map");
+      expect(viewParam()).toBe("view-a");
+
+      // Reset: the same view again drops the tweaks.
+      React.act(() => {
+        session.openSavedView(SAVED);
+      });
+      expect(listLeafPaneIds(session.view!.root)).toEqual(["pa", "pb"]);
+      expect(session.view?.root).toMatchObject({ ratio: 0.3 });
+    });
+
+    it("keeps a view it just saved open while the saved list catches up", () => {
+      const onMissingTarget = vi.fn();
+      render({ ...known, savedViews: [], onMissingTarget });
+      React.act(() => {
+        session.openSavedView(SAVED);
+      });
+      render();
+      expect(session.view?.id).toBe("view-a");
+      expect(viewParam()).toBe("view-a");
+      expect(onMissingTarget).not.toHaveBeenCalled();
+
+      render({ savedViews: [SAVED] });
+      expect(session.view?.id).toBe("view-a");
+    });
   });
 });

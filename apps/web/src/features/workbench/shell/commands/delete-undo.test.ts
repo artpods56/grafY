@@ -86,6 +86,7 @@ const document: AuthoredGraphDocument = {
 };
 
 const presentation: GraphPresentation = {
+  views: [],
   viewers: [
     {
       id: "card",
@@ -332,6 +333,7 @@ describe("undoing an unlink", () => {
   ): CanvasHead => ({
     document: authored,
     presentation: {
+      views: [],
       nodes: [
         {
           id: "card",

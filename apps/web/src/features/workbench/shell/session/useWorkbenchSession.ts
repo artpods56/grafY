@@ -177,6 +177,7 @@ export function useWorkbenchSession({
       edges: [],
       bindings: [],
       annotations: [],
+      views: [],
     });
   const shellUi = useShellUi<ContextualDiscoverySession, CanvasMenuRequest>({
     onCloseGridPanel: closeGridPanel,

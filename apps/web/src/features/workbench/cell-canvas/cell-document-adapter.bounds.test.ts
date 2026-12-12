@@ -214,6 +214,7 @@ type Presentation = NonNullable<SavedGraphDocument["presentation"]>;
 
 /** One card of every kind, so every contract is read off the same scene. */
 const SCENE_PRESENTATION: Presentation = {
+  views: [],
   viewers: [
     {
       id: "viewer",

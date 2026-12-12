@@ -392,7 +392,9 @@ function TableArtifactRendererState({
   const interactionQuerySignature = JSON.stringify({
     filter_groups: filterGroups,
     highlight_groups: highlightGroups,
-    filter_row_indices: effectiveFilterSignature,
+    ...(effectiveFilterSignature !== null
+      ? { filter_row_indices: effectiveFilterSignature }
+      : {}),
   });
   const pageKey = [
     interactionQuery ? "table-artifact-query" : "table-artifact-page",

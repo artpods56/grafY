@@ -67,6 +67,7 @@ function cardLink(
 
 function initialViewers(): ArtifactViewerCanvasState {
   return {
+    views: [],
     nodes: [card("artifact-viewer-1"), card("artifact-viewer-2")],
     edges: [
       cardLink("artifact-viewer-edge-1", "card-source", "artifact-viewer-1"),

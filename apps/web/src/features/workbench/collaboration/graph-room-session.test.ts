@@ -57,7 +57,13 @@ function graphDocument(
     edges: [],
     origins: [],
     agents: [],
-    presentation: { viewers: [], links: [], bindings: [], annotations: [] },
+    presentation: {
+      views: [],
+      viewers: [],
+      links: [],
+      bindings: [],
+      annotations: [],
+    },
     ...overrides,
   };
 }
@@ -138,6 +144,7 @@ function replacePresentation(
     command: {
       kind: "replace_presentation",
       presentation: {
+        views: [],
         viewers: viewerIds.map((id, index) => ({
           id,
           position: { x: index + 1, y: index + 2 },
@@ -1205,6 +1212,7 @@ describe("ProjectRoomSession", () => {
             "Main",
             graphDocument({
               presentation: {
+                views: [],
                 viewers: [
                   {
                     id: "e2-viewer",

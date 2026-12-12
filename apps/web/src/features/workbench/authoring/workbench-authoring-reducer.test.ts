@@ -817,6 +817,7 @@ describe("useWorkbenchAuthoringReducer", () => {
     const registryRef: { current: NodeRegistry | null } = { current: null };
     let latest: ReturnType<typeof useWorkbenchAuthoringReducer> | null = null;
     let viewers: ArtifactViewerCanvasState = {
+      views: [],
       nodes: [card("viewer-1"), card("viewer-2")],
       edges: [
         cardLink("viewer-edge-1", "alpha", "viewer-1"),

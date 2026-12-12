@@ -74,6 +74,7 @@ export function toRoomReplaceDocumentCommand(
         bindings: [...presentation.bindings],
         links: [...presentation.links],
         viewers: [...presentation.viewers],
+        views: [...presentation.views],
       },
     },
   };
@@ -808,6 +809,7 @@ function presentationIntoDocument(
     links: [...presentation.links],
     bindings: [...presentation.bindings],
     annotations: [...presentation.annotations],
+    views: [...presentation.views],
   };
   return { ...document, presentation: body };
 }

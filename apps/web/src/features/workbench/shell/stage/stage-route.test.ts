@@ -5,10 +5,16 @@ import { hrefWithParams } from "@/lib/url/history-param";
 import { reduceStage } from "./stage-layout-reducer";
 import {
   parseStageUrl,
+  parseStageViewId,
   planStageUrlWrite,
   serializeStageUrl,
+  stageUrlOpen,
 } from "./stage-route";
 import type { StageView } from "./stage-types";
+import {
+  presentationToStageView,
+  type SavedPresentationView,
+} from "./stage-views-adapter";
 
 const ORIGIN = "http://grafy.invalid";
 const START = `${ORIGIN}/workspaces/t/projects/p?graph=g1`;
@@ -413,5 +419,87 @@ describe("planStageUrlWrite", () => {
     expect(
       planStageUrlWrite({ href: START, next: null, ownsEntry: false }).kind,
     ).toBe("none");
+  });
+});
+
+describe("saved view links", () => {
+  const SAVED: SavedPresentationView = {
+    id: "view-places",
+    title: "Places",
+    root: {
+      kind: "split",
+      id: "s-a",
+      axis: "col",
+      ratio: 0.3,
+      first: { kind: "leaf", pane_id: "pa" },
+      second: { kind: "leaf", pane_id: "pb" },
+    },
+    panes: [
+      { id: "pa", source: { kind: "card", card_id: "map" }, sync_mode: "off" },
+      { id: "pb", source: { kind: "node", node_id: "n1" } },
+    ],
+    coordinator_kind: "none",
+  };
+  const resolve = (id: string) => (id === SAVED.id ? SAVED : null);
+
+  it("reads a view id only when it carries the saved prefix", () => {
+    expect(parseStageViewId(params("view=%20view-places%20"))).toBe(
+      "view-places",
+    );
+    expect(parseStageViewId(params("view=places"))).toBeNull();
+    expect(parseStageViewId(params(""))).toBeNull();
+    expect(parseStageViewId(null)).toBeNull();
+  });
+
+  it("opens the saved view the resolver finds, before any other param", () => {
+    expect(
+      parseStageUrl(params("view=view-places&pane=card:z"), undefined, resolve),
+    ).toEqual(presentationToStageView(SAVED).view);
+  });
+
+  it("opens nothing for a view the resolver cannot find, or with no resolver", () => {
+    expect(
+      parseStageUrl(params("view=view-gone&pane=card:z"), undefined, resolve),
+    ).toBeNull();
+    expect(parseStageUrl(params("view=view-places"))).toBeNull();
+    // Unresolved, it still counts as an open Stage for history planning.
+    expect(stageUrlOpen(params("view=view-places"))).toBe(true);
+    expect(stageUrlOpen(params("graph=g1"))).toBe(false);
+  });
+
+  it("writes only the view id for a saved view, however it was edited", () => {
+    const view = presentationToStageView(SAVED).view;
+    const edited: StageView = { ...view, maximizedPaneId: "pb" };
+    const href = apply(`${START}&pane=card:z&layout=r(0,1)`, edited);
+    const url = new URL(href, ORIGIN);
+    expect(url.searchParams.get("view")).toBe("view-places");
+    expect(url.searchParams.get("pane")).toBeNull();
+    expect(url.searchParams.get("layout")).toBeNull();
+    expect(url.searchParams.get("graph")).toBe("g1");
+  });
+
+  it("clears the view param when Stage closes or opens an ad-hoc view", () => {
+    const viewHref = `${START}&view=view-places`;
+    expect(apply(viewHref, null)).toBe("/workspaces/t/projects/p?graph=g1");
+    const adHoc = apply(viewHref, parseStageUrl(params("pane=card:a")));
+    expect(new URL(adHoc, ORIGIN).searchParams.get("view")).toBeNull();
+  });
+
+  it("replaces, not pushes, when a saved view replaces an open Stage", () => {
+    const view = presentationToStageView(SAVED).view;
+    expect(
+      planStageUrlWrite({
+        href: `${START}&view=view-old`,
+        next: view,
+        ownsEntry: true,
+      }).kind,
+    ).toBe("replace");
+    expect(
+      planStageUrlWrite({
+        href: `${START}&view=view-places`,
+        next: null,
+        ownsEntry: true,
+      }).kind,
+    ).toBe("back");
   });
 });

@@ -37,6 +37,7 @@ function card(id: string, x: number, selected = true): ArtifactViewerNode {
 
 function canvas(): ArtifactViewerCanvasState {
   return {
+    views: [],
     nodes: [card("b", 400), card("a", 100), card("other", 900, false)],
     edges: [],
     bindings: [],
@@ -222,6 +223,7 @@ describe("artifact grouping", () => {
       data: { mode: "artifact", layout: null, artifactRef: null },
     });
     const state: ArtifactViewerCanvasState = {
+      views: [],
       nodes: [answer("a1", 0), answer("a2", 240)],
       edges: ["a1", "a2"].map((id) => ({
         id: `feed-${id}`,

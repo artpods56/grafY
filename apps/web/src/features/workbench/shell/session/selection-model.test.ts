@@ -94,7 +94,14 @@ function feed(source: string, target: string): ArtifactViewerEdge {
 function layer(
   patch: Partial<ArtifactViewerCanvasState> = {},
 ): ArtifactViewerCanvasState {
-  return { nodes: [], edges: [], bindings: [], annotations: [], ...patch };
+  return {
+    views: [],
+    nodes: [],
+    edges: [],
+    bindings: [],
+    annotations: [],
+    ...patch,
+  };
 }
 
 function documentOf(

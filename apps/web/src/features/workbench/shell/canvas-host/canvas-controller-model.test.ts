@@ -133,6 +133,7 @@ describe("artifactViewerLayerChanged", () => {
     id: "note",
   } as ArtifactViewerCanvasState["annotations"][number];
   const current: ArtifactViewerCanvasState = {
+    views: [],
     nodes: [node],
     edges: [edge],
     bindings: [],

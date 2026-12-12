@@ -10,6 +10,12 @@ import {
   type ArtifactViewerNode,
 } from "./artifact-viewer";
 import type { ArtifactViewerBinding } from "./artifact-interactions";
+import {
+  withoutViewer,
+  withoutViewerEdgesFromNodes,
+  withViewerMode,
+} from "./artifact-viewer-edits";
+import { pruneSavedViews, type SavedPresentationView } from "./saved-views";
 
 describe("shared presentation", () => {
   it("keeps a node-less artifact card reference through canvas load and save", () => {
@@ -20,6 +26,7 @@ describe("shared presentation", () => {
       content_hash: "c".repeat(64),
     };
     const loaded = artifactViewersFromPresentation({
+      views: [],
       viewers: [
         {
           id: "artifact-card",
@@ -100,6 +107,7 @@ describe("shared presentation", () => {
     ];
 
     const presentation = presentationFromArtifactViewers({
+      views: [],
       nodes,
       edges,
       bindings,
@@ -107,6 +115,7 @@ describe("shared presentation", () => {
     });
 
     expect(presentation).toEqual({
+      views: [],
       viewers: [
         {
           id: "artifact-viewer-1",
@@ -157,6 +166,7 @@ describe("shared presentation", () => {
     expect(JSON.stringify(presentation)).not.toContain("private.example");
 
     expect(artifactViewersFromPresentation(presentation)).toEqual({
+      views: [],
       nodes: [
         {
           id: "artifact-viewer-1",
@@ -210,6 +220,7 @@ describe("shared presentation", () => {
       },
     ];
     const presentation = presentationFromArtifactViewers({
+      views: [],
       nodes: [
         {
           id: "artifact-viewer-1",
@@ -243,6 +254,7 @@ describe("shared presentation", () => {
 
   it("omits incomplete draft mappings and trims complete mappings", () => {
     const presentation = presentationFromArtifactViewers({
+      views: [],
       nodes: [],
       edges: [],
       bindings: [
@@ -290,6 +302,7 @@ describe("shared presentation", () => {
 
   it("serializes viewer layout with API snake_case fields", () => {
     const presentation = presentationFromArtifactViewers({
+      views: [],
       nodes: [
         {
           id: "artifact-viewer-1",
@@ -315,6 +328,7 @@ describe("shared presentation", () => {
 
   it("preserves compact 150×75 artifact card layouts and caps oversized layouts at 1200×1200", () => {
     const compact = presentationFromArtifactViewers({
+      views: [],
       nodes: [
         {
           id: "artifact-viewer-small",
@@ -364,6 +378,7 @@ describe("shared presentation", () => {
 
   it("hydrates API snake_case layout and drops invalid links", () => {
     const state = artifactViewersFromPresentation({
+      views: [],
       viewers: [
         {
           id: "artifact-viewer-1",
@@ -439,6 +454,94 @@ describe("shared presentation", () => {
         targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
         data: { sourcePortName: "document" },
       },
+    ]);
+  });
+});
+
+describe("saved views in the presentation", () => {
+  const VIEW: SavedPresentationView = {
+    id: "view-a",
+    title: "Places",
+    root: {
+      kind: "split",
+      id: "s0",
+      axis: "row",
+      ratio: 0.4,
+      first: { kind: "leaf", pane_id: "pa" },
+      second: { kind: "leaf", pane_id: "pb" },
+    },
+    panes: [
+      { id: "pa", source: { kind: "card", card_id: "card-1" } },
+      { id: "pb", source: { kind: "output", node_id: "step", port: "out" } },
+    ],
+    coordinator_kind: "none",
+    coordinator_node_id: null,
+    coordinator_port: null,
+  };
+  const CARD = {
+    id: "card-1",
+    position: { x: 0, y: 0 },
+    artifact_ref: {
+      artifact_id: "a",
+      artifact_type: "table.data",
+      schema_version: 1,
+    },
+  };
+
+  function loaded() {
+    return artifactViewersFromPresentation({
+      viewers: [CARD],
+      links: [],
+      bindings: [],
+      annotations: [],
+      views: [VIEW],
+    });
+  }
+
+  it("carries views through load, card edits and save", () => {
+    const state = withViewerMode(loaded(), "card-1", "table");
+    expect(state.views).toEqual([VIEW]);
+    expect(presentationFromArtifactViewers(state).views).toEqual([VIEW]);
+  });
+
+  it("drops a removed card's pane and collapses its split", () => {
+    const state = withoutViewer(loaded(), "card-1");
+    expect(state.views).toEqual([
+      {
+        ...VIEW,
+        root: { kind: "leaf", pane_id: "pb" },
+        panes: [VIEW.panes[1]],
+      },
+    ]);
+  });
+
+  it("drops a removed step's pane, and a view with nothing left", () => {
+    const state = withoutViewerEdgesFromNodes(loaded(), ["step"]);
+    expect(state.views[0]?.panes.map((pane) => pane.id)).toEqual(["pa"]);
+    expect(
+      pruneSavedViews(state.views, { card: (id) => id === "card-1" }),
+    ).toEqual([]);
+  });
+
+  it("drops a view whose coordinator step is gone, and keeps the array when nothing changes", () => {
+    const queue: SavedPresentationView = {
+      ...VIEW,
+      coordinator_kind: "decision-queue",
+      coordinator_node_id: "apply",
+    };
+    const views = [queue];
+    expect(pruneSavedViews(views, { node: (id) => id === "other" })).toBe(
+      views,
+    );
+    expect(pruneSavedViews(views, { node: (id) => id === "apply" })).toEqual(
+      [],
+    );
+  });
+
+  it("never saves a view pane for a card the presentation no longer has", () => {
+    const state = { ...loaded(), nodes: [] };
+    expect(presentationFromArtifactViewers(state).views[0]?.panes).toEqual([
+      VIEW.panes[1],
     ]);
   });
 });
