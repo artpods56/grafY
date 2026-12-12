@@ -3940,7 +3940,7 @@ export interface components {
             /** Mode */
             readonly mode?: string | null;
             /** Source */
-            readonly source: components["schemas"]["GraphPresentationViewPaneSourceOutput"] | components["schemas"]["GraphPresentationViewPaneSourceCard"] | components["schemas"]["GraphPresentationViewPaneSourceNode"] | components["schemas"]["GraphPresentationViewPaneSourceDecisionQueue"] | components["schemas"]["GraphPresentationViewPaneSourceReviewSlot"];
+            readonly source: components["schemas"]["GraphPresentationViewPaneSourceOutput"] | components["schemas"]["GraphPresentationViewPaneSourceCard"] | components["schemas"]["GraphPresentationViewPaneSourceNode"] | components["schemas"]["GraphPresentationViewPaneSourceDecisionQueue"] | components["schemas"]["GraphPresentationViewPaneSourceReviewSlot"] | components["schemas"]["GraphPresentationViewPaneSourceFlow"];
             /** Sync Mode */
             readonly sync_mode?: ("follow" | "filter" | "off") | null;
         };
@@ -3963,6 +3963,14 @@ export interface components {
             readonly kind: "decision-queue";
             /** Node Id */
             readonly node_id: string;
+        };
+        /** GraphPresentationViewPaneSourceFlow */
+        readonly GraphPresentationViewPaneSourceFlow: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "flow";
         };
         /** GraphPresentationViewPaneSourceNode */
         readonly GraphPresentationViewPaneSourceNode: {

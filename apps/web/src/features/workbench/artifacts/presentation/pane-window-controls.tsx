@@ -10,6 +10,13 @@ export interface PaneWindowControlActions {
   readonly maximized?: boolean;
   readonly onSplitRight?: () => void;
   readonly onSplitDown?: () => void;
+  /**
+   * The Stage is full: Split stays in its place but is disabled, and its
+   * tooltip says why, instead of the buttons vanishing.
+   */
+  readonly splitDisabled?: boolean;
+  /** Why Split is disabled, shown as its tooltip. */
+  readonly splitDisabledReason?: string;
   readonly onToggleMaximize?: () => void;
   readonly onClose?: () => void;
 }
@@ -22,9 +29,13 @@ export function paneWindowControls(
     maximized = false,
     onSplitRight,
     onSplitDown,
+    splitDisabled = false,
+    splitDisabledReason,
     onToggleMaximize,
     onClose,
   } = actions;
+  const splitTitle =
+    splitDisabled && splitDisabledReason ? splitDisabledReason : undefined;
   if (!onSplitRight && !onSplitDown && !onToggleMaximize && !onClose) {
     return null;
   }
@@ -33,8 +44,10 @@ export function paneWindowControls(
       {onSplitRight ? (
         <IconButton
           label={t("stage.splitRight")}
+          title={splitTitle}
           size="sm"
           variant="ghost"
+          disabled={splitDisabled}
           onClick={onSplitRight}
         >
           <Columns2 size={14} aria-hidden="true" />
@@ -43,8 +56,10 @@ export function paneWindowControls(
       {onSplitDown ? (
         <IconButton
           label={t("stage.splitDown")}
+          title={splitTitle}
           size="sm"
           variant="ghost"
+          disabled={splitDisabled}
           onClick={onSplitDown}
         >
           <Rows2 size={14} aria-hidden="true" />

@@ -38,6 +38,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewPaneSource,
     GraphPresentationViewPaneSourceCard,
     GraphPresentationViewPaneSourceDecisionQueue,
+    GraphPresentationViewPaneSourceFlow,
     GraphPresentationViewPaneSourceNode,
     GraphPresentationViewPaneSourceOutput,
     GraphPresentationViewPaneSourceReviewSlot,
@@ -204,6 +205,43 @@ def test_a_nested_split_view_round_trips_with_every_source_kind() -> None:
 
     assert round_tripped == document
     assert round_tripped.views[0].root.kind == "split"
+
+
+def test_flow_pane_round_trips_and_survives_pruning() -> None:
+    root = _split(
+        "root",
+        _split("top", _leaf("left"), _leaf("right"), axis="row"),
+        _leaf("flow"),
+        axis="col",
+        ratio=0.65,
+    )
+    view = _view(
+        "with-flow",
+        "Two on top + wide flow",
+        root=root,
+        panes=(
+            _output_pane("left", "node-a", "out"),
+            _card_pane("right", "artifact-viewer-card"),
+            _pane("flow", GraphPresentationViewPaneSourceFlow()),
+        ),
+    )
+    document = GraphPresentationDocument(
+        viewers=(_viewer("artifact-viewer-card"),),
+        views=(view,),
+    )
+    round_tripped = GraphPresentationDocument.model_validate_json(
+        document.model_dump_json()
+    )
+    assert round_tripped == document
+    assert round_tripped.views[0].panes[2].source.kind == "flow"
+
+    # Removing both referenced node and viewer still leaves the flow tile intact.
+    after_node = round_tripped.prune_for_removed_nodes({"node-a"})
+    after_both = after_node.prune_for_removed_viewers({"artifact-viewer-card"})
+    assert len(after_both.views) == 1
+    assert after_both.views[0].root == _leaf("flow")
+    assert [p.id for p in after_both.views[0].panes] == ["pane-flow"]
+    assert GRAPH_PRESENTATION_VIEW_MAX_PANES == 8
 
 
 def test_pane_mode_normalizes_and_sync_mode_accepts_every_value() -> None:

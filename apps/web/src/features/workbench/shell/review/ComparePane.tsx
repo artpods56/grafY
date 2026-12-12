@@ -146,11 +146,14 @@ export function ComparePane({
   view,
   onShowSource,
   windowControls,
+  onHeaderDragStart,
 }: {
   view: ReviewView;
   onShowSource?: () => void;
   /** Stage split, maximize and close, drawn in this pane's header. */
   windowControls?: React.ReactNode;
+  /** A press on the header that may drag this pane elsewhere in the Stage. */
+  onHeaderDragStart?: (event: React.PointerEvent<HTMLElement>) => void;
 }) {
   const compare = view.compare;
   if (!compare) return null;
@@ -188,7 +191,7 @@ export function ComparePane({
       data-review-pane="earlier"
       {...stylex.props(paneStyles.pane)}
     >
-      <div {...stylex.props(paneStyles.head)}>
+      <div onPointerDown={onHeaderDragStart} {...stylex.props(paneStyles.head)}>
         <span {...stylex.props(s.label)} title={compare.earlierLabel}>
           {compare.earlierLabel}
         </span>

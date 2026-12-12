@@ -20,6 +20,7 @@ import {
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage-sources";
+import { FLOW_PANE_OPTION } from "./pane-source-options";
 import type { PaneSource } from "./stage-types";
 
 const TYPES = [
@@ -208,6 +209,7 @@ describe("stageSourceOptions", () => {
       viewers: [],
     });
     expect(options).toEqual([
+      FLOW_PANE_OPTION,
       {
         id: "output:table:table",
         group: "outputs",

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   COLLAPSED_RAIL_SIZE,
+  computePaneFlipTransform,
   layoutMaximizedCollapse,
   layoutSplitTree,
   ratioForSplitKey,
@@ -481,7 +482,7 @@ describe("SplitTreeRenderer on a desktop", () => {
 });
 
 describe("SplitTreeRenderer flow highlight", () => {
-  it("outlines only the pane the Flow drawer points at", () => {
+  it("outlines only the pane the Data flow tile points at", () => {
     const host = render(viewOf(split("s", "row", leaf("a"), leaf("b"))), {
       highlightedPaneId: "b",
     });
@@ -503,6 +504,241 @@ describe("SplitTreeRenderer flow highlight", () => {
     expect(
       paneCell(host, "b").hasAttribute("data-stage-pane-flow-highlighted"),
     ).toBe(false);
+  });
+});
+
+describe("SplitTreeRenderer pane drag", () => {
+  const three = () =>
+    viewOf(
+      split("s", "row", leaf("a"), split("inner", "col", leaf("b"), leaf("c"))),
+    );
+
+  function pointer(type: string, x: number, y: number): Event {
+    const Ctor = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+    return new Ctor(type, {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: x,
+      clientY: y,
+      pointerId: 1,
+    } as PointerEventInit);
+  }
+
+  function draggable(overrides: Partial<SplitTreeRendererProps> = {}) {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 600,
+      width: 1000,
+      height: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    return props(three(), {
+      renderPane: (pane, meta) => (
+        <header
+          data-head={pane.id}
+          data-draggable={meta.onHeaderDragStart ? "" : undefined}
+          onPointerDown={meta.onHeaderDragStart}
+        >
+          <span data-title={pane.id}>{pane.id}</span>
+          <button type="button">Split</button>
+        </header>
+      ),
+      ...overrides,
+    });
+  }
+
+  it("drags a pane by its header across the bottom of the Stage", () => {
+    const onMovePane = vi.fn();
+    const { container } = mount(
+      <SplitTreeRenderer {...draggable({ onMovePane })} />,
+    );
+    const title = container.querySelector("[data-title='c']")!;
+    React.act(() => {
+      title.dispatchEvent(pointer("pointerdown", 750, 450));
+    });
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 760, 470));
+    });
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 500, 592));
+    });
+    const preview = container.querySelector("[data-stage-drop-preview]");
+    expect(preview?.getAttribute("data-stage-drop-kind")).toBe("root");
+    expect(preview?.textContent).toBe("Dock across bottom");
+    expect(
+      paneCell(container, "c").getAttribute("data-stage-pane-dragging"),
+    ).toBe("true");
+
+    React.act(() => {
+      window.dispatchEvent(pointer("pointerup", 500, 592));
+    });
+    expect(onMovePane).toHaveBeenCalledWith("c", {
+      kind: "root",
+      side: "bottom",
+    });
+    expect(container.querySelector("[data-stage-drop-preview]")).toBeNull();
+    expect(
+      paneCell(container, "c").hasAttribute("data-stage-pane-dragging"),
+    ).toBe(false);
+  });
+
+  it("leaves a press on a header control to that control, and Escape cancels", () => {
+    const onMovePane = vi.fn();
+    const { container } = mount(
+      <SplitTreeRenderer {...draggable({ onMovePane })} />,
+    );
+    const button = container.querySelector("[data-head='c'] button")!;
+    React.act(() => {
+      button.dispatchEvent(pointer("pointerdown", 750, 450));
+      window.dispatchEvent(pointer("pointermove", 250, 300));
+    });
+    expect(container.querySelector("[data-stage-drop-preview]")).toBeNull();
+
+    React.act(() => {
+      container
+        .querySelector("[data-title='c']")!
+        .dispatchEvent(pointer("pointerdown", 750, 450));
+    });
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 250, 300));
+    });
+    expect(container.querySelector("[data-stage-drop-preview]")).not.toBeNull();
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    React.act(() => {
+      document.body.dispatchEvent(escape);
+    });
+    // Escape ended the drag and never reached the Stage as Close.
+    expect(escape.defaultPrevented).toBe(true);
+    expect(container.querySelector("[data-stage-drop-preview]")).toBeNull();
+    React.act(() => {
+      window.dispatchEvent(pointer("pointerup", 250, 300));
+    });
+    expect(onMovePane).not.toHaveBeenCalled();
+  });
+
+  it("offers no drag on compact, while maximized, or without a handler", () => {
+    const onMovePane = vi.fn();
+    for (const overrides of [
+      { onMovePane, compact: true },
+      { onMovePane, view: { ...three(), maximizedPaneId: "a" } },
+      {},
+    ] satisfies Partial<SplitTreeRendererProps>[]) {
+      const host = render(three(), {
+        ...draggable(),
+        ...overrides,
+      });
+      expect(host.querySelector("[data-draggable]")).toBeNull();
+    }
+    const host = render(three(), { ...draggable(), onMovePane });
+    expect(host.querySelectorAll("[data-draggable]")).toHaveLength(3);
+  });
+
+  it("keeps every pane's element when a drop rearranges the tree", () => {
+    const { container, rerender } = mount(
+      <SplitTreeRenderer {...props(three())} />,
+    );
+    const before = ["a", "b", "c"].map((id) =>
+      paneCell(container, id).querySelector("p"),
+    );
+    rerender(
+      <SplitTreeRenderer
+        {...props(
+          viewOf(
+            split(
+              "dock",
+              "col",
+              split("inner", "row", leaf("a"), leaf("b")),
+              leaf("c"),
+              0.65,
+            ),
+          ),
+        )}
+      />,
+    );
+    expect(
+      ["a", "b", "c"].map((id) => paneCell(container, id).querySelector("p")),
+    ).toEqual(before);
+  });
+
+  it("previews the true post-drop layout live during drag and suppresses no-op root edges", () => {
+    const onMovePane = vi.fn();
+    // Three columns: a (50%), b (25%), c (25%) — same shape as 3 side-by-side panes.
+    const threeCols = viewOf(
+      split(
+        "outer",
+        "row",
+        leaf("a"),
+        split("inner", "row", leaf("b"), leaf("c")),
+      ),
+    );
+    const { container } = mount(
+      <SplitTreeRenderer {...draggable({ view: threeCols, onMovePane })} />,
+    );
+
+    // Drag middle pane `b` over the bottom band of right pane `c` (Move below).
+    const titleB = container.querySelector("[data-title='b']")!;
+    React.act(() => {
+      titleB.dispatchEvent(pointer("pointerdown", 500, 100));
+    });
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 520, 120));
+    });
+    // Pointer at (875, 520) is inside frozen `c` (x: 750..1000, y: 0..600) bottom 28% band,
+    // away from the outer 24px Stage edge.
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 875, 520));
+    });
+
+    const preview = container.querySelector<HTMLElement>(
+      "[data-stage-drop-preview]",
+    );
+    expect(preview?.textContent).toBe("Move below");
+    // Once `b` leaves the middle column, `c` and `b` share the full right 50% (not 25%!).
+    expect(preview?.style.left).toBe("50%");
+    expect(preview?.style.width).toBe("50%");
+    expect(preview?.style.top).toBe("50%");
+    expect(preview?.style.height).toBe("50%");
+    expect(paneCell(container, "c").style.width).toBe("calc(50% - 1px)");
+    expect(paneCell(container, "c").style.height).toBe("50%");
+    expect(paneCell(container, "b").style.width).toBe("calc(50% - 1px)");
+    expect(paneCell(container, "b").style.top).toBe("calc(50% + 1px)");
+
+    // Cancelling with Escape restores the original 3-column layout.
+    React.act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(container.querySelector("[data-stage-drop-preview]")).toBeNull();
+    expect(paneCell(container, "c").style.width).toBe("calc(25% - 1px)");
+    expect(paneCell(container, "c").style.height).toBe("100%");
+
+    // Dragging `a` (already docked full-left) onto Stage's outer left edge is a no-op: no preview.
+    const titleA = container.querySelector("[data-title='a']")!;
+    React.act(() => {
+      titleA.dispatchEvent(pointer("pointerdown", 200, 100));
+    });
+    React.act(() => {
+      window.dispatchEvent(pointer("pointermove", 8, 300));
+    });
+    expect(container.querySelector("[data-stage-drop-preview]")).toBeNull();
+    React.act(() => {
+      window.dispatchEvent(pointer("pointerup", 8, 300));
+    });
+    expect(onMovePane).not.toHaveBeenCalled();
   });
 });
 
@@ -590,5 +826,104 @@ describe("SplitTreeRenderer on compact", () => {
     );
     expect(host.querySelector('[role="radiogroup"]')).toBeNull();
     expect(isHidden(paneCell(host, "b"))).toBe(true);
+  });
+});
+
+describe("pane FLIP transitions", () => {
+  it("computes translate-only for equal-size swaps, translate+scale for resizes, and null for negligible moves", () => {
+    expect(
+      computePaneFlipTransform(
+        { left: 0, top: 0, width: 400, height: 600 },
+        { left: 400, top: 0, width: 400, height: 600 },
+      ),
+    ).toBe("translate3d(-400px, 0px, 0)");
+
+    expect(
+      computePaneFlipTransform(
+        { left: 400, top: 0, width: 400, height: 600 },
+        { left: 0, top: 390, width: 800, height: 210 },
+      ),
+    ).toBe(`translate3d(400px, -390px, 0) scale(0.5, ${600 / 210})`);
+
+    expect(
+      computePaneFlipTransform(
+        { left: 10, top: 20, width: 400, height: 600 },
+        { left: 10.5, top: 20.5, width: 401, height: 599 },
+      ),
+    ).toBeNull();
+
+    expect(
+      computePaneFlipTransform(
+        { left: 0, top: 0, width: 400, height: 600 },
+        { left: 0, top: 0, width: 0, height: 600 },
+      ),
+    ).toBeNull();
+  });
+
+  it("animates both panes smoothly when they swap places", () => {
+    const boxes: Record<string, DOMRect> = {
+      a: new DOMRect(0, 0, 400, 600),
+      b: new DOMRect(400, 0, 400, 600),
+    };
+    const animateCalls: { paneId: string; keyframes: unknown }[] = [];
+    const origAnimate = HTMLElement.prototype.animate;
+    HTMLElement.prototype.animate = function mockAnimate(
+      this: HTMLElement,
+      keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+    ) {
+      const paneId = this.getAttribute("data-stage-pane-id") ?? "";
+      animateCalls.push({ paneId, keyframes });
+      return {
+        cancel: vi.fn(),
+        onfinish: null,
+        oncancel: null,
+      } as unknown as Animation;
+    };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function mockRect(this: HTMLElement) {
+        const paneId = this.getAttribute("data-stage-pane-id");
+        if (paneId && boxes[paneId]) return boxes[paneId];
+        return new DOMRect(0, 0, 800, 600);
+      },
+    );
+
+    try {
+      const { rerender } = mount(
+        <SplitTreeRenderer
+          {...props(viewOf(split("s", "row", leaf("a"), leaf("b"))))}
+        />,
+      );
+      expect(animateCalls).toHaveLength(0);
+
+      // Swap a and b
+      boxes.a = new DOMRect(400, 0, 400, 600);
+      boxes.b = new DOMRect(0, 0, 400, 600);
+      rerender(
+        <SplitTreeRenderer
+          {...props(viewOf(split("s", "row", leaf("b"), leaf("a"))))}
+        />,
+      );
+
+      expect(
+        [...animateCalls].sort((x, y) => x.paneId.localeCompare(y.paneId)),
+      ).toEqual([
+        {
+          paneId: "a",
+          keyframes: [
+            { transform: "translate3d(-400px, 0px, 0)" },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+        },
+        {
+          paneId: "b",
+          keyframes: [
+            { transform: "translate3d(400px, 0px, 0)" },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+        },
+      ]);
+    } finally {
+      HTMLElement.prototype.animate = origAnimate;
+    }
   });
 });

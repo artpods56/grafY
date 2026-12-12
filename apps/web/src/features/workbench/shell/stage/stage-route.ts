@@ -304,6 +304,8 @@ function encodePaneSource(source: PaneSource): string {
       return `decision-queue:${encodePart(source.nodeId)}`;
     case "review-slot":
       return `review-slot:${source.role}`;
+    case "flow":
+      return "flow";
     case "chooser":
       // Never reached: serialization drops chooser panes before encoding.
       return "";
@@ -350,6 +352,9 @@ function decodePaneSource(token: string): PaneSource | null {
         schema_version: schemaVersion,
       },
     };
+  }
+  if (kind === "flow" && fields.length === 0) {
+    return { kind: "flow" };
   }
   if (kind === "decision-queue" && fields.length === 1 && first) {
     return { kind: "decision-queue", nodeId: first };
@@ -423,10 +428,22 @@ function itemParam(index: number): string {
   return String(zeroBased + 1);
 }
 
-/** Right-nested rows: `r(0,r(1,r(2,3)))`. One pane is a leaf. */
+/**
+ * Panes in a row while there are few: `0`, `r(0,1)`, `r(0,r(1,2))`. Four or more
+ * fill a grid instead of thin columns: the panes split in half, the halves
+ * stacked, and each half cut the other way again (`c(r(0,1),r(2,3))`), so up to
+ * {@link MAX_STAGE_PANES} panes each keep a usable share of the Stage.
+ */
 function defaultLayout(count: number): LayoutNode {
-  let node: LayoutNode = { kind: "leaf", index: Math.max(0, count - 1) };
-  for (let index = count - 2; index >= 0; index -= 1) {
+  const total = Math.max(1, count);
+  if (total <= 3) return rowOfPanes(0, total);
+  return balancedLayout(0, total, "col");
+}
+
+/** `count` panes from `start`, side by side: `r(0,r(1,2))`. */
+function rowOfPanes(start: number, count: number): LayoutNode {
+  let node: LayoutNode = { kind: "leaf", index: start + count - 1 };
+  for (let index = start + count - 2; index >= start; index -= 1) {
     node = {
       kind: "split",
       axis: "row",
@@ -435,6 +452,23 @@ function defaultLayout(count: number): LayoutNode {
     };
   }
   return node;
+}
+
+/** Halves on `axis`, each halved the other way, until a half is one pane. */
+function balancedLayout(
+  start: number,
+  count: number,
+  axis: SplitAxis,
+): LayoutNode {
+  if (count === 1) return { kind: "leaf", index: start };
+  const firstCount = Math.ceil(count / 2);
+  const next: SplitAxis = axis === "row" ? "col" : "row";
+  return {
+    kind: "split",
+    axis,
+    first: balancedLayout(start, firstCount, next),
+    second: balancedLayout(start + firstCount, count - firstCount, next),
+  };
 }
 
 /** Review's source and output stay paired. Each extra pane is a row to the right. */

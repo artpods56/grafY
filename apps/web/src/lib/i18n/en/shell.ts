@@ -86,8 +86,8 @@ export const shell = {
   "stage.restore": "Restore",
   "stage.showPane": "Show {label}",
   "stage.closePane": "Close pane",
-  "stage.flow": "Flow",
-  "stage.flowHint": "Show how the open panes are linked",
+  "stage.splitLimit": "Up to {max} panes — close one to split",
+  "stage.dragPane": "Drag to rearrange panes",
 
   "history.title": "Version history",
   "history.auto": "Saved automatically",

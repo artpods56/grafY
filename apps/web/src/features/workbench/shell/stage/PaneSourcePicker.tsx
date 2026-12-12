@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ListChecks, SlidersHorizontal } from "lucide-react";
+import { GitBranch, ListChecks, SlidersHorizontal } from "lucide-react";
 
 import {
   Menu,
@@ -73,7 +73,7 @@ export function PaneSourceMarkIcon({
   const color =
     mark.kind === "artifact"
       ? artifactTypeColor(mark.artifactTypeId ?? "", tokens.colorMuted)
-      : mark.kind === "decisions"
+      : mark.kind === "decisions" || mark.kind === "flow"
         ? tokens.colorAccent
         : tokens.colorMuted;
   return (
@@ -82,6 +82,8 @@ export function PaneSourceMarkIcon({
         <SlidersHorizontal size={13} />
       ) : mark.kind === "decisions" ? (
         <ListChecks size={13} />
+      ) : mark.kind === "flow" ? (
+        <GitBranch size={13} />
       ) : (
         <ArtifactTypeIcon artifactType={mark.artifactTypeId ?? ""} />
       )}

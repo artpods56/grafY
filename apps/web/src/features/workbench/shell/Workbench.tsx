@@ -48,11 +48,10 @@ import {
   StagePaneProvider,
   stagePaneTitle,
 } from "./stage/StagePaneHost";
-import { StageFlowDrawer } from "./stage/StageFlowDrawer";
+import type { StageFlowPaneContext } from "./stage/StageFlowPane";
 import {
   incomingLineageBadge,
   selectionLineageBadge,
-  type StageFlowGraphData,
 } from "./stage/stage-flow-model";
 import type { PaneSync, StagePaneData } from "./stage/StagePaneHost";
 import {
@@ -71,7 +70,8 @@ import {
   suggestDecisionColumns,
 } from "./stage/decision-queue-model";
 import { useDecisionQueueInputs } from "./stage/useDecisionQueueInputs";
-import type { PaneSource } from "./stage/stage-types";
+import { listLeafPaneIds } from "./stage/stage-layout-reducer";
+import { MAX_STAGE_PANES, type PaneSource } from "./stage/stage-types";
 import { useStageSession } from "./stage/useStageSession";
 import {
   MAX_SAVED_VIEWS,
@@ -2642,20 +2642,29 @@ function WorkbenchBody({
       stagePaneGraph,
     ],
   );
-  // The Flow drawer is session chrome: open or closed, the panes stay put.
-  const [flowDrawerOpen, setFlowDrawerOpen] = React.useState(false);
+  // A Data flow tile highlights the open Stage pane under the pointer.
   const [hoveredFlowPaneId, setHoveredFlowPaneId] = React.useState<
     string | null
   >(null);
-  const toggleFlowDrawer = React.useCallback(() => {
-    setFlowDrawerOpen((open) => !open);
-    setHoveredFlowPaneId(null);
-  }, []);
-  const closeFlowDrawer = React.useCallback(() => {
-    setFlowDrawerOpen(false);
-    setHoveredFlowPaneId(null);
-  }, []);
-  const openFlowDrawer = React.useCallback(() => setFlowDrawerOpen(true), []);
+  const openFlowPaneId = React.useMemo(() => {
+    if (!stageView) return null;
+    return (
+      Object.values(stageView.panes).find((pane) => pane.source.kind === "flow")
+        ?.id ?? null
+    );
+  }, [stageView]);
+  const openOrFocusFlowTile = React.useCallback(() => {
+    if (!stageView) return;
+    if (openFlowPaneId) {
+      stageSession.activatePane(openFlowPaneId);
+      return;
+    }
+    if (listLeafPaneIds(stageView.root).length < MAX_STAGE_PANES) {
+      stageSession.splitRoot("bottom", { kind: "flow" }, 0.68);
+      return;
+    }
+    stageSession.setPaneSource(stageView.activePaneId, { kind: "flow" });
+  }, [openFlowPaneId, stageSession, stageView]);
   const stagePaneTitleById = React.useCallback(
     (paneId: string): string => {
       const pane = stageView?.panes[paneId];
@@ -2698,29 +2707,37 @@ function WorkbenchBody({
         onModeChange: (next) => stageLineage.setSyncMode(paneId, next),
         receiving: incoming?.status === "resolved",
         provenanceSummary,
-        onInspectFlow: openFlowDrawer,
+        onInspectFlow: openOrFocusFlowTile,
       };
     },
-    [openFlowDrawer, stageLineage, stagePaneGraph, stagePaneTitleById],
+    [openOrFocusFlowTile, stageLineage, stagePaneGraph, stagePaneTitleById],
   );
-  const flowGraphData = React.useMemo<StageFlowGraphData>(
-    () => ({
-      nodes,
-      edges,
-      origins: authoredDocument.origins,
-      viewers: artifactViewers.nodes,
-      viewerEdges: artifactViewers.edges,
-      instanceStates: nodeInstanceStates,
-      artifactTypes: registry?.artifact_types ?? [],
-    }),
+  const flowContext = React.useMemo<StageFlowPaneContext | undefined>(
+    () =>
+      stageView
+        ? {
+            view: stageView,
+            activeSourcePaneId: stageLineage.activeSourcePaneId,
+            activeSelection: stageLineage.activeSelection,
+            resolvedByArtifactId: stageLineage.resolvedByArtifactId,
+            paneTitle: stagePaneTitleById,
+            paneArtifactId: stagePaneArtifactIdFor,
+            onActivatePane: stageSession.activatePane,
+            onClearSelection: stageLineage.clearSelection,
+            onOpenCanvas: closeReview,
+            onHoverPane: setHoveredFlowPaneId,
+          }
+        : undefined,
     [
-      artifactViewers.edges,
-      artifactViewers.nodes,
-      authoredDocument.origins,
-      edges,
-      nodeInstanceStates,
-      nodes,
-      registry,
+      closeReview,
+      stageLineage.activeSelection,
+      stageLineage.activeSourcePaneId,
+      stageLineage.clearSelection,
+      stageLineage.resolvedByArtifactId,
+      stagePaneArtifactIdFor,
+      stagePaneTitleById,
+      stageSession.activatePane,
+      stageView,
     ],
   );
   const openMapPaneInStage = React.useMemo(() => {
@@ -2964,6 +2981,7 @@ function WorkbenchBody({
       return items ? { current: items.done, total: items.total } : null;
     },
     stagePanes: stageView?.panes,
+    flowContext,
   };
   // The queue runs a place-name lookup of its own, and picks the pane to open
   // the answer in itself, so it takes the Graph without a pane callback.
@@ -3078,26 +3096,7 @@ function WorkbenchBody({
     decisionIncomingRowIndex !== null
       ? `${decisionIncomingLineage.sourcePaneId}\u0000${decisionIncomingLineage.rowIndices.join(",")}`
       : null;
-  const flowDrawer =
-    flowDrawerOpen && stageView ? (
-      <StageFlowDrawer
-        graph={flowGraphData}
-        view={stageView}
-        activeSourcePaneId={stageLineage.activeSourcePaneId}
-        activeSelection={stageLineage.activeSelection}
-        resolvedByArtifactId={stageLineage.resolvedByArtifactId}
-        paneTitle={stagePaneTitleById}
-        paneArtifactId={stagePaneArtifactIdFor}
-        onActivatePane={stageSession.activatePane}
-        onSplitBeside={splitBeside}
-        onSetSource={setStagePaneSource}
-        onClearSelection={stageLineage.clearSelection}
-        onOpenCanvas={closeReview}
-        onClose={closeFlowDrawer}
-        onHoverPane={setHoveredFlowPaneId}
-      />
-    ) : null;
-  const highlightedFlowPaneId = flowDrawerOpen ? hoveredFlowPaneId : null;
+  const highlightedFlowPaneId = openFlowPaneId ? hoveredFlowPaneId : null;
   const stageReview =
     stageView && decisionQueueNodeId && decisionQueueNode ? (
       <StagePaneProvider value={stagePaneData}>
@@ -3147,8 +3146,8 @@ function WorkbenchBody({
           onSplitPane={stageSession.splitPane}
           onClosePane={stageSession.closePane}
           onSetSource={setStagePaneSource}
-          flowDrawer={flowDrawer}
           highlightedPaneId={highlightedFlowPaneId}
+          onMovePane={stageSession.movePane}
         />
       </StagePaneProvider>
     ) : reviewCoordinator && stageView ? (
@@ -3165,8 +3164,8 @@ function WorkbenchBody({
           onSplitPane={stageSession.splitPane}
           onClosePane={stageSession.closePane}
           onSetSource={setStagePaneSource}
-          flowDrawer={flowDrawer}
           highlightedPaneId={highlightedFlowPaneId}
+          onMovePane={stageSession.movePane}
         />
       </StagePaneProvider>
     ) : stageView ? (
@@ -3174,8 +3173,8 @@ function WorkbenchBody({
         <StageHost
           view={stageView}
           compact={compact}
-          flowDrawer={flowDrawer}
           highlightedPaneId={highlightedFlowPaneId}
+          onMovePane={stageSession.movePane}
           onCloseStage={closeReview}
           onToggleMaximize={stageSession.toggleMaximize}
           onActivatePane={stageSession.activatePane}
@@ -3348,8 +3347,6 @@ function WorkbenchBody({
             onDuplicateView={duplicateView}
             onDeleteView={deleteView}
             onNewBlankView={newBlankView}
-            flowOpen={flowDrawerOpen}
-            onToggleFlow={toggleFlowDrawer}
           />
         )
       }

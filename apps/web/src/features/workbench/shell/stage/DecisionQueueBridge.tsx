@@ -48,6 +48,7 @@ import { StagePaneHost } from "./StagePaneHost";
 import type {
   PaneSource,
   SplitAxis,
+  StageDropTarget,
   StagePane,
   StageView,
 } from "./stage-types";
@@ -165,10 +166,10 @@ export interface DecisionQueueBridgeProps {
   ) => void;
   readonly onClosePane: (paneId: string) => void;
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
-  /** The Stage's Flow drawer, docked under the panes. */
-  readonly flowDrawer?: React.ReactNode;
-  /** The pane the Flow drawer points at. */
+  /** The pane a Data flow tile points at. */
   readonly highlightedPaneId?: string | null;
+  /** A pane dragged by its header dropped on another pane or a Stage edge. */
+  readonly onMovePane?: (sourcePaneId: string, target: StageDropTarget) => void;
 }
 
 /**
@@ -330,8 +331,8 @@ export function DecisionQueueBridge({
   onSplitPane,
   onClosePane,
   onSetSource,
-  flowDrawer,
   highlightedPaneId = null,
+  onMovePane,
 }: DecisionQueueBridgeProps) {
   const session = useDecisionQueueSession({
     workspaceId,
@@ -773,6 +774,7 @@ export function DecisionQueueBridge({
       }}
       maximized={meta.isMaximized}
       active={meta.isActive && meta.paneCount > 1}
+      onHeaderDragStart={meta.onHeaderDragStart}
       headerLeading={<span {...stylex.props(s.title)}>{nodeTitle}</span>}
       headerActions={windowControls}
     >
@@ -813,8 +815,8 @@ export function DecisionQueueBridge({
       view={stageView}
       compact={compact}
       label="Review decisions"
-      flowDrawer={flowDrawer}
       highlightedPaneId={highlightedPaneId}
+      onMovePane={onMovePane}
       onCloseStage={onBack}
       onToggleMaximize={onToggleMaximize}
       onActivatePane={onActivatePane}

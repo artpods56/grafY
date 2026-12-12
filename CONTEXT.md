@@ -951,13 +951,14 @@ creates, edits and removes it.
 
 ### Named view
 
-A saved split layout of up to four panes over one Graph, stored in
+A saved split layout of up to eight panes over one Graph, stored in
 `GraphPresentationDocument.views` and shared by every participant: panes point
-at a node output, an artifact card, a node, a decision queue, or a review slot,
-and a recursive row/column split tree with bounded ratios places them. A view
-may name a coordinator (a decision-queue or sequence-review step). Views prune
-with the graph: removing a node or card drops its panes and collapses the
-parent splits, a view goes when its last pane or its coordinator goes, and a
+at a node output, an artifact card, a node, a decision queue, a review slot, or
+the interactive data-flow tile (`flow`), and a recursive row/column split tree
+with bounded ratios places them. A view may name a coordinator (a decision-queue
+or sequence-review step). Views prune with the graph: removing a node or card
+drops its panes and collapses the parent splits, a view goes when its last pane
+or its coordinator goes, and a
 presentation replacement that omits views keeps them. A portable transfer keeps
 the panes that reference steps and drops the ones pointing at workspace-local
 artifact-ref cards.

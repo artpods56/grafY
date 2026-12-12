@@ -12,9 +12,11 @@ import {
 import { parseStageUrl, serializeStageUrl } from "./stage-route";
 import {
   MAX_STAGE_PANES,
+  type PaneDropSide,
   type PaneSource,
   type SplitAxis,
   type StageCoordinator,
+  type StageDropTarget,
   type StageView,
 } from "./stage-types";
 import {
@@ -84,6 +86,10 @@ export interface StageSession {
   /** Open a saved view as it was saved (also a reset of local tweaks); writes `?view=<id>`. */
   openSavedView(saved: SavedPresentationView): void;
   splitPane(targetPaneId: string, axis: SplitAxis, newSource: PaneSource): void;
+  /** Moves a pane dragged by its header onto another pane or a Stage edge. */
+  movePane(sourcePaneId: string, target: StageDropTarget): void;
+  /** Opens `source` along a whole Stage edge: full width or full height. */
+  splitRoot(side: PaneDropSide, source: PaneSource, ratio?: number): void;
   closePane(paneId: string): void;
   setSplitRatio(splitId: string, ratio: number): void;
   toggleMaximize(paneId: string): void;
@@ -451,6 +457,32 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     [dispatch],
   );
 
+  const movePane = React.useCallback(
+    (sourcePaneId: string, target: StageDropTarget) => {
+      dispatch({
+        kind: "move_pane",
+        sourcePaneId,
+        target,
+        splitId: createUuid(),
+      });
+    },
+    [dispatch],
+  );
+
+  const splitRoot = React.useCallback(
+    (side: PaneDropSide, newSource: PaneSource, ratio?: number) => {
+      dispatch({
+        kind: "split_root",
+        side,
+        newSource,
+        newPaneId: createUuid(),
+        splitId: createUuid(),
+        ratio,
+      });
+    },
+    [dispatch],
+  );
+
   const openCardsOrNodes = React.useCallback(
     (sources: readonly PaneSource[]) => {
       const limited = sources.slice(0, MAX_STAGE_PANES);
@@ -563,6 +595,8 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     openCardsOrNodes,
     openSavedView,
     splitPane,
+    movePane,
+    splitRoot,
     closePane,
     setSplitRatio,
     toggleMaximize,

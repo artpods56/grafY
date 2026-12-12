@@ -6,7 +6,7 @@
 
 import type { PaneSource } from "./stage-types";
 
-export type PaneSourceGroup = "outputs" | "cards" | "steps";
+export type PaneSourceGroup = "graph" | "outputs" | "cards" | "steps";
 
 /**
  * The row's leading mark. An artifact row carries its artifact type, so the
@@ -16,7 +16,8 @@ export type PaneSourceGroup = "outputs" | "cards" | "steps";
 export type PaneSourceMark =
   | { readonly kind: "artifact"; readonly artifactTypeId: string | null }
   | { readonly kind: "settings" }
-  | { readonly kind: "decisions" };
+  | { readonly kind: "decisions" }
+  | { readonly kind: "flow" };
 
 export interface PaneSourceOption {
   readonly id: string;
@@ -31,12 +32,24 @@ export const PANE_SOURCE_GROUPS: readonly {
   readonly id: PaneSourceGroup;
   readonly label: string;
 }[] = [
-  // Cards come first: a graph holds a few of them and they carry the author's
+  // The whole Graph leads: one row, and every other row is a part of it.
+  { id: "graph", label: "Graph" },
+  // Cards come next: a graph holds a few of them and they carry the author's
   // own titles, while step outputs repeat operator names.
   { id: "cards", label: "Canvas cards" },
   { id: "outputs", label: "Step outputs" },
   { id: "steps", label: "Step settings" },
 ];
+
+/** The Stage tile that draws the Graph as a data-flow map. */
+export const FLOW_PANE_OPTION: PaneSourceOption = {
+  id: "flow",
+  group: "graph",
+  mark: { kind: "flow" },
+  label: "Data flow",
+  detail: "Interactive pipeline & lineage map",
+  source: { kind: "flow" },
+};
 
 /**
  * Whether two sources name the same thing. An artifact is compared by its ref,
@@ -71,6 +84,8 @@ export function samePaneSource(
       return b.kind === "review-slot" && a.role === b.role;
     case "decision-queue":
       return b.kind === "decision-queue" && a.nodeId === b.nodeId;
+    case "flow":
+      return b.kind === "flow";
     case "chooser":
       return (
         b.kind === "chooser" &&

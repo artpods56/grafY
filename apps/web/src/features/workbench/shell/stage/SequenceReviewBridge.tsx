@@ -33,6 +33,7 @@ import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import type {
   PaneSource,
   SplitAxis,
+  StageDropTarget,
   StagePane,
   StageView,
 } from "./stage-types";
@@ -131,10 +132,10 @@ export interface SequenceReviewBridgeProps {
   ) => void;
   readonly onClosePane: (paneId: string) => void;
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
-  /** The Stage's Flow drawer, docked under the panes. */
-  readonly flowDrawer?: React.ReactNode;
-  /** The pane the Flow drawer points at. */
+  /** The pane a Data flow tile points at. */
   readonly highlightedPaneId?: string | null;
+  /** A pane dragged by its header dropped on another pane or a Stage edge. */
+  readonly onMovePane?: (sourcePaneId: string, target: StageDropTarget) => void;
 }
 
 /**
@@ -154,8 +155,8 @@ export function SequenceReviewBridge({
   onSplitPane,
   onClosePane,
   onSetSource,
-  flowDrawer,
   highlightedPaneId = null,
+  onMovePane,
 }: SequenceReviewBridgeProps) {
   const [left, setLeft] = React.useState<"earlier" | "source">("earlier");
   const comparing = Boolean(reviewView.compare?.on);
@@ -448,12 +449,18 @@ export function SequenceReviewBridge({
 
   const renderReviewSlot = (
     pane: StagePane,
-    _meta: SplitPaneRenderMeta,
+    meta: SplitPaneRenderMeta,
     windowControls: React.ReactNode,
   ) => {
     if (pane.source.kind !== "review-slot") return null;
     if (pane.source.role === "output") {
-      return <OutputPane view={reviewView} windowControls={windowControls} />;
+      return (
+        <OutputPane
+          view={reviewView}
+          windowControls={windowControls}
+          onHeaderDragStart={meta.onHeaderDragStart}
+        />
+      );
     }
     if (comparing && left === "earlier") {
       return (
@@ -461,6 +468,7 @@ export function SequenceReviewBridge({
           view={reviewView}
           onShowSource={() => setLeft("source")}
           windowControls={windowControls}
+          onHeaderDragStart={meta.onHeaderDragStart}
         />
       );
     }
@@ -469,6 +477,7 @@ export function SequenceReviewBridge({
         view={reviewView}
         onShowEarlier={comparing ? () => setLeft("earlier") : undefined}
         windowControls={windowControls}
+        onHeaderDragStart={meta.onHeaderDragStart}
       />
     );
   };
@@ -484,8 +493,8 @@ export function SequenceReviewBridge({
         }
         banners={banners}
         footer={footer}
-        flowDrawer={flowDrawer}
         highlightedPaneId={highlightedPaneId}
+        onMovePane={onMovePane}
         compactEditing={editingNow}
         disableEscapeClose
         body={blocked}

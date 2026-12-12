@@ -4755,7 +4755,7 @@
             "items": {
               "$ref": "#/components/schemas/GraphPresentationViewPane"
             },
-            "maxItems": 4,
+            "maxItems": 8,
             "minItems": 1,
             "title": "Panes",
             "type": "array"
@@ -4820,6 +4820,7 @@
               "mapping": {
                 "card": "#/components/schemas/GraphPresentationViewPaneSourceCard",
                 "decision-queue": "#/components/schemas/GraphPresentationViewPaneSourceDecisionQueue",
+                "flow": "#/components/schemas/GraphPresentationViewPaneSourceFlow",
                 "node": "#/components/schemas/GraphPresentationViewPaneSourceNode",
                 "output": "#/components/schemas/GraphPresentationViewPaneSourceOutput",
                 "review-slot": "#/components/schemas/GraphPresentationViewPaneSourceReviewSlot"
@@ -4841,6 +4842,9 @@
               },
               {
                 "$ref": "#/components/schemas/GraphPresentationViewPaneSourceReviewSlot"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewPaneSourceFlow"
               }
             ],
             "title": "Source"
@@ -4911,6 +4915,19 @@
           "node_id"
         ],
         "title": "GraphPresentationViewPaneSourceDecisionQueue",
+        "type": "object"
+      },
+      "GraphPresentationViewPaneSourceFlow": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "flow",
+            "default": "flow",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "GraphPresentationViewPaneSourceFlow",
         "type": "object"
       },
       "GraphPresentationViewPaneSourceNode": {

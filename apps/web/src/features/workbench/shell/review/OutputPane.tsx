@@ -36,10 +36,13 @@ const s = stylex.create({
 export function OutputPane({
   view,
   windowControls,
+  onHeaderDragStart,
 }: {
   view: ReviewView;
   /** Stage split, maximize and close, drawn with this pane's own actions. */
   windowControls?: React.ReactNode;
+  /** A press on the header that may drag this pane elsewhere in the Stage. */
+  onHeaderDragStart?: (event: React.PointerEvent<HTMLElement>) => void;
 }) {
   const entry = view.entryAt(view.state.index);
   const phase = view.state.phase;
@@ -103,6 +106,7 @@ export function OutputPane({
   return (
     <PaneShell
       ariaLabel={view.outputTitle}
+      onHeaderDragStart={onHeaderDragStart}
       markers={{
         "review-pane": "output",
         corrected: correction ? "" : undefined,

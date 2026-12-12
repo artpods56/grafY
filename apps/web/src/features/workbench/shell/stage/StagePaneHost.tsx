@@ -7,6 +7,7 @@ import useSWR from "swr";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 import {
   getArtifactTableSchema,
   getRelatedArtifactLineage,
@@ -77,6 +78,7 @@ import {
   SplitChooserPane,
   type SplitChooserFlowGraph,
 } from "./SplitChooserPane";
+import { StageFlowPane, type StageFlowPaneContext } from "./StageFlowPane";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import {
   DECISION_DECISIONS_PORT,
@@ -85,7 +87,12 @@ import {
   resolveStagePaneArtifactRef,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage-sources";
-import type { PaneSource, SplitAxis, StagePane } from "./stage-types";
+import {
+  MAX_STAGE_PANES,
+  type PaneSource,
+  type SplitAxis,
+  type StagePane,
+} from "./stage-types";
 
 const s = stylex.create({
   title: {
@@ -203,6 +210,8 @@ export interface StagePaneData {
    * split from as it is now: its title, its source and the artifact it draws.
    */
   readonly stagePanes?: Readonly<Record<string, StagePane>>;
+  /** Live Stage context for any `Data flow` tile (`kind: "flow"`). */
+  readonly flowContext?: StageFlowPaneContext;
 }
 
 export interface PaneSync {
@@ -361,6 +370,8 @@ export function stagePaneTitle(
       return "Decisions";
     case "review-slot":
       return source.role === "output" ? "Output" : "Source";
+    case "flow":
+      return FLOW_TITLE;
     case "chooser":
       return CHOOSER_TITLE;
     default: {
@@ -371,6 +382,7 @@ export function stagePaneTitle(
 }
 
 const CHOOSER_TITLE = "Open in pane";
+const FLOW_TITLE = "Data flow";
 /** How far the related-artifacts walk goes; the lineage service's own default. */
 const RELATED_MAX_HOPS = 8;
 const NO_RELATED: readonly RelatedLineageArtifact[] = [];
@@ -389,6 +401,8 @@ function paneSourceKey(source: PaneSource): string {
       return `${source.kind}:${source.nodeId}`;
     case "review-slot":
       return `review-slot:${source.role}`;
+    case "flow":
+      return "flow";
     case "chooser":
       return `chooser:${source.originPaneId ?? ""}`;
     default: {
@@ -1204,6 +1218,7 @@ function PaneBody({
         <PaneNotice>This pane follows the open decision queue.</PaneNotice>
       );
     case "review-slot":
+    case "flow":
     case "chooser":
       return null;
     default: {
@@ -1244,12 +1259,19 @@ export function StagePaneHost({
         : null,
     });
   // A chooser is already the question a split asks; splitting it again would
-  // stack two questions.
-  const canSplit = meta.canSplit && pane.source.kind !== "chooser";
+  // stack two questions. At the pane ceiling, Split stays visible but disabled
+  // with a tooltip saying why, instead of vanishing silently.
+  const isChooser = pane.source.kind === "chooser";
+  const splitDisabled = !meta.canSplit;
+  const splitDisabledReason = splitDisabled
+    ? t("stage.splitLimit", { max: MAX_STAGE_PANES })
+    : undefined;
   const windowControls = {
     maximized: meta.isMaximized,
-    onSplitRight: canSplit ? () => split("row") : undefined,
-    onSplitDown: canSplit ? () => split("col") : undefined,
+    onSplitRight: isChooser ? undefined : () => split("row"),
+    onSplitDown: isChooser ? undefined : () => split("col"),
+    splitDisabled,
+    splitDisabledReason,
     // A lone pane already fills the Stage, so maximizing it would change
     // nothing; the control is only offered once there is a pane to collapse.
     onToggleMaximize:
@@ -1265,6 +1287,7 @@ export function StagePaneHost({
             ariaLabel={slotTitle}
             headerLeading={<span {...stylex.props(s.title)}>{slotTitle}</span>}
             active={meta.isActive && meta.paneCount > 1}
+            onHeaderDragStart={meta.onHeaderDragStart}
             {...windowControls}
           >
             <PaneNotice>This pane follows the open review.</PaneNotice>
@@ -1284,6 +1307,43 @@ export function StagePaneHost({
           paneWindowControls(windowControls),
         )}
       </>
+    );
+  }
+  if (pane.source.kind === "flow") {
+    if (!data?.flowContext) {
+      return (
+        <PaneShell
+          ariaLabel="Data flow"
+          paneId={pane.id}
+          markers={{ "stage-pane": "flow" }}
+          active={meta.isActive && meta.paneCount > 1}
+          onHeaderDragStart={meta.onHeaderDragStart}
+          headerLeading={<span {...stylex.props(s.title)}>Data flow</span>}
+          {...windowControls}
+        >
+          <PaneNotice>Open a graph to see its data flow.</PaneNotice>
+        </PaneShell>
+      );
+    }
+    return (
+      <StageFlowPane
+        pane={pane}
+        meta={meta}
+        options={options}
+        graph={{
+          nodes: data.nodes,
+          edges: data.edges,
+          origins: data.origins,
+          viewers: data.viewers,
+          viewerEdges: data.viewerEdges,
+          instanceStates: data.instanceStates,
+          artifactTypes: data.artifactTypes,
+        }}
+        flow={data.flowContext}
+        windowControls={windowControls}
+        onSplitBeside={data.onSplitBeside}
+        onSetSource={onSetSource}
+      />
     );
   }
   if (pane.source.kind === "chooser") {
@@ -1472,6 +1532,7 @@ function StageChooserPaneHost({
       paneId={pane.id}
       markers={{ "stage-pane": "chooser" }}
       active={meta.isActive && meta.paneCount > 1}
+      onHeaderDragStart={meta.onHeaderDragStart}
       headerLeading={<span {...stylex.props(s.title)}>{CHOOSER_TITLE}</span>}
       {...windowControls}
       onClose={onClose}
@@ -1558,6 +1619,7 @@ function StageDataPaneHost({
       paneId={pane.id}
       markers={{ "stage-pane": pane.source.kind }}
       active={meta.isActive && meta.paneCount > 1}
+      onHeaderDragStart={meta.onHeaderDragStart}
       headerLeading={
         <PaneSourcePicker
           trigger={

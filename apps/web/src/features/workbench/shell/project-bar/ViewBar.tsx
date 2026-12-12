@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, GitBranch, Plus } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -48,10 +48,6 @@ export interface ViewBarProps {
   readonly onDuplicateView: (viewId: string) => void;
   readonly onDeleteView: (viewId: string) => void;
   readonly onNewBlankView: () => void;
-  /** The Stage's Flow drawer is open. */
-  readonly flowOpen?: boolean;
-  /** Opens or closes the Flow drawer; the toggle shows only with the Stage open. */
-  readonly onToggleFlow?: () => void;
 }
 
 type ViewDialog =
@@ -81,20 +77,6 @@ export function ViewBar(props: ViewBarProps) {
   const canAdd = canEdit && savedViews.length < MAX_SAVED_VIEWS;
   const canSave = stageOpen && canAdd && canSaveCurrent;
   const openSave = () => setDialog({ kind: "save" });
-  const flowToggle =
-    stageOpen && props.onToggleFlow ? (
-      <Button
-        variant="ghost"
-        size="xs"
-        pressed={Boolean(props.flowOpen)}
-        title={t("stage.flowHint")}
-        data-stage-flow-toggle=""
-        onClick={props.onToggleFlow}
-      >
-        <GitBranch size={12} aria-hidden="true" />
-        {t("stage.flow")}
-      </Button>
-    ) : null;
 
   const dialogs = (
     <>
@@ -147,7 +129,6 @@ export function ViewBar(props: ViewBarProps) {
             {t("mode.views.save")}
           </Button>
         ) : null}
-        {flowToggle}
         {dialogs}
       </span>
     );
@@ -163,7 +144,7 @@ export function ViewBar(props: ViewBarProps) {
     : savedViews.slice(0, INLINE_VIEW_TABS);
   const overflow = savedViews.filter((view) => !inline.includes(view));
 
-  const well = (
+  return (
     <div
       role="group"
       aria-label={t("mode.views.label")}
@@ -318,12 +299,5 @@ export function ViewBar(props: ViewBarProps) {
       ) : null}
       {dialogs}
     </div>
-  );
-  if (!flowToggle) return well;
-  return (
-    <span {...stylex.props(s.row)}>
-      {well}
-      {flowToggle}
-    </span>
   );
 }

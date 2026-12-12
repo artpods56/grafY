@@ -168,7 +168,13 @@ describe("parseStageUrl", () => {
     const five = parseStageUrl(
       params("pane=card:a,card:b,card:c,card:d,card:e"),
     );
-    expect(Object.keys(five?.panes ?? {})).toEqual(["p0", "p1", "p2", "p3"]);
+    expect(Object.keys(five?.panes ?? {})).toEqual([
+      "p0",
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+    ]);
   });
 
   it("brings a shared decision queue back as its own coordinator", () => {
@@ -501,5 +507,37 @@ describe("saved view links", () => {
         ownsEntry: true,
       }).kind,
     ).toBe("back");
+  });
+});
+
+describe("Data flow tiles and eight-pane views", () => {
+  it("writes a Data flow tile as `flow` and reads it back", () => {
+    const view = parseStageUrl(params("pane=card:a,flow"));
+    expect(view?.panes.p1?.source).toEqual({ kind: "flow" });
+    expect(serializeStageUrl(view).pane).toBe("card:a,flow");
+    expect(roundTrip("pane=card:a,flow")).toEqual(view);
+    // A flow token takes no fields.
+    expect(parseStageUrl(params("pane=flow:x"))).toBeNull();
+  });
+
+  it("lays out eight panes as a grid and keeps all of them", () => {
+    const panes = Array.from({ length: 9 }, (_, index) => `card:c${index}`);
+    const view = parseStageUrl(params(`pane=${panes.join(",")}`));
+    // A ninth pane in a link is dropped: the Stage holds eight.
+    expect(Object.keys(view?.panes ?? {})).toHaveLength(8);
+    expect(serializeStageUrl(view).layout).toBe(
+      "c(r(c(0,1),c(2,3)),r(c(4,5),c(6,7)))",
+    );
+    expect(roundTrip(`pane=${panes.join(",")}`)).toEqual(view);
+
+    const custom = `pane=${panes.slice(0, 8).join(",")}&layout=r(0,r(1,r(2,r(3,r(4,r(5,r(6,7)))))))`;
+    expect(serializeStageUrl(parseStageUrl(params(custom))).layout).toBe(
+      "r(0,r(1,r(2,r(3,r(4,r(5,r(6,7)))))))",
+    );
+  });
+
+  it("stacks four panes in two rows when the link names no layout", () => {
+    const view = parseStageUrl(params("pane=card:a,card:b,card:c,card:d"));
+    expect(serializeStageUrl(view).layout).toBe("c(r(0,1),r(2,3))");
   });
 });

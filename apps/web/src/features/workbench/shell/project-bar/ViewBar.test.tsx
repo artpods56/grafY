@@ -278,37 +278,15 @@ describe("ViewBar with saved views", () => {
     expect(menuItems()).toEqual(["Rename…", "Delete view"]);
   });
 
-  it("offers the Flow toggle only with the Stage open and a handler", () => {
-    mount({ stageOpen: false, onToggleFlow: vi.fn() });
-    expect(query("[data-stage-flow-toggle]")).toBeNull();
-    cleanup();
+  it("draws no Flow toggle: Data flow is a Stage tile, not bar chrome", () => {
     mount({ stageOpen: true });
     expect(query("[data-stage-flow-toggle]")).toBeNull();
-  });
-
-  it("toggles Flow beside Canvas | View and says whether it is open", () => {
-    const onToggleFlow = vi.fn();
-    mount({ stageOpen: true, flowOpen: false, onToggleFlow });
-    const toggle = get("[data-stage-flow-toggle]");
-    expect(toggle.textContent).toBe("Flow");
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    click(toggle);
-    expect(onToggleFlow).toHaveBeenCalledTimes(1);
     cleanup();
-    mount({ stageOpen: true, flowOpen: true, onToggleFlow });
-    expect(get("[data-stage-flow-toggle]").getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-  });
-
-  it("keeps the Flow toggle beside saved view tabs", () => {
     mount({
       savedViews: [saved("view-0", "Places")],
       activeSavedViewId: "view-0",
       stageOpen: true,
-      onToggleFlow: vi.fn(),
     });
-    expect(query("[data-view-bar]")).not.toBeNull();
-    expect(query("[data-stage-flow-toggle]")).not.toBeNull();
+    expect(query("[data-stage-flow-toggle]")).toBeNull();
   });
 });

@@ -205,7 +205,7 @@ describe("StageHost", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("docks the Flow drawer under the panes without remounting them", () => {
+  it("outlines the pane a Data flow tile points at without remounting a pane", () => {
     let mounts = 0;
     function Body({ id }: { readonly id: string }) {
       React.useEffect(() => {
@@ -225,33 +225,21 @@ describe("StageHost", () => {
     );
     const before = container.querySelector("[data-body='a']");
     expect(mounts).toBe(2);
+    // The Stage has no drawer row any more: Data flow is a tile.
     expect(container.querySelector("[data-stage-flow-drawer-row]")).toBeNull();
 
     React.act(() =>
       root.render(
         <StageHost
-          {...hostProps({
-            view: pair,
-            renderPane,
-            flowDrawer: <div data-drawer="">Flow</div>,
-            highlightedPaneId: "b",
-          })}
+          {...hostProps({ view: pair, renderPane, highlightedPaneId: "b" })}
         />,
       ),
     );
-    const row = container.querySelector("[data-stage-flow-drawer-row]");
-    expect(row?.querySelector("[data-drawer]")).not.toBeNull();
     expect(
       container
         .querySelector("[data-stage-pane-id='b']")
         ?.getAttribute("data-stage-pane-flow-highlighted"),
     ).toBe("true");
-    expect(container.querySelector("[data-body='a']")).toBe(before);
-
-    React.act(() =>
-      root.render(<StageHost {...hostProps({ view: pair, renderPane })} />),
-    );
-    expect(container.querySelector("[data-stage-flow-drawer-row]")).toBeNull();
     expect(container.querySelector("[data-body='a']")).toBe(before);
     expect(mounts).toBe(2);
   });
