@@ -14,8 +14,11 @@ import {
   buildDecidedPinsForOverlay,
   buildDecisionOriginCommands,
   buildDecisionQueueRows,
+  buildInlineDecisionInsertCommands,
   buildMapEditOverlayForItem,
+  cheapDownstreamTargets,
   filterItems,
+  findSafeKeyColumn,
   parseDecisionQueueConfig,
   resolveColumnId,
   suggestDecisionColumns,
@@ -647,5 +650,197 @@ describe("suggestDecisionColumns", () => {
 
   it("suggests nothing at all for a table with no columns", () => {
     expect(suggestDecisionColumns([])).toEqual({});
+  });
+});
+
+describe("sourceRowIndex tracking", () => {
+  it("tracks exact 0-based source row indices in single_row and candidate_groups modes", () => {
+    const rows = [
+      { seat_id: "g1", name: "First", source: "ocr_a" },
+      { seat_id: "g2", name: "Second", source: "ocr_a" },
+      { seat_id: "g1", name: "First alt", source: "ocr_b" },
+    ];
+    const result = buildDecisionQueueRows(
+      table(rows),
+      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
+      state({
+        committed: {
+          g1: decision("g1", { status: "picked", pickedCandidate: "ocr_b" }),
+        },
+      }),
+    );
+    expect(result.items[0]).toMatchObject({
+      key: "g1",
+      sourceRowIndex: 2,
+      sourceRowIndices: [0, 2],
+    });
+    expect(result.items[1]).toMatchObject({
+      key: "g2",
+      sourceRowIndex: 1,
+      sourceRowIndices: [1],
+    });
+  });
+});
+
+describe("findSafeKeyColumn", () => {
+  it("skips ordinal match_id on table.match_places outputs and picks unique ref_key", () => {
+    const cols: TablePayloadColumn[] = [
+      { id: "match_id", title: "Match ID", value_type: "integer" },
+      { id: "match_status", title: "Status", value_type: "text" },
+      { id: "ref_key", title: "Reference key", value_type: "text" },
+      { id: "seat_name", title: "Settlement", value_type: "text" },
+      { id: "ocr_wkt", title: "Geometry", value_type: "text" },
+    ];
+    const rows = [
+      {
+        match_id: 1,
+        match_status: "matched",
+        ref_key: "G-17",
+        seat_name: "с. Городище",
+        ocr_wkt: "POINT (29.8 54.25)",
+      },
+      {
+        match_id: 2,
+        match_status: "matched",
+        ref_key: "G-39",
+        seat_name: "с. Городище",
+        ocr_wkt: "POINT (29.97 54.20)",
+      },
+    ];
+    expect(findSafeKeyColumn(cols, rows)).toBe("ref_key");
+  });
+
+  it("returns null when no safe column has unique row keys", () => {
+    const cols: TablePayloadColumn[] = [
+      { id: "match_id", title: "Match ID", value_type: "integer" },
+      { id: "match_score", title: "Score", value_type: "number" },
+      { id: "seat_name", title: "Settlement", value_type: "text" },
+      { id: "wkt", title: "Geometry", value_type: "text" },
+    ];
+    const rows = [
+      {
+        match_id: 1,
+        match_score: 1,
+        seat_name: "с. Городище",
+        wkt: "POINT (29.8 54.25)",
+      },
+      {
+        match_id: 2,
+        match_score: 1,
+        seat_name: "с. Городище",
+        wkt: "POINT (29.97 54.20)",
+      },
+    ];
+    expect(findSafeKeyColumn(cols, rows)).toBeNull();
+  });
+});
+
+describe("buildInlineDecisionInsertCommands", () => {
+  it("inserts the step inline and rewires downstream edges onto resolved", () => {
+    let seq = 0;
+    const commands = buildInlineDecisionInsertCommands({
+      newNode: {
+        id: "decide-1",
+        kind: "builtin",
+        operator_id: "table.apply_decisions",
+        operator_version: 1,
+        position: { x: 200, y: 100 },
+        config: { key_column: "ref_key" },
+        input_plugs: [],
+        artifact_type_bindings: [],
+      },
+      sourceNodeId: "match-1",
+      sourcePort: "matched",
+      existingEdges: [
+        {
+          id: "e-to-feat",
+          source: "match-1",
+          sourcePort: "matched",
+          target: "feat-1",
+          targetPort: "table",
+          targetOperatorId: "gis.table.to_features",
+        },
+        {
+          id: "e-other",
+          source: "other-1",
+          sourcePort: "table",
+          target: "feat-2",
+          targetPort: "table",
+          targetOperatorId: "gis.table.to_features",
+        },
+      ],
+      createId: () => String(++seq),
+    });
+
+    expect(commands.map((c) => c.kind)).toEqual([
+      "add_node",
+      "add_edge",
+      "remove_edges",
+      "add_edge",
+    ]);
+    expect(commands[1]).toMatchObject({
+      kind: "add_edge",
+      edge: {
+        from_node: "match-1",
+        from_port: "matched",
+        to_node: "decide-1",
+        to_port: "items",
+      },
+    });
+    expect(commands[2]).toEqual({
+      kind: "remove_edges",
+      edge_ids: ["e-to-feat"],
+    });
+    expect(commands[3]).toMatchObject({
+      kind: "add_edge",
+      edge: {
+        from_node: "decide-1",
+        from_port: "resolved",
+        to_node: "feat-1",
+        to_port: "table",
+      },
+    });
+  });
+});
+
+describe("cheapDownstreamTargets", () => {
+  it("marks deterministic GIS/table downstream pipelines as cheap and returns leaf targets", () => {
+    const plan = cheapDownstreamTargets(
+      "decide",
+      [
+        { id: "decide", hasRequiredServiceInput: false },
+        { id: "features", hasRequiredServiceInput: false },
+        { id: "layer", hasRequiredServiceInput: false },
+        { id: "map", hasRequiredServiceInput: false },
+        { id: "translit", hasRequiredServiceInput: false },
+      ],
+      [
+        { source: "decide", target: "features" },
+        { source: "features", target: "layer" },
+        { source: "layer", target: "map" },
+        { source: "decide", target: "translit" },
+      ],
+    );
+    expect(plan).toEqual({
+      leafTargetIds: ["translit", "map"],
+      allCheap: true,
+      hasDownstream: true,
+    });
+  });
+
+  it("marks pipelines with any downstream service-backed node as not cheap", () => {
+    const plan = cheapDownstreamTargets(
+      "decide",
+      [
+        { id: "decide", hasRequiredServiceInput: false },
+        { id: "extract", hasRequiredServiceInput: true },
+      ],
+      [{ source: "decide", target: "extract" }],
+    );
+    expect(plan).toEqual({
+      leafTargetIds: ["extract"],
+      allCheap: false,
+      hasDownstream: true,
+    });
   });
 });
