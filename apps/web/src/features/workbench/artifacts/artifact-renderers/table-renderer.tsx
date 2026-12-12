@@ -46,9 +46,18 @@ import { HtmlView } from "./table/html-view";
 import { DEFAULT_VISIBLE_COLUMN_COUNT } from "./table/constants";
 import { TablePageNavigation } from "./table/page-navigation";
 import type { TableEditTarget } from "./inline-table-edit-session";
+import type {
+  TableReviewOverlay,
+  TableReviewRowStatus,
+} from "./table/review-types";
 import { s } from "./table/styles";
 
 export type { TableEditTarget } from "./inline-table-edit-session";
+export type {
+  TableReviewOverlay,
+  TableReviewRowOverlay,
+  TableReviewRowStatus,
+} from "./table/review-types";
 
 const DEFAULT_TABLE_PAGE_SIZE = 50;
 
@@ -171,6 +180,58 @@ interface TableCellSelection {
 /** Which sticky edges have rows or columns scrolled beneath them. */
 const UNSCROLLED = { top: false, left: false };
 
+function rawCellInputText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return "";
+  }
+}
+
+function parseReviewCellDraft(
+  draft: string,
+  valueType: string,
+  previousValue: unknown,
+): { readonly ok: true; readonly value: unknown } | { readonly ok: false } {
+  const trimmed = draft.trim();
+  if (
+    valueType === "integer" ||
+    valueType === "number" ||
+    valueType === "decimal"
+  ) {
+    if (trimmed === "") return { ok: true, value: null };
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return { ok: false };
+    if (valueType === "integer" && !Number.isInteger(parsed)) {
+      return { ok: false };
+    }
+    return { ok: true, value: parsed };
+  }
+  if (valueType === "boolean") {
+    if (trimmed === "") return { ok: true, value: null };
+    const lower = trimmed.toLowerCase();
+    if (lower === "true") return { ok: true, value: true };
+    if (lower === "false") return { ok: true, value: false };
+    return { ok: false };
+  }
+  if (draft === "" && previousValue === null) {
+    return { ok: true, value: null };
+  }
+  return { ok: true, value: draft };
+}
+
+const REVIEW_STATUS_LABEL: Record<TableReviewRowStatus, string> = {
+  pending: "Pending",
+  verified: "Verified",
+  rejected: "Rejected",
+  auto: "Auto",
+};
+
 interface TableArtifactRendererProps {
   artifact: Pick<ArtifactSummary, "artifact_id" | "content_url">;
   mode: string;
@@ -178,6 +239,7 @@ interface TableArtifactRendererProps {
   interaction?: ArtifactViewerInteractionContext;
   presentation?: "inspector" | "canvas";
   onRequestEdit?: (target: TableEditTarget) => void;
+  review?: TableReviewOverlay;
 }
 
 function TableArtifactRendererState({
@@ -187,6 +249,7 @@ function TableArtifactRendererState({
   interaction,
   presentation = "inspector",
   onRequestEdit,
+  review,
 }: TableArtifactRendererProps) {
   const canvas = presentation === "canvas";
   const { workspace } = useWorkspaceContext();
@@ -213,6 +276,14 @@ function TableArtifactRendererState({
   const cellTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const viewportRef = React.useRef<HTMLDivElement | null>(null);
   const [scrolled, setScrolled] = React.useState(UNSCROLLED);
+  const [editingCell, setEditingCell] = React.useState<{
+    readonly rowIndex: number;
+    readonly columnId: string;
+    readonly draft: string;
+    readonly valueType: string;
+    readonly previousValue: unknown;
+  } | null>(null);
+  const cancelEditRef = React.useRef(false);
   // On the canvas the value opens over the rows, so focusing it must not
   // scroll the card's clipped ancestors; in a panel it scrolls into view.
   const focusCellValue = React.useCallback(
@@ -262,6 +333,17 @@ function TableArtifactRendererState({
   const resolvedLineage = lineage?.status === "resolved" ? lineage : null;
   const lineageFilterRows =
     resolvedLineage?.syncMode === "filter" ? resolvedLineage.rowIndices : null;
+  const reviewFilterRows = review?.visibleRowIndices ?? null;
+  const effectiveFilterRowIndices = React.useMemo(() => {
+    if (lineageFilterRows && reviewFilterRows) {
+      const allowed = new Set(lineageFilterRows);
+      return reviewFilterRows.filter((index) => allowed.has(index));
+    }
+    return reviewFilterRows ?? lineageFilterRows;
+  }, [lineageFilterRows, reviewFilterRows]);
+  const emptyFilteredResult =
+    effectiveFilterRowIndices !== null &&
+    effectiveFilterRowIndices.length === 0;
   const lineageMarkedRows =
     resolvedLineage && resolvedLineage.syncMode !== "filter"
       ? resolvedLineage.rowIndices
@@ -274,26 +356,29 @@ function TableArtifactRendererState({
     followFirstIndex === null || !resolvedLineage
       ? ""
       : `${resolvedLineage.sourcePaneId}\u0000${resolvedLineage.rowIndices.join(",")}`;
-  const lineageFilterSignature = lineageFilterRows
-    ? lineageFilterRows.join(",")
+  const effectiveFilterSignature = effectiveFilterRowIndices
+    ? effectiveFilterRowIndices.join(",")
     : null;
   const filterSignature = JSON.stringify([
     filterGroups,
-    lineageFilterSignature,
+    effectiveFilterSignature,
   ]);
   const offset =
     requestedPage.filterSignature === filterSignature
       ? requestedPage.offset
       : 0;
   const interactionQuery: TableQueryInput | null =
-    filterGroups.length || highlightGroups.length || lineageFilterRows
+    !emptyFilteredResult &&
+    (filterGroups.length || highlightGroups.length || effectiveFilterRowIndices)
       ? {
           filter_groups: filterGroups,
           highlight_groups: highlightGroups,
-          ...(lineageFilterRows
+          ...(effectiveFilterRowIndices
             ? {
-                filter_row_indices: [...lineageFilterRows],
-                highlight_row_indices: [...lineageFilterRows],
+                filter_row_indices: [...effectiveFilterRowIndices],
+                ...(lineageFilterRows
+                  ? { highlight_row_indices: [...lineageFilterRows] }
+                  : {}),
               }
             : {}),
           offset,
@@ -307,7 +392,7 @@ function TableArtifactRendererState({
   const interactionQuerySignature = JSON.stringify({
     filter_groups: filterGroups,
     highlight_groups: highlightGroups,
-    filter_row_indices: lineageFilterSignature,
+    filter_row_indices: effectiveFilterSignature,
   });
   const pageKey = [
     interactionQuery ? "table-artifact-query" : "table-artifact-page",
@@ -319,12 +404,12 @@ function TableArtifactRendererState({
     interactionQuerySignature,
   ] as const;
   const {
-    data: page,
+    data: fetchedPage,
     error: pageError,
     isValidating: pageLoading,
     mutate: retryPage,
   } = useSWR(
-    tableSchema ? pageKey : null,
+    tableSchema && !emptyFilteredResult ? pageKey : null,
     ([, workspaceId, artifactId, pageOffset]) =>
       interactionQuery
         ? queryArtifactTablePage(workspaceId, artifactId, interactionQuery)
@@ -338,6 +423,32 @@ function TableArtifactRendererState({
           ),
     { keepPreviousData: true },
   );
+  const page: TablePage | undefined = React.useMemo(() => {
+    if (emptyFilteredResult && tableSchema) {
+      const shownColumns = tableSchema.columns.filter((column) =>
+        selectedColumnIds.includes(column.id),
+      );
+      return {
+        columns: shownColumns,
+        rows: [],
+        row_indices: [],
+        highlighted_row_indices: [],
+        offset: 0,
+        limit: pageSize,
+        column_offset: 0,
+        column_limit: shownColumns.length,
+        total_rows: 0,
+        total_columns: tableSchema.columns.length,
+      };
+    }
+    return fetchedPage;
+  }, [
+    emptyFilteredResult,
+    fetchedPage,
+    pageSize,
+    selectedColumnIds,
+    tableSchema,
+  ]);
   const cellKey = selectedCell
     ? ([
         "table-artifact-cell",
@@ -378,49 +489,59 @@ function TableArtifactRendererState({
     if (viewport) viewport.scrollTop = 0;
   }, [shownOffset, pageSize, filterSignature]);
 
-  // Following another pane: a new match turns to its page once and scrolls to
-  // it. Each match is focused once, so paging away afterwards stays put. The
-  // page turns while rendering, from the match the last render saw.
+  // Following another pane or active review item: jump to its page once while
+  // rendering and scroll it into view once it lands on the page.
+  const reviewActiveRowIndex = review?.activeRowIndex ?? null;
+  const reviewFocusSignature =
+    reviewActiveRowIndex === null
+      ? ""
+      : `review\u0000${reviewActiveRowIndex}\u0000${filterSignature}`;
+  const focusTargetIndex =
+    reviewActiveRowIndex !== null ? reviewActiveRowIndex : followFirstIndex;
+  const focusSignature =
+    reviewActiveRowIndex !== null ? reviewFocusSignature : followSignature;
   const manualFilterActive = filterGroups.length > 0;
   const [focusedFollowSignature, setFocusedFollowSignature] =
     React.useState("");
-  if (focusedFollowSignature !== followSignature) {
-    setFocusedFollowSignature(followSignature);
-    // Under a manual filter a page offset counts filtered rows, not source
-    // rows, so only a match already on the page is scrolled to.
-    if (
-      followFirstIndex !== null &&
-      !manualFilterActive &&
-      (followFirstIndex < offset || followFirstIndex >= offset + pageSize)
-    ) {
-      setSelectedCell(null);
-      setRequestedPage({
-        filterSignature,
-        offset: Math.floor(followFirstIndex / pageSize) * pageSize,
-      });
+  if (focusedFollowSignature !== focusSignature) {
+    setFocusedFollowSignature(focusSignature);
+    if (focusTargetIndex !== null && !manualFilterActive) {
+      const targetPosition = effectiveFilterRowIndices
+        ? effectiveFilterRowIndices.indexOf(focusTargetIndex)
+        : focusTargetIndex;
+      if (
+        targetPosition >= 0 &&
+        (targetPosition < offset || targetPosition >= offset + pageSize)
+      ) {
+        setSelectedCell(null);
+        setRequestedPage({
+          filterSignature,
+          offset: Math.floor(targetPosition / pageSize) * pageSize,
+        });
+      }
     }
   }
   const scrolledFollowRef = React.useRef("");
   React.useEffect(() => {
-    if (!followSignature || followFirstIndex === null) {
+    if (!focusSignature || focusTargetIndex === null) {
       scrolledFollowRef.current = "";
       return;
     }
-    if (scrolledFollowRef.current === followSignature || !page) return;
+    if (scrolledFollowRef.current === focusSignature || !page) return;
     const onPage = page.rows.some(
       (_, pageRowIndex) =>
         (page.row_indices?.[pageRowIndex] ?? page.offset + pageRowIndex) ===
-        followFirstIndex,
+        focusTargetIndex,
     );
     if (!onPage) return;
-    scrolledFollowRef.current = followSignature;
+    scrolledFollowRef.current = focusSignature;
     const row = viewportRef.current?.querySelector(
-      `tr[data-row-index="${followFirstIndex}"]`,
+      `tr[data-row-index="${focusTargetIndex}"]`,
     );
     if (row && typeof row.scrollIntoView === "function") {
       row.scrollIntoView({ block: "nearest" });
     }
-  }, [followFirstIndex, followSignature, page]);
+  }, [focusSignature, focusTargetIndex, page]);
 
   React.useEffect(
     () => () => {
@@ -472,8 +593,10 @@ function TableArtifactRendererState({
     const rowLabel = page.total_rows === 1 ? "row" : "rows";
     const columnLabel = page.total_columns === 1 ? "column" : "columns";
     return {
+      subHeader: review?.subHeader,
       headerTools: (
         <>
+          {review?.extraHeaderTools}
           {tableSchema?.columns.length ? (
             <TableColumnPicker
               columns={tableSchema.columns}
@@ -591,6 +714,8 @@ function TableArtifactRendererState({
     page,
     pageSize,
     requestedCellView,
+    review?.extraHeaderTools,
+    review?.subHeader,
     selectedCell,
     selectedColumnIds,
     tableSchema,
@@ -927,9 +1052,13 @@ function TableArtifactRendererState({
   const rowsCovered = canvas && cellDetail !== null;
   return (
     <div
+      data-review-table={review ? "true" : undefined}
       aria-busy={pageLoading || selectingRowIndex !== null}
       {...stylex.props(s.tablePreview, canvas || inPane ? s.tableCanvas : null)}
     >
+      {review?.banners ? (
+        <div {...stylex.props(s.tableReviewBanners)}>{review.banners}</div>
+      ) : null}
       {pageError ? (
         <Notice
           tone="danger"
@@ -1043,6 +1172,23 @@ function TableArtifactRendererState({
                   >
                     #
                   </th>
+                  {review ? (
+                    <th
+                      scope="col"
+                      {...stylex.props(
+                        s.tableStatusHeader,
+                        scrolled.top && scrolled.left
+                          ? s.tableIndexHeaderScrolled
+                          : scrolled.top
+                            ? s.tableHeaderScrolled
+                            : scrolled.left
+                              ? s.tableIndexCellScrolled
+                              : null,
+                      )}
+                    >
+                      <span {...stylex.props(s.tableHeaderTitle)}>Status</span>
+                    </th>
+                  ) : null}
                   {page.columns.map((column) => (
                     <th
                       key={column.id}
@@ -1072,14 +1218,95 @@ function TableArtifactRendererState({
                   const rowIndex =
                     page.row_indices?.[pageRowIndex] ??
                     page.offset + pageRowIndex;
-                  const selected = selectedSourceIndices.has(rowIndex);
+                  const reviewRow = review?.rowBySourceIndex.get(rowIndex);
+                  const selected =
+                    selectedSourceIndices.has(rowIndex) ||
+                    review?.activeRowIndex === rowIndex;
                   const highlighted = highlightedSourceIndices.has(rowIndex);
+                  const rowInteractive = Boolean(interaction || review);
+                  const beginCellEdit = (
+                    column: TablePage["columns"][number],
+                    currentValue: unknown,
+                  ) => {
+                    if (
+                      !review?.canEdit ||
+                      !review.editableColumnIds.has(column.id)
+                    ) {
+                      return;
+                    }
+                    cancelEditRef.current = false;
+                    review.onSelectRow(rowIndex);
+                    setEditingCell({
+                      rowIndex,
+                      columnId: column.id,
+                      draft: rawCellInputText(currentValue),
+                      valueType: column.value_type,
+                      previousValue: currentValue,
+                    });
+                  };
+                  const commitCellEdit = (
+                    activeEdit: NonNullable<typeof editingCell>,
+                    moveDelta: -1 | 0 | 1 = 0,
+                  ) => {
+                    if (!review) {
+                      setEditingCell(null);
+                      return;
+                    }
+                    const parsed = parseReviewCellDraft(
+                      activeEdit.draft,
+                      activeEdit.valueType,
+                      activeEdit.previousValue,
+                    );
+                    if (
+                      parsed.ok &&
+                      !Object.is(parsed.value, activeEdit.previousValue)
+                    ) {
+                      review.onEditCell(
+                        activeEdit.rowIndex,
+                        activeEdit.columnId,
+                        parsed.value,
+                      );
+                    }
+                    if (moveDelta === 0) {
+                      setEditingCell(null);
+                      return;
+                    }
+                    const editableVisible = page.columns.filter((col) =>
+                      review.editableColumnIds.has(col.id),
+                    );
+                    const currentPos = editableVisible.findIndex(
+                      (col) => col.id === activeEdit.columnId,
+                    );
+                    const nextColumn = editableVisible[currentPos + moveDelta];
+                    if (!nextColumn) {
+                      setEditingCell(null);
+                      return;
+                    }
+                    const nextRawCell = row[nextColumn.id] ?? {
+                      display: null,
+                      truncated: false,
+                    };
+                    const nextValue = reviewRow?.editedColumnIds.has(
+                      nextColumn.id,
+                    )
+                      ? reviewRow.effectiveValues[nextColumn.id]
+                      : nextRawCell.display;
+                    cancelEditRef.current = false;
+                    setEditingCell({
+                      rowIndex: activeEdit.rowIndex,
+                      columnId: nextColumn.id,
+                      draft: rawCellInputText(nextValue),
+                      valueType: nextColumn.value_type,
+                      previousValue: nextValue,
+                    });
+                  };
                   return (
                     <tr
                       key={rowIndex}
                       data-row-index={rowIndex}
-                      tabIndex={interaction ? 0 : undefined}
-                      aria-selected={interaction ? selected : undefined}
+                      data-review-key={reviewRow?.key}
+                      tabIndex={rowInteractive ? 0 : undefined}
+                      aria-selected={rowInteractive ? selected : undefined}
                       {...stylex.props(
                         s.tableRow,
                         selected
@@ -1087,22 +1314,27 @@ function TableArtifactRendererState({
                           : highlighted
                             ? s.tableRowHighlighted
                             : null,
-                        interaction ? s.tableRowInteractive : null,
+                        rowInteractive ? s.tableRowInteractive : null,
                       )}
                       onClick={(event) => {
-                        if (interaction)
+                        if (review) {
+                          review.onSelectRow(rowIndex);
+                        }
+                        if (interaction) {
                           previewClick(
                             event,
                             () => void selectRow(rowIndex, row),
                           );
+                        }
                       }}
                       onKeyDown={(event) => {
                         if (
-                          interaction &&
+                          rowInteractive &&
                           (event.key === "Enter" || event.key === " ")
                         ) {
                           event.preventDefault();
-                          void selectRow(rowIndex, row);
+                          if (review) review.onSelectRow(rowIndex);
+                          if (interaction) void selectRow(rowIndex, row);
                         }
                       }}
                     >
@@ -1121,6 +1353,57 @@ function TableArtifactRendererState({
                       >
                         {rowIndex + 1}
                       </th>
+                      {review ? (
+                        <td
+                          data-review-status={reviewRow?.status ?? "pending"}
+                          data-review-dirty={
+                            reviewRow?.isDirty ? "" : undefined
+                          }
+                          title={
+                            reviewRow?.note
+                              ? `Note: ${reviewRow.note}`
+                              : undefined
+                          }
+                          {...stylex.props(
+                            s.tableStatusCell,
+                            scrolled.left ? s.tableIndexCellScrolled : null,
+                          )}
+                        >
+                          {reviewRow ? (
+                            <span {...stylex.props(s.tableStatusGroup)}>
+                              <span
+                                {...stylex.props(
+                                  s.tableStatusPill,
+                                  reviewRow.status === "verified"
+                                    ? s.tableStatusVerified
+                                    : reviewRow.status === "rejected"
+                                      ? s.tableStatusRejected
+                                      : reviewRow.status === "auto"
+                                        ? s.tableStatusAuto
+                                        : s.tableStatusPending,
+                                )}
+                              >
+                                {REVIEW_STATUS_LABEL[reviewRow.status]}
+                              </span>
+                              {reviewRow.isDirty ? (
+                                <span
+                                  aria-label="Unsaved edit"
+                                  title="Unsaved edit"
+                                  {...stylex.props(s.tableStatusDirtyDot)}
+                                />
+                              ) : null}
+                              {reviewRow.hasNewData ? (
+                                <span
+                                  title="Source row changed after decision"
+                                  {...stylex.props(s.tableStatusNewData)}
+                                >
+                                  New
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
+                        </td>
+                      ) : null}
                       {page.columns.map((column) => {
                         // A page row may omit a column it was asked for; an
                         // absent cell reads as an empty one so the columns
@@ -1129,7 +1412,19 @@ function TableArtifactRendererState({
                           display: null,
                           truncated: false,
                         };
-                        const text = tableCellText(cell.display);
+                        const isOverridden =
+                          reviewRow?.editedColumnIds.has(column.id) ?? false;
+                        const effectiveDisplay = isOverridden
+                          ? reviewRow?.effectiveValues[column.id]
+                          : cell.display;
+                        const text = tableCellText(effectiveDisplay);
+                        const isEditing =
+                          editingCell?.rowIndex === rowIndex &&
+                          editingCell.columnId === column.id;
+                        const reviewEditable = Boolean(
+                          review?.canEdit &&
+                          review.editableColumnIds.has(column.id),
+                        );
                         const numeric =
                           column.value_type === "integer" ||
                           column.value_type === "number" ||
@@ -1140,24 +1435,85 @@ function TableArtifactRendererState({
                         return (
                           <td
                             key={column.id}
-                            onDoubleClick={editOnDoubleClick({
-                              kind: "cell",
-                              rowIndex,
-                              columnId: column.id,
-                            })}
+                            data-review-edited={isOverridden ? "" : undefined}
+                            onDoubleClick={(event) => {
+                              if (reviewEditable) {
+                                event.stopPropagation();
+                                beginCellEdit(column, effectiveDisplay);
+                                return;
+                              }
+                              editOnDoubleClick({
+                                kind: "cell",
+                                rowIndex,
+                                columnId: column.id,
+                              })?.(event);
+                            }}
                             title={
-                              cell.truncated
-                                ? "Preview truncated; click to inspect"
-                                : undefined
+                              isOverridden
+                                ? `Edited · Original: ${tableCellText(cell.display)}`
+                                : cell.truncated
+                                  ? "Preview truncated; click to inspect"
+                                  : reviewEditable
+                                    ? "Double-click to edit"
+                                    : undefined
                             }
                             {...stylex.props(
                               s.tableCell,
                               code ? s.tableCellCode : null,
                               numeric ? s.tableCellNumeric : null,
-                              cell.display === null ? s.tableCellNull : null,
+                              effectiveDisplay === null
+                                ? s.tableCellNull
+                                : null,
+                              reviewEditable ? s.tableCellEditable : null,
+                              isOverridden ? s.tableCellEdited : null,
+                              isEditing ? s.tableCellEditing : null,
                             )}
                           >
-                            {cell.truncated ? (
+                            {isEditing && editingCell ? (
+                              <input
+                                type="text"
+                                autoFocus
+                                aria-label={`Edit ${column.title || column.id} on row ${rowIndex + 1}`}
+                                value={editingCell.draft}
+                                className="nodrag"
+                                {...stylex.props(s.tableCellInput)}
+                                onClick={(event) => event.stopPropagation()}
+                                onChange={(event) =>
+                                  setEditingCell((current) =>
+                                    current
+                                      ? {
+                                          ...current,
+                                          draft: event.target.value,
+                                        }
+                                      : null,
+                                  )
+                                }
+                                onKeyDown={(event) => {
+                                  event.stopPropagation();
+                                  if (event.key === "Escape") {
+                                    event.preventDefault();
+                                    cancelEditRef.current = true;
+                                    setEditingCell(null);
+                                  } else if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    commitCellEdit(editingCell, 0);
+                                  } else if (event.key === "Tab") {
+                                    event.preventDefault();
+                                    commitCellEdit(
+                                      editingCell,
+                                      event.shiftKey ? -1 : 1,
+                                    );
+                                  }
+                                }}
+                                onBlur={() => {
+                                  if (cancelEditRef.current) {
+                                    cancelEditRef.current = false;
+                                    return;
+                                  }
+                                  commitCellEdit(editingCell, 0);
+                                }}
+                              />
+                            ) : !isOverridden && cell.truncated ? (
                               /* A cell's preview is text the reader expands:
                                  kit's text Button borrows the cell's baseline. */
                               <Button
@@ -1198,13 +1554,31 @@ function TableArtifactRendererState({
                 {!page.rows.length ? (
                   <tr>
                     <td
-                      colSpan={Math.max(1, page.columns.length + 1)}
+                      colSpan={Math.max(
+                        1,
+                        page.columns.length + (review ? 2 : 1),
+                      )}
                       {...stylex.props(s.tableEmpty)}
                     >
                       <div {...stylex.props(s.tableEmptyMessage)}>
-                        {page.columns.length
-                          ? "This table has no rows"
-                          : "This table has no columns or rows"}
+                        <div>
+                          {emptyFilteredResult
+                            ? (review?.emptyMessage ?? "No matching rows")
+                            : page.columns.length
+                              ? "This table has no rows"
+                              : "This table has no columns or rows"}
+                        </div>
+                        {emptyFilteredResult && review?.onShowAll ? (
+                          <div {...stylex.props(s.tableEmptyAction)}>
+                            <Button
+                              size="xs"
+                              variant="secondary"
+                              onClick={review.onShowAll}
+                            >
+                              Show all rows
+                            </Button>
+                          </div>
+                        ) : null}
                       </div>
                     </td>
                   </tr>

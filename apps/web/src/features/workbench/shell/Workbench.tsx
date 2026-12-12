@@ -51,7 +51,12 @@ import {
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage/stage-sources";
-import { suggestDecisionColumns } from "./stage/decision-queue-model";
+import {
+  buildInlineDecisionInsertCommands,
+  cheapDownstreamTargets,
+  findSafeKeyColumn,
+  suggestDecisionColumns,
+} from "./stage/decision-queue-model";
 import { useDecisionQueueInputs } from "./stage/useDecisionQueueInputs";
 import type { PaneSource } from "./stage/stage-types";
 import { useStageSession } from "./stage/useStageSession";
@@ -113,6 +118,7 @@ import { syncStatus } from "./project-bar/sync-status-model";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
 import {
+  getArtifactTablePage,
   getArtifactTableSchema,
   libraryFoldersApi,
   markProjectOpened,
@@ -2584,15 +2590,25 @@ function WorkbenchBody({
       stageView
         ? Object.values(stageView.panes).map((pane) => ({
             paneId: pane.id,
-            artifactId: resolveStagePaneArtifactId(pane.source, stagePaneGraph),
+            artifactId:
+              pane.source.kind === "decision-queue" &&
+              pane.source.nodeId === decisionQueueNodeId
+                ? (decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null)
+                : resolveStagePaneArtifactId(pane.source, stagePaneGraph),
           }))
         : [],
-    [stageView, stagePaneGraph],
+    [
+      decisionQueueInputs.itemsArtifactRef?.artifact_id,
+      decisionQueueNodeId,
+      stageView,
+      stagePaneGraph,
+    ],
   );
-  const stageGraphIds = React.useMemo(
-    () => stageGraphArtifactIds(stagePaneGraph),
-    [stagePaneGraph],
-  );
+  const stageGraphIds = React.useMemo(() => {
+    const ids = stageGraphArtifactIds(stagePaneGraph);
+    const itemsId = decisionQueueInputs.itemsArtifactRef?.artifact_id;
+    return itemsId && !ids.includes(itemsId) ? [...ids, itemsId] : ids;
+  }, [decisionQueueInputs.itemsArtifactRef?.artifact_id, stagePaneGraph]);
   const stageLineage = useStageLineageLinks({
     workspaceId,
     openPanes: stageLineagePanes,
@@ -2712,9 +2728,34 @@ function WorkbenchBody({
               workspaceId,
               artifact.artifact_id,
             );
-            suggestedConfig = { ...suggestDecisionColumns(schema.columns) };
+            const samplePage = await getArtifactTablePage(
+              workspaceId,
+              artifact.artifact_id,
+              0,
+              200,
+              schema.columns.map((column) => column.id),
+              128,
+            ).catch(() => null);
+            const sampleRows = samplePage
+              ? samplePage.rows.map((row) =>
+                  Object.fromEntries(
+                    Object.entries(row).map(([colId, cell]) => [
+                      colId,
+                      cell.display,
+                    ]),
+                  ),
+                )
+              : undefined;
+            const suggested = suggestDecisionColumns(schema.columns);
+            const safeKey = findSafeKeyColumn(schema.columns, sampleRows);
+            suggestedConfig = { ...suggested };
+            if (safeKey) {
+              suggestedConfig.key_column = safeKey;
+            } else {
+              delete suggestedConfig.key_column;
+            }
           } catch {
-            // Schema lookup is best-effort; the queue's settings still let the user pick columns.
+            // Schema lookup is best-effort; the inline key prompt lets the user pick a column.
           }
           const created = canvas.newStepBeside(decisionSpec, anchorId, {});
           if (!created) return;
@@ -2722,55 +2763,54 @@ function WorkbenchBody({
             ...created,
             config: { ...created.config, ...suggestedConfig },
           };
-          const commands: Parameters<
-            typeof applyAuthoringCommands
-          >[0][number][] = [{ kind: "add_node", node: nodeWithConfig }];
           let itemsSourceNodeId: string | null = null;
           let itemsSourcePort: string | null = null;
+          let sourceCardId: string | null = null;
           if (source.kind === "output") {
             itemsSourceNodeId = source.nodeId;
             itemsSourcePort = source.port;
           } else if (source.kind === "card") {
+            sourceCardId = source.cardId;
             const feed = artifactViewers.edges.find(
               (edge) => edge.target === source.cardId,
             );
             if (feed?.data?.sourcePortName) {
               itemsSourceNodeId = feed.source;
               itemsSourcePort = feed.data.sourcePortName;
-            } else {
-              commands.push({
-                kind: "add_origin",
-                origin: {
-                  id: `origin-${createUuid()}`,
-                  to_node: nodeWithConfig.id,
-                  to_port: DECISION_ITEMS_PORT,
-                  to_plug: null,
-                  value: artifact,
-                  source_card_ids: [source.cardId],
-                  collection_mode: "direct",
-                  conversion_path: [],
-                },
-              });
             }
           }
-          if (itemsSourceNodeId && itemsSourcePort) {
-            commands.push({
-              kind: "add_edge",
-              edge: {
-                id: `edge-${createUuid()}`,
-                from_node: itemsSourceNodeId,
-                from_port: itemsSourcePort,
-                to_node: nodeWithConfig.id,
-                to_port: DECISION_ITEMS_PORT,
-                to_plug: null,
-                enabled: true,
-                collection_mode: "direct",
-                projection: null,
-                conversion_path: [],
-              },
-            });
-          }
+          const operatorIdByNodeId = new Map(
+            nodes.map((node) => [node.id, node.data.spec.operator_id]),
+          );
+          const commands = buildInlineDecisionInsertCommands({
+            newNode: nodeWithConfig,
+            sourceNodeId: itemsSourceNodeId,
+            sourcePort: itemsSourcePort,
+            sourceCardId,
+            sourceArtifactRef: artifact,
+            existingEdges: edges.map((edge) => ({
+              id: edge.id,
+              source: edge.source,
+              sourcePort: edge.sourcePort,
+              target: edge.target,
+              targetPort: edge.targetPort,
+              targetPlug: edge.targetPlug ?? null,
+              enabled: edge.data?.enabled,
+              collectionMode: edge.data?.collectionMode,
+              projection: edge.data?.projection ?? null,
+              conversionPath: edge.data?.conversionPath,
+              routeOffset: edge.data?.routeOffset ?? null,
+              targetOperatorId: operatorIdByNodeId.get(edge.target) ?? null,
+            })),
+            createId: createUuid,
+          });
           applyAuthoringCommands(commands);
+          toastManager.add({
+            title: "Review decisions added",
+            description:
+              "Edits update downstream steps while the original output stays untouched.",
+            type: "info",
+          });
           const companion =
             openMapPaneInStage ??
             findCompanionMapSourceForDecisionNode({
@@ -2819,6 +2859,7 @@ function WorkbenchBody({
       openMapPaneInStage,
       openStageDecisionQueue,
       registry,
+      toastManager,
       workspaceId,
     ],
   );
@@ -2908,6 +2949,74 @@ function WorkbenchBody({
     nodes,
     registry,
   ]);
+  const decisionDownstream = React.useMemo(() => {
+    if (!decisionQueueNodeId) return null;
+    return cheapDownstreamTargets(
+      decisionQueueNodeId,
+      nodes.map((node) => ({
+        id: node.id,
+        hasRequiredServiceInput: node.data.spec.inputs.some(
+          (input) => input.kind === "service" && input.required,
+        ),
+      })),
+      edges.map((edge) => ({
+        source: edge.source,
+        target: edge.target,
+        enabled: edge.data?.enabled,
+      })),
+    );
+  }, [decisionQueueNodeId, edges, nodes]);
+  const pendingDecisionRefreshRef = React.useRef<{
+    readonly nodeId: string;
+    readonly targets: readonly string[];
+  } | null>(null);
+  const [decisionSaveEpoch, setDecisionSaveEpoch] = React.useState(0);
+  React.useEffect(() => {
+    const pending = pendingDecisionRefreshRef.current;
+    if (!pending) return;
+    if (pending.nodeId !== decisionQueueNodeId) {
+      pendingDecisionRefreshRef.current = null;
+      return;
+    }
+    if (projectRoom.hasPendingCommands || !canRunSavedGraph || running) {
+      return;
+    }
+    pendingDecisionRefreshRef.current = null;
+    void runWorkflow("selected", [...pending.targets]);
+  }, [
+    canRunSavedGraph,
+    decisionQueueNodeId,
+    decisionSaveEpoch,
+    projectRoom.hasPendingCommands,
+    runWorkflow,
+    running,
+  ]);
+  const decisionQueuePaneId = React.useMemo(() => {
+    if (!stageView || !decisionQueueNodeId) return null;
+    return (
+      Object.values(stageView.panes).find(
+        (pane) =>
+          pane.source.kind === "decision-queue" &&
+          pane.source.nodeId === decisionQueueNodeId,
+      )?.id ?? null
+    );
+  }, [decisionQueueNodeId, stageView]);
+  const decisionIncomingLineage =
+    decisionQueuePaneId && decisionQueueInputs.itemsArtifactRef
+      ? stageLineage.incomingFor(
+          decisionQueuePaneId,
+          decisionQueueInputs.itemsArtifactRef.artifact_id,
+        )
+      : null;
+  const decisionIncomingRowIndex =
+    decisionIncomingLineage?.status === "resolved"
+      ? (decisionIncomingLineage.rowIndices[0] ?? null)
+      : null;
+  const decisionIncomingKey =
+    decisionIncomingLineage?.status === "resolved" &&
+    decisionIncomingRowIndex !== null
+      ? `${decisionIncomingLineage.sourcePaneId}\u0000${decisionIncomingLineage.rowIndices.join(",")}`
+      : null;
   const stageReview =
     stageView && decisionQueueNodeId && decisionQueueNode ? (
       <StagePaneProvider value={stagePaneData}>
@@ -2930,9 +3039,27 @@ function WorkbenchBody({
             showStep(decisionQueueNodeId);
           }}
           onOpenNodeSettings={() => openInStage([decisionQueueNodeId])}
+          onPickKeyColumn={(columnId) =>
+            updateConfigPatch(decisionQueueNodeId, { key_column: columnId })
+          }
+          canAutoUpdateDownstream={Boolean(
+            canStartRun && !running && decisionDownstream?.allCheap,
+          )}
+          onSaved={() => {
+            if (decisionDownstream?.allCheap && canStartRun) {
+              pendingDecisionRefreshRef.current = {
+                nodeId: decisionQueueNodeId,
+                targets: decisionDownstream.leafTargetIds,
+              };
+              setDecisionSaveEpoch((epoch) => epoch + 1);
+            }
+          }}
           companionMapSource={decisionQueueCompanionMap}
           hasOpenMapPane={openMapPaneInStage !== null}
           liveGraph={liveToolGraph}
+          onPublishLineageSelection={stageLineage.publishSelection}
+          incomingLineageRowIndex={decisionIncomingRowIndex}
+          incomingLineageKey={decisionIncomingKey}
           onToggleMaximize={stageSession.toggleMaximize}
           onActivatePane={stageSession.activatePane}
           onResizeSplit={stageSession.setSplitRatio}

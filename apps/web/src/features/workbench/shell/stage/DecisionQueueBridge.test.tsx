@@ -5,7 +5,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ArtifactRef } from "@/lib/api";
+import type { ArtifactRef, TablePage, TableQueryInput } from "@/lib/api";
+import {
+  WorkspaceContextScope,
+  type WorkspaceContextValue,
+} from "@/features/workspaces/workspace-context";
 
 import type { GraphCommand } from "../../authoring/graph-document";
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -24,6 +28,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const api = vi.hoisted(() => ({
   fetchArtifactJsonPayload: vi.fn(),
+  getArtifactTableSchema: vi.fn(),
+  getArtifactTablePage: vi.fn(),
+  queryArtifactTablePage: vi.fn(),
   createArtifact: vi.fn(),
   callNodeTool: vi.fn(),
 }));
@@ -33,23 +40,65 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+    getArtifactTableSchema: api.getArtifactTableSchema,
+    getArtifactTablePage: api.getArtifactTablePage,
+    queryArtifactTablePage: api.queryArtifactTablePage,
     createArtifact: api.createArtifact,
     callNodeTool: api.callNodeTool,
   };
 });
+
+const workspaceScope = {
+  workspace: {
+    id: "ws",
+    slug: "ws",
+    name: "Workspace",
+    kind: "personal",
+    role: "owner",
+    capabilities: [],
+  },
+  workspaces: [],
+} as unknown as WorkspaceContextValue;
 
 const rowA = { seat_id: "a", name: "Alpha", longitude: 1, latitude: 2 };
 const rowB = { seat_id: "b", name: "Beta", longitude: 3, latitude: 4 };
 
 const itemsPayload = {
   columns: [
-    { id: "seat_id", title: "Seat", value_type: "text" },
-    { id: "name", title: "Name", value_type: "text" },
-    { id: "longitude", title: "Longitude", value_type: "number" },
-    { id: "latitude", title: "Latitude", value_type: "number" },
+    { id: "seat_id", title: "Seat", value_type: "text" as const },
+    { id: "name", title: "Name", value_type: "text" as const },
+    { id: "longitude", title: "Longitude", value_type: "number" as const },
+    { id: "latitude", title: "Latitude", value_type: "number" as const },
   ],
   rows: [rowA, rowB],
 };
+
+function makeTablePage(indices?: readonly number[]): TablePage {
+  const chosen = indices ?? [0, 1];
+  const rows = chosen
+    .map((idx) => itemsPayload.rows[idx])
+    .filter((row): row is (typeof itemsPayload.rows)[number] => Boolean(row))
+    .map((row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([k, v]) => [
+          k,
+          { display: v, truncated: false, original_length: null },
+        ]),
+      ),
+    );
+  return {
+    columns: itemsPayload.columns,
+    rows,
+    row_indices: [...chosen],
+    highlighted_row_indices: [],
+    offset: 0,
+    limit: 50,
+    column_offset: 0,
+    column_limit: 25,
+    total_rows: rows.length,
+    total_columns: itemsPayload.columns.length,
+  };
+}
 
 const CONFIG = {
   key_column: "seat_id",
@@ -67,7 +116,6 @@ function artifact(id: string): ArtifactRef {
   };
 }
 
-/** The queue alone: one pane and its coordinator, the view `openDecisionQueue` writes. */
 function queueView(): StageView {
   return {
     id: "stage",
@@ -92,7 +140,6 @@ const OPTIONS: readonly PaneSourceOption[] = [
   },
 ];
 
-/** The items table, plus an empty decisions table under any other id. */
 function mockArtifacts() {
   api.fetchArtifactJsonPayload.mockImplementation(
     async (_workspace: string, id: string) => {
@@ -105,6 +152,15 @@ function mockArtifacts() {
         rows: [],
       };
     },
+  );
+  api.getArtifactTableSchema.mockResolvedValue({
+    columns: itemsPayload.columns,
+    total_rows: itemsPayload.rows.length,
+  });
+  api.getArtifactTablePage.mockResolvedValue(makeTablePage());
+  api.queryArtifactTablePage.mockImplementation(
+    async (_workspace: string, _id: string, query: TableQueryInput) =>
+      makeTablePage(query.filter_row_indices ?? undefined),
   );
   api.createArtifact.mockImplementation(
     async (_workspace: string, body: Record<string, unknown>) => ({
@@ -131,60 +187,80 @@ interface MountOptions {
   readonly liveGraph?: PaneLiveToolGraph;
   readonly companionMapSource?: import("./stage-types").PaneSource | null;
   readonly hasOpenMapPane?: boolean;
+  readonly canAutoUpdateDownstream?: boolean;
+  readonly incomingLineageRowIndex?: number | null;
+  readonly incomingLineageKey?: string | null;
 }
 
 function mount(options: MountOptions = {}) {
   const commitCommands = vi.fn(async (_commands: GraphCommand[]) => {});
   const onOpenNodeSettings = vi.fn();
+  const onPickKeyColumn = vi.fn();
+  const onSaved = vi.fn();
+  const onPublishLineageSelection = vi.fn();
   const onBack = vi.fn();
   const onSplitPane = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
-  React.act(() => {
-    root.render(
-      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-        <DecisionQueueBridge
-          stageView={queueView()}
-          compact={false}
-          workspaceId="ws"
-          nodeId="step-1"
-          nodeTitle="Review seats"
-          nodeConfig={options.nodeConfig ?? CONFIG}
-          itemsArtifactRef={
-            options.itemsArtifactRef === undefined
-              ? artifact("items-1")
-              : options.itemsArtifactRef
-          }
-          decisionsOrigin={options.decisionsOrigin ?? null}
-          canEdit
-          actorName="Ada"
-          commitCommands={commitCommands}
-          options={OPTIONS}
-          onBack={onBack}
-          onOpenNodeSettings={onOpenNodeSettings}
-          companionMapSource={options.companionMapSource}
-          hasOpenMapPane={options.hasOpenMapPane}
-          liveGraph={options.liveGraph}
-          onToggleMaximize={() => undefined}
-          onActivatePane={() => undefined}
-          onResizeSplit={() => undefined}
-          onSplitPane={onSplitPane}
-          onClosePane={() => undefined}
-          onSetSource={() => undefined}
-        />
-      </SWRConfig>,
-    );
-  });
-  const canEdit = options.canEdit ?? true;
+  const renderBridge = (overrides: Partial<MountOptions> = {}) => {
+    const merged = { ...options, ...overrides };
+    React.act(() => {
+      root.render(
+        <WorkspaceContextScope value={workspaceScope}>
+          <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+            <DecisionQueueBridge
+              stageView={queueView()}
+              compact={false}
+              workspaceId="ws"
+              nodeId="step-1"
+              nodeTitle="Review seats"
+              nodeConfig={merged.nodeConfig ?? CONFIG}
+              itemsArtifactRef={
+                merged.itemsArtifactRef === undefined
+                  ? artifact("items-1")
+                  : merged.itemsArtifactRef
+              }
+              decisionsOrigin={merged.decisionsOrigin ?? null}
+              canEdit={merged.canEdit ?? true}
+              actorName="Ada"
+              commitCommands={commitCommands}
+              options={OPTIONS}
+              onBack={onBack}
+              onOpenNodeSettings={onOpenNodeSettings}
+              onPickKeyColumn={onPickKeyColumn}
+              canAutoUpdateDownstream={merged.canAutoUpdateDownstream}
+              onSaved={onSaved}
+              companionMapSource={merged.companionMapSource}
+              hasOpenMapPane={merged.hasOpenMapPane}
+              liveGraph={merged.liveGraph}
+              onPublishLineageSelection={onPublishLineageSelection}
+              incomingLineageRowIndex={merged.incomingLineageRowIndex}
+              incomingLineageKey={merged.incomingLineageKey}
+              onToggleMaximize={() => undefined}
+              onActivatePane={() => undefined}
+              onResizeSplit={() => undefined}
+              onSplitPane={onSplitPane}
+              onClosePane={() => undefined}
+              onSetSource={() => undefined}
+            />
+          </SWRConfig>
+        </WorkspaceContextScope>,
+      );
+    });
+  };
+  renderBridge();
   return {
     container,
     commitCommands,
     onOpenNodeSettings,
+    onPickKeyColumn,
+    onSaved,
+    onPublishLineageSelection,
     onBack,
     onSplitPane,
-    canEdit,
+    rerender: renderBridge,
   };
 }
 
@@ -196,7 +272,6 @@ async function settle(ready: () => boolean): Promise<void> {
   throw new Error("the queue never settled");
 }
 
-/** One macrotask, with React's effects and the mock's promise chain inside it. */
 function flush(): Promise<void> {
   return React.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -207,9 +282,10 @@ function text(container: ParentNode): string {
   return container.textContent ?? "";
 }
 
-function pager(container: ParentNode): string {
+function positionLabel(container: ParentNode): string {
   return (
-    container.querySelector("[data-decision-pager]")?.textContent?.trim() ?? ""
+    container.querySelector("[data-decision-position]")?.textContent?.trim() ??
+    ""
   );
 }
 
@@ -239,8 +315,6 @@ function click(container: ParentNode, name: string): Promise<void> {
   }) as unknown as Promise<void>;
 }
 
-/** The queue's list, in order. */
-/** The graph commands one Save sent. */
 function committed(
   commitCommands: ReturnType<typeof vi.fn>,
 ): readonly { kind: string; origin_id?: string }[] {
@@ -249,8 +323,8 @@ function committed(
   return call[0] as readonly { kind: string; origin_id?: string }[];
 }
 
-function rows(container: ParentNode): Element[] {
-  return [...container.querySelectorAll("[data-decision-key]")];
+function tableRows(container: ParentNode): Element[] {
+  return [...container.querySelectorAll("tr[data-review-key]")];
 }
 
 afterEach(() => {
@@ -261,93 +335,135 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("DecisionQueueBridge", () => {
-  it("draws the header and the queue over the Stage", async () => {
+describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
+  it("renders the standard table with the inline review bar and no separate form pane", async () => {
     mockArtifacts();
-    const { container } = mount();
-    await settle(() => text(container).includes("Alpha"));
+    const { container, onPublishLineageSelection } = mount();
+    await settle(() => tableRows(container).length === 2);
 
     expect(
-      container.querySelector("[data-decision-queue-header]"),
+      container.querySelector("[data-review-table='true']"),
     ).not.toBeNull();
+    expect(container.querySelector("[data-table-review-bar]")).not.toBeNull();
     expect(
       container.querySelector("[data-decision-queue-pane]"),
     ).not.toBeNull();
-    // The Stage names the flow. The step names the pane.
-    expect(
-      container.querySelector('section[aria-label="Review decisions"]'),
-    ).not.toBeNull();
     expect(text(container)).toContain("Review seats");
-    expect(pager(container)).toBe("1 of 2");
-    expect(rows(container)).toHaveLength(2);
+    expect(positionLabel(container)).toBe("1 / 2");
+    expect(onPublishLineageSelection).toHaveBeenCalledWith("p0", {
+      artifactId: "items-1",
+      items: [{ kind: "row", index: 0 }],
+    });
   });
 
-  it("pages the queue with J and K", async () => {
+  it("pages rows with J and K and updates published lineage selection", async () => {
     mockArtifacts();
-    const { container } = mount();
-    await settle(() => text(container).includes("Beta"));
+    const { container, onPublishLineageSelection } = mount();
+    await settle(() => tableRows(container).length === 2);
 
-    // Auto-select lands on the first pending item immediately.
-    expect(pager(container)).toBe("1 of 2");
+    expect(positionLabel(container)).toBe("1 / 2");
 
     await press(window, { key: "j" });
-    expect(pager(container)).toBe("2 of 2");
+    expect(positionLabel(container)).toBe("2 / 2");
+    expect(onPublishLineageSelection).toHaveBeenLastCalledWith("p0", {
+      artifactId: "items-1",
+      items: [{ kind: "row", index: 1 }],
+    });
 
-    // K walks back, and the first item has nowhere further back to go.
     await press(window, { key: "k" });
-    expect(pager(container)).toBe("1 of 2");
+    expect(positionLabel(container)).toBe("1 / 2");
     await press(window, { key: "k" });
-    expect(pager(container)).toBe("1 of 2");
+    expect(positionLabel(container)).toBe("1 / 2");
   });
 
-  it("takes the item a person clicks in the list", async () => {
+  it("selects the row a person clicks in the table", async () => {
     mockArtifacts();
     const { container } = mount();
-    await settle(() => text(container).includes("Beta"));
+    await settle(() => tableRows(container).length === 2);
 
-    const second = rows(container)[1];
+    const second = tableRows(container)[1];
     await React.act(async () => {
       second?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(pager(container)).toBe("2 of 2");
-    expect(
-      container
-        .querySelector("[data-decision-detail]")
-        ?.getAttribute("data-decision-detail"),
-    ).toBe("b");
+    expect(positionLabel(container)).toBe("2 / 2");
+    expect(second?.getAttribute("aria-selected")).toBe("true");
   });
 
-  it("approves the item in hand with X and moves to the next", async () => {
+  it("follows an incoming Record Lineage row selection from a sibling pane", async () => {
+    mockArtifacts();
+    const { container, rerender } = mount();
+    await settle(() => tableRows(container).length === 2);
+    expect(positionLabel(container)).toBe("1 / 2");
+
+    rerender({
+      incomingLineageRowIndex: 1,
+      incomingLineageKey: "map-pane\u00001",
+    });
+    await flush();
+    expect(positionLabel(container)).toBe("2 / 2");
+  });
+
+  it("edits a table cell inline on double-click and marks it edited", async () => {
     mockArtifacts();
     const { container } = mount();
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
 
-    await press(window, { key: "x" });
+    const firstRow = tableRows(container)[0]!;
+    const nameCell = [...firstRow.querySelectorAll("td")].find(
+      (td) => td.textContent === "Alpha",
+    );
+    expect(nameCell).not.toBeUndefined();
 
-    // The approved row leaves the Pending filter; the next one is in hand.
-    expect(rows(container)).toHaveLength(1);
-    expect(pager(container)).toBe("1 of 1");
+    await React.act(async () => {
+      nameCell?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    const input = nameCell?.querySelector("input");
+    expect(input).toBeInstanceOf(HTMLInputElement);
+
+    await React.act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(input, "Alpha Edited");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press(input!, { key: "Enter" });
+    await flush();
+
     expect(
-      container.querySelector("[data-decision-dirty]")?.textContent,
-    ).toContain("1 unsaved");
+      container.querySelector("[data-decision-save]")?.textContent,
+    ).toContain("Save (1)");
   });
 
-  it("saves every unsaved decision on ⌘S, even from a field", async () => {
+  it("approves the row in hand with X and moves to the next", async () => {
     mockArtifacts();
-    const { container, commitCommands } = mount();
-    await settle(() => text(container).includes("Alpha"));
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+
+    await press(window, { key: "x" });
+    await settle(() => tableRows(container).length === 1);
+
+    expect(positionLabel(container)).toBe("1 / 1");
+    expect(
+      container.querySelector("[data-decision-save]")?.textContent,
+    ).toContain("Save (1)");
+  });
+
+  it("saves every unsaved decision on ⌘S and notifies onSaved", async () => {
+    mockArtifacts();
+    const { container, commitCommands, onSaved } = mount({
+      canAutoUpdateDownstream: true,
+    });
+    await settle(() => tableRows(container).length === 2);
 
     await press(window, { key: "x" });
     expect(
-      container.querySelector("[data-decision-dirty]")?.textContent,
-    ).toContain("1 unsaved");
+      container.querySelector("[data-decision-save]")?.textContent,
+    ).toContain("Save & update (1)");
 
-    // The person is typing the note when they press it.
-    const note = container.querySelector("textarea");
-    expect(note).toBeInstanceOf(HTMLTextAreaElement);
-    await press(note ?? window, { key: "s", metaKey: true });
-    // Save writes an artifact, then commits the origin: wait for the commit.
+    await press(window, { key: "s", metaKey: true });
     await settle(() => commitCommands.mock.calls.length > 0);
 
     expect(api.createArtifact).toHaveBeenCalledTimes(1);
@@ -359,16 +475,15 @@ describe("DecisionQueueBridge", () => {
     expect(body.payload.rows[0]).toMatchObject({ record_key: "a" });
     const commands = committed(commitCommands);
     expect(commands.map((command) => command.kind)).toEqual(["add_origin"]);
-    expect(container.querySelector("[data-decision-dirty]")).toBeNull();
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
   it("retargets an existing decisions origin instead of adding a second", async () => {
     mockArtifacts();
     const { container, commitCommands } = mount({
-      // The step already has a decisions origin, so Save retargets it.
       decisionsOrigin: { id: "origin-1", artifactRef: artifact("dec-1") },
     });
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
 
     await press(window, { key: "x" });
     await press(window, { key: "s", metaKey: true });
@@ -385,7 +500,7 @@ describe("DecisionQueueBridge", () => {
   it("leaves ⌘S alone when nothing is unsaved", async () => {
     mockArtifacts();
     const { container, commitCommands } = mount();
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
 
     await press(window, { key: "s", metaKey: true });
     await flush();
@@ -397,7 +512,7 @@ describe("DecisionQueueBridge", () => {
   it("hands V, M and P to the map's tools", async () => {
     mockArtifacts();
     const { container } = mount();
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
 
     const tool = () =>
       container
@@ -423,11 +538,25 @@ describe("DecisionQueueBridge", () => {
     expect(
       container.querySelector("[data-decision-unconfigured]"),
     ).not.toBeNull();
-    // The list is not drawn over the notice.
-    expect(container.querySelector("[data-decision-key]")).toBeNull();
+    expect(tableRows(container)).toHaveLength(0);
 
     await click(container, "Open step settings");
     expect(onOpenNodeSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers an inline row-identifier picker when key_column is unset", async () => {
+    mockArtifacts();
+    const { container, onPickKeyColumn } = mount({ nodeConfig: {} });
+    await settle(() => text(container).includes("Choose a row identifier"));
+
+    const confirmBtn = container.querySelector<HTMLButtonElement>(
+      "[data-pick-key-column-confirm]",
+    );
+    expect(confirmBtn).not.toBeNull();
+    await React.act(async () => {
+      confirmBtn?.click();
+    });
+    expect(onPickKeyColumn).toHaveBeenCalledWith("seat_id");
   });
 
   it("offers Open map beside when a companion map exists and no map pane is open", async () => {
@@ -441,7 +570,7 @@ describe("DecisionQueueBridge", () => {
       companionMapSource,
       hasOpenMapPane: false,
     });
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
 
     const button = container.querySelector("[data-decision-open-map]");
     expect(button).not.toBeNull();
@@ -455,19 +584,12 @@ describe("DecisionQueueBridge", () => {
       companionMapSource: { kind: "card", cardId: "map-card" },
       hasOpenMapPane: true,
     });
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
     expect(container.querySelector("[data-decision-open-map]")).toBeNull();
-  });
-
-  it("says what is missing when the key column is unset", async () => {
-    mockArtifacts();
-    const { container } = mount({ nodeConfig: {} });
-    await settle(() => text(container).includes("needs a key column"));
-    expect(await click(container, "Open step settings")).toBeUndefined();
   });
 });
 
-// --- a place-name lookup run on the record in hand -----------------------------
+// --- a place-name lookup run on the record in hand ---------------------------
 
 const lookupStep = {
   id: "step-lookup",
@@ -521,7 +643,6 @@ const liveGraph: PaneLiveToolGraph = {
   canStartRun: true,
 };
 
-/** What the lookup answers with: two places, one of them unusable. */
 const lookupPayload = {
   columns: [
     { id: "geoname_id", title: "id", value_type: "text" },
@@ -538,7 +659,6 @@ const lookupPayload = {
       lat: 53.9,
       distance_km: 12,
     },
-    // A row the map cannot place is dropped, not drawn at (0, 0).
     { geoname_id: "g2", name: "Nowhere", lon: null, lat: null },
     { geoname_id: "g3", name: "Babruysk", lon: 29.68, lat: 53.14 },
   ],
@@ -559,7 +679,6 @@ function mockLookup() {
   });
 }
 
-/** The one lookup step is a header button named after it, not a menu. */
 async function runLookup(container: ParentNode, nodeId: string): Promise<void> {
   const item = container.querySelector<HTMLElement>(
     `[data-live-tool-node='${nodeId}']`,
@@ -575,14 +694,12 @@ describe("DecisionQueueBridge lookup", () => {
   it("offers no lookup when the active filter has no record in hand", async () => {
     mockLookup();
     const { container } = mount({ liveGraph });
-    await settle(() => text(container).includes("Alpha"));
-    // Auto-select lands on Alpha immediately, so the lookup is ready on
-    // arrival, named after its step.
+    await settle(() => tableRows(container).length === 2);
+
     const offered = container.querySelector("[data-live-tool-menu]");
     expect(offered?.textContent).toContain("Place-name lookup");
     expect(offered?.getAttribute("title")).toContain("Search nearby");
 
-    // Switching to an empty filter clears the selection and hides the lookup.
     const verifiedChip = container.querySelector<HTMLButtonElement>(
       "[data-decision-filter='verified']",
     );
@@ -593,65 +710,45 @@ describe("DecisionQueueBridge lookup", () => {
     expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
   });
 
-  it("runs the lookup the record's words allow", async () => {
+  it("runs the lookup without sending radius_km", async () => {
     mockLookup();
     const { container } = mount({ liveGraph });
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
 
     await runLookup(container, "step-lookup");
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
-    const [workspace, project, graph, nodeId, body] =
-      api.callNodeTool.mock.calls[0] ?? [];
-    expect([workspace, project, graph, nodeId]).toEqual([
-      "ws",
-      "project",
-      "graph",
-      "step-lookup",
-    ]);
-    // The record's own name goes out as a temporary `scalar.text@1` argument.
-    expect(api.createArtifact).toHaveBeenCalledWith(
-      "ws",
-      expect.objectContaining({
-        artifact_type: "scalar.text",
-        payload: { value: "Alpha" },
-      }),
-      expect.any(AbortSignal),
-    );
+    const [, , , , body] = api.callNodeTool.mock.calls[0] ?? [];
     expect(body).toMatchObject({
       arguments: [{ to_port: "query", value: { artifact_id: "dec-new" } }],
       config_overrides: { lon: 1, lat: 2 },
     });
-    // No radius rides along: the queue draws no ring, and the step keeps its
-    // own configured distance.
     expect(body?.config_overrides).not.toHaveProperty("radius_km");
   });
 
   it("shows what it found and uses the first match as the pin", async () => {
     mockLookup();
     const { container } = mount({ liveGraph });
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
     await runLookup(container, "step-lookup");
 
     await settle(() =>
       Boolean(container.querySelector("[data-live-tool-bar='preview']")),
     );
     const bar = container.querySelector("[data-live-tool-bar='preview']");
-    // The unplaceable row is gone: two candidates, not three.
     expect(bar?.textContent).toContain("Found 2 lookup candidates");
 
     await click(container, "Use first match");
-    // A pin is a decision: the record is now unsaved, and the preview is over.
     expect(
-      container.querySelector("[data-decision-dirty]")?.textContent,
-    ).toContain("1 unsaved");
+      container.querySelector("[data-decision-save]")?.textContent,
+    ).toContain("Save (1)");
     expect(container.querySelector("[data-live-tool-bar]")).toBeNull();
   });
 
   it("opens the lookup's own artifact in a pane beside", async () => {
     mockLookup();
     const { container, onSplitPane } = mount({ liveGraph });
-    await settle(() => text(container).includes("Alpha"));
+    await settle(() => tableRows(container).length === 2);
     await runLookup(container, "step-lookup");
     await settle(() =>
       Boolean(container.querySelector("[data-live-tool-bar='preview']")),

@@ -1,0 +1,36 @@
+import type * as React from "react";
+
+export type TableReviewRowStatus = "pending" | "verified" | "rejected" | "auto";
+
+export interface TableReviewRowOverlay {
+  readonly key: string;
+  readonly status: TableReviewRowStatus;
+  readonly isDirty: boolean;
+  readonly hasNewData: boolean;
+  readonly note: string | null;
+  readonly effectiveValues: Readonly<Record<string, unknown>>;
+  readonly editedColumnIds: ReadonlySet<string>;
+}
+
+export interface TableReviewOverlay {
+  readonly canEdit: boolean;
+  readonly editableColumnIds: ReadonlySet<string>;
+  readonly activeRowIndex: number | null;
+  /**
+   * 0-based source row indices currently matching the review filter/search.
+   * `null` shows all rows; `[]` renders the empty-filter state without an extra query.
+   */
+  readonly visibleRowIndices: readonly number[] | null;
+  readonly rowBySourceIndex: ReadonlyMap<number, TableReviewRowOverlay>;
+  readonly subHeader: React.ReactNode;
+  readonly extraHeaderTools?: React.ReactNode;
+  readonly banners?: React.ReactNode;
+  readonly emptyMessage?: string;
+  readonly onShowAll?: () => void;
+  readonly onSelectRow: (sourceRowIndex: number) => void;
+  readonly onEditCell: (
+    sourceRowIndex: number,
+    columnId: string,
+    value: unknown,
+  ) => void;
+}

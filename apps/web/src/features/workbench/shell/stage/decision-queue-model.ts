@@ -5,7 +5,7 @@
  * DOM, and no fetch. The session hook loads artifacts and runs the edits.
  */
 
-import type { ArtifactRef } from "@/lib/api";
+import type { ArtifactRef, SavedGraphEdge, SavedGraphNode } from "@/lib/api";
 
 import { createUuid } from "../../authoring/uuid";
 import type { GraphCommand } from "../../authoring/graph-document";
@@ -86,6 +86,8 @@ export interface DecisionQueueCandidate {
 
 export interface DecisionQueueItem {
   readonly key: string;
+  readonly sourceRowIndex: number;
+  readonly sourceRowIndices: readonly number[];
   readonly title: string;
   readonly subtitle: string | null;
   readonly mode: DecisionQueueMode;
@@ -401,25 +403,35 @@ export function buildDecisionQueueRows(
     config.autoStatusColumn,
   );
 
-  const groups: { key: string; rows: Record<string, unknown>[] }[] = [];
-  const byKey = new Map<string, Record<string, unknown>[]>();
-  for (const row of itemsTable.rows) {
+  const groups: {
+    key: string;
+    rows: Record<string, unknown>[];
+    rowIndices: number[];
+  }[] = [];
+  const byKey = new Map<
+    string,
+    { rows: Record<string, unknown>[]; rowIndices: number[] }
+  >();
+  for (let rowIndex = 0; rowIndex < itemsTable.rows.length; rowIndex++) {
+    const row = itemsTable.rows[rowIndex]!;
     const key = recordKey(row[keyColumn]);
     if (key == null) continue;
     const existing = byKey.get(key);
     if (existing) {
-      existing.push(row);
+      existing.rows.push(row);
+      existing.rowIndices.push(rowIndex);
       continue;
     }
-    const rows = [row];
-    byKey.set(key, rows);
-    groups.push({ key, rows });
+    const entry = { rows: [row], rowIndices: [rowIndex] };
+    byKey.set(key, entry);
+    groups.push({ key, ...entry });
   }
 
-  const items = groups.map(({ key, rows }) =>
+  const items = groups.map(({ key, rows, rowIndices }) =>
     buildItem({
       key,
       rows,
+      rowIndices,
       config,
       editState,
       labelColumn,
@@ -442,6 +454,7 @@ export function buildDecisionQueueRows(
 function buildItem(input: {
   readonly key: string;
   readonly rows: readonly Record<string, unknown>[];
+  readonly rowIndices: readonly number[];
   readonly config: DecisionQueueConfig;
   readonly editState: SharedEditState;
   readonly labelColumn: string | null;
@@ -453,6 +466,7 @@ function buildItem(input: {
   const {
     key,
     rows,
+    rowIndices,
     config,
     editState,
     labelColumn,
@@ -464,6 +478,8 @@ function buildItem(input: {
   const decision = presentedDecision(editState, key);
   const effective = effectiveDecisionForKey(editState, key);
   const baseRow = selectBaseRow(rows, decision, config.mode, sourceColumn);
+  const pickedPos = rows.indexOf(baseRow);
+  const sourceRowIndex = rowIndices[pickedPos >= 0 ? pickedPos : 0] ?? 0;
   const showCandidates = config.mode === "candidate_groups" || rows.length > 1;
   const reference = pinFrom(rows[0] ?? {}, lonColumn, latColumn);
   const candidates = showCandidates
@@ -502,6 +518,8 @@ function buildItem(input: {
   );
   return {
     key,
+    sourceRowIndex,
+    sourceRowIndices: rowIndices,
     title,
     subtitle: source,
     mode: config.mode,
@@ -792,4 +810,286 @@ export function buildDecisionOriginCommands(
       },
     },
   ];
+}
+
+const WKT_GEOMETRY_RE =
+  /^\s*(SRID=\d+;\s*)?(POINT|MULTIPOINT|LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON|GEOMETRYCOLLECTION)\b/i;
+
+function isMatchPlacesSchema(columns: readonly TablePayloadColumn[]): boolean {
+  const ids = new Set(columns.map((column) => columnName(column.id)));
+  return (
+    ids.has("match_id") && (ids.has("match_status") || ids.has("match_score"))
+  );
+}
+
+function isWktGeometryColumn(
+  columnId: string,
+  rows?: readonly Readonly<Record<string, unknown>>[],
+): boolean {
+  const name = columnName(columnId);
+  if (name === "wkt" || name.endsWith("_wkt") || name === "geometry") {
+    return true;
+  }
+  if (!rows || rows.length === 0) return false;
+  let sawValue = false;
+  for (const row of rows) {
+    const value = row[columnId];
+    if (value == null || value === "") continue;
+    if (typeof value !== "string" || !WKT_GEOMETRY_RE.test(value)) {
+      return false;
+    }
+    sawValue = true;
+  }
+  return sawValue;
+}
+
+function hasUniqueRowKeys(
+  columnId: string,
+  rows: readonly Readonly<Record<string, unknown>>[],
+): boolean {
+  if (rows.length === 0) return false;
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = recordKey(row[columnId]);
+    if (key == null || seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
+/**
+ * Pick a stable unique identity column for `table.apply_decisions` without
+ * asking the person unless the table genuinely has no safe unique key.
+ *
+ * Excludes ordinal `match_id` on `table.match_places` outputs, coordinate
+ * columns, and WKT geometry columns (coordinates change with corrections and
+ * never identify a record).
+ */
+export function findSafeKeyColumn(
+  columns: readonly TablePayloadColumn[],
+  rows?: readonly Readonly<Record<string, unknown>>[],
+): string | null {
+  if (columns.length === 0) return null;
+  const suggested = suggestDecisionColumns(columns);
+  const matchOutput = isMatchPlacesSchema(columns);
+  const safeColumns = columns.filter((column) => {
+    const normalized = columnName(column.id);
+    if (matchOutput && normalized === "match_id") return false;
+    if (
+      column.id === suggested.lon_column ||
+      column.id === suggested.lat_column
+    ) {
+      return false;
+    }
+    if (isWktGeometryColumn(column.id, rows)) return false;
+    return true;
+  });
+  if (safeColumns.length === 0) return null;
+
+  if (rows && rows.length > 0) {
+    const uniqueSafe = safeColumns.filter((column) =>
+      hasUniqueRowKeys(column.id, rows),
+    );
+    if (uniqueSafe.length === 0) return null;
+    if (
+      suggested.key_column &&
+      uniqueSafe.some((column) => column.id === suggested.key_column)
+    ) {
+      return suggested.key_column;
+    }
+    const namedKey =
+      firstColumnNamed(uniqueSafe, KEY_COLUMN_NAMES, () => true) ??
+      uniqueSafe.find((column) => {
+        const name = columnName(column.id);
+        return name.endsWith("_id") || name.endsWith("_key");
+      })?.id;
+    if (namedKey) return namedKey;
+    const preferred = uniqueSafe.find(
+      (column) =>
+        column.value_type !== "number" && column.value_type !== "decimal",
+    );
+    return (preferred ?? uniqueSafe[0])?.id ?? null;
+  }
+
+  if (
+    suggested.key_column &&
+    safeColumns.some((column) => column.id === suggested.key_column)
+  ) {
+    return suggested.key_column;
+  }
+  return null;
+}
+
+export interface InlineDecisionEdgeRef {
+  readonly id: string;
+  readonly source: string;
+  readonly sourcePort: string | null | undefined;
+  readonly target: string;
+  readonly targetPort: string | null | undefined;
+  readonly targetPlug?: string | null;
+  readonly enabled?: boolean;
+  readonly collectionMode?: "direct" | "map";
+  readonly projection?: SavedGraphEdge["projection"];
+  readonly conversionPath?: SavedGraphEdge["conversion_path"];
+  readonly routeOffset?: SavedGraphEdge["route_offset"];
+  readonly targetOperatorId?: string | null;
+}
+
+/**
+ * Insert a `table.apply_decisions` step inline behind a table output or card,
+ * rewiring existing downstream edges onto its `resolved` port so corrections
+ * flow forward automatically while the original output stays untouched.
+ */
+export function buildInlineDecisionInsertCommands(input: {
+  readonly newNode: SavedGraphNode;
+  readonly sourceNodeId: string | null;
+  readonly sourcePort: string | null;
+  readonly sourceCardId?: string | null;
+  readonly sourceArtifactRef?: ArtifactRef | null;
+  readonly existingEdges: readonly InlineDecisionEdgeRef[];
+  readonly createId?: () => string;
+}): GraphCommand[] {
+  const {
+    newNode,
+    sourceNodeId,
+    sourcePort,
+    sourceCardId = null,
+    sourceArtifactRef = null,
+    existingEdges,
+    createId = createUuid,
+  } = input;
+  const commands: GraphCommand[] = [{ kind: "add_node", node: newNode }];
+
+  if (sourceNodeId && sourcePort) {
+    commands.push({
+      kind: "add_edge",
+      edge: {
+        id: `edge-${createId()}`,
+        from_node: sourceNodeId,
+        from_port: sourcePort,
+        to_node: newNode.id,
+        to_port: "items",
+        to_plug: null,
+        enabled: true,
+        collection_mode: "direct",
+        projection: null,
+        conversion_path: [],
+      },
+    });
+    const rewiredEdgeIds: string[] = [];
+    const addedRewiredEdges: GraphCommand[] = [];
+    for (const edge of existingEdges) {
+      if (
+        edge.source !== sourceNodeId ||
+        edge.sourcePort !== sourcePort ||
+        edge.target === newNode.id ||
+        edge.targetOperatorId === "table.apply_decisions" ||
+        !edge.targetPort
+      ) {
+        continue;
+      }
+      rewiredEdgeIds.push(edge.id);
+      addedRewiredEdges.push({
+        kind: "add_edge",
+        edge: {
+          id: `edge-${createId()}`,
+          from_node: newNode.id,
+          from_port: "resolved",
+          to_node: edge.target,
+          to_port: edge.targetPort,
+          to_plug: edge.targetPlug ?? null,
+          enabled: edge.enabled ?? true,
+          collection_mode: edge.collectionMode ?? "direct",
+          projection: edge.projection ?? null,
+          conversion_path: edge.conversionPath ?? [],
+          route_offset: edge.routeOffset ?? null,
+        },
+      });
+    }
+    if (rewiredEdgeIds.length > 0) {
+      commands.push({ kind: "remove_edges", edge_ids: rewiredEdgeIds });
+      commands.push(...addedRewiredEdges);
+    }
+  } else if (sourceArtifactRef) {
+    commands.push({
+      kind: "add_origin",
+      origin: {
+        id: `origin-${createId()}`,
+        to_node: newNode.id,
+        to_port: "items",
+        to_plug: null,
+        value: sourceArtifactRef,
+        source_card_ids: sourceCardId ? [sourceCardId] : null,
+        collection_mode: "direct",
+        conversion_path: [],
+      },
+    });
+  }
+
+  return commands;
+}
+
+export interface CheapDownstreamPlan {
+  readonly leafTargetIds: readonly string[];
+  readonly allCheap: boolean;
+  readonly hasDownstream: boolean;
+}
+
+/**
+ * Inspect nodes reachable downstream from a `table.apply_decisions` step.
+ * `allCheap` is true when no step in the closure requires a service engine
+ * (LLM / OCR), so saving decisions can immediately refresh downstream views.
+ */
+export function cheapDownstreamTargets(
+  decisionNodeId: string,
+  nodes: readonly {
+    readonly id: string;
+    readonly hasRequiredServiceInput: boolean;
+  }[],
+  edges: readonly {
+    readonly source: string;
+    readonly target: string;
+    readonly enabled?: boolean;
+  }[],
+): CheapDownstreamPlan {
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const outgoing = new Map<string, string[]>();
+  for (const edge of edges) {
+    if (edge.enabled === false) continue;
+    const list = outgoing.get(edge.source);
+    if (list) list.push(edge.target);
+    else outgoing.set(edge.source, [edge.target]);
+  }
+
+  const visited = new Set<string>([decisionNodeId]);
+  const queue = [decisionNodeId];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const next of outgoing.get(current) ?? []) {
+      if (!nodeById.has(next) || visited.has(next)) continue;
+      visited.add(next);
+      queue.push(next);
+    }
+  }
+
+  let allCheap = true;
+  const leafTargetIds: string[] = [];
+  for (const id of visited) {
+    const node = nodeById.get(id);
+    if (node?.hasRequiredServiceInput) {
+      allCheap = false;
+    }
+    const nextInClosure = (outgoing.get(id) ?? []).some((target) =>
+      visited.has(target),
+    );
+    if (!nextInClosure) {
+      leafTargetIds.push(id);
+    }
+  }
+
+  return {
+    leafTargetIds: leafTargetIds.length > 0 ? leafTargetIds : [decisionNodeId],
+    allCheap,
+    hasDownstream: visited.size > 1,
+  };
 }

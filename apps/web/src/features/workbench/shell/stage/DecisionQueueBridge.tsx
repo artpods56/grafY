@@ -2,17 +2,25 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { LocateFixed, Map as MapIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
+import { phoneTouch } from "@/components/ui/touch-target";
 import type { ArtifactRef } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { GraphCommand } from "../../authoring/graph-document";
-import { PaneShell } from "../../artifacts/presentation/PaneShell";
+import {
+  TableArtifactRenderer,
+  type TableReviewOverlay,
+  type TableReviewRowOverlay,
+  type TableReviewRowStatus,
+} from "../../artifacts/artifact-renderers/table-renderer";
 import type {
   GeoMapCandidatePin,
   GeoMapEditOverlay,
 } from "../../artifacts/geo-map/edit-overlay";
+import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import {
   LiveToolResultBar,
   LiveToolRunnerMenu,
@@ -28,25 +36,26 @@ import {
   useLiveNodeTool,
 } from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
-import {
-  DecisionQueueBanners,
-  DecisionQueueHeader,
-} from "./DecisionQueueHeader";
-import {
-  DecisionQueuePane,
-  type DecisionQueueCandidate,
-  type DecisionQueueItem,
-} from "./DecisionQueuePane";
+import type {
+  DecisionQueueCandidate,
+  DecisionQueueConfig,
+  DecisionQueueItem,
+} from "./decision-queue-model";
+import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
+import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
+import { StageHost } from "./StageHost";
+import { StagePaneHost } from "./StagePaneHost";
 import type {
   PaneSource,
   SplitAxis,
   StagePane,
   StageView,
 } from "./stage-types";
-import { StageHost } from "./StageHost";
-import { StagePaneHost } from "./StagePaneHost";
-import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
-import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
+import {
+  DecisionQueueBanners,
+  MissingKeyColumnPrompt,
+  TableReviewBar,
+} from "./TableReviewBar";
 import {
   useDecisionQueueSession,
   type DecisionOriginInput,
@@ -63,10 +72,10 @@ const s = stylex.create({
   bannerText: {
     margin: 0,
     paddingBlock: tokens.space1,
+    paddingInline: tokens.space3,
     fontSize: tokens.fontSizeSm,
     color: tokens.colorDanger,
   },
-  /** The queue's own notice, at reading width rather than centred in a void. */
   notice: {
     display: "grid",
     justifyItems: "center",
@@ -95,12 +104,12 @@ const s = stylex.create({
 
 export interface DecisionQueueBridgeProps {
   readonly stageView: StageView;
-  /** The phone frame: the header collapses to icons and gains Back. */
+  /** The phone frame: controls collapse to compact touch targets. */
   readonly compact: boolean;
   readonly workspaceId: string;
   /** The `table.apply_decisions` step under review. */
   readonly nodeId: string;
-  /** Its title, for the header and the pane's accessible name. */
+  /** Its title, for the pane header and accessible name. */
   readonly nodeTitle: string;
   readonly nodeConfig: Readonly<Record<string, unknown>>;
   /** The table the queue reads: the step's `items` input. Null until it has one. */
@@ -114,8 +123,14 @@ export interface DecisionQueueBridgeProps {
   readonly options: readonly PaneSourceOption[];
   readonly onBack: () => void;
   readonly onShowOnCanvas?: () => void;
-  /** Opens this step's settings, where the missing column is set. */
+  /** Opens this step's settings, where columns can be configured. */
   readonly onOpenNodeSettings?: () => void;
+  /** Patches `key_column` directly from the inline identifier prompt. */
+  readonly onPickKeyColumn?: (columnId: string) => void;
+  /** True when saving will automatically refresh cheap downstream steps. */
+  readonly canAutoUpdateDownstream?: boolean;
+  /** Called right after a decisions artifact is committed to the Graph. */
+  readonly onSaved?: (artifactRef: ArtifactRef) => void;
   /** Companion map source in this Graph, offered when no map pane is open. */
   readonly companionMapSource?: PaneSource | null;
   /** True when the Stage already displays a map pane beside the queue. */
@@ -125,6 +140,21 @@ export interface DecisionQueueBridgeProps {
    * where no Graph is open, and the queue offers no lookup then.
    */
   readonly liveGraph?: PaneLiveToolGraph;
+  /** Publishes the active review row into Stage Record Lineage so sibling panes follow. */
+  readonly onPublishLineageSelection?: (
+    paneId: string,
+    selection: {
+      readonly artifactId: string;
+      readonly items: readonly {
+        readonly kind: "row";
+        readonly index: number;
+      }[];
+    } | null,
+  ) => void;
+  /** Incoming row index resolved from another pane (e.g. a map click) via Record Lineage. */
+  readonly incomingLineageRowIndex?: number | null;
+  /** Monotonic key identifying one incoming lineage selection, so it applies once. */
+  readonly incomingLineageKey?: string | null;
   readonly onToggleMaximize: (paneId: string) => void;
   readonly onActivatePane: (paneId: string) => void;
   readonly onResizeSplit: (splitId: string, ratio: number) => void;
@@ -161,12 +191,9 @@ export function missingQueueInput(
   return null;
 }
 
-/** The queue's temporary pins, so they never answer for a table candidate. */
 const LIVE_PIN_PREFIX = "live:";
-
 const NO_LIVE_PINS: readonly GeoMapCandidatePin[] = [];
 
-/** The two shapes a place-name lookup answers with. */
 function isLookupArtifact(ref: ArtifactRef | null): boolean {
   return (
     ref?.artifact_type === "table.data" ||
@@ -176,10 +203,6 @@ function isLookupArtifact(ref: ArtifactRef | null): boolean {
 
 /**
  * The queue's map overlay with a lookup's temporary pins added to it.
- *
- * A live pin is not a candidate the table carries, so picking one is a hand move
- * of the pin rather than `pick_candidate` — and it ends the preview, because the
- * person has taken what the lookup offered.
  */
 export function withLiveLookupPins(
   overlay: GeoMapEditOverlay,
@@ -202,14 +225,75 @@ export function withLiveLookupPins(
   };
 }
 
+function reviewRowStatus(item: DecisionQueueItem): TableReviewRowStatus {
+  if (item.decision?.status === "rejected") return "rejected";
+  if (item.decision) return "verified";
+  if (item.autoResolved) return "auto";
+  return "pending";
+}
+
+function buildReviewRowOverlay(
+  item: DecisionQueueItem,
+  config: DecisionQueueConfig | null,
+): TableReviewRowOverlay {
+  const effectiveValues: Record<string, unknown> = { ...item.baseRow };
+  const editedColumnIds = new Set<string>();
+  const decision = item.decision;
+  if (decision) {
+    for (const [columnId, value] of Object.entries(decision.fieldOverrides)) {
+      effectiveValues[columnId] = value;
+      editedColumnIds.add(columnId);
+    }
+    if (config?.lonColumn && decision.lon !== null) {
+      effectiveValues[config.lonColumn] = decision.lon;
+      if (decision.lon !== item.originalPin?.lon) {
+        editedColumnIds.add(config.lonColumn);
+      }
+    }
+    if (config?.latColumn && decision.lat !== null) {
+      effectiveValues[config.latColumn] = decision.lat;
+      if (decision.lat !== item.originalPin?.lat) {
+        editedColumnIds.add(config.latColumn);
+      }
+    }
+  }
+  return {
+    key: item.key,
+    status: reviewRowStatus(item),
+    isDirty: item.isDirty,
+    hasNewData: item.hasNewData,
+    note: decision?.note ?? null,
+    effectiveValues,
+    editedColumnIds,
+  };
+}
+
+function emptyFilterMessage(filter: string, searchQuery: string): string {
+  if (searchQuery.trim().length > 0) {
+    return `No rows match "${searchQuery.trim()}".`;
+  }
+  switch (filter) {
+    case "pending":
+      return "All rows have been reviewed.";
+    case "verified":
+      return "No verified rows yet.";
+    case "rejected":
+      return "No rejected rows.";
+    case "new_data":
+      return "No rows with new source data.";
+    default:
+      return "This table has no rows.";
+  }
+}
+
 /**
- * The decision queue of one `table.apply_decisions` step in the Stage: its list
- * beside the map it reviews, one draft between them. Save authors a new
- * decisions table and retargets the step's `decisions` origin with it.
+ * Coordinates one `table.apply_decisions` review session directly inside the
+ * standard `TableArtifactRenderer` (no separate form pane or duplicate Stage
+ * header bar), synchronized with any companion map and sibling Stage panes via
+ * backend Record Lineage.
  *
- * Keys: J and K page the queue, X approves the item in hand and moves on, V, M
- * and P choose the map tool, and ⌘S saves every unsaved decision — including
- * from inside a field, which is where a person is when they want it.
+ * Keys: J/K move across rows, X approves and moves on, V/M/P pick map pin
+ * tools, and ⌘S saves every unsaved decision.
  */
 export function DecisionQueueBridge({
   stageView,
@@ -227,9 +311,15 @@ export function DecisionQueueBridge({
   onBack,
   onShowOnCanvas,
   onOpenNodeSettings,
+  onPickKeyColumn,
+  canAutoUpdateDownstream = false,
+  onSaved,
   companionMapSource,
   hasOpenMapPane = false,
   liveGraph,
+  onPublishLineageSelection,
+  incomingLineageRowIndex = null,
+  incomingLineageKey = null,
   onToggleMaximize,
   onActivatePane,
   onResizeSplit,
@@ -246,6 +336,7 @@ export function DecisionQueueBridge({
     canEdit,
     actorName,
     commitCommands,
+    onSaved,
   });
   const {
     activeItem,
@@ -260,46 +351,12 @@ export function DecisionQueueBridge({
     moveOrDropPin,
   } = session;
 
-  // A row the person acts on from the list may not be the one in hand. Taking
-  // it first is one selection, so the action that follows is about that record.
-  const take = (key: string) => {
-    if (key !== activeItem?.key) selectKey(key);
-  };
-  const onPickCandidate = (
-    item: DecisionQueueItem,
-    candidate: DecisionQueueCandidate,
-  ) => {
-    take(item.key);
-    session.pickCandidate(candidate.id);
-  };
-  const onEditField = (
-    item: DecisionQueueItem,
-    columnId: string,
-    value: unknown,
-  ) => {
-    take(item.key);
-    session.editField(columnId, value);
-  };
-  const onSetNote = (item: DecisionQueueItem, note: string) => {
-    take(item.key);
-    session.setNote(note);
-  };
-  const onApprove = (item: DecisionQueueItem) => {
-    take(item.key);
-    session.approveItem();
-  };
-  const onReject = (item: DecisionQueueItem) => {
-    take(item.key);
-    session.rejectItem();
-  };
-  const onRevert = (key: string) => {
-    take(key);
-    session.revertDecision();
-  };
-  const onDiscardDraft = (key: string) => {
-    take(key);
-    session.discardDraft();
-  };
+  const take = React.useCallback(
+    (key: string) => {
+      if (key !== activeItem?.key) selectKey(key);
+    },
+    [activeItem?.key, selectKey],
+  );
 
   const hasActiveItem = activeItem !== null;
   React.useEffect(() => {
@@ -326,7 +383,6 @@ export function DecisionQueueBridge({
       else return;
       event.preventDefault();
     };
-    // Capture, so ⌘S wins over the field the person is typing in.
     window.addEventListener("keydown", onSaveKey, true);
     window.addEventListener("keydown", onKeyDown);
     return () => {
@@ -353,12 +409,62 @@ export function DecisionQueueBridge({
     companionMapSource && !hasOpenMapPane
       ? () => onSplitPane(queuePaneId, "row", companionMapSource)
       : undefined;
-  const missing = missingQueueInput(itemsArtifactRef, session.config !== null);
-  const setFilter = session.setFilter;
 
-  // --- a place-name lookup run on the record in hand -------------------------
-  // The queue's own `PaneSelection` is the record: its words and where its pin
-  // stands. No radius: the lookup tool keeps its own configured distance.
+  // Map 0-based source row indices to queue items & overlays.
+  const { itemByRowIndex, rowBySourceIndex } = React.useMemo(() => {
+    const byRow = new Map<number, DecisionQueueItem>();
+    const overlayByRow = new Map<number, TableReviewRowOverlay>();
+    for (const item of session.items) {
+      const overlay = buildReviewRowOverlay(item, session.config);
+      for (const index of item.sourceRowIndices) {
+        byRow.set(index, item);
+        overlayByRow.set(index, overlay);
+      }
+      byRow.set(item.sourceRowIndex, item);
+      overlayByRow.set(item.sourceRowIndex, overlay);
+    }
+    return { itemByRowIndex: byRow, rowBySourceIndex: overlayByRow };
+  }, [session.config, session.items]);
+
+  // Publish the active review row to Stage Record Lineage so sibling panes
+  // (map, source register, OCR readings, transliteration) stay in sync.
+  const activeSourceRowIndex = activeItem?.sourceRowIndex ?? null;
+  const itemsArtifactId = itemsArtifactRef?.artifact_id ?? null;
+  React.useEffect(() => {
+    if (!onPublishLineageSelection || !itemsArtifactId) return;
+    if (activeSourceRowIndex === null) return;
+    onPublishLineageSelection(queuePaneId, {
+      artifactId: itemsArtifactId,
+      items: [{ kind: "row", index: activeSourceRowIndex }],
+    });
+  }, [
+    activeSourceRowIndex,
+    itemsArtifactId,
+    onPublishLineageSelection,
+    queuePaneId,
+  ]);
+
+  // When a sibling pane (e.g. a map click) resolves onto a row of this table
+  // via Record Lineage, select that queue item once.
+  const appliedIncomingKeyRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!incomingLineageKey || incomingLineageRowIndex === null) return;
+    if (appliedIncomingKeyRef.current === incomingLineageKey) return;
+    const matched = itemByRowIndex.get(incomingLineageRowIndex);
+    if (!matched) return;
+    appliedIncomingKeyRef.current = incomingLineageKey;
+    if (matched.key !== activeItem?.key) {
+      selectKey(matched.key);
+    }
+  }, [
+    activeItem?.key,
+    incomingLineageKey,
+    incomingLineageRowIndex,
+    itemByRowIndex,
+    selectKey,
+  ]);
+
+  // --- Place-name lookup run on the record in hand ---------------------------
   const lookupSelection = React.useMemo<PaneSelection | null>(() => {
     if (!liveGraph || !activeItem) return null;
     if (activeItem.title.trim().length === 0) return null;
@@ -398,9 +504,6 @@ export function DecisionQueueBridge({
       ? lookupResult
       : null,
   );
-  // Temporary pins: drawn on the map, and dropped into the draft only when the
-  // person takes one. Prefixed so a lookup pin is never taken for a candidate
-  // the table itself carries.
   const livePins = React.useMemo(() => {
     const payload = lookupPayload?.payload;
     if (!lookupResult || !payload) return NO_LIVE_PINS;
@@ -473,18 +576,182 @@ export function DecisionQueueBridge({
     stageView.activePaneId,
   ]);
 
-  const liveToolControl = (
-    <LiveToolRunnerMenu
-      tools={lookupTools}
-      canStartRun={liveGraph?.canStartRun ?? false}
-      runningTool={runningLookup}
-      label="Search nearby"
-      onRunTool={(tool) => {
-        void runLookup(tool);
-      }}
-      onCancel={cancelLookup}
+  const editableColumnIds = React.useMemo(
+    () =>
+      new Set(
+        session.columns
+          .filter((column) => column.editable)
+          .map((column) => column.id),
+      ),
+    [session.columns],
+  );
+
+  const visibleRowIndices = React.useMemo(() => {
+    if (session.filter === "all" && session.searchQuery.trim() === "") {
+      return null;
+    }
+    return session.visibleItems.map((item) => item.sourceRowIndex);
+  }, [session.filter, session.searchQuery, session.visibleItems]);
+
+  const onSelectRow = React.useCallback(
+    (sourceRowIndex: number) => {
+      const item = itemByRowIndex.get(sourceRowIndex);
+      if (item) selectKey(item.key);
+    },
+    [itemByRowIndex, selectKey],
+  );
+
+  const onEditCell = React.useCallback(
+    (sourceRowIndex: number, columnId: string, value: unknown) => {
+      const item = itemByRowIndex.get(sourceRowIndex);
+      if (!item) return;
+      take(item.key);
+      session.editField(columnId, value);
+    },
+    [itemByRowIndex, session, take],
+  );
+
+  const extraHeaderTools = (
+    <>
+      {openMapBeside ? (
+        compact ? (
+          <IconButton
+            label="Open map beside"
+            size="sm"
+            xstyle={phoneTouch.rail}
+            data-decision-open-map=""
+            onClick={openMapBeside}
+          >
+            <MapIcon size={15} aria-hidden="true" />
+          </IconButton>
+        ) : (
+          <Button
+            variant="ghost"
+            size="xs"
+            data-decision-open-map=""
+            onClick={openMapBeside}
+          >
+            <MapIcon size={13} aria-hidden="true" />
+            Open map beside
+          </Button>
+        )
+      ) : null}
+      <LiveToolRunnerMenu
+        tools={lookupTools}
+        canStartRun={liveGraph?.canStartRun ?? false}
+        runningTool={runningLookup}
+        label="Search nearby"
+        onRunTool={(tool) => {
+          void runLookup(tool);
+        }}
+        onCancel={cancelLookup}
+      />
+      {onShowOnCanvas ? (
+        <IconButton
+          label="Show on canvas"
+          size="xs"
+          tooltip="kit"
+          onClick={onShowOnCanvas}
+        >
+          <LocateFixed size={14} aria-hidden="true" />
+        </IconButton>
+      ) : null}
+    </>
+  );
+
+  const paneBanners =
+    session.error ||
+    session.saveError ||
+    session.conflict ||
+    session.orphanKeys.length > 0 ||
+    session.activeItem?.hasNewData ||
+    lookupPreview !== null ||
+    lookupError !== null ? (
+      <div {...stylex.props(s.banners)}>
+        {session.error ? (
+          <p
+            data-decision-load-error=""
+            role="alert"
+            {...stylex.props(s.bannerText)}
+          >
+            {session.error}
+          </p>
+        ) : null}
+        <DecisionQueueBanners
+          canEdit={canEdit}
+          saving={session.saving}
+          saveError={session.saveError}
+          onRetrySave={() => void saveAll()}
+          conflict={session.conflict}
+          onResolveConflict={session.resolveConflict}
+          orphanKeys={session.orphanKeys}
+          onPruneOrphans={session.pruneOrphans}
+          activeItemHasNewData={session.activeItem?.hasNewData ?? false}
+          onKeepDecisionForNewData={session.keepDecisionForNewData}
+          onRevertDecision={session.revertDecision}
+        />
+        {lookupPreview === null && lookupError === null ? null : (
+          <LiveToolResultBar
+            preview={lookupPreview}
+            error={lookupError}
+            onRetry={retryLookup}
+            onDismiss={dismissLookup}
+          />
+        )}
+      </div>
+    ) : null;
+
+  const reviewBar = (
+    <TableReviewBar
+      compact={compact}
+      filter={session.filter}
+      counts={session.counts}
+      onFilterChange={session.setFilter}
+      searchQuery={session.searchQuery}
+      onSearchChange={session.setSearchQuery}
+      index={session.activeIndex}
+      total={session.visibleItems.length}
+      onPrev={selectPrev}
+      onNext={selectNext}
+      activeItem={activeItem}
+      canEdit={canEdit}
+      dirtyCount={dirtyCount}
+      saving={session.saving}
+      canAutoUpdateDownstream={canAutoUpdateDownstream}
+      onSave={() => void saveAll()}
+      onApproveAndNext={approveAndNext}
+      onReject={session.rejectItem}
+      onSetNote={session.setNote}
+      onPickCandidate={(candidate: DecisionQueueCandidate) =>
+        session.pickCandidate(candidate.id)
+      }
+      onRevert={session.revertDecision}
+      onDiscardDraft={session.discardDraft}
     />
   );
+
+  const tableReviewOverlay: TableReviewOverlay = {
+    canEdit,
+    editableColumnIds,
+    activeRowIndex: activeItem?.sourceRowIndex ?? null,
+    visibleRowIndices,
+    rowBySourceIndex,
+    subHeader: reviewBar,
+    extraHeaderTools,
+    banners: paneBanners,
+    emptyMessage: emptyFilterMessage(session.filter, session.searchQuery),
+    onShowAll:
+      session.filter !== "all" || session.searchQuery.trim().length > 0
+        ? () => {
+            session.setFilter("all");
+            session.setSearchQuery("");
+          }
+        : undefined,
+    onSelectRow,
+    onEditCell,
+  };
+
+  const missingNoTable = missingQueueInput(itemsArtifactRef, true);
 
   const renderDecisionQueueSlot = (
     pane: StagePane,
@@ -503,70 +770,36 @@ export function DecisionQueueBridge({
       headerLeading={<span {...stylex.props(s.title)}>{nodeTitle}</span>}
       headerActions={windowControls}
     >
-      {missing ? (
+      {missingNoTable ? (
         <div data-decision-unconfigured="" {...stylex.props(s.notice)}>
-          <h2 {...stylex.props(s.noticeTitle)}>{missing.lead}</h2>
-          <p {...stylex.props(s.noticeBody)}>{missing.body}</p>
+          <h2 {...stylex.props(s.noticeTitle)}>{missingNoTable.lead}</h2>
+          <p {...stylex.props(s.noticeBody)}>{missingNoTable.body}</p>
           {onOpenNodeSettings ? (
             <Button variant="secondary" size="sm" onClick={onOpenNodeSettings}>
               Open step settings
             </Button>
           ) : null}
         </div>
-      ) : (
-        <DecisionQueuePane
-          items={session.visibleItems}
-          activeItem={session.activeItem}
-          columns={session.columns}
+      ) : !session.config && itemsArtifactRef ? (
+        <MissingKeyColumnPrompt
+          workspaceId={workspaceId}
+          itemsArtifactRef={itemsArtifactRef}
           canEdit={canEdit}
-          filter={session.filter}
-          onShowAll={() => setFilter("all")}
-          onSelectKey={selectKey}
-          onPickCandidate={onPickCandidate}
-          onEditField={onEditField}
-          onSetNote={onSetNote}
-          onApprove={onApprove}
-          onReject={onReject}
-          onRevert={onRevert}
-          onDiscardDraft={onDiscardDraft}
+          onPickKeyColumn={onPickKeyColumn}
+          onOpenNodeSettings={onOpenNodeSettings}
         />
-      )}
-    </PaneShell>
-  );
-
-  const banners = (
-    <div {...stylex.props(s.banners)}>
-      {session.error ? (
-        <p
-          data-decision-load-error=""
-          role="alert"
-          {...stylex.props(s.bannerText)}
-        >
-          {session.error}
-        </p>
+      ) : itemsArtifactRef ? (
+        <TableArtifactRenderer
+          artifact={{
+            artifact_id: itemsArtifactRef.artifact_id,
+            content_url: null,
+          }}
+          mode="table"
+          presentation="inspector"
+          review={tableReviewOverlay}
+        />
       ) : null}
-      <DecisionQueueBanners
-        canEdit={canEdit}
-        saving={session.saving}
-        saveError={session.saveError}
-        onRetrySave={() => void saveAll()}
-        conflict={session.conflict}
-        onResolveConflict={session.resolveConflict}
-        orphanKeys={session.orphanKeys}
-        onPruneOrphans={session.pruneOrphans}
-        activeItemHasNewData={session.activeItem?.hasNewData ?? false}
-        onKeepDecisionForNewData={session.keepDecisionForNewData}
-        onRevertDecision={session.revertDecision}
-      />
-      {lookupPreview === null && lookupError === null ? null : (
-        <LiveToolResultBar
-          preview={lookupPreview}
-          error={lookupError}
-          onRetry={retryLookup}
-          onDismiss={dismissLookup}
-        />
-      )}
-    </div>
+    </PaneShell>
   );
 
   return (
@@ -574,36 +807,13 @@ export function DecisionQueueBridge({
       view={stageView}
       compact={compact}
       label="Review decisions"
-      header={
-        <DecisionQueueHeader
-          title={nodeTitle}
-          compact={compact}
-          onBack={onBack}
-          index={session.activeIndex}
-          total={session.visibleItems.length}
-          onPrev={selectPrev}
-          onNext={selectNext}
-          filter={session.filter}
-          counts={session.counts}
-          onFilterChange={setFilter}
-          canEdit={canEdit}
-          dirtyCount={dirtyCount}
-          saving={session.saving}
-          hasActiveItem={hasActiveItem}
-          onSave={() => void saveAll()}
-          onApproveAndNext={approveAndNext}
-          onShowOnCanvas={onShowOnCanvas}
-          onOpenMapBeside={openMapBeside}
-          liveToolControl={liveToolControl}
-        />
-      }
-      banners={banners}
       onCloseStage={onBack}
       onToggleMaximize={onToggleMaximize}
       onActivatePane={onActivatePane}
       onResizeSplit={onResizeSplit}
       paneLabel={(pane, paneIndex) => {
         if (pane.source.kind === "decision-queue") return nodeTitle;
+        if (pane.source.kind === "chooser") return "Open in pane";
         return (
           options.find((option) => samePaneSource(option.source, pane.source))
             ?.label ?? `Pane ${paneIndex + 1}`
