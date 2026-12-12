@@ -147,6 +147,37 @@ const RASTER = step("raster_mosaic_layer", "gis.raster_mosaic", {
 });
 
 describe("stageSourceOptions", () => {
+  it("says what feeds a step only when another step shares its title", () => {
+    const shared = (id: string) => {
+      const node = step(id, "gis.to_features", {
+        inputs: ["table"],
+        outputs: { features: "geo.feature_collection" },
+      });
+      return {
+        ...node,
+        data: {
+          ...node.data,
+          spec: { ...node.data.spec, title: "Table to features" },
+        },
+      };
+    };
+    const options = stageSourceOptions({
+      nodes: [DECISION, shared("left"), shared("right"), TABLE],
+      edges: [edge("e1", "decide", "resolved", "left", "table")],
+      viewers: [card("ocr", "Odczyty OCR")],
+      origins: [
+        { to_node: "right", to_port: "table", source_card_ids: ["ocr"] },
+      ],
+    });
+    const detail = (id: string) =>
+      options.find((option) => option.id === id)?.detail;
+    expect(detail("output:left:features")).toBe("features · from “decide”");
+    expect(detail("output:right:features")).toBe("features · from Odczyty OCR");
+    // Unique titles keep the bare port name.
+    expect(detail("output:table:table")).toBe("table");
+    expect(detail("output:decide:resolved")).toBe("resolved");
+  });
+
   it("offers a queue only on the step that holds decisions", () => {
     const options = stageSourceOptions({
       nodes: [DECISION, TABLE],

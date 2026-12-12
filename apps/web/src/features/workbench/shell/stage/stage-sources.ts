@@ -36,13 +36,64 @@ export const GEO_MAP_DOCUMENT_TYPE_ID = "geo.map_document";
 export const DECISION_ITEMS_PORT = "items";
 export const DECISION_DECISIONS_PORT = "decisions";
 
-function isStageStep(node: WorkflowNode): boolean {
+/**
+ * Whether a node is a step the Stage can open: not a service provider and not
+ * one of the Graph's input or output boundaries.
+ */
+export function isStageStep(node: WorkflowNode): boolean {
   const spec = node.data.spec;
   if (spec.role === "provider" || isServiceProviderNode(spec)) return false;
   return (
     spec.operator_id !== GRAPH_INPUT_OPERATOR_ID &&
     spec.operator_id !== GRAPH_OUTPUT_OPERATOR_ID
   );
+}
+
+/** The authored origins a step reads from canvas cards, as far as titles need. */
+export interface StageStepOrigin {
+  readonly to_node: string;
+  readonly to_port?: string;
+  readonly source_card_ids?: readonly (string | null)[] | null;
+}
+
+/**
+ * `from …` for every Stage step whose title another step shares, naming what
+ * feeds it: the steps on its enabled input edges, then the cards its origins
+ * read. A step with a unique title, or with nothing feeding it, gets none, so
+ * two `Vector layer` steps read as `from Apply decisions` and `from Odczyty`.
+ */
+export function duplicateStepSubtitles(input: {
+  readonly nodes: readonly WorkflowNode[];
+  readonly edges: readonly WorkflowEdge[];
+  readonly origins?: readonly StageStepOrigin[];
+  readonly viewers: readonly ArtifactViewerNode[];
+}): ReadonlyMap<string, string> {
+  const steps = input.nodes.filter(isStageStep);
+  const titleCounts = new Map<string, number>();
+  for (const node of steps) {
+    const title = node.data.spec.title;
+    titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+  }
+  const subtitles = new Map<string, string>();
+  for (const node of steps) {
+    if ((titleCounts.get(node.data.spec.title) ?? 0) < 2) continue;
+    const upstream: string[] = [];
+    for (const edge of input.edges) {
+      if (edge.target !== node.id || !edgeIsEnabled(edge)) continue;
+      const source = input.nodes.find((item) => item.id === edge.source);
+      if (source) upstream.push(source.data.spec.title);
+    }
+    for (const origin of input.origins ?? []) {
+      if (origin.to_node !== node.id) continue;
+      for (const cardId of origin.source_card_ids ?? []) {
+        const card = input.viewers.find((viewer) => viewer.id === cardId);
+        if (card) upstream.push(card.data.title?.trim() || "Card");
+      }
+    }
+    const names = [...new Set(upstream)];
+    if (names.length > 0) subtitles.set(node.id, `from ${names.join(", ")}`);
+  }
+  return subtitles;
 }
 
 function isDecisionStep(node: WorkflowNode): boolean {
@@ -57,13 +108,16 @@ function isDecisionStep(node: WorkflowNode): boolean {
  * the canvas — and names the port in the detail, so a row points at the
  * canvas element it comes from and reads like the pane title's `Step · Port`.
  * Steps are listed in the Steps panel's topological order, so both surfaces
- * read the graph in the same direction.
+ * read the graph in the same direction. When two steps share a title, each
+ * output's detail also says what feeds the step (`features · from …`).
  */
 export function stageSourceOptions(input: {
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly viewers: readonly ArtifactViewerNode[];
+  readonly origins?: readonly StageStepOrigin[];
 }): PaneSourceOption[] {
+  const subtitles = duplicateStepSubtitles(input);
   const steps = topologicalOrder(
     input.nodes.filter(isStageStep),
     input.edges.map((edge) => ({
@@ -74,8 +128,10 @@ export function stageSourceOptions(input: {
   );
   const options: PaneSourceOption[] = [];
   for (const node of steps) {
+    const subtitle = subtitles.get(node.id);
     for (const port of node.data.spec.outputs) {
       if (portIsService(port)) continue;
+      const portLabel = port.title?.trim() || port.name;
       options.push({
         id: `output:${node.id}:${port.name}`,
         group: "outputs",
@@ -84,7 +140,7 @@ export function stageSourceOptions(input: {
           artifactTypeId: port.artifact_type?.id ?? null,
         },
         label: node.data.spec.title,
-        detail: port.title?.trim() || port.name,
+        detail: subtitle ? `${portLabel} · ${subtitle}` : portLabel,
         source: { kind: "output", nodeId: node.id, port: port.name },
       });
     }

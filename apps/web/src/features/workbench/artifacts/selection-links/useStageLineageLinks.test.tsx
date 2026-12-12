@@ -249,6 +249,35 @@ describe("useStageLineageLinks", () => {
     );
   });
 
+  it("exposes the driving selection and its answer, and clears them", async () => {
+    api.resolveArtifactLineage.mockResolvedValue(answer(4));
+    const view = mount({
+      workspaceId: "ws-1",
+      openPanes: PANES,
+      graphArtifactIds: [],
+    });
+    expect(view.links.activeSourcePaneId).toBeNull();
+    expect(view.links.activeSelection).toBeNull();
+
+    const selection = {
+      artifactId: "table-1",
+      items: [{ kind: "row" as const, index: 3 }],
+    };
+    act(() => view.links.publishSelection("pane-table", selection));
+    await flush();
+    expect(view.links.activeSourcePaneId).toBe("pane-table");
+    expect(view.links.activeSelection).toEqual(selection);
+    expect(view.links.resolvedByArtifactId["map-1"]).toMatchObject({
+      status: "resolved",
+      sourcePaneId: "pane-table",
+    });
+
+    act(() => view.links.clearSelection());
+    expect(view.links.activeSourcePaneId).toBeNull();
+    expect(view.links.activeSelection).toBeNull();
+    expect(view.links.incomingFor("pane-map", "map-1")).toBeNull();
+  });
+
   it("forgets the selection when its pane closes", async () => {
     api.resolveArtifactLineage.mockResolvedValue(answer(4));
     const view = mount({

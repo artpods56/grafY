@@ -72,4 +72,40 @@ describe("PaneSyncControl", () => {
     await act(async () => items[1]!.click());
     expect(onModeChange).toHaveBeenCalledWith("filter");
   });
+
+  it("leaves out provenance and the flow item when given neither", async () => {
+    const container = await mount(
+      <PaneSyncControl mode="follow" onModeChange={() => {}} />,
+    );
+    await act(async () => container.querySelector("button")!.click());
+    expect(document.querySelector("[data-pane-sync-provenance]")).toBeNull();
+    expect(document.querySelector("[data-pane-sync-inspect-flow]")).toBeNull();
+  });
+
+  it("says where linked items come from and opens the data flow", async () => {
+    const onInspectFlow = vi.fn();
+    const container = await mount(
+      <PaneSyncControl
+        mode="follow"
+        onModeChange={() => {}}
+        receiving
+        provenanceSummary="Following Match places (1 row · 2 hops)"
+        onInspectFlow={onInspectFlow}
+      />,
+    );
+    const trigger = container.querySelector("button")!;
+    expect(trigger.getAttribute("title")).toBe(
+      "Highlight & focus linked items · Following Match places (1 row · 2 hops)",
+    );
+    await act(async () => trigger.click());
+    expect(
+      document.querySelector("[data-pane-sync-provenance]")?.textContent,
+    ).toBe("Following Match places (1 row · 2 hops)");
+    const inspect = document.querySelector<HTMLElement>(
+      "[data-pane-sync-inspect-flow]",
+    );
+    expect(inspect?.textContent).toContain("Show data flow");
+    await act(async () => inspect!.click());
+    expect(onInspectFlow).toHaveBeenCalledTimes(1);
+  });
 });

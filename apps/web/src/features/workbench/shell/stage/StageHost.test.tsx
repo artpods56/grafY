@@ -204,6 +204,57 @@ describe("StageHost", () => {
     expect(onCloseStage).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
   });
+
+  it("docks the Flow drawer under the panes without remounting them", () => {
+    let mounts = 0;
+    function Body({ id }: { readonly id: string }) {
+      React.useEffect(() => {
+        mounts += 1;
+      }, []);
+      return <p data-body={id}>{id}</p>;
+    }
+    const renderPane: StageHostProps["renderPane"] = (pane) => (
+      <Body id={pane.id} />
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    React.act(() =>
+      root.render(<StageHost {...hostProps({ view: pair, renderPane })} />),
+    );
+    const before = container.querySelector("[data-body='a']");
+    expect(mounts).toBe(2);
+    expect(container.querySelector("[data-stage-flow-drawer-row]")).toBeNull();
+
+    React.act(() =>
+      root.render(
+        <StageHost
+          {...hostProps({
+            view: pair,
+            renderPane,
+            flowDrawer: <div data-drawer="">Flow</div>,
+            highlightedPaneId: "b",
+          })}
+        />,
+      ),
+    );
+    const row = container.querySelector("[data-stage-flow-drawer-row]");
+    expect(row?.querySelector("[data-drawer]")).not.toBeNull();
+    expect(
+      container
+        .querySelector("[data-stage-pane-id='b']")
+        ?.getAttribute("data-stage-pane-flow-highlighted"),
+    ).toBe("true");
+    expect(container.querySelector("[data-body='a']")).toBe(before);
+
+    React.act(() =>
+      root.render(<StageHost {...hostProps({ view: pair, renderPane })} />),
+    );
+    expect(container.querySelector("[data-stage-flow-drawer-row]")).toBeNull();
+    expect(container.querySelector("[data-body='a']")).toBe(before);
+    expect(mounts).toBe(2);
+  });
 });
 
 const ref = {
