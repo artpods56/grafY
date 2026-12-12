@@ -720,7 +720,7 @@ export function SplitChooserPane({
               id={`${toolsListId}-heading`}
               {...stylex.props(s.sectionHeading)}
             >
-              Tools for this pane
+              {originTitle ? `Run on ${originTitle}` : "Tools for this pane"}
             </h3>
             {runningTool ? (
               <div

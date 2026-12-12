@@ -41,6 +41,7 @@ function mount(overrides: Partial<ProjectBarProps> = {}) {
       roomStatus: "idle",
       pendingCount: 0,
       hasPending: false,
+      unsavedDecisions: 0,
     }),
     presenceStore: null,
     onNavigate: vi.fn(),

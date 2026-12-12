@@ -9,6 +9,10 @@ export const shell = {
   "project.sync.notSaved": "Not saved yet",
   "project.sync.saving": "Saving…",
   "project.sync.saved": "Saved",
+  "project.sync.unsavedDecisions": {
+    one: "{count} unsaved decision",
+    other: "{count} unsaved decisions",
+  },
   "project.sync.viewOnly": "View only",
   "project.sync.paused": "Offline · editing paused",
   "project.sync.offline": {
@@ -29,6 +33,13 @@ export const shell = {
     "Some changes haven't reached the server yet. Leave anyway?",
   "project.leave.leave": "Leave",
   "project.leave.stay": "Stay",
+  "project.leaveDecisions.title": "Leave without saving decisions?",
+  "project.leaveDecisions.message": {
+    one: "{count} decision in this review is not saved. Leaving drops it.",
+    other:
+      "{count} decisions in this review are not saved. Leaving drops them.",
+  },
+  "project.leaveDecisions.leave": "Drop and leave",
   "project.revoked": "You no longer have access to that project.",
   "project.menu.rename": "Rename…",
   "project.menu.versionHistory": "Version history…",
@@ -70,7 +81,7 @@ export const shell = {
   "mode.views.add": "Add view",
   "mode.views.more": "More ({count})",
   "mode.views.actions": "Actions for {title}",
-  "mode.views.unsaved": "Unsaved changes",
+  "mode.views.unsaved": "Layout changed since this view was saved",
   "mode.views.update": "Update view",
   "mode.views.reset": "Reset to saved",
   "mode.views.rename": "Rename…",
