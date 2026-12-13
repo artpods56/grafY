@@ -522,33 +522,30 @@ describe("tiff-regions-subset", () => {
 });
 
 describe("geo-query", () => {
-  const lookup = operator(
-    "lookup",
-    nodeSpecFixture({
-      operator_id: "geo.place_lookup",
-      title: "GeoNames lookup",
-      inputs: [artifactInput("query", "scalar.text")],
-      outputs: [artifactOutput("places", "geo.feature_collection")],
-      config_schema: {
-        type: "object",
-        properties: {
-          lon: { type: "number" },
-          lat: { type: "number" },
-          radius_km: { type: "number" },
+  function lookupNode(inputs: Port[], id = "lookup"): WorkflowNode {
+    return operator(
+      id,
+      nodeSpecFixture({
+        operator_id: "gis.geonames.lookup",
+        title: "Look up place in GeoNames",
+        inputs,
+        outputs: [artifactOutput("candidates", "geo.place_candidates")],
+        config_schema: {
+          type: "object",
+          properties: { radius_km: { type: "number" } },
         },
-      },
-    }),
-  );
+      }),
+    );
+  }
+  const lookup = lookupNode([
+    artifactInput("name", "scalar.text"),
+    artifactInput("near", "geo.point", 1, { required: false }),
+  ]);
+  const near = { lon: 31.0, lat: 53.4 };
 
-  it("builds a scalar.text payload and copies lon, lat, and radius when both sides have them", () => {
+  it("sends the name to the text input and the pin to the geo.point input, with no config", () => {
     const [match] = matchingGraphNodesForSelection(
-      {
-        kind: "geo-query",
-        queryText: "Славгород",
-        lon: 0,
-        lat: 53.4,
-        radiusKm: 15,
-      },
+      { kind: "geo-query", name: "Славгород", near },
       [lookup],
       [],
       registry(),
@@ -556,25 +553,52 @@ describe("geo-query", () => {
     expect(match?.binding.artifactArgs).toEqual([]);
     expect(match?.binding.ephemeralArtifacts).toEqual([
       {
-        toPort: "query",
+        toPort: "name",
         artifactType: "scalar.text",
         schemaVersion: 1,
         payload: { value: "Славгород" },
       },
+      {
+        toPort: "near",
+        artifactType: "geo.point",
+        schemaVersion: 1,
+        payload: { lon: 31.0, lat: 53.4 },
+      },
     ]);
-    expect(match?.binding.configOverrides).toEqual({
-      lon: 0,
-      lat: 53.4,
-      radius_km: 15,
-    });
-    expect(match?.binding.primaryOutputTypeKey).toBe(
-      "geo.feature_collection@1",
-    );
+    expect(match?.binding.configOverrides).toEqual({});
+    expect(match?.binding.primaryOutputTypeKey).toBe("geo.place_candidates@1");
   });
 
-  it("leaves out a null coordinate and a radius the schema does not declare", () => {
-    const partial = operator(
-      "partial",
+  it("looks a record with no pin up by name when the point is optional", () => {
+    const [match] = matchingGraphNodesForSelection(
+      { kind: "geo-query", name: "Пропойск", near: null },
+      [lookup],
+      [],
+      registry(),
+    );
+    expect(match?.binding.ephemeralArtifacts.map((a) => a.toPort)).toEqual([
+      "name",
+    ]);
+  });
+
+  it("does not offer a node that requires the point when the record has none", () => {
+    const strict = lookupNode([
+      artifactInput("name", "scalar.text"),
+      artifactInput("near", "geo.point"),
+    ]);
+    expect(
+      matchingGraphNodesForSelection(
+        { kind: "geo-query", name: "Пропойск", near: null },
+        [strict],
+        [],
+        registry(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not offer a text node without a geo.point input, whatever its config fields are named", () => {
+    const named = operator(
+      "named",
       nodeSpecFixture({
         operator_id: "geo.place_lookup",
         title: "GeoNames lookup",
@@ -582,43 +606,45 @@ describe("geo-query", () => {
         outputs: [artifactOutput("places", "geo.feature_collection")],
         config_schema: {
           type: "object",
-          properties: { lon: { type: "number" }, lat: { type: "number" } },
-        },
-      }),
-    );
-    const [match] = matchingGraphNodesForSelection(
-      {
-        kind: "geo-query",
-        queryText: "Пропойск",
-        lon: 31.4,
-        lat: null,
-        radiusKm: 12,
-      },
-      [partial],
-      [],
-      registry(),
-    );
-    expect(match?.binding.configOverrides).toEqual({ lon: 31.4 });
-  });
-
-  it("does not match a node that only shares the lookup title", () => {
-    const table = operator(
-      "table",
-      nodeSpecFixture({
-        operator_id: "table.filter",
-        title: "GeoNames lookup",
-        inputs: [artifactInput("rows", "table.data")],
-        outputs: [artifactOutput("rows", "table.data")],
-        config_schema: {
-          type: "object",
-          properties: { lon: {}, lat: {}, radius_km: {} },
+          properties: {
+            lon: { type: "number" },
+            lat: { type: "number" },
+            radius_km: { type: "number" },
+          },
         },
       }),
     );
     expect(
       matchingGraphNodesForSelection(
-        { kind: "geo-query", queryText: "Славгород", lon: 1, lat: 2 },
-        [table],
+        { kind: "geo-query", name: "Славгород", near },
+        [named],
+        [],
+        registry(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not guess between two text inputs or two point inputs", () => {
+    const twoNames = lookupNode(
+      [
+        artifactInput("name", "scalar.text"),
+        artifactInput("alias", "scalar.text"),
+        artifactInput("near", "geo.point"),
+      ],
+      "two-names",
+    );
+    const twoPoints = lookupNode(
+      [
+        artifactInput("name", "scalar.text"),
+        artifactInput("near", "geo.point"),
+        artifactInput("also_near", "geo.point"),
+      ],
+      "two-points",
+    );
+    expect(
+      matchingGraphNodesForSelection(
+        { kind: "geo-query", name: "Славгород", near },
+        [twoNames, twoPoints],
         [],
         registry(),
       ),

@@ -3,8 +3,11 @@
  * live call would hand them.
  *
  * A match is a port artifact type plus the config fields that selection fills.
- * The node's title is the menu label. React, the DOM, and fetch stay out of
- * this module: the pane turns a plan into a call.
+ * A place lookup is matched by port types alone: the name goes to the node's
+ * one `scalar.text` input and the pin to its one `geo.point` input, so no
+ * config field has to carry a particular name. The node's title is the menu
+ * label. React, the DOM, and fetch stay out of this module: the pane turns a
+ * plan into a call.
  */
 import type {
   ArtifactConversionSpec,
@@ -55,11 +58,10 @@ export type PaneSelection =
       readonly regionCount: number;
     }
   | {
+      /** A place to look up: its name, and where the record puts it. */
       readonly kind: "geo-query";
-      readonly queryText: string;
-      readonly lon?: number | null;
-      readonly lat?: number | null;
-      readonly radiusKm?: number | null;
+      readonly name: string;
+      readonly near: { readonly lon: number; readonly lat: number } | null;
     }
   | { readonly kind: "artifact-value"; readonly ref: ArtifactRef };
 
@@ -118,6 +120,13 @@ const TIFF_TEXT_REGIONS: ArtifactTypeKey = {
   schema_version: 1,
 };
 const SCALAR_TEXT: ArtifactTypeKey = { id: "scalar.text", schema_version: 1 };
+/** The gis plugin's `geo.point@1`: `{lon, lat}` in WGS84. */
+const GEO_POINT: ArtifactTypeKey = { id: "geo.point", schema_version: 1 };
+/** What a place lookup answers with; `parsePlaceCandidatesPayload` reads it. */
+export const GEO_PLACE_CANDIDATES: ArtifactTypeKey = {
+  id: "geo.place_candidates",
+  schema_version: 1,
+};
 
 const WINDOW_CONFIG_FIELDS = ["page", "col", "row", "width", "height"] as const;
 
@@ -145,10 +154,6 @@ function hasEveryField(
   names: readonly string[],
 ): boolean {
   return names.every((name) => fields.has(name));
-}
-
-function presentNumber(value: number | null | undefined): value is number {
-  return typeof value === "number" && Number.isFinite(value);
 }
 
 interface Acceptance {
@@ -269,6 +274,29 @@ function firstAcceptingInput(
   return null;
 }
 
+/**
+ * The node's one input that takes `offered`, leaving out `except`. Two such
+ * inputs are ambiguous, so neither is chosen and the node is not offered.
+ */
+function soleAcceptingInput(
+  node: WorkflowNode,
+  offered: ArtifactTypeKey,
+  conversions: readonly ArtifactConversionSpec[],
+  except: string | null = null,
+): { readonly port: Port; readonly acceptance: Acceptance } | null {
+  const bindings = node.data.artifactTypeBindings;
+  let found: { readonly port: Port; readonly acceptance: Acceptance } | null =
+    null;
+  for (const port of node.data.spec.inputs) {
+    if (port.kind !== "artifact" || port.name === except) continue;
+    const acceptance = acceptanceFor(port, offered, bindings, conversions);
+    if (!acceptance) continue;
+    if (found) return null;
+    found = { port, acceptance };
+  }
+  return found;
+}
+
 function primaryOutput(node: WorkflowNode): {
   readonly primaryOutputPort: string;
   readonly primaryOutputTypeKey: string | null;
@@ -348,39 +376,48 @@ function planForRegions(
   };
 }
 
-function textPayload(queryText: string): Record<string, unknown> {
-  return { value: queryText };
-}
-
+/**
+ * A place lookup is a node with one `geo.point` input and one `scalar.text`
+ * input. A record with no pin can still be looked up by name, unless the node
+ * requires the point.
+ */
 function planForGeoQuery(
   selection: Extract<PaneSelection, { kind: "geo-query" }>,
   node: WorkflowNode,
   conversions: readonly ArtifactConversionSpec[],
 ): ToolInvocationPlan | null {
-  const match = firstAcceptingInput(node, SCALAR_TEXT, conversions);
-  if (!match) return null;
-  const fields = configFields(node.data.spec);
-  const configOverrides: Record<string, unknown> = {};
-  if (presentNumber(selection.lon) && fields.has("lon")) {
-    configOverrides.lon = selection.lon;
-  }
-  if (presentNumber(selection.lat) && fields.has("lat")) {
-    configOverrides.lat = selection.lat;
-  }
-  if (presentNumber(selection.radiusKm) && fields.has("radius_km")) {
-    configOverrides.radius_km = selection.radiusKm;
+  const point = soleAcceptingInput(node, GEO_POINT, conversions);
+  if (!point) return null;
+  const name = soleAcceptingInput(
+    node,
+    SCALAR_TEXT,
+    conversions,
+    point.port.name,
+  );
+  if (!name) return null;
+  if (!selection.near && point.port.required) return null;
+  const ephemeralArtifacts = [
+    ephemeralArgument(
+      name.port.name,
+      SCALAR_TEXT,
+      { value: selection.name },
+      name.acceptance.steps,
+    ),
+  ];
+  if (selection.near) {
+    ephemeralArtifacts.push(
+      ephemeralArgument(
+        point.port.name,
+        GEO_POINT,
+        { lon: selection.near.lon, lat: selection.near.lat },
+        point.acceptance.steps,
+      ),
+    );
   }
   return {
     artifactArgs: [],
-    ephemeralArtifacts: [
-      ephemeralArgument(
-        match.port.name,
-        SCALAR_TEXT,
-        textPayload(selection.queryText),
-        match.acceptance.steps,
-      ),
-    ],
-    configOverrides,
+    ephemeralArtifacts,
+    configOverrides: {},
     ...primaryOutput(node),
   };
 }

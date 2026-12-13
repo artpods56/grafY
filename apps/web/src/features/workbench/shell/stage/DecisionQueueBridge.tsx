@@ -26,13 +26,14 @@ import {
   LiveToolRunnerMenu,
 } from "../../artifacts/presentation/LiveToolRunnerMenu";
 import { useLiveToolPayload } from "../../artifacts/presentation/pane-live-tools";
-import type {
-  PaneSelection,
-  PaneToolResultPreview,
+import {
+  GEO_PLACE_CANDIDATES,
+  type PaneSelection,
+  type PaneToolResultPreview,
 } from "../../artifacts/presentation/selection-tools";
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import {
-  parseLiveGeoCandidatesPayload,
+  parsePlaceCandidatesPayload,
   useLiveNodeTool,
 } from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
@@ -205,10 +206,10 @@ export function missingQueueInput(
 const LIVE_PIN_PREFIX = "live:";
 const NO_LIVE_PINS: readonly GeoMapCandidatePin[] = [];
 
-function isLookupArtifact(ref: ArtifactRef | null): boolean {
+function isPlaceCandidates(ref: ArtifactRef | null): boolean {
   return (
-    ref?.artifact_type === "table.data" ||
-    ref?.artifact_type === "geo.feature_collection"
+    ref?.artifact_type === GEO_PLACE_CANDIDATES.id &&
+    ref.schema_version === GEO_PLACE_CANDIDATES.schema_version
   );
 }
 
@@ -485,15 +486,17 @@ export function DecisionQueueBridge({
   ]);
 
   // --- Place-name lookup run on the record in hand ---------------------------
+  // The record's name and its pin as it stands now, moved or not. A lookup
+  // node takes them on its `scalar.text` and `geo.point` inputs.
   const lookupSelection = React.useMemo<PaneSelection | null>(() => {
     if (!liveGraph || !activeItem) return null;
-    if (activeItem.title.trim().length === 0) return null;
+    const name = activeItem.title.trim();
+    if (name.length === 0) return null;
+    const { effectiveLon: lon, effectiveLat: lat } = activeItem;
     return {
       kind: "geo-query",
-      queryText: activeItem.title,
-      lon: activeItem.effectiveLon,
-      lat: activeItem.effectiveLat,
-      radiusKm: null,
+      name,
+      near: lon !== null && lat !== null ? { lon, lat } : null,
     };
   }, [activeItem, liveGraph]);
 
@@ -520,16 +523,17 @@ export function DecisionQueueBridge({
   } = liveTool;
   const lookupPayload = useLiveToolPayload(
     workspaceId,
-    lookupResult && isLookupArtifact(lookupResult.primaryRef)
+    lookupResult && isPlaceCandidates(lookupResult.primaryRef)
       ? lookupResult
       : null,
   );
   const livePins = React.useMemo(() => {
     const payload = lookupPayload?.payload;
     if (!lookupResult || !payload) return NO_LIVE_PINS;
-    return parseLiveGeoCandidatesPayload(payload, lookupResult.tool.title).map(
-      (pin) => ({ ...pin, id: `${LIVE_PIN_PREFIX}${pin.id}` }),
-    );
+    return parsePlaceCandidatesPayload(payload).map((pin) => ({
+      ...pin,
+      id: `${LIVE_PIN_PREFIX}${pin.id}`,
+    }));
   }, [lookupPayload, lookupResult]);
 
   const mapEditOverlay = React.useMemo(
