@@ -337,6 +337,7 @@ afterEach(() => {
   }
   document.body.replaceChildren();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
@@ -358,6 +359,45 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
       artifactId: "items-1",
       items: [{ kind: "row", index: 0 }],
     });
+  });
+
+  it("folds the review bar into a wide pane's header, keys and all", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 1600,
+    } as DOMRect);
+    mockArtifacts();
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+
+    const bar = container.querySelector(
+      "header [data-pane-slot='header-fold'] [data-table-review-bar]",
+    );
+    expect(bar?.getAttribute("data-placement")).toBe("header");
+    // No second row between the pane header and the column headers.
+    expect(container.querySelector("[data-pane-slot='sub-header']")).toBeNull();
+    expect(bar?.querySelector("[data-decision-approve-next]")).not.toBeNull();
+    expect(bar?.querySelector("[data-decision-reject]")).not.toBeNull();
+
+    await press(window, { key: "j" });
+    expect(positionLabel(container)).toBe("2 / 2");
+  });
+
+  it("keeps the review bar on its own row in a narrow pane", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 900,
+    } as DOMRect);
+    mockArtifacts();
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+
+    expect(
+      container.querySelector("[data-pane-slot='header-fold']"),
+    ).toBeNull();
+    expect(
+      container
+        .querySelector("[data-pane-slot='sub-header'] [data-table-review-bar]")
+        ?.getAttribute("data-placement"),
+    ).toBe("row");
   });
 
   it("pages rows with J and K and updates published lineage selection", async () => {

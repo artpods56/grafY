@@ -4,6 +4,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { PaneSubHeaderPlacementContext } from "../../artifacts/presentation/pane-chrome-context";
 import type { DecisionQueueItem } from "./decision-queue-model";
 import {
   DecisionQueueBanners,
@@ -256,6 +257,114 @@ describe("TableReviewBar", () => {
     });
     expect(onDiscardDraft).toHaveBeenCalledTimes(1);
     expect(onRevert).not.toHaveBeenCalled();
+  });
+
+  it("keeps every control on one line once folded into the pane header", () => {
+    const props = barProps({
+      dirtyCount: 2,
+      activeItem: {
+        ...SAMPLE_ITEM,
+        decision: {
+          key: "G-17",
+          status: "approved",
+          pickedCandidate: null,
+          lon: null,
+          lat: null,
+          note: "Checked the parish register",
+          fieldOverrides: {},
+          basedOnHash: "h1",
+          dirty: false,
+        },
+      },
+    });
+    const container = mount(
+      <PaneSubHeaderPlacementContext.Provider value="header">
+        <TableReviewBar {...props} />
+      </PaneSubHeaderPlacementContext.Provider>,
+    );
+    const bar = container.querySelector("[data-table-review-bar]");
+    expect(bar?.getAttribute("data-placement")).toBe("header");
+    // The filter is a select, not a row of buttons.
+    expect(container.querySelector("[data-decision-filter]")).toBeNull();
+    expect(
+      container.querySelector("[aria-label='Filter queue'][role='combobox']"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector("input[aria-label='Filter review rows']"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector("[data-decision-position]")?.textContent,
+    ).toBe("1 / 3");
+    // Note and Reset become icons and keep their names.
+    expect(
+      container
+        .querySelector("[data-decision-note-trigger]")
+        ?.getAttribute("aria-label"),
+    ).toBe("Note (has text)");
+    const reset = container.querySelector<HTMLButtonElement>(
+      "[data-decision-revert]",
+    );
+    expect(reset?.getAttribute("aria-label")).toBe(
+      "Reset this row back to Pending",
+    );
+    expect(reset?.textContent).toBe("");
+    // Approve & next stays the one primary button, beside Reject and Save.
+    expect(
+      container.querySelector("[data-decision-approve-next]")?.textContent,
+    ).toBe("Approve & next");
+    expect(container.querySelector("[data-decision-reject]")).not.toBeNull();
+    expect(
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("2 unsaved");
+
+    React.act(() => {
+      reset?.click();
+      container
+        .querySelector<HTMLButtonElement>("[data-decision-approve-next]")
+        ?.click();
+      container
+        .querySelector<HTMLButtonElement>("[data-decision-save]")
+        ?.click();
+    });
+    expect(props.onRevert).toHaveBeenCalledTimes(1);
+    expect(props.onApproveAndNext).toHaveBeenCalledTimes(1);
+    expect(props.onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads as a row of its own outside a folding pane", () => {
+    const container = mount(<TableReviewBar {...barProps()} />);
+    expect(
+      container
+        .querySelector("[data-table-review-bar]")
+        ?.getAttribute("data-placement"),
+    ).toBe("row");
+    expect(
+      container.querySelector("[data-decision-note-trigger]")?.textContent,
+    ).toBe("Note");
+  });
+
+  it("shows the review-complete summary in the pane header too", () => {
+    const counts = { pending: 0, verified: 5, rejected: 1, newData: 0, all: 6 };
+    const container = mount(
+      <PaneSubHeaderPlacementContext.Provider value="header">
+        <TableReviewBar
+          {...barProps({
+            counts,
+            index: -1,
+            total: 0,
+            activeItem: null,
+            dirtyCount: 1,
+          })}
+        />
+      </PaneSubHeaderPlacementContext.Provider>,
+    );
+    const summary = container.querySelector("[data-decision-complete]");
+    expect(summary?.textContent).toContain("Review complete");
+    expect(summary?.textContent).toContain("5 verified");
+    expect(container.querySelector("[data-decision-approve-next]")).toBeNull();
+    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
+      "Save",
+    );
   });
 
   it("renders banners for save error, conflict, new data, and orphans", () => {

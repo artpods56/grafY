@@ -50,7 +50,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
   A grid nested per split remounts them.
 - Inside `PaneShell`, a viewer publishes chrome with `usePaneChrome`
   (`artifacts/presentation/pane-chrome-context.tsx`) into `headerTools`,
-  `subHeader`, `toolRail`, `inspector`, and `viewportBar`. On a canvas card
+  `subHeader`, `toolRail`, `inspector`, and `viewportBar`. A `subHeader` with
+  a `subHeaderFoldWidth` moves up into the header in a pane that wide (ADR
+  0030); moving there remounts the strip. On a canvas card
   there is no pane, so `usePaneChrome` returns `false` and the viewer keeps
   its card controls.
 - `artifacts/presentation/metadata.ts` imports no React and no DOM.

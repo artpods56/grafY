@@ -712,6 +712,34 @@ describe("StagePaneHost", () => {
     expect(container.querySelector("[data-live-tool-bar]")).toBeNull();
   });
 
+  it("keeps a live-tool result on its own row even in a wide pane", async () => {
+    // Only the review bar folds into the header: this line names no fold width.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 1800,
+    } as DOMRect);
+    api.callNodeTool.mockResolvedValue({
+      fingerprint: "fp-1",
+      outputs: { transcript: liveOutput },
+    });
+    const container = renderHost(
+      { kind: "artifact", ref: fileRef, title: "Register" },
+      liveData(),
+      [cardOption],
+    );
+    await click(container, "Transcribe pages");
+    await settle(() =>
+      Boolean(container.querySelector("[data-live-tool-bar='preview']")),
+    );
+    expect(
+      container.querySelector(
+        "[data-pane-slot='sub-header'] [data-live-tool-bar]",
+      ),
+    ).not.toBeNull();
+    expect(
+      container.querySelector("[data-pane-slot='header-fold']"),
+    ).toBeNull();
+  });
+
   it("offers nothing when no Graph step takes the pane's artifact", () => {
     const container = renderHost(
       { kind: "artifact", ref: fileRef, title: "Register" },

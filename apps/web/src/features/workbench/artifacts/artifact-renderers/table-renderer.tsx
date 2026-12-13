@@ -601,6 +601,7 @@ function TableArtifactRendererState({
       pageSize !== DEFAULT_TABLE_PAGE_SIZE;
     return {
       subHeader: review?.subHeader,
+      subHeaderFoldWidth: review?.subHeaderFoldWidth,
       headerTools: (
         <>
           {review?.extraHeaderTools}
@@ -724,6 +725,7 @@ function TableArtifactRendererState({
     requestedCellView,
     review?.extraHeaderTools,
     review?.subHeader,
+    review?.subHeaderFoldWidth,
     selectedCell,
     selectedColumnIds,
     tableSchema,

@@ -23,6 +23,8 @@ export interface TableReviewOverlay {
   readonly visibleRowIndices: readonly number[] | null;
   readonly rowBySourceIndex: ReadonlyMap<number, TableReviewRowOverlay>;
   readonly subHeader: React.ReactNode;
+  /** The pane width from which `subHeader` folds into the pane header. */
+  readonly subHeaderFoldWidth?: number;
   readonly extraHeaderTools?: React.ReactNode;
   readonly banners?: React.ReactNode;
   readonly emptyMessage?: string;

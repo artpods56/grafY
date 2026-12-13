@@ -58,6 +58,7 @@ import {
   MissingKeyColumnPrompt,
   TableReviewBar,
 } from "./TableReviewBar";
+import { reviewBarFoldWidth } from "./review-bar-fold";
 import {
   useDecisionQueueSession,
   type DecisionOriginInput,
@@ -761,6 +762,12 @@ export function DecisionQueueBridge({
     visibleRowIndices,
     rowBySourceIndex,
     subHeader: reviewBar,
+    subHeaderFoldWidth:
+      reviewBarFoldWidth({
+        compact,
+        canEdit,
+        openMapBeside: openMapBeside !== undefined,
+      }) ?? undefined,
     extraHeaderTools,
     banners: paneBanners,
     emptyMessage: emptyFilterMessage(session.filter, session.searchQuery),

@@ -33,6 +33,20 @@ function mergePaneChromeParts(
   const subHeaders = present
     .map((part) => part.subHeader)
     .filter((node) => node != null);
+  // The strips fold together or not at all: every part that has one must
+  // allow it, and the widest need wins.
+  let subHeaderFoldWidth: number | undefined;
+  for (const part of present) {
+    if (part.subHeader == null) continue;
+    if (part.subHeaderFoldWidth == null) {
+      subHeaderFoldWidth = undefined;
+      break;
+    }
+    subHeaderFoldWidth = Math.max(
+      subHeaderFoldWidth ?? 0,
+      part.subHeaderFoldWidth,
+    );
+  }
   const toolRail = present.flatMap((part) => part.toolRail ?? []);
   const menuItems = present.flatMap((part) => part.menuItems ?? []);
   let inspector: PaneChromeSlots["inspector"];
@@ -54,6 +68,7 @@ function mergePaneChromeParts(
         : subHeaders.length === 1
           ? subHeaders[0]
           : React.createElement(React.Fragment, null, ...subHeaders),
+    subHeaderFoldWidth,
     menuItems: menuItems.length > 0 ? menuItems : undefined,
     toolRail: toolRail.length > 0 ? toolRail : undefined,
     inspector: inspector ?? null,
@@ -136,10 +151,25 @@ export function usePaneChrome(slots: PaneChromeSlots | null): boolean {
   return host !== null;
 }
 
+/** Where `PaneShell` draws the sub-header strip: up in its header, or on a row below. */
+export type PaneSubHeaderPlacement = "header" | "row";
+
+export const PaneSubHeaderPlacementContext =
+  React.createContext<PaneSubHeaderPlacement>("row");
+
+/**
+ * Where the strip calling it is drawn. A strip folded into the header drops its
+ * own padding and border and keeps to one line; outside a pane it reads `row`.
+ */
+export function usePaneSubHeaderPlacement(): PaneSubHeaderPlacement {
+  return React.useContext(PaneSubHeaderPlacementContext);
+}
+
 const SLOT_KEYS = [
   "headerTools",
   "menuItems",
   "subHeader",
+  "subHeaderFoldWidth",
   "toolRail",
   "inspector",
   "viewportBar",

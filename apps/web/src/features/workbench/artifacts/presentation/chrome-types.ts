@@ -97,6 +97,12 @@ export interface PaneChromeSlots {
   menuItems?: readonly PaneMenuItem[];
   /** A strip under the header: a notice, a reading bar, a mode hint. */
   subHeader?: React.ReactNode;
+  /**
+   * The pane width, in px, from which `subHeader` moves up into the header after
+   * the title instead of taking a row of its own. Without it the strip always
+   * keeps its row. `usePaneSubHeaderPlacement` tells the strip where it is.
+   */
+  subHeaderFoldWidth?: number;
   toolRail?: readonly PaneToolGroup[];
   inspector?: PaneInspectorModel | null;
   viewportBar?: PaneViewportBarModel | null;

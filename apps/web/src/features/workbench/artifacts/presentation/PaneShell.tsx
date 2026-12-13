@@ -8,7 +8,11 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { PaneChromeSlots } from "./chrome-types";
-import { PaneChromeProvider, samePaneChromeSlots } from "./pane-chrome-context";
+import {
+  PaneChromeProvider,
+  PaneSubHeaderPlacementContext,
+  samePaneChromeSlots,
+} from "./pane-chrome-context";
 import { PaneInspectorDrawer } from "./PaneInspectorDrawer";
 import { PaneToolRail } from "./PaneToolRail";
 import { PaneViewportBar } from "./PaneViewportBar";
@@ -55,6 +59,21 @@ export const s = stylex.create({
    */
   headActive: {
     boxShadow: `inset 0 2px 0 0 ${tokens.colorAccent}`,
+    color: tokens.colorText,
+  },
+  /** With the sub-header folded in, the strip takes the stretch, not the title. */
+  leadingFolded: {
+    flex: "0 1 auto",
+    minWidth: 80,
+  },
+  /** The sub-header strip drawn inside the header row. */
+  fold: {
+    display: "flex",
+    alignItems: "center",
+    flex: "1 1 auto",
+    minWidth: 0,
+    height: "100%",
+    fontSize: tokens.fontSizeXs,
     color: tokens.colorText,
   },
   /** The empty stretch of a draggable header says it can be picked up. */
@@ -154,6 +173,38 @@ export const s = stylex.create({
     overflow: "hidden",
   },
 });
+
+/** `useLayoutEffect` in the browser, so a fold lands before paint; `useEffect` on the server. */
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
+/**
+ * The pane's border-box width, followed while `enabled`; `null` before the first
+ * measure and while disabled. A pane's width is set by its split, not by what its
+ * header holds, so folding the sub-header in or out never feeds back into it.
+ */
+function usePaneWidth(
+  ref: React.RefObject<HTMLElement | null>,
+  enabled: boolean,
+): number | null {
+  const [width, setWidth] = React.useState<number | null>(null);
+  useIsomorphicLayoutEffect(() => {
+    const element = ref.current;
+    if (!enabled || !element) {
+      setWidth(null);
+      return;
+    }
+    setWidth(element.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) setWidth(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, enabled]);
+  return width;
+}
 
 /** The keys a workbench `window` listener deletes or toggles with. */
 const DESTRUCTIVE_KEYS = new Set(["Backspace", "Delete"]);
@@ -272,10 +323,16 @@ export function PaneShell({
     headerTools,
     menuItems,
     subHeader,
+    subHeaderFoldWidth,
     toolRail,
     inspector,
     viewportBar,
   } = slots;
+  const paneRef = React.useRef<HTMLElement>(null);
+  const canFold = subHeader != null && subHeaderFoldWidth != null;
+  const paneWidth = usePaneWidth(paneRef, canFold);
+  const folded =
+    canFold && paneWidth !== null && paneWidth >= subHeaderFoldWidth;
   const windowActions = paneWindowControls(
     {
       maximized,
@@ -300,6 +357,7 @@ export function PaneShell({
 
   return (
     <section
+      ref={paneRef}
       role="region"
       aria-label={ariaLabel}
       data-pane-id={paneId}
@@ -318,7 +376,7 @@ export function PaneShell({
           onHeaderDragStart !== undefined && s.headDraggable,
         )}
       >
-        <div {...stylex.props(s.leading)}>
+        <div {...stylex.props(s.leading, folded && s.leadingFolded)}>
           {onHeaderDragStart ? (
             <span
               data-pane-drag-handle=""
@@ -334,6 +392,13 @@ export function PaneShell({
             <span {...stylex.props(s.meta)}>{headerMeta}</span>
           ) : null}
         </div>
+        {folded ? (
+          <div data-pane-slot="header-fold" {...stylex.props(s.fold)}>
+            <PaneSubHeaderPlacementContext.Provider value="header">
+              {subHeader}
+            </PaneSubHeaderPlacementContext.Provider>
+          </div>
+        ) : null}
         {hasTools ? (
           <div data-pane-slot="header-tools" {...stylex.props(s.tools)}>
             {headerTools}
@@ -348,7 +413,7 @@ export function PaneShell({
           </div>
         ) : null}
       </header>
-      {subHeader != null ? (
+      {subHeader != null && !folded ? (
         <div
           data-pane-slot="sub-header"
           onKeyDown={isolateChromeKeys}
