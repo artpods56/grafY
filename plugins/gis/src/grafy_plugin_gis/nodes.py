@@ -56,9 +56,15 @@ from shapely import (
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import transform
 
-from grafy_plugin_gis.artifacts import GEO_MAP_DOCUMENT, GEO_MAP_LAYER
+from grafy_plugin_gis.artifacts import (
+    GEO_MAP_DOCUMENT,
+    GEO_MAP_LAYER,
+    GEO_PLACE_CANDIDATES,
+    GEO_POINT,
+)
 from grafy_plugin_gis.declaration import GIS
 from grafy_plugin_gis.persistence import feature_collection_artifact
+from grafy_plugin_gis.place_contracts import GeoPlaceCandidates, GeoPoint
 from grafy_core.spatial_contracts import (
     MAX_RASTER_MOSAIC_SOURCES,
     BasemapKind,
@@ -93,6 +99,8 @@ _HANDLE_READ_LIMIT = 256 * 1024 * 1024
 GIS.register(feature_collection_artifact())
 GIS.register(inline_model_artifact(GEO_MAP_LAYER, GeoMapLayer))
 GIS.register(inline_model_artifact(GEO_MAP_DOCUMENT, GeoMapDocument))
+GIS.register(inline_model_artifact(GEO_POINT, GeoPoint))
+GIS.register(inline_model_artifact(GEO_PLACE_CANDIDATES, GeoPlaceCandidates))
 
 _parse_wkt = cast(Callable[[str], BaseGeometry], from_wkt)
 _parse_geojson = cast(Callable[[str], BaseGeometry], from_geojson)
@@ -461,7 +469,9 @@ class TableToGeoFeaturesNode(
             features.append(feature)
 
         try:
-            collection = GeoFeatureCollection.from_features(features, config.source_name)
+            collection = GeoFeatureCollection.from_features(
+                features, config.source_name
+            )
         except ValueError as exc:
             raise TableToGeoFeaturesError(
                 f"Converted table contains invalid WGS84 geometry: {exc}"

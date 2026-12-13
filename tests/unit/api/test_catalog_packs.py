@@ -70,7 +70,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
     registry = build_application_registry()
     overrides = CatalogOverrides()
     policy = CatalogPolicy(registry, overrides)
-    assert len(registry.nodes) == 64
+    assert len(registry.nodes) == 65
     assert policy.default_workspace_pack_slugs == ("essentials", "document_ocr", "ai")
     assert [
         (p.definition.slug, p.operator_count, p.provider_count) for p in policy.packs
@@ -78,7 +78,7 @@ def test_pack_definitions_cover_the_registry_and_validate_references() -> None:
         ("essentials", 9, 0),
         ("document_ocr", 3, 3),
         ("ai", 4, 1),
-        ("maps", 9, 0),
+        ("maps", 10, 0),
         ("map_toponyms", 13, 4),
         ("label_studio", 2, 0),
         ("subgraphs", 2, 0),
@@ -238,7 +238,7 @@ def test_pack_subscriptions_change_discovery_without_omitting_nodes(
             return {node["operator_id"]: node for node in response.json()["nodes"]}
 
         before = get_nodes()
-        assert len(before) == 64
+        assert len(before) == 65
         assert before["text.input"]["task_slugs"] == [
             "extract_structured",
             "reuse_graphs",

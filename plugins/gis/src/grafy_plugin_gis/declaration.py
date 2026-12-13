@@ -1,3 +1,4 @@
+from grafy_core.artifact_contracts import TEXT_VALUE
 from grafy_core.contracts.eval import GeoPointScorer
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.eval_contracts import EVAL_ITEM_RESULT
@@ -9,9 +10,13 @@ from grafy_core.table_contracts import TABLE_DATA
 GIS = Plugin(
     slug="external.gis",
     title="Maps",
-    capabilities=(PluginRuntimeCapability.NETWORK_EGRESS,),
+    capabilities=(
+        PluginRuntimeCapability.NETWORK_EGRESS,
+        PluginRuntimeCapability.NODE_SECRETS,
+    ),
 )
 GIS.register_artifact_type_dependency(TABLE_DATA)
+GIS.register_artifact_type_dependency(TEXT_VALUE)
 GIS.register_artifact_type_dependency(GEOJSON_FILE)
 GIS.register_artifact_type_dependency(JSON_FILE)
 GIS.register_artifact_type_dependency(TIFF_FILE)
