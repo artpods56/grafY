@@ -4,6 +4,7 @@ import * as React from "react";
 import useSWR, { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
 
+import { useLiveToolCredentials } from "../artifacts/presentation/useLiveToolCredentials";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
 import {
   selectionLinkCapability,
@@ -166,6 +167,7 @@ import {
 import {
   GRAPH_INPUT_OPERATOR_ID,
   GRAPH_OUTPUT_OPERATOR_ID,
+  isProjectGraphCallSpec,
 } from "../authoring/project-graphs";
 import {
   isServiceProviderNode,
@@ -875,7 +877,9 @@ function WorkbenchBody({
     ) => applySyncModesRef.current(syncModes),
     [],
   );
+  const projectGraphs = projectRoom.head?.document.graphs;
   const stageSession = useStageSession({
+    projectGraphs,
     knownNodeIds,
     knownCardIds,
     graphReady: documentLoaded,
@@ -1396,7 +1400,13 @@ function WorkbenchBody({
     () =>
       new Set(
         nodes
-          .filter((node) => isExpensiveStep(node.data.spec.inputs))
+          .filter(
+            (node) =>
+              isProjectGraphCallSpec(node.data.spec) ||
+              isExpensiveStep(node.data.spec.inputs, {
+                hasHttpEgress: node.data.spec.has_http_egress,
+              }),
+          )
           .map((node) => node.id),
       ),
     [nodes],
@@ -2614,12 +2624,27 @@ function WorkbenchBody({
       : []),
   ];
 
-  const stageOptions = stageSourceOptions({
-    nodes,
-    edges,
-    viewers: artifactViewers.nodes,
-    origins: authoredDocument.origins,
-  });
+  const stageOptions = React.useMemo(
+    () =>
+      stageSourceOptions({
+        graphId: openGraphId,
+        projectGraphs,
+        registry,
+        nodes,
+        edges,
+        viewers: artifactViewers.nodes,
+        origins: authoredDocument.origins,
+      }),
+    [
+      openGraphId,
+      projectGraphs,
+      registry,
+      nodes,
+      edges,
+      artifactViewers.nodes,
+      authoredDocument.origins,
+    ],
+  );
   // Stable identities, because a pane remembers its live tool calls by them: a
   // new function every render would re-match every Graph node on every room tick.
   const { splitPane, setPaneSource } = stageSession;
@@ -2810,10 +2835,10 @@ function WorkbenchBody({
       stageView,
     ],
   );
-  const openMapPaneInStage = React.useMemo(() => {
-    if (!stageView) return null;
+  const openMapPanes = React.useMemo(() => {
+    if (!stageView) return [];
     const artifactTypes = registry?.artifact_types ?? [];
-    const mapPane = Object.values(stageView.panes).find((pane) =>
+    return Object.values(stageView.panes).filter((pane) =>
       isMapPaneSource(pane.source, {
         nodes,
         viewers: artifactViewers.nodes,
@@ -2821,7 +2846,6 @@ function WorkbenchBody({
         artifactTypes,
       }),
     );
-    return mapPane?.source ?? null;
   }, [
     artifactViewers.edges,
     artifactViewers.nodes,
@@ -2829,6 +2853,7 @@ function WorkbenchBody({
     registry?.artifact_types,
     stageView,
   ]);
+  const openMapPaneInStage = openMapPanes[0]?.source ?? null;
   const setStagePaneSource = React.useCallback(
     (paneId: string, source: PaneSource) => {
       if (
@@ -3011,7 +3036,23 @@ function WorkbenchBody({
       workspaceId,
     ],
   );
+  const { secretStatusesRevision, secretStatusesByGraph } =
+    useLiveToolCredentials({
+      workspaceId,
+      projectId,
+      graphId: openGraphId,
+      projectGraphs,
+      registry: registry ?? null,
+      credentials,
+      nodeSecretStatuses,
+      active: !!decisionQueueNodeId,
+      sequence: projectRoom.head?.collaboration_sequence,
+    });
   const stagePaneData: StagePaneData = {
+    projectGraphs,
+    secretStatusesRevision,
+    secretStatusesByGraph,
+    onUpdateLiveToolSource: stageSession.patchLiveToolSource,
     workspaceId,
     projectId,
     graphId: openGraphId,
@@ -3059,6 +3100,9 @@ function WorkbenchBody({
   // the answer in itself, so it takes the Graph without a pane callback.
   const liveToolGraph: PaneLiveToolGraph = React.useMemo(
     () => ({
+      projectGraphs,
+      secretStatusesRevision,
+      secretStatusesByGraph,
       projectId,
       graphId: openGraphId,
       nodes,
@@ -3066,7 +3110,18 @@ function WorkbenchBody({
       registry: registry ?? null,
       canStartRun: canStartRun && !running,
     }),
-    [canStartRun, edges, nodes, openGraphId, projectId, registry, running],
+    [
+      canStartRun,
+      edges,
+      nodes,
+      openGraphId,
+      projectId,
+      registry,
+      running,
+      projectGraphs,
+      secretStatusesRevision,
+      secretStatusesByGraph,
+    ],
   );
   const openSources = stageView
     ? Object.values(stageView.panes).map((pane) => pane.source)
@@ -3106,7 +3161,9 @@ function WorkbenchBody({
       decisionQueueNodeId,
       nodes.map((node) => ({
         id: node.id,
-        hasRequiredServiceInput: expensiveSteps.has(node.id),
+        hasRequiredServiceInput: isExpensiveStep(node.data.spec.inputs),
+        hasHttpEgress: node.data.spec.has_http_egress !== false,
+        callsGraph: isProjectGraphCallSpec(node.data.spec),
       })),
       edges.map((edge) => ({
         source: edge.source,
@@ -3114,7 +3171,7 @@ function WorkbenchBody({
         enabled: edge.data?.enabled,
       })),
     );
-  }, [decisionQueueNodeId, edges, expensiveSteps, nodes]);
+  }, [decisionQueueNodeId, edges, nodes]);
   const pendingDecisionRefreshRef = React.useRef<{
     readonly nodeId: string;
     readonly targets: readonly string[];
@@ -3123,7 +3180,10 @@ function WorkbenchBody({
   React.useEffect(() => {
     const pending = pendingDecisionRefreshRef.current;
     if (!pending) return;
-    if (pending.nodeId !== decisionQueueNodeId) {
+    if (
+      pending.nodeId !== decisionQueueNodeId ||
+      !decisionDownstream?.allCheap
+    ) {
       pendingDecisionRefreshRef.current = null;
       return;
     }
@@ -3135,6 +3195,7 @@ function WorkbenchBody({
   }, [
     canRunSavedGraph,
     decisionQueueNodeId,
+    decisionDownstream,
     decisionSaveEpoch,
     projectRoom.hasPendingCommands,
     runWorkflow,
@@ -3213,6 +3274,8 @@ function WorkbenchBody({
           companionMapSource={decisionQueueCompanionMap}
           hasOpenMapPane={openMapPaneInStage !== null}
           liveGraph={liveToolGraph}
+          mapPaneIds={openMapPanes.map((pane) => pane.id)}
+          onUpdateLiveToolSource={stageSession.patchLiveToolSource}
           onPublishLineageSelection={stageLineage.publishSelection}
           incomingLineageRowIndex={decisionIncomingRowIndex}
           incomingLineageKey={decisionIncomingKey}

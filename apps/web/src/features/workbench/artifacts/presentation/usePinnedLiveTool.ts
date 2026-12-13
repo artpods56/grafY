@@ -2,10 +2,7 @@
  * The one React adapter for `pinnedLiveToolReducer`: it feeds the reducer the
  * pinned tool and the record in hand, and runs the effects it declares.
  *
- * `invoke` finds the pinned node among the tools the record's selection
- * matches (`matchingGraphNodesForSelection`, so a place lookup gets the name
- * on its `scalar.text` input and the pin on its `geo.point` input), calls it
- * through `callMatchedTool`, and reads the `geo.place_candidates@1` answer.
+ * `invoke` calls the matched node or Graph and reads its place candidates.
  * `cancel` aborts that request's controller. Everything about which answer
  * still counts stays in the reducer.
  */
@@ -30,7 +27,11 @@ import {
   parsePlaceCandidates,
   type PlaceCandidateRow,
 } from "./place-candidates-model";
-import { matchingGraphNodesForSelection } from "./selection-tools";
+import {
+  liveToolTitle,
+  matchingProjectToolsForSelection,
+  toolKey,
+} from "./selection-tools";
 import type { PaneLiveToolGraph } from "./types";
 import {
   abortLike,
@@ -45,6 +46,11 @@ export interface UsePinnedLiveToolInput {
   readonly graph: PaneLiveToolGraph | null;
   /** The node pinned to the pane, or `null` when no pane pins one. */
   readonly toolNodeId: string | null;
+  readonly targetGraphId?: string | null;
+  readonly outputPort?: string | null;
+  readonly paused?: boolean;
+  readonly sourceArtifactId?: string | null;
+  readonly queryColumns?: readonly (string | null | undefined)[];
   /** The record in hand, or `null` when the review has none. */
   readonly record: PinnedToolRecord | null;
 }
@@ -58,26 +64,14 @@ export interface UsePinnedLiveToolResult {
   /** Who answered, for example `GeoNames`; `""` before an answer. */
   readonly sourceLabel: string;
   readonly retry: () => void;
+  readonly searchNow: () => void;
+  readonly manual: boolean;
+  readonly credentialStatus: "ready" | "missing" | "unknown";
   readonly hoverCandidate: (candidateId: string | null) => void;
 }
 
 const NO_ROWS: readonly PlaceCandidateRow[] = [];
 
-/** The pinned node's title as the graph names it, for every status line. */
-function toolTitleOf(
-  graph: PaneLiveToolGraph | null,
-  toolNodeId: string | null,
-): string {
-  if (!graph || !toolNodeId) return "";
-  const node = graph.nodes.find((item) => item.id === toolNodeId);
-  return node?.data.spec.title.trim() ?? "";
-}
-
-/**
- * Runs `actions` through the reducer in order and hands back the effects
- * still owed afterwards. A call started and cancelled within the same batch —
- * a new tool and a new record arriving together — is never sent.
- */
 export function reducePinnedLiveToolBatch(
   state: PinnedLiveToolState,
   actions: readonly PinnedLiveToolAction[],
@@ -110,6 +104,11 @@ export function usePinnedLiveTool({
   workspaceId,
   graph,
   toolNodeId,
+  targetGraphId,
+  outputPort,
+  paused = false,
+  sourceArtifactId,
+  queryColumns,
   record,
 }: UsePinnedLiveToolInput): UsePinnedLiveToolResult {
   const [state, setState] = React.useState<PinnedLiveToolState>(() =>
@@ -117,10 +116,32 @@ export function usePinnedLiveTool({
   );
   const stateRef = React.useRef(state);
   const controllersRef = React.useRef(new Map<number, AbortController>());
-  const contextRef = React.useRef({ workspaceId, graph });
-  React.useEffect(() => {
-    contextRef.current = { workspaceId, graph };
-  }, [graph, workspaceId]);
+  const target = React.useMemo(
+    () => ({ graphId: targetGraphId, nodeId: toolNodeId }),
+    [targetGraphId, toolNodeId],
+  );
+  const key =
+    targetGraphId || toolNodeId
+      ? toolKey(targetGraphId ?? graph?.graphId ?? "", toolNodeId)
+      : null;
+  const tool = React.useMemo(
+    () =>
+      graph?.registry && record && key
+        ? matchingProjectToolsForSelection(
+            record.selection,
+            graph,
+            graph.projectGraphs,
+            graph.registry,
+            target,
+          )[0]
+        : undefined,
+    [graph, record, key, target],
+  );
+  const manual = paused || tool?.automatic === false;
+  const contextRef = React.useRef({ workspaceId, graph, tool, outputPort });
+  React.useLayoutEffect(() => {
+    contextRef.current = { workspaceId, graph, tool, outputPort };
+  }, [graph, workspaceId, tool, outputPort]);
 
   const dispatchRef = React.useRef<
     (actions: readonly PinnedLiveToolAction[]) => void
@@ -133,7 +154,12 @@ export function usePinnedLiveTool({
       controllers.delete(effect.requestId);
       return;
     }
-    const { workspaceId: workspace, graph: openGraph } = contextRef.current;
+    const {
+      workspaceId: workspace,
+      graph: openGraph,
+      tool,
+      outputPort,
+    } = contextRef.current;
     const fail = (message: string, errorCode: string | null = null) => {
       dispatchRef.current([
         {
@@ -158,12 +184,6 @@ export function usePinnedLiveTool({
       fail("You cannot run this tool here.");
       return;
     }
-    const tool = matchingGraphNodesForSelection(
-      effect.selection,
-      openGraph.nodes,
-      openGraph.edges,
-      openGraph.registry,
-    ).find((match) => match.nodeId === effect.toolNodeId);
     if (!tool) {
       fail("This tool cannot run on this record.");
       return;
@@ -177,7 +197,12 @@ export function usePinnedLiveTool({
           workspaceId: workspace,
           projectId,
           graphId,
-          tool,
+          tool: outputPort
+            ? {
+                ...tool,
+                binding: { ...tool.binding, primaryOutputPort: outputPort },
+              }
+            : tool,
           signal: controller.signal,
         });
         const ref = result.primaryRef;
@@ -223,25 +248,38 @@ export function usePinnedLiveTool({
     },
     [runEffect],
   );
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     dispatchRef.current = dispatch;
   }, [dispatch]);
 
-  const toolTitle = toolTitleOf(graph, toolNodeId);
+  const toolTitle =
+    tool?.title ?? (graph ? liveToolTitle(graph, target) : "Live tool");
   const recordKey = record?.key ?? null;
   const recordLabel = record?.label ?? "";
-  const recordSignature = record?.signature ?? "";
+  const recordSignature = JSON.stringify([
+    workspaceId,
+    graph?.projectId,
+    graph?.graphId,
+    key,
+    tool?.configRevision,
+    graph?.secretStatusesRevision,
+    graph?.canStartRun,
+    sourceArtifactId,
+    queryColumns,
+    outputPort,
+    record?.signature,
+  ]);
   // The selection object is rebuilt on every render; its signature is its
   // identity, so the latest one is read through a ref.
   const recordRef = React.useRef(record);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     recordRef.current = record;
   }, [record]);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const current = recordRef.current;
-    const pin: PinnedLiveToolAction = toolNodeId
-      ? { type: "pin_tool", toolNodeId, toolTitle }
+    const pin: PinnedLiveToolAction = key
+      ? { type: "pin_tool", toolNodeId: key, toolTitle }
       : { type: "unpin_tool" };
     const follow: PinnedLiveToolAction = current
       ? {
@@ -249,23 +287,24 @@ export function usePinnedLiveTool({
           recordKey: current.key,
           recordLabel: current.label,
           selection: current.selection,
-          selectionSignature: current.signature,
+          selectionSignature: recordSignature,
         }
       : { type: "record_cleared" };
-    dispatch([pin, follow]);
+    dispatch([{ type: "set_paused", paused: manual }, pin, follow]);
   }, [
     dispatch,
     recordKey,
     recordLabel,
     recordSignature,
-    toolNodeId,
+    key,
+    manual,
     toolTitle,
   ]);
 
   // Unmounting ends whatever is still in flight; its answer belongs to nobody.
   // The state starts over too, so a remount (Strict Mode replays effects)
   // asks again instead of waiting on a call this cleanup aborted.
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const controllers = controllersRef.current;
     return () => {
       for (const controller of controllers.values()) controller.abort();
@@ -294,12 +333,19 @@ export function usePinnedLiveTool({
   );
   const sourceLabel = phase.kind === "ready" ? phase.candidates.source : "";
 
-  return {
-    state,
-    statusLine: formatPinnedToolStatusLine(state),
-    rows,
-    sourceLabel,
-    retry,
-    hoverCandidate,
-  };
+  const credentialStatus = tool?.credentialStatus ?? "unknown";
+  return React.useMemo(
+    () => ({
+      state,
+      statusLine: formatPinnedToolStatusLine(state),
+      rows,
+      sourceLabel,
+      retry,
+      searchNow: retry,
+      manual,
+      credentialStatus,
+      hoverCandidate,
+    }),
+    [state, rows, sourceLabel, retry, manual, credentialStatus, hoverCandidate],
+  );
 }

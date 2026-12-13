@@ -553,6 +553,65 @@ describe("live-tool pane source", () => {
     });
   }
 
+  it.each([{ targets: null }, { targets: [] }, { targets: ["pb"] }])(
+    "round-trips explicit and automatic map targets $targets",
+    ({ targets }) => {
+      for (const nodeId of [null, "lookup"]) {
+        const source = {
+          kind: "live-tool",
+          graphId: "atlas",
+          nodeId,
+          targetMapPaneIds: targets,
+          paused: true,
+          queryNameColumn: "historic",
+          queryLatColumn: "y",
+          queryLonColumn: "x",
+          outputPort: "places",
+        } as const;
+        const view = pairView({
+          panes: { pa: { id: "pa", source }, pb: { id: "pb", source: MAP } },
+        });
+        const saved = stageViewToPresentation(view, "Atlas")!;
+        expect(saved.panes[0]?.source).toEqual({
+          kind: "live-tool",
+          graph_id: "atlas",
+          node_id: nodeId,
+          target_map_pane_ids: targets,
+          paused: true,
+          query_name_column: "historic",
+          query_lat_column: "y",
+          query_lon_column: "x",
+          output_port: "places",
+        });
+        const reopened = presentationToStageView(saved).view;
+        expect(reopened.panes.pa?.source).toEqual(source);
+        expect(savedViewHasUnsavedChanges(saved, reopened)).toBe(false);
+        expect(
+          savedViewHasUnsavedChanges(saved, {
+            ...reopened,
+            panes: {
+              ...reopened.panes,
+              pa: { id: "pa", source: { ...source, paused: false } },
+            },
+          }),
+        ).toBe(true);
+      }
+    },
+  );
+
+  it("saves results only when the explicit map cannot persist", () => {
+    const saved = stageViewToPresentation(
+      pairView({
+        panes: {
+          pa: { id: "pa", source: { ...LIVE, targetMapPaneIds: ["pb"] } },
+          pb: { id: "pb", source: { kind: "chooser" } },
+        },
+      }),
+      "Live",
+    );
+    expect(saved?.panes[0]?.source).toMatchObject({ target_map_pane_ids: [] });
+  });
+
   it("saves as a live-tool wire source and reopens as a live-tool pane", () => {
     const saved = stageViewToPresentation(liveView(), "Live", {
       id: "view-live",

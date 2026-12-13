@@ -14,6 +14,9 @@ import {
 import type { GraphCommand } from "../../authoring/graph-document";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import { editOverlayFocusKey } from "../../artifacts/geo-map/edit-overlay";
+import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
+import { reduceStage } from "./stage-layout-reducer";
 import type {
   GeoMapCandidatePin,
   GeoMapEditOverlay,
@@ -23,7 +26,6 @@ import {
   DecisionQueueBridge,
   followableLookupTools,
   lookupPinsFor,
-  pinnedLiveToolNodeId,
   pinnedToolRecordFor,
   withLiveLookupPins,
 } from "./DecisionQueueBridge";
@@ -39,6 +41,7 @@ const bridge = vi.hoisted(() => ({
   pickFoundCandidate: vi.fn(),
   moveOrDropPin: vi.fn(),
   mapEditOverlay: undefined as unknown,
+  overlays: new Map<string, GeoMapEditOverlay | undefined>(),
 }));
 
 vi.mock("./useDecisionQueueSession", async (importOriginal) => {
@@ -80,6 +83,7 @@ vi.mock("./StagePaneHost", async (importOriginal) => {
       props: React.ComponentProps<typeof actual.StagePaneHost>,
     ) => {
       bridge.mapEditOverlay = props.mapEditOverlay;
+      bridge.overlays.set(props.pane.id, props.mapEditOverlay);
       return <actual.StagePaneHost {...props} />;
     },
   };
@@ -92,6 +96,7 @@ const api = vi.hoisted(() => ({
   queryArtifactTablePage: vi.fn(),
   createArtifact: vi.fn(),
   callNodeTool: vi.fn(),
+  callGraphTool: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -104,6 +109,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     queryArtifactTablePage: api.queryArtifactTablePage,
     createArtifact: api.createArtifact,
     callNodeTool: api.callNodeTool,
+    callGraphTool: api.callGraphTool,
   };
 });
 
@@ -246,6 +252,7 @@ interface MountOptions {
   readonly liveGraph?: PaneLiveToolGraph;
   readonly companionMapSource?: import("./stage-types").PaneSource | null;
   readonly hasOpenMapPane?: boolean;
+  readonly mapPaneIds?: readonly string[];
   readonly canAutoUpdateDownstream?: boolean;
   readonly incomingLineageRowIndex?: number | null;
   readonly incomingLineageKey?: string | null;
@@ -310,6 +317,7 @@ function mount(options: MountOptions = {}) {
           onSaved={onSaved}
           companionMapSource={merged.companionMapSource}
           hasOpenMapPane={merged.hasOpenMapPane}
+          mapPaneIds={merged.mapPaneIds}
           liveGraph={merged.liveGraph}
           onPublishLineageSelection={onPublishLineageSelection}
           incomingLineageRowIndex={merged.incomingLineageRowIndex}
@@ -806,6 +814,7 @@ const lookupStep = {
   data: createWorkflowNodeData(
     nodeSpecFixture({
       operator_id: "gis.geonames.lookup",
+      has_http_egress: false,
       title: "Place-name lookup",
       config_schema: {
         type: "object",
@@ -930,7 +939,10 @@ describe("DecisionQueueBridge lookup", () => {
     await runLookup(container, "step-lookup");
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
-    const written = api.createArtifact.mock.calls.map((call) => call[1]);
+    expect(api.createArtifact).not.toHaveBeenCalled();
+    const written = api.callNodeTool.mock.calls[0]?.[4].arguments.map(
+      (arg: { inline: unknown }) => arg.inline,
+    );
     expect(written).toEqual([
       expect.objectContaining({
         artifact_type: "scalar.text",
@@ -981,7 +993,7 @@ describe("DecisionQueueBridge lookup", () => {
 
   it("picks a lookup's map pin as a candidate", async () => {
     mockLookup();
-    const { container } = mount({ liveGraph });
+    const { container } = mount({ liveGraph, mapPaneIds: ["p0"] });
     await settle(() => tableRows(container).length === 2);
     await runLookup(container, "step-lookup");
     await settle(() =>
@@ -1086,6 +1098,180 @@ function liveToolStatus(container: ParentNode): string {
 }
 
 describe("DecisionQueueBridge pinned live tool", () => {
+  function compareView(targetMapPaneIds: readonly string[] | null) {
+    let view = pinnedView();
+    const split = (id: string, source: import("./stage-types").PaneSource) => {
+      view = reduceStage(
+        { view, lastView: null },
+        {
+          kind: "split_pane",
+          axis: "row",
+          targetPaneId: "p0",
+          newPaneId: id,
+          newSource: source,
+          splitId: `split-${id}`,
+        },
+        () => {},
+      ).view!;
+    };
+    split("other", {
+      kind: "live-tool",
+      graphId: "archive",
+      nodeId: null,
+      targetMapPaneIds,
+      queryNameColumn: "seat_id",
+      queryLonColumn: "latitude",
+      queryLatColumn: "longitude",
+    });
+    split("reference", { kind: "card", cardId: "reference" });
+    split("companion", { kind: "card", cardId: "companion" });
+    return view;
+  }
+
+  it.each([
+    { targets: [], pins: 2 },
+    { targets: ["companion"], pins: 3 },
+    { targets: null, pins: 3 },
+  ])(
+    "isolates two gazetteers, map callbacks and framing with targets $targets",
+    async ({ targets, pins }) => {
+      mockLookup();
+      const projectGraphs = [lookupGraph("archive", ["name", "near"])];
+      const registry = {
+        ...liveGraph.registry!,
+        nodes: [lookupStep.data.spec],
+      };
+      const graph = { ...liveGraph, projectGraphs, registry };
+      api.callGraphTool.mockResolvedValue({
+        fingerprint: "fp-archive",
+        outputs: {
+          matches: {
+            ...artifact("archive-result"),
+            artifact_type: "geo.place_candidates",
+          },
+        },
+      });
+      api.fetchArtifactJsonPayload.mockImplementation(
+        async (_workspace: string, id: string) => {
+          if (id === "items-1") return itemsPayload;
+          if (id === "archive-result")
+            return {
+              ...lookupPayload,
+              source: "Archive",
+              candidates: [{ id: "g1", label: "Historic", lon: 12, lat: 34 }],
+            };
+          return lookupPayload;
+        },
+      );
+      const { container } = mount({
+        liveGraph: graph,
+        paneData: { ...pinnedPaneData(), registry, projectGraphs },
+        stageView: compareView(targets),
+        mapPaneIds: ["reference", "companion"],
+        companionMapSource: { kind: "card", cardId: "companion" },
+      });
+      await settle(
+        () =>
+          container.querySelectorAll("[data-live-tool-pane='ready']").length ===
+          2,
+      );
+      const tables = [...container.querySelectorAll("[data-live-tool-table]")];
+      expect(
+        tables.some(
+          (t) =>
+            t.textContent?.includes("Historic") &&
+            !t.textContent?.includes("Mahilow"),
+        ),
+      ).toBe(true);
+      expect(
+        tables.some(
+          (t) =>
+            t.textContent?.includes("Mahilow") &&
+            !t.textContent?.includes("Historic"),
+        ),
+      ).toBe(true);
+      expect(api.callGraphTool).toHaveBeenCalledOnce();
+      expect(api.callNodeTool).toHaveBeenCalledOnce();
+      expect(api.callGraphTool.mock.calls[0]?.[3]).toMatchObject({
+        arguments: [
+          { to_port: "name", inline: { payload: { value: "a" } } },
+          { to_port: "near", inline: { payload: { lon: 2, lat: 1 } } },
+        ],
+      });
+      const reference = bridge.overlays.get("reference")!;
+      expect(reference.lookupPins).toBeUndefined();
+      expect(reference.onPickLookupPin).toBeUndefined();
+      expect(reference.onHoverLookupPin).toBeUndefined();
+      expect(reference.lookupSourceLabel).toBeUndefined();
+      expect(editOverlayFocusKey(reference)).toBeNull();
+      expect(reference.onMoveOrDropPin).toBeDefined();
+      const companion = bridge.overlays.get("companion")!;
+      expect(companion.lookupPins).toHaveLength(pins);
+      expect(new Set(companion.lookupPins?.map((p) => p.id)).size).toBe(pins);
+      expect(editOverlayFocusKey(companion)).not.toBeNull();
+      const historic = companion.lookupPins?.find(
+        (p) => p.label === "Historic",
+      );
+      if (pins === 3) {
+        React.act(() => companion.onPickLookupPin?.(historic!.id));
+        expect(bridge.pickFoundCandidate).toHaveBeenCalledWith(
+          expect.objectContaining({ id: "g1", label: "Historic" }),
+        );
+      } else expect(historic).toBeUndefined();
+    },
+  );
+
+  it("does not substitute a row key when an explicit name column is missing", async () => {
+    mockLookup();
+    const view = pinnedView();
+    const { container } = mount({
+      liveGraph,
+      paneData: pinnedPaneData(),
+      stageView: {
+        ...view,
+        panes: {
+          ...view.panes,
+          p1: {
+            id: "p1",
+            source: {
+              kind: "live-tool",
+              nodeId: "step-lookup",
+              queryNameColumn: "missing",
+            },
+          },
+        },
+      },
+    });
+    await settle(() => liveToolStatus(container).includes("has no name"));
+    expect(api.callNodeTool).not.toHaveBeenCalled();
+  });
+
+  it("keeps a paused setup searchable by hand", async () => {
+    mockLookup();
+    const view = pinnedView();
+    const { container } = mount({
+      liveGraph,
+      paneData: pinnedPaneData(),
+      stageView: {
+        ...view,
+        panes: {
+          ...view.panes,
+          p1: {
+            id: "p1",
+            source: { kind: "live-tool", nodeId: "step-lookup", paused: true },
+          },
+        },
+      },
+    });
+    await settle(() => liveToolStatus(container).includes("paused"));
+    expect(api.callNodeTool).not.toHaveBeenCalled();
+    await click(container, "Search");
+    await settle(
+      () => !!container.querySelector("[data-live-tool-pane='ready']"),
+    );
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+  });
+
   it("searches the record in hand without a click and lists numbered rows", async () => {
     mockLookup();
     const { container } = mount({
@@ -1371,11 +1557,6 @@ describe("DecisionQueueBridge pinned live tool", () => {
 });
 
 describe("pinned live tool helpers", () => {
-  it("finds the pinned node in the Stage", () => {
-    expect(pinnedLiveToolNodeId(pinnedView())).toBe("step-lookup");
-    expect(pinnedLiveToolNodeId(queueView())).toBeNull();
-  });
-
   it("searches a record by its name and source pin, not the moved one", () => {
     const record = pinnedToolRecordFor({
       key: "a",
@@ -1396,6 +1577,41 @@ describe("pinned live tool helpers", () => {
       pinnedToolRecordFor({ key: "c", title: "  ", originalPin: null }),
     ).toBeNull();
     expect(pinnedToolRecordFor(null)).toBeNull();
+  });
+
+  it("skips a synthetic title and parses finite mapped coordinates from the original row", () => {
+    const item = {
+      key: "synthetic",
+      title: "synthetic",
+      queryLabel: null,
+      originalPin: { lon: 1, lat: 2 },
+      baseRow: {
+        label: " Name ",
+        x: " 0 ",
+        y: "12.5",
+        blank: " ",
+        bad: "Infinity",
+      },
+    };
+    const source = {
+      kind: "live-tool",
+      queryNameColumn: "label",
+      queryLonColumn: "x",
+      queryLatColumn: "y",
+    } as const;
+    expect(pinnedToolRecordFor(item)).toBeNull();
+    expect(
+      pinnedToolRecordFor(item, { ...source, queryNameColumn: "blank" }),
+    ).toBeNull();
+    expect(pinnedToolRecordFor(item, source)?.selection).toEqual({
+      kind: "geo-query",
+      name: "Name",
+      near: { lon: 0, lat: 12.5 },
+    });
+    expect(
+      pinnedToolRecordFor(item, { ...source, queryLonColumn: "bad" })
+        ?.selection,
+    ).toMatchObject({ near: null });
   });
 
   it("numbers pins like the rows and marks the chosen and hovered one", () => {

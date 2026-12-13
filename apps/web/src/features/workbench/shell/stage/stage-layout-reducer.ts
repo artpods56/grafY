@@ -7,7 +7,10 @@
  * panes are all gone was not a view the person closed.
  */
 
+import type { GraphDefinition } from "@/lib/api";
 import {
+  type LiveToolPatch,
+  sameLiveToolTarget,
   MAX_SPLIT_RATIO,
   MAX_STAGE_PANES,
   MIN_SPLIT_RATIO,
@@ -69,6 +72,11 @@ export type StageAction =
       readonly splitId: string;
       readonly ratio?: number;
     }
+  | {
+      readonly kind: "patch_live_tool_source";
+      readonly paneId: string;
+      readonly patch: LiveToolPatch;
+    }
   | { readonly kind: "close_pane"; readonly paneId: string }
   | {
       readonly kind: "set_split_ratio";
@@ -115,6 +123,7 @@ export type StageAction =
     }
   | {
       readonly kind: "prune_missing";
+      readonly projectGraphs?: readonly GraphDefinition[];
       readonly knownNodeIds: ReadonlySet<string>;
       readonly knownCardIds: ReadonlySet<string>;
     }
@@ -150,13 +159,24 @@ export function isSourceValid(
   source: PaneSource,
   knownNodeIds: ReadonlySet<string>,
   knownCardIds: ReadonlySet<string>,
+  projectGraphs?: readonly GraphDefinition[],
 ): boolean {
   switch (source.kind) {
     case "output":
     case "node":
     case "decision-queue":
-    case "live-tool":
       return knownNodeIds.has(source.nodeId);
+    case "live-tool": {
+      if (source.graphId == null)
+        return !!source.nodeId && knownNodeIds.has(source.nodeId);
+      if (!projectGraphs) return true;
+      const graph = projectGraphs.find((graph) => graph.id === source.graphId);
+      return (
+        !!graph &&
+        (source.nodeId == null ||
+          graph.document.nodes.some((node) => node.id === source.nodeId))
+      );
+    }
     case "card":
       return knownCardIds.has(source.cardId);
     case "artifact":
@@ -207,6 +227,16 @@ export function reduceStage(
       return toggleMaximize(state, action.paneId);
     case "activate_pane":
       return activatePane(state, action.paneId);
+    case "patch_live_tool_source": {
+      const source = state.view?.panes[action.paneId]?.source;
+      if (source?.kind !== "live-tool") return state;
+      return setPaneSource(
+        state,
+        action.paneId,
+        { ...source, ...action.patch },
+        exec,
+      );
+    }
     case "set_pane_source":
       return setPaneSource(state, action.paneId, action.source, exec);
     case "set_pane_mode":
@@ -227,6 +257,7 @@ export function reduceStage(
         action.knownNodeIds,
         action.knownCardIds,
         exec,
+        action.projectGraphs,
       );
     case "close_stage":
       return closeRemembering(state, exec);
@@ -358,7 +389,7 @@ function closePane(
     {
       ...view,
       root: nextRoot,
-      panes: omitPane(view.panes, paneId),
+      panes: omitPanes(view.panes, new Set([paneId])),
       activePaneId,
       maximizedPaneId,
     },
@@ -662,12 +693,15 @@ function pruneMissing(
   knownNodeIds: ReadonlySet<string>,
   knownCardIds: ReadonlySet<string>,
   exec: StageExec,
+  projectGraphs?: readonly GraphDefinition[],
 ): StageState {
   const view = state.view;
   if (!view) return state;
   const dropped = new Set<string>();
   for (const [paneId, pane] of Object.entries(view.panes)) {
-    if (!isSourceValid(pane.source, knownNodeIds, knownCardIds)) {
+    if (
+      !isSourceValid(pane.source, knownNodeIds, knownCardIds, projectGraphs)
+    ) {
       dropped.add(paneId);
     }
   }
@@ -805,25 +839,28 @@ function siblingOf(node: SplitNode, paneId: string): string | null {
   return null;
 }
 
-function omitPane(
-  panes: Readonly<Record<string, StagePane>>,
-  paneId: string,
-): Readonly<Record<string, StagePane>> {
-  if (!(paneId in panes)) return panes;
-  const next: Record<string, StagePane> = {};
-  for (const [id, pane] of Object.entries(panes)) {
-    if (id !== paneId) next[id] = pane;
-  }
-  return next;
-}
-
 function omitPanes(
   panes: Readonly<Record<string, StagePane>>,
   dropped: ReadonlySet<string>,
 ): Readonly<Record<string, StagePane>> {
   const next: Record<string, StagePane> = {};
   for (const [id, pane] of Object.entries(panes)) {
-    if (!dropped.has(id)) next[id] = pane;
+    if (dropped.has(id)) continue;
+    const { source } = pane;
+    if (
+      source.kind === "live-tool" &&
+      source.targetMapPaneIds?.some((target) => dropped.has(target))
+    ) {
+      next[id] = {
+        ...pane,
+        source: {
+          ...source,
+          targetMapPaneIds: source.targetMapPaneIds.filter(
+            (target) => !dropped.has(target),
+          ),
+        },
+      };
+    } else next[id] = pane;
   }
   return next;
 }
@@ -856,7 +893,17 @@ function sameSource(a: PaneSource, b: PaneSource): boolean {
     case "decision-queue":
       return b.kind === "decision-queue" && a.nodeId === b.nodeId;
     case "live-tool":
-      return b.kind === "live-tool" && a.nodeId === b.nodeId;
+      return (
+        b.kind === "live-tool" &&
+        sameLiveToolTarget(a, b) &&
+        (a.paused ?? false) === (b.paused ?? false) &&
+        (a.outputPort ?? null) === (b.outputPort ?? null) &&
+        (a.queryNameColumn ?? null) === (b.queryNameColumn ?? null) &&
+        (a.queryLonColumn ?? null) === (b.queryLonColumn ?? null) &&
+        (a.queryLatColumn ?? null) === (b.queryLatColumn ?? null) &&
+        JSON.stringify(a.targetMapPaneIds ?? null) ===
+          JSON.stringify(b.targetMapPaneIds ?? null)
+      );
     case "flow":
       return b.kind === "flow";
     case "chooser":

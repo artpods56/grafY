@@ -4,7 +4,7 @@
  * imports no React, DOM, or fetch.
  */
 
-import type { PaneSource } from "./stage-types";
+import { sameLiveToolTarget, type PaneSource } from "./stage-types";
 
 export type PaneSourceGroup = "graph" | "outputs" | "cards" | "tools" | "steps";
 
@@ -87,7 +87,7 @@ export function samePaneSource(
     case "decision-queue":
       return b.kind === "decision-queue" && a.nodeId === b.nodeId;
     case "live-tool":
-      return b.kind === "live-tool" && a.nodeId === b.nodeId;
+      return b.kind === "live-tool" && sameLiveToolTarget(a, b);
     case "flow":
       return b.kind === "flow";
     case "chooser":

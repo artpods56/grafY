@@ -567,3 +567,35 @@ describe("Data flow tiles and eight-pane views", () => {
     expect(serializeStageUrl(view).layout).toBe("c(r(0,1),r(2,3))");
   });
 });
+
+it("remaps explicit targets to URL pane ids for direct and sibling calls", () => {
+  for (const nodeId of [null, "same:node"]) {
+    const source = {
+      kind: "live-tool",
+      graphId: "atlas",
+      nodeId,
+      paused: true,
+      targetMapPaneIds: ["map"],
+      queryNameColumn: "a,b",
+      queryLatColumn: "y",
+      queryLonColumn: "x",
+      outputPort: "candidates",
+    } as const;
+    const view = reduceStage(
+      { view: null, lastView: null },
+      {
+        kind: "open_pair",
+        first: source,
+        second: { kind: "card", cardId: "map" },
+        paneIds: ["tool", "map"],
+        splitId: "s",
+        viewId: "v",
+      },
+      () => {},
+    ).view;
+    expect(parseApplied(apply(START, view))?.panes.p0?.source).toEqual({
+      ...source,
+      targetMapPaneIds: ["p1"],
+    });
+  }
+});

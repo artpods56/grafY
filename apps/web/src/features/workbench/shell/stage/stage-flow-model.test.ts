@@ -874,3 +874,19 @@ describe("layoutStageFlowGraph", () => {
     });
   });
 });
+
+it("never marks a local step for a sibling live-tool target", () => {
+  expect(flowNodeIdForSource({ kind: "live-tool", nodeId: "lookup" })).toBe(
+    "step:lookup",
+  );
+  expect(
+    flowNodeIdForSource({
+      kind: "live-tool",
+      graphId: "atlas",
+      nodeId: "lookup",
+    }),
+  ).toBeNull();
+  expect(
+    flowNodeIdForSource({ kind: "live-tool", graphId: "atlas" }),
+  ).toBeNull();
+});

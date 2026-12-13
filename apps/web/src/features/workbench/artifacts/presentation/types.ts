@@ -1,7 +1,13 @@
 import type * as React from "react";
 
-import type { ArtifactPreviewKind, ArtifactRef, NodeRegistry } from "@/lib/api";
+import type {
+  ArtifactPreviewKind,
+  ArtifactRef,
+  GraphDefinition,
+  NodeRegistry,
+} from "@/lib/api";
 
+import type { WorkflowNodeSecretStatuses } from "../../authoring/node-secrets";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import type { ArtifactViewerInteractionContext } from "../artifact-interactions";
 import type { GeoMapEditOverlay } from "../geo-map/edit-overlay";
@@ -66,6 +72,10 @@ export interface ArtifactPaneRendererProps {
   readonly onVisibleColumnsChange?: (columns: readonly string[] | null) => void;
 }
 
+export type ToolSecretStatuses = Readonly<
+  Record<string, Readonly<Record<string, WorkflowNodeSecretStatuses>>>
+>;
+
 /**
  * The Graph a pane can run one of its steps on, and the way back into the Stage
  * with what that step produced.
@@ -74,6 +84,9 @@ export interface ArtifactPaneRendererProps {
  * canvas card, a dialog — and a presentation runs no live tool then.
  */
 export interface PaneLiveToolHost {
+  readonly projectGraphs?: readonly GraphDefinition[];
+  readonly secretStatusesRevision?: string;
+  readonly secretStatusesByGraph?: ToolSecretStatuses;
   readonly projectId: string | null;
   readonly graphId: string | null;
   readonly nodes: readonly WorkflowNode[];

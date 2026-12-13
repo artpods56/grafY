@@ -42,6 +42,8 @@ import {
 } from "../../artifacts/presentation/pane-window-controls";
 import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
 import { PaneLiveToolDock } from "../../artifacts/presentation/pane-live-tools";
+import { liveToolTitle } from "../../artifacts/presentation/selection-tools";
+import { liveToolSourceKey, type LiveToolPatch } from "./stage-types";
 import type {
   LiveToolResult,
   PaneSelection,
@@ -133,7 +135,14 @@ export function stageOutputKey(
   return `${nodeId}\0${port}\0${historyId ?? ""}`;
 }
 
-export interface StagePaneData {
+export interface StagePaneData extends Pick<
+  PaneLiveToolHost,
+  "projectGraphs" | "secretStatusesRevision" | "secretStatusesByGraph"
+> {
+  readonly onUpdateLiveToolSource?: (
+    paneId: string,
+    patch: LiveToolPatch,
+  ) => void;
   readonly workspaceId: string;
   readonly projectId: string | null;
   readonly graphId: string | null;
@@ -274,16 +283,9 @@ export interface StagePaneHostProps {
   readonly meta: SplitPaneRenderMeta;
   readonly options: readonly PaneSourceOption[];
   readonly openSources: readonly PaneSource[];
-  /**
-   * The decision queue's live pin, candidate and radius drawing. Any Map pane
-   * gets it, so the map beside the queue moves with the record in hand.
-   */
+  /** Per-map editing callbacks, camera policy and targeted lookup pins. */
   readonly mapEditOverlay?: GeoMapEditOverlay;
-  /**
-   * The pinned live tool's answer for the review's record in hand, drawn by a
-   * `live-tool` pane on the same node. Without one such a pane says what it
-   * waits for.
-   */
+  /** Only the result owned by this pane id, validated against its current target. */
   readonly liveToolPane?: LiveToolPaneModel | null;
   readonly onSplit: (
     paneId: string,
@@ -357,7 +359,11 @@ function failureSentence(
 /** What a pane's header calls it: a card's title, `Step · Port`, and so on. */
 export function stagePaneTitle(
   pane: StagePane,
-  data: Pick<StagePaneData, "nodes" | "viewers" | "viewerEdges">,
+  data: Pick<
+    StagePaneData,
+    "nodes" | "viewers" | "viewerEdges" | "projectGraphs"
+  > &
+    Partial<Pick<StagePaneData, "registry">>,
 ): string {
   const source = pane.source;
   switch (source.kind) {
@@ -395,10 +401,11 @@ export function stagePaneTitle(
     }
     case "decision-queue":
       return "Decisions";
-    case "live-tool": {
-      const node = data.nodes.find((item) => item.id === source.nodeId);
-      return node?.data.spec.title ?? "Live tool";
-    }
+    case "live-tool":
+      return liveToolTitle(
+        { ...data, registry: data.registry ?? null },
+        source,
+      );
     case "review-slot":
       return source.role === "output" ? "Output" : "Source";
     case "flow":
@@ -429,8 +436,9 @@ function paneSourceKey(source: PaneSource): string {
       return `artifact:${source.ref.artifact_id}`;
     case "node":
     case "decision-queue":
-    case "live-tool":
       return `${source.kind}:${source.nodeId}`;
+    case "live-tool":
+      return liveToolSourceKey(source);
     case "review-slot":
       return `review-slot:${source.role}`;
     case "flow":
@@ -1391,7 +1399,11 @@ function PaneBody({
         <PaneNotice>This pane follows the open decision queue.</PaneNotice>
       );
     case "live-tool":
-      return liveToolPane && liveToolPane.toolNodeId === source.nodeId ? (
+      return liveToolPane &&
+        (liveToolPane.targetKey
+          ? liveToolPane.targetKey === liveToolSourceKey(source)
+          : source.graphId == null &&
+            liveToolPane.toolNodeId === source.nodeId) ? (
         <LiveToolCandidatesPane model={liveToolPane} />
       ) : (
         <PaneNotice>
@@ -1768,6 +1780,9 @@ function StageDataPaneHost({
     () => ({
       projectId: data.projectId,
       graphId: data.graphId,
+      projectGraphs: data.projectGraphs,
+      secretStatusesByGraph: data.secretStatusesByGraph,
+      secretStatusesRevision: data.secretStatusesRevision,
       nodes: data.nodes,
       edges: data.edges,
       registry: data.registry,
@@ -1781,6 +1796,9 @@ function StageDataPaneHost({
     }),
     [
       data.canStartRun,
+      data.projectGraphs,
+      data.secretStatusesByGraph,
+      data.secretStatusesRevision,
       data.edges,
       data.graphId,
       data.nodes,

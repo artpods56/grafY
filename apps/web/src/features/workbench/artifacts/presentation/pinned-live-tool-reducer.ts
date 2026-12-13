@@ -103,6 +103,7 @@ interface PinnedToolInvocation {
 }
 
 export interface PinnedLiveToolState {
+  readonly paused: boolean;
   readonly phase: PinnedLiveToolPhase;
   /** `null` while nothing is pinned: the pane runs its tools by hand again. */
   readonly pinned: PinnedToolRef | null;
@@ -117,6 +118,8 @@ export interface PinnedLiveToolState {
 }
 
 export type PinnedLiveToolAction =
+  | { readonly type: "set_paused"; readonly paused: boolean }
+  | { readonly type: "searchNow" }
   | {
       readonly type: "pin_tool";
       readonly toolNodeId: string;
@@ -170,6 +173,7 @@ export function initialPinnedLiveToolState(
 ): PinnedLiveToolState {
   return {
     phase: IDLE,
+    paused: false,
     pinned,
     record: null,
     invokedFor: null,
@@ -273,6 +277,8 @@ function callFor(
   if (alreadyRequested(state, invocation)) return state;
   const base: PinnedLiveToolState = { ...state, record, pinned: tool };
   cancelInFlight(state, exec);
+  if (state.paused)
+    return { ...base, phase: IDLE, invokedFor: null, hoveredCandidateId: null };
   return startCall(base, record, tool, exec);
 }
 
@@ -309,6 +315,22 @@ export function pinnedLiveToolReducer(
   exec: Exec,
 ): PinnedLiveToolState {
   switch (action.type) {
+    case "set_paused": {
+      if (state.paused === action.paused) return state;
+      const next = { ...state, paused: action.paused };
+      if (action.paused && state.phase.kind === "loading") {
+        cancelInFlight(state, exec);
+        return {
+          ...next,
+          phase: IDLE,
+          invokedFor: null,
+          hoveredCandidateId: null,
+        };
+      }
+      if (!action.paused && state.record && state.pinned)
+        return callFor(next, state.record, state.pinned, exec);
+      return next;
+    }
     case "pin_tool": {
       const tool: PinnedToolRef = {
         toolNodeId: action.toolNodeId,
@@ -377,6 +399,7 @@ export function pinnedLiveToolReducer(
         phase: IDLE,
       };
     }
+    case "searchNow":
     case "retry": {
       const record = state.record;
       const pinned = state.pinned;

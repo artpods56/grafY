@@ -14,6 +14,7 @@ import type {
   ArtifactOutputValue,
   ArtifactRef,
   ArtifactTypeKey,
+  GraphDefinition,
   NodeRegistry,
   NodeSpec,
   Port,
@@ -21,10 +22,13 @@ import type {
 
 import { shortestConversionPathsToAny } from "../../authoring/connection-routes";
 import {
+  callNodeSpec,
+  isProjectGraphCallSpec,
   GRAPH_INPUT_OPERATOR_ID,
   GRAPH_OUTPUT_OPERATOR_ID,
 } from "../../authoring/project-graphs";
 import {
+  createWorkflowNodeData,
   isServiceProviderNode,
   portIsService,
   resolvedPortArtifactType,
@@ -32,6 +36,8 @@ import {
   type WorkflowEdge,
   type WorkflowNode,
 } from "../../authoring/types";
+import { nodeSecretInputs } from "../../authoring/node-secrets";
+import type { PaneLiveToolGraph } from "./types";
 import { artifactTypeKey } from "../artifact-type-key";
 import type { TiffWindow } from "../TiffWindowSelector";
 
@@ -83,13 +89,27 @@ export interface ToolInvocationPlan {
   readonly primaryOutputTypeKey: string | null;
 }
 
-export interface MatchedGraphTool {
-  readonly nodeId: string;
+export type MatchedGraphTool = (
+  | {
+      readonly targetKind?: "node";
+      readonly graphId?: string;
+      readonly nodeId: string;
+    }
+  | {
+      readonly targetKind?: "graph";
+      readonly graphId: string;
+      readonly nodeId: null;
+    }
+) & {
+  readonly toolKey?: string;
+  readonly credentialStatus?: "ready" | "missing" | "unknown";
+  readonly automatic?: boolean;
+  readonly configRevision?: string;
   readonly title: string;
   readonly operatorId: string;
   readonly engineLabel: string | null;
   readonly binding: ToolInvocationPlan;
-}
+};
 
 /** One finished live call, plus the output the pane treats as its result. */
 export interface LiveToolResult {
@@ -274,29 +294,6 @@ function firstAcceptingInput(
   return null;
 }
 
-/**
- * The node's one input that takes `offered`, leaving out `except`. Two such
- * inputs are ambiguous, so neither is chosen and the node is not offered.
- */
-function soleAcceptingInput(
-  node: WorkflowNode,
-  offered: ArtifactTypeKey,
-  conversions: readonly ArtifactConversionSpec[],
-  except: string | null = null,
-): { readonly port: Port; readonly acceptance: Acceptance } | null {
-  const bindings = node.data.artifactTypeBindings;
-  let found: { readonly port: Port; readonly acceptance: Acceptance } | null =
-    null;
-  for (const port of node.data.spec.inputs) {
-    if (port.kind !== "artifact" || port.name === except) continue;
-    const acceptance = acceptanceFor(port, offered, bindings, conversions);
-    if (!acceptance) continue;
-    if (found) return null;
-    found = { port, acceptance };
-  }
-  return found;
-}
-
 function primaryOutput(node: WorkflowNode): {
   readonly primaryOutputPort: string;
   readonly primaryOutputTypeKey: string | null;
@@ -376,49 +373,61 @@ function planForRegions(
   };
 }
 
-/**
- * A place lookup is a node with one `geo.point` input and one `scalar.text`
- * input. A record with no pin can still be looked up by name, unless the node
- * requires the point.
- */
+/** Match either or both query fields, never guessing between competing ports. */
 function planForGeoQuery(
   selection: Extract<PaneSelection, { kind: "geo-query" }>,
-  node: WorkflowNode,
+  {
+    spec,
+    artifactTypeBindings: bindings,
+  }: Pick<WorkflowNode["data"], "spec" | "artifactTypeBindings">,
   conversions: readonly ArtifactConversionSpec[],
 ): ToolInvocationPlan | null {
-  const point = soleAcceptingInput(node, GEO_POINT, conversions);
-  if (!point) return null;
-  const name = soleAcceptingInput(
-    node,
-    SCALAR_TEXT,
-    conversions,
-    point.port.name,
-  );
-  if (!name) return null;
-  if (!selection.near && point.port.required) return null;
-  const ephemeralArtifacts = [
-    ephemeralArgument(
-      name.port.name,
-      SCALAR_TEXT,
-      { value: selection.name },
-      name.acceptance.steps,
-    ),
-  ];
-  if (selection.near) {
+  const output = spec.outputs.find((port) => {
+    const type = resolvedPortArtifactType(port, bindings);
+    return (
+      type && artifactTypeKey(type) === artifactTypeKey(GEO_PLACE_CANDIDATES)
+    );
+  });
+  if (!output) return null;
+  let name: { port: Port; acceptance: Acceptance } | undefined;
+  let point: typeof name;
+  for (const port of spec.inputs) {
+    const text = acceptanceFor(port, SCALAR_TEXT, bindings, conversions);
+    const geo = acceptanceFor(port, GEO_POINT, bindings, conversions);
+    if ((text && geo) || (text && name) || (geo && point)) return null;
+    if (text) name = { port, acceptance: text };
+    if (geo) point = { port, acceptance: geo };
+  }
+  if (!selection.near && point?.port.required) return null;
+  const ephemeralArtifacts: ToolInvocationPlan["ephemeralArtifacts"][number][] =
+    [];
+  if (name) {
+    ephemeralArtifacts.push(
+      ephemeralArgument(
+        name.port.name,
+        SCALAR_TEXT,
+        { value: selection.name },
+        name.acceptance.steps,
+      ),
+    );
+  }
+  if (point && selection.near) {
     ephemeralArtifacts.push(
       ephemeralArgument(
         point.port.name,
         GEO_POINT,
-        { lon: selection.near.lon, lat: selection.near.lat },
+        { ...selection.near },
         point.acceptance.steps,
       ),
     );
   }
+  if (ephemeralArtifacts.length === 0) return null;
   return {
     artifactArgs: [],
     ephemeralArtifacts,
     configOverrides: {},
-    ...primaryOutput(node),
+    primaryOutputPort: output.name,
+    primaryOutputTypeKey: artifactTypeKey(GEO_PLACE_CANDIDATES),
   };
 }
 
@@ -465,7 +474,7 @@ function invocationPlan(
     case "tiff-regions-subset":
       return planForRegions(selection, node, conversions);
     case "geo-query":
-      return planForGeoQuery(selection, node, conversions);
+      return planForGeoQuery(selection, node.data, conversions);
     case "artifact-value":
       return planForArtifactValue(selection, node, conversions);
     default: {
@@ -538,9 +547,9 @@ export function matchingGraphNodesForSelection(
   nodes: readonly WorkflowNode[],
   edges: readonly WorkflowEdge[],
   registry: Pick<NodeRegistry, "artifact_conversions">,
-): MatchedGraphTool[] {
+): (MatchedGraphTool & { nodeId: string })[] {
   const conversions = registry.artifact_conversions;
-  const matched: MatchedGraphTool[] = [];
+  const matched: (MatchedGraphTool & { nodeId: string })[] = [];
   for (const node of nodes) {
     const spec = node.data.spec;
     if (isServiceProviderNode(spec) || isGraphBoundary(spec)) continue;
@@ -556,4 +565,291 @@ export function matchingGraphNodesForSelection(
     });
   }
   return matched;
+}
+
+type OpenToolGraph = Pick<
+  PaneLiveToolGraph,
+  "graphId" | "nodes" | "edges" | "secretStatusesByGraph"
+>;
+type ToolRegistry = Pick<NodeRegistry, "artifact_conversions"> &
+  Partial<Pick<NodeRegistry, "nodes">>;
+
+export function toolKey(graphId: string, nodeId?: string | null): string {
+  return nodeId == null
+    ? `graph:${graphId}`
+    : `node:${encodeURIComponent(graphId)}:${nodeId}`;
+}
+
+export function liveToolTitle(
+  graph: Pick<PaneLiveToolGraph, "nodes" | "projectGraphs" | "registry">,
+  target: { graphId?: string | null; nodeId?: string | null },
+): string {
+  if (target.graphId == null)
+    return (
+      graph.nodes.find((n) => n.id === target.nodeId)?.data.spec.title ||
+      "Live tool"
+    );
+  const sibling = graph.projectGraphs?.find((g) => g.id === target.graphId);
+  if (!sibling) return "Live tool";
+  if (target.nodeId == null) return sibling.name;
+  const node = sibling.document.nodes.find((n) => n.id === target.nodeId);
+  const spec = graph.registry?.nodes.find(
+    (s) =>
+      s.operator_id === node?.operator_id &&
+      s.operator_version === node.operator_version,
+  );
+  return spec ? `${toolTitle(spec)} (${sibling.name})` : "Live tool";
+}
+
+/** Project only executable data. Layout, selection and materialized results never invalidate a lookup. */
+function siblingWorkflow(graph: GraphDefinition, registry: ToolRegistry) {
+  const nodes: WorkflowNode[] = [];
+  for (const node of graph.document.nodes) {
+    const spec = registry.nodes?.find(
+      (s) =>
+        s.operator_id === node.operator_id &&
+        s.operator_version === node.operator_version,
+    );
+    if (!spec) continue;
+    const data = createWorkflowNodeData(spec, node.input_plugs);
+    data.config = node.config ?? {};
+    data.artifactTypeBindings = Object.fromEntries(
+      node.artifact_type_bindings.map((b) => [b.variable, b.artifact_type]),
+    );
+    nodes.push({ id: node.id, position: node.position, data });
+  }
+  const edges: WorkflowEdge[] = graph.document.edges.map((edge) => ({
+    id: edge.id,
+    source: edge.from_node,
+    sourcePort: edge.from_port,
+    target: edge.to_node,
+    targetPort: edge.to_port,
+    targetPlug: edge.to_plug ?? undefined,
+    data: {
+      enabled: edge.enabled,
+      collectionMode: edge.collection_mode,
+      projection: edge.projection ?? undefined,
+      conversionPath: edge.conversion_path,
+    },
+  }));
+  return { nodes, edges };
+}
+
+/** Unknown operators, providers and nested calls stay manual (ADR 0032). */
+function executionContext(
+  graph: OpenToolGraph,
+  definition: GraphDefinition | undefined,
+  nodeId: string | null,
+  projectGraphs: readonly GraphDefinition[] | undefined,
+  registry: ToolRegistry,
+  visited = new Set<string>(),
+): Required<
+  Pick<MatchedGraphTool, "automatic" | "credentialStatus" | "configRevision">
+> {
+  const dependencies = new Set(
+    nodeId == null ? definition?.document.nodes.map((n) => n.id) : [nodeId],
+  );
+  if (nodeId != null) {
+    const upstream = new Map<string, string[]>();
+    for (const edge of graph.edges) {
+      if (edge.data?.enabled === false) continue;
+      const inputs = upstream.get(edge.target) ?? [];
+      inputs.push(edge.source);
+      upstream.set(edge.target, inputs);
+    }
+    for (const id of dependencies) {
+      for (const source of upstream.get(id) ?? []) dependencies.add(source);
+    }
+  }
+  const savedNodes = new Map(definition?.document.nodes.map((n) => [n.id, n]));
+  const byId = new Map(graph.nodes.map((n) => [n.id, n.data]));
+  let automatic = true;
+  let credentialStatus: MatchedGraphTool["credentialStatus"] = "ready";
+  const config: unknown[] = [];
+  for (const id of dependencies) {
+    const saved = savedNodes.get(id);
+    const data = byId.get(id);
+    // A placed call depends on the callee's configuration and credential bindings.
+    if (saved?.kind === "call" || (data && isProjectGraphCallSpec(data.spec))) {
+      automatic = false;
+      const calleeId = saved?.operator_id ?? data?.spec.operator_id;
+      const callee = projectGraphs?.find((g) => g.id === calleeId);
+      if (callee && !visited.has(callee.id)) {
+        visited.add(callee.id);
+        const nested = executionContext(
+          {
+            graphId: callee.id,
+            ...siblingWorkflow(callee, registry),
+            secretStatusesByGraph: graph.secretStatusesByGraph,
+          },
+          callee,
+          null,
+          projectGraphs,
+          registry,
+          visited,
+        );
+        config.push([callee.id, nested.configRevision]);
+        if (
+          credentialStatus === "ready" ||
+          nested.credentialStatus === "missing"
+        )
+          credentialStatus = nested.credentialStatus;
+      }
+    }
+    if (
+      saved?.operator_id === GRAPH_INPUT_OPERATOR_ID ||
+      saved?.operator_id === GRAPH_OUTPUT_OPERATOR_ID
+    ) {
+      config.push([id, saved.config, saved.artifact_type_bindings]);
+      continue;
+    }
+    if (!data) {
+      config.push([
+        id,
+        saved?.operator_id,
+        saved?.operator_version,
+        saved?.config,
+        saved?.artifact_type_bindings,
+      ]);
+      automatic = false;
+      continue;
+    }
+    const { spec } = data;
+    if (
+      spec.has_http_egress !== false ||
+      spec.inputs.some(portIsService) ||
+      isServiceProviderNode(spec)
+    ) {
+      automatic = false;
+    }
+    const statuses = graph.secretStatusesByGraph?.[graph.graphId ?? ""]?.[id];
+    for (const slot of nodeSecretInputs(spec)) {
+      const state = statuses?.[slot.name]?.state;
+      if (state === "unconfigured") credentialStatus = "missing";
+      else if (state !== "configured" && credentialStatus !== "missing")
+        credentialStatus = "unknown";
+    }
+    config.push([
+      id,
+      spec.operator_id,
+      spec.operator_version,
+      data.config,
+      data.artifactTypeBindings,
+      data.inputPlugs,
+      statuses,
+    ]);
+  }
+  const edges = graph.edges
+    .filter((e) => dependencies.has(e.target) && e.data?.enabled !== false)
+    .map((e) => [
+      e.source,
+      e.sourcePort,
+      e.target,
+      e.targetPort,
+      e.targetPlug,
+      e.data?.collectionMode,
+      e.data?.conversionPath,
+      e.data?.projection,
+    ]);
+  const origins = definition?.document.origins.filter((o) =>
+    dependencies.has(o.to_node),
+  );
+  return {
+    automatic: automatic && credentialStatus === "ready",
+    credentialStatus,
+    configRevision: JSON.stringify([config, edges, origins]),
+  };
+}
+
+/** Discover a sibling's public lookup once, hiding its implementation from menus.
+ * An explicitly saved node binding can still address that node directly. */
+export function matchingProjectToolsForSelection(
+  selection: PaneSelection,
+  openGraph: OpenToolGraph,
+  projectGraphs: readonly GraphDefinition[] | undefined,
+  registry: ToolRegistry,
+  target?: { graphId?: string | null; nodeId?: string | null },
+): MatchedGraphTool[] {
+  const tools: MatchedGraphTool[] = [];
+  function addNodes(
+    graph: OpenToolGraph,
+    definition?: GraphDefinition,
+    sibling = false,
+  ) {
+    if (!graph.graphId) return;
+    for (const match of matchingGraphNodesForSelection(
+      selection,
+      graph.nodes,
+      graph.edges,
+      registry,
+    )) {
+      if (target && match.nodeId !== target.nodeId) continue;
+      tools.push({
+        ...match,
+        graphId: graph.graphId,
+        targetKind: "node",
+        toolKey: toolKey(graph.graphId, match.nodeId),
+        title: sibling ? `${match.title} (${definition?.name})` : match.title,
+        ...executionContext(
+          graph,
+          definition,
+          match.nodeId,
+          projectGraphs,
+          registry,
+        ),
+      });
+    }
+  }
+  if (target?.graphId == null || target.graphId === openGraph.graphId) {
+    addNodes(
+      openGraph,
+      projectGraphs?.find((g) => g.id === openGraph.graphId),
+    );
+  }
+  if (selection.kind !== "geo-query") return tools;
+  for (const sibling of projectGraphs ?? []) {
+    if (
+      sibling.id === openGraph.graphId ||
+      (target && sibling.id !== target.graphId)
+    )
+      continue;
+    const graph = {
+      graphId: sibling.id,
+      ...siblingWorkflow(sibling, registry),
+      secretStatusesByGraph: openGraph.secretStatusesByGraph,
+    };
+    const spec = callNodeSpec(sibling, false);
+    const binding = planForGeoQuery(
+      selection,
+      { spec, artifactTypeBindings: {} },
+      registry.artifact_conversions,
+    );
+    if (binding && target?.nodeId == null) {
+      tools.push({
+        targetKind: "graph",
+        nodeId: null,
+        graphId: sibling.id,
+        toolKey: toolKey(sibling.id),
+        title: sibling.name,
+        operatorId: sibling.id,
+        engineLabel: null,
+        binding,
+        ...executionContext(graph, sibling, null, projectGraphs, registry),
+      });
+    } else if (!target || target.nodeId != null) {
+      // A missing point must not bypass a public lookup's required input.
+      if (
+        !target &&
+        !selection.near &&
+        planForGeoQuery(
+          { ...selection, near: { lon: 0, lat: 0 } },
+          { spec, artifactTypeBindings: {} },
+          registry.artifact_conversions,
+        )
+      )
+        continue;
+      addNodes(graph, sibling, true);
+    }
+  }
+  return tools;
 }

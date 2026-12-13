@@ -18,18 +18,19 @@ import * as React from "react";
 
 import {
   callNodeTool,
-  createArtifact,
-  createdArtifactToRef,
+  callGraphTool,
   type ArtifactOutputValue,
   type ArtifactRef,
   type ArtifactRefSequence,
   type CallNodeToolArgument,
   type CallNodeToolRequest,
+  type GraphDefinition,
   type GraphConversion,
   type NodeRegistry,
 } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 
+import type { ToolSecretStatuses } from "./types";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import {
   MIN_POLYGON_VERTICES,
@@ -39,6 +40,7 @@ import {
 import type { GeoMapCandidatePin } from "../geo-map/edit-overlay";
 import {
   matchingGraphNodesForSelection,
+  matchingProjectToolsForSelection,
   type ArtifactConversionStep,
   type LiveToolResult,
   type MatchedGraphTool,
@@ -360,9 +362,8 @@ export interface CallMatchedToolInput {
 }
 
 /**
- * One live call of a matched node: the ephemeral arguments its binding asks
- * for are written first, then `POST …/nodes/{id}/call`. No Run, nothing stored
- * on the graph. Throws an `AbortError` once `signal` is aborted, so a caller
+ * Inline arguments share server-side identities across visits to a record.
+ * Throw an AbortError after cancellation so a caller
  * that moved on never reads an answer that is no longer about it.
  */
 export async function callMatchedTool({
@@ -381,36 +382,40 @@ export async function callMatchedTool({
     });
   }
   for (const ephemeral of tool.binding.ephemeralArtifacts) {
-    const created = await createArtifact(
-      workspaceId,
-      {
+    args.push({
+      to_port: ephemeral.toPort,
+      inline: {
         artifact_type: ephemeral.artifactType,
         schema_version: ephemeral.schemaVersion,
         payload: ephemeral.payload,
       },
-      signal,
-    );
-    // The artifact exists either way; only the caller's patience ended.
-    throwIfAborted(signal);
-    args.push({
-      to_port: ephemeral.toPort,
-      value: createdArtifactToRef(created),
       conversion_path: conversionPath(ephemeral.conversionPath),
     });
   }
+  throwIfAborted(signal);
+  const targetGraphId = tool.graphId ?? graphId;
   const body: CallNodeToolRequest = {
     arguments: args,
     call_path: [],
     config_overrides: { ...tool.binding.configOverrides },
   };
-  const response = await callNodeTool(
-    workspaceId,
-    projectId,
-    graphId,
-    tool.nodeId,
-    body,
-    signal,
-  );
+  const response =
+    tool.nodeId == null
+      ? await callGraphTool(
+          workspaceId,
+          projectId,
+          targetGraphId,
+          { arguments: args },
+          signal,
+        )
+      : await callNodeTool(
+          workspaceId,
+          projectId,
+          targetGraphId,
+          tool.nodeId,
+          body,
+          signal,
+        );
   throwIfAborted(signal);
   return {
     tool,
@@ -424,6 +429,8 @@ export async function callMatchedTool({
 }
 
 export interface UseLiveNodeToolInput {
+  readonly projectGraphs?: readonly GraphDefinition[];
+  readonly secretStatusesByGraph?: ToolSecretStatuses;
   readonly workspaceId: string;
   readonly projectId: string | null;
   readonly graphId: string | null;
@@ -452,7 +459,7 @@ export interface UseLiveNodeToolResult {
 /**
  * The matched tools for a pane selection, and one live call at a time.
  *
- * A call is `POST …/nodes/{id}/call`: no Run, nothing stored on the graph. The
+ * Node and Graph calls record no Run and leave the Graph unchanged. The
  * hook holds the answer for the pane to preview, and drops it the moment it
  * stops being about what the pane is looking at.
  */
@@ -464,19 +471,45 @@ export function useLiveNodeTool(
     projectId,
     graphId,
     selection,
+    projectGraphs,
+    secretStatusesByGraph,
     nodes,
     edges,
     registry,
     canStartRun,
-    scopeKey,
+    scopeKey: selectionScope,
     onResult,
   } = input;
 
   const tools = React.useMemo(() => {
     if (!selection || !registry || !projectId || !graphId) return EMPTY_TOOLS;
+    if (selection.kind === "geo-query")
+      return matchingProjectToolsForSelection(
+        selection,
+        { graphId, nodes, edges, secretStatusesByGraph },
+        projectGraphs,
+        registry,
+      );
     return matchingGraphNodesForSelection(selection, nodes, edges, registry);
-  }, [edges, graphId, nodes, projectId, registry, selection]);
+  }, [
+    edges,
+    graphId,
+    nodes,
+    projectId,
+    registry,
+    selection,
+    projectGraphs,
+    secretStatusesByGraph,
+  ]);
 
+  const scopeKey =
+    selection?.kind === "geo-query"
+      ? JSON.stringify([
+          selectionScope,
+          selection,
+          tools.map((tool) => [tool.toolKey, tool.configRevision]),
+        ])
+      : selectionScope;
   const [session, setSession] = React.useState<LiveToolSession>(() =>
     idleSession(scopeKey),
   );

@@ -94,6 +94,8 @@ export interface DecisionQueueItem {
   readonly autoResolved: boolean;
   readonly hasNewData: boolean;
   readonly currentHash: string;
+  /** A real label cell, before the display title falls back to the row key. */
+  readonly queryLabel?: string | null;
   readonly baseRow: Readonly<Record<string, unknown>>;
   readonly candidates: readonly DecisionQueueCandidate[];
   readonly decision: RecordDecision | RecordDraft | null;
@@ -143,14 +145,14 @@ function columnText(value: unknown): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-function cellText(value: unknown): string | null {
+export function cellText(value: unknown): string | null {
   if (typeof value === "string") return value.trim() === "" ? null : value;
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   if (typeof value === "boolean") return String(value);
   return null;
 }
 
-function cellNumber(value: unknown): number | null {
+export function cellNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim() !== "") {
     const parsed = Number(value);
@@ -496,7 +498,8 @@ function buildItem(input: {
         ),
       )
     : [];
-  const title = (labelColumn ? cellText(baseRow[labelColumn]) : null) ?? key;
+  const queryLabel = labelColumn ? cellText(baseRow[labelColumn]) : null;
+  const title = queryLabel ?? key;
   const source =
     sourceColumn && config.mode === "candidate_groups"
       ? cellText(baseRow[sourceColumn])
@@ -526,6 +529,7 @@ function buildItem(input: {
     autoResolved,
     hasNewData,
     currentHash,
+    queryLabel,
     baseRow: copyRow(baseRow),
     candidates,
     decision,
@@ -1040,13 +1044,15 @@ export interface CheapDownstreamPlan {
 /**
  * Inspect nodes reachable downstream from a `table.apply_decisions` step.
  * `allCheap` is true when no step in the closure requires a service engine
- * (LLM / OCR), so saving decisions can immediately refresh downstream views.
+ * (LLM / OCR) or has HTTP egress, so saving decisions can immediately refresh downstream views.
  */
 export function cheapDownstreamTargets(
   decisionNodeId: string,
   nodes: readonly {
     readonly id: string;
     readonly hasRequiredServiceInput: boolean;
+    readonly hasHttpEgress?: boolean;
+    readonly callsGraph?: boolean;
   }[],
   edges: readonly {
     readonly source: string;
@@ -1056,8 +1062,12 @@ export function cheapDownstreamTargets(
 ): CheapDownstreamPlan {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const outgoing = new Map<string, string[]>();
+  const incoming = new Map<string, string[]>();
   for (const edge of edges) {
     if (edge.enabled === false) continue;
+    const parents = incoming.get(edge.target) ?? [];
+    parents.push(edge.source);
+    incoming.set(edge.target, parents);
     const list = outgoing.get(edge.source);
     if (list) list.push(edge.target);
     else outgoing.set(edge.source, [edge.target]);
@@ -1074,13 +1084,30 @@ export function cheapDownstreamTargets(
     }
   }
 
-  let allCheap = true;
+  // Refreshing a leaf also schedules its other inputs. Keep these out of the
+  // stale marks, but never refresh through an expensive or unknown dependency.
+  const scheduled = new Set(visited);
+  for (const id of scheduled) {
+    for (const parent of incoming.get(id) ?? []) scheduled.add(parent);
+  }
+  for (const id of scheduled) {
+    const node = nodeById.get(id);
+    if (
+      !node ||
+      node.hasRequiredServiceInput ||
+      node.hasHttpEgress ||
+      node.callsGraph
+    ) {
+      return {
+        allCheap: false,
+        closureIds: [...visited],
+        leafTargetIds: [],
+        hasDownstream: visited.size > 1,
+      };
+    }
+  }
   const leafTargetIds: string[] = [];
   for (const id of visited) {
-    const node = nodeById.get(id);
-    if (node?.hasRequiredServiceInput) {
-      allCheap = false;
-    }
     const nextInClosure = (outgoing.get(id) ?? []).some((target) =>
       visited.has(target),
     );
@@ -1090,9 +1117,9 @@ export function cheapDownstreamTargets(
   }
 
   return {
-    leafTargetIds: leafTargetIds.length > 0 ? leafTargetIds : [decisionNodeId],
+    leafTargetIds: leafTargetIds.length ? leafTargetIds : [decisionNodeId],
     closureIds: [...visited],
-    allCheap,
+    allCheap: true,
     hasDownstream: visited.size > 1,
   };
 }

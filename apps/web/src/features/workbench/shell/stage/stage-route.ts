@@ -303,7 +303,30 @@ function encodePaneSource(source: PaneSource): string {
     case "decision-queue":
       return `decision-queue:${encodePart(source.nodeId)}`;
     case "live-tool":
-      return `live-tool:${encodePart(source.nodeId)}`;
+      if (
+        source.nodeId &&
+        !source.graphId &&
+        !source.paused &&
+        source.targetMapPaneIds == null &&
+        !source.queryNameColumn &&
+        !source.queryLonColumn &&
+        !source.queryLatColumn &&
+        !source.outputPort
+      ) {
+        return `live-tool:${encodePart(source.nodeId)}`;
+      }
+      return `live-tool:v2:${encodePart(
+        JSON.stringify([
+          source.graphId,
+          source.nodeId,
+          source.paused ?? false,
+          source.queryNameColumn,
+          source.queryLonColumn,
+          source.queryLatColumn,
+          source.outputPort,
+          source.targetMapPaneIds,
+        ]),
+      )}`;
     case "review-slot":
       return `review-slot:${source.role}`;
     case "flow":
@@ -361,6 +384,54 @@ function decodePaneSource(token: string): PaneSource | null {
   if (kind === "decision-queue" && fields.length === 1 && first) {
     return { kind: "decision-queue", nodeId: first };
   }
+  if (kind === "live-tool" && fields.length === 2 && first === "v2") {
+    try {
+      const value: unknown = JSON.parse(second);
+      if (!Array.isArray(value) || value.length !== 8) return null;
+      const [
+        graphId,
+        nodeId,
+        paused,
+        queryNameColumn,
+        queryLonColumn,
+        queryLatColumn,
+        outputPort,
+        targetMapPaneIds,
+      ] = value;
+      if (!graphId && !nodeId) return null;
+      if (
+        ![
+          graphId,
+          nodeId,
+          queryNameColumn,
+          queryLonColumn,
+          queryLatColumn,
+          outputPort,
+        ].every((v) => v === null || (typeof v === "string" && v.length > 0))
+      )
+        return null;
+      if (typeof paused !== "boolean") return null;
+      if (
+        targetMapPaneIds !== null &&
+        (!Array.isArray(targetMapPaneIds) ||
+          !targetMapPaneIds.every((id) => typeof id === "string"))
+      )
+        return null;
+      return {
+        kind: "live-tool",
+        graphId,
+        nodeId,
+        paused,
+        queryNameColumn,
+        queryLonColumn,
+        queryLatColumn,
+        outputPort,
+        targetMapPaneIds,
+      };
+    } catch {
+      return null;
+    }
+  }
   if (kind === "live-tool" && fields.length === 1 && first) {
     return { kind: "live-tool", nodeId: first };
   }
@@ -413,14 +484,13 @@ function decodeTokens(tokens: readonly string[], limit: number): PaneSource[] {
 }
 
 function extraSources(view: StageView): PaneSource[] {
-  const sources: PaneSource[] = [];
-  for (const paneId of leafPaneIds(view.root)) {
-    const source = view.panes[paneId]?.source;
-    if (source && source.kind !== "review-slot" && source.kind !== "chooser") {
-      sources.push(source);
-    }
+  const indexes = new Map<string, number>();
+  for (const id of leafPaneIds(view.root)) {
+    const source = view.panes[id]?.source;
+    if (source && source.kind !== "review-slot" && source.kind !== "chooser")
+      indexes.set(id, indexes.size);
   }
-  return sources;
+  return sourcesInIndexOrder(view, indexes, 2);
 }
 
 function itemIndexFrom(raw: string | null): number {
@@ -643,16 +713,20 @@ function leafOrderIndexes(leaves: readonly string[]): Map<string, number> {
 function sourcesInIndexOrder(
   view: StageView,
   indexes: ReadonlyMap<string, number>,
+  offset = 0,
 ): PaneSource[] {
   const ordered: PaneSource[] = [];
-  for (let index = 0; index < indexes.size; index += 1) {
-    let source: PaneSource | null = null;
-    for (const [paneId, paneIndex] of indexes) {
-      if (paneIndex !== index) continue;
-      source = view.panes[paneId]?.source ?? null;
-      break;
-    }
-    if (source) ordered.push(source);
+  for (const [paneId, index] of indexes) {
+    const source = view.panes[paneId]?.source;
+    if (!source) continue;
+    // URL panes reopen as p0, p1, ... after dropping choosers.
+    if (source.kind === "live-tool" && source.targetMapPaneIds) {
+      const targetMapPaneIds = source.targetMapPaneIds.flatMap((id) => {
+        const target = indexes.get(id);
+        return target == null ? [] : [`p${target + offset}`];
+      });
+      ordered[index] = { ...source, targetMapPaneIds };
+    } else ordered[index] = source;
   }
   return ordered;
 }

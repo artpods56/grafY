@@ -19,6 +19,7 @@ import type {
   ProjectFolderList,
   ProjectOrganization,
   ProjectNodeSecrets,
+  CallGraphToolRequest,
   CallNodeToolRequest,
   CallNodeToolResponse,
   Run,
@@ -342,6 +343,25 @@ export function callNodeTool(
       workspaceId,
       projectId,
       `/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/call`,
+    ),
+    { body, signal },
+  );
+}
+
+/** Invoke a sibling Graph through its public ports without placing a call node. */
+export function callGraphTool(
+  workspaceId: string,
+  projectId: string,
+  graphId: string,
+  body: CallGraphToolRequest,
+  signal?: AbortSignal,
+) {
+  return request<CallNodeToolResponse>(
+    "POST",
+    projectPath(
+      workspaceId,
+      projectId,
+      `/graphs/${encodeURIComponent(graphId)}/call`,
     ),
     { body, signal },
   );

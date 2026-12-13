@@ -11,8 +11,6 @@ import type {
   ArtifactRefSequence,
   ArtifactTypeKey,
   CallNodeToolResponse,
-  CreateArtifactRequest,
-  CreateArtifactResponse,
   NodeRegistry,
   NodeSpec,
   Port,
@@ -28,6 +26,7 @@ import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { isRateLimitError } from "./place-candidates-model";
 import type { MatchedGraphTool, PaneSelection } from "./selection-tools";
 import {
+  callMatchedTool,
   failureCode,
   failureMessage,
   extractPrimaryArtifactRef,
@@ -40,6 +39,7 @@ import {
 
 const api = vi.hoisted(() => ({
   createArtifact: vi.fn(),
+  callGraphTool: vi.fn(),
   callNodeTool: vi.fn(),
 }));
 
@@ -48,6 +48,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     createArtifact: api.createArtifact,
+    callGraphTool: api.callGraphTool,
     callNodeTool: api.callNodeTool,
   };
 });
@@ -196,30 +197,6 @@ function regionsSelection(): PaneSelection {
   };
 }
 
-function createdArtifact(
-  artifactId: string,
-  artifactType: string,
-  schemaVersion = 1,
-): CreateArtifactResponse {
-  return {
-    artifact_id: artifactId,
-    artifact_type: artifactType,
-    schema_version: schemaVersion,
-    created_at: "2024-05-05T00:00:00Z",
-    derived_from_artifact_id: null,
-    content_hash: `hash-${artifactId}`,
-  };
-}
-
-function createdRef(artifactId: string, artifactType: string): ArtifactRef {
-  return {
-    artifact_id: artifactId,
-    artifact_type: artifactType,
-    schema_version: 1,
-    content_hash: `hash-${artifactId}`,
-  };
-}
-
 function response(
   outputs: Readonly<Record<string, ArtifactOutputValue>>,
   fingerprint = "fp-1",
@@ -336,11 +313,6 @@ async function flush() {
   });
 }
 
-/** When a mock first ran. Vitest numbers every call; an unrun mock counts last. */
-function orderOf(mock: { mock: { invocationCallOrder: number[] } }): number {
-  return mock.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER;
-}
-
 function signalOf(call: unknown[] | undefined): AbortSignal {
   const signal = call?.[5];
   if (!(signal instanceof AbortSignal)) {
@@ -360,17 +332,7 @@ function bodyOf(call: unknown[] | undefined): Record<string, unknown> {
 beforeEach(() => {
   api.createArtifact.mockReset();
   api.callNodeTool.mockReset();
-  let written = 0;
-  api.createArtifact.mockImplementation(
-    async (_workspaceId: string, body: CreateArtifactRequest) => {
-      written += 1;
-      return createdArtifact(
-        `eph-${written}`,
-        body.artifact_type,
-        body.schema_version,
-      );
-    },
-  );
+  api.callGraphTool.mockReset();
 });
 
 afterEach(() => {
@@ -767,7 +729,7 @@ describe("useLiveNodeTool", () => {
     expect(view.current.tools).toEqual([]);
   });
 
-  it("writes the selection as an artifact, calls the node, and publishes the answer", async () => {
+  it("sends the selection inline, calls the node, and publishes the answer", async () => {
     const places = ref("out-1");
     const notes = ref("note", "scalar.text");
     api.callNodeTool.mockResolvedValue(response({ places, notes }));
@@ -780,17 +742,7 @@ describe("useLiveNodeTool", () => {
     expect(view.current.runningTool).toBe(tool);
     await flush();
 
-    expect(api.createArtifact).toHaveBeenCalledTimes(1);
-    expect(api.createArtifact).toHaveBeenCalledWith(
-      "ws-1",
-      {
-        artifact_type: "scalar.text",
-        schema_version: 1,
-        payload: { value: "Минск" },
-      },
-      expect.any(AbortSignal),
-    );
-    expect(orderOf(api.createArtifact)).toBeLessThan(orderOf(api.callNodeTool));
+    expect(api.createArtifact).not.toHaveBeenCalled();
     expect(api.callNodeTool.mock.calls[0]?.slice(0, 5)).toEqual([
       "ws-1",
       "pr-1",
@@ -800,7 +752,11 @@ describe("useLiveNodeTool", () => {
         arguments: [
           {
             to_port: "query",
-            value: createdRef("eph-1", "scalar.text"),
+            inline: {
+              artifact_type: "scalar.text",
+              schema_version: 1,
+              payload: { value: "Минск" },
+            },
             conversion_path: [],
           },
         ],
@@ -834,26 +790,25 @@ describe("useLiveNodeTool", () => {
     start(view, toolAt(view, 0));
     await flush();
 
-    expect(api.createArtifact).toHaveBeenNthCalledWith(
-      2,
-      "ws-1",
-      {
-        artifact_type: "geo.point",
-        schema_version: 1,
-        payload: { lon: 27.5667, lat: 53.9006 },
-      },
-      expect.any(AbortSignal),
-    );
+    expect(api.createArtifact).not.toHaveBeenCalled();
     expect(bodyOf(api.callNodeTool.mock.calls[0])).toEqual({
       arguments: [
         {
           to_port: "query",
-          value: createdRef("eph-1", "scalar.text"),
+          inline: {
+            artifact_type: "scalar.text",
+            schema_version: 1,
+            payload: { value: "Минск" },
+          },
           conversion_path: [],
         },
         {
           to_port: "near",
-          value: createdRef("eph-2", "geo.point"),
+          inline: {
+            artifact_type: "geo.point",
+            schema_version: 1,
+            payload: { lon: 27.5667, lat: 53.9006 },
+          },
           conversion_path: [],
         },
       ],
@@ -874,21 +829,17 @@ describe("useLiveNodeTool", () => {
     start(view, tool);
     await flush();
 
-    expect(api.createArtifact).toHaveBeenCalledWith(
-      "ws-1",
-      {
-        artifact_type: "ocr.tiff_text_regions",
-        schema_version: 1,
-        payload: REGIONS_PAYLOAD,
-      },
-      expect.any(AbortSignal),
-    );
+    expect(api.createArtifact).not.toHaveBeenCalled();
     expect(bodyOf(api.callNodeTool.mock.calls[0])).toEqual({
       arguments: [
         { to_port: "tiff", value: TIFF_REF, conversion_path: [] },
         {
           to_port: "regions",
-          value: createdRef("eph-1", "ocr.tiff_text_regions"),
+          inline: {
+            artifact_type: "ocr.tiff_text_regions",
+            schema_version: 1,
+            payload: REGIONS_PAYLOAD,
+          },
           conversion_path: [],
         },
       ],
@@ -940,42 +891,57 @@ describe("useLiveNodeTool", () => {
     expect(view.current.error).toBeNull();
   });
 
-  it("stops before the node call when an ephemeral write is cancelled", async () => {
-    const pending = deferred<CreateArtifactResponse>();
-    api.createArtifact.mockReturnValue(pending.promise);
+  it("addresses sibling nodes and direct Graphs with the same inline arguments", async () => {
     const view = mount(input({ nodes: [lookup] }));
     const tool = toolAt(view, 0);
-
-    start(view, tool);
-    await flush();
-
-    act(() => {
-      view.current.cancel();
+    const signal = new AbortController().signal;
+    const context = {
+      workspaceId: "ws",
+      projectId: "project",
+      graphId: "open",
+      signal,
+    };
+    api.callNodeTool.mockResolvedValue(response({ places: ref("node") }));
+    api.callGraphTool.mockResolvedValue(response({ places: ref("graph") }));
+    await callMatchedTool({
+      ...context,
+      tool: { ...tool, graphId: "sibling" },
     });
-    pending.resolve(createdArtifact("eph-late", "scalar.text"));
-    await flush();
-
-    expect(api.callNodeTool).not.toHaveBeenCalled();
-    expect(view.current.runningTool).toBeNull();
-    expect(view.current.result).toBeNull();
-    expect(view.current.error).toBeNull();
+    expect(api.callNodeTool).toHaveBeenCalledWith(
+      "ws",
+      "project",
+      "sibling",
+      "lookup",
+      expect.anything(),
+      signal,
+    );
+    const result = await callMatchedTool({
+      ...context,
+      tool: { ...tool, graphId: "direct", nodeId: null, targetKind: "graph" },
+    });
+    expect(api.callGraphTool).toHaveBeenCalledWith(
+      "ws",
+      "project",
+      "direct",
+      { arguments: bodyOf(api.callNodeTool.mock.calls[0]).arguments },
+      signal,
+    );
+    expect(result.primaryRef?.artifact_id).toBe("graph");
+    expect(api.createArtifact).not.toHaveBeenCalled();
   });
 
-  it("never calls a node whose ephemeral input was cut short by a scope change", async () => {
-    const pending = deferred<CreateArtifactResponse>();
-    api.createArtifact.mockReturnValue(pending.promise);
+  it("does not start an already cancelled call", async () => {
     const view = mount(input({ nodes: [lookup] }));
-
-    start(view, toolAt(view, 0));
-    await flush();
-
-    view.rerender(input({ nodes: [lookup], scopeKey: "scope-b" }));
-    pending.resolve(createdArtifact("eph-move", "scalar.text"));
-    await flush();
-
+    await expect(
+      callMatchedTool({
+        workspaceId: "ws",
+        projectId: "project",
+        graphId: "open",
+        signal: AbortSignal.abort(),
+        tool: toolAt(view, 0),
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
     expect(api.callNodeTool).not.toHaveBeenCalled();
-    expect(view.current.runningTool).toBeNull();
-    expect(view.current.result).toBeNull();
   });
 
   it("ends the call a closed pane was waiting on", async () => {

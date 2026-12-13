@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import type { GraphDefinition } from "@/lib/api";
 import { createUuid } from "../../authoring/uuid";
 import {
   reduceStage,
@@ -13,6 +14,7 @@ import { parseStageUrl, serializeStageUrl } from "./stage-route";
 import {
   DECISION_QUEUE_MAP_SPLIT_RATIO,
   MAX_STAGE_PANES,
+  type LiveToolPatch,
   type PaneDropSide,
   type PaneSource,
   type SplitAxis,
@@ -29,6 +31,7 @@ import {
 import { useStageRoute } from "./use-stage-route";
 
 export interface UseStageSessionOptions {
+  readonly projectGraphs?: readonly GraphDefinition[];
   readonly knownNodeIds: ReadonlySet<string>;
   readonly knownCardIds: ReadonlySet<string>;
   /** True once the active Graph document has loaded (prevents pruning before nodes/cards exist). */
@@ -93,6 +96,7 @@ export interface StageSession {
   movePane(sourcePaneId: string, target: StageDropTarget): void;
   /** Opens `source` along a whole Stage edge: full width or full height. */
   splitRoot(side: PaneDropSide, source: PaneSource, ratio?: number): void;
+  patchLiveToolSource(paneId: string, patch: LiveToolPatch): void;
   closePane(paneId: string): void;
   setSplitRatio(splitId: string, ratio: number): void;
   toggleMaximize(paneId: string): void;
@@ -233,7 +237,12 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     const open = nextState;
     const pruned = reduceStage(
       open,
-      { kind: "prune_missing", knownNodeIds, knownCardIds },
+      {
+        kind: "prune_missing",
+        knownNodeIds,
+        knownCardIds,
+        projectGraphs: options.projectGraphs,
+      },
       ignoreEffect,
     );
     if (pruned !== open) {
@@ -580,6 +589,11 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
       dispatch({ kind: "set_pane_source", paneId, source }),
     [dispatch],
   );
+  const patchLiveToolSource = React.useCallback(
+    (paneId: string, patch: LiveToolPatch) =>
+      dispatch({ kind: "patch_live_tool_source", paneId, patch }),
+    [dispatch],
+  );
   const setPaneMode = React.useCallback(
     (paneId: string, mode: string | null) =>
       dispatch({ kind: "set_pane_mode", paneId, mode }),
@@ -635,6 +649,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     toggleMaximize,
     activatePane,
     setPaneSource,
+    patchLiveToolSource,
     setPaneMode,
     setPaneColumns,
     swapPanes,

@@ -1,4 +1,9 @@
-import type { ArtifactRef, ArtifactTypeSpec } from "@/lib/api";
+import type {
+  ArtifactRef,
+  ArtifactTypeSpec,
+  NodeRegistry,
+  GraphDefinition,
+} from "@/lib/api";
 
 import {
   GRAPH_INPUT_OPERATOR_ID,
@@ -10,6 +15,7 @@ import {
   type WorkflowEdge,
   type WorkflowNode,
 } from "../../authoring/types";
+import { matchingProjectToolsForSelection } from "../../artifacts/presentation/selection-tools";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type {
@@ -118,13 +124,20 @@ const PLACE_CANDIDATES_TYPE_ID = "geo.place_candidates";
  * `live-tool` pane can pin, so it runs for every record the review moves to.
  */
 export function isPlaceLookupStep(node: WorkflowNode): boolean {
-  const primary = node.data.spec.outputs[0];
-  if (!primary || portIsService(primary)) return false;
-  const type = primary.artifact_type;
-  return type?.id === PLACE_CANDIDATES_TYPE_ID && type.schema_version === 1;
+  return node.data.spec.outputs.some((port) => {
+    const type = port.artifact_type;
+    return (
+      !portIsService(port) &&
+      type?.id === PLACE_CANDIDATES_TYPE_ID &&
+      type.schema_version === 1
+    );
+  });
 }
 
 export function stageSourceOptions(input: {
+  readonly graphId?: string | null;
+  readonly projectGraphs?: readonly GraphDefinition[];
+  readonly registry?: NodeRegistry | null;
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly viewers: readonly ArtifactViewerNode[];
@@ -178,9 +191,36 @@ export function stageSourceOptions(input: {
       group: "tools",
       mark: { kind: "artifact", artifactTypeId: PLACE_CANDIDATES_TYPE_ID },
       label: node.data.spec.title,
-      detail: "Follows the record in hand",
+      detail:
+        node.data.spec.has_http_egress === false
+          ? "Follows the record in hand"
+          : "Search on request",
       source: { kind: "live-tool", nodeId: node.id },
     });
+  }
+  if (input.projectGraphs) {
+    const siblings = matchingProjectToolsForSelection(
+      { kind: "geo-query", name: "", near: { lon: 0, lat: 0 } },
+      { graphId: input.graphId ?? null, nodes: [], edges: [] },
+      input.projectGraphs,
+      input.registry ?? { artifact_conversions: [] },
+    );
+    for (const tool of siblings) {
+      options.push({
+        id: `live-tool:${tool.toolKey}`,
+        group: "tools",
+        mark: { kind: "artifact", artifactTypeId: PLACE_CANDIDATES_TYPE_ID },
+        label: tool.title,
+        detail: tool.automatic
+          ? "Follows the record in hand"
+          : "Search on request",
+        source: {
+          kind: "live-tool",
+          graphId: tool.graphId,
+          nodeId: tool.nodeId,
+        },
+      });
+    }
   }
   for (const node of steps) {
     options.push({
@@ -499,6 +539,16 @@ export function isMapPaneSource(
     viewerEdges: input.viewerEdges ?? [],
     artifactTypes: input.artifactTypes,
   };
+  if (source.kind === "artifact")
+    return (
+      previewKindOfType(
+        {
+          id: source.ref.artifact_type,
+          schema_version: source.ref.schema_version,
+        },
+        input.artifactTypes,
+      ) === "map"
+    );
   if (source.kind === "output") {
     const node = nodeById(graph, source.nodeId);
     return node !== undefined && portIsMap(node, source.port, graph, "any");

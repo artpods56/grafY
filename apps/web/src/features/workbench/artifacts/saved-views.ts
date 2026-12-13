@@ -63,7 +63,22 @@ export function pruneSavedViews(
     kept.push({
       ...view,
       root,
-      panes: view.panes.filter((pane) => !dropped.has(pane.id)),
+      panes: view.panes
+        .filter((pane) => !dropped.has(pane.id))
+        .map((pane) => {
+          const { source } = pane;
+          if (source.kind !== "live-tool" || !source.target_map_pane_ids)
+            return pane;
+          return {
+            ...pane,
+            source: {
+              ...source,
+              target_map_pane_ids: source.target_map_pane_ids.filter(
+                (id) => !dropped.has(id),
+              ),
+            },
+          };
+        }),
     });
   }
   return changed ? kept : views;
