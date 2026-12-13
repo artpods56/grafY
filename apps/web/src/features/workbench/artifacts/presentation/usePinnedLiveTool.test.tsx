@@ -13,6 +13,7 @@ import {
   initialPinnedLiveToolState,
   type PinnedToolRecord,
 } from "./pinned-live-tool-reducer";
+import type { TablePlaceColumnOverrides } from "./place-candidates-model";
 import type { PaneLiveToolGraph } from "./types";
 import {
   reducePinnedLiveToolBatch,
@@ -27,6 +28,7 @@ const api = vi.hoisted(() => ({
   callNodeTool: vi.fn(),
   callGraphTool: vi.fn(),
   fetchArtifactJsonPayload: vi.fn(),
+  getArtifactTablePage: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -37,6 +39,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     callNodeTool: api.callNodeTool,
     callGraphTool: api.callGraphTool,
     fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
+    getArtifactTablePage: api.getArtifactTablePage,
   };
 });
 
@@ -164,6 +167,7 @@ interface HarnessProps {
   sourceArtifactId?: string;
   queryColumns?: string[];
   outputPort?: string;
+  outputColumnOverrides?: TablePlaceColumnOverrides;
   readonly toolNodeId: string | null;
   readonly record: PinnedToolRecord | null;
   readonly openGraph?: PaneLiveToolGraph | null;
@@ -609,5 +613,104 @@ describe("usePinnedLiveTool", () => {
     expect(hook.result().state.hoveredCandidateId).toBe("x");
     React.act(() => hook.result().hoverCandidate(null));
     expect(hook.result().state.hoveredCandidateId).toBeNull();
+  });
+});
+
+describe("usePinnedLiveTool on a table answer", () => {
+  const cell = (display: unknown) => ({ display, truncated: false });
+  const tablePage = {
+    columns: ["id", "label", "lon", "lat", "lon_wig", "lat_wig"].map((id) => ({
+      id,
+      title: id,
+      value_type: "text",
+    })),
+    rows: [
+      ["1", "Bircza", null, null, 22.4, 49.6],
+      ["2", "Bóbrka", 24.2, 49.7, null, null],
+    ].map(([id, label, lon, lat, lonWig, latWig]) => ({
+      id: cell(id),
+      label: cell(label),
+      lon: cell(lon),
+      lat: cell(lat),
+      lon_wig: cell(lonWig),
+      lat_wig: cell(latWig),
+    })),
+  };
+
+  function answerWithTable() {
+    api.callNodeTool.mockResolvedValue({
+      fingerprint: "fp-table",
+      outputs: {
+        matches: {
+          artifact_id: "table-1",
+          artifact_type: "table.data",
+          schema_version: 1,
+          content_hash: null,
+        },
+      },
+    });
+    api.getArtifactTablePage.mockResolvedValue(tablePage);
+  }
+
+  it("reads one table page and exposes its columns", async () => {
+    answerWithTable();
+    const hook = mountHook({
+      toolNodeId: "lookup",
+      record: record("a", "Alpha"),
+    });
+    await settle(() => hook.result().state.phase.kind === "ready");
+    expect(api.getArtifactTablePage).toHaveBeenCalledExactlyOnceWith(
+      "ws",
+      "table-1",
+      0,
+      100,
+      [],
+      512,
+      expect.any(AbortSignal),
+    );
+    expect(api.fetchArtifactJsonPayload).not.toHaveBeenCalled();
+    expect(hook.result().rows).toMatchObject([
+      { label: "Bircza", pinIndex: null, lon: null, source: "GeoNames" },
+      { label: "Bóbrka", pinIndex: 1, lon: 24.2, lat: 49.7 },
+    ]);
+    expect(hook.result().sourceLabel).toBe("GeoNames");
+    expect(hook.result().columns?.map((column) => column.id)).toEqual(
+      tablePage.columns.map((column) => column.id),
+    );
+    expect(hook.result().detectedColumns).toMatchObject({
+      lonColumn: "lon",
+      latColumn: "lat",
+    });
+  });
+
+  it("reads the columns the overrides name as soon as they change", async () => {
+    answerWithTable();
+    const held = record("a", "Alpha");
+    const hook = mountHook({ toolNodeId: "lookup", record: held });
+    await settle(() => hook.result().state.phase.kind === "ready");
+    hook.render({
+      toolNodeId: "lookup",
+      record: held,
+      outputColumnOverrides: {
+        lonColumn: "lon_wig",
+        latColumn: "lat_wig",
+      },
+    });
+    await settle(() => hook.result().detectedColumns?.lonColumn === "lon_wig");
+    expect(hook.result().rows.map((row) => row.pinIndex)).toEqual([1, null]);
+  });
+
+  it("keeps reading a stored candidates answer as JSON", async () => {
+    mockApi();
+    api.callNodeTool.mockResolvedValue(answer("Alpha"));
+    const hook = mountHook({
+      toolNodeId: "lookup",
+      record: record("a", "Alpha"),
+    });
+    await settle(() => hook.result().state.phase.kind === "ready");
+    expect(api.getArtifactTablePage).not.toHaveBeenCalled();
+    expect(hook.result().rows).toHaveLength(2);
+    expect(hook.result().columns).toBeUndefined();
+    expect(hook.result().detectedColumns).toBeUndefined();
   });
 });

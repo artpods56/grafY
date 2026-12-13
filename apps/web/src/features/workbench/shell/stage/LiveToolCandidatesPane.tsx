@@ -7,8 +7,9 @@
  * Every state names the tool and the record (`formatPinnedToolStatusLine`), so
  * a person clicking fast through records never reads a search that belongs to
  * a row they already left. Row numbers are the numbers on the map's candidate
- * pins; hovering either lights up the other, and `Choose` puts the candidate
- * into the record's decision draft. Nothing here reaches the Graph before the
+ * pins; a place with no coordinates has a dash and cannot be chosen. Hovering
+ * a row or its pin lights up the other, and `Choose` puts the candidate into
+ * the record's decision draft. Nothing here reaches the Graph before the
  * review's `Save`.
  */
 
@@ -30,6 +31,8 @@ import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-li
 import type {
   PlaceCandidateRow,
   PlaceMatchKind,
+  PlaceTableColumn,
+  ResolvedTablePlaceColumns,
 } from "../../artifacts/presentation/place-candidates-model";
 
 const s = stylex.create({
@@ -187,6 +190,10 @@ export interface LiveToolPaneModel {
   /** `formatPinnedToolStatusLine` of the state; `""` while idle. */
   readonly statusLine: string;
   readonly rows: readonly PlaceCandidateRow[];
+  /** The result table's columns; absent for the older candidates type. */
+  readonly columns?: readonly PlaceTableColumn[];
+  /** The columns read as each role. */
+  readonly detectedColumns?: ResolvedTablePlaceColumns;
   /** The candidate the record's decision holds, if it holds one. */
   readonly chosenCandidateId: string | null;
   readonly hoveredCandidateId: string | null;
@@ -382,11 +389,12 @@ export function LiveToolCandidatesPane({
               {rows.map((row) => {
                 const chosen = row.id === model.chosenCandidateId;
                 const hovered = row.id === model.hoveredCandidateId;
+                const located = row.pinIndex !== null;
                 return (
                   <tr
                     key={row.id}
                     data-candidate-row={row.id}
-                    data-candidate-number={row.index}
+                    data-candidate-number={row.pinIndex ?? undefined}
                     data-chosen={chosen ? "true" : undefined}
                     data-hovered={hovered ? "true" : undefined}
                     onPointerEnter={() => onHover(row.id)}
@@ -403,7 +411,7 @@ export function LiveToolCandidatesPane({
                         chosen && s.numberChosen,
                       )}
                     >
-                      {row.index}
+                      {row.pinIndex ?? "—"}
                     </td>
                     <td title={row.label} {...stylex.props(s.td, s.label)}>
                       {row.label}
@@ -426,6 +434,12 @@ export function LiveToolCandidatesPane({
                           variant={chosen ? "soft" : "ghost"}
                           size="xs"
                           pressed={chosen}
+                          disabled={!located}
+                          title={
+                            located
+                              ? undefined
+                              : "This place has no coordinates"
+                          }
                           aria-label={
                             chosen
                               ? `${row.label} is chosen`

@@ -316,6 +316,10 @@ function savedSource(
         query_lon_column: source.queryLonColumn,
         query_lat_column: source.queryLatColumn,
         output_port: source.outputPort,
+        output_id_column: source.outputIdColumn,
+        output_label_column: source.outputLabelColumn,
+        output_lon_column: source.outputLonColumn,
+        output_lat_column: source.outputLatColumn,
       };
     case "review-slot":
       return { kind: "review-slot", role: source.role };
@@ -352,6 +356,10 @@ function stageSource(source: SavedPaneSource): PaneSource {
         queryLonColumn: source.query_lon_column,
         queryLatColumn: source.query_lat_column,
         outputPort: source.output_port,
+        outputIdColumn: source.output_id_column,
+        outputLabelColumn: source.output_label_column,
+        outputLonColumn: source.output_lon_column,
+        outputLatColumn: source.output_lat_column,
       };
     case "review-slot":
       return { kind: "review-slot", role: source.role };
@@ -462,6 +470,10 @@ function canonicalSource(source: SavedPaneSource): unknown[] {
         source.query_lon_column,
         source.query_lat_column,
         source.output_port,
+        source.output_id_column,
+        source.output_label_column,
+        source.output_lon_column,
+        source.output_lat_column,
       ];
     case "review-slot":
       return [source.kind, source.role];

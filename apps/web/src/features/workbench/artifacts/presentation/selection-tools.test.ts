@@ -20,6 +20,7 @@ import {
 } from "../../test-fixtures";
 import { lookupGraph } from "./live-tool-fixtures";
 import {
+  isGeoQueryNode,
   matchingGraphNodesForSelection,
   matchingProjectToolsForSelection,
   type PaneSelection,
@@ -704,6 +705,99 @@ describe("geo-query", () => {
       { ...registry(), nodes: [spec] },
     );
     expect(tools.map((t) => t.credentialStatus)).toEqual(["ready", "missing"]);
+  });
+
+  function placeNode(
+    operatorId: string,
+    outputs: Port[],
+    inputs: Port[] = [
+      artifactInput("name", "scalar.text"),
+      artifactInput("near", "geo.point", 1, { required: false }),
+    ],
+  ): WorkflowNode {
+    return operator(
+      operatorId,
+      nodeSpecFixture({ operator_id: operatorId, inputs, outputs }),
+    );
+  }
+
+  it.each([
+    ["gis.geonames.lookup", "table.data"],
+    ["gis.sgkp.lookup", "table.data"],
+    ["gis.geonames.lookup", "geo.place_candidates"],
+  ])("offers %s answering with %s", (operatorId, answer) => {
+    const node = placeNode(operatorId, [artifactOutput("candidates", answer)]);
+    const [match] = matchingGraphNodesForSelection(
+      { kind: "geo-query", name: "Bircza", near },
+      [node],
+      [],
+      registry(),
+    );
+    expect(match?.binding.primaryOutputPort).toBe("candidates");
+    expect(match?.binding.primaryOutputTypeKey).toBe(`${answer}@1`);
+    expect(isGeoQueryNode(node, [])).toBe(true);
+  });
+
+  it("offers a sibling Graph of the person's own that answers with a table", () => {
+    const [tool] = matchingProjectToolsForSelection(
+      { kind: "geo-query", name: "Bircza", near },
+      { graphId: "open", nodes: [], edges: [] },
+      [lookupGraph("atlas", ["name"], false, "table.data")],
+      registry(),
+    );
+    expect(tool?.targetKind).toBe("graph");
+    expect(tool?.binding.primaryOutputPort).toBe("matches");
+    expect(tool?.binding.primaryOutputTypeKey).toBe("table.data@1");
+  });
+
+  it("reads the port named candidates, else the first that can answer", () => {
+    const planned = (...names: string[]) =>
+      matchingGraphNodesForSelection(
+        { kind: "geo-query", name: "Bircza", near },
+        [
+          placeNode(
+            "lookup",
+            names.map((name) => artifactOutput(name, "table.data")),
+          ),
+        ],
+        [],
+        registry(),
+      )[0]?.binding.primaryOutputPort;
+    expect(planned("summary", "candidates")).toBe("candidates");
+    expect(planned("places", "rejected")).toBe("places");
+  });
+
+  it.each([
+    ["table.filter", [artifactInput("table", "table.data")]],
+    [
+      "table.join",
+      [
+        artifactInput("left", "table.data"),
+        artifactInput("right", "table.data"),
+      ],
+    ],
+    [
+      "table.apply_decisions",
+      [
+        artifactInput("items", "table.data"),
+        artifactInput("decisions", "table.data", 1, { required: false }),
+      ],
+    ],
+  ])("does not take %s for a lookup", (operatorId, inputs) => {
+    const node = placeNode(
+      operatorId,
+      [artifactOutput("table", "table.data")],
+      inputs,
+    );
+    expect(isGeoQueryNode(node, [])).toBe(false);
+    expect(
+      matchingGraphNodesForSelection(
+        { kind: "geo-query", name: "Bircza", near },
+        [node],
+        [],
+        registry(),
+      ),
+    ).toEqual([]);
   });
 
   it("does not guess between two text inputs or two point inputs", () => {

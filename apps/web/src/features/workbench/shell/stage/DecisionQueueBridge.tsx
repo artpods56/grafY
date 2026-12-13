@@ -27,10 +27,8 @@ import type {
   GeoMapEditOverlay,
   GeoMapLookupPin,
 } from "../../artifacts/geo-map/edit-overlay";
-import { artifactTypeKey } from "../../artifacts/artifact-type-key";
 import {
   findPlaceCandidateRow,
-  parsePlaceCandidates,
   placeCandidateRowsToPins,
   type PlaceCandidateRow,
 } from "../../artifacts/presentation/place-candidates-model";
@@ -46,9 +44,10 @@ import {
   LiveToolResultBar,
   LiveToolRunnerMenu,
 } from "../../artifacts/presentation/LiveToolRunnerMenu";
-import { useLiveToolPayload } from "../../artifacts/presentation/pane-live-tools";
+import { usePlaceLookupAnswer } from "../../artifacts/presentation/usePlaceLookupAnswer";
 import {
-  GEO_PLACE_CANDIDATES,
+  isPlaceLookupOutputType,
+  isPlaceLookupOutputTypeKey,
   liveToolTitle,
   matchingProjectToolsForSelection,
   toolKey,
@@ -302,10 +301,11 @@ const LIVE_PIN_PREFIX = "live:";
 const NO_LIVE_ROWS: readonly PlaceCandidateRow[] = [];
 
 function isPlaceCandidates(ref: ArtifactRef | null): boolean {
-  return (
-    ref?.artifact_type === GEO_PLACE_CANDIDATES.id &&
-    ref.schema_version === GEO_PLACE_CANDIDATES.schema_version
-  );
+  if (!ref) return false;
+  return isPlaceLookupOutputType({
+    id: ref.artifact_type,
+    schema_version: ref.schema_version,
+  });
 }
 
 /**
@@ -332,14 +332,12 @@ export function withLiveLookupPins(
   };
 }
 
-const PLACE_CANDIDATES_KEY = artifactTypeKey(GEO_PLACE_CANDIDATES);
-
-/** Matched tools whose answer is a place-candidates table a pane can follow. */
+/** Matched tools whose answer is a table of places a pane can follow. */
 export function followableLookupTools(
   tools: readonly MatchedGraphTool[],
 ): MatchedGraphTool[] {
-  return tools.filter(
-    (tool) => tool.binding.primaryOutputTypeKey === PLACE_CANDIDATES_KEY,
+  return tools.filter((tool) =>
+    isPlaceLookupOutputTypeKey(tool.binding.primaryOutputTypeKey),
   );
 }
 
@@ -452,6 +450,12 @@ function PinnedLookup({
       source.queryLonColumn,
       source.queryLatColumn,
     ],
+    outputColumnOverrides: {
+      idColumn: source.outputIdColumn,
+      labelColumn: source.outputLabelColumn,
+      lonColumn: source.outputLonColumn,
+      latColumn: source.outputLatColumn,
+    },
   });
   React.useLayoutEffect(
     () => publish(paneId, result),
@@ -475,12 +479,13 @@ function withPinnedLookups(
   for (const [id, model] of models) {
     if (!model.rows.length) continue;
     labels.add(model.sourceLabel || model.toolTitle);
-    for (const [index, pin] of lookupPinsFor(
+    for (const pin of lookupPinsFor(
       model.rows,
       model.chosenCandidateId,
       model.hoveredCandidateId,
-    ).entries()) {
-      const row = model.rows[index];
+    )) {
+      // Rows without a point have no pin, so the two lists do not line up.
+      const row = findPlaceCandidateRow(model.rows, pin.id);
       if (!row) continue;
       const key = JSON.stringify([id, pin.id]);
       owners.set(key, { model, row });
@@ -937,17 +942,13 @@ export function DecisionQueueBridge({
     retry: retryLookup,
     dismiss: dismissLookup,
   } = liveTool;
-  const lookupPayload = useLiveToolPayload(
+  const lookupAnswer = usePlaceLookupAnswer(
     workspaceId,
     lookupResult && isPlaceCandidates(lookupResult.primaryRef)
       ? lookupResult
       : null,
   );
-  const liveRows = React.useMemo(() => {
-    const payload = lookupPayload?.payload;
-    if (!lookupResult || !payload) return NO_LIVE_ROWS;
-    return parsePlaceCandidates(payload).rows;
-  }, [lookupPayload, lookupResult]);
+  const liveRows = lookupAnswer?.rows ?? NO_LIVE_ROWS;
   const livePins = React.useMemo(() => {
     const pins: (FoundCandidate & { readonly id: string })[] = [];
     for (const row of liveRows) {
@@ -1085,6 +1086,8 @@ export function DecisionQueueBridge({
       phase: result.state.phase,
       statusLine: result.statusLine,
       sourceLabel: result.sourceLabel,
+      columns: result.columns,
+      detectedColumns: result.detectedColumns,
       credentialStatus: result.credentialStatus,
       rows: result.rows,
       chosenCandidateId:
@@ -1312,7 +1315,8 @@ export function DecisionQueueBridge({
         onDismiss: dismissLookup,
       };
     }
-    const first = liveRows[0];
+    // Only a place with coordinates can move the record's pin.
+    const first = liveRows.find((row) => row.pinIndex !== null);
     return {
       summary: `Found ${liveRows.length} lookup ${liveRows.length === 1 ? "candidate" : "candidates"}`,
       actions: [

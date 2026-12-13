@@ -1,4 +1,5 @@
 import type {
+  ArtifactConversionSpec,
   ArtifactRef,
   ArtifactTypeSpec,
   NodeRegistry,
@@ -12,10 +13,15 @@ import {
 import {
   isServiceProviderNode,
   portIsService,
+  resolvedPortArtifactType,
   type WorkflowEdge,
   type WorkflowNode,
 } from "../../authoring/types";
-import { matchingProjectToolsForSelection } from "../../artifacts/presentation/selection-tools";
+import {
+  isGeoQueryNode,
+  isPlaceLookupOutputType,
+  matchingProjectToolsForSelection,
+} from "../../artifacts/presentation/selection-tools";
 import { cardArtifactRefs } from "../../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../../artifacts/artifact-connections";
 import type {
@@ -107,6 +113,26 @@ function isDecisionStep(node: WorkflowNode): boolean {
 }
 
 /**
+ * A step that looks places up: a `live-tool` pane can pin it, so it runs for
+ * every record the review moves to.
+ */
+export function isPlaceLookupStep(
+  node: WorkflowNode,
+  conversions: readonly ArtifactConversionSpec[] = [],
+): boolean {
+  return isGeoQueryNode(node, conversions);
+}
+
+/** The type id a lookup step's answer is marked with in the picker. */
+function lookupAnswerTypeId(node: WorkflowNode): string | null {
+  for (const port of node.data.spec.outputs) {
+    const type = resolvedPortArtifactType(port, node.data.artifactTypeBindings);
+    if (type && isPlaceLookupOutputType(type)) return type.id;
+  }
+  return null;
+}
+
+/**
  * What a pane can switch to: each step's artifact outputs, each card, then
  * each step. Service ports and graph boundaries stay off the list.
  *
@@ -117,23 +143,6 @@ function isDecisionStep(node: WorkflowNode): boolean {
  * read the graph in the same direction. When two steps share a title, each
  * output's detail also says what feeds the step (`features · from …`).
  */
-const PLACE_CANDIDATES_TYPE_ID = "geo.place_candidates";
-
-/**
- * A step whose result is a `geo.place_candidates@1` answer: a place lookup a
- * `live-tool` pane can pin, so it runs for every record the review moves to.
- */
-export function isPlaceLookupStep(node: WorkflowNode): boolean {
-  return node.data.spec.outputs.some((port) => {
-    const type = port.artifact_type;
-    return (
-      !portIsService(port) &&
-      type?.id === PLACE_CANDIDATES_TYPE_ID &&
-      type.schema_version === 1
-    );
-  });
-}
-
 export function stageSourceOptions(input: {
   readonly graphId?: string | null;
   readonly projectGraphs?: readonly GraphDefinition[];
@@ -184,12 +193,13 @@ export function stageSourceOptions(input: {
       source: { kind: "card", cardId: viewer.id },
     });
   }
+  const conversions = input.registry?.artifact_conversions ?? [];
   for (const node of steps) {
-    if (!isPlaceLookupStep(node)) continue;
+    if (!isPlaceLookupStep(node, conversions)) continue;
     options.push({
       id: `live-tool:${node.id}`,
       group: "tools",
-      mark: { kind: "artifact", artifactTypeId: PLACE_CANDIDATES_TYPE_ID },
+      mark: { kind: "artifact", artifactTypeId: lookupAnswerTypeId(node) },
       label: node.data.spec.title,
       detail:
         node.data.spec.has_http_egress === false
@@ -209,7 +219,12 @@ export function stageSourceOptions(input: {
       options.push({
         id: `live-tool:${tool.toolKey}`,
         group: "tools",
-        mark: { kind: "artifact", artifactTypeId: PLACE_CANDIDATES_TYPE_ID },
+        mark: {
+          kind: "artifact",
+          // `id@version`, and the mark names the type alone.
+          artifactTypeId:
+            tool.binding.primaryOutputTypeKey?.split("@")[0] ?? null,
+        },
         label: tool.title,
         detail: tool.automatic
           ? "Follows the record in hand"

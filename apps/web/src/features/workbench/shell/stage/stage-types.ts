@@ -45,6 +45,11 @@ export interface LiveToolSource {
   readonly queryLonColumn?: string | null;
   readonly queryLatColumn?: string | null;
   readonly outputPort?: string | null;
+  /** The result columns read as these roles; unset detects them by name. */
+  readonly outputIdColumn?: string | null;
+  readonly outputLabelColumn?: string | null;
+  readonly outputLonColumn?: string | null;
+  readonly outputLatColumn?: string | null;
 }
 
 export type LiveToolPatch = Partial<Omit<LiveToolSource, "kind">>;

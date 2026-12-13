@@ -216,6 +216,26 @@ describe("LiveToolCandidatesPane", () => {
     expect(container.textContent).not.toContain("·");
   });
 
+  it("numbers only places with coordinates, as their pins are numbered", () => {
+    const rows = [
+      row(1, { pinIndex: null, lon: null, lat: null }),
+      row(2, { pinIndex: 1 }),
+    ];
+    const onChoose = vi.fn();
+    const container = mount(model(READY, { rows, onChoose }));
+    expect(
+      [...container.querySelectorAll("[data-candidate-row]")].map(
+        (item) => item.querySelector("td")?.textContent,
+      ),
+    ).toEqual(["—", "1"]);
+    const unplaced = container.querySelector<HTMLButtonElement>(
+      "[data-candidate-choose='geonames:1']",
+    );
+    expect(unplaced?.disabled).toBe(true);
+    React.act(() => unplaced?.click());
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
   it("chooses the row's candidate", () => {
     const onChoose = vi.fn();
     const container = mount(model(READY, { rows: ROWS, onChoose }));

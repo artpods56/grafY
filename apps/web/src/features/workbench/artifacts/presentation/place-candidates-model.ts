@@ -505,10 +505,9 @@ export function parseTablePlaceCandidates(
       cells: unwrapRowCells(raw),
     });
   }
-  const resolvedSource =
-    sourceFallback || rows.find((row) => row.source !== "")?.source || "";
   return {
-    source: resolvedSource,
+    // A row names its own source, or has already taken the fallback.
+    source: rows.find((row) => row.source !== "")?.source ?? sourceFallback,
     query: textOrNull(options.query),
     near,
     rows,

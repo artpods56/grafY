@@ -599,3 +599,57 @@ it("remaps explicit targets to URL pane ids for direct and sibling calls", () =>
     });
   }
 });
+
+describe("live-tool result columns in the URL", () => {
+  // A token is the decoded value of `pane=`, as `serializeStageUrl` gives it.
+  const parsed = (token: string) =>
+    parseStageUrl(params(`pane=${encodeURIComponent(token)}`));
+  const source = (token: string) => parsed(token)?.panes.p0?.source;
+  const written = (token: string) => serializeStageUrl(parsed(token)).pane;
+  const tuple = (values: readonly unknown[]) =>
+    `live-tool:v2:${encodeURIComponent(JSON.stringify(values))}`;
+  const eight = [null, "lookup", true, "name", null, null, null, null];
+
+  it("still reads an 8-element link and writes it back unchanged", () => {
+    expect(source(tuple(eight))).toEqual({
+      kind: "live-tool",
+      graphId: null,
+      nodeId: "lookup",
+      paused: true,
+      queryNameColumn: "name",
+      queryLonColumn: null,
+      queryLatColumn: null,
+      outputPort: null,
+      targetMapPaneIds: null,
+    });
+    expect(written(tuple(eight))).toBe(tuple(eight));
+  });
+
+  it("round-trips the four columns, even with nothing else set", () => {
+    const twelve = [
+      ...[null, "lookup", false, null, null, null, null, null],
+      ...["sgkp_id", "haslo", null, "szerokosc"],
+    ];
+    expect(source(tuple(twelve))).toMatchObject({
+      nodeId: "lookup",
+      outputIdColumn: "sgkp_id",
+      outputLabelColumn: "haslo",
+      outputLonColumn: null,
+      outputLatColumn: "szerokosc",
+    });
+    expect(written(tuple(twelve))).toBe(tuple(twelve));
+  });
+
+  it("keeps the short form when nothing is set", () => {
+    const unset = [null, "lookup", false, null, null, null, null, null];
+    expect(written(tuple([...unset, null, null, null, null]))).toBe(
+      "live-tool:lookup",
+    );
+  });
+
+  it("refuses a tuple of another length or a column that is no name", () => {
+    expect(source(tuple([...eight, "id"]))).toBeUndefined();
+    expect(source(tuple([...eight, 1, null, null, null]))).toBeUndefined();
+    expect(source(tuple([...eight, "", null, null, null]))).toBeUndefined();
+  });
+});

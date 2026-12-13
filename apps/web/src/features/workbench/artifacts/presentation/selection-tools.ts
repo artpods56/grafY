@@ -142,11 +142,32 @@ const TIFF_TEXT_REGIONS: ArtifactTypeKey = {
 const SCALAR_TEXT: ArtifactTypeKey = { id: "scalar.text", schema_version: 1 };
 /** The gis plugin's `geo.point@1`: `{lon, lat}` in WGS84. */
 const GEO_POINT: ArtifactTypeKey = { id: "geo.point", schema_version: 1 };
-/** What a place lookup answers with; `parsePlaceCandidatesPayload` reads it. */
+/** What a place lookup answers with: one row per place (ADR 0032). */
+export const TABLE_DATA: ArtifactTypeKey = {
+  id: "table.data",
+  schema_version: 1,
+};
+/** What an older lookup answered with; stored Artifacts stay readable. */
 export const GEO_PLACE_CANDIDATES: ArtifactTypeKey = {
   id: "geo.place_candidates",
   schema_version: 1,
 };
+
+export function isPlaceLookupOutputTypeKey(
+  key: string | null | undefined,
+): boolean {
+  return (
+    key === artifactTypeKey(TABLE_DATA) ||
+    key === artifactTypeKey(GEO_PLACE_CANDIDATES)
+  );
+}
+
+export function isPlaceLookupOutputType(
+  type: ArtifactTypeKey | null | undefined,
+): boolean {
+  if (!type) return false;
+  return isPlaceLookupOutputTypeKey(artifactTypeKey(type));
+}
 
 const WINDOW_CONFIG_FIELDS = ["page", "col", "row", "width", "height"] as const;
 
@@ -382,13 +403,14 @@ function planForGeoQuery(
   }: Pick<WorkflowNode["data"], "spec" | "artifactTypeBindings">,
   conversions: readonly ArtifactConversionSpec[],
 ): ToolInvocationPlan | null {
-  const output = spec.outputs.find((port) => {
-    const type = resolvedPortArtifactType(port, bindings);
-    return (
-      type && artifactTypeKey(type) === artifactTypeKey(GEO_PLACE_CANDIDATES)
-    );
-  });
+  const answers = spec.outputs.filter((port) =>
+    isPlaceLookupOutputType(resolvedPortArtifactType(port, bindings)),
+  );
+  const output =
+    answers.find((port) => port.name === "candidates") ?? answers[0];
   if (!output) return null;
+  const outputType = resolvedPortArtifactType(output, bindings);
+  if (!outputType) return null;
   let name: { port: Port; acceptance: Acceptance } | undefined;
   let point: typeof name;
   for (const port of spec.inputs) {
@@ -427,8 +449,25 @@ function planForGeoQuery(
     ephemeralArtifacts,
     configOverrides: {},
     primaryOutputPort: output.name,
-    primaryOutputTypeKey: artifactTypeKey(GEO_PLACE_CANDIDATES),
+    primaryOutputTypeKey: artifactTypeKey(outputType),
   };
+}
+
+/**
+ * Whether a place lookup can run on this node: it answers with a table (or the
+ * older candidates type) and takes a place name or a point. A table step that
+ * only reads tables matches the output and not the inputs, so it is left out.
+ */
+export function isGeoQueryNode(
+  node: WorkflowNode,
+  conversions: readonly ArtifactConversionSpec[],
+): boolean {
+  const probe = {
+    kind: "geo-query",
+    name: "",
+    near: { lon: 0, lat: 0 },
+  } as const;
+  return planForGeoQuery(probe, node.data, conversions) !== null;
 }
 
 function planForArtifactValue(

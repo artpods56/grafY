@@ -2,15 +2,13 @@
  * The one React adapter for `pinnedLiveToolReducer`: it feeds the reducer the
  * pinned tool and the record in hand, and runs the effects it declares.
  *
- * `invoke` calls the matched node or Graph and reads its place candidates.
+ * `invoke` calls the matched node or Graph and reads its places.
  * `cancel` aborts that request's controller. Everything about which answer
  * still counts stays in the reducer.
  */
 "use client";
 
 import * as React from "react";
-
-import { fetchArtifactJsonPayload } from "@/lib/api";
 
 import {
   formatPinnedToolStatusLine,
@@ -24,9 +22,12 @@ import {
 import {
   EMPTY_PLACE_CANDIDATES,
   numberPlaceCandidateRows,
-  parsePlaceCandidates,
   type PlaceCandidateRow,
+  type PlaceTableColumn,
+  type ResolvedTablePlaceColumns,
+  type TablePlaceColumnOverrides,
 } from "./place-candidates-model";
+import { readPlaceCandidatesArtifact } from "./read-place-candidates";
 import {
   liveToolTitle,
   matchingProjectToolsForSelection,
@@ -58,6 +59,8 @@ export interface UsePinnedLiveToolInput {
   readonly autoFollowApproved?: boolean;
   readonly sourceArtifactId?: string | null;
   readonly queryColumns?: readonly (string | null | undefined)[];
+  /** Which result columns are the id, the label and the point. */
+  readonly outputColumnOverrides?: TablePlaceColumnOverrides;
   /** The record in hand, or `null` when the review has none. */
   readonly record: PinnedToolRecord | null;
 }
@@ -70,6 +73,10 @@ export interface UsePinnedLiveToolResult {
   readonly rows: readonly PlaceCandidateRow[];
   /** Who answered, for example `GeoNames`; `""` before an answer. */
   readonly sourceLabel: string;
+  /** The result table's columns; absent before an answer and for the older type. */
+  readonly columns?: readonly PlaceTableColumn[];
+  /** The columns read as each role. */
+  readonly detectedColumns?: ResolvedTablePlaceColumns;
   readonly retry: () => void;
   readonly searchNow: () => void;
   readonly manual: boolean;
@@ -117,6 +124,7 @@ export function usePinnedLiveTool({
   autoFollowApproved = false,
   sourceArtifactId,
   queryColumns,
+  outputColumnOverrides,
   record,
 }: UsePinnedLiveToolInput): UsePinnedLiveToolResult {
   const [state, setState] = React.useState<PinnedLiveToolState>(() =>
@@ -150,10 +158,17 @@ export function usePinnedLiveTool({
   // the call could only fail.
   const approved = autoFollowApproved && tool?.credentialStatus !== "missing";
   const manual = paused || (tool?.automatic === false && !approved);
-  const contextRef = React.useRef({ workspaceId, graph, tool, outputPort });
+  const context = {
+    workspaceId,
+    graph,
+    tool,
+    outputPort,
+    outputColumnOverrides,
+  };
+  const contextRef = React.useRef(context);
   React.useLayoutEffect(() => {
-    contextRef.current = { workspaceId, graph, tool, outputPort };
-  }, [graph, workspaceId, tool, outputPort]);
+    contextRef.current = context;
+  });
 
   const dispatchRef = React.useRef<
     (actions: readonly PinnedLiveToolAction[]) => void
@@ -171,6 +186,7 @@ export function usePinnedLiveTool({
       graph: openGraph,
       tool,
       outputPort,
+      outputColumnOverrides,
     } = contextRef.current;
     const fail = (message: string, errorCode: string | null = null) => {
       dispatchRef.current([
@@ -218,13 +234,21 @@ export function usePinnedLiveTool({
           signal: controller.signal,
         });
         const ref = result.primaryRef;
-        const payload = ref
-          ? await fetchArtifactJsonPayload(
+        const query =
+          effect.selection.kind === "geo-query" ? effect.selection : null;
+        const candidates = ref
+          ? await readPlaceCandidatesArtifact(
               workspace,
-              ref.artifact_id,
+              ref,
+              {
+                sourceFallback: tool.title,
+                query: query?.name,
+                near: query?.near,
+                overrides: outputColumnOverrides,
+              },
               controller.signal,
             )
-          : null;
+          : EMPTY_PLACE_CANDIDATES;
         if (controller.signal.aborted) return;
         controllers.delete(effect.requestId);
         dispatchRef.current([
@@ -232,9 +256,7 @@ export function usePinnedLiveTool({
             type: "succeeded",
             requestId: effect.requestId,
             recordKey: effect.recordKey,
-            candidates: payload
-              ? parsePlaceCandidates(payload)
-              : EMPTY_PLACE_CANDIDATES,
+            candidates,
             artifactRef: ref,
           },
         ]);
@@ -279,6 +301,10 @@ export function usePinnedLiveTool({
     sourceArtifactId,
     queryColumns,
     outputPort,
+    outputColumnOverrides?.idColumn,
+    outputColumnOverrides?.labelColumn,
+    outputColumnOverrides?.lonColumn,
+    outputColumnOverrides?.latColumn,
     record?.signature,
   ]);
   // The selection object is rebuilt on every render; its signature is its
@@ -344,6 +370,9 @@ export function usePinnedLiveTool({
     [phase],
   );
   const sourceLabel = phase.kind === "ready" ? phase.candidates.source : "";
+  const columns = phase.kind === "ready" ? phase.candidates.columns : undefined;
+  const detectedColumns =
+    phase.kind === "ready" ? phase.candidates.detectedColumns : undefined;
 
   const credentialStatus = tool?.credentialStatus ?? "unknown";
   return React.useMemo(
@@ -352,12 +381,24 @@ export function usePinnedLiveTool({
       statusLine: formatPinnedToolStatusLine(state),
       rows,
       sourceLabel,
+      columns,
+      detectedColumns,
       retry,
       searchNow: retry,
       manual,
       credentialStatus,
       hoverCandidate,
     }),
-    [state, rows, sourceLabel, retry, manual, credentialStatus, hoverCandidate],
+    [
+      state,
+      rows,
+      sourceLabel,
+      columns,
+      detectedColumns,
+      retry,
+      manual,
+      credentialStatus,
+      hoverCandidate,
+    ],
   );
 }
