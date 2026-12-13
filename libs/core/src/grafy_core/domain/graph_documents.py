@@ -548,6 +548,12 @@ class GraphPresentationViewPaneSourceLiveTool(GraphValue):
     query_lon_column: GraphPresentationViewColumnId | None = None
     query_lat_column: GraphPresentationViewColumnId | None = None
     output_port: GraphIdentifier | None = None
+    # Which column of a result table plays each role, for a tool whose table
+    # names them differently. None leaves the choice to the client.
+    output_id_column: GraphPresentationViewColumnId | None = None
+    output_label_column: GraphPresentationViewColumnId | None = None
+    output_lon_column: GraphPresentationViewColumnId | None = None
+    output_lat_column: GraphPresentationViewColumnId | None = None
 
     @model_validator(mode="after")
     def validate_tool(self) -> Self:

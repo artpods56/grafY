@@ -14,6 +14,17 @@ each time and require permission to edit the Project.
 
 ## Decision
 
+### A live lookup answers with a table
+
+A lookup operator emits `table.data@1`, one row per place, not a type of its
+own. Table and GIS steps compose with it without an adapter, and a place with no
+coordinates keeps its row. A `live-tool` binding reads the label, id and
+coordinate roles from the result's columns. `output_id_column`,
+`output_label_column`, `output_lon_column` and `output_lat_column` name them for
+a table that does not use the standard `id`, `label`, `lon` and `lat`; unset
+leaves the choice to the client. Stored `geo.place_candidates@1` Artifacts stay
+readable.
+
 ### A Named view binds a tool
 
 A `live-tool` pane names a configured Node in its own Graph, a Node in a

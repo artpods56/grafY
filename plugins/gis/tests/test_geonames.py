@@ -11,6 +11,7 @@ from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
 from grafy_core.node_context import NodeSecrets
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.plugins import NodeCachePolicy, PluginRegistry
+from grafy_core.table_contracts import TABLE_DATA, Table, TableValueType
 from grafy_plugin_gis.artifacts import GEO_PLACE_CANDIDATES, GEO_POINT
 from grafy_plugin_gis.geonames import (
     USERNAME,
@@ -19,7 +20,7 @@ from grafy_plugin_gis.geonames import (
     GeoNamesLookupNode,
     bounding_box,
 )
-from grafy_plugin_gis.place_contracts import GeoPlaceCandidates, GeoPoint
+from grafy_plugin_gis.place_contracts import GeoPoint
 from grafy_plugin_gis.plugin import GIS
 from pydantic import SecretStr, ValidationError
 
@@ -93,7 +94,7 @@ async def lookup(
     name: str = "Краков",
     near: GeoPoint | None = None,
     config: GeoNamesLookupConfig | None = None,
-) -> GeoPlaceCandidates:
+) -> Table:
     node = GeoNamesLookupNode(transport_factory=lambda: httpx.MockTransport(handler))
     context = NodeExecutionContext(
         workspace_id=WORKSPACE_ID,
@@ -165,10 +166,9 @@ async def test_name_alone_makes_one_search_request() -> None:
     assert params["style"] == "FULL"
     assert params["username"] == USER
     assert not {"countryBias", "searchlang", "north", "south"} & set(params)
-    assert result.query == "Краков"
-    assert result.near is None
-    assert [candidate.distance_km for candidate in result.candidates] == [None]
-    assert result.candidates[0].matched_by == ["name"]
+    [row] = result.rows
+    assert row["distance_km"] is None
+    assert row["matched_by"] == "name"
 
 
 async def test_optional_settings_and_point_shape_both_requests() -> None:
@@ -217,22 +217,16 @@ async def test_answers_merge_by_id_and_places_matched_both_ways_come_first() -> 
     result = await lookup(geonames, near=KRAKOW)
 
     assert len(geonames.requests) == 2
-    assert [candidate.label for candidate in result.candidates] == [
-        "Both",
-        "Close",
-        "Far",
-        "Pin",
+    assert [row["label"] for row in result.rows] == ["Both", "Close", "Far", "Pin"]
+    assert [row["matched_by"] for row in result.rows] == [
+        "both",
+        "name",
+        "name",
+        "near",
     ]
-    assert [candidate.matched_by for candidate in result.candidates] == [
-        ["name", "near"],
-        ["name"],
-        ["name"],
-        ["near"],
-    ]
-    assert result.near == KRAKOW
-    assert result.candidates[-1].distance_km == 0
+    assert result.rows[-1]["distance_km"] == 0
     # 0.9386 degrees of latitude and a little longitude, on a 6371 km sphere.
-    assert result.candidates[2].distance_km == 104.37
+    assert result.rows[2]["distance_km"] == 104.37
 
 
 async def test_larger_places_come_first_without_a_point() -> None:
@@ -242,14 +236,14 @@ async def test_larger_places_come_first_without_a_point() -> None:
 
     result = await lookup(geonames)
 
-    assert [candidate.id for candidate in result.candidates] == [
+    assert [row["id"] for row in result.rows] == [
         "geonames:2",
         "geonames:1",
         "geonames:3",
     ]
 
 
-async def test_candidate_describes_the_place() -> None:
+async def test_row_describes_the_place_in_typed_columns() -> None:
     geonames = GeoNamesStub(
         named=[
             place(
@@ -264,47 +258,81 @@ async def test_candidate_describes_the_place() -> None:
                 adminName2="",
                 countryName="Poland",
                 countryCode="PL",
-                alternateNames=[
-                    {"name": "Cracow", "lang": "en"},
-                    {"name": "https://example.org/Krakow", "lang": "link"},
-                    {"name": "Cracow", "lang": "de"},
-                    *({"name": f"Name {index}"} for index in range(30)),
-                ],
             ),
-            place(2, name="", toponymName="Toponym"),
+            {"geonameId": 2, "toponymName": "Toponym", "lat": "50", "lng": "20"},
         ]
     )
 
     result = await lookup(geonames)
 
-    city, unnamed = result.candidates
-    assert city.id == "geonames:3094802"
-    assert city.label == "Краков"
-    assert (city.lon, city.lat) == (19.94, 50.06)
-    assert city.detail == (
-        "seat of a first-order administrative division, Lesser Poland, Poland, "
-        "pop. 755050"
-    )
-    alternate_names = city.attributes.pop("alternate_names")
-    assert isinstance(alternate_names, str)
-    assert alternate_names.split(", ") == [
-        "Cracow",
-        *(f"Name {index}" for index in range(19)),
+    assert [
+        (column.id, column.title, column.value_type) for column in result.columns
+    ] == [
+        ("id", "ID", TableValueType.TEXT),
+        ("label", "Place", TableValueType.TEXT),
+        ("lon", "Longitude", TableValueType.NUMBER),
+        ("lat", "Latitude", TableValueType.NUMBER),
+        ("distance_km", "Distance (km)", TableValueType.NUMBER),
+        ("matched_by", "Matched by", TableValueType.TEXT),
+        ("detail", "Detail", TableValueType.TEXT),
+        ("source", "Source", TableValueType.TEXT),
+        ("country_code", "Country", TableValueType.TEXT),
+        ("admin1", "Region", TableValueType.TEXT),
+        ("feature_class", "Feature class", TableValueType.TEXT),
+        ("feature_code", "Feature code", TableValueType.TEXT),
+        ("population", "Population", TableValueType.INTEGER),
     ]
-    assert city.attributes == {
-        "geoname_id": 3094802,
-        "toponym_name": "Kraków",
-        "feature_class": "P",
-        "feature_code": "PPLA",
+    city, bare = result.rows
+    assert city == {
+        "id": "geonames:3094802",
+        "label": "Краков",
+        "lon": 19.94,
+        "lat": 50.06,
+        "distance_km": None,
+        "matched_by": "name",
+        "detail": (
+            "seat of a first-order administrative division, Lesser Poland, Poland, "
+            "pop. 755050"
+        ),
+        "source": "GeoNames",
         "country_code": "PL",
         "admin1": "Lesser Poland",
-        "admin2": None,
+        "feature_class": "P",
+        "feature_code": "PPLA",
         "population": 755050,
     }
-    assert unnamed.label == "Toponym"
-    assert unnamed.detail is None
-    assert GeoPlaceCandidates.model_validate(result.model_dump(mode="json")) == result
-    assert result.source == "GeoNames"
+    assert bare == {
+        "id": "geonames:2",
+        "label": "Toponym",
+        "lon": 20,
+        "lat": 50,
+        "distance_km": None,
+        "matched_by": "name",
+        "detail": None,
+        "source": "GeoNames",
+        "country_code": None,
+        "admin1": None,
+        "feature_class": None,
+        "feature_code": None,
+        "population": None,
+    }
+
+
+async def test_no_match_is_an_empty_table_that_keeps_its_columns() -> None:
+    result = await lookup(GeoNamesStub())
+
+    assert result.rows == []
+    assert len(result.columns) == 13
+
+
+@pytest.mark.parametrize(("lat", "lng"), [(91, 20), (50, 181), (math.nan, 20)])
+async def test_coordinates_off_the_globe_are_an_unreadable_answer(
+    lat: float, lng: float
+) -> None:
+    geonames = GeoNamesStub(named=[place(1, lat=lat, lng=lng)])
+
+    with pytest.raises(UserFacingNodeError, match="could not be read"):
+        await lookup(geonames)
 
 
 @pytest.mark.parametrize(
@@ -411,7 +439,7 @@ def test_plugin_registers_the_place_types_and_the_lookup_node() -> None:
     assert not inputs["near"].required
     assert (
         registration.node_class.output_contract.ports["candidates"].produces
-        == GEO_PLACE_CANDIDATES.key
+        == TABLE_DATA.key
     )
     assert registration.secret_inputs == (USERNAME,)
     assert registration.cache_policy is NodeCachePolicy.EXACT

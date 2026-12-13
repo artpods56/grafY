@@ -1175,3 +1175,52 @@ def test_live_tool_query_columns_and_target_counts_are_bounded() -> None:
                 str(n) for n in range(GRAPH_PRESENTATION_VIEW_MAX_PANES + 1)
             ),
         )
+
+
+_OUTPUT_COLUMN_FIELDS = (
+    "output_id_column",
+    "output_label_column",
+    "output_lon_column",
+    "output_lat_column",
+)
+
+
+def test_live_tool_output_columns_round_trip_and_default_to_none() -> None:
+    plain = GraphPresentationViewPaneSourceLiveTool(node_id="lookup")
+    assert [getattr(plain, field) for field in _OUTPUT_COLUMN_FIELDS] == [None] * 4
+
+    source = GraphPresentationViewPaneSourceLiveTool(
+        node_id="lookup",
+        output_id_column=" gazetteer id ",
+        output_label_column="name",
+        output_lon_column="x",
+        output_lat_column="y",
+    )
+    view = _view("places", "Places", root=_leaf("a"), panes=(_pane("a", source),))
+    document = GraphPresentationDocument(views=(view,))
+    round_tripped = GraphPresentationDocument.model_validate_json(
+        document.model_dump_json()
+    )
+
+    assert round_tripped == document
+    stored = round_tripped.views[0].panes[0].source
+    assert isinstance(stored, GraphPresentationViewPaneSourceLiveTool)
+    assert [getattr(stored, field) for field in _OUTPUT_COLUMN_FIELDS] == [
+        "gazetteer id",
+        "name",
+        "x",
+        "y",
+    ]
+
+
+@pytest.mark.parametrize("field", _OUTPUT_COLUMN_FIELDS)
+@pytest.mark.parametrize(
+    "column_id", [" ", "x" * (GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH + 1)]
+)
+def test_live_tool_output_columns_reject_blank_and_overlong_ids(
+    field: str, column_id: str
+) -> None:
+    with pytest.raises(ValidationError, match=field):
+        GraphPresentationViewPaneSourceLiveTool.model_validate(
+            {"kind": "live-tool", "node_id": "lookup", field: column_id}
+        )
