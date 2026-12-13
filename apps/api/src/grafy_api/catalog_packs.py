@@ -110,6 +110,7 @@ TASKS = (
             "gis.geojson.parse",
             "gis.table.to_features",
             "gis.features.to_table",
+            "gis.geonames.lookup",
         ),
         assembly=("gis.geojson.parse", "gis.features.to_table"),
         links=(

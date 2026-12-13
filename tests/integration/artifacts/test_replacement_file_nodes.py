@@ -10,11 +10,12 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from grafy_core.artifact_contracts import RASTER_IMAGE
+from grafy_core.artifact_contracts import RASTER_IMAGE, TEXT_VALUE
 from grafy_core.artifacts import (
     ArtifactObject,
 )
 from grafy_core.documents import FILE_ARTIFACTS
+from grafy_core.eval_contracts import EVAL_ITEM_RESULT
 from grafy_core.file_contracts import (
     BMP_FILE,
     CSV_FILE,
@@ -474,6 +475,8 @@ def test_replacement_nodes_declare_their_catalog_contracts() -> None:
     }
     assert {spec.key for spec in GIS.artifact_type_dependencies} == {
         TABLE_DATA.key,
+        TEXT_VALUE.key,
+        EVAL_ITEM_RESULT.key,
         GEOJSON_FILE.key,
         JSON_FILE.key,
         TIFF_FILE.key,

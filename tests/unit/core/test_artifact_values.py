@@ -54,6 +54,8 @@ from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
     GEO_MAP_DOCUMENT,
     GEO_MAP_LAYER,
+    GEO_PLACE_CANDIDATES,
+    GEO_POINT,
 )
 from grafy_plugin_gis.declaration import GIS
 from grafy_plugin_image.declaration import IMAGES
@@ -185,6 +187,8 @@ async def test_inline_and_scalar_declarations_round_trip() -> None:
         GEO_FEATURE_COLLECTION.key,
         GEO_MAP_LAYER.key,
         GEO_MAP_DOCUMENT.key,
+        GEO_POINT.key,
+        GEO_PLACE_CANDIDATES.key,
     }
 
     uow = InMemoryUnitOfWork()

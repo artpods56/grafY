@@ -41,6 +41,8 @@ from grafy_plugin_gis.artifacts import (
     GEO_FEATURE_COLLECTION,
     GEO_MAP_DOCUMENT,
     GEO_MAP_LAYER,
+    GEO_PLACE_CANDIDATES,
+    GEO_POINT,
 )
 from grafy_core.spatial_contracts import (
     GeoCategorizedPointStyle,
@@ -148,6 +150,8 @@ def test_gis_registers_exact_sources_lightweight_layers_and_documents() -> None:
         GEO_FEATURE_COLLECTION.key,
         GEO_MAP_LAYER.key,
         GEO_MAP_DOCUMENT.key,
+        GEO_POINT.key,
+        GEO_PLACE_CANDIDATES.key,
     }
     assert (
         registry.node_registration("gis.geojson.parse", 1)
