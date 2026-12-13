@@ -64,13 +64,17 @@ export const s = stylex.create({
   /** With the sub-header folded in, the strip takes the stretch, not the title. */
   leadingFolded: {
     flex: "0 1 auto",
-    minWidth: 80,
+    minWidth: 64,
   },
-  /** The sub-header strip drawn inside the header row. */
+  /**
+   * The sub-header strip drawn inside the header row. It never shrinks below
+   * its content: the pane is only this wide once it fits, and the title is what
+   * ellipsizes to make the last px of room.
+   */
   fold: {
     display: "flex",
     alignItems: "center",
-    flex: "1 1 auto",
+    flex: "1 0 auto",
     minWidth: 0,
     height: "100%",
     fontSize: tokens.fontSizeXs,
@@ -399,6 +403,9 @@ export function PaneShell({
             </PaneSubHeaderPlacementContext.Provider>
           </div>
         ) : null}
+        {folded && (hasTools || hasActions) ? (
+          <span aria-hidden="true" {...stylex.props(s.rule)} />
+        ) : null}
         {hasTools ? (
           <div data-pane-slot="header-tools" {...stylex.props(s.tools)}>
             {headerTools}
@@ -419,7 +426,9 @@ export function PaneShell({
           onKeyDown={isolateChromeKeys}
           {...stylex.props(s.subHeader)}
         >
-          {subHeader}
+          <PaneSubHeaderPlacementContext.Provider value="row">
+            {subHeader}
+          </PaneSubHeaderPlacementContext.Provider>
         </div>
       ) : null}
       <div {...stylex.props(s.workspace)}>

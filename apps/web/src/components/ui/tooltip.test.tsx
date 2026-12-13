@@ -103,6 +103,32 @@ describe("Tooltip", () => {
     expect(popup()?.querySelector("kbd")).toBeNull();
   });
 
+  it("stacks detail lines under the label", async () => {
+    vi.useFakeTimers();
+    const container = await mount(
+      <Tooltip
+        label="Review progress"
+        delay={0}
+        detail={
+          <>
+            <span>120 verified</span>
+            <span>4 rejected</span>
+          </>
+        }
+      >
+        <button type="button" aria-label="Filter rows" />
+      </Tooltip>,
+    );
+    const button = container.querySelector("button");
+    if (!button) throw new Error("expected the trigger");
+
+    await hover(button, 10);
+    const open = popup();
+    expect(open?.textContent).toBe("Review progress120 verified4 rejected");
+    expect(open?.className).toBe("popup popupStacked");
+    expect(open?.lastElementChild?.className).toBe("detail");
+  });
+
   it("stays closed while disabled", async () => {
     vi.useFakeTimers();
     const container = await mount(

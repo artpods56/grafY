@@ -58,8 +58,12 @@ a scan beside its regions and a table.
    measured with a `ResizeObserver`, not the viewport's, so a split pane
    keeps the strip on its own row. The fold width reserves room for every
    control the strip can show, not only those shown now, so a strip does not
-   jump between rows when a control appears. The strip reads where it is from
-   `usePaneSubHeaderPlacement`. Merged strips fold only when each allows it.
+   jump between rows when a control appears, and the folded strip never
+   shrinks below its content: the title ellipsizes instead. The strip reads
+   where it is from `usePaneSubHeaderPlacement`: `header` when folded, `row`
+   in the pane's own strip (which draws the padding, surface and rule, so the
+   strip draws none and fills it), `standalone` outside any `PaneShell`.
+   Merged strips fold only when each allows it.
 
 3. **One tiling Stage, opened from Canvas | View.** `shell/stage/` shows at
    most four panes (`MAX_STAGE_PANES`) in one split tree. `StageView` is

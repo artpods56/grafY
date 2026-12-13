@@ -151,16 +151,18 @@ export function usePaneChrome(slots: PaneChromeSlots | null): boolean {
   return host !== null;
 }
 
-/** Where `PaneShell` draws the sub-header strip: up in its header, or on a row below. */
-export type PaneSubHeaderPlacement = "header" | "row";
+/**
+ * Where a sub-header strip is drawn. `standalone` is outside any `PaneShell`,
+ * where the strip draws its own padding, surface and rule. `row` is `PaneShell`'s
+ * strip under the header, which already draws those, so the strip adds none and
+ * fills it. `header` is folded into the 36px header row, on one line.
+ */
+export type PaneSubHeaderPlacement = "standalone" | "row" | "header";
 
 export const PaneSubHeaderPlacementContext =
-  React.createContext<PaneSubHeaderPlacement>("row");
+  React.createContext<PaneSubHeaderPlacement>("standalone");
 
-/**
- * Where the strip calling it is drawn. A strip folded into the header drops its
- * own padding and border and keeps to one line; outside a pane it reads `row`.
- */
+/** Where the strip calling it is drawn; outside a pane it reads `standalone`. */
 export function usePaneSubHeaderPlacement(): PaneSubHeaderPlacement {
   return React.useContext(PaneSubHeaderPlacementContext);
 }

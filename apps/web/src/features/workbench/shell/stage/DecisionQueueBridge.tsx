@@ -55,6 +55,7 @@ import type {
 } from "./stage-types";
 import {
   DecisionQueueBanners,
+  isReviewComplete,
   MissingKeyColumnPrompt,
   TableReviewBar,
 } from "./TableReviewBar";
@@ -767,6 +768,13 @@ export function DecisionQueueBridge({
         compact,
         canEdit,
         openMapBeside: openMapBeside !== undefined,
+        reviewComplete: isReviewComplete(
+          session.counts,
+          session.filter,
+          session.searchQuery,
+        ),
+        candidates: session.config?.mode === "candidate_groups",
+        liveTool: lookupTools.length > 0 || runningLookup !== null,
       }) ?? undefined,
     extraHeaderTools,
     banners: paneBanners,

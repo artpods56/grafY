@@ -5,24 +5,31 @@ import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Layers,
   MessageSquare,
   MessageSquareText,
-  RotateCcw,
   Search,
+  Undo2,
   X,
 } from "lucide-react";
 import useSWR from "swr";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { TextArea, TextInput } from "@/components/ui/field";
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "@/components/ui/menu";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { getArtifactTableSchema, type ArtifactRef } from "@/lib/api";
-import { breakpoints } from "@/lib/stylex/breakpoints.stylex";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -82,7 +89,42 @@ export function isReviewComplete(
   return counts.all > 0 && counts.pending === 0 && counts.newData === 0;
 }
 
+export type ReviewProgressPart =
+  "verified" | "rejected" | "new_data" | "pending";
+
+export interface ReviewProgress {
+  /** Rows with a decision that still holds: verified or rejected, without new data. */
+  readonly decided: number;
+  readonly total: number;
+  /** The meter's parts in drawing order, each with its share of the rows. Empty parts are left out. */
+  readonly parts: readonly { part: ReviewProgressPart; count: number }[];
+}
+
+/**
+ * How much of the table has been decided, for the meter. A row with new data is
+ * still verified or rejected in `counts`, so the meter draws it apart, out of
+ * the verified rows first: it waits for a second look and is not decided.
+ */
+export function reviewProgress(counts: DecisionQueueCounts): ReviewProgress {
+  const newFromVerified = Math.min(counts.newData, counts.verified);
+  const newFromRejected = Math.min(
+    counts.newData - newFromVerified,
+    counts.rejected,
+  );
+  const verified = counts.verified - newFromVerified;
+  const rejected = counts.rejected - newFromRejected;
+  const newData = newFromVerified + newFromRejected;
+  const parts: { part: ReviewProgressPart; count: number }[] = [];
+  if (verified > 0) parts.push({ part: "verified", count: verified });
+  if (rejected > 0) parts.push({ part: "rejected", count: rejected });
+  if (newData > 0) parts.push({ part: "new_data", count: newData });
+  if (counts.pending > 0)
+    parts.push({ part: "pending", count: counts.pending });
+  return { decided: verified + rejected, total: counts.all, parts };
+}
+
 const s = stylex.create({
+  // Outside a pane the bar is a strip of its own: padding, surface and rule.
   bar: {
     display: "flex",
     flexWrap: "wrap",
@@ -96,14 +138,25 @@ const s = stylex.create({
     borderBottomColor: tokens.colorDivider,
     backgroundColor: tokens.colorSurface,
   },
+  // In `PaneShell`'s strip, which draws the padding, surface and rule: the bar
+  // fills it and adds none, so the strip is one flat row and not a card in it.
+  barRow: {
+    flex: "1 1 auto",
+    width: "100%",
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderBottomWidth: 0,
+    backgroundColor: "transparent",
+  },
   // Folded into the pane header: the header's row, padding and rule are the
   // bar's, so it keeps to one line and draws none of its own.
   barFolded: {
     flexGrow: 1,
     flexWrap: "nowrap",
+    gap: tokens.space1,
     height: "100%",
     paddingBlock: 0,
-    paddingInline: tokens.space2,
+    paddingInline: 0,
     borderBottomWidth: 0,
     backgroundColor: "transparent",
   },
@@ -113,21 +166,94 @@ const s = stylex.create({
     gap: tokens.space1,
     minWidth: 0,
   },
-  chips: {
-    display: { default: "none", [breakpoints.roomy]: "flex" },
-    alignItems: "center",
-    gap: "2px",
-    minWidth: 0,
+  meterButton: {
+    gap: "6px",
+    paddingInline: "6px",
   },
-  chipCount: {
+  meterButtonFolded: {
+    paddingInline: "4px",
+  },
+  meterTrackFolded: {
+    width: "56px",
+  },
+  meterTrack: {
+    display: "flex",
+    gap: "1px",
+    flexShrink: 0,
+    width: "64px",
+    height: "6px",
+    overflow: "hidden",
+    borderRadius: "999px",
+    backgroundColor: tokens.colorSurfaceSunken,
+    boxShadow: `inset 0 0 0 1px ${tokens.colorBorder}`,
+  },
+  meterPart: (count: number) => ({
+    flexGrow: count,
+    flexBasis: 0,
+    minWidth: "2px",
+  }),
+  meterLabel: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space1,
     fontVariantNumeric: "tabular-nums",
+    color: tokens.colorText,
+  },
+  meterFilterName: {
+    fontWeight: 600,
+    color: tokens.colorTextEmphasis,
+  },
+  meterCount: {
+    color: tokens.colorMuted,
+  },
+  meterComplete: {
+    fontWeight: 600,
+    color: tokens.colorTextEmphasis,
+  },
+  meterChevron: {
+    flexShrink: 0,
+    marginInlineStart: "-2px",
     color: tokens.colorSubtle,
   },
-  filterSelect: {
-    display: { default: "block", [breakpoints.roomy]: "none" },
+  swatch: {
+    display: "inline-block",
+    flexShrink: 0,
+    width: "8px",
+    height: "8px",
+    borderRadius: "2px",
   },
-  filterSelectAlways: {
-    display: "block",
+  verified: { backgroundColor: tokens.colorSuccess },
+  rejected: { backgroundColor: tokens.colorDanger, opacity: 0.8 },
+  new_data: { backgroundColor: tokens.colorWarning },
+  pending: {
+    backgroundColor: tokens.colorSurfaceSunken,
+    boxShadow: `inset 0 0 0 1px ${tokens.colorBorderStrong}`,
+  },
+  // A filter other than Pending lights its own part and dims the rest.
+  meterPartDimmed: { opacity: 0.3 },
+  // Whole-table progress on the left of it, the walk through the queue on the right.
+  divider: {
+    flexShrink: 0,
+    width: "1px",
+    height: "14px",
+    backgroundColor: tokens.colorBorder,
+  },
+  // A part of the meter's track: pending is the track itself showing through.
+  pendingPart: { backgroundColor: "transparent" },
+  allSwatch: { backgroundColor: "transparent" },
+  breakdownRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorText,
+  },
+  breakdownHint: {
+    marginTop: "2px",
+    color: tokens.colorSubtle,
+  },
+  menuCount: {
+    fontVariantNumeric: "tabular-nums",
   },
   searchWrap: {
     position: "relative",
@@ -136,8 +262,13 @@ const s = stylex.create({
     width: "160px",
     minWidth: "110px",
   },
-  searchWrapFolded: {
-    width: "120px",
+  searchPopup: {
+    width: "220px",
+    padding: tokens.space1,
+    outline: "none",
+  },
+  searchPopupWrap: {
+    width: "100%",
   },
   searchIcon: {
     position: "absolute",
@@ -146,14 +277,14 @@ const s = stylex.create({
     pointerEvents: "none",
   },
   searchInput: {
-    height: "26px",
-    paddingLeft: "26px",
+    height: "22px",
+    paddingLeft: "24px",
     paddingRight: "24px",
     fontSize: tokens.fontSizeXs,
   },
   searchClear: {
     position: "absolute",
-    right: "2px",
+    right: "1px",
   },
   pager: {
     display: "inline-flex",
@@ -169,16 +300,14 @@ const s = stylex.create({
     whiteSpace: "nowrap",
     color: tokens.colorMuted,
   },
-  spacer: {
-    flexGrow: 1,
-    minWidth: tokens.space1,
-  },
+  // The decision buttons keep the right edge, on a wrapped line as well.
   actions: {
     display: "flex",
     alignItems: "center",
     gap: tokens.space1,
     flexShrink: 0,
     flexWrap: "wrap",
+    marginLeft: "auto",
   },
   actionsFolded: {
     flexWrap: "nowrap",
@@ -197,22 +326,20 @@ const s = stylex.create({
     gap: tokens.space2,
     marginInlineStart: tokens.space2,
   },
-  done: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: tokens.space2,
-    minWidth: 0,
-    marginInlineStart: tokens.space2,
-    fontSize: tokens.fontSizeXs,
-    color: tokens.colorMuted,
-    whiteSpace: "nowrap",
-  },
-  doneTitle: {
-    display: "inline-flex",
-    alignItems: "center",
+  saveGroupFolded: {
     gap: tokens.space1,
-    fontWeight: 600,
-    color: tokens.colorTextEmphasis,
+    marginInlineStart: tokens.space1,
+  },
+  visuallyHidden: {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    padding: 0,
+    margin: "-1px",
+    overflow: "hidden",
+    clip: "rect(0, 0, 0, 0)",
+    whiteSpace: "nowrap",
+    borderWidth: 0,
   },
   doneMark: {
     color: tokens.colorSuccess,
@@ -274,6 +401,9 @@ const s = stylex.create({
     color: tokens.colorTextEmphasis,
   },
   candidateMeta: {
+    display: "flex",
+    flexWrap: "wrap",
+    columnGap: tokens.space2,
     color: tokens.colorMuted,
     fontSize: "10px",
     fontVariantNumeric: "tabular-nums",
@@ -341,6 +471,294 @@ export interface TableReviewBarProps {
   readonly onDiscardDraft: () => void;
 }
 
+const PART_NOUN: Record<ReviewProgressPart, string> = {
+  verified: "verified",
+  rejected: "rejected",
+  new_data: "new data",
+  pending: "pending",
+};
+
+interface ReviewProgressMenuProps {
+  readonly folded: boolean;
+  readonly counts: DecisionQueueCounts;
+  readonly filter: DecisionQueueFilter;
+  readonly reviewComplete: boolean;
+  readonly onFilterChange: (filter: DecisionQueueFilter) => void;
+}
+
+/**
+ * The queue filter, drawn as how far the review has come: a segmented meter and
+ * a count, the breakdown on hover, the filters in a menu on click. While a
+ * filter other than Pending is chosen the count names it, so a filtered table
+ * never passes for the whole queue.
+ */
+function ReviewProgressMenu({
+  folded,
+  counts,
+  filter,
+  reviewComplete,
+  onFilterChange,
+}: ReviewProgressMenuProps) {
+  const [open, setOpen] = React.useState(false);
+  const filters = decisionQueueFilters(counts, filter);
+  const progress = reviewProgress(counts);
+  const active = filters.find((entry) => entry.value === filter);
+  const filtered = filter !== "pending";
+  const dimmed = (part: ReviewProgressPart) =>
+    filtered && filter !== "all" && part !== filter;
+
+  const label = reviewComplete ? (
+    <span data-decision-progress-label="" {...stylex.props(s.meterLabel)}>
+      <Check size={12} aria-hidden="true" {...stylex.props(s.doneMark)} />
+      <span {...stylex.props(s.meterComplete)}>Complete</span>
+    </span>
+  ) : filtered && active ? (
+    <span data-decision-progress-label="" {...stylex.props(s.meterLabel)}>
+      <span {...stylex.props(s.meterFilterName)}>{active.label}</span>
+      <span {...stylex.props(s.meterCount)}>{active.count}</span>
+    </span>
+  ) : (
+    <span data-decision-progress-label="" {...stylex.props(s.meterLabel)}>
+      {`${progress.decided}/${progress.total}`}
+    </span>
+  );
+
+  const summary = reviewComplete
+    ? "Review complete"
+    : filtered && active
+      ? `Showing ${active.label.toLocaleLowerCase()} rows (${active.count})`
+      : `${progress.decided} of ${progress.total} decided`;
+
+  const breakdown = (
+    <>
+      {(["verified", "rejected", "pending", "new_data"] as const).map(
+        (part) => {
+          const count =
+            part === "verified"
+              ? counts.verified
+              : part === "rejected"
+                ? counts.rejected
+                : part === "pending"
+                  ? counts.pending
+                  : counts.newData;
+          if (part === "new_data" && count === 0) return null;
+          return (
+            <span key={part} {...stylex.props(s.breakdownRow)}>
+              <span {...stylex.props(s.swatch, s[part])} />
+              {`${count} ${PART_NOUN[part]}`}
+            </span>
+          );
+        },
+      )}
+      <span {...stylex.props(s.breakdownHint)}>Click to filter rows</span>
+    </>
+  );
+
+  return (
+    <Menu open={open} onOpenChange={setOpen}>
+      <Tooltip
+        label={reviewComplete ? "Review complete" : "Review progress"}
+        detail={breakdown}
+        side="bottom"
+        disabled={open}
+      >
+        <MenuTrigger
+          render={
+            <Button
+              variant={filtered ? "soft" : "ghost"}
+              size="xs"
+              aria-label={`Filter rows: ${summary}`}
+              data-decision-filter-menu=""
+              data-active-filter={filter}
+              xstyle={[s.meterButton, folded && s.meterButtonFolded]}
+            />
+          }
+        >
+          <span
+            data-decision-progress=""
+            aria-hidden="true"
+            {...stylex.props(s.meterTrack, folded && s.meterTrackFolded)}
+          >
+            {progress.parts.map(({ part, count }) => (
+              <span
+                key={part}
+                data-part={part}
+                {...stylex.props(
+                  s.meterPart(count),
+                  part === "pending" ? s.pendingPart : s[part],
+                  dimmed(part) && s.meterPartDimmed,
+                )}
+              />
+            ))}
+          </span>
+          {label}
+          {folded ? null : (
+            <ChevronDown
+              size={11}
+              aria-hidden="true"
+              {...stylex.props(s.meterChevron)}
+            />
+          )}
+        </MenuTrigger>
+      </Tooltip>
+      <MenuContent align="start" aria-label="Filter rows">
+        <MenuRadioGroup
+          value={filter}
+          onValueChange={(value) =>
+            onFilterChange(value as DecisionQueueFilter)
+          }
+        >
+          {filters.map((entry) => (
+            <MenuRadioItem
+              key={entry.value}
+              value={entry.value}
+              data-decision-filter={entry.value}
+              icon={
+                <span
+                  {...stylex.props(
+                    s.swatch,
+                    entry.value === "all" ? s.allSwatch : s[entry.value],
+                  )}
+                />
+              }
+              hint={<span {...stylex.props(s.menuCount)}>{entry.count}</span>}
+            >
+              {entry.label}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+interface ReviewSearchProps {
+  readonly query: string;
+  readonly folded: boolean;
+  readonly onChange: (query: string) => void;
+}
+
+/**
+ * The row filter: an icon until it is wanted, so the bar does not keep a wide
+ * empty field. On a row of its own it opens in place and stays open while it
+ * holds text. Up in the header, where every px is spoken for, it opens in a
+ * popover, and the icon stays tinted while a filter holds.
+ */
+function ReviewSearch({ query, folded, onChange }: ReviewSearchProps) {
+  const [open, setOpen] = React.useState(false);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const toggleRef = React.useRef<HTMLButtonElement>(null);
+  const focusOnMount = React.useRef<"input" | "toggle" | null>(null);
+  const expanded = open || query !== "";
+
+  React.useEffect(() => {
+    if (folded) return;
+    const target = focusOnMount.current;
+    focusOnMount.current = null;
+    if (target === "input") inputRef.current?.focus();
+    if (target === "toggle") toggleRef.current?.focus();
+  }, [expanded, folded]);
+
+  const clear = () => {
+    focusOnMount.current = "toggle";
+    onChange("");
+    setOpen(false);
+  };
+
+  const field = (
+    <div {...stylex.props(s.searchWrap, folded && s.searchPopupWrap)}>
+      <Search size={12} aria-hidden="true" {...stylex.props(s.searchIcon)} />
+      <TextInput
+        ref={inputRef}
+        aria-label="Filter review rows"
+        placeholder="Filter rows…"
+        size="dense"
+        value={query}
+        xstyle={s.searchInput}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={() => {
+          if (!folded && query === "") setOpen(false);
+        }}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (folded && (event.key === "Escape" || event.key === "Enter")) {
+            setOpen(false);
+          } else if (event.key === "Escape") {
+            clear();
+          }
+        }}
+      />
+      {query ? (
+        <span {...stylex.props(s.searchClear)}>
+          <IconButton label="Clear row filter" size="xs" onClick={clear}>
+            <X size={12} aria-hidden="true" />
+          </IconButton>
+        </span>
+      ) : null}
+    </div>
+  );
+
+  if (folded) {
+    const filtering = query.trim() !== "";
+    return (
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger
+          render={
+            <IconButton
+              label={
+                filtering
+                  ? `Filter rows by name: ${query}`
+                  : "Filter rows by name"
+              }
+              size="xs"
+              variant={filtering ? "soft" : "ghost"}
+              data-decision-search-toggle=""
+              data-filtering={filtering ? "" : undefined}
+            />
+          }
+        >
+          <Search size={13} aria-hidden="true" />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner
+            side="bottom"
+            align="start"
+            sideOffset={6}
+            {...stylex.props(s.popoverPositioner)}
+          >
+            <Popover.Popup
+              initialFocus={inputRef}
+              {...stylex.props(overlay.popup, s.searchPopup)}
+            >
+              {field}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    );
+  }
+
+  if (!expanded) {
+    return (
+      <IconButton
+        ref={toggleRef}
+        label="Filter rows by name"
+        size="xs"
+        tooltip="kit"
+        data-decision-search-toggle=""
+        onClick={() => {
+          focusOnMount.current = "input";
+          setOpen(true);
+        }}
+      >
+        <Search size={13} aria-hidden="true" />
+      </IconButton>
+    );
+  }
+
+  return field;
+}
+
 export function TableReviewBar({
   compact = false,
   filter,
@@ -365,11 +783,10 @@ export function TableReviewBar({
   onRevert,
   onDiscardDraft,
 }: TableReviewBarProps) {
+  const placement = usePaneSubHeaderPlacement();
   // Up in the pane header the bar shares one 36px row with the title and the
-  // pane's tools: the filter is a select, and Note and Reset are icons.
-  const folded = usePaneSubHeaderPlacement() === "header";
-  const filterAsSelect = compact || folded;
-  const filters = decisionQueueFilters(counts, filter);
+  // pane's tools: Note, Reset and Candidates are icons.
+  const folded = placement === "header";
   const position = total === 0 || index < 0 ? 0 : index + 1;
   const hasActiveItem = activeItem !== null;
   // Save shows only while it has something to keep: the bar must not offer a
@@ -380,7 +797,7 @@ export function TableReviewBar({
     : canAutoUpdateDownstream
       ? "Save & update"
       : "Save";
-  // Nothing is left to decide: the per-row tools give way to a summary.
+  // Nothing is left to decide: the per-row tools give way, and the meter says so.
   const reviewComplete = isReviewComplete(counts, filter, searchQuery);
   const activeNote = activeItem?.decision?.note ?? "";
   const showCandidates =
@@ -390,107 +807,59 @@ export function TableReviewBar({
   const pickedCandidateId = activeItem?.decision?.pickedCandidate ?? null;
   const canRevert =
     canEdit && activeItem !== null && activeItem.decision !== null;
+  // One word for both, so it never reads as dropping every unsaved decision;
+  // the tooltip says which of the two it does to this row.
+  const revertLabel = activeItem?.isDirty
+    ? "Reset: undo unsaved edits on this row"
+    : "Reset: set this row back to pending";
 
   return (
     <div
       role="toolbar"
       aria-label="Review decisions"
       data-table-review-bar=""
-      data-placement={folded ? "header" : "row"}
-      {...stylex.props(s.bar, folded && s.barFolded)}
+      data-placement={placement}
+      {...stylex.props(
+        s.bar,
+        placement === "row" && s.barRow,
+        folded && s.barFolded,
+      )}
     >
       <div {...stylex.props(s.group)}>
-        {filterAsSelect ? null : (
-          <div
-            role="group"
-            aria-label="Filter queue"
-            {...stylex.props(s.chips)}
-          >
-            {filters.map((entry) => {
-              const active = entry.value === filter;
-              return (
-                <Button
-                  key={entry.value}
-                  variant={active ? "soft" : "ghost"}
-                  size="xs"
-                  aria-pressed={active}
-                  data-decision-filter={entry.value}
-                  onClick={() => onFilterChange(entry.value)}
-                >
-                  {entry.label}
-                  <span {...stylex.props(s.chipCount)}>{entry.count}</span>
-                </Button>
-              );
-            })}
-          </div>
-        )}
-        <div
-          {...stylex.props(
-            filterAsSelect ? s.filterSelectAlways : s.filterSelect,
-          )}
-        >
-          <Select
-            aria-label="Filter queue"
-            size={folded ? "sm" : "dense"}
-            block={false}
-            value={filter}
-            options={filters.map((entry) => ({
-              value: entry.value,
-              label: `${entry.label} (${entry.count})`,
-            }))}
-            onValueChange={(value) =>
-              onFilterChange(value as DecisionQueueFilter)
-            }
+        <ReviewProgressMenu
+          folded={folded}
+          counts={counts}
+          filter={filter}
+          reviewComplete={reviewComplete}
+          onFilterChange={onFilterChange}
+        />
+        {reviewComplete && total === 0 ? null : (
+          <span
+            aria-hidden="true"
+            data-decision-divider=""
+            {...stylex.props(s.divider)}
           />
-        </div>
-
+        )}
         {reviewComplete ? (
           <span
             role="status"
             data-decision-complete=""
-            {...stylex.props(s.done)}
+            {...stylex.props(s.visuallyHidden)}
           >
-            <span {...stylex.props(s.doneTitle)}>
-              <Check
-                size={13}
-                aria-hidden="true"
-                {...stylex.props(s.doneMark)}
-              />
-              Review complete
-            </span>
-            <span>{`${counts.verified} verified`}</span>
-            {counts.rejected > 0 ? (
-              <span>{`${counts.rejected} rejected`}</span>
-            ) : null}
+            {[
+              "Review complete",
+              `${counts.verified} verified`,
+              counts.rejected > 0 ? `${counts.rejected} rejected` : null,
+            ]
+              .filter(Boolean)
+              .join(", ")}
           </span>
         ) : (
-          <div {...stylex.props(s.searchWrap, folded && s.searchWrapFolded)}>
-            <Search
-              size={12}
-              aria-hidden="true"
-              {...stylex.props(s.searchIcon)}
-            />
-            <TextInput
-              aria-label="Filter review rows"
-              placeholder="Filter rows…"
-              size="dense"
-              value={searchQuery}
-              xstyle={s.searchInput}
-              onChange={(event) => onSearchChange(event.target.value)}
-              onKeyDown={(event) => event.stopPropagation()}
-            />
-            {searchQuery ? (
-              <span {...stylex.props(s.searchClear)}>
-                <IconButton
-                  label="Clear row filter"
-                  size="xs"
-                  onClick={() => onSearchChange("")}
-                >
-                  <X size={12} aria-hidden="true" />
-                </IconButton>
-              </span>
-            ) : null}
-          </div>
+          <ReviewSearch
+            query={searchQuery}
+            folded={folded}
+            onChange={onSearchChange}
+          />
         )}
 
         {total === 0 ? null : (
@@ -525,8 +894,6 @@ export function TableReviewBar({
           </span>
         )}
       </div>
-
-      <span {...stylex.props(s.spacer)} />
 
       <div {...stylex.props(s.actions, folded && s.actionsFolded)}>
         {showCandidates && activeItem ? (
@@ -580,17 +947,16 @@ export function TableReviewBar({
                             {candidate.label}
                           </span>
                           <span {...stylex.props(s.candidateMeta)}>
-                            {[
-                              candidate.source,
-                              candidate.lat !== null && candidate.lon !== null
-                                ? `${candidate.lat.toFixed(5)}, ${candidate.lon.toFixed(5)}`
-                                : null,
-                              candidate.distanceKm !== null
-                                ? `${candidate.distanceKm.toFixed(1)} km`
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
+                            {candidate.source ? (
+                              <span>{candidate.source}</span>
+                            ) : null}
+                            {candidate.lat !== null &&
+                            candidate.lon !== null ? (
+                              <span>{`${candidate.lat.toFixed(5)}, ${candidate.lon.toFixed(5)}`}</span>
+                            ) : null}
+                            {candidate.distanceKm !== null ? (
+                              <span>{`${candidate.distanceKm.toFixed(1)} km`}</span>
+                            ) : null}
                           </span>
                         </button>
                       );
@@ -663,38 +1029,30 @@ export function TableReviewBar({
           </Popover.Root>
         ) : null}
 
-        {canRevert && folded ? (
-          <IconButton
-            label={
-              activeItem?.isDirty
-                ? "Discard unsaved edits on this row"
-                : "Reset this row back to Pending"
-            }
-            size="xs"
-            tooltip="kit"
-            data-decision-revert=""
-            onClick={activeItem?.isDirty ? onDiscardDraft : onRevert}
-          >
-            <RotateCcw size={12} aria-hidden="true" />
-          </IconButton>
-        ) : canRevert ? (
-          <Tooltip
-            label={
-              activeItem?.isDirty
-                ? "Discard unsaved edits on this row"
-                : "Reset this row back to Pending"
-            }
-          >
-            <Button
-              variant="ghost"
+        {canRevert ? (
+          folded ? (
+            <IconButton
+              label={revertLabel}
               size="xs"
+              tooltip="kit"
               data-decision-revert=""
               onClick={activeItem?.isDirty ? onDiscardDraft : onRevert}
             >
-              <RotateCcw size={12} aria-hidden="true" />
-              {activeItem?.isDirty ? "Discard" : "Reset"}
-            </Button>
-          </Tooltip>
+              <Undo2 size={13} aria-hidden="true" />
+            </IconButton>
+          ) : (
+            <Tooltip label={revertLabel}>
+              <Button
+                variant="ghost"
+                size="xs"
+                data-decision-revert=""
+                onClick={activeItem?.isDirty ? onDiscardDraft : onRevert}
+              >
+                <Undo2 size={13} aria-hidden="true" />
+                Reset
+              </Button>
+            </Tooltip>
+          )
         ) : null}
 
         {reviewComplete ? null : (
@@ -731,7 +1089,7 @@ export function TableReviewBar({
         )}
 
         {showSave ? (
-          <span {...stylex.props(s.saveGroup)}>
+          <span {...stylex.props(s.saveGroup, folded && s.saveGroupFolded)}>
             {dirtyCount > 0 && !saving ? (
               <span data-decision-unsaved="" {...stylex.props(s.unsaved)}>
                 {`${dirtyCount} unsaved`}

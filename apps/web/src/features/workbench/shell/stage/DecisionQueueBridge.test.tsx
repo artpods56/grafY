@@ -766,11 +766,16 @@ describe("DecisionQueueBridge lookup", () => {
     // The lookup names the record it runs on.
     expect(offered?.getAttribute("title")).toContain("Look up Alpha");
 
-    const verifiedChip = container.querySelector<HTMLButtonElement>(
-      "[data-decision-filter='verified']",
-    );
     await React.act(async () => {
-      verifiedChip?.click();
+      container
+        .querySelector<HTMLElement>("[data-decision-filter-menu]")
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await React.act(async () => {
+      document.body
+        .querySelector<HTMLElement>("[data-decision-filter='verified']")
+        ?.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(container.querySelector("[data-live-tool-menu]")).toBeNull();

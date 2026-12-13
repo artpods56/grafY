@@ -297,6 +297,17 @@ describe("PaneShell sub-header fold", () => {
     expect(container.querySelector("[data-pane-slot='sub-header']")).toBeNull();
   });
 
+  it("tells a strip outside any pane that it stands alone", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    React.act(() => root.render(<Strip />));
+    expect(
+      container.querySelector("[data-strip]")?.getAttribute("data-strip"),
+    ).toBe("standalone");
+  });
+
   it("keeps the strip on its own row in a narrow pane", () => {
     const container = mountPane(900, <Publisher slots={foldable} />);
     expect(

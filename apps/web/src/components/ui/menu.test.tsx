@@ -220,6 +220,25 @@ describe("Menu", () => {
     expect(rows[1]?.className).toBe("item");
   });
 
+  it("puts a radio row's hint before its check", async () => {
+    const popup = await openMenu(
+      "Counted",
+      <MenuRadioGroup value="a" onValueChange={() => {}}>
+        <MenuRadioItem value="a" icon={<svg data-icon="swatch" />} hint="112">
+          Pending
+        </MenuRadioItem>
+      </MenuRadioGroup>,
+    );
+
+    const row = one(
+      popup.querySelectorAll('[role="menuitemradio"]'),
+      "menuitemradio",
+    );
+    const parts = Array.from(row.children).map((child) => child.className);
+    expect(parts).toEqual(["icon", "label", "hint", "icon"]);
+    expect(row.querySelector("span.hint")?.textContent).toBe("112");
+  });
+
   it("separates and labels groups", async () => {
     const popup = await openMenu(
       "Groups",

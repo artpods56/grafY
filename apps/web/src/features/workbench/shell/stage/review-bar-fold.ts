@@ -2,29 +2,39 @@
  * How wide a pane must be before the review bar moves up into its header.
  *
  * The figures are the widths, in px, of what shares that one 36px row, measured
- * at the kit's `xs` step and 11px type and rounded up. The row reserves room for
- * every control the bar can show (Save, Reset, Candidates), not only the ones
- * shown now, so approving the first row does not push the bar back down a row.
+ * in the browser at the kit's `xs` step and 11px type and rounded up. The row
+ * reserves room for every control the bar can show in its state (Reset, Save
+ * with its unsaved count), not only the ones shown now, so approving the first
+ * row does not push the bar back down a row. Up there the row filter opens in a
+ * popover, so typing in it never changes the row's width either.
+ *
+ * A filtered meter ("Verified 120") is up to 20px wider than the pending one
+ * ("124/236"); the title gives that back, ellipsizing from `TITLE` down to the
+ * 64px `PaneShell` keeps for it.
  */
-const HEADER_FRAME = 16 + 4 * 8; // padding, and the gaps and rule between parts
-const TITLE = 140; // the step's title, which ellipsizes past this
-const WINDOW_CONTROLS = 3 * 28; // Follow, maximize, ⋯
-const TABLE_TOOLS = 3 * 26; // Show on canvas, columns, download
-const LIVE_TOOL = 150; // the Graph step run on the active row
-const OPEN_MAP_BESIDE = 130;
+// Padding, the gaps between the six parts, and the rules either side of the tools.
+const HEADER_FRAME = 16 + 5 * 8 + 2;
+const TITLE = 72; // the step's title, which ellipsizes past this
+const WINDOW_CONTROLS = 54; // maximize, ⋯
+const TABLE_TOOLS = 70; // Show on canvas, columns, download
+const LIVE_TOOL = 150; // the Graph step to run on the active row
+const OPEN_MAP_BESIDE = 128;
 
-const FILTER = 124; // the select at its sm step, "Pending (112)"
-const SEARCH = 124;
+const BAR_FRAME = 4; // the gap between the bar's halves
+const PROGRESS = 124; // meter and "124/236"
+const PROGRESS_COMPLETE = 140; // meter and "✓ Complete"
+const DIVIDER = 1; // between the meter and the queue
+const SEARCH = 22; // the icon; the field opens in a popover
 const PAGER = 92;
 const READ_GAPS = 3 * 4;
 
-const NOTE = 26;
-const RESET = 26;
-const CANDIDATES = 56;
-const REJECT = 76;
-const APPROVE = 120;
-const SAVE = 170; // "12 unsaved" and "Save & update"
-const DECIDE_GAPS = 6 * 4;
+const NOTE = 22;
+const RESET = 22;
+const CANDIDATES = 44;
+const REJECT = 70;
+const APPROVE = 118;
+const SAVE = 158; // "12 unsaved" and "Save & update"
+const GAP = 4;
 
 export interface ReviewBarFoldInput {
   /** The phone frame: its 44px targets do not fit a 36px header. */
@@ -33,6 +43,12 @@ export interface ReviewBarFoldInput {
   readonly canEdit: boolean;
   /** The header carries "Open map beside". */
   readonly openMapBeside: boolean;
+  /** Every row is decided: the bar is the meter and Save, nothing per row. */
+  readonly reviewComplete: boolean;
+  /** Rows pick among candidates, so the bar may show the Candidates button. */
+  readonly candidates: boolean;
+  /** The header offers a Graph step to run on the active row, or one runs. */
+  readonly liveTool: boolean;
 }
 
 /**
@@ -43,6 +59,9 @@ export function reviewBarFoldWidth({
   compact,
   canEdit,
   openMapBeside,
+  reviewComplete,
+  candidates,
+  liveTool,
 }: ReviewBarFoldInput): number | null {
   if (compact) return null;
   const header =
@@ -50,11 +69,16 @@ export function reviewBarFoldWidth({
     TITLE +
     WINDOW_CONTROLS +
     TABLE_TOOLS +
-    LIVE_TOOL +
+    (liveTool ? LIVE_TOOL : 0) +
     (openMapBeside ? OPEN_MAP_BESIDE : 0);
-  const read = FILTER + SEARCH + PAGER + READ_GAPS;
+  if (reviewComplete) {
+    return header + BAR_FRAME + PROGRESS_COMPLETE + (canEdit ? GAP + SAVE : 0);
+  }
+  const read = PROGRESS + DIVIDER + SEARCH + PAGER + READ_GAPS;
+  const rowTools = NOTE + (candidates ? GAP + CANDIDATES : 0);
+  // Reset, Reject, Approve and Save each sit one gap on; Save one more apart.
   const decide = canEdit
-    ? NOTE + RESET + CANDIDATES + REJECT + APPROVE + SAVE + DECIDE_GAPS
-    : NOTE + CANDIDATES;
-  return header + read + decide;
+    ? rowTools + RESET + REJECT + APPROVE + SAVE + 5 * GAP
+    : rowTools;
+  return header + BAR_FRAME + read + decide;
 }
