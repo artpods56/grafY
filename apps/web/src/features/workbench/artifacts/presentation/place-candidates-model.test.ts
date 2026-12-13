@@ -813,6 +813,74 @@ describe("parseTablePlaceCandidates with the table a lookup really answers with"
       placeCandidateRowsToPins(parsed.rows).map((pin) => pin.number),
     ).toEqual(["1"]);
   });
+
+  it("unwraps TableCellPreviewResponse ({display, truncated}) cells returned by GET /table/page", () => {
+    const cell = (display: string | number | boolean | null) => ({
+      display,
+      truncated: false,
+      original_length: null,
+    });
+    const parsed = parseTablePlaceCandidates(
+      sgkpPage([
+        {
+          id: cell("sgkp:1482"),
+          label: cell("Bircza"),
+          powiat: cell("Przemysl"),
+          rodzaj: cell("wieś"),
+          lon: cell(22.53),
+          lat: cell(49.56),
+          distance_km: cell(12.4),
+          scan_url: cell("https://atlas.example/scan/1482"),
+          source: cell("SGKP"),
+        },
+        {
+          id: cell("sgkp:2210"),
+          label: cell("Bóbrka"),
+          powiat: cell("Dobromyl"),
+          rodzaj: cell("wieś"),
+          lon: cell(null),
+          lat: cell(null),
+          distance_km: cell(null),
+          scan_url: cell("https://atlas.example/scan/2210"),
+          source: cell("SGKP"),
+        },
+      ]),
+    );
+    expect(parsed.source).toBe("SGKP");
+    expect(parsed.rows).toHaveLength(2);
+    expect(parsed.rows[0]).toMatchObject({
+      index: 1,
+      pinIndex: 1,
+      id: "sgkp:1482",
+      label: "Bircza",
+      lon: 22.53,
+      lat: 49.56,
+      distanceKm: 12.4,
+      detail: "Przemysl",
+      scanUrl: "https://atlas.example/scan/1482",
+      source: "SGKP",
+    });
+    expect(parsed.rows[0]?.cells).toMatchObject({
+      label: "Bircza",
+      powiat: "Przemysl",
+      rodzaj: "wieś",
+      lon: 22.53,
+      lat: 49.56,
+    });
+    expect(parsed.rows[1]).toMatchObject({
+      index: 2,
+      pinIndex: null,
+      id: "sgkp:2210",
+      label: "Bóbrka",
+      lon: null,
+      lat: null,
+      distanceKm: null,
+      detail: "Dobromyl",
+      scanUrl: "https://atlas.example/scan/2210",
+      source: "SGKP",
+    });
+    expect(parsed.rows[1]?.cells?.lon).toBeNull();
+  });
 });
 
 describe("parsePlaceCandidates with a table.data@1 payload", () => {

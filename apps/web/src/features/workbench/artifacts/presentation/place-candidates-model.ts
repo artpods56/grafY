@@ -433,11 +433,25 @@ function idFromCell(value: unknown): string | null {
 
 /**
  * A cell's value. A `TablePage` read from the API carries each cell as a preview
- * wrapper (`{value, row_index, …}`); a page built in the app holds the value.
+ * wrapper (`TableCellPreviewResponse`: `{display, truncated, original_length}`),
+ * while a single-cell fetch uses `{value, row_index, …}` and a page built in the
+ * app holds the scalar value directly.
  */
 function cellValue(cell: unknown): unknown {
-  if (isRecord(cell) && "value" in cell) return cell.value;
+  if (!isRecord(cell)) return cell;
+  if ("display" in cell) return cell.display;
+  if ("value" in cell) return cell.value;
   return cell;
+}
+
+function unwrapRowCells(
+  row: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const unwrapped: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    unwrapped[key] = cellValue(value);
+  }
+  return unwrapped;
 }
 
 function cellOf(
@@ -488,11 +502,13 @@ export function parseTablePlaceCandidates(
       matchedBy: matchedByOfCell(cellOf(raw, detected.matchedByColumn)),
       detail: textOrNull(cellOf(raw, detected.detailColumn)),
       attributes: {},
-      cells: { ...raw },
+      cells: unwrapRowCells(raw),
     });
   }
+  const resolvedSource =
+    sourceFallback || rows.find((row) => row.source !== "")?.source || "";
   return {
-    source: sourceFallback,
+    source: resolvedSource,
     query: textOrNull(options.query),
     near,
     rows,
