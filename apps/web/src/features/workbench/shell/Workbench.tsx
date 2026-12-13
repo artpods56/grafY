@@ -6,6 +6,11 @@ import * as stylex from "@stylexjs/stylex";
 
 import { useLiveToolCredentials } from "../artifacts/presentation/useLiveToolCredentials";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
+import { usePlaceLookupProvisioning } from "./use-place-lookup-provisioning";
+import {
+  geoNamesDeploymentDefaults,
+  isGeoNamesLookupSpec,
+} from "../authoring/place-lookup-graph";
 import {
   selectionLinkCapability,
   type SelectionLinkCard,
@@ -3048,6 +3053,29 @@ function WorkbenchBody({
       active: !!decisionQueueNodeId,
       sequence: projectRoom.head?.collaboration_sequence,
     });
+  // Review's Look up places: the GeoNames catalog entry, the accounts a new
+  // lookup Graph can bind, and the Graph it adds beside the one under review.
+  const geonamesSpec = React.useMemo(
+    () => registry?.nodes.find(isGeoNamesLookupSpec) ?? null,
+    [registry],
+  );
+  const placeLookupDefaults = React.useMemo(
+    () =>
+      geoNamesDeploymentDefaults(
+        projectGraphs ?? NO_GRAPHS,
+        secretStatusesByGraph,
+      ),
+    [projectGraphs, secretStatusesByGraph],
+  );
+  const provisionPlaceLookupGraph = usePlaceLookupProvisioning({
+    workspaceId,
+    projectId,
+    graphs: projectGraphs ?? NO_GRAPHS,
+    geonamesSpec,
+    submitRoomBatch,
+    refreshSavedGraphs,
+    onBindingFailed: setRunError,
+  });
   const stagePaneData: StagePaneData = {
     projectGraphs,
     secretStatusesRevision,
@@ -3305,6 +3333,21 @@ function WorkbenchBody({
           }}
           highlightedPaneId={highlightedFlowPaneId}
           onMovePane={stageSession.movePane}
+          workspaceCredentials={credentials}
+          deploymentDefaults={placeLookupDefaults}
+          canEditProject={canEditProject && canSubmitRoomCommands}
+          openMapPaneOptions={openMapPanes.map((pane) => ({
+            id: pane.id,
+            title: stagePaneTitleById(pane.id),
+          }))}
+          geonamesSpec={geonamesSpec}
+          onProvisionPlaceLookupGraph={
+            projectId ? provisionPlaceLookupGraph : undefined
+          }
+          onOpenGraphInCanvas={(graphId) =>
+            leaveReview(() => openProjectGraph(graphId))
+          }
+          onOpenCredentialSettings={() => settingsRoute.open("keys")}
         />
       </StagePaneProvider>
     ) : reviewCoordinator && stageView ? (

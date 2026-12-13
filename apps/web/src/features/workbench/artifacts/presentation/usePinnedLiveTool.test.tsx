@@ -159,6 +159,7 @@ afterEach(() => {
 
 interface HarnessProps {
   paused?: boolean;
+  autoFollowApproved?: boolean;
   targetGraphId?: string;
   sourceArtifactId?: string;
   queryColumns?: string[];
@@ -357,6 +358,114 @@ describe("usePinnedLiveTool", () => {
       expect.any(AbortSignal),
     );
     expect(hook.result().rows[0]?.label).toBe("Alpha One");
+  });
+
+  describe("a networked lookup in a saved View", () => {
+    const networked = {
+      ...lookupStep,
+      data: {
+        ...lookupStep.data,
+        spec: { ...lookupStep.data.spec, has_http_egress: true },
+      },
+    };
+    const openGraph = { ...graph, nodes: [networked, textOnlyStep] };
+
+    it("does not call on open until the person searches or follows", async () => {
+      mockApi();
+      api.callNodeTool.mockResolvedValue(answer("Alpha"));
+      const opened = {
+        toolNodeId: "lookup",
+        record: record("a", "Alpha"),
+        openGraph,
+        paused: false,
+        autoFollowApproved: false,
+      };
+      const hook = mountHook(opened);
+      hook.render({ ...opened, record: record("b", "Beta") });
+      await flush();
+      expect(api.callNodeTool).not.toHaveBeenCalled();
+      expect(hook.result().manual).toBe(true);
+      expect(hook.result().state.phase.kind).toBe("idle");
+    });
+
+    it("follows records once approved and stops on Pause", async () => {
+      mockApi();
+      api.callNodeTool.mockImplementation(
+        async (
+          _w: string,
+          _p: string,
+          _g: string,
+          _n: string,
+          body: {
+            arguments: { inline: { payload: { value?: string } } }[];
+          },
+        ) => answer(body.arguments[0]?.inline.payload.value ?? ""),
+      );
+      const following = {
+        toolNodeId: "lookup",
+        record: record("a", "Alpha"),
+        openGraph,
+        paused: false,
+        autoFollowApproved: true,
+      };
+      const hook = mountHook(following);
+      expect(hook.result().manual).toBe(false);
+      await settle(() => hook.result().state.phase.kind === "ready");
+      hook.render({ ...following, record: record("b", "Beta") });
+      await settle(() => hook.result().rows[0]?.label === "Beta One");
+      expect(api.callNodeTool).toHaveBeenCalledTimes(2);
+
+      api.callNodeTool.mockImplementation(() => new Promise(() => {}));
+      hook.render({ ...following, record: record("c", "Gamma") });
+      const signal = api.callNodeTool.mock.calls[2]?.[5] as AbortSignal;
+      hook.render({ ...following, record: record("c", "Gamma"), paused: true });
+      expect(signal.aborted).toBe(true);
+      hook.render({ ...following, record: record("d", "Delta"), paused: true });
+      await flush();
+      expect(api.callNodeTool).toHaveBeenCalledTimes(3);
+      expect(hook.result().manual).toBe(true);
+    });
+
+    it("keeps waiting while the lookup has no credential", async () => {
+      mockApi();
+      const missing = {
+        ...openGraph,
+        secretStatusesByGraph: {
+          graph: { lookup: { username: { state: "unconfigured" as const } } },
+        },
+        registry: graph.registry,
+        nodes: [
+          {
+            ...networked,
+            data: {
+              ...networked.data,
+              spec: {
+                ...networked.data.spec,
+                secret_inputs: [
+                  {
+                    name: "username",
+                    title: "GeoNames username",
+                    config_dependencies: [],
+                    provider_kind: "geonames",
+                    supports_verification: true,
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      };
+      const hook = mountHook({
+        toolNodeId: "lookup",
+        record: record("a", "Alpha"),
+        openGraph: missing,
+        autoFollowApproved: true,
+      });
+      await flush();
+      expect(hook.result().credentialStatus).toBe("missing");
+      expect(hook.result().manual).toBe(true);
+      expect(api.callNodeTool).not.toHaveBeenCalled();
+    });
   });
 
   it("clears the answer when config, credential revision, source or mapping changes", async () => {

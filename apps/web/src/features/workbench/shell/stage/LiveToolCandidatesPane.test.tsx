@@ -4,6 +4,11 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import type { PaneChromeSlots } from "../../artifacts/presentation/chrome-types";
+import { PaneChromeProvider } from "../../artifacts/presentation/pane-chrome-context";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
 import type { PlaceCandidateRow } from "../../artifacts/presentation/place-candidates-model";
 
@@ -277,6 +282,164 @@ describe("LiveToolCandidatesPane", () => {
     const container = mount(model(READY, { rows: ROWS, canChoose: false }));
     expect(container.querySelectorAll("[data-candidate-row]")).toHaveLength(2);
     expect(container.querySelector("[data-candidate-choose]")).toBeNull();
+  });
+});
+
+describe("LiveToolCandidatesPane controls", () => {
+  const idle: PinnedLiveToolPhase = { kind: "idle" };
+  const ready = READY;
+
+  function control(container: ParentNode, selector: string) {
+    return container.querySelector<HTMLButtonElement>(selector);
+  }
+
+  function press(element: Element | null) {
+    if (!element) throw new Error("nothing to press");
+    React.act(() => {
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  it("offers Search while waiting for a request", () => {
+    const onSearchNow = vi.fn();
+    const container = mount(
+      model(idle, { idleMessage: "Automatic search paused.", onSearchNow }),
+    );
+    press(control(container, "[data-live-tool-search]"));
+    expect(onSearchNow).toHaveBeenCalledOnce();
+    expect(
+      control(mount(model(ready, { onSearchNow })), "[data-live-tool-search]"),
+    ).toBeNull();
+  });
+
+  it("pauses a following pane and resumes a paused one in one click", () => {
+    const onToggleFollow = vi.fn();
+    const following = mount(model(ready, { following: true, onToggleFollow }));
+    const pause = control(following, "[data-live-tool-follow-toggle]");
+    expect(pause?.textContent).toBe("Pause");
+    expect(pause?.getAttribute("data-live-tool-follow-toggle")).toBe("pause");
+    press(pause);
+    const paused = mount(model(idle, { following: false, onToggleFollow }));
+    const follow = control(paused, "[data-live-tool-follow-toggle]");
+    expect(follow?.textContent).toBe("Follow");
+    press(follow);
+    expect(onToggleFollow).toHaveBeenCalledTimes(2);
+    expect(
+      control(mount(model(idle)), "[data-live-tool-follow-toggle]"),
+    ).toBeNull();
+  });
+
+  it("lets each open map show or drop the pins once two maps are open", async () => {
+    const onSetTargetMaps = vi.fn();
+    const maps = [
+      { id: "companion", title: "Seats map" },
+      { id: "reference", title: "1795 survey" },
+    ];
+    expect(
+      control(
+        mount(
+          model(ready, {
+            availableMaps: maps.slice(0, 1),
+            targetMapPaneIds: ["companion"],
+            onSetTargetMaps,
+          }),
+        ),
+        "[data-live-tool-maps]",
+      ),
+    ).toBeNull();
+    const container = mount(
+      model(ready, {
+        availableMaps: maps,
+        targetMapPaneIds: ["companion"],
+        onSetTargetMaps,
+      }),
+    );
+    const trigger = control(container, "[data-live-tool-maps]");
+    expect(trigger?.textContent).toBe("Maps 1/2");
+    await React.act(async () => {
+      trigger?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const survey = [...document.querySelectorAll("[role='checkbox']")].find(
+      (box) =>
+        document.getElementById(box.getAttribute("aria-labelledby") ?? "")
+          ?.textContent === "1795 survey",
+    );
+    press(survey ?? null);
+    expect(onSetTargetMaps).toHaveBeenCalledWith(["companion", "reference"]);
+  });
+
+  it("offers to add a missing account next to the status", () => {
+    const onRepairCredential = vi.fn();
+    const container = mount(
+      model(idle, {
+        credentialStatus: "missing",
+        idleMessage: "GeoNames needs an API key.",
+        onRepairCredential,
+      }),
+    );
+    const repair = control(container, "[data-live-tool-repair]");
+    expect(repair?.textContent).toBe("Add key");
+    press(repair);
+    expect(onRepairCredential).toHaveBeenCalledOnce();
+    expect(
+      control(
+        mount(model(idle, { credentialStatus: "ready", onRepairCredential })),
+        "[data-live-tool-repair]",
+      ),
+    ).toBeNull();
+  });
+
+  it("puts Lookup settings and Open tool in Canvas in the pane menu", () => {
+    const onOpenSetup = vi.fn();
+    const onOpenToolInCanvas = vi.fn();
+    let slots: PaneChromeSlots = {};
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    React.act(() =>
+      root.render(
+        <PaneChromeProvider setSlots={(next) => (slots = next)}>
+          <LiveToolCandidatesPane
+            model={model(idle, { onOpenSetup, onOpenToolInCanvas })}
+          />
+        </PaneChromeProvider>,
+      ),
+    );
+    expect(slots.menuItems?.map((item) => item.label)).toEqual([
+      "Lookup settings…",
+      "Open tool in Canvas",
+    ]);
+    slots.menuItems?.forEach((item) => item.onSelect());
+    expect(onOpenSetup).toHaveBeenCalledOnce();
+    expect(onOpenToolInCanvas).toHaveBeenCalledOnce();
+  });
+
+  it("keeps to the Stage chrome: no amber controls, no middle dots", () => {
+    const container = mount(
+      model(ready, {
+        statusLine: "GeoNames found 2 candidates for Городище",
+        rows: ROWS,
+        following: true,
+        onToggleFollow: vi.fn(),
+        availableMaps: [
+          { id: "a", title: "A" },
+          { id: "b", title: "B" },
+        ],
+        targetMapPaneIds: ["a"],
+        onSetTargetMaps: vi.fn(),
+      }),
+    );
+    expect(container.textContent).not.toContain("\u00b7");
+    expect(container.textContent).not.toMatch(/\bresults?\b/i);
+    const source = readFileSync(
+      path.resolve(__dirname, "LiveToolCandidatesPane.tsx"),
+      "utf8",
+    );
+    // Amber stays on the request-limit message alone.
+    expect(source.match(/colorWarning/g)).toHaveLength(1);
+    expect(source).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 });
 

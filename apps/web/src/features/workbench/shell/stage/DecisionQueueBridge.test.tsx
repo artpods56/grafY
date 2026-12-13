@@ -27,7 +27,9 @@ import {
   followableLookupTools,
   lookupPinsFor,
   pinnedToolRecordFor,
+  resolveFollowConsent,
   withLiveLookupPins,
+  withPaneConsent,
 } from "./DecisionQueueBridge";
 import { StagePaneProvider, type StagePaneData } from "./StagePaneHost";
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
@@ -260,6 +262,19 @@ interface MountOptions {
   readonly paneData?: StagePaneData;
   readonly onSplitRoot?: import("./DecisionQueueBridge").DecisionQueueBridgeProps["onSplitRoot"];
   readonly onSetPaneColumns?: import("./DecisionQueueBridge").DecisionQueueBridgeProps["onSetPaneColumns"];
+  readonly placeLookup?: Partial<
+    Pick<
+      import("./DecisionQueueBridge").DecisionQueueBridgeProps,
+      | "workspaceCredentials"
+      | "deploymentDefaults"
+      | "canEditProject"
+      | "openMapPaneOptions"
+      | "geonamesSpec"
+      | "onProvisionPlaceLookupGraph"
+      | "onOpenGraphInCanvas"
+      | "onOpenCredentialSettings"
+    >
+  >;
 }
 
 function mount(options: MountOptions = {}) {
@@ -285,6 +300,7 @@ function mount(options: MountOptions = {}) {
       >
     >();
   const onUnsavedCountChange = vi.fn();
+  const onUpdateLiveToolSource = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -331,6 +347,8 @@ function mount(options: MountOptions = {}) {
           onClosePane={() => undefined}
           onSetSource={() => undefined}
           onSetPaneColumns={onSetPaneColumns}
+          onUpdateLiveToolSource={onUpdateLiveToolSource}
+          {...merged.placeLookup}
         />
       </SWRConfig>
     );
@@ -361,6 +379,7 @@ function mount(options: MountOptions = {}) {
     onSplitRoot,
     onSetPaneColumns,
     onUnsavedCountChange,
+    onUpdateLiveToolSource,
     rerender: renderBridge,
     unmount: () => React.act(() => root.unmount()),
   };
@@ -1097,6 +1116,47 @@ function liveToolStatus(container: ParentNode): string {
   );
 }
 
+async function openPlaceLookup(container: ParentNode): Promise<void> {
+  const trigger = container.querySelector<HTMLElement>(
+    "[data-place-lookup-trigger]",
+  );
+  if (!trigger) throw new Error("the header offers no Look up places");
+  await React.act(async () => {
+    trigger.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await settle(
+    () => !!document.body.querySelector("[data-place-lookup-setup]"),
+  );
+}
+
+async function submitPlaceLookup(): Promise<void> {
+  const enable = document.body.querySelector<HTMLButtonElement>(
+    "[data-place-lookup-enable]",
+  );
+  if (!enable) throw new Error("the setup has no Enable");
+  expect(enable.disabled).toBe(false);
+  await React.act(async () => {
+    enable.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await flush();
+}
+
+async function clickFollowToggle(
+  container: ParentNode,
+  state: "follow" | "pause",
+): Promise<void> {
+  const toggle = container.querySelector<HTMLButtonElement>(
+    `[data-live-tool-follow-toggle='${state}']`,
+  );
+  if (!toggle) throw new Error(`the pane offers no ${state}`);
+  await React.act(async () => {
+    toggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 describe("DecisionQueueBridge pinned live tool", () => {
   function compareView(targetMapPaneIds: readonly string[] | null) {
     let view = pinnedView();
@@ -1364,29 +1424,182 @@ describe("DecisionQueueBridge pinned live tool", () => {
     );
   });
 
-  it("offers Follow in pane, which splits the queue with a live-tool pane", async () => {
+  it("offers Look up places for an existing step, which splits the queue with a live-tool pane", async () => {
     mockLookup();
     const { container, onSplitPane } = mount({ liveGraph });
     await settle(() => tableRows(container).length === 2);
-    const follow = container.querySelector<HTMLButtonElement>(
-      "[data-live-tool-follow='step-lookup']",
-    );
-    expect(follow?.textContent).toContain("Follow in pane");
-    await React.act(async () => {
-      follow?.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    // The setup takes the place of the header's Follow in pane.
+    expect(container.querySelector("[data-live-tool-follow]")).toBeNull();
+    await openPlaceLookup(container);
+    expect(text(document.body)).toContain("Place-name lookup");
+    expect(text(document.body)).not.toContain("GeoNames (new tool Graph)");
+    await submitPlaceLookup();
     expect(onSplitPane).toHaveBeenCalledWith(
       "p0",
       "col",
-      {
+      expect.objectContaining({
         kind: "live-tool",
         nodeId: "step-lookup",
-      },
+        graphId: null,
+        queryNameColumn: "name",
+        queryLonColumn: null,
+        queryLatColumn: null,
+        targetMapPaneIds: null,
+        paused: false,
+      }),
       0.38,
     );
     // Nothing is searched until the pane exists.
     expect(api.callNodeTool).not.toHaveBeenCalled();
+  });
+
+  it("creates a sibling GeoNames Graph and opens it as a direct Graph call", async () => {
+    mockLookup();
+    const onProvisionPlaceLookupGraph = vi.fn(async () => ({
+      graphId: "tool-graph",
+      nodeId: "geonames-lookup",
+    }));
+    const { container, onSplitPane, commitCommands } = mount({
+      liveGraph,
+      placeLookup: {
+        geonamesSpec: lookupStep.data.spec,
+        canEditProject: true,
+        workspaceCredentials: [
+          {
+            id: "cred-1",
+            label: "Team GeoNames",
+            provider_kind: "geonames",
+            usable: true,
+          },
+        ],
+        onProvisionPlaceLookupGraph,
+      },
+    });
+    await settle(() => tableRows(container).length === 2);
+    await openPlaceLookup(container);
+    expect(text(document.body)).toContain("GeoNames (new tool Graph)");
+    expect(text(document.body)).toContain("Team GeoNames");
+    await submitPlaceLookup();
+    expect(onProvisionPlaceLookupGraph).toHaveBeenCalledWith({
+      radiusKm: 10,
+      credentialId: "cred-1",
+      withNear: true,
+    });
+    expect(onSplitPane).toHaveBeenCalledWith(
+      "p0",
+      "col",
+      expect.objectContaining({
+        kind: "live-tool",
+        graphId: "tool-graph",
+        nodeId: null,
+        paused: false,
+      }),
+      0.38,
+    );
+    // The Graph under review gets no command at all.
+    expect(commitCommands).not.toHaveBeenCalled();
+  });
+
+  it("sends a person without a GeoNames account to Settings instead of failing", async () => {
+    mockLookup();
+    const onOpenCredentialSettings = vi.fn();
+    const onProvisionPlaceLookupGraph = vi.fn();
+    const { container } = mount({
+      liveGraph,
+      placeLookup: {
+        geonamesSpec: lookupStep.data.spec,
+        canEditProject: true,
+        workspaceCredentials: [],
+        onProvisionPlaceLookupGraph,
+        onOpenCredentialSettings,
+      },
+    });
+    await settle(() => tableRows(container).length === 2);
+    await openPlaceLookup(container);
+    const enable = document.body.querySelector<HTMLButtonElement>(
+      "[data-place-lookup-enable]",
+    );
+    expect(enable?.disabled).toBe(true);
+    await React.act(async () => {
+      document.body
+        .querySelector<HTMLButtonElement>("[data-place-lookup-settings]")
+        ?.click();
+    });
+    expect(onOpenCredentialSettings).toHaveBeenCalledOnce();
+    expect(onProvisionPlaceLookupGraph).not.toHaveBeenCalled();
+  });
+
+  describe("a networked lookup", () => {
+    const networkedStep = {
+      ...lookupStep,
+      data: {
+        ...lookupStep.data,
+        spec: { ...lookupStep.data.spec, has_http_egress: true },
+      },
+    };
+    const networkedGraph = { ...liveGraph, nodes: [networkedStep] };
+    const networkedPaneData = () => ({
+      ...pinnedPaneData(),
+      nodes: [networkedStep],
+    });
+
+    it("does not search on opening a saved View until Follow, and Pause stops it", async () => {
+      mockLookup();
+      const { container, onUpdateLiveToolSource } = mount({
+        liveGraph: networkedGraph,
+        paneData: networkedPaneData(),
+        stageView: pinnedView(),
+      });
+      await settle(() => liveToolStatus(container).includes("on request"));
+      await flush();
+      expect(api.callNodeTool).not.toHaveBeenCalled();
+
+      await clickFollowToggle(container, "follow");
+      expect(onUpdateLiveToolSource).toHaveBeenCalledWith("p1", {
+        paused: false,
+      });
+      await settle(
+        () => !!container.querySelector("[data-live-tool-pane='ready']"),
+      );
+      expect(api.callNodeTool).toHaveBeenCalledOnce();
+
+      api.callNodeTool.mockImplementation(() => new Promise(() => {}));
+      await press(window, { key: "j" });
+      await settle(() => api.callNodeTool.mock.calls.length === 2);
+      const signal = api.callNodeTool.mock.calls[1]?.[5] as AbortSignal;
+      await clickFollowToggle(container, "pause");
+      expect(onUpdateLiveToolSource).toHaveBeenLastCalledWith("p1", {
+        paused: true,
+      });
+      expect(signal.aborted).toBe(true);
+      await press(window, { key: "k" });
+      await flush();
+      expect(api.callNodeTool).toHaveBeenCalledTimes(2);
+    });
+
+    it("follows records in a pane enabled with Follow record", async () => {
+      mockLookup();
+      const { container, onSplitPane, rerender } = mount({
+        liveGraph: networkedGraph,
+        paneData: networkedPaneData(),
+      });
+      await settle(() => tableRows(container).length === 2);
+      await openPlaceLookup(container);
+      await submitPlaceLookup();
+      const source = onSplitPane.mock.calls[0]?.[2];
+      expect(source).toMatchObject({ nodeId: "step-lookup", paused: false });
+      const view = pinnedView();
+      rerender({
+        stageView: {
+          ...view,
+          panes: { ...view.panes, p1: { id: "p1", source } },
+        },
+      });
+      await settle(
+        () => !!container.querySelector("[data-live-tool-pane='ready']"),
+      );
+      expect(api.callNodeTool).toHaveBeenCalledOnce();
+    });
   });
 
   it("opens the companion map on the left at full height when onSplitRoot is wired", async () => {
@@ -1661,6 +1874,32 @@ describe("pinned live tool helpers", () => {
         tool("bare", null),
       ]).map((match) => match.nodeId),
     ).toEqual(["lookup"]);
+  });
+});
+
+describe("follow consent", () => {
+  const panes = pinnedView().panes;
+  const key = JSON.stringify([null, "step-lookup"]);
+
+  it("moves a pending consent onto the pane the Stage opened for it", () => {
+    const opened = resolveFollowConsent(
+      { paneIds: new Set(), pendingKeys: new Set([key]), panes: {} },
+      panes,
+    );
+    expect([...opened.paneIds]).toEqual(["p1"]);
+    expect(opened.pendingKeys.size).toBe(0);
+  });
+
+  it("forgets a closed pane and keeps a pane's consent per pane", () => {
+    const approved = withPaneConsent(
+      { paneIds: new Set(), pendingKeys: new Set(), panes },
+      "p1",
+      true,
+    );
+    expect(withPaneConsent(approved, "p1", true)).toBe(approved);
+    expect(withPaneConsent(approved, "p1", false).paneIds.size).toBe(0);
+    const closed = resolveFollowConsent(approved, { p0: panes.p0! });
+    expect(closed.paneIds.size).toBe(0);
   });
 });
 

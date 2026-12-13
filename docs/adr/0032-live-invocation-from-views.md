@@ -23,7 +23,10 @@ an output port and the map panes that receive temporary overlays. An absent
 target list leaves the choice automatic. An empty list means results only.
 
 The binding belongs to presentation. It adds no edge, computational caller,
-cycle or fingerprint input. Nodes retain ordinary Run semantics and have no
+cycle or fingerprint input. Review's **Look up places** keeps it that way when
+no tool exists yet: it adds a sibling Graph (`name` and optional `near` inputs,
+a GeoNames lookup, a `candidates` output) with the account bound, and the pane
+calls that Graph's interface. The Graph under review is not edited. Nodes retain ordinary Run semantics and have no
 `ON-DEMAND` batch flag. Removing a Graph prunes panes that name it. Removing
 a local Node or card prunes its panes. In each case the split tree collapses,
 empty views disappear and surviving tools lose only the removed map targets.
@@ -72,7 +75,10 @@ Named view can save a paused binding. Resuming it still respects execution
 policy. Automatic refresh requires a known safe computation. The catalog
 reports declared `http_egress` as `has_http_egress`. A tool that can contact
 a network service, including through a provider or a nested Graph, needs
-explicit invocation. If that cannot be determined, keep it manual. A cache
+explicit invocation. If that cannot be determined, keep it manual. Choosing
+**Follow** for a pane, directly or through setup, is that explicit consent for
+the current Stage session only. The Named view never stores it, so opening a
+saved view starts no outside call, and **Pause** withdraws it at once. A cache
 hit is never a guarantee that the next request will stay local.
 
 Stored arguments and cached results do not publish a selection to the Project.

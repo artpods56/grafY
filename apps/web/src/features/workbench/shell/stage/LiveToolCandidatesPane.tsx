@@ -14,10 +14,17 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
+import { Popover } from "@base-ui/react/popover";
+import { Map as MapIcon, Pause, Play } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { layers } from "@/lib/stylex/layers.stylex";
+import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import type { PaneMenuItem } from "../../artifacts/presentation/chrome-types";
+import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
 import type { LiveToolPatch } from "./stage-types";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
 import type {
@@ -51,6 +58,28 @@ const s = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+  },
+  statusActions: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    flexShrink: 0,
+  },
+  mapsPositioner: { zIndex: layers.popups },
+  mapsPopup: {
+    display: "grid",
+    gap: tokens.space1,
+    minWidth: 200,
+    maxWidth: "min(280px, calc(100vw - 24px))",
+    padding: tokens.space2,
+    outline: "none",
+  },
+  mapsTitle: {
+    margin: 0,
+    paddingBottom: tokens.space1,
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    color: tokens.colorMuted,
   },
   statusFailed: { color: tokens.colorDanger },
   statusLimited: { color: tokens.colorWarning },
@@ -168,6 +197,26 @@ export interface LiveToolPaneModel {
   readonly onChoose: (row: PlaceCandidateRow) => void;
   readonly onHover: (candidateId: string | null) => void;
   readonly onRetry: () => void;
+  /** True while the pane searches each record the review moves to. */
+  readonly following?: boolean;
+  /** Pauses or resumes following; absent where the pane cannot follow. */
+  readonly onToggleFollow?: () => void;
+  /** Open map panes that can carry this pane's candidate pins. */
+  readonly availableMaps?: readonly LiveToolMapOption[];
+  /** The maps that carry them now. */
+  readonly targetMapPaneIds?: readonly string[];
+  readonly onSetTargetMaps?: (paneIds: readonly string[]) => void;
+  /** Opens where a missing GeoNames account (or other key) is added. */
+  readonly onRepairCredential?: () => void;
+  /** Opens the tool's Graph on the canvas. */
+  readonly onOpenToolInCanvas?: () => void;
+  /** Reopens the lookup setup for this pane. */
+  readonly onOpenSetup?: () => void;
+}
+
+export interface LiveToolMapOption {
+  readonly id: string;
+  readonly title: string;
 }
 
 const MATCH_LABELS: Readonly<Record<PlaceMatchKind, string>> = {
@@ -193,8 +242,31 @@ export function LiveToolCandidatesPane({
 }: {
   readonly model: LiveToolPaneModel;
 }) {
-  const { phase, rows, onHover } = model;
+  const { phase, rows, onHover, onOpenToolInCanvas, onOpenSetup } = model;
   const statusLine = model.statusLine || model.idleMessage;
+  const menuItems = React.useMemo<readonly PaneMenuItem[]>(() => {
+    const items: PaneMenuItem[] = [];
+    if (onOpenSetup)
+      items.push({
+        id: "live-tool-setup",
+        label: "Lookup settings…",
+        description: "Change the columns, maps and mode of this lookup",
+        onSelect: onOpenSetup,
+      });
+    if (onOpenToolInCanvas)
+      items.push({
+        id: "live-tool-open-canvas",
+        label: "Open tool in Canvas",
+        description: "Leave Review and open the Graph this lookup runs",
+        onSelect: onOpenToolInCanvas,
+      });
+    return items;
+  }, [onOpenSetup, onOpenToolInCanvas]);
+  const chrome = React.useMemo(
+    () => (menuItems.length ? { menuItems } : null),
+    [menuItems],
+  );
+  usePaneChrome(chrome);
   return (
     <div
       data-live-tool-pane={phase.kind}
@@ -211,21 +283,61 @@ export function LiveToolCandidatesPane({
         >
           {statusLine}
         </span>
-        {phase.kind === "idle" && model.onSearchNow ? (
-          <Button variant="ghost" size="xs" onClick={model.onSearchNow}>
-            Search
-          </Button>
-        ) : null}
-        {phase.kind === "error" && phase.reason === "failed" ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            data-live-tool-retry=""
-            onClick={model.onRetry}
-          >
-            Retry
-          </Button>
-        ) : null}
+        <div {...stylex.props(s.statusActions)}>
+          {model.credentialStatus === "missing" && model.onRepairCredential ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              data-live-tool-repair=""
+              onClick={model.onRepairCredential}
+            >
+              Add key
+            </Button>
+          ) : null}
+          {phase.kind === "idle" && model.onSearchNow ? (
+            <Button
+              variant="secondary"
+              size="xs"
+              data-live-tool-search=""
+              onClick={model.onSearchNow}
+            >
+              Search
+            </Button>
+          ) : null}
+          {phase.kind === "error" && phase.reason === "failed" ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              data-live-tool-retry=""
+              onClick={model.onRetry}
+            >
+              Retry
+            </Button>
+          ) : null}
+          <TargetMapsControl model={model} />
+          {model.onToggleFollow ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              data-live-tool-follow-toggle={
+                model.following ? "pause" : "follow"
+              }
+              title={
+                model.following
+                  ? "Stop searching each record"
+                  : "Search each record the review moves to"
+              }
+              onClick={model.onToggleFollow}
+            >
+              {model.following ? (
+                <Pause size={12} aria-hidden="true" />
+              ) : (
+                <Play size={12} aria-hidden="true" />
+              )}
+              {model.following ? "Pause" : "Follow"}
+            </Button>
+          ) : null}
+        </div>
       </div>
       <div {...stylex.props(s.body)}>
         {phase.kind === "error" ? (
@@ -336,5 +448,61 @@ export function LiveToolCandidatesPane({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * Which open maps carry this pane's pins, shown once there is a choice to
+ * make: two or more maps.
+ */
+function TargetMapsControl({ model }: { readonly model: LiveToolPaneModel }) {
+  const maps = model.availableMaps ?? [];
+  const onSetTargetMaps = model.onSetTargetMaps;
+  if (maps.length < 2 || !onSetTargetMaps) return null;
+  const targets = new Set(model.targetMapPaneIds ?? []);
+  const shown = maps.filter((map) => targets.has(map.id)).length;
+  const toggle = (id: string, on: boolean) => {
+    const next = maps
+      .map((map) => map.id)
+      .filter((mapId) => (mapId === id ? on : targets.has(mapId)));
+    onSetTargetMaps(next);
+  };
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        data-live-tool-maps=""
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            title="Choose the maps that show these candidates"
+          />
+        }
+      >
+        <MapIcon size={12} aria-hidden="true" />
+        {`Maps ${shown}/${maps.length}`}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          {...stylex.props(s.mapsPositioner)}
+        >
+          <Popover.Popup {...stylex.props(overlay.popup, s.mapsPopup)}>
+            <p {...stylex.props(s.mapsTitle)}>Show candidates on</p>
+            {maps.map((map) => (
+              <Checkbox
+                key={map.id}
+                size="sm"
+                label={map.title}
+                checked={targets.has(map.id)}
+                onCheckedChange={(on) => toggle(map.id, on)}
+              />
+            ))}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

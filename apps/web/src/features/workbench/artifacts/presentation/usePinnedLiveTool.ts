@@ -49,6 +49,13 @@ export interface UsePinnedLiveToolInput {
   readonly targetGraphId?: string | null;
   readonly outputPort?: string | null;
   readonly paused?: boolean;
+  /**
+   * The person asked this pane to follow records in this session (Enable with
+   * Follow, or Follow / Resume). Only then may a tool that can reach a network
+   * service search on its own (ADR 0032). Session state: a saved View never
+   * carries it, so opening one never starts outside calls by itself.
+   */
+  readonly autoFollowApproved?: boolean;
   readonly sourceArtifactId?: string | null;
   readonly queryColumns?: readonly (string | null | undefined)[];
   /** The record in hand, or `null` when the review has none. */
@@ -107,6 +114,7 @@ export function usePinnedLiveTool({
   targetGraphId,
   outputPort,
   paused = false,
+  autoFollowApproved = false,
   sourceArtifactId,
   queryColumns,
   record,
@@ -137,7 +145,11 @@ export function usePinnedLiveTool({
         : undefined,
     [graph, record, key, target],
   );
-  const manual = paused || tool?.automatic === false;
+  // A tool the catalog cannot prove local waits for a person, unless they
+  // approved following in this session. A missing credential still waits:
+  // the call could only fail.
+  const approved = autoFollowApproved && tool?.credentialStatus !== "missing";
+  const manual = paused || (tool?.automatic === false && !approved);
   const contextRef = React.useRef({ workspaceId, graph, tool, outputPort });
   React.useLayoutEffect(() => {
     contextRef.current = { workspaceId, graph, tool, outputPort };
