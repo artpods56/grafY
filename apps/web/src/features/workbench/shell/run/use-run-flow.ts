@@ -60,6 +60,8 @@ export interface RunFlowInput {
 
 export interface RunFlow {
   readonly model: RunButtonModel;
+  /** The open Graph's steps, in canvas order. */
+  readonly steps: readonly RunStepFacts[];
   readonly preflight: RunPreflight;
   readonly keys: Readonly<Record<string, EngineKeyState>>;
   readonly states: Readonly<Record<string, RunInstanceFacts>>;
@@ -209,6 +211,7 @@ export function useRunFlow(input: RunFlowInput): RunFlow {
     : undefined;
   return {
     model,
+    steps,
     preflight,
     keys,
     states,

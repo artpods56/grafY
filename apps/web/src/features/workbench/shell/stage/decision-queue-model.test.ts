@@ -823,6 +823,7 @@ describe("cheapDownstreamTargets", () => {
     );
     expect(plan).toEqual({
       leafTargetIds: ["translit", "map"],
+      closureIds: ["decide", "features", "translit", "layer", "map"],
       allCheap: true,
       hasDownstream: true,
     });
@@ -839,6 +840,7 @@ describe("cheapDownstreamTargets", () => {
     );
     expect(plan).toEqual({
       leafTargetIds: ["extract"],
+      closureIds: ["decide", "extract"],
       allCheap: false,
       hasDownstream: true,
     });

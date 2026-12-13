@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 /**
@@ -29,6 +30,17 @@ export interface PaneRunStatusControlProps {
   readonly onCancelRun?: () => void;
   /** Optional label override for the Run button (e.g. "Run step"). */
   readonly runLabel?: string;
+  /**
+   * Why the result is out of date, when known ("Out of date: from before your
+   * saved decisions"): the marker's tooltip and accessible name.
+   */
+  readonly staleReason?: string | null;
+  /**
+   * A result pane keeps its local refresh in the pane's `⋯` menu: the header
+   * then marks a stale result without a button. The step's own config pane
+   * keeps its Run button.
+   */
+  readonly runInMenu?: boolean;
 }
 
 /**
@@ -111,11 +123,18 @@ const s = stylex.create({
   dotQueued: {
     boxShadow: `inset 0 0 0 1.5px ${tokens.colorSubtle}`,
   },
+  dotStale: {
+    backgroundColor: tokens.colorWarning,
+  },
+  staleText: {
+    color: tokens.colorText,
+  },
 });
 
 /**
  * A pane header's run control. Quiet while the result is current; a live mark
- * and a count while the node runs, with Stop; Run once the result is out of
+ * and a count while the node runs, with Stop; an `Out of date` mark saying why
+ * (with Run, unless the pane keeps it in its menu) once the result is out of
  * date; Retry after a failure.
  */
 export function PaneRunStatusControl({
@@ -126,6 +145,8 @@ export function PaneRunStatusControl({
   onRunNode,
   onCancelRun,
   runLabel,
+  staleReason,
+  runInMenu = false,
 }: PaneRunStatusControlProps) {
   if (state === "fresh" || state === "idle") return null;
 
@@ -160,8 +181,26 @@ export function PaneRunStatusControl({
   }
 
   const disabled = !canStartRun || !onRunNode;
+  if (state === "stale" && runInMenu) {
+    const why = staleReason?.trim() || formatPaneRunProgress(state);
+    return (
+      <Tooltip label={why}>
+        <span
+          role="status"
+          tabIndex={0}
+          aria-label={why}
+          data-pane-run-status="stale"
+          {...stylex.props(s.status, s.staleText)}
+        >
+          <span aria-hidden="true" {...stylex.props(s.dot, s.dotStale)} />
+          <span {...stylex.props(s.text)}>{formatPaneRunProgress(state)}</span>
+        </span>
+      </Tooltip>
+    );
+  }
   return (
     <Button
+      title={state === "stale" ? (staleReason ?? undefined) : undefined}
       size="xs"
       variant={state === "failed" ? "danger" : "secondary"}
       disabled={disabled}

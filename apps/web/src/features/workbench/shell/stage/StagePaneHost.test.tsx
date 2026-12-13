@@ -441,6 +441,74 @@ describe("StagePaneHost", () => {
     expect(container.textContent).toContain("Transcript");
   });
 
+  it("marks an out-of-date output with why, and keeps its refresh in the pane menu", async () => {
+    const onRunNode = vi.fn<(nodeId: string) => void>();
+    const staleReasonFor = vi.fn(
+      () => "Out of date: from before your saved decisions",
+    );
+    const container = renderHost(
+      { kind: "output", nodeId: "step-1", port: "transcript" },
+      data({
+        instanceStates: { "step-1": { ...running, state: "stale" } },
+        outputOverride: {
+          [stageOutputKey("step-1", "transcript")]: fileRef,
+        },
+        onRunNode,
+        staleReasonFor,
+      }),
+      [outputOption],
+    );
+    const mark = container.querySelector("[data-pane-run-status='stale']");
+    expect(mark?.textContent).toBe("Out of date");
+    expect(mark?.getAttribute("aria-label")).toBe(
+      "Out of date: from before your saved decisions",
+    );
+    expect(staleReasonFor).toHaveBeenCalledWith("step-1");
+    // The header carries no second Run beside the View's Update.
+    expect(mark?.tagName).not.toBe("BUTTON");
+    const item = await paneMenuItem(container, "refresh-result");
+    expect(item?.textContent).toContain("Refresh Transcript");
+    await React.act(async () => item?.click());
+    expect(onRunNode).toHaveBeenCalledWith("step-1");
+  });
+
+  it("marks a card pane out of date with the step that feeds it", () => {
+    const fedViewer: ArtifactViewerNode = {
+      ...viewer,
+      data: { ...viewer.data, title: "Map" },
+    };
+    const feed: ArtifactViewerEdge = {
+      id: "link-1",
+      source: "step-1",
+      target: "card-1",
+      targetHandle: ARTIFACT_VIEWER_INPUT_HANDLE,
+      data: { sourcePortName: "transcript" },
+    };
+    const run: RunNodeResult = {
+      node_id: "step-1",
+      status: "succeeded",
+      error: null,
+      outputs: [
+        { port: "transcript", kind: "single", artifacts: [], value: fileRef },
+      ],
+      result_fingerprint: "fp",
+      created_at: null,
+    };
+    const container = renderHost(
+      { kind: "card", cardId: "card-1" },
+      data({
+        viewers: [fedViewer],
+        viewerEdges: [feed],
+        nodes: [{ ...step, data: { ...step.data, run } }],
+        instanceStates: { "step-1": { ...running, state: "stale" } },
+      }),
+      [cardOption],
+    );
+    expect(
+      container.querySelector("[data-pane-run-status='stale']"),
+    ).not.toBeNull();
+  });
+
   it("draws a step as its config", () => {
     const container = renderHost({ kind: "node", nodeId: "step-1" }, data(), [
       outputOption,
