@@ -4868,6 +4868,23 @@
               }
             ],
             "title": "Sync Mode"
+          },
+          "visible_columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible Columns"
           }
         },
         "required": [

@@ -11,10 +11,16 @@ import {
   stageViewToPresentation,
   type SavedPresentationView,
 } from "./stage-views-adapter";
-import type { StageView } from "./stage-types";
+import type { StagePane, StageView } from "./stage-types";
 
 const MATCH = { kind: "output", nodeId: "match", port: "places" } as const;
 const MAP = { kind: "card", cardId: "card-map" } as const;
+
+function paneOf(view: StageView, paneId: string): StagePane {
+  const pane = view.panes[paneId];
+  if (!pane) throw new Error(`expected pane ${paneId}`);
+  return pane;
+}
 
 function pairView(overrides: Partial<StageView> = {}): StageView {
   return {
@@ -99,12 +105,14 @@ describe("stageViewToPresentation", () => {
           source: { kind: "output", node_id: "match", port: "places" },
           mode: "table",
           sync_mode: "filter",
+          visible_columns: null,
         },
         {
           id: "pb",
           source: { kind: "card", card_id: "card-map" },
           mode: null,
           sync_mode: "follow",
+          visible_columns: null,
         },
       ],
       coordinator_kind: "none",
@@ -373,6 +381,163 @@ describe("defaultSavedViewTitle", () => {
     expect(
       defaultSavedViewTitle(pairView({ title: "Scan 12" }), OPTIONS, []),
     ).toBe("Scan 12");
+  });
+});
+
+describe("pane visible columns", () => {
+  function columnsView(visibleColumns: readonly string[] | null): StageView {
+    return pairView({
+      panes: {
+        pa: {
+          id: "pa",
+          source: { ...MATCH, historyId: "run-7" },
+          visibleColumns,
+        },
+        pb: { id: "pb", source: MAP },
+      },
+    });
+  }
+
+  it("serializes columns trimmed, deduplicated in order, and null when empty", () => {
+    const saved = stageViewToPresentation(
+      columnsView([" score ", "ocr_text", "", "score", "match_id"]),
+      "Cols",
+    );
+    expect(saved?.panes[0]?.visible_columns).toEqual([
+      "score",
+      "ocr_text",
+      "match_id",
+    ]);
+    expect(saved?.panes[1]?.visible_columns).toBeNull();
+    expect(
+      stageViewToPresentation(columnsView([]), "Cols")?.panes[0]
+        ?.visible_columns,
+    ).toBeNull();
+    expect(
+      stageViewToPresentation(columnsView(null), "Cols")?.panes[0]
+        ?.visible_columns,
+    ).toBeNull();
+  });
+
+  it("caps the stored columns at MAX_VISIBLE_COLUMN_COUNT", () => {
+    const columns = Array.from({ length: 150 }, (_, i) => `col-${i}`);
+    const saved = stageViewToPresentation(columnsView(columns), "Cap");
+    expect(saved?.panes[0]?.visible_columns).toHaveLength(100);
+    expect(saved?.panes[0]?.visible_columns?.[99]).toBe("col-99");
+  });
+
+  it("reopens stored columns onto the pane and skips an empty list", () => {
+    const saved: SavedPresentationView = {
+      id: "view-c",
+      title: "Cols",
+      root: { kind: "leaf", pane_id: "p" },
+      panes: [
+        {
+          id: "p",
+          source: { kind: "review-slot", role: "output" },
+          visible_columns: ["ocr_text", "score"],
+        },
+      ],
+      coordinator_kind: "none",
+      coordinator_node_id: null,
+      coordinator_port: null,
+    };
+    const { view } = presentationToStageView(saved);
+    expect(view.panes.p?.visibleColumns).toEqual(["ocr_text", "score"]);
+
+    const empty: SavedPresentationView = {
+      ...saved,
+      panes: [
+        {
+          id: "p",
+          source: { kind: "review-slot", role: "output" },
+          visible_columns: [],
+        },
+      ],
+    };
+    expect(
+      presentationToStageView(empty).view.panes.p?.visibleColumns,
+    ).toBeUndefined();
+    const unset: SavedPresentationView = {
+      ...saved,
+      panes: [{ id: "p", source: { kind: "review-slot", role: "output" } }],
+    };
+    expect(
+      presentationToStageView(unset).view.panes.p?.visibleColumns,
+    ).toBeUndefined();
+  });
+
+  it("round-trips through a saved view without a peep", () => {
+    const saved = stageViewToPresentation(columnsView(["b", "a"]), "Cols", {
+      id: "view-c",
+    });
+    if (!saved) throw new Error("expected a saved view");
+    const reopened = presentationToStageView(saved);
+    expect(reopened.view.panes.pa?.visibleColumns).toEqual(["b", "a"]);
+    expect(
+      savedViewHasUnsavedChanges(saved, reopened.view, reopened.syncModes),
+    ).toBe(false);
+  });
+
+  it("marks the view dirty when columns reorder or hide, clean again when restored", () => {
+    const saved = stageViewToPresentation(
+      columnsView(["a", "b", "c"]),
+      "Cols",
+      { id: "view-c" },
+    );
+    if (!saved) throw new Error("expected a saved view");
+    const reopened = presentationToStageView(saved);
+
+    const reordered: StageView = {
+      ...reopened.view,
+      panes: {
+        ...reopened.view.panes,
+        pa: { ...paneOf(reopened.view, "pa"), visibleColumns: ["b", "a", "c"] },
+      },
+    };
+    expect(
+      savedViewHasUnsavedChanges(saved, reordered, reopened.syncModes),
+    ).toBe(true);
+
+    const hidden: StageView = {
+      ...reopened.view,
+      panes: {
+        ...reopened.view.panes,
+        pa: { ...paneOf(reopened.view, "pa"), visibleColumns: ["a", "b"] },
+      },
+    };
+    expect(savedViewHasUnsavedChanges(saved, hidden, reopened.syncModes)).toBe(
+      true,
+    );
+
+    // Restoring the saved order clears the dirtiness again.
+    expect(
+      savedViewHasUnsavedChanges(saved, reopened.view, reopened.syncModes),
+    ).toBe(false);
+
+    // A view saved without columns stays clean while they stay unset.
+    const plain = stageViewToPresentation(pairView(), "Plain", {
+      id: "view-p",
+    });
+    if (!plain) throw new Error("expected a saved view");
+    const plainReopened = presentationToStageView(plain);
+    expect(
+      savedViewHasUnsavedChanges(
+        plain,
+        plainReopened.view,
+        plainReopened.syncModes,
+      ),
+    ).toBe(false);
+    const withColumns: StageView = {
+      ...plainReopened.view,
+      panes: {
+        ...plainReopened.view.panes,
+        pa: { ...paneOf(plainReopened.view, "pa"), visibleColumns: ["a"] },
+      },
+    };
+    expect(
+      savedViewHasUnsavedChanges(plain, withColumns, plainReopened.syncModes),
+    ).toBe(true);
   });
 });
 

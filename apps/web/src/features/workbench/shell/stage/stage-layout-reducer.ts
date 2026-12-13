@@ -86,6 +86,11 @@ export type StageAction =
       readonly paneId: string;
       readonly mode: string | null;
     }
+  | {
+      readonly kind: "set_pane_columns";
+      readonly paneId: string;
+      readonly visibleColumns: readonly string[] | null;
+    }
   | { readonly kind: "swap_panes"; readonly a: string; readonly b: string }
   | {
       /** A pane dragged by its header onto another pane or a Stage edge. */
@@ -205,6 +210,8 @@ export function reduceStage(
       return setPaneSource(state, action.paneId, action.source, exec);
     case "set_pane_mode":
       return setPaneMode(state, action.paneId, action.mode);
+    case "set_pane_columns":
+      return setPaneColumns(state, action.paneId, action.visibleColumns);
     case "swap_panes":
       return swapPanes(state, action.a, action.b, exec);
     case "move_pane":
@@ -408,9 +415,11 @@ function setPaneSource(
   const view = state.view;
   const pane = view?.panes[paneId];
   if (!view || !pane || sameSource(pane.source, source)) return state;
+  // A different source shows a different table, so its column layout goes.
+  const nextPane = withoutVisibleColumns({ ...pane, source });
   return replaceView(
     state,
-    { ...view, panes: { ...view.panes, [paneId]: { ...pane, source } } },
+    { ...view, panes: { ...view.panes, [paneId]: nextPane } },
     exec,
   );
 }
@@ -428,6 +437,46 @@ function setPaneMode(
     ...state,
     view: { ...view, panes: { ...view.panes, [paneId]: nextPane } },
   };
+}
+
+/**
+ * Sets a pane's ordered visible columns. Like a mode edit, a column change
+ * stays local: it is not part of the URL. A null or empty list clears the
+ * key, so an unset pane and a reset one hold the same value.
+ */
+function setPaneColumns(
+  state: StageState,
+  paneId: string,
+  visibleColumns: readonly string[] | null,
+): StageState {
+  const view = state.view;
+  const pane = view?.panes[paneId];
+  if (!view || !pane) return state;
+  const nextColumns = visibleColumns?.length ? visibleColumns : null;
+  if (sameColumns(pane.visibleColumns ?? null, nextColumns)) return state;
+  const nextPane =
+    nextColumns === null
+      ? withoutVisibleColumns(pane)
+      : { ...pane, visibleColumns: nextColumns };
+  return {
+    ...state,
+    view: { ...view, panes: { ...view.panes, [paneId]: nextPane } },
+  };
+}
+
+function sameColumns(
+  a: readonly string[] | null,
+  b: readonly string[] | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((column, index) => column === b[index]);
+}
+
+/** The pane without a `visibleColumns` key at all. */
+function withoutVisibleColumns(pane: StagePane): StagePane {
+  const { visibleColumns: _dropped, ...rest } = pane;
+  return rest;
 }
 
 function swapPanes(

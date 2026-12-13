@@ -3943,6 +3943,8 @@ export interface components {
             readonly source: components["schemas"]["GraphPresentationViewPaneSourceOutput"] | components["schemas"]["GraphPresentationViewPaneSourceCard"] | components["schemas"]["GraphPresentationViewPaneSourceNode"] | components["schemas"]["GraphPresentationViewPaneSourceDecisionQueue"] | components["schemas"]["GraphPresentationViewPaneSourceLiveTool"] | components["schemas"]["GraphPresentationViewPaneSourceReviewSlot"] | components["schemas"]["GraphPresentationViewPaneSourceFlow"];
             /** Sync Mode */
             readonly sync_mode?: ("follow" | "filter" | "off") | null;
+            /** Visible Columns */
+            readonly visible_columns?: readonly string[] | null;
         };
         /** GraphPresentationViewPaneSourceCard */
         readonly GraphPresentationViewPaneSourceCard: {
