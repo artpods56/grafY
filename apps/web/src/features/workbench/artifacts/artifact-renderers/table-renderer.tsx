@@ -592,8 +592,13 @@ function TableArtifactRendererState({
     const view = views.includes(requestedCellView) ? requestedCellView : "text";
     const cellText = fullCell ? tableCellText(fullCell.value) : "";
     const downloadUrl = artifactContentUrl(workspace.id, artifact.content_url);
-    const rowLabel = page.total_rows === 1 ? "row" : "rows";
-    const columnLabel = page.total_columns === 1 ? "column" : "columns";
+    // A table that fits one page gets no footer: its rows are all in view, and
+    // the review bar or the empty state already says how many there are. A
+    // page size the person changed keeps the bar, so they can change it back.
+    const paginated =
+      page.total_rows > pageSize ||
+      offset > 0 ||
+      pageSize !== DEFAULT_TABLE_PAGE_SIZE;
     return {
       subHeader: review?.subHeader,
       headerTools: (
@@ -674,33 +679,34 @@ function TableArtifactRendererState({
               ),
             }
           : null,
-      viewportBar: {
-        pagination: {
-          label:
-            page.total_rows === 0
-              ? "No rows"
-              : `${page.offset + 1}–${pageEnd} of ${page.total_rows}`,
-          canPrev: offset !== 0,
-          canNext: !waiting && pageEnd < page.total_rows,
-          onPrev: () => changeOffset(Math.max(0, offset - pageSize)),
-          onNext: () => changeOffset(pageEnd),
-          extra: (
-            <Select
-              aria-label="Rows per page"
-              size="dense"
-              block={false}
-              value={String(pageSize)}
-              options={[
-                { value: "25", label: "25 / page" },
-                { value: "50", label: "50 / page" },
-                { value: "100", label: "100 / page" },
-              ]}
-              onValueChange={(next) => changePageSize(Number(next))}
-            />
-          ),
-        },
-        statusText: `${page.total_rows} ${rowLabel} · ${page.total_columns} ${columnLabel}`,
-      },
+      viewportBar: paginated
+        ? {
+            pagination: {
+              label:
+                page.total_rows === 0
+                  ? "No rows"
+                  : `${page.offset + 1}–${pageEnd} of ${page.total_rows}`,
+              canPrev: offset !== 0,
+              canNext: !waiting && pageEnd < page.total_rows,
+              onPrev: () => changeOffset(Math.max(0, offset - pageSize)),
+              onNext: () => changeOffset(pageEnd),
+              extra: (
+                <Select
+                  aria-label="Rows per page"
+                  size="dense"
+                  block={false}
+                  value={String(pageSize)}
+                  options={[
+                    { value: "25", label: "25 / page" },
+                    { value: "50", label: "50 / page" },
+                    { value: "100", label: "100 / page" },
+                  ]}
+                  onValueChange={(next) => changePageSize(Number(next))}
+                />
+              ),
+            },
+          }
+        : null,
     };
   }, [
     artifact.artifact_id,
@@ -1199,7 +1205,7 @@ function TableArtifactRendererState({
                         kind: "header",
                         columnId: column.id,
                       })}
-                      title={`${column.title || column.id} · ${column.value_type}`}
+                      title={`${column.title || column.id} (${column.value_type})`}
                       {...stylex.props(
                         s.tableHeader,
                         scrolled.top ? s.tableHeaderScrolled : null,
@@ -1208,9 +1214,13 @@ function TableArtifactRendererState({
                       <span {...stylex.props(s.tableHeaderTitle)}>
                         {column.title || column.id}
                       </span>
-                      <span {...stylex.props(s.tableHeaderType)}>
-                        {column.value_type}
-                      </span>
+                      {/* Types matter while building; a View reads them in
+                          the header's tooltip and the column menu. */}
+                      {inPane ? null : (
+                        <span {...stylex.props(s.tableHeaderType)}>
+                          {column.value_type}
+                        </span>
+                      )}
                     </th>
                   ))}
                 </tr>

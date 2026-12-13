@@ -2,7 +2,7 @@
 
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
-import { ChevronDown, Columns3 } from "lucide-react";
+import { Columns3 } from "lucide-react";
 
 import type { TableSchema } from "@/lib/api";
 import { overlay } from "@/lib/stylex/overlay.stylex";
@@ -24,20 +24,28 @@ export function TableColumnPicker({
   onVisibleColumnIdsChange: (columnIds: readonly string[]) => void;
 }) {
   const visibleColumnIdSet = new Set(visibleColumnIds);
+  // The trigger is an icon; it shows a count only when it has something to
+  // say, that some columns are hidden. The menu always carries the count.
+  const someHidden = visibleColumnIds.length < columns.length;
+  const shown = `${visibleColumnIds.length} of ${columns.length} columns shown`;
   return (
     <Popover.Root>
       <Popover.Trigger
         type="button"
         aria-label="Choose visible table columns"
-        title="Choose visible columns"
-        render={<Button size="xs" variant="secondary" className="nodrag" />}
+        title={
+          someHidden
+            ? `Choose visible columns: ${shown}`
+            : "Choose visible columns"
+        }
+        render={<Button size="xs" variant="ghost" className="nodrag" />}
       >
-        <Columns3 size={12} aria-hidden="true" />
-        Columns
-        <span {...stylex.props(s.columnPickerCount)}>
-          {visibleColumnIds.length}/{columns.length}
-        </span>
-        <ChevronDown size={11} aria-hidden="true" />
+        <Columns3 size={13} aria-hidden="true" />
+        {someHidden ? (
+          <span {...stylex.props(s.columnPickerCount)}>
+            {visibleColumnIds.length}/{columns.length}
+          </span>
+        ) : null}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
@@ -54,9 +62,7 @@ export function TableColumnPicker({
               <span {...stylex.props(s.columnPickerTitle)}>
                 Visible columns
               </span>
-              <span {...stylex.props(s.columnPickerHint)}>
-                Choose up to {MAX_VISIBLE_COLUMN_COUNT}
-              </span>
+              <span {...stylex.props(s.columnPickerHint)}>{shown}</span>
             </div>
             <div {...stylex.props(s.columnPickerList)}>
               {/* The kit has no checkbox, so each column row keeps a native one. */}
