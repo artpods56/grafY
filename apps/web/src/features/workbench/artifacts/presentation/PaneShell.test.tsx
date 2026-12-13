@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 
 import * as React from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Eraser, Pentagon, Square } from "lucide-react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PaneChromeSlots } from "./chrome-types";
-import { samePaneChromeSlots, usePaneChrome } from "./pane-chrome-context";
+import {
+  samePaneChromeSlots,
+  usePaneChrome,
+  usePaneSubHeaderPlacement,
+} from "./pane-chrome-context";
 import { PaneShell } from "./PaneShell";
 
 const noop = () => {};
@@ -206,5 +211,146 @@ describe("samePaneChromeSlots", () => {
         { inspector: null },
       ),
     ).toBe(false);
+  });
+});
+
+describe("PaneShell sub-header fold", () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+  let paneWidth = 0;
+  let resize: (() => void) | null = null;
+  const roots: Root[] = [];
+
+  class FakeResizeObserver {
+    private readonly callback: ResizeObserverCallback;
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+    observe(target: Element) {
+      resize = () =>
+        this.callback(
+          [
+            {
+              target,
+              contentRect: { width: paneWidth } as DOMRectReadOnly,
+            } as ResizeObserverEntry,
+          ],
+          this as unknown as ResizeObserver,
+        );
+    }
+    disconnect() {
+      resize = null;
+    }
+    unobserve() {}
+  }
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) React.act(() => root.unmount());
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    resize = null;
+  });
+
+  function Strip() {
+    return <span data-strip={usePaneSubHeaderPlacement()}>Review bar</span>;
+  }
+
+  function Publisher({ slots }: { slots: PaneChromeSlots }) {
+    usePaneChrome(slots);
+    return <p>Rows</p>;
+  }
+
+  function mountPane(width: number, body: React.ReactNode) {
+    paneWidth = width;
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ width: paneWidth }) as DOMRect,
+    );
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    React.act(() => {
+      root.render(
+        <PaneShell ariaLabel="Review" headerLeading={<span>Review seats</span>}>
+          {body}
+        </PaneShell>,
+      );
+    });
+    return container;
+  }
+
+  const foldable: PaneChromeSlots = {
+    subHeader: <Strip />,
+    subHeaderFoldWidth: 1200,
+  };
+
+  it("draws the strip in the header once the pane is wide enough", () => {
+    const container = mountPane(1400, <Publisher slots={foldable} />);
+    const fold = container.querySelector(
+      "header [data-pane-slot='header-fold']",
+    );
+    expect(
+      fold?.querySelector("[data-strip]")?.getAttribute("data-strip"),
+    ).toBe("header");
+    expect(container.querySelector("[data-pane-slot='sub-header']")).toBeNull();
+  });
+
+  it("keeps the strip on its own row in a narrow pane", () => {
+    const container = mountPane(900, <Publisher slots={foldable} />);
+    expect(
+      container.querySelector("[data-pane-slot='header-fold']"),
+    ).toBeNull();
+    expect(
+      container
+        .querySelector("[data-pane-slot='sub-header'] [data-strip]")
+        ?.getAttribute("data-strip"),
+    ).toBe("row");
+  });
+
+  it("moves the strip as the pane is resized, leaving the body mounted", () => {
+    const container = mountPane(900, <Publisher slots={foldable} />);
+    const body = container.querySelector("[data-pane-slot='body'] p");
+    paneWidth = 1300;
+    React.act(() => resize?.());
+    expect(
+      container.querySelector("[data-pane-slot='header-fold'] [data-strip]"),
+    ).not.toBeNull();
+    paneWidth = 1000;
+    React.act(() => resize?.());
+    expect(
+      container.querySelector("[data-pane-slot='sub-header'] [data-strip]"),
+    ).not.toBeNull();
+    expect(container.querySelector("[data-pane-slot='body'] p")).toBe(body);
+  });
+
+  it("never folds a strip that names no fold width", () => {
+    const container = mountPane(
+      2000,
+      <Publisher slots={{ subHeader: <Strip /> }} />,
+    );
+    expect(
+      container.querySelector("[data-pane-slot='header-fold']"),
+    ).toBeNull();
+    expect(
+      container.querySelector("[data-pane-slot='sub-header']"),
+    ).not.toBeNull();
+  });
+
+  it("folds merged strips only when every one of them allows it", () => {
+    const container = mountPane(
+      2000,
+      <>
+        <Publisher slots={foldable} />
+        <Publisher slots={{ subHeader: <span>Notice</span> }} />
+      </>,
+    );
+    expect(
+      container.querySelector("[data-pane-slot='header-fold']"),
+    ).toBeNull();
+    expect(
+      container.querySelector("[data-pane-slot='sub-header']")?.textContent,
+    ).toBe("Review barNotice");
   });
 });

@@ -52,6 +52,15 @@ a scan beside its regions and a table.
    Backspace or Delete on a chrome control does not reach the workbench's
    window listener.
 
+   A sub-header may name a `subHeaderFoldWidth`. From that pane width the
+   strip moves up into the header after the title, and row 2 is gone; the
+   review bar does this (`review-bar-fold.ts`). The width is the pane's,
+   measured with a `ResizeObserver`, not the viewport's, so a split pane
+   keeps the strip on its own row. The fold width reserves room for every
+   control the strip can show, not only those shown now, so a strip does not
+   jump between rows when a control appears. The strip reads where it is from
+   `usePaneSubHeaderPlacement`. Merged strips fold only when each allows it.
+
 3. **One tiling Stage, opened from Canvas | View.** `shell/stage/` shows at
    most four panes (`MAX_STAGE_PANES`) in one split tree. `StageView` is
    JSON, so a URL and a saved layout can both store it. `SplitTreeRenderer`

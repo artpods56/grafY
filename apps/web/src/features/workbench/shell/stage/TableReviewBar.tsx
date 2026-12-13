@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Layers,
   MessageSquare,
+  MessageSquareText,
   RotateCcw,
   Search,
   X,
@@ -26,6 +27,7 @@ import { layers } from "@/lib/stylex/layers.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { usePaneSubHeaderPlacement } from "../../artifacts/presentation/pane-chrome-context";
 import type {
   DecisionStatus,
   SharedEditConflict,
@@ -94,6 +96,17 @@ const s = stylex.create({
     borderBottomColor: tokens.colorDivider,
     backgroundColor: tokens.colorSurface,
   },
+  // Folded into the pane header: the header's row, padding and rule are the
+  // bar's, so it keeps to one line and draws none of its own.
+  barFolded: {
+    flexGrow: 1,
+    flexWrap: "nowrap",
+    height: "100%",
+    paddingBlock: 0,
+    paddingInline: tokens.space2,
+    borderBottomWidth: 0,
+    backgroundColor: "transparent",
+  },
   group: {
     display: "flex",
     alignItems: "center",
@@ -122,6 +135,9 @@ const s = stylex.create({
     alignItems: "center",
     width: "160px",
     minWidth: "110px",
+  },
+  searchWrapFolded: {
+    width: "120px",
   },
   searchIcon: {
     position: "absolute",
@@ -163,6 +179,9 @@ const s = stylex.create({
     gap: tokens.space1,
     flexShrink: 0,
     flexWrap: "wrap",
+  },
+  actionsFolded: {
+    flexWrap: "nowrap",
   },
   // A plain word in the warning colour: the decisions Save would keep.
   unsaved: {
@@ -346,6 +365,10 @@ export function TableReviewBar({
   onRevert,
   onDiscardDraft,
 }: TableReviewBarProps) {
+  // Up in the pane header the bar shares one 36px row with the title and the
+  // pane's tools: the filter is a select, and Note and Reset are icons.
+  const folded = usePaneSubHeaderPlacement() === "header";
+  const filterAsSelect = compact || folded;
   const filters = decisionQueueFilters(counts, filter);
   const position = total === 0 || index < 0 ? 0 : index + 1;
   const hasActiveItem = activeItem !== null;
@@ -373,10 +396,11 @@ export function TableReviewBar({
       role="toolbar"
       aria-label="Review decisions"
       data-table-review-bar=""
-      {...stylex.props(s.bar)}
+      data-placement={folded ? "header" : "row"}
+      {...stylex.props(s.bar, folded && s.barFolded)}
     >
       <div {...stylex.props(s.group)}>
-        {compact ? null : (
+        {filterAsSelect ? null : (
           <div
             role="group"
             aria-label="Filter queue"
@@ -400,10 +424,14 @@ export function TableReviewBar({
             })}
           </div>
         )}
-        <div {...stylex.props(compact ? s.filterSelectAlways : s.filterSelect)}>
+        <div
+          {...stylex.props(
+            filterAsSelect ? s.filterSelectAlways : s.filterSelect,
+          )}
+        >
           <Select
             aria-label="Filter queue"
-            size="dense"
+            size={folded ? "sm" : "dense"}
             block={false}
             value={filter}
             options={filters.map((entry) => ({
@@ -436,7 +464,7 @@ export function TableReviewBar({
             ) : null}
           </span>
         ) : (
-          <div {...stylex.props(s.searchWrap)}>
+          <div {...stylex.props(s.searchWrap, folded && s.searchWrapFolded)}>
             <Search
               size={12}
               aria-hidden="true"
@@ -500,16 +528,28 @@ export function TableReviewBar({
 
       <span {...stylex.props(s.spacer)} />
 
-      <div {...stylex.props(s.actions)}>
+      <div {...stylex.props(s.actions, folded && s.actionsFolded)}>
         {showCandidates && activeItem ? (
           <Popover.Root>
             <Popover.Trigger
               render={
-                <Button variant="ghost" size="xs" data-decision-candidates="" />
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  aria-label={
+                    folded
+                      ? `Candidates (${activeItem.candidates.length})`
+                      : undefined
+                  }
+                  title={folded ? "Candidates" : undefined}
+                  data-decision-candidates=""
+                />
               }
             >
               <Layers size={13} aria-hidden="true" />
-              Candidates ({activeItem.candidates.length})
+              {folded
+                ? activeItem.candidates.length
+                : `Candidates (${activeItem.candidates.length})`}
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Positioner
@@ -566,18 +606,36 @@ export function TableReviewBar({
           <Popover.Root>
             <Popover.Trigger
               render={
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  data-decision-note-trigger=""
-                />
+                folded ? (
+                  <IconButton
+                    label={activeNote ? "Note (has text)" : "Note"}
+                    size="xs"
+                    data-decision-note-trigger=""
+                  />
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    data-decision-note-trigger=""
+                  />
+                )
               }
             >
-              <MessageSquare size={13} aria-hidden="true" />
-              Note
-              {activeNote ? (
-                <span aria-label="Has note" {...stylex.props(s.noteDot)} />
-              ) : null}
+              {folded ? (
+                activeNote ? (
+                  <MessageSquareText size={13} aria-hidden="true" />
+                ) : (
+                  <MessageSquare size={13} aria-hidden="true" />
+                )
+              ) : (
+                <>
+                  <MessageSquare size={13} aria-hidden="true" />
+                  Note
+                  {activeNote ? (
+                    <span aria-label="Has note" {...stylex.props(s.noteDot)} />
+                  ) : null}
+                </>
+              )}
             </Popover.Trigger>
             <Popover.Portal>
               <Popover.Positioner
@@ -605,7 +663,21 @@ export function TableReviewBar({
           </Popover.Root>
         ) : null}
 
-        {canRevert ? (
+        {canRevert && folded ? (
+          <IconButton
+            label={
+              activeItem?.isDirty
+                ? "Discard unsaved edits on this row"
+                : "Reset this row back to Pending"
+            }
+            size="xs"
+            tooltip="kit"
+            data-decision-revert=""
+            onClick={activeItem?.isDirty ? onDiscardDraft : onRevert}
+          >
+            <RotateCcw size={12} aria-hidden="true" />
+          </IconButton>
+        ) : canRevert ? (
           <Tooltip
             label={
               activeItem?.isDirty
