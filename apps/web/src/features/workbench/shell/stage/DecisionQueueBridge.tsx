@@ -7,10 +7,15 @@ import { ChevronDown, LocateFixed, Map as MapIcon, Rows3 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { phoneTouch } from "@/components/ui/touch-target";
-import type { ArtifactRef } from "@/lib/api";
+import type { ArtifactRef, Credential, NodeSpec } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { GraphCommand } from "../../authoring/graph-document";
+import {
+  DEPLOYMENT_DEFAULT_ACCOUNT,
+  resolveGeoNamesCredentials,
+  type GeoNamesCredentialDefault,
+} from "../../authoring/place-lookup-graph";
 import {
   TableArtifactRenderer,
   type TableReviewOverlay,
@@ -45,6 +50,8 @@ import { useLiveToolPayload } from "../../artifacts/presentation/pane-live-tools
 import {
   GEO_PLACE_CANDIDATES,
   liveToolTitle,
+  matchingProjectToolsForSelection,
+  toolKey,
   type MatchedGraphTool,
   type PaneSelection,
   type PaneToolResultPreview,
@@ -58,8 +65,19 @@ import type {
   DecisionQueueConfig,
   DecisionQueueItem,
 } from "./decision-queue-model";
-import type { LiveToolPaneModel } from "./LiveToolCandidatesPane";
+import type {
+  LiveToolMapOption,
+  LiveToolPaneModel,
+} from "./LiveToolCandidatesPane";
 import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
+import {
+  NEW_GEONAMES_TOOL,
+  PlaceLookupSetupPopover,
+  RECORD_LABEL_COLUMN,
+  type PlaceLookupSetupDefaults,
+  type PlaceLookupSetupValue,
+  type PlaceLookupToolOption,
+} from "./PlaceLookupSetupPopover";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import { StageHost } from "./StageHost";
 import { StagePaneHost } from "./StagePaneHost";
@@ -220,6 +238,40 @@ export interface DecisionQueueBridgeProps {
   readonly highlightedPaneId?: string | null;
   /** A pane dragged by its header dropped on another pane or a Stage edge. */
   readonly onMovePane?: (sourcePaneId: string, target: StageDropTarget) => void;
+  /** Workspace credentials, for the GeoNames account a new lookup Graph uses. */
+  readonly workspaceCredentials?: readonly Pick<
+    Credential,
+    "id" | "label" | "provider_kind" | "usable"
+  >[];
+  /** Keys the deployment supplies itself, by operator and slot. */
+  readonly deploymentDefaults?: readonly GeoNamesCredentialDefault[];
+  /** True when this person may add a Graph to the Project. */
+  readonly canEditProject?: boolean;
+  /** Every map pane open in the Stage, titled as its header is. */
+  readonly openMapPaneOptions?: readonly LiveToolMapOption[];
+  /** The installed `gis.geonames.lookup@1`, when the catalog has it. */
+  readonly geonamesSpec?: NodeSpec | null;
+  /**
+   * Adds a GeoNames lookup Graph beside the one under review and binds its
+   * account, without opening it. Resolves once the Graph is committed.
+   */
+  readonly onProvisionPlaceLookupGraph?: (
+    options: PlaceLookupProvisionOptions,
+  ) => Promise<{ readonly graphId: string; readonly nodeId: string }>;
+  /** Leaves Review and opens a Graph of the Project on the canvas. */
+  readonly onOpenGraphInCanvas?: (graphId: string) => void;
+  /** Opens Workspace Settings where accounts and keys are added. */
+  readonly onOpenCredentialSettings?: () => void;
+}
+
+export interface PlaceLookupProvisionOptions {
+  /** Graph name; the next free `GeoNames lookup` name when absent. */
+  readonly name?: string;
+  readonly radiusKm: number;
+  /** The Workspace credential to bind, or `null` for the deployment's own. */
+  readonly credentialId: string | null;
+  /** False builds a name-only lookup. Default true. */
+  readonly withNear?: boolean;
 }
 
 /**
@@ -369,6 +421,7 @@ function PinnedLookup({
   workspaceId,
   graph,
   artifactId,
+  autoFollowApproved,
   publish,
 }: {
   paneId: string;
@@ -377,6 +430,7 @@ function PinnedLookup({
   workspaceId: string;
   graph: PaneLiveToolGraph | null;
   artifactId: string | null;
+  autoFollowApproved: boolean;
   publish: (id: string, result: UsePinnedLiveToolResult | null) => void;
 }) {
   const record = React.useMemo(
@@ -391,6 +445,7 @@ function PinnedLookup({
     outputPort: source.outputPort,
     record,
     paused: source.paused,
+    autoFollowApproved,
     sourceArtifactId: artifactId,
     queryColumns: [
       source.queryNameColumn,
@@ -524,6 +579,47 @@ function emptyFilterMessage(filter: string, searchQuery: string): string {
 }
 
 /**
+ * Which live-tool panes a person told to follow records in this session.
+ * `pendingKeys` names tool targets whose pane the Stage has yet to open.
+ */
+export interface FollowConsent {
+  readonly paneIds: ReadonlySet<string>;
+  readonly pendingKeys: ReadonlySet<string>;
+  /** The panes this consent was last reconciled with. */
+  readonly panes: StageView["panes"];
+}
+
+/** Consent moved onto newly opened panes, and dropped for closed ones. */
+export function resolveFollowConsent(
+  consent: FollowConsent,
+  panes: StageView["panes"],
+): FollowConsent {
+  const paneIds = new Set(
+    [...consent.paneIds].filter((id) => panes[id]?.source.kind === "live-tool"),
+  );
+  const pendingKeys = new Set(consent.pendingKeys);
+  for (const pane of Object.values(panes)) {
+    if (pane.source.kind !== "live-tool") continue;
+    const key = liveToolSourceKey(pane.source);
+    if (!pendingKeys.delete(key)) continue;
+    paneIds.add(pane.id);
+  }
+  return { paneIds, pendingKeys, panes };
+}
+
+export function withPaneConsent(
+  consent: FollowConsent,
+  paneId: string,
+  approved: boolean,
+): FollowConsent {
+  if (consent.paneIds.has(paneId) === approved) return consent;
+  const paneIds = new Set(consent.paneIds);
+  if (approved) paneIds.add(paneId);
+  else paneIds.delete(paneId);
+  return { ...consent, paneIds };
+}
+
+/**
  * Opens a place lookup as a pane that searches every record the review moves
  * to: one button for one lookup, a short menu for several.
  */
@@ -627,6 +723,14 @@ export function DecisionQueueBridge({
   onSetPaneColumns,
   highlightedPaneId = null,
   onMovePane,
+  workspaceCredentials,
+  deploymentDefaults,
+  canEditProject = false,
+  openMapPaneOptions,
+  geonamesSpec = null,
+  onProvisionPlaceLookupGraph,
+  onOpenGraphInCanvas,
+  onOpenCredentialSettings,
 }: DecisionQueueBridgeProps) {
   const session = useDecisionQueueSession({
     workspaceId,
@@ -869,6 +973,86 @@ export function DecisionQueueBridge({
   const pinned = Object.values(stageView.panes).flatMap(({ id, source }) =>
     source.kind === "live-tool" ? [{ id, source }] : [],
   );
+  const companionId = Object.values(stageView.panes).find((pane) =>
+    samePaneSource(pane.source, companionMapSource),
+  )?.id;
+  const primaryMapId = companionId ?? mapPaneIds?.[0];
+  const availableMaps = React.useMemo<readonly LiveToolMapOption[]>(
+    () =>
+      openMapPaneOptions ??
+      (mapPaneIds ?? []).map((id, index) => ({
+        id,
+        title: `Map ${index + 1}`,
+      })),
+    [mapPaneIds, openMapPaneOptions],
+  );
+
+  // --- Session-local consent to follow records (ADR 0032) --------------------
+  // A pane in `paneIds` was told to follow in this session: Enable with Follow
+  // record, or Follow / Resume. It is never saved with a View, so opening a
+  // shared View never starts outside calls by itself.
+  const stagePanes = stageView.panes;
+  const [followConsent, setFollowConsent] = React.useState<FollowConsent>(
+    () => ({ paneIds: new Set(), pendingKeys: new Set(), panes: stagePanes }),
+  );
+  // The Stage opens a split pane on a later render; its consent waits for it.
+  if (followConsent.panes !== stagePanes) {
+    setFollowConsent(resolveFollowConsent(followConsent, stagePanes));
+  }
+  const approvedAutoFollowPaneIds = followConsent.paneIds;
+  const setPaneApproval = (paneId: string, approved: boolean) =>
+    setFollowConsent((previous) => withPaneConsent(previous, paneId, approved));
+  const expectFollowingPane = (key: string) =>
+    setFollowConsent((previous) => ({
+      ...previous,
+      pendingKeys: new Set([...previous.pendingKeys, key]),
+    }));
+
+  // --- Look up places setup ---------------------------------------------------
+  const [setup, setSetup] = React.useState<{
+    readonly open: boolean;
+    readonly paneId: string | null;
+    readonly revision: number;
+  }>({ open: false, paneId: null, revision: 0 });
+  const [setupBusy, setSetupBusy] = React.useState(false);
+  const [setupError, setSetupError] = React.useState<string | null>(null);
+  const openSetup = (paneId: string | null) => {
+    setSetupError(null);
+    setSetup((previous) => ({
+      open: true,
+      paneId,
+      revision: previous.revision + 1,
+    }));
+  };
+  const closeSetup = () =>
+    setSetup((previous) => ({ ...previous, open: false }));
+  // Every Project tool that answers with place candidates, whatever record is
+  // in hand: a probe with a point admits tools that need one.
+  const setupTools = React.useMemo<readonly PlaceLookupToolOption[]>(() => {
+    if (!liveGraph?.registry || !liveGraph.graphId) return [];
+    const openGraphId = liveGraph.graphId;
+    return followableLookupTools(
+      matchingProjectToolsForSelection(
+        { kind: "geo-query", name: "place", near: { lon: 0, lat: 0 } },
+        liveGraph,
+        liveGraph.projectGraphs,
+        liveGraph.registry,
+      ),
+    ).map((tool) => ({
+      key: tool.toolKey ?? toolKey(tool.graphId ?? openGraphId, tool.nodeId),
+      title: tool.title,
+      graphId:
+        tool.graphId && tool.graphId !== openGraphId ? tool.graphId : null,
+      nodeId: tool.nodeId,
+    }));
+  }, [liveGraph]);
+  const canCreateGeoNames =
+    !!geonamesSpec && canEditProject && !!onProvisionPlaceLookupGraph;
+  const setupAvailable =
+    !!liveGraph && (canCreateGeoNames || setupTools.length > 0);
+  const toolKeyForSource = (source: LiveToolSource) =>
+    toolKey(source.graphId ?? liveGraph?.graphId ?? "", source.nodeId);
+
   const models = new Map<string, LiveToolPaneModel>();
   for (const { id, source } of pinned) {
     const result = results.get(id);
@@ -913,12 +1097,38 @@ export function DecisionQueueBridge({
       onUpdateSource: onUpdateLiveToolSource
         ? (patch) => onUpdateLiveToolSource(id, patch)
         : undefined,
+      following: !result.manual,
+      onToggleFollow: onUpdateLiveToolSource
+        ? () => {
+            if (!result.manual) {
+              setPaneApproval(id, false);
+              onUpdateLiveToolSource(id, { paused: true });
+              return;
+            }
+            setPaneApproval(id, true);
+            onUpdateLiveToolSource(id, { paused: false });
+          }
+        : undefined,
+      availableMaps,
+      targetMapPaneIds:
+        source.targetMapPaneIds ?? (primaryMapId ? [primaryMapId] : []),
+      onSetTargetMaps: onUpdateLiveToolSource
+        ? (paneIds) =>
+            onUpdateLiveToolSource(id, { targetMapPaneIds: [...paneIds] })
+        : undefined,
+      onRepairCredential:
+        result.credentialStatus === "missing"
+          ? onOpenCredentialSettings
+          : undefined,
+      onOpenToolInCanvas:
+        source.graphId && onOpenGraphInCanvas
+          ? () => {
+              if (source.graphId) onOpenGraphInCanvas(source.graphId);
+            }
+          : undefined,
+      onOpenSetup: setupAvailable ? () => openSetup(id) : undefined,
     });
   }
-  const companionId = Object.values(stageView.panes).find((pane) =>
-    samePaneSource(pane.source, companionMapSource),
-  )?.id;
-  const primaryMapId = companionId ?? mapPaneIds?.[0];
   function mapEditOverlayForPane(
     paneId: string,
   ): GeoMapEditOverlay | undefined {
@@ -963,6 +1173,112 @@ export function DecisionQueueBridge({
       sourceForTool(tool, liveGraph?.graphId),
       reviewSplitRatio,
     );
+
+  const geonamesAccounts = React.useMemo(
+    () =>
+      resolveGeoNamesCredentials(
+        workspaceCredentials ?? [],
+        deploymentDefaults ?? [],
+        geonamesSpec,
+      ),
+    [deploymentDefaults, geonamesSpec, workspaceCredentials],
+  );
+  const setupPane = setup.paneId ? stageView.panes[setup.paneId] : undefined;
+  const setupPaneSource =
+    setupPane?.source.kind === "live-tool" ? setupPane.source : null;
+  const setupDefaults: PlaceLookupSetupDefaults = {
+    canCreateGeoNames,
+    tools: setupTools,
+    accounts: geonamesAccounts,
+    labelColumn: session.config?.labelColumn ?? null,
+    lonColumn: session.config?.lonColumn ?? null,
+    latColumn: session.config?.latColumn ?? null,
+    maps: availableMaps,
+    primaryMapId: primaryMapId ?? null,
+    current: setupPaneSource
+      ? {
+          toolKey: toolKeyForSource(setupPaneSource),
+          paused:
+            results.get(setup.paneId ?? "")?.manual ??
+            setupPaneSource.paused ??
+            false,
+          nameColumn: setupPaneSource.queryNameColumn ?? null,
+          lonColumn: setupPaneSource.queryLonColumn ?? null,
+          latColumn: setupPaneSource.queryLatColumn ?? null,
+          targetMapPaneIds: setupPaneSource.targetMapPaneIds ?? null,
+        }
+      : null,
+  };
+  const setupColumns = session.columns.map((column) => ({
+    id: column.id,
+    title: column.title,
+  }));
+
+  /**
+   * Opens or adjusts the lookup pane the setup describes. A new GeoNames
+   * lookup first gets its own sibling Graph; the Graph under review is left
+   * as it was.
+   */
+  const enablePlaceLookup = async (value: PlaceLookupSetupValue) => {
+    setSetupBusy(true);
+    setSetupError(null);
+    try {
+      let target: { graphId: string | null; nodeId: string | null };
+      if (value.toolKey === NEW_GEONAMES_TOOL) {
+        if (!onProvisionPlaceLookupGraph)
+          throw new Error("This Project cannot add a lookup Graph here.");
+        const created = await onProvisionPlaceLookupGraph({
+          radiusKm: value.radiusKm,
+          credentialId:
+            value.account === DEPLOYMENT_DEFAULT_ACCOUNT ? null : value.account,
+          withNear: value.near !== "none",
+        });
+        target = { graphId: created.graphId, nodeId: null };
+      } else {
+        const tool = setupTools.find((entry) => entry.key === value.toolKey);
+        if (!tool) throw new Error("That lookup is no longer in the Project.");
+        target = { graphId: tool.graphId, nodeId: tool.nodeId };
+      }
+      const follow = value.mode === "follow";
+      const explicitNear = value.near === "columns";
+      const patch: LiveToolPatch = {
+        graphId:
+          target.graphId && target.graphId !== liveGraph?.graphId
+            ? target.graphId
+            : null,
+        nodeId: target.nodeId,
+        queryNameColumn:
+          value.nameColumn === RECORD_LABEL_COLUMN ? null : value.nameColumn,
+        queryLonColumn: explicitNear ? value.lonColumn : null,
+        queryLatColumn: explicitNear ? value.latColumn : null,
+        targetMapPaneIds: availableMaps.length
+          ? [...value.targetMapPaneIds]
+          : null,
+        paused: !follow,
+      };
+      const source: LiveToolSource = { kind: "live-tool", ...patch };
+      const existing =
+        setupPaneSource && setup.paneId
+          ? { id: setup.paneId }
+          : pinned.find((entry) => sameLiveToolTarget(entry.source, source));
+      if (existing && onUpdateLiveToolSource) {
+        setPaneApproval(existing.id, follow);
+        onUpdateLiveToolSource(existing.id, patch);
+      } else {
+        if (follow) expectFollowingPane(liveToolSourceKey(source));
+        onSplitPane(queuePaneId, "col", source, reviewSplitRatio);
+      }
+      closeSetup();
+    } catch (failure: unknown) {
+      setSetupError(
+        failure instanceof Error
+          ? failure.message
+          : "The lookup could not be set up.",
+      );
+    } finally {
+      setSetupBusy(false);
+    }
+  };
 
   const lookupPreview = React.useMemo<PaneToolResultPreview | null>(() => {
     const primaryRef = lookupResult?.primaryRef;
@@ -1087,7 +1403,26 @@ export function DecisionQueueBridge({
         }}
         onCancel={cancelLookup}
       />
-      <FollowInPaneControl tools={followTools} onFollow={followInPane} />
+      {setupAvailable ? (
+        <PlaceLookupSetupPopover
+          open={setup.open}
+          onOpenChange={(open) => (open ? openSetup(null) : closeSetup())}
+          formKey={`${setup.paneId ?? "new"}:${setup.revision}`}
+          compact={compact}
+          defaults={setupDefaults}
+          columns={setupColumns}
+          busy={setupBusy}
+          error={setupError}
+          submitLabel={setupPaneSource ? "Apply" : "Enable"}
+          onEnable={(value) => {
+            void enablePlaceLookup(value);
+          }}
+          onOpenInCanvas={onOpenGraphInCanvas}
+          onOpenCredentialSettings={onOpenCredentialSettings}
+        />
+      ) : (
+        <FollowInPaneControl tools={followTools} onFollow={followInPane} />
+      )}
       {onShowOnCanvas ? (
         <IconButton
           label="Show on canvas"
@@ -1309,6 +1644,7 @@ export function DecisionQueueBridge({
           workspaceId={workspaceId}
           graph={liveGraph ?? null}
           artifactId={itemsArtifactId}
+          autoFollowApproved={approvedAutoFollowPaneIds.has(id)}
           publish={publish}
         />
       ))}
