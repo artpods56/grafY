@@ -296,6 +296,17 @@ export function abortLike(failure: unknown): boolean {
   );
 }
 
+/**
+ * The 422 codes whose message says why the call itself could not finish (a
+ * source's request limit, a missing key, a bad setting). Every other 422 is the
+ * saved node refusing the selection.
+ */
+const CALL_FAILURE_CODES: ReadonlySet<string> = new Set([
+  "tool_call_failed",
+  "invalid_config_override",
+  "nothing_to_compute",
+]);
+
 export function failureMessage(failure: unknown): string {
   if (failure instanceof ApiError) {
     if (failure.status === 401 || failure.status === 403) {
@@ -307,10 +318,13 @@ export function failureMessage(failure: unknown): string {
     if (failure.status === 409) {
       return "The graph moved. Select again and run it once more.";
     }
+    const detail = failure.detail.trim();
     if (failure.status === 422) {
+      if (detail && failure.code && CALL_FAILURE_CODES.has(failure.code)) {
+        return detail;
+      }
       return "This selection does not fit what the saved node asks for.";
     }
-    const detail = failure.detail.trim();
     if (detail) return detail;
     return `The tool call failed (HTTP ${failure.status}).`;
   }

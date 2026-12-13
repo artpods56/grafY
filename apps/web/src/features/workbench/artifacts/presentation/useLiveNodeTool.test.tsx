@@ -25,8 +25,11 @@ import {
   type WorkflowNode,
 } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import { isRateLimitError } from "./place-candidates-model";
 import type { MatchedGraphTool, PaneSelection } from "./selection-tools";
 import {
+  failureCode,
+  failureMessage,
   extractPrimaryArtifactRef,
   parseDetectedRegionsPayload,
   parsePlaceCandidatesPayload,
@@ -688,6 +691,56 @@ describe("parsePlaceCandidatesPayload", () => {
 });
 
 // --- the hook ---------------------------------------------------------------
+
+describe("failureMessage on a 422", () => {
+  const MISMATCH = "This selection does not fit what the saved node asks for.";
+
+  it("keeps a source's credit limit as the server said it", () => {
+    const failure = new ApiError(
+      422,
+      "GeoNames hourly credit limit reached for this account. Try again later.",
+      "tool_call_failed",
+    );
+    expect(failureMessage(failure)).toBe(
+      "GeoNames hourly credit limit reached for this account. Try again later.",
+    );
+    expect(
+      isRateLimitError(failureCode(failure), failureMessage(failure)),
+    ).toBe(true);
+  });
+
+  it("keeps a missing username as the server said it", () => {
+    const failure = new ApiError(
+      422,
+      "Required node secret is not configured",
+      "tool_call_failed",
+    );
+    expect(failureMessage(failure)).toBe(
+      "Required node secret is not configured",
+    );
+    expect(
+      isRateLimitError(failureCode(failure), failureMessage(failure)),
+    ).toBe(false);
+  });
+
+  it.each(["invalid_config_override", "nothing_to_compute"])(
+    "keeps the reason behind %s",
+    (code) => {
+      expect(failureMessage(new ApiError(422, " a reason ", code))).toBe(
+        "a reason",
+      );
+    },
+  );
+
+  it.each([
+    ["a failed call with no reason", "  ", "tool_call_failed"],
+    ["a refused document", "graph g has a cycle", "invalid_document"],
+    ["an operator this build lacks", "unknown operator", "unknown_operator"],
+    ["a rejection with no code", "port query wants scalar.text", undefined],
+  ])("reads %s as a selection that does not fit", (_case, detail, code) => {
+    expect(failureMessage(new ApiError(422, detail, code))).toBe(MISMATCH);
+  });
+});
 
 describe("useLiveNodeTool", () => {
   it("lists the nodes the current selection can run", () => {

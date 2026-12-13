@@ -34,6 +34,57 @@ import type { StageView } from "./stage-types";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+/** The bridge's own calls into the session, and the overlay it hands the map. */
+const bridge = vi.hoisted(() => ({
+  pickFoundCandidate: vi.fn(),
+  moveOrDropPin: vi.fn(),
+  mapEditOverlay: undefined as unknown,
+}));
+
+vi.mock("./useDecisionQueueSession", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./useDecisionQueueSession")>();
+  return {
+    ...actual,
+    useDecisionQueueSession: (
+      input: Parameters<typeof actual.useDecisionQueueSession>[0],
+    ) => {
+      const session = actual.useDecisionQueueSession(input);
+      const { pickFoundCandidate, moveOrDropPin } = session;
+      return {
+        ...session,
+        pickFoundCandidate: React.useCallback(
+          (candidate: Parameters<typeof pickFoundCandidate>[0]) => {
+            bridge.pickFoundCandidate(candidate);
+            pickFoundCandidate(candidate);
+          },
+          [pickFoundCandidate],
+        ),
+        moveOrDropPin: React.useCallback(
+          (lon: number, lat: number) => {
+            bridge.moveOrDropPin(lon, lat);
+            moveOrDropPin(lon, lat);
+          },
+          [moveOrDropPin],
+        ),
+      };
+    },
+  };
+});
+
+vi.mock("./StagePaneHost", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./StagePaneHost")>();
+  return {
+    ...actual,
+    StagePaneHost: (
+      props: React.ComponentProps<typeof actual.StagePaneHost>,
+    ) => {
+      bridge.mapEditOverlay = props.mapEditOverlay;
+      return <actual.StagePaneHost {...props} />;
+    },
+  };
+});
+
 const api = vi.hoisted(() => ({
   fetchArtifactJsonPayload: vi.fn(),
   getArtifactTableSchema: vi.fn(),
@@ -897,7 +948,7 @@ describe("DecisionQueueBridge lookup", () => {
     });
   });
 
-  it("shows what it found and uses the first match as the pin", async () => {
+  it("shows what it found and picks the first match as a candidate", async () => {
     mockLookup();
     const { container } = mount({ liveGraph });
     await settle(() => tableRows(container).length === 2);
@@ -910,12 +961,51 @@ describe("DecisionQueueBridge lookup", () => {
     expect(bar?.textContent).toContain("Found 2 lookup candidates");
 
     await click(container, "Use first match");
+    expect(bridge.pickFoundCandidate).toHaveBeenCalledExactlyOnceWith({
+      id: "g1",
+      label: "Mahilow",
+      source: "GeoNames",
+      lon: 30.33,
+      lat: 53.9,
+      distanceKm: 12,
+    });
+    expect(bridge.moveOrDropPin).not.toHaveBeenCalled();
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
     ).toBe("1");
     expect(
       container.querySelector("[data-decision-save-label]")?.textContent,
     ).toBe("Save");
+    expect(container.querySelector("[data-live-tool-bar]")).toBeNull();
+  });
+
+  it("picks a lookup's map pin as a candidate", async () => {
+    mockLookup();
+    const { container } = mount({ liveGraph });
+    await settle(() => tableRows(container).length === 2);
+    await runLookup(container, "step-lookup");
+    await settle(() =>
+      Boolean(container.querySelector("[data-live-tool-bar='preview']")),
+    );
+
+    const overlay = bridge.mapEditOverlay as GeoMapEditOverlay;
+    await React.act(async () => {
+      overlay.onPickCandidate?.("live:g3");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(bridge.pickFoundCandidate).toHaveBeenCalledExactlyOnceWith({
+      id: "g3",
+      label: "Babruysk",
+      source: "GeoNames",
+      lon: 29.68,
+      lat: 53.14,
+      distanceKm: null,
+    });
+    expect(bridge.moveOrDropPin).not.toHaveBeenCalled();
+    expect(
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("1");
     expect(container.querySelector("[data-live-tool-bar]")).toBeNull();
   });
 
@@ -1392,16 +1482,16 @@ describe("withLiveLookupPins", () => {
     expect(picked).toEqual(["table:c1"]);
   });
 
-  it("takes a live pin as a hand move, not as a picked candidate", () => {
-    const moved: number[] = [];
+  it("hands a live pin to its own handler, not to the table's", () => {
+    const taken: number[] = [];
     const picked: string[] = [];
     const next = withLiveLookupPins(
       overlay({ onPickCandidate: (id) => picked.push(id) }),
       [pin],
-      (entry) => moved.push(entry.lon, entry.lat),
+      (entry) => taken.push(entry.lon, entry.lat),
     );
     next.onPickCandidate?.("live:g1");
-    expect(moved).toEqual([30.33, 53.9]);
+    expect(taken).toEqual([30.33, 53.9]);
     expect(picked).toEqual([]);
   });
 

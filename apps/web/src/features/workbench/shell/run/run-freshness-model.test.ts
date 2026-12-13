@@ -70,6 +70,25 @@ describe("isExpensiveStep", () => {
     expect(isExpensiveStep([{ kind: "service", required: false }])).toBe(false);
     expect(isExpensiveStep([{ kind: "artifact", required: true }])).toBe(false);
   });
+
+  it("is a step that calls out over HTTP, with no engine to wire", () => {
+    // `gis.geonames.lookup@1` takes artifacts; `gis.wfs.import` takes nothing.
+    const artifactsOnly = [{ kind: "artifact", required: true }];
+    expect(isExpensiveStep(artifactsOnly, { hasHttpEgress: true })).toBe(true);
+    expect(isExpensiveStep([], { hasHttpEgress: true })).toBe(true);
+    expect(isExpensiveStep(artifactsOnly, { hasHttpEgress: false })).toBe(
+      false,
+    );
+    expect(isExpensiveStep([], {})).toBe(false);
+  });
+
+  it("still counts an engine when the step itself does not call out", () => {
+    expect(
+      isExpensiveStep([{ kind: "service", required: true }], {
+        hasHttpEgress: false,
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("runFreshness", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { NodeSpec, Port } from "@/lib/api";
+import type { NodeSpec, Port, SavedGraphNode } from "@/lib/api";
 
 import {
   createWorkflowNodeData,
@@ -109,6 +109,37 @@ const mistral = node(
   }),
 );
 
+const lookup = node(
+  "lookup",
+  spec(
+    "gis.geonames.lookup",
+    "Place-name lookup",
+    [port("query", "input")],
+    [port("out", "output")],
+    {
+      secret_inputs: [
+        {
+          name: "username",
+          title: "GeoNames username",
+          config_dependencies: [],
+          provider_kind: "geonames",
+          supports_verification: true,
+        },
+      ],
+    },
+  ),
+);
+
+/** The node as the server holds it once the Graph is saved. */
+function saved(current: WorkflowNode): SavedGraphNode {
+  return {
+    id: current.id,
+    operator_id: current.data.spec.operator_id,
+    operator_version: current.data.spec.operator_version,
+    config: current.data.config,
+  } as SavedGraphNode;
+}
+
 describe("runPreflight", () => {
   it("lists every blocker, not the first, and blocks what is downstream", () => {
     const nodes = [file, read, summary];
@@ -161,6 +192,66 @@ describe("runPreflight", () => {
         secretName: "api_key",
       },
     ]);
+  });
+
+  it("names a step's own missing key, with no engine involved", () => {
+    const keys = engineKeyStates([lookup], [saved(lookup)], {
+      lookup: { username: { state: "unconfigured" } },
+    });
+    expect(keys.lookup).toEqual({
+      kind: "missing",
+      secretName: "username",
+      providerKind: "geonames",
+    });
+    const result = runPreflight({
+      nodes: [file, lookup],
+      edges: [edge("file", "lookup", "query")],
+      candidates: ["lookup"],
+      keys,
+    });
+    expect(result.ready).toEqual([]);
+    expect(result.blocked).toEqual([
+      {
+        nodeId: "lookup",
+        kind: "missing_key",
+        sentence: "Place-name lookup needs an API key.",
+        fix: "step.addKey",
+        engineNodeId: "lookup",
+        secretName: "username",
+        providerKind: "geonames",
+      },
+    ]);
+  });
+
+  it("waits while a step's own key is still being saved", () => {
+    const keys = engineKeyStates([lookup], null, {
+      lookup: { username: { state: "configured" } },
+    });
+    expect(keys.lookup?.kind).toBe("syncing");
+    const result = runPreflight({
+      nodes: [file, lookup],
+      edges: [edge("file", "lookup", "query")],
+      candidates: ["lookup"],
+      keys,
+    });
+    expect(result.blocked).toMatchObject([
+      { kind: "key_syncing", fix: null, engineNodeId: "lookup" },
+    ]);
+  });
+
+  it("is ready once a step's own key is configured", () => {
+    const keys = engineKeyStates([lookup], [saved(lookup)], {
+      lookup: { username: { state: "configured" } },
+    });
+    expect(keys.lookup).toEqual({ kind: "configured" });
+    expect(
+      runPreflight({
+        nodes: [file, lookup],
+        edges: [edge("file", "lookup", "query")],
+        candidates: ["lookup"],
+        keys,
+      }),
+    ).toEqual({ ready: ["lookup"], blocked: [] });
   });
 
   it("says a step is ready when nothing blocks it", () => {

@@ -25,6 +25,7 @@ import type {
 import { artifactTypeKey } from "../../artifacts/artifact-type-key";
 import {
   findPlaceCandidateRow,
+  parsePlaceCandidates,
   placeCandidateRowsToPins,
   type PlaceCandidateRow,
 } from "../../artifacts/presentation/place-candidates-model";
@@ -45,10 +46,7 @@ import {
   type PaneToolResultPreview,
 } from "../../artifacts/presentation/selection-tools";
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
-import {
-  parsePlaceCandidatesPayload,
-  useLiveNodeTool,
-} from "../../artifacts/presentation/useLiveNodeTool";
+import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
 import type {
   DecisionQueueCandidate,
@@ -235,7 +233,7 @@ export function missingQueueInput(
 }
 
 const LIVE_PIN_PREFIX = "live:";
-const NO_LIVE_PINS: readonly GeoMapCandidatePin[] = [];
+const NO_LIVE_ROWS: readonly PlaceCandidateRow[] = [];
 
 function isPlaceCandidates(ref: ArtifactRef | null): boolean {
   return (
@@ -524,7 +522,6 @@ export function DecisionQueueBridge({
     selectPrev,
     setToolMode,
     editOverlay,
-    moveOrDropPin,
   } = session;
 
   const take = React.useCallback(
@@ -700,14 +697,19 @@ export function DecisionQueueBridge({
       ? lookupResult
       : null,
   );
-  const livePins = React.useMemo(() => {
+  const liveRows = React.useMemo(() => {
     const payload = lookupPayload?.payload;
-    if (!lookupResult || !payload) return NO_LIVE_PINS;
-    return parsePlaceCandidatesPayload(payload).map((pin) => ({
-      ...pin,
-      id: `${LIVE_PIN_PREFIX}${pin.id}`,
-    }));
+    if (!lookupResult || !payload) return NO_LIVE_ROWS;
+    return parsePlaceCandidates(payload).rows;
   }, [lookupPayload, lookupResult]);
+  const livePins = React.useMemo(
+    () =>
+      liveRows.map((row) => ({
+        ...foundCandidate(row),
+        id: `${LIVE_PIN_PREFIX}${row.id}`,
+      })),
+    [liveRows],
+  );
 
   // --- The live tool pinned to a pane: it follows the record in hand -------
   const pinnedToolNodeId = pinnedLiveToolNodeId(stageView);
@@ -778,7 +780,9 @@ export function DecisionQueueBridge({
   const mapEditOverlay = React.useMemo(() => {
     if (!editOverlay) return undefined;
     const withManualPins = withLiveLookupPins(editOverlay, livePins, (pin) => {
-      moveOrDropPin(pin.lon, pin.lat);
+      const rowId = pin.id.slice(LIVE_PIN_PREFIX.length);
+      const row = findPlaceCandidateRow(liveRows, rowId);
+      if (row) chooseRow(row);
       dismissLookup();
     });
     if (pinnedRows.length === 0) return withManualPins;
@@ -807,7 +811,7 @@ export function DecisionQueueBridge({
     hoverCandidate,
     hoveredCandidateId,
     livePins,
-    moveOrDropPin,
+    liveRows,
     pinnedRows,
     pinnedSourceLabel,
   ]);
@@ -848,16 +852,16 @@ export function DecisionQueueBridge({
         dismissLookup();
       },
     };
-    if (livePins.length === 0) {
+    if (liveRows.length === 0) {
       return {
         summary: `${lookupResult.tool.title} finished`,
         actions: [{ ...openBeside, primary: true }],
         onDismiss: dismissLookup,
       };
     }
-    const first = livePins[0];
+    const first = liveRows[0];
     return {
-      summary: `Found ${livePins.length} lookup ${livePins.length === 1 ? "candidate" : "candidates"}`,
+      summary: `Found ${liveRows.length} lookup ${liveRows.length === 1 ? "candidate" : "candidates"}`,
       actions: [
         ...(canEdit && first
           ? [
@@ -866,7 +870,7 @@ export function DecisionQueueBridge({
                 label: "Use first match",
                 primary: true,
                 onSelect: () => {
-                  moveOrDropPin(first.lon, first.lat);
+                  chooseRow(first);
                   dismissLookup();
                 },
               },
@@ -878,10 +882,10 @@ export function DecisionQueueBridge({
     };
   }, [
     canEdit,
+    chooseRow,
     dismissLookup,
-    livePins,
+    liveRows,
     lookupResult,
-    moveOrDropPin,
     onSplitPane,
     stageView.activePaneId,
   ]);

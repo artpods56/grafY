@@ -39,9 +39,12 @@ export interface PreflightBlock {
   /** The sentence the popover reads, from the catalog. */
   readonly sentence: string;
   readonly fix: PreflightFix | null;
-  /** The engine a key belongs to (missing or syncing key). */
+  /**
+   * The node holding the key's slot: an engine, or the step itself (missing or
+   * syncing key).
+   */
   readonly engineNodeId?: string;
-  /** The engine's secret slot (missing key). */
+  /** That node's secret slot (missing key). */
   readonly secretName?: string;
   readonly providerKind?: string;
   /** The empty engine port (missing engine). */
@@ -54,7 +57,7 @@ export interface RunPreflight {
   readonly blocked: readonly PreflightBlock[];
 }
 
-/** The state of one engine's key. */
+/** The state of one node's key. */
 export type EngineKeyState =
   | { readonly kind: "configured" }
   | {
@@ -64,8 +67,9 @@ export type EngineKeyState =
     };
 
 /**
- * Each engine's key: configured, missing, or still being saved (the binding
- * the canvas holds is not the one the server has yet).
+ * The key of every node that declares a secret, engine or step: configured,
+ * missing, or still being saved (the binding the canvas holds is not the one
+ * the server has yet).
  */
 export function engineKeyStates(
   nodes: readonly WorkflowNode[],
@@ -74,7 +78,6 @@ export function engineKeyStates(
 ): Readonly<Record<string, EngineKeyState>> {
   const out: Record<string, EngineKeyState> = {};
   for (const node of nodes) {
-    if (!isServiceProviderNode(node.data.spec)) continue;
     const inputs = nodeSecretInputs(node.data.spec);
     if (inputs.length === 0) continue;
     const saved = savedNodes?.find((candidate) => candidate.id === node.id);
@@ -122,6 +125,28 @@ function activeEdges(edges: readonly WorkflowEdge[]): WorkflowEdge[] {
   return edges.filter((edge) => edge.data?.enabled !== false);
 }
 
+/** Why `holder`'s key stops `nodeId`, or null once it is configured. */
+function keyBlock(
+  nodeId: string,
+  holder: WorkflowNode,
+  key: EngineKeyState | undefined,
+): PreflightBlock | null {
+  if (!key || key.kind === "configured") return null;
+  const name = holder.data.spec.title;
+  return {
+    nodeId,
+    kind: key.kind === "missing" ? "missing_key" : "key_syncing",
+    sentence:
+      key.kind === "missing"
+        ? t("preflight.key", { engine: name })
+        : t("preflight.keySyncing", { engine: name }),
+    fix: key.kind === "missing" ? "step.addKey" : null,
+    engineNodeId: holder.id,
+    secretName: key.secretName,
+    ...(key.providerKind ? { providerKind: key.providerKind } : {}),
+  };
+}
+
 /** The blockers of one step, on its own (no upstream). */
 function ownBlockers(
   node: WorkflowNode,
@@ -164,22 +189,12 @@ function ownBlockers(
   for (const edge of incoming) {
     const engine = byId.get(edge.source);
     if (!engine || !isServiceProviderNode(engine.data.spec)) continue;
-    const key = keys[engine.id];
-    if (!key || key.kind === "configured") continue;
-    const engineName = engine.data.spec.title;
-    blocks.push({
-      nodeId: node.id,
-      kind: key.kind === "missing" ? "missing_key" : "key_syncing",
-      sentence:
-        key.kind === "missing"
-          ? t("preflight.key", { engine: engineName })
-          : t("preflight.keySyncing", { engine: engineName }),
-      fix: key.kind === "missing" ? "step.addKey" : null,
-      engineNodeId: engine.id,
-      secretName: key.secretName,
-      ...(key.providerKind ? { providerKind: key.providerKind } : {}),
-    });
+    const block = keyBlock(node.id, engine, keys[engine.id]);
+    if (block) blocks.push(block);
   }
+
+  const ownKey = keyBlock(node.id, node, keys[node.id]);
+  if (ownKey) blocks.push(ownKey);
 
   const plain = {
     ...node,
