@@ -255,10 +255,10 @@ export const s = stylex.create({
   },
   // Marks a selected row at its number, where the tint alone is faint.
   tableIndexCellSelected: {
-    boxShadow: `inset 2px 0 0 ${tokens.colorAccent}`,
+    boxShadow: `inset 3px 0 0 ${tokens.colorLinked}`,
   },
   tableIndexCellSelectedScrolled: {
-    boxShadow: `inset 2px 0 0 ${tokens.colorAccent}, 6px 0 8px -6px ${STICKY_EDGE_SHADOW_COLOR}`,
+    boxShadow: `inset 3px 0 0 ${tokens.colorLinked}, 6px 0 8px -6px ${STICKY_EDGE_SHADOW_COLOR}`,
   },
   tableCell: {
     minWidth: "132px",
@@ -280,8 +280,9 @@ export const s = stylex.create({
   tableRow: {
     [ROW_TINT]: { default: "transparent", ":hover": tokens.colorHover },
   },
+  /** The record in hand, here or in a linked pane: the shared linked colour. */
   tableRowSelected: {
-    [ROW_TINT]: tokens.colorAccentSoft,
+    [ROW_TINT]: tokens.colorLinkedSoft,
   },
   tableRowHighlighted: {
     [ROW_TINT]: tokens.colorHoverStrong,

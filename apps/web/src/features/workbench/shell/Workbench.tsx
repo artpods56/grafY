@@ -2718,17 +2718,20 @@ function WorkbenchBody({
       const mode = stageLineage.syncModeFor(paneId);
       const selection = stageLineage.activeSelection;
       let provenanceSummary: string | null = null;
-      if (selection && paneId === stageLineage.activeSourcePaneId) {
-        provenanceSummary = `Driving linked panes (${selectionLineageBadge(selection)} selected)`;
+      const driving = Boolean(
+        selection && paneId === stageLineage.activeSourcePaneId,
+      );
+      if (selection && driving) {
+        provenanceSummary = `Drives linked panes: ${selectionLineageBadge(selection)} selected`;
       } else if (incoming?.status === "resolved") {
-        const verb = mode === "filter" ? "Filtered by" : "Following";
+        const verb = mode === "filter" ? "Filtered by" : "Follows";
         const details = [incomingLineageBadge(incoming)];
         if (typeof incoming.hops === "number") {
           details.push(
             `${incoming.hops} ${incoming.hops === 1 ? "hop" : "hops"}`,
           );
         }
-        provenanceSummary = `${verb} ${stagePaneTitleById(incoming.sourcePaneId)} (${details.join(" · ")})`;
+        provenanceSummary = `${verb} ${stagePaneTitleById(incoming.sourcePaneId)}: ${details.join(", ")}`;
       } else if (incoming?.status === "artifact_only") {
         provenanceSummary = `No record lineage from ${stagePaneTitleById(incoming.sourcePaneId)}`;
       }
@@ -2736,6 +2739,7 @@ function WorkbenchBody({
         mode,
         onModeChange: (next) => stageLineage.setSyncMode(paneId, next),
         receiving: incoming?.status === "resolved",
+        driving,
         provenanceSummary,
         onInspectFlow: openOrFocusFlowTile,
       };

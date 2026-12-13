@@ -12,6 +12,7 @@ import type { GeoRenderLayer } from "@/lib/api";
 
 import type { ArtifactLineageFeatureMatch } from "../artifact-interactions";
 import { sourceArtifactIdFromGeoJsonUrl } from "./map-style";
+import { LINKED_SELECTION_HEX } from "./style-constants";
 
 /** The property the feature route stamps on each feature with `include_indices`. */
 export const FEATURE_INDEX_PROPERTY = "__grafy_feature_index";
@@ -33,11 +34,8 @@ export const LINEAGE_HIGHLIGHT_LAYER_IDS = [
   LINEAGE_POINT,
 ] as const;
 
-/**
- * MapLibre paints take concrete colours, not CSS `light-dark()`: the same amber
- * and near-black the existing highlight uses, which read on a scan and on OSM.
- */
-const LINEAGE_AMBER = "#f59e0b";
+/** The shared linked colour, cased in near-black so it reads on any basemap. */
+const LINEAGE_AMBER = LINKED_SELECTION_HEX;
 const LINEAGE_INK = "#111827";
 
 const POINTS: maplibregl.FilterSpecification = [

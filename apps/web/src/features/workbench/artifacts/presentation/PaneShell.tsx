@@ -268,16 +268,26 @@ export function PaneShell({
     );
   }, []);
 
-  const { headerTools, subHeader, toolRail, inspector, viewportBar } = slots;
-  const windowActions = paneWindowControls({
-    maximized,
-    onSplitRight,
-    onSplitDown,
-    splitDisabled,
-    splitDisabledReason,
-    onToggleMaximize,
-    onClose,
-  } satisfies PaneWindowControlActions);
+  const {
+    headerTools,
+    menuItems,
+    subHeader,
+    toolRail,
+    inspector,
+    viewportBar,
+  } = slots;
+  const windowActions = paneWindowControls(
+    {
+      maximized,
+      onSplitRight,
+      onSplitDown,
+      splitDisabled,
+      splitDisabledReason,
+      onToggleMaximize,
+      onClose,
+    } satisfies PaneWindowControlActions,
+    menuItems,
+  );
   const actions =
     headerActions != null || windowActions != null ? (
       <>

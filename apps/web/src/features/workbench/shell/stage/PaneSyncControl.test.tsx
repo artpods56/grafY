@@ -32,21 +32,27 @@ describe("PaneSyncControl", () => {
     );
     expect(markup).toContain('aria-label="Linked selection: Pinned"');
     expect(markup).toContain('data-pane-sync="pinned"');
-    expect(markup).toContain("Pinned");
-    expect(markup).toContain('title="Hold current linked items"');
+    expect(markup).toContain('title="Pinned: Hold current linked items"');
   });
 
-  it("tints Follow only while the pane is receiving", () => {
+  it("colours Follow only while the pane is linked, and marks the driver apart", () => {
     const quiet = renderToStaticMarkup(
       <PaneSyncControl mode="follow" onModeChange={() => {}} />,
     );
     const receiving = renderToStaticMarkup(
       <PaneSyncControl mode="follow" onModeChange={() => {}} receiving />,
     );
+    const driving = renderToStaticMarkup(
+      <PaneSyncControl mode="follow" onModeChange={() => {}} driving />,
+    );
     const className = (markup: string) =>
       /<button[^>]*class="([^"]*)"/.exec(markup)?.[1];
     expect(className(quiet)).not.toBe(className(receiving));
+    expect(className(driving)).not.toBe(className(receiving));
     expect(receiving).toContain("data-pane-sync-receiving");
+    expect(driving).toContain("data-pane-sync-driving");
+    // The trigger is an icon: the mode's name is its accessible name only.
+    expect(quiet).not.toContain(">Follow<");
   });
 
   it("offers the four modes with their hints and reports a new one", async () => {
@@ -89,18 +95,18 @@ describe("PaneSyncControl", () => {
         mode="follow"
         onModeChange={() => {}}
         receiving
-        provenanceSummary="Following Match places (1 row · 2 hops)"
+        provenanceSummary="Follows Match places: 1 row, 2 hops"
         onInspectFlow={onInspectFlow}
       />,
     );
     const trigger = container.querySelector("button")!;
     expect(trigger.getAttribute("title")).toBe(
-      "Highlight & focus linked items · Following Match places (1 row · 2 hops)",
+      "Follows Match places: 1 row, 2 hops",
     );
     await act(async () => trigger.click());
     expect(
       document.querySelector("[data-pane-sync-provenance]")?.textContent,
-    ).toBe("Following Match places (1 row · 2 hops)");
+    ).toBe("Follows Match places: 1 row, 2 hops");
     const inspect = document.querySelector<HTMLElement>(
       "[data-pane-sync-inspect-flow]",
     );

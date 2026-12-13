@@ -97,6 +97,7 @@ export const shell = {
   "stage.restore": "Restore",
   "stage.showPane": "Show {label}",
   "stage.closePane": "Close pane",
+  "stage.paneMenu": "Pane options",
   "stage.splitLimit": "Up to {max} panes — close one to split",
   "stage.dragPane": "Drag to rearrange panes",
 

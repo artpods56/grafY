@@ -91,6 +91,26 @@ function mount(element: React.ReactElement): HTMLElement {
   return container;
 }
 
+/**
+ * Rests the pointer on `target` the way a mouse does, then lets `ms` of real
+ * time pass so a chrome tooltip's open delay elapses.
+ */
+async function restPointerOn(target: Element, ms: number): Promise<void> {
+  await React.act(async () => {
+    target.dispatchEvent(
+      new PointerEvent("pointerenter", {
+        bubbles: false,
+        pointerType: "mouse",
+      }),
+    );
+    target.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+  });
+  await React.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
 const fileRef: ArtifactRef = {
   artifact_id: "art-1",
   artifact_type: "file.bin",
@@ -319,6 +339,23 @@ function buttonNamed(root: ParentNode, name: string): HTMLButtonElement {
   return button;
 }
 
+/** Opens the pane's `⋯` menu under `root` and returns its item `id`, or null. */
+async function paneMenuItem(
+  root: ParentNode,
+  id: string,
+): Promise<HTMLElement | null> {
+  const trigger = root.querySelector<HTMLButtonElement>("[data-pane-menu]");
+  if (!trigger) throw new Error("the pane has no menu");
+  await React.act(async () => trigger.click());
+  return document.querySelector<HTMLElement>(`[data-pane-menu-item='${id}']`);
+}
+
+async function choosePaneMenuItem(root: ParentNode, id: string): Promise<void> {
+  const item = await paneMenuItem(root, id);
+  if (!item) throw new Error(`the pane menu has no ${id}`);
+  await React.act(async () => item.click());
+}
+
 async function click(root: ParentNode, name: string): Promise<void> {
   const button = buttonNamed(root, name);
   await React.act(async () => {
@@ -415,7 +452,7 @@ describe("StagePaneHost", () => {
     ).not.toBeNull();
   });
 
-  it("hands a decision queue pane to the bridge, provider or not", () => {
+  it("hands a decision queue pane to the bridge, provider or not", async () => {
     // The queue draws its own PaneShell and reads no Graph data, so a test can
     // mount it without a provider at all.
     const container = mount(
@@ -435,13 +472,11 @@ describe("StagePaneHost", () => {
     );
     const slot = container.querySelector("[data-queue-slot]");
     expect(slot).not.toBeNull();
-    expect(
-      slot?.querySelector("button[aria-label='Close pane']"),
-    ).not.toBeNull();
+    expect(await paneMenuItem(slot!, "close")).not.toBeNull();
     expect(container.textContent).not.toContain("This step is no longer");
   });
 
-  it("splits, maximizes and closes the pane", () => {
+  it("keeps maximize in the header and splits and closes from the pane menu", async () => {
     const onSplit =
       vi.fn<(paneId: string, axis: SplitAxis, source: PaneSource) => void>();
     const onClosePane = vi.fn<(paneId: string) => void>();
@@ -452,17 +487,17 @@ describe("StagePaneHost", () => {
       [cardOption, outputOption],
       { onSplit, onClosePane, onToggleMaximize },
     );
-    const click = (label: string) => {
-      const button = container.querySelector(`button[aria-label='${label}']`);
-      if (!(button instanceof HTMLButtonElement)) {
-        throw new Error(`missing ${label}`);
-      }
-      React.act(() => button.click());
-    };
-    click("Split right");
-    click("Split down");
-    click("Maximize");
-    click("Close pane");
+    // The header draws maximize and the menu, not four window buttons.
+    expect(
+      container.querySelector("button[aria-label='Split right']"),
+    ).toBeNull();
+    expect(container.querySelector("button[aria-label='Close pane']")).toBe(
+      null,
+    );
+    await choosePaneMenuItem(container, "split-right");
+    await choosePaneMenuItem(container, "split-down");
+    React.act(() => buttonNamed(container, "Maximize").click());
+    await choosePaneMenuItem(container, "close");
     // A split opens a chooser that remembers the pane and what it draws.
     const chooser: PaneSource = {
       kind: "chooser",
@@ -475,7 +510,7 @@ describe("StagePaneHost", () => {
     expect(onClosePane).toHaveBeenCalledWith("pane-a");
   });
 
-  it("disables split with an explanatory tooltip once the pane ceiling is reached", () => {
+  it("disables split with an explanatory tooltip once the pane ceiling is reached", async () => {
     const onSplit = vi.fn();
     const container = renderHost(
       { kind: "card", cardId: "card-1" },
@@ -484,19 +519,18 @@ describe("StagePaneHost", () => {
       { onSplit },
       meta({ canSplit: false, paneCount: 8 }),
     );
-    const splitRight = container.querySelector<HTMLButtonElement>(
-      "button[aria-label='Split right']",
+    const splitRight = await paneMenuItem(container, "split-right");
+    const splitDown = document.querySelector(
+      "[data-pane-menu-item='split-down']",
     );
-    const splitDown = container.querySelector<HTMLButtonElement>(
-      "button[aria-label='Split down']",
-    );
-    expect(splitRight).not.toBeNull();
-    expect(splitRight?.disabled).toBe(true);
+    expect(splitRight?.getAttribute("aria-disabled")).toBe("true");
     expect(splitRight?.getAttribute("title")).toContain("Up to 8 panes");
-    expect(splitDown?.disabled).toBe(true);
+    expect(splitDown?.getAttribute("aria-disabled")).toBe("true");
     expect(
-      container.querySelector("button[aria-label='Close pane']"),
+      document.querySelector("[data-pane-menu-item='close']"),
     ).not.toBeNull();
+    React.act(() => (splitRight as HTMLElement).click());
+    expect(onSplit).not.toHaveBeenCalled();
   });
 
   it("renders a Data flow tile inside PaneShell", () => {
@@ -519,9 +553,7 @@ describe("StagePaneHost", () => {
       meta({ paneCount: 1 }),
     );
     expect(container.querySelector("button[aria-label='Maximize']")).toBeNull();
-    expect(
-      container.querySelector("button[aria-label='Close pane']"),
-    ).not.toBeNull();
+    expect(container.querySelector("[data-pane-menu]")).not.toBeNull();
   });
 
   it("offers restore, not maximize, to the pane that fills the Stage", () => {
@@ -658,9 +690,7 @@ describe("StagePaneHost", () => {
         container.querySelector("[data-viewer-ok='art-2']"),
       ).not.toBeNull();
       // The broken pane keeps its window controls, so it can still be closed.
-      expect(
-        container.querySelectorAll("button[aria-label='Close pane']"),
-      ).toHaveLength(2);
+      expect(container.querySelectorAll("[data-pane-menu]")).toHaveLength(2);
       expect(reportClientError).toHaveBeenCalledTimes(1);
       expect(reportClientError).toHaveBeenCalledWith(
         expect.objectContaining({ message: "renderer exploded" }),
@@ -777,7 +807,7 @@ describe("StagePaneHost", () => {
     expect(unlinked.querySelector("[data-pane-sync]")).toBeNull();
   });
 
-  it("offers Review decisions on a table pane when a decision step reads it, and Start reviewing rows otherwise", () => {
+  it("offers Review decisions on a table pane when a decision step reads it, and Start reviewing rows in the pane menu otherwise", async () => {
     api.getArtifactTableSchema.mockResolvedValue({
       columns: [],
       total_rows: 0,
@@ -813,7 +843,7 @@ describe("StagePaneHost", () => {
       data: createWorkflowNodeData(
         nodeSpecFixture({
           operator_id: "table.apply_decisions",
-          title: "Review decisions",
+          title: "Check seats",
           inputs: [
             artifactPortFixture({
               name: "items",
@@ -880,6 +910,16 @@ describe("StagePaneHost", () => {
     expect(reviewBtn?.textContent).toContain("Review decisions");
     React.act(() => reviewBtn?.click());
     expect(onOpenDecisionQueue).toHaveBeenCalledWith("decide-1");
+    // The button names the step it opens, since that step is often also
+    // titled "Review decisions".
+    await restPointerOn(reviewBtn!, 650);
+    expect(document.body.textContent).toContain(
+      'Opens "Check seats", the review step reading this table',
+    );
+    // A wired table offers no Start reviewing.
+    expect(
+      wiredContainer.querySelector("[data-pane-menu-item='start-review']"),
+    ).toBeNull();
 
     const unwiredContainer = mount(
       <WorkspaceContextScope value={workspaceScope}>
@@ -913,12 +953,23 @@ describe("StagePaneHost", () => {
         </StagePaneProvider>
       </WorkspaceContextScope>,
     );
-    const startBtn = unwiredContainer.querySelector<HTMLButtonElement>(
-      "[data-table-start-review]",
+    // Adding a review step is a building action: it is not in the header but
+    // in the pane menu, with a tooltip that says what it does.
+    expect(
+      unwiredContainer.querySelector("[data-table-review-decisions]"),
+    ).toBe(null);
+    const menuTrigger =
+      unwiredContainer.querySelector<HTMLButtonElement>("[data-pane-menu]");
+    expect(menuTrigger).not.toBeNull();
+    await React.act(async () => menuTrigger!.click());
+    const startItem = document.querySelector<HTMLElement>(
+      "[data-pane-menu-item='start-review']",
     );
-    expect(startBtn).not.toBeNull();
-    expect(startBtn?.textContent).toContain("Start reviewing rows");
-    React.act(() => startBtn?.click());
+    expect(startItem?.textContent).toContain("Start reviewing rows");
+    expect(startItem?.getAttribute("title")).toBe(
+      "Adds a review step that reads this table and opens it",
+    );
+    await React.act(async () => startItem!.click());
     expect(onStartTableReview).toHaveBeenCalledWith(
       {
         kind: "output",
@@ -1032,9 +1083,12 @@ describe("StagePaneHost chooser pane", () => {
     ).not.toBeNull();
     expect(container.textContent).toContain("Open beside Parish register");
     // A chooser asks one question at a time: it cannot be split again.
-    expect(
-      container.querySelector("button[aria-label='Split right']"),
-    ).toBeNull();
+    expect(await paneMenuItem(container, "split-right")).toBeNull();
+    await React.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
     expect(container.querySelector("[data-pane-sync]")).toBeNull();
     // The Graph's flow leads; the related list is one click away.
     expect(container.querySelector("[data-chooser-graph]")).not.toBeNull();
@@ -1067,7 +1121,7 @@ describe("StagePaneHost chooser pane", () => {
       outputOption.source,
     );
 
-    React.act(() => buttonNamed(container, "Close pane").click());
+    await choosePaneMenuItem(container, "close");
     expect(onClosePane).toHaveBeenCalledWith("pane-a");
   });
 

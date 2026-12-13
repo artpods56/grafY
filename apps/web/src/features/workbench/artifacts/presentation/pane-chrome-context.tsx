@@ -19,7 +19,7 @@ export interface PaneChromeHost {
 /**
  * Fold every mounted publisher into one publication. One publisher keeps its
  * object. Several combine header and sub-header nodes, concatenate tool
- * groups, and let the later inspector or viewport bar win.
+ * groups and menu items, and let the later inspector or viewport bar win.
  */
 function mergePaneChromeParts(
   parts: readonly PaneChromeSlots[],
@@ -34,6 +34,7 @@ function mergePaneChromeParts(
     .map((part) => part.subHeader)
     .filter((node) => node != null);
   const toolRail = present.flatMap((part) => part.toolRail ?? []);
+  const menuItems = present.flatMap((part) => part.menuItems ?? []);
   let inspector: PaneChromeSlots["inspector"];
   let viewportBar: PaneChromeSlots["viewportBar"];
   for (const part of present) {
@@ -53,6 +54,7 @@ function mergePaneChromeParts(
         : subHeaders.length === 1
           ? subHeaders[0]
           : React.createElement(React.Fragment, null, ...subHeaders),
+    menuItems: menuItems.length > 0 ? menuItems : undefined,
     toolRail: toolRail.length > 0 ? toolRail : undefined,
     inspector: inspector ?? null,
     viewportBar: viewportBar ?? null,
@@ -136,6 +138,7 @@ export function usePaneChrome(slots: PaneChromeSlots | null): boolean {
 
 const SLOT_KEYS = [
   "headerTools",
+  "menuItems",
   "subHeader",
   "toolRail",
   "inspector",
