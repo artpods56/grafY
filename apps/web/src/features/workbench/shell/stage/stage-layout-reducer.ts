@@ -67,6 +67,7 @@ export type StageAction =
       readonly newSource: PaneSource;
       readonly newPaneId: string;
       readonly splitId: string;
+      readonly ratio?: number;
     }
   | { readonly kind: "close_pane"; readonly paneId: string }
   | {
@@ -315,7 +316,7 @@ function splitPane(
     kind: "split",
     id: action.splitId,
     axis: action.axis,
-    ratio: DEFAULT_SPLIT_RATIO,
+    ratio: clampRatio(action.ratio ?? DEFAULT_SPLIT_RATIO),
     first: { kind: "leaf", paneId: action.targetPaneId },
     second: { kind: "leaf", paneId: action.newPaneId },
   };

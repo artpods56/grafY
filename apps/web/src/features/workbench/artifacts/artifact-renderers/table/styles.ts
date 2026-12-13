@@ -201,6 +201,32 @@ export const s = stylex.create({
       height: "2px",
     },
   },
+  tableHeaderDraggable: {
+    cursor: "grab",
+    userSelect: "none",
+    backgroundColor: {
+      default: tokens.colorSurfaceSunken,
+      ":hover": tokens.colorHover,
+    },
+    ":active": {
+      cursor: "grabbing",
+    },
+  },
+  tableHeaderDragging: {
+    opacity: 0.5,
+  },
+  tableHeaderDropBefore: {
+    boxShadow: `inset 2px 0 0 ${tokens.colorLinked}`,
+  },
+  tableHeaderDropBeforeScrolled: {
+    boxShadow: `inset 2px 0 0 ${tokens.colorLinked}, 0 6px 8px -6px ${STICKY_EDGE_SHADOW_COLOR}`,
+  },
+  tableHeaderDropAfter: {
+    boxShadow: `inset -2px 0 0 ${tokens.colorLinked}`,
+  },
+  tableHeaderDropAfterScrolled: {
+    boxShadow: `inset -2px 0 0 ${tokens.colorLinked}, 0 6px 8px -6px ${STICKY_EDGE_SHADOW_COLOR}`,
+  },
   tableHeaderScrolled: {
     boxShadow: `0 6px 8px -6px ${STICKY_EDGE_SHADOW_COLOR}`,
   },
@@ -296,6 +322,8 @@ export const s = stylex.create({
   },
   tableCellCode: { fontFamily: MONO, fontSize: "10px" },
   tableCellNumeric: { textAlign: "right", fontVariantNumeric: "tabular-nums" },
+  /** Plain-text algorithm match verdict (`Match`), secondary to `Your decision`. */
+  tableCellMatchStatus: { color: tokens.colorMuted },
   tableCellNull: { color: tokens.colorSubtle, fontStyle: "italic" },
   tableCellEditable: {
     cursor: "text",
@@ -335,9 +363,9 @@ export const s = stylex.create({
     top: 0,
     left: "42px",
     zIndex: 3,
-    width: "112px",
-    minWidth: "112px",
-    maxWidth: "132px",
+    width: "118px",
+    minWidth: "118px",
+    maxWidth: "140px",
     padding: "7px 10px",
     borderRightWidth: 1,
     borderRightStyle: "solid",
@@ -360,9 +388,9 @@ export const s = stylex.create({
     position: "sticky",
     left: "42px",
     zIndex: 1,
-    width: "112px",
-    minWidth: "112px",
-    maxWidth: "132px",
+    width: "118px",
+    minWidth: "118px",
+    maxWidth: "140px",
     padding: "5px 8px",
     borderRightWidth: 1,
     borderRightStyle: "solid",
@@ -411,7 +439,7 @@ export const s = stylex.create({
     width: "6px",
     height: "6px",
     borderRadius: "999px",
-    backgroundColor: tokens.colorWarning,
+    backgroundColor: tokens.colorLinked,
     flexShrink: 0,
   },
   tableStatusNewData: {
@@ -482,7 +510,7 @@ export const s = stylex.create({
     zIndex: 30,
   },
   columnPickerPopup: {
-    width: "248px",
+    width: "288px",
     padding: "9px",
     outline: "none",
   },
@@ -504,11 +532,11 @@ export const s = stylex.create({
     fontSize: "9px",
   },
   columnPickerList: {
-    maxHeight: "236px",
+    maxHeight: "260px",
     display: "grid",
-    gap: "2px",
+    gap: "1px",
     overflowY: "auto",
-    paddingBlock: "2px",
+    paddingBlock: "3px",
     borderTopWidth: 1,
     borderTopStyle: "solid",
     borderTopColor: tokens.colorDivider,
@@ -516,26 +544,106 @@ export const s = stylex.create({
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorDivider,
   },
-  columnPickerOption: {
+  columnPickerRow: {
     display: "grid",
-    gridTemplateColumns: "15px minmax(0, 1fr) auto",
+    gridTemplateColumns: "14px minmax(0, 1fr) auto auto",
     alignItems: "center",
-    gap: "7px",
-    padding: "6px 4px",
+    gap: "6px",
+    padding: "4px 4px",
     borderRadius: "5px",
-    cursor: "pointer",
     fontSize: "10px",
+    backgroundColor: {
+      default: "transparent",
+      ":hover": tokens.colorHover,
+    },
   },
-  columnPickerOptionTitle: {
+  columnPickerRowStepOnly: {
+    gridTemplateColumns: "minmax(0, 1fr) auto auto",
+  },
+  columnPickerRowStatic: {
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+  },
+  columnPickerRowDragging: {
+    opacity: 0.45,
+  },
+  columnPickerRowDropBefore: {
+    boxShadow: `inset 0 2px 0 ${tokens.colorLinked}`,
+  },
+  columnPickerRowDropAfter: {
+    boxShadow: `inset 0 -2px 0 ${tokens.colorLinked}`,
+  },
+  columnPickerGrip: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: tokens.colorSubtle,
+    cursor: "grab",
+    flexShrink: 0,
+    ":active": {
+      cursor: "grabbing",
+    },
+  },
+  columnPickerCheckbox: {
+    minWidth: 0,
+    width: "100%",
+    overflow: "hidden",
+    fontSize: "11px",
+  },
+  columnPickerLabel: {
+    display: "block",
+    minWidth: 0,
     overflow: "hidden",
     color: tokens.colorText,
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  columnPickerLabelHidden: {
+    color: tokens.colorMuted,
+  },
   columnPickerOptionType: {
     color: tokens.colorSubtle,
     fontFamily: MONO,
     fontSize: "9px",
+    whiteSpace: "nowrap",
+  },
+  columnPickerMoveActions: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "1px",
+    flexShrink: 0,
+  },
+  columnPickerMoveButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "18px",
+    height: "18px",
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: "4px",
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": tokens.colorHoverStrong,
+    },
+    color: {
+      default: tokens.colorMuted,
+      ":hover:not(:disabled)": tokens.colorTextEmphasis,
+      ":disabled": tokens.colorSubtle,
+    },
+    opacity: {
+      default: 0.72,
+      ":hover:not(:disabled)": 1,
+      ":focus-visible": 1,
+      ":disabled": 0.25,
+    },
+    cursor: {
+      default: "pointer",
+      ":disabled": "default",
+    },
+    outlineWidth: { default: 0, ":focus-visible": "2px" },
+    outlineStyle: "solid",
+    outlineColor: tokens.colorAccent,
+    outlineOffset: "-1px",
   },
   columnPickerFooter: {
     display: "flex",

@@ -1399,4 +1399,125 @@ describe("StagePaneHost chooser pane", () => {
     expect(onClosePane).toHaveBeenCalledExactlyOnceWith("pane-a");
     expect(stageListener).not.toHaveBeenCalled();
   });
+
+  it("threads pane visibleColumns and onSetPaneColumns into a table artifact pane", async () => {
+    const columns = [
+      { id: "match_id", title: "Match ID", value_type: "text" as const },
+      { id: "ocr_text", title: "OCR text", value_type: "text" as const },
+      { id: "settlement", title: "Settlement", value_type: "text" as const },
+    ];
+    api.getArtifactTableSchema.mockResolvedValue({
+      columns,
+      total_rows: 1,
+    });
+    api.getArtifactTablePage.mockImplementation(
+      async (
+        _workspace: string,
+        _id: string,
+        _offset: number,
+        _limit: number,
+        columnIds?: readonly string[],
+      ) => {
+        const cols = columnIds?.length
+          ? columnIds
+              .map((cid) => columns.find((col) => col.id === cid))
+              .filter((col): col is (typeof columns)[number] => Boolean(col))
+          : columns;
+        return {
+          columns: cols,
+          rows: [
+            Object.fromEntries(
+              cols.map((col) => [
+                col.id,
+                { display: col.id, truncated: false, original_length: null },
+              ]),
+            ),
+          ],
+          row_indices: [0],
+          offset: 0,
+          limit: 50,
+          total_rows: 1,
+          column_offset: 0,
+          column_limit: cols.length,
+          total_columns: columns.length,
+        };
+      },
+    );
+    const onSetPaneColumns = vi.fn();
+    const workspaceScope = {
+      workspace: {
+        id: "workspace",
+        slug: "ws",
+        name: "WS",
+        kind: "personal",
+        role: "owner",
+        capabilities: [],
+      },
+      workspaces: [],
+    } as unknown as WorkspaceContextValue;
+    const tableArtifactTypes = [
+      { key: { id: "table.data", schema_version: 1 }, preview_kind: "table" },
+    ] as unknown as StagePaneData["artifactTypes"];
+    const tableRef: ArtifactRef = {
+      artifact_id: "art-table-cols",
+      artifact_type: "table.data",
+      schema_version: 1,
+      content_hash: null,
+    };
+    const pane: StagePane = {
+      id: "pane-table",
+      source: { kind: "artifact", ref: tableRef, title: "Matches" },
+      visibleColumns: ["settlement", "ocr_text"],
+    };
+    const container = mount(
+      <WorkspaceContextScope value={workspaceScope}>
+        <StagePaneProvider
+          value={data({
+            artifactTypes: tableArtifactTypes,
+            onSetPaneColumns,
+          })}
+        >
+          <StagePaneHost
+            pane={pane}
+            meta={meta()}
+            options={[cardOption]}
+            openSources={[pane.source]}
+            onSplit={() => undefined}
+            onClosePane={() => undefined}
+            onToggleMaximize={() => undefined}
+            onSetSource={() => undefined}
+          />
+        </StagePaneProvider>
+      </WorkspaceContextScope>,
+    );
+    await settle(
+      () => container.querySelectorAll("thead th[data-column-id]").length === 2,
+    );
+    expect(
+      [...container.querySelectorAll("thead th[data-column-id]")].map((th) =>
+        th.getAttribute("data-column-id"),
+      ),
+    ).toEqual(["settlement", "ocr_text"]);
+
+    const ocrHeader = container.querySelector<HTMLElement>(
+      'th[data-column-id="ocr_text"]',
+    );
+    const settlementHeader = container.querySelector<HTMLElement>(
+      'th[data-column-id="settlement"]',
+    );
+    await React.act(async () => {
+      ocrHeader?.dispatchEvent(new Event("dragstart", { bubbles: true }));
+      settlementHeader?.dispatchEvent(
+        new Event("dragover", { bubbles: true, cancelable: true }),
+      );
+      settlementHeader?.dispatchEvent(
+        new Event("drop", { bubbles: true, cancelable: true }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onSetPaneColumns).toHaveBeenCalledWith("pane-table", [
+      "ocr_text",
+      "settlement",
+    ]);
+  });
 });

@@ -200,6 +200,8 @@ interface MountOptions {
   readonly incomingLineageKey?: string | null;
   readonly stageView?: StageView;
   readonly paneData?: StagePaneData;
+  readonly onSplitRoot?: import("./DecisionQueueBridge").DecisionQueueBridgeProps["onSplitRoot"];
+  readonly onSetPaneColumns?: import("./DecisionQueueBridge").DecisionQueueBridgeProps["onSetPaneColumns"];
 }
 
 function mount(options: MountOptions = {}) {
@@ -210,6 +212,20 @@ function mount(options: MountOptions = {}) {
   const onPublishLineageSelection = vi.fn();
   const onBack = vi.fn();
   const onSplitPane = vi.fn();
+  const onSplitRoot =
+    options.onSplitRoot ??
+    vi.fn<
+      NonNullable<
+        import("./DecisionQueueBridge").DecisionQueueBridgeProps["onSplitRoot"]
+      >
+    >();
+  const onSetPaneColumns =
+    options.onSetPaneColumns ??
+    vi.fn<
+      NonNullable<
+        import("./DecisionQueueBridge").DecisionQueueBridgeProps["onSetPaneColumns"]
+      >
+    >();
   const onUnsavedCountChange = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
@@ -252,8 +268,10 @@ function mount(options: MountOptions = {}) {
           onActivatePane={() => undefined}
           onResizeSplit={() => undefined}
           onSplitPane={onSplitPane}
+          onSplitRoot={merged.onSplitRoot}
           onClosePane={() => undefined}
           onSetSource={() => undefined}
+          onSetPaneColumns={onSetPaneColumns}
         />
       </SWRConfig>
     );
@@ -281,6 +299,8 @@ function mount(options: MountOptions = {}) {
     onPublishLineageSelection,
     onBack,
     onSplitPane,
+    onSplitRoot,
+    onSetPaneColumns,
     onUnsavedCountChange,
     rerender: renderBridge,
     unmount: () => React.act(() => root.unmount()),
@@ -1080,12 +1100,172 @@ describe("DecisionQueueBridge pinned live tool", () => {
       follow?.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(onSplitPane).toHaveBeenCalledWith("p0", "col", {
-      kind: "live-tool",
-      nodeId: "step-lookup",
-    });
+    expect(onSplitPane).toHaveBeenCalledWith(
+      "p0",
+      "col",
+      {
+        kind: "live-tool",
+        nodeId: "step-lookup",
+      },
+      0.38,
+    );
     // Nothing is searched until the pane exists.
     expect(api.callNodeTool).not.toHaveBeenCalled();
+  });
+
+  it("opens the companion map on the left at full height when onSplitRoot is wired", async () => {
+    mockArtifacts();
+    const onSplitRoot = vi.fn();
+    const mapSource = { kind: "card" as const, cardId: "map-1" };
+    const { container } = mount({
+      companionMapSource: mapSource,
+      hasOpenMapPane: false,
+      onSplitRoot,
+    });
+    await settle(() => tableRows(container).length === 2);
+
+    const openMap = container.querySelector<HTMLButtonElement>(
+      "[data-decision-open-map]",
+    );
+    await React.act(async () => {
+      openMap?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onSplitRoot).toHaveBeenCalledWith("left", mapSource, 0.46);
+  });
+
+  it("uses compare-first review columns, hides coordinates beside a map, and distinguishes Your decision from Match", async () => {
+    const comparePayload = {
+      columns: [
+        { id: "match_id", title: "Match ID", value_type: "text" as const },
+        { id: "status", title: "Status", value_type: "text" as const },
+        { id: "score", title: "Score", value_type: "number" as const },
+        { id: "ocr_text", title: "OCR text", value_type: "text" as const },
+        { id: "settlement", title: "Settlement", value_type: "text" as const },
+        { id: "lon", title: "Longitude", value_type: "number" as const },
+        { id: "lat", title: "Latitude", value_type: "number" as const },
+      ],
+      rows: [
+        {
+          match_id: "m-1",
+          status: "matched",
+          score: 0.91,
+          ocr_text: "Городище",
+          settlement: "Horodyshche",
+          lon: 30.1,
+          lat: 53.2,
+        },
+      ],
+    };
+    api.fetchArtifactJsonPayload.mockImplementation(
+      async (_workspace: string, id: string) =>
+        id === "items-1" ? comparePayload : { columns: [], rows: [] },
+    );
+    api.getArtifactTableSchema.mockResolvedValue({
+      columns: comparePayload.columns,
+      total_rows: 1,
+    });
+    const buildComparePage = (columnIds?: readonly string[]) => {
+      const cols = columnIds?.length
+        ? columnIds
+            .map((cid) => comparePayload.columns.find((c) => c.id === cid))
+            .filter((c): c is (typeof comparePayload.columns)[number] =>
+              Boolean(c),
+            )
+        : comparePayload.columns;
+      return {
+        columns: cols,
+        rows: comparePayload.rows.map((row) =>
+          Object.fromEntries(
+            cols.map((col) => [
+              col.id,
+              {
+                display: row[col.id as keyof typeof row],
+                truncated: false,
+                original_length: null,
+              },
+            ]),
+          ),
+        ),
+        row_indices: [0],
+        offset: 0,
+        limit: 50,
+        total_rows: 1,
+        column_offset: 0,
+        column_limit: cols.length,
+        total_columns: comparePayload.columns.length,
+      };
+    };
+    api.getArtifactTablePage.mockImplementation(
+      async (
+        _workspace: string,
+        _id: string,
+        _offset: number,
+        _limit: number,
+        columnIds?: readonly string[],
+      ) => buildComparePage(columnIds),
+    );
+    api.queryArtifactTablePage.mockImplementation(
+      async (_workspace: string, _id: string, query: TableQueryInput) =>
+        buildComparePage(query.column_ids ?? undefined),
+    );
+
+    const { container, onSetPaneColumns } = mount({
+      nodeConfig: {
+        key_column: "match_id",
+        label_column: "settlement",
+        lon_column: "lon",
+        lat_column: "lat",
+        auto_status_column: "status",
+      },
+      hasOpenMapPane: true,
+    });
+    await settle(() => tableRows(container).length === 1);
+
+    const headers = [...container.querySelectorAll("thead th")].map((th) =>
+      th.textContent?.trim(),
+    );
+    // Sticky `#`, sticky `Your decision`, then compare-first data columns
+    // (`Settlement`, `OCR text`, plain-text `Match`, `Score`, `Match ID`),
+    // with `Longitude` and `Latitude` hidden beside the linked map.
+    expect(headers).toEqual([
+      "#",
+      "Your decision",
+      "Settlement",
+      "OCR text",
+      "Match",
+      "Score",
+      "Match ID",
+    ]);
+    expect(
+      container.querySelector('td[data-review-match-status="true"]')
+        ?.textContent,
+    ).toBe("matched");
+
+    // Dragging `OCR text` onto `Settlement` persists the new column order on the pane.
+    const ocrHeader = container.querySelector<HTMLElement>(
+      'th[data-column-id="ocr_text"]',
+    );
+    const settlementHeader = container.querySelector<HTMLElement>(
+      'th[data-column-id="settlement"]',
+    );
+    await React.act(async () => {
+      ocrHeader?.dispatchEvent(new Event("dragstart", { bubbles: true }));
+      settlementHeader?.dispatchEvent(
+        new Event("dragover", { bubbles: true, cancelable: true }),
+      );
+      settlementHeader?.dispatchEvent(
+        new Event("drop", { bubbles: true, cancelable: true }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onSetPaneColumns).toHaveBeenCalledWith("p0", [
+      "ocr_text",
+      "settlement",
+      "status",
+      "score",
+      "match_id",
+    ]);
   });
 
   it("offers no Follow in pane once the lookup is pinned", async () => {

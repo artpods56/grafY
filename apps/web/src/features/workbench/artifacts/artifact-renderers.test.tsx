@@ -1807,4 +1807,128 @@ describe("Table record lineage in a Stage pane", () => {
     expect(marked?.className).not.toBe(plain?.className);
     await view.unmount();
   });
+
+  it("reorders table columns via header drag with zero-flicker projection and preserves saved order", async () => {
+    const schemaColumns = [
+      { id: "match_id", title: "Match ID", value_type: "text" as const },
+      { id: "ocr_text", title: "OCR text", value_type: "text" as const },
+      { id: "settlement", title: "Settlement", value_type: "text" as const },
+      { id: "score", title: "Score", value_type: "number" as const },
+    ];
+    const rowData: Record<string, string | number> = {
+      match_id: "m-1",
+      ocr_text: "Городище",
+      settlement: "Horodyshche",
+      score: 0.92,
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("/table/schema")) {
+        return new Response(
+          JSON.stringify({ columns: schemaColumns, total_rows: 1 }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      const requested = url.searchParams.getAll("column_ids");
+      const cols = requested.length
+        ? requested
+            .map((id) => schemaColumns.find((col) => col.id === id))
+            .filter((col): col is (typeof schemaColumns)[number] =>
+              Boolean(col),
+            )
+        : schemaColumns;
+      return new Response(
+        JSON.stringify({
+          columns: cols,
+          rows: [
+            Object.fromEntries(
+              cols.map((col) => [
+                col.id,
+                {
+                  display: rowData[col.id],
+                  truncated: false,
+                  original_length: null,
+                },
+              ]),
+            ),
+          ],
+          row_indices: [0],
+          offset: 0,
+          limit: 50,
+          total_rows: 1,
+          column_offset: 0,
+          column_limit: cols.length,
+          total_columns: schemaColumns.length,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onVisibleColumnsChange = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const renderWith = async (visibleColumns?: readonly string[] | null) => {
+      await act(async () => {
+        root.render(
+          createElement(
+            SWRConfig,
+            { value: { provider: () => new Map(), shouldRetryOnError: false } },
+            createElement(TableArtifactRenderer, {
+              artifact: TABLE_ARTIFACT,
+              mode: "table",
+              visibleColumns,
+              onVisibleColumnsChange,
+            }),
+          ),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+
+    // Saved View order renders columns in the saved order immediately.
+    await renderWith(["ocr_text", "settlement", "score"]);
+    await settle();
+    expect(
+      [...container.querySelectorAll("thead th[data-column-id]")].map((th) =>
+        th.getAttribute("data-column-id"),
+      ),
+    ).toEqual(["ocr_text", "settlement", "score"]);
+
+    // Dragging `score` onto `ocr_text` moves it to the front.
+    const scoreTh = container.querySelector<HTMLElement>(
+      'th[data-column-id="score"]',
+    );
+    const ocrTh = container.querySelector<HTMLElement>(
+      'th[data-column-id="ocr_text"]',
+    );
+    await act(async () => {
+      scoreTh?.dispatchEvent(new Event("dragstart", { bubbles: true }));
+      ocrTh?.dispatchEvent(
+        new Event("dragover", { bubbles: true, cancelable: true }),
+      );
+      ocrTh?.dispatchEvent(
+        new Event("drop", { bubbles: true, cancelable: true }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onVisibleColumnsChange).toHaveBeenCalledWith([
+      "score",
+      "ocr_text",
+      "settlement",
+    ]);
+
+    // Switching controlled visibleColumns (e.g. another Saved View) updates order cleanly.
+    await renderWith(["settlement", "match_id"]);
+    await settle();
+    expect(
+      [...container.querySelectorAll("thead th[data-column-id]")].map((th) =>
+        th.getAttribute("data-column-id"),
+      ),
+    ).toEqual(["settlement", "match_id"]);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
 });

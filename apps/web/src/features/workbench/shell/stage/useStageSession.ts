@@ -11,6 +11,7 @@ import {
 } from "./stage-layout-reducer";
 import { parseStageUrl, serializeStageUrl } from "./stage-route";
 import {
+  DECISION_QUEUE_MAP_SPLIT_RATIO,
   MAX_STAGE_PANES,
   type PaneDropSide,
   type PaneSource,
@@ -63,9 +64,6 @@ export interface SequenceReviewTarget {
   readonly history?: string | null;
 }
 
-/** The queue's share of a row split: wide enough to read a record in. */
-const DECISION_QUEUE_SPLIT_RATIO = 0.42;
-
 export interface StageSession {
   readonly view: StageView | null;
   readonly lastView: StageView | null;
@@ -85,7 +83,12 @@ export interface StageSession {
   openCardsOrNodes(sources: readonly PaneSource[]): void;
   /** Open a saved view as it was saved (also a reset of local tweaks); writes `?view=<id>`. */
   openSavedView(saved: SavedPresentationView): void;
-  splitPane(targetPaneId: string, axis: SplitAxis, newSource: PaneSource): void;
+  splitPane(
+    targetPaneId: string,
+    axis: SplitAxis,
+    newSource: PaneSource,
+    ratio?: number,
+  ): void;
   /** Moves a pane dragged by its header onto another pane or a Stage edge. */
   movePane(sourcePaneId: string, target: StageDropTarget): void;
   /** Opens `source` along a whole Stage edge: full width or full height. */
@@ -96,6 +99,10 @@ export interface StageSession {
   activatePane(paneId: string): void;
   setPaneSource(paneId: string, source: PaneSource): void;
   setPaneMode(paneId: string, mode: string | null): void;
+  setPaneColumns(
+    paneId: string,
+    visibleColumns: readonly string[] | null,
+  ): void;
   swapPanes(a: string, b: string): void;
   setCoordinator(coordinator: StageCoordinator | null): void;
   closeStage(): void;
@@ -428,23 +435,43 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
         });
         return;
       }
+      const companionPaneId = createUuid();
+      const queuePaneId = createUuid();
       dispatch({
-        kind: "open_pair",
-        first: source,
-        second: companionSource,
-        axis: "row",
-        ratio: DECISION_QUEUE_SPLIT_RATIO,
-        coordinator,
-        paneIds: [createUuid(), createUuid()],
-        splitId: createUuid(),
-        viewId: createUuid(),
+        kind: "open_view",
+        view: {
+          id: createUuid(),
+          root: {
+            kind: "split",
+            id: createUuid(),
+            axis: "row",
+            ratio: DECISION_QUEUE_MAP_SPLIT_RATIO,
+            first: { kind: "leaf", paneId: companionPaneId },
+            second: { kind: "leaf", paneId: queuePaneId },
+          },
+          panes: {
+            [companionPaneId]: {
+              id: companionPaneId,
+              source: companionSource,
+            },
+            [queuePaneId]: { id: queuePaneId, source },
+          },
+          activePaneId: queuePaneId,
+          maximizedPaneId: null,
+          coordinator,
+        },
       });
     },
     [dispatch],
   );
 
   const splitPane = React.useCallback(
-    (targetPaneId: string, axis: SplitAxis, newSource: PaneSource) => {
+    (
+      targetPaneId: string,
+      axis: SplitAxis,
+      newSource: PaneSource,
+      ratio?: number,
+    ) => {
       dispatch({
         kind: "split_pane",
         targetPaneId,
@@ -452,6 +479,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
         newSource,
         newPaneId: createUuid(),
         splitId: createUuid(),
+        ...(ratio === undefined ? {} : { ratio }),
       });
     },
     [dispatch],
@@ -557,6 +585,11 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
       dispatch({ kind: "set_pane_mode", paneId, mode }),
     [dispatch],
   );
+  const setPaneColumns = React.useCallback(
+    (paneId: string, visibleColumns: readonly string[] | null) =>
+      dispatch({ kind: "set_pane_columns", paneId, visibleColumns }),
+    [dispatch],
+  );
   const swapPanes = React.useCallback(
     (a: string, b: string) => dispatch({ kind: "swap_panes", a, b }),
     [dispatch],
@@ -603,6 +636,7 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     activatePane,
     setPaneSource,
     setPaneMode,
+    setPaneColumns,
     swapPanes,
     setCoordinator,
     closeStage,

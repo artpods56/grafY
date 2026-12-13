@@ -41,9 +41,27 @@ import {
   prettyCellJson,
   type CellView,
 } from "./table/cell-views";
+import {
+  defaultReviewVisibleColumns,
+  moveColumnByStep,
+  moveVisibleColumn,
+  orderedTableColumns,
+  resetColumns,
+  showAllColumns,
+  toggleColumnVisibility,
+  type ColumnOrder,
+  type ColumnPlacement,
+} from "./table/column-order";
+import {
+  findReviewMatchColumnId,
+  resolveColumnDropSide,
+  resolveColumnDropTargetId,
+  resolveTableColumnPlacement,
+  TABLE_COLUMN_DRAG_MIME,
+  type ColumnDropSide,
+} from "./table/column-placement";
 import { TableColumnPicker } from "./table/column-picker";
 import { HtmlView } from "./table/html-view";
-import { DEFAULT_VISIBLE_COLUMN_COUNT } from "./table/constants";
 import { TablePageNavigation } from "./table/page-navigation";
 import type { TableEditTarget } from "./inline-table-edit-session";
 import type {
@@ -240,7 +258,19 @@ interface TableArtifactRendererProps {
   presentation?: "inspector" | "canvas";
   onRequestEdit?: (target: TableEditTarget) => void;
   review?: TableReviewOverlay;
+  /** Ordered visible columns controlled by the host (e.g. a Stage pane / Saved View). */
+  visibleColumns?: readonly string[] | null;
+  /** Called whenever visible columns or column order changes (`null` on Reset). */
+  onVisibleColumnsChange?: (columns: readonly string[] | null) => void;
 }
+
+const IDLE_HEADER_DRAG: {
+  readonly draggingId: string | null;
+  readonly dropTarget: {
+    readonly id: string;
+    readonly side: ColumnDropSide;
+  } | null;
+} = { draggingId: null, dropTarget: null };
 
 function TableArtifactRendererState({
   artifact,
@@ -250,6 +280,8 @@ function TableArtifactRendererState({
   presentation = "inspector",
   onRequestEdit,
   review,
+  visibleColumns,
+  onVisibleColumnsChange,
 }: TableArtifactRendererProps) {
   const canvas = presentation === "canvas";
   const { workspace } = useWorkspaceContext();
@@ -258,9 +290,13 @@ function TableArtifactRendererState({
     offset: 0,
   });
   const [pageSize, setPageSize] = React.useState(DEFAULT_TABLE_PAGE_SIZE);
-  const [visibleColumnIds, setVisibleColumnIds] = React.useState<
+  const [localVisibleColumnIds, setLocalVisibleColumnIds] = React.useState<
     readonly string[] | null
   >(null);
+  const [localColumnOrder, setLocalColumnOrder] =
+    React.useState<ColumnOrder | null>(null);
+  const [headerDrag, setHeaderDrag] = React.useState(IDLE_HEADER_DRAG);
+  const draggingHeaderIdRef = React.useRef<string | null>(null);
   const [selectedCell, setSelectedCell] =
     React.useState<TableCellSelection | null>(null);
   const [requestedCellView, setRequestedCellView] =
@@ -300,20 +336,124 @@ function TableArtifactRendererState({
     ([, workspaceId, artifactId]) =>
       getArtifactTableSchema(workspaceId, artifactId),
   );
-  const selectedColumnIds = React.useMemo(() => {
-    if (!tableSchema) return [];
-    const availableColumnIds = new Set(
-      tableSchema.columns.map((column) => column.id),
+  const isReview = review !== undefined;
+  const reviewColumnContext = review?.columnContext;
+  const controlledColumns = onVisibleColumnsChange !== undefined;
+  const activeSavedVisible = controlledColumns
+    ? (visibleColumns ?? null)
+    : localVisibleColumnIds;
+  const defaultPlacement = React.useMemo<ColumnPlacement>(() => {
+    if (!tableSchema) return { order: [], visibleIds: [] };
+    if (isReview) {
+      return defaultReviewVisibleColumns(
+        tableSchema.columns,
+        reviewColumnContext,
+      );
+    }
+    return resetColumns(tableSchema.columns);
+  }, [isReview, reviewColumnContext, tableSchema]);
+  const columnPlacement = React.useMemo<ColumnPlacement>(() => {
+    if (!tableSchema) return { order: [], visibleIds: [] };
+    return resolveTableColumnPlacement(
+      tableSchema.columns,
+      defaultPlacement,
+      localColumnOrder,
+      activeSavedVisible,
     );
-    const retainedColumnIds = visibleColumnIds?.filter((columnId) =>
-      availableColumnIds.has(columnId),
-    );
-    if (retainedColumnIds?.length) return retainedColumnIds;
-    return tableSchema.columns
-      .slice(0, DEFAULT_VISIBLE_COLUMN_COUNT)
-      .map((column) => column.id);
-  }, [tableSchema, visibleColumnIds]);
+  }, [activeSavedVisible, defaultPlacement, localColumnOrder, tableSchema]);
+  const columnOrder = columnPlacement.order;
+  const selectedColumnIds = columnPlacement.visibleIds;
   const selectedColumnSignature = selectedColumnIds.join("\u0000");
+
+  const commitVisibleColumns = React.useCallback(
+    (next: readonly string[] | null) => {
+      setSelectedCell(null);
+      if (onVisibleColumnsChange) {
+        onVisibleColumnsChange(next);
+      } else {
+        setLocalVisibleColumnIds(next);
+      }
+    },
+    [onVisibleColumnsChange],
+  );
+  const handleToggleColumn = React.useCallback(
+    (columnId: string) => {
+      if (!tableSchema) return;
+      const next = toggleColumnVisibility(
+        tableSchema.columns,
+        columnOrder,
+        selectedColumnIds,
+        columnId,
+      );
+      setLocalColumnOrder(next.order);
+      commitVisibleColumns(next.visibleIds);
+    },
+    [columnOrder, commitVisibleColumns, selectedColumnIds, tableSchema],
+  );
+  const handleMoveColumn = React.useCallback(
+    (fromId: string, toId: string) => {
+      if (!tableSchema) return;
+      const next = moveVisibleColumn(
+        columnOrder,
+        selectedColumnIds,
+        fromId,
+        toId,
+      );
+      setLocalColumnOrder(next.order);
+      const visibleChanged =
+        next.visibleIds.length !== selectedColumnIds.length ||
+        next.visibleIds.some((id, index) => id !== selectedColumnIds[index]);
+      if (visibleChanged) {
+        commitVisibleColumns(next.visibleIds);
+      }
+    },
+    [columnOrder, commitVisibleColumns, selectedColumnIds, tableSchema],
+  );
+  const handleMoveColumnByStep = React.useCallback(
+    (columnId: string, delta: -1 | 1) => {
+      if (!tableSchema) return;
+      const nextOrder = moveColumnByStep(columnOrder, columnId, delta);
+      if (nextOrder === columnOrder) return;
+      const visibleSet = new Set(selectedColumnIds);
+      const nextVisible = nextOrder.filter((id) => visibleSet.has(id));
+      setLocalColumnOrder(nextOrder);
+      const visibleChanged =
+        nextVisible.length !== selectedColumnIds.length ||
+        nextVisible.some((id, index) => id !== selectedColumnIds[index]);
+      if (visibleChanged) {
+        commitVisibleColumns(nextVisible);
+      }
+    },
+    [columnOrder, commitVisibleColumns, selectedColumnIds, tableSchema],
+  );
+  const handleShowAllColumns = React.useCallback(() => {
+    if (!tableSchema) return;
+    const next = showAllColumns(tableSchema.columns, columnOrder);
+    setLocalColumnOrder(next.order);
+    commitVisibleColumns(next.visibleIds);
+  }, [columnOrder, commitVisibleColumns, tableSchema]);
+  const handleResetColumns = React.useCallback(() => {
+    setLocalColumnOrder(null);
+    commitVisibleColumns(null);
+  }, [commitVisibleColumns]);
+
+  const reviewMatchColumnId = React.useMemo(
+    () =>
+      isReview && tableSchema
+        ? findReviewMatchColumnId(
+            tableSchema.columns,
+            reviewColumnContext?.autoStatusColumn,
+          )
+        : null,
+    [isReview, reviewColumnContext?.autoStatusColumn, tableSchema],
+  );
+  const columnDisplayTitle = React.useCallback(
+    (column: { readonly id: string; readonly title?: string | null }) =>
+      reviewMatchColumnId && column.id === reviewMatchColumnId
+        ? "Match"
+        : column.title || column.id,
+    [reviewMatchColumnId],
+  );
   const filterGroups =
     interaction?.incoming.flatMap((binding) =>
       binding.effects.includes("filter") && binding.rows.length
@@ -427,8 +567,9 @@ function TableArtifactRendererState({
   );
   const page: TablePage | undefined = React.useMemo(() => {
     if (emptyFilteredResult && tableSchema) {
-      const shownColumns = tableSchema.columns.filter((column) =>
-        selectedColumnIds.includes(column.id),
+      const shownColumns = orderedTableColumns(
+        tableSchema.columns,
+        selectedColumnIds,
       );
       return {
         columns: shownColumns,
@@ -443,7 +584,22 @@ function TableArtifactRendererState({
         total_columns: tableSchema.columns.length,
       };
     }
-    return fetchedPage;
+    if (!fetchedPage) return undefined;
+    if (!selectedColumnIds.length) return fetchedPage;
+    // Project already-fetched columns into the current selected order right away
+    // so dragging a column reorders the table with zero flicker while SWR
+    // revalidates with `keepPreviousData`.
+    const projected = orderedTableColumns(
+      fetchedPage.columns,
+      selectedColumnIds,
+    );
+    if (projected.length === 0) return fetchedPage;
+    const sameOrder =
+      projected.length === fetchedPage.columns.length &&
+      projected.every(
+        (column, index) => column.id === fetchedPage.columns[index]?.id,
+      );
+    return sameOrder ? fetchedPage : { ...fetchedPage, columns: projected };
   }, [
     emptyFilteredResult,
     fetchedPage,
@@ -609,11 +765,16 @@ function TableArtifactRendererState({
           {tableSchema?.columns.length ? (
             <TableColumnPicker
               columns={tableSchema.columns}
+              columnOrder={columnOrder}
               visibleColumnIds={selectedColumnIds}
-              onVisibleColumnIdsChange={(columnIds) => {
-                setSelectedCell(null);
-                setVisibleColumnIds(columnIds);
-              }}
+              displayTitleFor={
+                reviewMatchColumnId ? columnDisplayTitle : undefined
+              }
+              onToggleColumn={handleToggleColumn}
+              onMoveColumn={handleMoveColumn}
+              onMoveColumnByStep={handleMoveColumnByStep}
+              onShowAll={handleShowAllColumns}
+              onReset={handleResetColumns}
             />
           ) : null}
           {downloadUrl ? (
@@ -716,9 +877,16 @@ function TableArtifactRendererState({
     changeOffset,
     changePageSize,
     closeCellDetail,
+    columnDisplayTitle,
+    columnOrder,
     fullCell,
     fullCellError,
     fullCellLoading,
+    handleMoveColumn,
+    handleMoveColumnByStep,
+    handleResetColumns,
+    handleShowAllColumns,
+    handleToggleColumn,
     mode,
     offset,
     page,
@@ -728,6 +896,7 @@ function TableArtifactRendererState({
     review?.menuItems,
     review?.subHeader,
     review?.subHeaderFoldWidth,
+    reviewMatchColumnId,
     selectedCell,
     selectedColumnIds,
     tableSchema,
@@ -1120,11 +1289,16 @@ function TableArtifactRendererState({
             {tableSchema?.columns.length ? (
               <TableColumnPicker
                 columns={tableSchema.columns}
+                columnOrder={columnOrder}
                 visibleColumnIds={selectedColumnIds}
-                onVisibleColumnIdsChange={(columnIds) => {
-                  setSelectedCell(null);
-                  setVisibleColumnIds(columnIds);
-                }}
+                displayTitleFor={
+                  reviewMatchColumnId ? columnDisplayTitle : undefined
+                }
+                onToggleColumn={handleToggleColumn}
+                onMoveColumn={handleMoveColumn}
+                onMoveColumnByStep={handleMoveColumnByStep}
+                onShowAll={handleShowAllColumns}
+                onReset={handleResetColumns}
               />
             ) : null}
           </span>
@@ -1167,7 +1341,19 @@ function TableArtifactRendererState({
             }}
           >
             <table {...stylex.props(s.dataTable)}>
-              <thead>
+              <thead
+                onDragLeave={(event) => {
+                  if (
+                    !event.currentTarget.contains(event.relatedTarget as Node)
+                  ) {
+                    setHeaderDrag((current) =>
+                      current.dropTarget === null
+                        ? current
+                        : { ...current, dropTarget: null },
+                    );
+                  }
+                }}
+              >
                 <tr>
                   <th
                     scope="col"
@@ -1187,6 +1373,7 @@ function TableArtifactRendererState({
                   {review ? (
                     <th
                       scope="col"
+                      title="Your review decision for each row"
                       {...stylex.props(
                         s.tableStatusHeader,
                         scrolled.top && scrolled.left
@@ -1198,35 +1385,172 @@ function TableArtifactRendererState({
                               : null,
                       )}
                     >
-                      <span {...stylex.props(s.tableHeaderTitle)}>Status</span>
+                      <span {...stylex.props(s.tableHeaderTitle)}>
+                        Your decision
+                      </span>
                     </th>
                   ) : null}
-                  {page.columns.map((column) => (
-                    <th
-                      key={column.id}
-                      scope="col"
-                      onDoubleClick={editOnDoubleClick({
-                        kind: "header",
-                        columnId: column.id,
-                      })}
-                      title={`${column.title || column.id} (${column.value_type})`}
-                      {...stylex.props(
-                        s.tableHeader,
-                        scrolled.top ? s.tableHeaderScrolled : null,
-                      )}
-                    >
-                      <span {...stylex.props(s.tableHeaderTitle)}>
-                        {column.title || column.id}
-                      </span>
-                      {/* Types matter while building; a View reads them in
-                          the header's tooltip and the column menu. */}
-                      {inPane ? null : (
-                        <span {...stylex.props(s.tableHeaderType)}>
-                          {column.value_type}
+                  {page.columns.map((column, colIndex) => {
+                    const pageColumnIds = page.columns.map((col) => col.id);
+                    const canDragHeaders = page.columns.length > 1;
+                    const rawTitle = column.title || column.id;
+                    const displayTitle = columnDisplayTitle(column);
+                    const headerTooltip =
+                      displayTitle !== rawTitle
+                        ? `${displayTitle} — source column: ${rawTitle} (${column.value_type})`
+                        : `${displayTitle} (${column.value_type})`;
+                    const isDragging = headerDrag.draggingId === column.id;
+                    const dropSide =
+                      headerDrag.dropTarget?.id === column.id
+                        ? headerDrag.dropTarget.side
+                        : undefined;
+                    const clearHeaderDrag = () => {
+                      draggingHeaderIdRef.current = null;
+                      setHeaderDrag((current) =>
+                        current.draggingId === null &&
+                        current.dropTarget === null
+                          ? current
+                          : IDLE_HEADER_DRAG,
+                      );
+                    };
+                    return (
+                      <th
+                        key={column.id}
+                        scope="col"
+                        className="nodrag"
+                        draggable={canDragHeaders}
+                        data-column-id={column.id}
+                        data-column-dragging={isDragging ? "true" : undefined}
+                        data-column-drop={dropSide}
+                        onDragStart={(event) => {
+                          if (!canDragHeaders) return;
+                          event.stopPropagation();
+                          draggingHeaderIdRef.current = column.id;
+                          if (event.dataTransfer) {
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData(
+                              TABLE_COLUMN_DRAG_MIME,
+                              column.id,
+                            );
+                            event.dataTransfer.setData("text/plain", column.id);
+                          }
+                          setHeaderDrag({
+                            draggingId: column.id,
+                            dropTarget: null,
+                          });
+                        }}
+                        onDragOver={(event) => {
+                          const fromId = draggingHeaderIdRef.current;
+                          if (!canDragHeaders || !fromId) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          if (event.dataTransfer) {
+                            event.dataTransfer.dropEffect = "move";
+                          }
+                          const rect =
+                            event.currentTarget.getBoundingClientRect();
+                          const side = resolveColumnDropSide(
+                            pageColumnIds.indexOf(fromId),
+                            colIndex,
+                            event.clientX,
+                            rect.left,
+                            rect.width,
+                          );
+                          const targetId = resolveColumnDropTargetId(
+                            pageColumnIds,
+                            fromId,
+                            column.id,
+                            side,
+                          );
+                          setHeaderDrag((current) => {
+                            if (!targetId) {
+                              return current.dropTarget === null
+                                ? current
+                                : { ...current, dropTarget: null };
+                            }
+                            if (
+                              current.dropTarget?.id === column.id &&
+                              current.dropTarget.side === side
+                            ) {
+                              return current;
+                            }
+                            return {
+                              ...current,
+                              dropTarget: { id: column.id, side },
+                            };
+                          });
+                        }}
+                        onDrop={(event) => {
+                          if (!canDragHeaders) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          const fromId =
+                            draggingHeaderIdRef.current ||
+                            event.dataTransfer?.getData(
+                              TABLE_COLUMN_DRAG_MIME,
+                            ) ||
+                            "";
+                          if (fromId) {
+                            const rect =
+                              event.currentTarget.getBoundingClientRect();
+                            const side =
+                              headerDrag.dropTarget?.id === column.id
+                                ? headerDrag.dropTarget.side
+                                : resolveColumnDropSide(
+                                    pageColumnIds.indexOf(fromId),
+                                    colIndex,
+                                    event.clientX,
+                                    rect.left,
+                                    rect.width,
+                                  );
+                            const targetId = resolveColumnDropTargetId(
+                              pageColumnIds,
+                              fromId,
+                              column.id,
+                              side,
+                            );
+                            if (targetId) {
+                              handleMoveColumn(fromId, targetId);
+                            }
+                          }
+                          clearHeaderDrag();
+                        }}
+                        onDragEnd={clearHeaderDrag}
+                        onDoubleClick={editOnDoubleClick({
+                          kind: "header",
+                          columnId: column.id,
+                        })}
+                        title={headerTooltip}
+                        {...stylex.props(
+                          s.tableHeader,
+                          canDragHeaders ? s.tableHeaderDraggable : null,
+                          isDragging ? s.tableHeaderDragging : null,
+                          dropSide === "before"
+                            ? scrolled.top
+                              ? s.tableHeaderDropBeforeScrolled
+                              : s.tableHeaderDropBefore
+                            : dropSide === "after"
+                              ? scrolled.top
+                                ? s.tableHeaderDropAfterScrolled
+                                : s.tableHeaderDropAfter
+                              : scrolled.top
+                                ? s.tableHeaderScrolled
+                                : null,
+                        )}
+                      >
+                        <span {...stylex.props(s.tableHeaderTitle)}>
+                          {displayTitle}
                         </span>
-                      )}
-                    </th>
-                  ))}
+                        {/* Types matter while building; a View reads them in
+                            the header's tooltip and the column menu. */}
+                        {inPane ? null : (
+                          <span {...stylex.props(s.tableHeaderType)}>
+                            {column.value_type}
+                          </span>
+                        )}
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
@@ -1449,9 +1773,17 @@ function TableArtifactRendererState({
                         const code =
                           column.value_type !== "text" &&
                           column.value_type !== "boolean";
+                        const isMatchStatus =
+                          reviewMatchColumnId !== null &&
+                          column.id === reviewMatchColumnId;
+                        const displayTitle = columnDisplayTitle(column);
                         return (
                           <td
                             key={column.id}
+                            data-column-id={column.id}
+                            data-review-match-status={
+                              isMatchStatus ? "true" : undefined
+                            }
                             data-review-edited={isOverridden ? "" : undefined}
                             onDoubleClick={(event) => {
                               if (reviewEditable) {
@@ -1478,6 +1810,7 @@ function TableArtifactRendererState({
                               s.tableCell,
                               code ? s.tableCellCode : null,
                               numeric ? s.tableCellNumeric : null,
+                              isMatchStatus ? s.tableCellMatchStatus : null,
                               effectiveDisplay === null
                                 ? s.tableCellNull
                                 : null,
@@ -1490,7 +1823,7 @@ function TableArtifactRendererState({
                               <input
                                 type="text"
                                 autoFocus
-                                aria-label={`Edit ${column.title || column.id} on row ${rowIndex + 1}`}
+                                aria-label={`Edit ${displayTitle} on row ${rowIndex + 1}`}
                                 value={editingCell.draft}
                                 className="nodrag"
                                 {...stylex.props(s.tableCellInput)}
@@ -1552,7 +1885,7 @@ function TableArtifactRendererState({
                                     setSelectedCell({
                                       rowIndex,
                                       columnId: column.id,
-                                      columnTitle: column.title || column.id,
+                                      columnTitle: displayTitle,
                                     });
                                   });
                                 }}

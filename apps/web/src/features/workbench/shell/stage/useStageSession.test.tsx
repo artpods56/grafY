@@ -163,15 +163,20 @@ describe("useStageSession", () => {
     React.act(() => {
       session.openDecisionQueue("decide", map);
     });
+    // Map sits on the left at full height; the review table stays active on the
+    // right so a pinned live tool can split beneath it (#459).
     expect(sourcesOf(session.view!)).toEqual([
-      { kind: "decision-queue", nodeId: "decide" },
       map,
+      { kind: "decision-queue", nodeId: "decide" },
     ]);
-    // The queue keeps the narrower share, and the map stays readable.
     expect(session.view?.root).toMatchObject({
       kind: "split",
       axis: "row",
-      ratio: 0.42,
+      ratio: 0.46,
+    });
+    expect(session.view?.panes[session.view.activePaneId]?.source).toEqual({
+      kind: "decision-queue",
+      nodeId: "decide",
     });
     expect(session.view?.coordinator).toEqual({
       kind: "decision-queue",
@@ -181,7 +186,7 @@ describe("useStageSession", () => {
     // whole queue-and-map view in one step.
     expect(push).toHaveBeenCalledTimes(1);
     expect(new URLSearchParams(window.location.search).get("pane")).toBe(
-      "decision-queue:decide,card:map-card",
+      "card:map-card,decision-queue:decide",
     );
   });
 
@@ -424,14 +429,25 @@ describe("useStageSession", () => {
       React.act(() => {
         session.setSplitRatio("s-a", 0.6);
         session.setPaneMode("pa", "map");
+        session.setPaneColumns("pb", ["settlement", "ocr_text"]);
         session.toggleMaximize("pb");
-        session.splitPane("pb", "col", card("map"));
+        session.splitPane("pb", "col", card("map"), 0.38);
       });
       render();
       expect(session.view?.id).toBe("view-a");
       expect(listLeafPaneIds(session.view!.root)).toHaveLength(3);
       expect(session.view?.panes.pa?.mode).toBe("map");
+      expect(session.view?.panes.pb?.visibleColumns).toEqual([
+        "settlement",
+        "ocr_text",
+      ]);
       expect(viewParam()).toBe("view-a");
+
+      // Clearing visibleColumns resets the pane back to default without touching the URL.
+      React.act(() => {
+        session.setPaneColumns("pb", null);
+      });
+      expect(session.view?.panes.pb?.visibleColumns).toBeUndefined();
 
       // Reset: the same view again drops the tweaks.
       React.act(() => {

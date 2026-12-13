@@ -14,6 +14,8 @@ function TablePaneRenderer({
   artifact,
   mode,
   interaction,
+  visibleColumns,
+  onVisibleColumnsChange,
 }: ArtifactPaneRendererProps) {
   return (
     <TableArtifactRenderer
@@ -26,6 +28,8 @@ function TablePaneRenderer({
       }}
       mode={mode === "raw" ? "raw" : "table"}
       interaction={interaction}
+      visibleColumns={visibleColumns}
+      onVisibleColumnsChange={onVisibleColumnsChange}
     />
   );
 }
