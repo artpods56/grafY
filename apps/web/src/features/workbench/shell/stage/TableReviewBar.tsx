@@ -334,20 +334,6 @@ const s = stylex.create({
       ":hover:not(:disabled)": tokens.colorDangerHover,
     },
   },
-  // The decision's key, as quiet text inside its button: no cap, no frame.
-  // A touch screen has no keyboard to press it on.
-  keyHint: {
-    display: {
-      default: "inline",
-      "@media (pointer: coarse)": "none",
-    },
-    marginInlineStart: "2px",
-    fontFamily: tokens.fontMono,
-    fontSize: "10px",
-    fontWeight: 400,
-    lineHeight: 1,
-    opacity: 0.55,
-  },
   // Save carries what it would keep: an amber mark, the word, the count.
   save: {
     gap: "6px",
@@ -795,7 +781,6 @@ function ReviewSearch({ query, folded, onChange }: ReviewSearchProps) {
 }
 
 export function TableReviewBar({
-  compact = false,
   filter,
   counts,
   onFilterChange,
@@ -852,12 +837,6 @@ export function TableReviewBar({
   // Something of the row loop is drawn left of Save, so a rule parts them.
   const showRowLoop =
     showCandidates || hasActiveItem || canRevert || showDecisions;
-  const keyHint = (key: string) =>
-    compact ? null : (
-      <span aria-hidden="true" {...stylex.props(s.keyHint)}>
-        {key}
-      </span>
-    );
 
   return (
     <div
@@ -1118,7 +1097,6 @@ export function TableReviewBar({
               >
                 <X size={13} aria-hidden="true" />
                 Reject
-                {keyHint("R")}
               </Button>
             </Tooltip>
 
@@ -1139,7 +1117,6 @@ export function TableReviewBar({
               >
                 <Check size={13} aria-hidden="true" />
                 Approve
-                {keyHint("X")}
               </Button>
             </Tooltip>
           </>

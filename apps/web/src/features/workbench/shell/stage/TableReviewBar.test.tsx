@@ -464,13 +464,13 @@ describe("TableReviewBar", () => {
       "Reset: set this row back to pending",
     );
     expect(reset?.textContent).toBe("");
-    // Approve stays the one primary button, beside Reject and Save, each
-    // decision with its key as quiet text.
+    // Approve stays the one primary button, beside Reject and Save; shortcuts
+    // live on their hover tooltips rather than inline inside the button labels.
     expect(
       container.querySelector("[data-decision-approve]")?.textContent,
-    ).toBe("ApproveX");
+    ).toBe("Approve");
     expect(container.querySelector("[data-decision-reject]")?.textContent).toBe(
-      "RejectR",
+      "Reject",
     );
     // The rule parts the row loop from the session's Save.
     expect(
@@ -564,7 +564,7 @@ describe("TableReviewBar", () => {
     ).toBeNull();
   });
 
-  it("makes Approve and Reject a symmetric pair with keys, and one Save with its count", () => {
+  it("makes Approve and Reject a symmetric pair (shortcuts on hover), and one Save with its count", () => {
     const container = mount(
       <TableReviewBar
         {...barProps({ dirtyCount: 12, canAutoUpdateDownstream: true })}
@@ -574,8 +574,9 @@ describe("TableReviewBar", () => {
     const reject = container.querySelector("[data-decision-reject]");
     expect(approve?.getAttribute("aria-keyshortcuts")).toBe("X");
     expect(reject?.getAttribute("aria-keyshortcuts")).toBe("R");
-    expect(approve?.textContent).toBe("ApproveX");
-    expect(reject?.textContent).toBe("RejectR");
+    // Shortcut keys live in the hover Tooltip, keeping the button labels clean.
+    expect(approve?.textContent).toBe("Approve");
+    expect(reject?.textContent).toBe("Reject");
 
     // One button: the label and the count inside it, no loose "12 unsaved".
     const save = container.querySelector("[data-decision-save]");
@@ -584,17 +585,6 @@ describe("TableReviewBar", () => {
       "Save & update 12 unsaved decisions",
     );
     expect(container.textContent).not.toContain("unsaved");
-
-    // A phone has no keys to press: the hints go.
-    const phone = mount(
-      <TableReviewBar {...barProps({ compact: true, dirtyCount: 1 })} />,
-    );
-    expect(phone.querySelector("[data-decision-approve]")?.textContent).toBe(
-      "Approve",
-    );
-    expect(phone.querySelector("[data-decision-reject]")?.textContent).toBe(
-      "Reject",
-    );
   });
 
   it("renders banners for save error, conflict, new data, and orphans", () => {
