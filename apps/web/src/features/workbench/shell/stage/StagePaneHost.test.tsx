@@ -224,6 +224,7 @@ function liveToolModel(toolNodeId: string): LiveToolPaneModel {
     rows: [
       {
         index: 1,
+        pinIndex: 1,
         id: "geonames:1",
         label: "Gorodishche",
         source: "GeoNames",

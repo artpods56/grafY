@@ -44,6 +44,7 @@ const TABLE_REF: ArtifactRef = {
 function row(index: number): PlaceCandidateRow {
   return {
     index,
+    pinIndex: index,
     id: `geonames:${index}`,
     label: `Городище ${index}`,
     source: "GeoNames",
