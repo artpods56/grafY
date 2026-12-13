@@ -29,7 +29,7 @@ import type { MatchedGraphTool, PaneSelection } from "./selection-tools";
 import {
   extractPrimaryArtifactRef,
   parseDetectedRegionsPayload,
-  parseLiveGeoCandidatesPayload,
+  parsePlaceCandidatesPayload,
   parseRecognizedReadingsPayload,
   useLiveNodeTool,
   type UseLiveNodeToolInput,
@@ -93,11 +93,7 @@ const WINDOW_SCHEMA = {
 
 const GEO_SCHEMA = {
   type: "object",
-  properties: {
-    lon: { type: "number" },
-    lat: { type: "number" },
-    radius_km: { type: "number" },
-  },
+  properties: { radius_km: { type: "number" } },
 };
 
 function typeKey(id: string): ArtifactTypeKey {
@@ -156,8 +152,16 @@ function lookupNode(id: string, title: string): WorkflowNode {
     nodeSpecFixture({
       operator_id: `geo.${id}`,
       title,
-      inputs: [artifactInput("query", "scalar.text")],
-      outputs: [artifactOutput("places", "geo.feature_collection")],
+      inputs: [
+        artifactInput("query", "scalar.text"),
+        artifactPortFixture({
+          name: "near",
+          direction: "input",
+          required: false,
+          artifact_type: typeKey("geo.point"),
+        }),
+      ],
+      outputs: [artifactOutput("places", "geo.place_candidates")],
       config_schema: GEO_SCHEMA,
     }),
   );
@@ -170,14 +174,10 @@ const NODES = [detect, recognize, lookup, alternate];
 
 const REGISTRY = { artifact_conversions: [] } as unknown as NodeRegistry;
 
-function geoQuery(): PaneSelection {
-  return {
-    kind: "geo-query",
-    queryText: "Минск",
-    lon: 27.5667,
-    lat: 53.9006,
-    radiusKm: 25,
-  };
+function geoQuery(
+  near: { lon: number; lat: number } | null = null,
+): PaneSelection {
+  return { kind: "geo-query", name: "Минск", near };
 }
 
 function windowSelection(): PaneSelection {
@@ -226,7 +226,7 @@ function response(
 
 function ref(
   artifactId: string,
-  artifactType = "geo.feature_collection",
+  artifactType = "geo.place_candidates",
 ): ArtifactRef {
   return {
     artifact_id: artifactId,
@@ -599,160 +599,91 @@ describe("parseRecognizedReadingsPayload", () => {
   });
 });
 
-describe("parseLiveGeoCandidatesPayload", () => {
-  it("finds the coordinate columns of a table lookup", () => {
-    const pins = parseLiveGeoCandidatesPayload(
-      {
-        columns: [
-          { id: "name", title: "Name", value_type: "string" },
-          { id: "longitude", title: "Longitude", value_type: "number" },
-          { id: "lat", title: "Lat", value_type: "number" },
-          { id: "distance_km", title: "Distance km", value_type: "number" },
-        ],
-        rows: [
-          {
-            name: "Минск",
-            longitude: 27.5667,
-            lat: 53.9006,
-            distance_km: 1.25,
-          },
-          // A table built from a CSV carries its numbers as text.
-          {
-            name: "Кальцін",
-            longitude: "27.5",
-            lat: "53.5",
-            distance_km: null,
-          },
-          { name: "Nowhere" },
-          { name: "Off the map", longitude: 999, lat: 53.5 },
-        ],
-      },
-      "lookup table",
-    );
+describe("parsePlaceCandidatesPayload", () => {
+  it("reads each candidate's id, label, point, and distance by name", () => {
+    const pins = parsePlaceCandidatesPayload({
+      source: "GeoNames",
+      query: "Минск",
+      near: { lon: 27.5, lat: 53.9 },
+      candidates: [
+        {
+          id: "625144",
+          label: "Мінск",
+          lon: 27.5667,
+          lat: 53.9006,
+          distance_km: 4.6,
+          matched_by: ["name", "near"],
+          detail: "Minsk City, Belarus",
+          attributes: {},
+        },
+        {
+          id: "629634",
+          label: "Мінск Грушаўка",
+          lon: 27.5,
+          lat: 53.88,
+          distance_km: null,
+          matched_by: ["name"],
+          detail: null,
+          attributes: {},
+        },
+      ],
+    });
 
     expect(pins).toEqual([
       {
-        id: "lookup table-1",
-        label: "Минск",
-        source: "lookup table",
+        id: "625144",
+        label: "Мінск",
+        source: "GeoNames",
         lon: 27.5667,
         lat: 53.9006,
-        distanceKm: 1.25,
+        distanceKm: 4.6,
       },
       {
-        id: "lookup table-2",
-        label: "Кальцін",
-        source: "lookup table",
+        id: "629634",
+        label: "Мінск Грушаўка",
+        source: "GeoNames",
         lon: 27.5,
-        lat: 53.5,
+        lat: 53.88,
         distanceKm: null,
       },
     ]);
   });
 
-  it("reads a table's column titles when its ids are opaque", () => {
-    const pins = parseLiveGeoCandidatesPayload(
-      {
-        columns: [
-          { id: "c0", title: "Назва", value_type: "string" },
-          { id: "c1", title: "lng", value_type: "number" },
-          { id: "c2", title: "latitude", value_type: "number" },
-        ],
-        rows: [{ c0: "Талачын", c1: 28.18, c2: 53.81 }],
-      },
-      "geocoder",
-    );
-    expect(pins).toEqual([
-      {
-        id: "geocoder-1",
-        label: "28.1800, 53.8100",
-        source: "geocoder",
-        lon: 28.18,
-        lat: 53.81,
-        distanceKm: null,
-      },
-    ]);
+  it("skips a candidate missing its id, label, or a placeable point", () => {
+    const pins = parsePlaceCandidatesPayload({
+      source: "GeoNames",
+      candidates: [
+        { label: "No id", lon: 27, lat: 53 },
+        { id: "1", lon: 27, lat: 53 },
+        { id: "2", label: "Text coordinates", lon: "27", lat: "53" },
+        { id: "3", label: "Off the map", lon: 400, lat: 53 },
+        { id: "4", label: "Kept", lon: 27, lat: 53 },
+      ],
+    });
+    expect(pins.map((pin) => pin.id)).toEqual(["4"]);
   });
 
-  it("refuses a table whose columns name no coordinates", () => {
+  it("does not read a table or a feature collection as candidates", () => {
     expect(
-      parseLiveGeoCandidatesPayload(
-        { columns: [{ id: "name", title: "Name" }], rows: [{ name: "x" }] },
-        "table",
-      ),
+      parsePlaceCandidatesPayload({
+        columns: [{ id: "lon" }, { id: "lat" }, { id: "name" }],
+        rows: [{ lon: 27, lat: 53, name: "Мінск" }],
+      }),
     ).toEqual([]);
-  });
-
-  it("turns point features into pins and leaves the rest off the map", () => {
-    const pins = parseLiveGeoCandidatesPayload(
-      {
+    expect(
+      parsePlaceCandidatesPayload({
         type: "FeatureCollection",
         features: [
           {
             type: "Feature",
-            id: "row-9",
-            properties: { name: "Круглое", distance_km: 3.5 },
-            geometry: { type: "Point", coordinates: [30.62, 53.95] },
+            properties: { name: "Мінск" },
+            geometry: { type: "Point", coordinates: [27, 53] },
           },
-          {
-            type: "Feature",
-            properties: { candidateId: "cn-2", label: "Сква́р" },
-            geometry: { type: "Point", coordinates: [30.7, 53.96] },
-          },
-          {
-            type: "Feature",
-            properties: {},
-            geometry: {
-              type: "LineString",
-              coordinates: [
-                [0, 0],
-                [1, 1],
-              ],
-            },
-          },
-          {
-            type: "Feature",
-            properties: { name: "Off the map" },
-            geometry: { type: "Point", coordinates: [400, 53.9] },
-          },
-          { geometry: { type: "Point", coordinates: [30.8, 53.97] } },
         ],
-      },
-      "geo lookup",
-    );
-
-    expect(pins).toEqual([
-      {
-        id: "row-9",
-        label: "Круглое",
-        source: "geo lookup",
-        lon: 30.62,
-        lat: 53.95,
-        distanceKm: 3.5,
-      },
-      {
-        id: "cn-2",
-        label: "Сква́р",
-        source: "geo lookup",
-        lon: 30.7,
-        lat: 53.96,
-        distanceKm: null,
-      },
-      {
-        id: "geo lookup-5",
-        label: "Candidate 5",
-        source: "geo lookup",
-        lon: 30.8,
-        lat: 53.97,
-        distanceKm: null,
-      },
-    ]);
-  });
-
-  it("answers nothing for a payload that is neither shape", () => {
-    expect(parseLiveGeoCandidatesPayload(null, "x")).toEqual([]);
-    expect(parseLiveGeoCandidatesPayload("a string", "x")).toEqual([]);
-    expect(parseLiveGeoCandidatesPayload({ value: "Мінск" }, "x")).toEqual([]);
+      }),
+    ).toEqual([]);
+    expect(parsePlaceCandidatesPayload(null)).toEqual([]);
+    expect(parsePlaceCandidatesPayload("a string")).toEqual([]);
   });
 });
 
@@ -821,7 +752,7 @@ describe("useLiveNodeTool", () => {
           },
         ],
         call_path: [],
-        config_overrides: { lon: 27.5667, lat: 53.9006, radius_km: 25 },
+        config_overrides: {},
       },
     ]);
 
@@ -836,6 +767,46 @@ describe("useLiveNodeTool", () => {
     });
     expect(onResult).toHaveBeenCalledTimes(1);
     expect(onResult).toHaveBeenCalledWith(view.current.result);
+  });
+
+  it("writes the record's pin as a geo.point for the node's point input", async () => {
+    api.callNodeTool.mockResolvedValue(response({ places: ref("out-1") }));
+    const view = mount(
+      input({
+        nodes: [lookup],
+        selection: geoQuery({ lon: 27.5667, lat: 53.9006 }),
+      }),
+    );
+
+    start(view, toolAt(view, 0));
+    await flush();
+
+    expect(api.createArtifact).toHaveBeenNthCalledWith(
+      2,
+      "ws-1",
+      {
+        artifact_type: "geo.point",
+        schema_version: 1,
+        payload: { lon: 27.5667, lat: 53.9006 },
+      },
+      expect.any(AbortSignal),
+    );
+    expect(bodyOf(api.callNodeTool.mock.calls[0])).toEqual({
+      arguments: [
+        {
+          to_port: "query",
+          value: createdRef("eph-1", "scalar.text"),
+          conversion_path: [],
+        },
+        {
+          to_port: "near",
+          value: createdRef("eph-2", "geo.point"),
+          conversion_path: [],
+        },
+      ],
+      call_path: [],
+      config_overrides: {},
+    });
   });
 
   it("sends the stored TIFF and the drawn regions together", async () => {

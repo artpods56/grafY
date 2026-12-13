@@ -224,196 +224,36 @@ export function parseRecognizedReadingsPayload(
   return readings;
 }
 
-const LONGITUDE_COLUMNS = ["lon", "longitude", "lng", "long", "x"];
-const LATITUDE_COLUMNS = ["lat", "latitude", "y"];
-const LABEL_COLUMNS = [
-  "name",
-  "toponym",
-  "label",
-  "title",
-  "place",
-  "name_local",
-];
-const ID_COLUMNS = ["geoname_id", "candidate_id", "id"];
-const DISTANCE_COLUMNS = ["distance_km", "distance"];
-
-function normalizedKey(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, "_");
-}
-
-/** Index of the first column whose id or title `names` lists, else -1. */
-function findColumn(
-  columns: readonly Record<string, unknown>[],
-  names: readonly string[],
-): number {
-  for (const name of names) {
-    for (let position = 0; position < columns.length; position += 1) {
-      const column = columns[position];
-      if (!column) continue;
-      const id = column.id;
-      const title = column.title;
-      if (typeof id === "string" && normalizedKey(id) === name) return position;
-      if (typeof title === "string" && normalizedKey(title) === name) {
-        return position;
-      }
-    }
-  }
-  return -1;
-}
-
-function columnKey(
-  columns: readonly Record<string, unknown>[],
-  position: number,
-): string | null {
-  const column = columns[position];
-  const id = column?.id;
-  return typeof id === "string" ? id : null;
-}
-
-/** A coordinate the map can place: a number, or a numeric string from a cell. */
-function coordinateOf(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed.replace(",", "."));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function placeable(lon: number, lat: number): boolean {
-  return lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90;
-}
-
-function cellText(value: unknown): string | null {
-  if (typeof value === "string") return value.trim() || null;
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return null;
-}
-
-function pinIdentity(
-  row: Readonly<Record<string, unknown>>,
-  idKey: string | null,
-  sourceLabel: string,
-  ordinal: number,
-): string {
-  const named = idKey ? cellText(row[idKey]) : null;
-  return named ?? `${sourceLabel}-${ordinal}`;
-}
-
-/** A `table.data@1` lookup result: coordinate columns turned into pins. */
-function candidatesFromTable(
-  payload: Record<string, unknown>,
-  sourceLabel: string,
+/**
+ * Lookup pins for `GeoMapPreview`'s `grafy-edit-overlay`, read from a
+ * `geo.place_candidates@1` payload: `{source, candidates: [{id, label, lon,
+ * lat, distance_km}]}`. Every field is named by the type, so nothing here
+ * guesses which column holds a coordinate or a name. A candidate missing its
+ * id, label, or a placeable point is skipped, and anything that is not that
+ * shape gives no pins.
+ */
+export function parsePlaceCandidatesPayload(
+  payload: unknown,
 ): GeoMapCandidatePin[] {
-  if (!Array.isArray(payload.rows)) return [];
-  const columns = (
-    Array.isArray(payload.columns) ? payload.columns : []
-  ).filter((column): column is Record<string, unknown> => isRecord(column));
-  const lonKey = columnKey(columns, findColumn(columns, LONGITUDE_COLUMNS));
-  const latKey = columnKey(columns, findColumn(columns, LATITUDE_COLUMNS));
-  if (!lonKey || !latKey) return [];
-  const labelKey = columnKey(columns, findColumn(columns, LABEL_COLUMNS));
-  const idKey = columnKey(columns, findColumn(columns, ID_COLUMNS));
-  const distanceKey = columnKey(columns, findColumn(columns, DISTANCE_COLUMNS));
-
+  if (!isRecord(payload) || !Array.isArray(payload.candidates)) return [];
+  const source = typeof payload.source === "string" ? payload.source : "";
   const pins: GeoMapCandidatePin[] = [];
-  for (let ordinal = 0; ordinal < payload.rows.length; ordinal += 1) {
-    const row = payload.rows[ordinal];
-    if (!isRecord(row)) continue;
-    const lon = coordinateOf(row[lonKey]);
-    const lat = coordinateOf(row[latKey]);
-    if (lon === null || lat === null || !placeable(lon, lat)) continue;
-    const position = `${lon.toFixed(4)}, ${lat.toFixed(4)}`;
-    const label = (labelKey ? cellText(row[labelKey]) : null) ?? position;
-    const distance = distanceKey ? coordinateOf(row[distanceKey]) : null;
-    pins.push({
-      id: pinIdentity(row, idKey, sourceLabel, ordinal + 1),
-      label,
-      source: sourceLabel,
-      lon,
-      lat,
-      distanceKm: distance,
-    });
-  }
-  return pins;
-}
-
-const POINT_LABEL_KEYS = [
-  "name",
-  "toponym",
-  "label",
-  "title",
-  "display_name",
-  "candidateId",
-];
-
-function featureLabel(
-  properties: Record<string, unknown>,
-  index: number,
-): string {
-  for (const key of POINT_LABEL_KEYS) {
-    const text = cellText(properties[key]);
-    if (text) return text;
-  }
-  return `Candidate ${index + 1}`;
-}
-
-/** A `geo.feature_collection@1`: every `Point` feature becomes a pin. */
-function candidatesFromFeatures(
-  payload: Record<string, unknown>,
-  sourceLabel: string,
-): GeoMapCandidatePin[] {
-  if (!Array.isArray(payload.features)) return [];
-  const pins: GeoMapCandidatePin[] = [];
-  for (let index = 0; index < payload.features.length; index += 1) {
-    const feature = payload.features[index];
-    if (!isRecord(feature)) continue;
-    const geometry = feature.geometry;
-    if (!isRecord(geometry) || geometry.type !== "Point") continue;
-    const coordinates = geometry.coordinates;
-    if (!Array.isArray(coordinates) || coordinates.length < 2) continue;
-    const lon = coordinateOf(coordinates[0]);
-    const lat = coordinateOf(coordinates[1]);
-    if (lon === null || lat === null || !placeable(lon, lat)) continue;
-    const properties = isRecord(feature.properties) ? feature.properties : {};
-    const id =
-      cellText(feature.id) ??
-      cellText(properties.candidateId) ??
-      `${sourceLabel}-${index + 1}`;
+  for (const candidate of payload.candidates) {
+    if (!isRecord(candidate)) continue;
+    const { id, label, lon, lat, distance_km: distance } = candidate;
+    if (typeof id !== "string" || typeof label !== "string") continue;
+    if (typeof lon !== "number" || lon < -180 || lon > 180) continue;
+    if (typeof lat !== "number" || lat < -90 || lat > 90) continue;
     pins.push({
       id,
-      label: featureLabel(properties, index),
-      source: sourceLabel,
+      label,
+      source,
       lon,
       lat,
-      distanceKm: coordinateOf(properties.distance_km),
+      distanceKm: typeof distance === "number" ? distance : null,
     });
   }
   return pins;
-}
-
-/**
- * Temporary lookup pins for `GeoMapPreview`'s `grafy-edit-overlay`, from either
- * shape a geo lookup answers with: a `table.data@1` grid whose coordinate
- * columns are found by name, or a `geo.feature_collection@1` of points.
- *
- * `sourceLabel` names the artifact the pins came from, so two lookups on one
- * map stay tellable apart. A row or feature with no placeable point is skipped.
- */
-export function parseLiveGeoCandidatesPayload(
-  payload: unknown,
-  sourceLabel: string,
-): GeoMapCandidatePin[] {
-  if (!isRecord(payload)) return [];
-  if (Array.isArray(payload.features)) {
-    return candidatesFromFeatures(payload, sourceLabel);
-  }
-  return candidatesFromTable(payload, sourceLabel);
 }
 
 /** Everything the pane sees about this scope's live calls. */

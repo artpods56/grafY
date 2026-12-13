@@ -624,15 +624,11 @@ const lookupStep = {
   position: { x: 0, y: 0 },
   data: createWorkflowNodeData(
     nodeSpecFixture({
-      operator_id: "geo.names_lookup",
+      operator_id: "gis.geonames.lookup",
       title: "Place-name lookup",
       config_schema: {
         type: "object",
-        properties: {
-          lon: { type: "number" },
-          lat: { type: "number" },
-          radius_km: { type: "number" },
-        },
+        properties: { radius_km: { type: "number" } },
       },
       inputs: [
         artifactPortFixture({
@@ -641,13 +637,19 @@ const lookupStep = {
           required: true,
           artifact_type: { id: "scalar.text", schema_version: 1 },
         }),
+        artifactPortFixture({
+          name: "near",
+          direction: "input",
+          required: false,
+          artifact_type: { id: "geo.point", schema_version: 1 },
+        }),
       ],
       outputs: [
         artifactPortFixture({
           name: "matches",
           direction: "output",
           required: false,
-          artifact_type: { id: "table.data", schema_version: 1 },
+          artifact_type: { id: "geo.place_candidates", schema_version: 1 },
         }),
       ],
     }),
@@ -672,23 +674,13 @@ const liveGraph: PaneLiveToolGraph = {
 };
 
 const lookupPayload = {
-  columns: [
-    { id: "geoname_id", title: "id", value_type: "text" },
-    { id: "name", title: "Name", value_type: "text" },
-    { id: "lon", title: "Longitude", value_type: "number" },
-    { id: "lat", title: "Latitude", value_type: "number" },
-    { id: "distance_km", title: "Distance", value_type: "number" },
-  ],
-  rows: [
-    {
-      geoname_id: "g1",
-      name: "Mahilow",
-      lon: 30.33,
-      lat: 53.9,
-      distance_km: 12,
-    },
-    { geoname_id: "g2", name: "Nowhere", lon: null, lat: null },
-    { geoname_id: "g3", name: "Babruysk", lon: 29.68, lat: 53.14 },
+  source: "GeoNames",
+  query: "Alpha",
+  near: { lon: 1, lat: 2 },
+  candidates: [
+    { id: "g1", label: "Mahilow", lon: 30.33, lat: 53.9, distance_km: 12 },
+    { id: "g2", label: "Nowhere", lon: null, lat: null },
+    { id: "g3", label: "Babruysk", lon: 29.68, lat: 53.14, distance_km: null },
   ],
 };
 
@@ -703,7 +695,12 @@ function mockLookup() {
   );
   api.callNodeTool.mockResolvedValue({
     fingerprint: "fp-lookup",
-    outputs: { matches: artifact("lookup-1") },
+    outputs: {
+      matches: {
+        ...artifact("lookup-1"),
+        artifact_type: "geo.place_candidates",
+      },
+    },
   });
 }
 
@@ -739,7 +736,7 @@ describe("DecisionQueueBridge lookup", () => {
     expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
   });
 
-  it("runs the lookup without sending radius_km", async () => {
+  it("sends the record's name and pin as typed inputs, with no config", async () => {
     mockLookup();
     const { container } = mount({ liveGraph });
     await settle(() => tableRows(container).length === 2);
@@ -747,12 +744,22 @@ describe("DecisionQueueBridge lookup", () => {
     await runLookup(container, "step-lookup");
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
+    const written = api.createArtifact.mock.calls.map((call) => call[1]);
+    expect(written).toEqual([
+      expect.objectContaining({
+        artifact_type: "scalar.text",
+        payload: { value: "Alpha" },
+      }),
+      expect.objectContaining({
+        artifact_type: "geo.point",
+        payload: { lon: 1, lat: 2 },
+      }),
+    ]);
     const [, , , , body] = api.callNodeTool.mock.calls[0] ?? [];
     expect(body).toMatchObject({
-      arguments: [{ to_port: "query", value: { artifact_id: "dec-new" } }],
-      config_overrides: { lon: 1, lat: 2 },
+      arguments: [{ to_port: "query" }, { to_port: "near" }],
+      config_overrides: {},
     });
-    expect(body?.config_overrides).not.toHaveProperty("radius_km");
   });
 
   it("shows what it found and uses the first match as the pin", async () => {
