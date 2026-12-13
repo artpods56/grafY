@@ -375,3 +375,79 @@ describe("defaultSavedViewTitle", () => {
     ).toBe("Scan 12");
   });
 });
+
+describe("live-tool pane source", () => {
+  const LIVE = { kind: "live-tool", nodeId: "geonames" } as const;
+
+  function liveView(): StageView {
+    return pairView({
+      panes: {
+        pa: { id: "pa", source: LIVE },
+        pb: { id: "pb", source: MAP },
+      },
+    });
+  }
+
+  it("saves as a live-tool wire source and reopens as a live-tool pane", () => {
+    const saved = stageViewToPresentation(liveView(), "Live", {
+      id: "view-live",
+    });
+    if (!saved) throw new Error("expected a saved view");
+    expect(saved.panes[0]?.source).toEqual({
+      kind: "live-tool",
+      node_id: "geonames",
+    });
+    const { view, syncModes } = presentationToStageView(saved);
+    expect(view.panes.pa?.source).toEqual(LIVE);
+    expect(syncModes).toEqual({});
+    expect(canSaveStageView(liveView())).toBe(true);
+  });
+
+  it("is clean after a round trip and dirty when the pinned step changes", () => {
+    const saved = stageViewToPresentation(liveView(), "Live", {
+      id: "view-live",
+    });
+    if (!saved) throw new Error("expected a saved view");
+    const reopened = presentationToStageView(saved);
+    expect(
+      savedViewHasUnsavedChanges(saved, reopened.view, reopened.syncModes),
+    ).toBe(false);
+    const repinned: StageView = {
+      ...reopened.view,
+      panes: {
+        ...reopened.view.panes,
+        pa: { id: "pa", source: { kind: "live-tool", nodeId: "other" } },
+      },
+    };
+    expect(
+      savedViewHasUnsavedChanges(saved, repinned, reopened.syncModes),
+    ).toBe(true);
+    // A live-tool pane is not a node pane on the same step.
+    const asNode: StageView = {
+      ...reopened.view,
+      panes: {
+        ...reopened.view.panes,
+        pa: { id: "pa", source: { kind: "node", nodeId: "geonames" } },
+      },
+    };
+    expect(savedViewHasUnsavedChanges(saved, asNode, reopened.syncModes)).toBe(
+      true,
+    );
+  });
+
+  it("names the view after the live-tool option's label", () => {
+    const options: PaneSourceOption[] = [
+      ...OPTIONS,
+      {
+        id: "live-tool:geonames",
+        group: "steps",
+        mark: { kind: "decisions" },
+        label: "Search GeoNames",
+        source: LIVE,
+      },
+    ];
+    expect(defaultSavedViewTitle(liveView(), options, [])).toBe(
+      "Search GeoNames + Compose map",
+    );
+  });
+});

@@ -44,6 +44,12 @@ export type PaneSource =
   | { readonly kind: "node"; readonly nodeId: string }
   | { readonly kind: "review-slot"; readonly role: "source" | "output" }
   | { readonly kind: "decision-queue"; readonly nodeId: string }
+  /**
+   * A pinned live tool: the step whose tool call follows the active record,
+   * shown as its current result. Like `node` and `decision-queue`, it names a
+   * step, so removing that step closes the pane.
+   */
+  | { readonly kind: "live-tool"; readonly nodeId: string }
   /** The Graph as an interactive data-flow map that drives the other panes. */
   | { readonly kind: "flow" }
   | {

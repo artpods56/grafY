@@ -271,6 +271,8 @@ function savedSource(source: PaneSource): SavedPaneSource | null {
       return { kind: "node", node_id: source.nodeId };
     case "decision-queue":
       return { kind: "decision-queue", node_id: source.nodeId };
+    case "live-tool":
+      return { kind: "live-tool", node_id: source.nodeId };
     case "review-slot":
       return { kind: "review-slot", role: source.role };
     case "flow":
@@ -295,6 +297,8 @@ function stageSource(source: SavedPaneSource): PaneSource {
       return { kind: "node", nodeId: source.node_id };
     case "decision-queue":
       return { kind: "decision-queue", nodeId: source.node_id };
+    case "live-tool":
+      return { kind: "live-tool", nodeId: source.node_id };
     case "review-slot":
       return { kind: "review-slot", role: source.role };
     case "flow":
@@ -391,6 +395,7 @@ function canonicalSource(source: SavedPaneSource): unknown[] {
       return [source.kind, source.card_id];
     case "node":
     case "decision-queue":
+    case "live-tool":
       return [source.kind, source.node_id];
     case "review-slot":
       return [source.kind, source.role];

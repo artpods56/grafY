@@ -118,6 +118,12 @@ describe("stage layout helpers", () => {
     expect(
       isSourceValid({ kind: "review-slot", role: "source" }, nodes, cards),
     ).toBe(true);
+    expect(
+      isSourceValid({ kind: "live-tool", nodeId: "n" }, nodes, cards),
+    ).toBe(true);
+    expect(
+      isSourceValid({ kind: "live-tool", nodeId: "gone" }, nodes, cards),
+    ).toBe(false);
   });
 });
 
@@ -499,6 +505,38 @@ describe("reduceStage", () => {
     expect(next.activePaneId).toBe("p1");
     expect(pruned.effects).toEqual([{ kind: "sync_url", view: next }]);
     expect(pruned.state.lastView).toBeNull();
+  });
+
+  it("drops a live-tool pane with its step, like a node pane", () => {
+    const paired = run(INITIAL_STAGE_STATE, {
+      kind: "open_pair",
+      first: card("a"),
+      second: { kind: "live-tool", nodeId: "tool" },
+      paneIds: ["p0", "p1"],
+      splitId: "s0",
+      viewId: "v",
+    }).state;
+    const pruned = run(paired, {
+      kind: "prune_missing",
+      knownNodeIds: new Set<string>(),
+      knownCardIds: new Set(["a"]),
+    });
+    const next = viewOf(pruned.state);
+    expect(listLeafPaneIds(next.root)).toEqual(["p0"]);
+    expect(next.panes.p1).toBeUndefined();
+
+    const only = run(INITIAL_STAGE_STATE, {
+      kind: "open_single",
+      source: { kind: "live-tool", nodeId: "tool" },
+      paneId: "p0",
+      viewId: "v",
+    }).state;
+    const emptied = run(only, {
+      kind: "prune_missing",
+      knownNodeIds: new Set<string>(),
+      knownCardIds: new Set<string>(),
+    });
+    expect(emptied.state.view).toBeNull();
   });
 
   it("closes an emptied stage without remembering it", () => {

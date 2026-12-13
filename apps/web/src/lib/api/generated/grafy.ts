@@ -3940,7 +3940,7 @@ export interface components {
             /** Mode */
             readonly mode?: string | null;
             /** Source */
-            readonly source: components["schemas"]["GraphPresentationViewPaneSourceOutput"] | components["schemas"]["GraphPresentationViewPaneSourceCard"] | components["schemas"]["GraphPresentationViewPaneSourceNode"] | components["schemas"]["GraphPresentationViewPaneSourceDecisionQueue"] | components["schemas"]["GraphPresentationViewPaneSourceReviewSlot"] | components["schemas"]["GraphPresentationViewPaneSourceFlow"];
+            readonly source: components["schemas"]["GraphPresentationViewPaneSourceOutput"] | components["schemas"]["GraphPresentationViewPaneSourceCard"] | components["schemas"]["GraphPresentationViewPaneSourceNode"] | components["schemas"]["GraphPresentationViewPaneSourceDecisionQueue"] | components["schemas"]["GraphPresentationViewPaneSourceLiveTool"] | components["schemas"]["GraphPresentationViewPaneSourceReviewSlot"] | components["schemas"]["GraphPresentationViewPaneSourceFlow"];
             /** Sync Mode */
             readonly sync_mode?: ("follow" | "filter" | "off") | null;
         };
@@ -3971,6 +3971,16 @@ export interface components {
              * @enum {string}
              */
             readonly kind: "flow";
+        };
+        /** GraphPresentationViewPaneSourceLiveTool */
+        readonly GraphPresentationViewPaneSourceLiveTool: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "live-tool";
+            /** Node Id */
+            readonly node_id: string;
         };
         /** GraphPresentationViewPaneSourceNode */
         readonly GraphPresentationViewPaneSourceNode: {

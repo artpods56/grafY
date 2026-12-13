@@ -302,6 +302,8 @@ function encodePaneSource(source: PaneSource): string {
       return `artifact:${encodePart(source.ref.artifact_id)}:${encodePart(source.ref.artifact_type)}:${encodePart(String(source.ref.schema_version))}`;
     case "decision-queue":
       return `decision-queue:${encodePart(source.nodeId)}`;
+    case "live-tool":
+      return `live-tool:${encodePart(source.nodeId)}`;
     case "review-slot":
       return `review-slot:${source.role}`;
     case "flow":
@@ -358,6 +360,9 @@ function decodePaneSource(token: string): PaneSource | null {
   }
   if (kind === "decision-queue" && fields.length === 1 && first) {
     return { kind: "decision-queue", nodeId: first };
+  }
+  if (kind === "live-tool" && fields.length === 1 && first) {
+    return { kind: "live-tool", nodeId: first };
   }
   if (
     kind === "review-slot" &&

@@ -199,6 +199,32 @@ describe("parseStageUrl", () => {
     expect(review?.coordinator).toMatchObject({ kind: "sequence-review" });
   });
 
+  it("round-trips a live-tool pane, colons in the node id included", () => {
+    // `set` encodes the value again, so %3A survives until the pane token is
+    // split on its own colons; the string constructor would decode it early.
+    const query = new URLSearchParams();
+    query.set("pane", "live-tool:t%3A1,card:m1");
+    const pair = parseStageUrl(query);
+    expect(pair?.panes.p0?.source).toEqual({
+      kind: "live-tool",
+      nodeId: "t:1",
+    });
+    // A live tool is not a coordinator: nothing drives the other panes.
+    expect(pair?.coordinator).toBeNull();
+    expect(serializeStageUrl(pair).pane).toBe("live-tool:t%3A1,card:m1");
+    expect(parseApplied(apply(START, pair))).toEqual(pair);
+  });
+
+  it("drops a malformed live-tool token instead of half-parsing it", () => {
+    const view = parseStageUrl(
+      params("pane=live-tool:,live-tool:a:b,live-tool:t1,node:n"),
+    );
+    expect(view?.panes.p0?.source).toEqual({ kind: "live-tool", nodeId: "t1" });
+    expect(view?.panes.p1?.source).toEqual({ kind: "node", nodeId: "n" });
+    expect(view?.panes.p2).toBeUndefined();
+    expect(serializeStageUrl(view).pane).toBe("live-tool:t1,node:n");
+  });
+
   it("opens sequence review, pages, compare, history, and an extra pane", () => {
     const search =
       "review=n&output=text&item=3&compare=previous&history=h&extra=card:c";
