@@ -25,7 +25,9 @@ from grafy_core.domain.collaboration import (
     sanitize_document_for_portable_transfer,
 )
 from grafy_core.domain.graph_documents import (
+    GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH,
     GRAPH_PRESENTATION_VIEW_MAX_PANES,
+    GRAPH_PRESENTATION_VIEW_VISIBLE_COLUMNS_MAX_COUNT,
     GRAPH_PRESENTATION_VIEWS_MAX_COUNT,
     GraphAnnotationLayout,
     GraphDocument,
@@ -928,3 +930,122 @@ def test_cross_workspace_copy_keeps_live_tool_panes() -> None:
         copied.presentation.views[0].panes[0].source,
         GraphPresentationViewPaneSourceLiveTool,
     )
+
+
+def _columns_pane(
+    pane_id: str,
+    visible_columns: tuple[str, ...] | None,
+) -> GraphPresentationViewPane:
+    return GraphPresentationViewPane(
+        id=f"pane-{pane_id}",
+        source=GraphPresentationViewPaneSourceReviewSlot(role="output"),
+        visible_columns=visible_columns,
+    )
+
+
+def test_visible_columns_round_trip_in_order() -> None:
+    columns = ("ocr_text", "score", "match_id", "status")
+    pane = _columns_pane("a", columns)
+    assert pane.visible_columns == columns
+    view = _view("cols", "Columns", root=_leaf("a"), panes=(pane,))
+    document = GraphPresentationDocument(views=(view,))
+
+    round_tripped = GraphPresentationDocument.model_validate_json(
+        document.model_dump_json()
+    )
+
+    assert round_tripped == document
+    assert round_tripped.views[0].panes[0].visible_columns == columns
+    # The stored JSON keeps the element order, not a set's.
+    dumped = document.model_dump(mode="json")
+    assert dumped["views"][0]["panes"][0]["visible_columns"] == list(columns)
+
+
+def test_visible_columns_default_to_none_and_stay_there() -> None:
+    pane = _pane("a", GraphPresentationViewPaneSourceReviewSlot(role="output"))
+    assert pane.visible_columns is None
+
+    # A saved view written before the field existed deserializes with None.
+    legacy = GraphPresentationViewPane.model_validate(
+        {"id": "pane-a", "source": {"kind": "review-slot", "role": "output"}}
+    )
+    assert legacy.visible_columns is None
+    legacy_json = GraphPresentationViewPane.model_validate_json(
+        '{"id": "pane-a", "source": {"kind": "review-slot", "role": "output"}}'
+    )
+    assert legacy_json.visible_columns is None
+
+
+def test_visible_columns_empty_sequence_normalizes_to_none() -> None:
+    assert _columns_pane("a", ()).visible_columns is None
+    # An explicit empty sequence in stored JSON normalizes the same way.
+    base_payload: dict[str, object] = {
+        "id": "pane-a",
+        "source": {"kind": "review-slot", "role": "output"},
+    }
+    empties: tuple[object, ...] = ([], ())
+    for empty in empties:
+        pane = GraphPresentationViewPane.model_validate(
+            {**base_payload, "visible_columns": empty}
+        )
+        assert pane.visible_columns is None
+
+
+def test_visible_columns_reject_duplicates() -> None:
+    with pytest.raises(ValidationError, match="must not repeat a column id"):
+        _columns_pane("a", ("score", "ocr_text", "score"))
+    # Stripping happens per element, so a padded repeat is still a duplicate.
+    with pytest.raises(ValidationError, match="must not repeat a column id"):
+        _columns_pane("a", ("score", " score "))
+
+
+def test_visible_columns_reject_blank_and_overlong_ids() -> None:
+    with pytest.raises(ValidationError, match="visible_columns"):
+        _columns_pane("a", ("ok", "   "))
+    with pytest.raises(ValidationError, match="visible_columns"):
+        _columns_pane(
+            "a", ("x" * (GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH + 1),)
+        )
+    longest = "x" * GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH
+    ok = _columns_pane("a", (longest,))
+    assert ok.visible_columns == (longest,)
+
+
+def test_visible_columns_enforce_the_count_ceiling() -> None:
+    count = GRAPH_PRESENTATION_VIEW_VISIBLE_COLUMNS_MAX_COUNT
+    at_ceiling = _columns_pane("a", tuple(f"col-{index}" for index in range(count)))
+    assert at_ceiling.visible_columns is not None
+    assert len(at_ceiling.visible_columns) == count
+
+    with pytest.raises(ValidationError, match="visible_columns"):
+        _columns_pane("a", tuple(f"col-{index}" for index in range(count + 1)))
+
+
+def test_portable_transfer_and_cross_workspace_copy_keep_visible_columns() -> None:
+    card = _viewer("artifact-viewer-card", artifact_ref=_artifact_ref())
+    view = _view(
+        "cols-mixed",
+        "Columns everywhere",
+        root=_split("1", _leaf("a"), _leaf("b")),
+        panes=(
+            _columns_pane("a", ("ocr_text", "score", "match_id")),
+            _card_pane("b", "artifact-viewer-card"),
+        ),
+    )
+    document = GraphDocument(
+        nodes=(_node("reader"),),
+        presentation=GraphPresentationDocument(
+            viewers=(card,),
+            views=(view,),
+        ),
+    )
+
+    sanitized, _summary = sanitize_document_for_portable_transfer(document)
+    kept_view = sanitized.presentation.views[0]
+    assert tuple(pane.id for pane in kept_view.panes) == ("pane-a",)
+    assert kept_view.panes[0].visible_columns == ("ocr_text", "score", "match_id")
+
+    copied = sanitize_document_for_cross_workspace_copy(document)
+    copied_view = copied.presentation.views[0]
+    assert copied_view.panes[0].visible_columns == ("ocr_text", "score", "match_id")
+    assert copied_view.panes[1].visible_columns is None

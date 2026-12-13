@@ -465,6 +465,9 @@ GRAPH_PRESENTATION_VIEW_MAX_PANES = 8
 GRAPH_PRESENTATION_VIEWS_MAX_COUNT = 20
 GRAPH_PRESENTATION_VIEW_MIN_RATIO = 0.2
 GRAPH_PRESENTATION_VIEW_MAX_RATIO = 0.8
+# Matches the web's MAX_VISIBLE_COLUMN_COUNT.
+GRAPH_PRESENTATION_VIEW_VISIBLE_COLUMNS_MAX_COUNT = 100
+GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH = 255
 
 
 class GraphPresentationViewSplitLeaf(GraphValue):
@@ -558,6 +561,22 @@ class GraphPresentationViewPane(GraphValue):
         default=None, max_length=GRAPH_PRESENTATION_VIEW_MODE_MAX_LENGTH
     )
     sync_mode: GraphPresentationViewSyncMode | None = None
+    # The pane's ordered visible table columns; None means "the renderer's
+    # default", and an explicit empty list normalizes to that same None.
+    visible_columns: tuple[
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH,
+            ),
+        ],
+        ...,
+    ] | None = Field(
+        default=None,
+        max_length=GRAPH_PRESENTATION_VIEW_VISIBLE_COLUMNS_MAX_COUNT,
+    )
 
     @field_validator("mode", mode="before")
     @classmethod
@@ -565,6 +584,21 @@ class GraphPresentationViewPane(GraphValue):
         if isinstance(value, str):
             stripped = value.strip()
             return stripped or None
+        return value
+
+    @field_validator("visible_columns", mode="after")
+    @classmethod
+    def validate_visible_columns(
+        cls, value: tuple[str, ...] | None
+    ) -> tuple[str, ...] | None:
+        if value is None:
+            return None
+        if not value:
+            return None
+        if len(value) != len(set(value)):
+            raise ValueError(
+                "Presentation view pane visible_columns must not repeat a column id"
+            )
         return value
 
 

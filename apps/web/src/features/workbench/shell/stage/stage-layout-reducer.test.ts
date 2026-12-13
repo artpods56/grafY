@@ -618,6 +618,110 @@ describe("reduceStage", () => {
   });
 });
 
+describe("set_pane_columns", () => {
+  it("sets the ordered columns without syncing the URL", () => {
+    const opened = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const set = run(opened, {
+      kind: "set_pane_columns",
+      paneId: "p0",
+      visibleColumns: ["b", "a"],
+    });
+    expect(viewOf(set.state).panes.p0?.visibleColumns).toEqual(["b", "a"]);
+    expect(set.effects).toEqual([]);
+  });
+
+  it("no-ops when the columns are unchanged, the pane is missing, or no Stage is open", () => {
+    const opened = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const set = run(opened, {
+      kind: "set_pane_columns",
+      paneId: "p0",
+      visibleColumns: ["b", "a"],
+    }).state;
+    const same = run(set, {
+      kind: "set_pane_columns",
+      paneId: "p0",
+      visibleColumns: ["b", "a"],
+    });
+    expect(same.state).toBe(set);
+    const reordered = run(set, {
+      kind: "set_pane_columns",
+      paneId: "p0",
+      visibleColumns: ["a", "b"],
+    });
+    expect(viewOf(reordered.state).panes.p0?.visibleColumns).toEqual([
+      "a",
+      "b",
+    ]);
+    const missing = run(set, {
+      kind: "set_pane_columns",
+      paneId: "nope",
+      visibleColumns: ["a"],
+    });
+    expect(missing.state).toBe(set);
+    expect(
+      run(INITIAL_STAGE_STATE, {
+        kind: "set_pane_columns",
+        paneId: "p0",
+        visibleColumns: ["a"],
+      }).state,
+    ).toBe(INITIAL_STAGE_STATE);
+  });
+
+  it("clears the key on null or an empty list, and null on an unset pane is a no-op", () => {
+    const opened = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const fromNull = run(opened, {
+      kind: "set_pane_columns",
+      paneId: "p0",
+      visibleColumns: null,
+    });
+    expect(fromNull.state).toBe(opened);
+
+    const set = run(opened, {
+      kind: "set_pane_columns",
+      paneId: "p0",
+      visibleColumns: ["a"],
+    }).state;
+    for (const clearing of [null, []] as const) {
+      const cleared = run(set, {
+        kind: "set_pane_columns",
+        paneId: "p0",
+        visibleColumns: clearing,
+      });
+      const pane = viewOf(cleared.state).panes.p0;
+      expect(pane?.visibleColumns).toBeUndefined();
+      expect(pane && "visibleColumns" in pane).toBe(false);
+    }
+  });
+
+  it("clears the columns when the pane is swapped to a different source", () => {
+    const opened = run(INITIAL_STAGE_STATE, openSingle()).state;
+    const withColumns = run(opened, {
+      kind: "set_pane_columns",
+      paneId: "p0",
+      visibleColumns: ["a", "b"],
+    }).state;
+    const swapped = run(withColumns, {
+      kind: "set_pane_source",
+      paneId: "p0",
+      source: node("n"),
+    });
+    const pane = viewOf(swapped.state).panes.p0;
+    expect(pane?.source).toEqual(node("n"));
+    expect(pane && "visibleColumns" in pane).toBe(false);
+    expect(swapped.effects).toEqual([
+      { kind: "sync_url", view: viewOf(swapped.state) },
+    ]);
+
+    // Re-setting the same source is a no-op and keeps the columns.
+    const same = run(withColumns, {
+      kind: "set_pane_source",
+      paneId: "p0",
+      source: card("a"),
+    });
+    expect(same.state).toBe(withColumns);
+  });
+});
+
 /** `r(p0,c(p1,p2))`: one pane on the left, two stacked on the right. */
 function threePanes(): StageState {
   const panes = ["p0", "p1", "p2"] as const;

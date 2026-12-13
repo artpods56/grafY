@@ -7,6 +7,7 @@
  */
 
 import type { PaneSyncMode } from "../../artifacts/artifact-interactions";
+import { MAX_VISIBLE_COLUMN_COUNT } from "../../artifacts/artifact-renderers/table/constants";
 import type { SavedPresentationView } from "../../artifacts/saved-views";
 import { createUuid } from "../../authoring/uuid";
 import { clampRatio, listLeafPaneIds } from "./stage-layout-reducer";
@@ -79,6 +80,7 @@ export function stageViewToPresentation(
       source,
       mode: savedMode(pane),
       sync_mode: persistableSyncMode(options?.syncModes?.[pane.id]),
+      visible_columns: savedVisibleColumns(pane),
     });
   }
   return {
@@ -102,6 +104,9 @@ export function presentationToStageView(saved: SavedPresentationView): {
       id: pane.id,
       source: stageSource(pane.source),
       ...(pane.mode ? { mode: pane.mode } : {}),
+      ...(pane.visible_columns?.length
+        ? { visibleColumns: pane.visible_columns }
+        : {}),
     };
     if (pane.sync_mode) syncModes[pane.id] = pane.sync_mode;
   }
@@ -128,8 +133,9 @@ export function canSaveStageView(view: StageView | null): boolean {
 
 /**
  * Whether the open Stage differs from the saved view it came from in anything
- * the view stores: layout, sources, modes, sync modes or coordinator. Ratios
- * compare to three places, so a drag that lands where it started is no change.
+ * the view stores: layout, sources, modes, sync modes, pane columns or
+ * coordinator. Ratios compare to three places, so a drag that lands where it
+ * started is no change.
  */
 export function savedViewHasUnsavedChanges(
   saved: SavedPresentationView,
@@ -216,6 +222,27 @@ function savedMode(pane: StagePane): string | null {
   const mode = pane.mode?.trim();
   if (!mode || mode.length > SAVED_VIEW_MODE_MAX_LENGTH) return null;
   return mode;
+}
+
+/**
+ * The pane's columns as the room stores them: trimmed, blanks dropped,
+ * repeats keeping their first position, capped at
+ * {@link MAX_VISIBLE_COLUMN_COUNT}, and null when nothing survives — an
+ * unset or emptied layout saves as the default, not as an empty list.
+ */
+function savedVisibleColumns(pane: StagePane): readonly string[] | null {
+  const columns = pane.visibleColumns;
+  if (!columns?.length) return null;
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const raw of columns) {
+    const column = raw.trim();
+    if (!column || seen.has(column)) continue;
+    seen.add(column);
+    kept.push(column);
+    if (kept.length >= MAX_VISIBLE_COLUMN_COUNT) break;
+  }
+  return kept.length > 0 ? kept : null;
 }
 
 /**
@@ -372,6 +399,7 @@ function canonicalView(view: SavedPresentationView): string {
           canonicalSource(pane.source),
           pane.mode ?? null,
           pane.sync_mode ?? null,
+          pane.visible_columns ?? null,
         ]
       : [paneId, null];
   });

@@ -84,6 +84,11 @@ export interface StagePane {
   readonly id: string;
   readonly source: PaneSource;
   readonly mode?: string | null;
+  /**
+   * The pane's ordered visible table columns, when it shows a table and the
+   * person picked a layout. Absent or null means the renderer's default.
+   */
+  readonly visibleColumns?: readonly string[] | null;
 }
 
 /**
