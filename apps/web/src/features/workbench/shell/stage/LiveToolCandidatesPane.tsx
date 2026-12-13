@@ -18,6 +18,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Button } from "@/components/ui/button";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import type { LiveToolPatch } from "./stage-types";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
 import type {
   PlaceCandidateRow,
@@ -146,7 +147,12 @@ const s = stylex.create({
 /** What the `live-tool` pane draws, built by the review that owns the record. */
 export interface LiveToolPaneModel {
   /** The node the pane pins; a pane pinning another node shows no answer. */
-  readonly toolNodeId: string;
+  readonly toolNodeId: string | null;
+  readonly targetKey?: string;
+  readonly sourceLabel?: string;
+  readonly credentialStatus?: "ready" | "missing" | "unknown";
+  readonly onSearchNow?: () => void;
+  readonly onUpdateSource?: (patch: LiveToolPatch) => void;
   readonly toolTitle: string;
   readonly phase: PinnedLiveToolPhase;
   /** `formatPinnedToolStatusLine` of the state; `""` while idle. */
@@ -205,6 +211,11 @@ export function LiveToolCandidatesPane({
         >
           {statusLine}
         </span>
+        {phase.kind === "idle" && model.onSearchNow ? (
+          <Button variant="ghost" size="xs" onClick={model.onSearchNow}>
+            Search
+          </Button>
+        ) : null}
         {phase.kind === "error" && phase.reason === "failed" ? (
           <Button
             variant="ghost"
@@ -220,7 +231,7 @@ export function LiveToolCandidatesPane({
         {phase.kind === "error" ? (
           <p data-live-tool-detail="" {...stylex.props(s.detail)}>
             {phase.reason === "rate_limit"
-              ? `${phase.message} The next record is searched again once the limit resets.`
+              ? `${phase.message} Try again once the limit resets.`
               : phase.message}
           </p>
         ) : null}

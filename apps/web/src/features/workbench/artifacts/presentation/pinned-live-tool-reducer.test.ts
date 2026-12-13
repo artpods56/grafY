@@ -586,3 +586,23 @@ describe("formatPinnedToolStatusLine", () => {
     );
   });
 });
+
+it("pausing cancels automatic demand, follows selection silently and allows manual search", () => {
+  const stopped = run(
+    loading().state,
+    { type: "set_paused", paused: true },
+    selected("b"),
+  );
+  expect(stopped.effects).toEqual([{ kind: "cancel", requestId: 1 }]);
+  expect(stopped.state.phase.kind).toBe("idle");
+  const manual = run(stopped.state, { type: "searchNow" });
+  expect(invokes(manual.effects)).toMatchObject([{ recordKey: "b" }]);
+  const next = run(manual.state, selected("c"));
+  expect(invokes(next.effects)).toEqual([]);
+  expect(invokes(run(next.state, { type: "retry" }).effects)).toMatchObject([
+    { recordKey: "c" },
+  ]);
+  expect(
+    invokes(run(next.state, { type: "set_paused", paused: false }).effects),
+  ).toMatchObject([{ recordKey: "c" }]);
+});

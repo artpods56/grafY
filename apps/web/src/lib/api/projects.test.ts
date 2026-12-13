@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CollaborativeHead } from "./contract";
 import {
+  callGraphTool,
   cancelRun,
   checkpointProject,
   createProject,
@@ -92,6 +93,31 @@ const head = (overrides: Partial<CollaborativeHead> = {}): CollaborativeHead =>
   }) as unknown as CollaborativeHead;
 
 describe("project HTTP API", () => {
+  it("calls a Graph with inline arguments in the given Workspace and Project", async () => {
+    json({ fingerprint: "fp", outputs: {} });
+    const signal = new AbortController().signal;
+    const body = {
+      arguments: [
+        {
+          to_port: "name",
+          inline: {
+            artifact_type: "scalar.text",
+            schema_version: 1,
+            payload: { value: "Alpha" },
+          },
+          conversion_path: [],
+        },
+      ],
+    };
+    await callGraphTool(WORKSPACE_ID, PROJECT_ID, "atlas/1", body, signal);
+    const [url, init] = lastCall();
+    expect(url).toBe(
+      `/api/v1/workspaces/workspace%2F1/projects/${PROJECT_ID}/graphs/atlas%2F1/call`,
+    );
+    expect(init.method).toBe("POST");
+    expect(init.signal).toBe(signal);
+    expect(bodyOf(init)).toEqual(body);
+  });
   it("creates a Project with its first Graph, naming both", async () => {
     json({ id: PROJECT_ID });
     await createProject(WORKSPACE_ID, {

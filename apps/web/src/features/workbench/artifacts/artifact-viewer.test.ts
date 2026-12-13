@@ -504,6 +504,22 @@ describe("saved views in the presentation", () => {
     expect(presentationFromArtifactViewers(state).views).toEqual([VIEW]);
   });
 
+  it("keeps a sibling tool with a same-named local node and prunes its last explicit map", () => {
+    const source = {
+      kind: "live-tool",
+      graph_id: "atlas",
+      node_id: "step",
+      target_map_pane_ids: ["pa"],
+    } as const;
+    const views = pruneSavedViews(
+      [{ ...VIEW, panes: [VIEW.panes[0]!, { id: "pb", source }] }],
+      { node: (id) => id === "step", card: (id) => id === "card-1" },
+    );
+    expect(views[0]?.panes).toEqual([
+      { id: "pb", source: { ...source, target_map_pane_ids: [] } },
+    ]);
+  });
+
   it("drops a removed card's pane and collapses its split", () => {
     const state = withoutViewer(loaded(), "card-1");
     expect(state.views).toEqual([

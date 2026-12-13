@@ -50,6 +50,8 @@ export interface GeoMapDecidedPin {
 }
 
 export interface GeoMapEditOverlay {
+  /** Reference maps keep editing enabled without following the record. */
+  readonly stationary?: boolean;
   readonly activeKey: string | null;
   readonly toolMode: GeoMapToolMode;
   readonly onToolModeChange: (mode: GeoMapToolMode) => void;
@@ -286,7 +288,7 @@ function framedPins(overlay: GeoMapEditOverlay): GeoMapCandidatePin[] {
  * map frames the new pins; a hover or a pick does not.
  */
 export function editOverlayFocusKey(overlay: GeoMapEditOverlay): string | null {
-  if (!overlay.activeKey) return null;
+  if (overlay.stationary || !overlay.activeKey) return null;
   const lookupIds = (overlay.lookupPins ?? []).map((pin) => pin.id);
   return `${overlay.activeKey}\u0000${lookupIds.join("\u0001")}`;
 }

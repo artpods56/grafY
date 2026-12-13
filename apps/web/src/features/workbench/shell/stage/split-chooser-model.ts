@@ -219,7 +219,7 @@ export function buildSplitChooserSections(
   for (const tool of input.matchingTools) {
     if (!matches(tool.title, tool.engineLabel, tool.operatorId)) continue;
     tools.push({
-      id: `tool:${tool.nodeId}`,
+      id: `tool:${tool.toolKey ?? tool.nodeId}`,
       tool,
       title: tool.title,
       hint: tool.engineLabel,

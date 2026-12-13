@@ -1,3 +1,4 @@
+import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -921,4 +922,60 @@ describe("split_root", () => {
       }).state,
     ).toBe(INITIAL_STAGE_STATE);
   });
+});
+
+it("patches a live binding and keeps results only after its last map closes or is pruned", () => {
+  const opened = run(INITIAL_STAGE_STATE, {
+    kind: "open_pair",
+    first: card("map"),
+    second: { kind: "live-tool", nodeId: "lookup" },
+    paneIds: ["map-1", "tool"],
+    splitId: "s",
+    viewId: "v",
+  }).state;
+  const patch = {
+    graphId: "atlas",
+    nodeId: null,
+    targetMapPaneIds: ["map-1"],
+    paused: true,
+    queryNameColumn: "name",
+    queryLonColumn: "x",
+    queryLatColumn: "y",
+    outputPort: "matches",
+  };
+  const changed = run(opened, {
+    kind: "patch_live_tool_source",
+    paneId: "tool",
+    patch,
+  }).state;
+  expect(viewOf(changed).panes.tool?.source).toEqual({
+    kind: "live-tool",
+    ...patch,
+  });
+  const prune = {
+    kind: "prune_missing",
+    knownNodeIds: new Set<string>(),
+    knownCardIds: new Set<string>(),
+  } as const;
+  for (const action of [
+    { kind: "close_pane", paneId: "map-1" } as const,
+    prune,
+    { ...prune, projectGraphs: [lookupGraph("atlas")] },
+  ]) {
+    expect(viewOf(run(changed, action).state).panes.tool?.source).toEqual({
+      kind: "live-tool",
+      ...patch,
+      targetMapPaneIds: [],
+    });
+  }
+  expect(run(changed, { ...prune, projectGraphs: [] }).state.view).toBeNull();
+  const valid = (nodeId: string) =>
+    isSourceValid(
+      { kind: "live-tool", graphId: "atlas", nodeId },
+      new Set(["local"]),
+      new Set(),
+      [lookupGraph("atlas")],
+    );
+  expect(valid("lookup")).toBe(true);
+  expect(valid("local")).toBe(false);
 });

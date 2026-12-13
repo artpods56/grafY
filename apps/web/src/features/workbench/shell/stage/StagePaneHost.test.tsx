@@ -24,6 +24,8 @@ import {
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 
+import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
+import { liveToolSourceKey } from "./stage-types";
 import type { LiveToolPaneModel } from "./LiveToolCandidatesPane";
 import type { PaneSourceOption } from "./PaneSourcePicker";
 import {
@@ -601,6 +603,46 @@ describe("StagePaneHost", () => {
     // The pane keeps the standard header: picker titled after the step.
     expect(
       container.querySelector("button[aria-label='Transcribe pages']"),
+    ).not.toBeNull();
+  });
+
+  it("renders distinct local and direct Graph answers side by side", () => {
+    const sources = [
+      { kind: "live-tool", nodeId: "step-1" },
+      { kind: "live-tool", graphId: "atlas", nodeId: null },
+    ] as const;
+    const container = mount(
+      <StagePaneProvider
+        value={data({ projectGraphs: [lookupGraph("atlas", ["name"])] })}
+      >
+        {sources.map((source, index) => (
+          <StagePaneHost
+            key={index}
+            pane={{ id: `pane-${index}`, source }}
+            meta={meta()}
+            options={[]}
+            openSources={sources}
+            liveToolPane={{
+              ...liveToolModel("step-1"),
+              toolNodeId: source.nodeId,
+              targetKey: liveToolSourceKey(source),
+              statusLine: `Answer ${index}`,
+            }}
+            onSplit={vi.fn()}
+            onClosePane={vi.fn()}
+            onToggleMaximize={vi.fn()}
+            onSetSource={vi.fn()}
+          />
+        ))}
+      </StagePaneProvider>,
+    );
+    expect(
+      [...container.querySelectorAll("[data-live-tool-status]")].map(
+        (el) => el.textContent,
+      ),
+    ).toEqual(["Answer 0", "Answer 1"]);
+    expect(
+      container.querySelector("button[aria-label='Atlas atlas']"),
     ).not.toBeNull();
   });
 

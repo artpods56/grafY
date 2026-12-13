@@ -18,8 +18,10 @@ import {
   nodeSpecFixture,
   servicePortFixture,
 } from "../../test-fixtures";
+import { lookupGraph } from "./live-tool-fixtures";
 import {
   matchingGraphNodesForSelection,
+  matchingProjectToolsForSelection,
   type PaneSelection,
 } from "./selection-tools";
 
@@ -596,7 +598,7 @@ describe("geo-query", () => {
     ).toEqual([]);
   });
 
-  it("does not offer a text node without a geo.point input, whatever its config fields are named", () => {
+  it("does not offer a text node with no candidate output", () => {
     const named = operator(
       "named",
       nodeSpecFixture({
@@ -622,6 +624,86 @@ describe("geo-query", () => {
         registry(),
       ),
     ).toEqual([]);
+  });
+
+  it("discovers distinct local and sibling tools and prefers each public Graph to its implementation", () => {
+    const graphs = [
+      lookupGraph("open"),
+      lookupGraph("sibling"),
+      lookupGraph("both", ["name", "near"]),
+      lookupGraph("historical", ["name"]),
+      lookupGraph("spatial", ["near"]),
+      lookupGraph("required", ["name", "near"], true),
+    ];
+    const discover = (pin: typeof near | null) =>
+      matchingProjectToolsForSelection(
+        { kind: "geo-query", name: "Alpha", near: pin },
+        { graphId: "open", nodes: [lookup], edges: [] },
+        graphs,
+        { ...registry(), nodes: [lookup.data.spec] },
+      );
+    const tools = discover(near);
+    expect(tools.map((t) => t.toolKey)).toEqual([
+      "node:open:lookup",
+      "node:sibling:lookup",
+      "graph:both",
+      "graph:historical",
+      "graph:spatial",
+      "graph:required",
+    ]);
+    expect(tools[1]?.title).toContain("(Atlas sibling)");
+    expect(tools[2]?.binding.primaryOutputPort).toBe("matches");
+    expect(tools[3]?.binding.ephemeralArtifacts.map((a) => a.toPort)).toEqual([
+      "name",
+    ]);
+    expect(tools[4]?.binding.ephemeralArtifacts.map((a) => a.toPort)).toEqual([
+      "near",
+    ]);
+    const unpinned = discover(null);
+    expect(unpinned.map((t) => t.graphId)).toEqual([
+      "open",
+      "sibling",
+      "both",
+      "historical",
+    ]);
+    expect(
+      unpinned.filter((t) => t.targetKind === "graph").map((t) => t.graphId),
+    ).toEqual(["both", "historical"]);
+    expect(
+      unpinned
+        .find((t) => t.graphId === "both")
+        ?.binding.ephemeralArtifacts.map((a) => a.toPort),
+    ).toEqual(["name"]);
+  });
+
+  it("keeps credential readiness scoped to the node's Graph", () => {
+    const spec = {
+      ...lookup.data.spec,
+      secret_inputs: [
+        {
+          name: "account",
+          title: "Account",
+          config_dependencies: [],
+          provider_kind: "geonames",
+          supports_verification: false,
+        },
+      ],
+    };
+    const tools = matchingProjectToolsForSelection(
+      { kind: "geo-query", name: "Alpha", near },
+      {
+        graphId: "open",
+        nodes: [operator("lookup", spec)],
+        edges: [],
+        secretStatusesByGraph: {
+          open: { lookup: { account: { state: "configured" } } },
+          other: { lookup: { account: { state: "unconfigured" } } },
+        },
+      },
+      [lookupGraph("other", ["name"])],
+      { ...registry(), nodes: [spec] },
+    );
+    expect(tools.map((t) => t.credentialStatus)).toEqual(["ready", "missing"]);
   });
 
   it("does not guess between two text inputs or two point inputs", () => {

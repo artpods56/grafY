@@ -33,6 +33,33 @@ export type SplitNode =
       readonly second: SplitNode;
     };
 
+export interface LiveToolSource {
+  readonly kind: "live-tool";
+  /** Omitted for a local node. A Graph alone calls its public interface. */
+  readonly graphId?: string | null;
+  readonly nodeId?: string | null;
+  /** Null follows the companion map. An empty list keeps results in the table. */
+  readonly targetMapPaneIds?: readonly string[] | null;
+  readonly paused?: boolean;
+  readonly queryNameColumn?: string | null;
+  readonly queryLonColumn?: string | null;
+  readonly queryLatColumn?: string | null;
+  readonly outputPort?: string | null;
+}
+
+export type LiveToolPatch = Partial<Omit<LiveToolSource, "kind">>;
+
+export function liveToolSourceKey(source: LiveToolSource): string {
+  return JSON.stringify([source.graphId, source.nodeId]);
+}
+
+export function sameLiveToolTarget(
+  a: LiveToolSource,
+  b: LiveToolSource,
+): boolean {
+  return liveToolSourceKey(a) === liveToolSourceKey(b);
+}
+
 /** What a pane shows. Each variant names the record it needs and nothing else. */
 export type PaneSource =
   | {
@@ -50,12 +77,7 @@ export type PaneSource =
   | { readonly kind: "node"; readonly nodeId: string }
   | { readonly kind: "review-slot"; readonly role: "source" | "output" }
   | { readonly kind: "decision-queue"; readonly nodeId: string }
-  /**
-   * A pinned live tool: the step whose tool call follows the active record,
-   * shown as its current result. Like `node` and `decision-queue`, it names a
-   * step, so removing that step closes the pane.
-   */
-  | { readonly kind: "live-tool"; readonly nodeId: string }
+  | LiveToolSource
   /** The Graph as an interactive data-flow map that drives the other panes. */
   | { readonly kind: "flow" }
   | {

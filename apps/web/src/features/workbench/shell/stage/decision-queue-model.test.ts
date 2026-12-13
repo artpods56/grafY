@@ -804,6 +804,44 @@ describe("buildInlineDecisionInsertCommands", () => {
 });
 
 describe("cheapDownstreamTargets", () => {
+  it("never schedules a GeoNames lookup downstream of saved decisions", () => {
+    const id = "gis.geonames.lookup@1";
+    const plan = cheapDownstreamTargets(
+      "decide",
+      [
+        { id: "decide", hasRequiredServiceInput: false },
+        { id, hasRequiredServiceInput: false, hasHttpEgress: true },
+      ],
+      [{ source: "decide", target: id }],
+    );
+    expect(plan).toMatchObject({
+      allCheap: false,
+      leafTargetIds: [],
+      closureIds: ["decide", id],
+    });
+  });
+  it("blocks automatic refresh when a map also consumes a networked branch or Graph call", () => {
+    for (const extra of [{ hasHttpEgress: true }, { callsGraph: true }]) {
+      const plan = cheapDownstreamTargets(
+        "decide",
+        [
+          { id: "decide", hasRequiredServiceInput: false },
+          { id: "map", hasRequiredServiceInput: false },
+          { id: "feed", hasRequiredServiceInput: false, ...extra },
+        ],
+        [
+          { source: "decide", target: "map" },
+          { source: "feed", target: "map" },
+        ],
+      );
+      expect(plan).toMatchObject({
+        allCheap: false,
+        leafTargetIds: [],
+        closureIds: ["decide", "map"],
+      });
+    }
+  });
+
   it("marks deterministic GIS/table downstream pipelines as cheap and returns leaf targets", () => {
     const plan = cheapDownstreamTargets(
       "decide",
@@ -839,7 +877,7 @@ describe("cheapDownstreamTargets", () => {
       [{ source: "decide", target: "extract" }],
     );
     expect(plan).toEqual({
-      leafTargetIds: ["extract"],
+      leafTargetIds: [],
       closureIds: ["decide", "extract"],
       allCheap: false,
       hasDownstream: true,

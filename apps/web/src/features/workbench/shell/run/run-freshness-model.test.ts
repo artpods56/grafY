@@ -252,3 +252,23 @@ describe("freshnessLabel", () => {
     ).toBe("Table and 1 other output out of date");
   });
 });
+
+it("marks a networked lookup expensive even without a service port", () => {
+  const spec = {
+    operator_id: "gis.geonames.lookup@1",
+    has_http_egress: true,
+    inputs: [],
+  };
+  const id = spec.operator_id;
+  const lookup = [{ id, title: "GeoNames", isEngine: false }];
+  const expensive = new Set(
+    isExpensiveStep(spec.inputs, { hasHttpEgress: spec.has_http_egress })
+      ? [id]
+      : [],
+  );
+  expect(
+    runFreshness(
+      input({ [id]: stale() }, { steps: lookup, expensive }, { steps: lookup }),
+    ).steps,
+  ).toMatchObject([{ id, expensive: true }]);
+});

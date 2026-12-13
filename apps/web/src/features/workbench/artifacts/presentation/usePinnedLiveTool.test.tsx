@@ -4,6 +4,7 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { lookupGraph } from "./live-tool-fixtures";
 import { ApiError } from "@/lib/api/client";
 
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -24,6 +25,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const api = vi.hoisted(() => ({
   createArtifact: vi.fn(),
   callNodeTool: vi.fn(),
+  callGraphTool: vi.fn(),
   fetchArtifactJsonPayload: vi.fn(),
 }));
 
@@ -33,6 +35,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     createArtifact: api.createArtifact,
     callNodeTool: api.callNodeTool,
+    callGraphTool: api.callGraphTool,
     fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
   };
 });
@@ -43,6 +46,7 @@ const lookupStep = {
   data: createWorkflowNodeData(
     nodeSpecFixture({
       operator_id: "gis.geonames.lookup",
+      has_http_egress: false,
       title: "GeoNames",
       inputs: [
         artifactPortFixture({
@@ -140,16 +144,6 @@ function answer(id: string) {
 }
 
 function mockApi() {
-  api.createArtifact.mockImplementation(
-    async (_workspace: string, body: Record<string, unknown>) => ({
-      artifact_id: "arg",
-      artifact_type: body.artifact_type,
-      schema_version: body.schema_version,
-      content_hash: "h",
-      created_at: "2026-12-13T00:00:00.000Z",
-      derived_from_artifact_id: null,
-    }),
-  );
   api.fetchArtifactJsonPayload.mockImplementation(
     async (_workspace: string, id: string) => payload(id),
   );
@@ -164,6 +158,11 @@ afterEach(() => {
 });
 
 interface HarnessProps {
+  paused?: boolean;
+  targetGraphId?: string;
+  sourceArtifactId?: string;
+  queryColumns?: string[];
+  outputPort?: string;
   readonly toolNodeId: string | null;
   readonly record: PinnedToolRecord | null;
   readonly openGraph?: PaneLiveToolGraph | null;
@@ -171,8 +170,14 @@ interface HarnessProps {
 
 function mountHook(initial: HarnessProps) {
   const seen: { current: UsePinnedLiveToolResult | null } = { current: null };
-  function Harness({ toolNodeId, record: held, openGraph }: HarnessProps) {
+  function Harness({
+    toolNodeId,
+    record: held,
+    openGraph,
+    ...options
+  }: HarnessProps) {
     seen.current = usePinnedLiveTool({
+      ...options,
       workspaceId: "ws",
       graph: openGraph === undefined ? graph : openGraph,
       toolNodeId,
@@ -287,10 +292,98 @@ describe("usePinnedLiveTool", () => {
       [2, "Alpha Two"],
     ]);
     expect(hook.result().sourceLabel).toBe("GeoNames");
-    expect(api.createArtifact.mock.calls.map((call) => call[1])).toEqual([
+    expect(api.createArtifact).not.toHaveBeenCalled();
+    expect(
+      api.callNodeTool.mock.calls[0]?.[4].arguments.map(
+        (arg: { inline: unknown }) => arg.inline,
+      ),
+    ).toEqual([
       expect.objectContaining({ payload: { value: "Alpha" } }),
       expect.objectContaining({ payload: { lon: 1, lat: 2 } }),
     ]);
+  });
+
+  it("cancels on pause and lets Search run only the current record", async () => {
+    mockApi();
+    api.callNodeTool
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValue(answer("Beta"));
+    const first = { toolNodeId: "lookup", record: record("a", "Alpha") };
+    const hook = mountHook(first);
+    const signal = api.callNodeTool.mock.calls[0]?.[5];
+    hook.render({ ...first, paused: true });
+    expect(signal.aborted).toBe(true);
+    hook.render({ ...first, record: record("b", "Beta"), paused: true });
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+    React.act(() => hook.result().searchNow());
+    await settle(() => hook.result().state.phase.kind === "ready");
+    expect(hook.result().rows[0]?.label).toBe("Beta One");
+    expect(api.callNodeTool).toHaveBeenCalledTimes(2);
+  });
+
+  it("never follows an HTTP lookup automatically, even inside a sibling Graph", async () => {
+    mockApi();
+    const registry = {
+      ...graph.registry!,
+      nodes: [{ ...lookupStep.data.spec, has_http_egress: true }],
+    };
+    const openGraph = {
+      ...graph,
+      registry,
+      projectGraphs: [lookupGraph("atlas", ["name"])],
+    };
+    const hook = mountHook({
+      toolNodeId: null,
+      targetGraphId: "atlas",
+      record: record("a", "Alpha"),
+      openGraph,
+      outputPort: "alternative",
+    });
+    expect(api.callGraphTool).not.toHaveBeenCalled();
+    api.callGraphTool.mockResolvedValue({
+      fingerprint: "fp",
+      outputs: {
+        ...answer("Wrong").outputs,
+        alternative: answer("Alpha").outputs.matches,
+      },
+    });
+    React.act(() => hook.result().retry());
+    await settle(() => hook.result().state.phase.kind === "ready");
+    expect(api.callGraphTool).toHaveBeenCalledWith(
+      "ws",
+      "project",
+      "atlas",
+      expect.anything(),
+      expect.any(AbortSignal),
+    );
+    expect(hook.result().rows[0]?.label).toBe("Alpha One");
+  });
+
+  it("clears the answer when config, credential revision, source or mapping changes", async () => {
+    mockApi();
+    api.callNodeTool.mockResolvedValue(answer("Alpha"));
+    const first = { toolNodeId: "lookup", record: record("a", "Alpha") };
+    const hook = mountHook(first);
+    await settle(() => hook.result().state.phase.kind === "ready");
+    const configured = {
+      ...graph,
+      nodes: [
+        { ...lookupStep, data: { ...lookupStep.data, config: { radius: 55 } } },
+      ],
+    };
+    const rotated = { ...configured, secretStatusesRevision: "changed" };
+    for (const props of [
+      { openGraph: configured },
+      { openGraph: rotated },
+      { openGraph: rotated, sourceArtifactId: "new" },
+      { openGraph: rotated, sourceArtifactId: "new", queryColumns: ["alt"] },
+    ]) {
+      hook.render({ ...first, ...props });
+      expect(hook.result().rows).toEqual([]);
+      expect(hook.result().state.phase.kind).toBe("loading");
+      await settle(() => hook.result().state.phase.kind === "ready");
+    }
+    expect(api.callNodeTool).toHaveBeenCalledTimes(5);
   });
 
   it("does not search again for a re-rendered record", async () => {

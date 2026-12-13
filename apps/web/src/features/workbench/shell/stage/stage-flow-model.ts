@@ -253,8 +253,13 @@ function paneShowsNode(
     case "output":
     case "node":
     case "decision-queue":
-    case "live-tool":
       return source.nodeId === node.nodeId;
+    case "live-tool":
+      return (
+        source.graphId == null &&
+        source.nodeId != null &&
+        source.nodeId === node.nodeId
+      );
     case "artifact":
       return artifactIds.includes(source.ref.artifact_id);
     default:
@@ -273,8 +278,11 @@ export function flowNodeIdForSource(
     case "output":
     case "node":
     case "decision-queue":
-    case "live-tool":
       return `step:${source.nodeId}`;
+    case "live-tool":
+      return source.graphId == null && source.nodeId
+        ? `step:${source.nodeId}`
+        : null;
     default:
       return null;
   }

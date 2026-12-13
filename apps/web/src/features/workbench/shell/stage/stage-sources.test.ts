@@ -1,3 +1,4 @@
+import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
 import { describe, expect, it } from "vitest";
 
 import type { ArtifactTypeSpec } from "@/lib/api";
@@ -220,7 +221,7 @@ describe("stageSourceOptions", () => {
         group: "tools",
         mark: { kind: "artifact", artifactTypeId: "geo.place_candidates" },
         label: "“lookup”",
-        detail: "Follows the record in hand",
+        detail: "Search on request",
         source: { kind: "live-tool", nodeId: "lookup" },
       },
     ]);
@@ -765,4 +766,43 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
   it("lists every output and card artifact once", () => {
     expect(stageGraphArtifactIds(graph)).toEqual(["matches-1", "table-1"]);
   });
+});
+
+it("lists a callable sibling once and qualifies a sibling node's title", () => {
+  const lookup = nodeSpecFixture({
+    operator_id: "gis.geonames.lookup",
+    title: "Lookup",
+    inputs: [port("name", "input", "scalar.text")],
+    outputs: [port("places", "output", "geo.place_candidates")],
+  });
+  const options = stageSourceOptions({
+    graphId: "open",
+    nodes: [],
+    edges: [],
+    viewers: [],
+    projectGraphs: [
+      lookupGraph("open"),
+      lookupGraph("one", ["name"]),
+      lookupGraph("two"),
+    ],
+    registry: {
+      nodes: [lookup],
+      areas: [],
+      tasks: [],
+      packs: [],
+      plugins: [],
+      artifact_types: [],
+      artifact_conversions: [],
+    },
+  });
+  expect(options.filter((o) => o.group === "tools")).toMatchObject([
+    {
+      label: "Atlas one",
+      source: { kind: "live-tool", graphId: "one", nodeId: null },
+    },
+    {
+      label: "Lookup (Atlas two)",
+      source: { kind: "live-tool", graphId: "two", nodeId: "lookup" },
+    },
+  ]);
 });

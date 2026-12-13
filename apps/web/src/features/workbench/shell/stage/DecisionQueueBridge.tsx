@@ -30,7 +30,10 @@ import {
   type PlaceCandidateRow,
 } from "../../artifacts/presentation/place-candidates-model";
 import type { PinnedToolRecord } from "../../artifacts/presentation/pinned-live-tool-reducer";
-import { usePinnedLiveTool } from "../../artifacts/presentation/usePinnedLiveTool";
+import {
+  usePinnedLiveTool,
+  type UsePinnedLiveToolResult,
+} from "../../artifacts/presentation/usePinnedLiveTool";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import type { PaneMenuItem } from "../../artifacts/presentation/chrome-types";
 import type { PaneWindowControlActions } from "../../artifacts/presentation/pane-window-controls";
@@ -41,6 +44,7 @@ import {
 import { useLiveToolPayload } from "../../artifacts/presentation/pane-live-tools";
 import {
   GEO_PLACE_CANDIDATES,
+  liveToolTitle,
   type MatchedGraphTool,
   type PaneSelection,
   type PaneToolResultPreview,
@@ -48,6 +52,7 @@ import {
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
+import { cellText, cellNumber } from "./decision-queue-model";
 import type {
   DecisionQueueCandidate,
   DecisionQueueConfig,
@@ -60,6 +65,10 @@ import { StageHost } from "./StageHost";
 import { StagePaneHost } from "./StagePaneHost";
 import {
   DECISION_QUEUE_MAP_SPLIT_RATIO,
+  liveToolSourceKey,
+  sameLiveToolTarget,
+  type LiveToolPatch,
+  type LiveToolSource,
   type PaneDropSide,
   type PaneSource,
   type SplitAxis,
@@ -154,6 +163,11 @@ export interface DecisionQueueBridgeProps {
   readonly companionMapSource?: PaneSource | null;
   /** True when the Stage already displays a map pane beside the queue. */
   readonly hasOpenMapPane?: boolean;
+  readonly mapPaneIds?: readonly string[];
+  readonly onUpdateLiveToolSource?: (
+    paneId: string,
+    patch: LiveToolPatch,
+  ) => void;
   /**
    * The open Graph, for a place-name lookup run on the record in hand. Absent
    * where no Graph is open, and the queue offers no lookup then.
@@ -277,12 +291,17 @@ export function followableLookupTools(
   );
 }
 
-/** The node the Stage's `live-tool` pane pins, if one is open. */
-export function pinnedLiveToolNodeId(view: StageView): string | null {
-  for (const pane of Object.values(view.panes)) {
-    if (pane.source.kind === "live-tool") return pane.source.nodeId;
-  }
-  return null;
+function sourceForTool(
+  tool: MatchedGraphTool,
+  openGraphId?: string | null,
+): LiveToolSource {
+  return {
+    kind: "live-tool",
+    nodeId: tool.nodeId,
+    ...(tool.graphId && tool.graphId !== openGraphId
+      ? { graphId: tool.graphId }
+      : {}),
+  };
 }
 
 /**
@@ -293,12 +312,27 @@ export function pinnedLiveToolNodeId(view: StageView): string | null {
  * re-render costs no second call.
  */
 export function pinnedToolRecordFor(
-  item: Pick<DecisionQueueItem, "key" | "title" | "originalPin"> | null,
+  item:
+    | (Pick<DecisionQueueItem, "key" | "title" | "originalPin" | "queryLabel"> &
+        Partial<Pick<DecisionQueueItem, "baseRow">>)
+    | null,
+  source?: LiveToolSource,
 ): PinnedToolRecord | null {
   if (!item) return null;
-  const name = item.title.trim();
-  if (name.length === 0) return null;
-  const pin = item.originalPin;
+  const label =
+    source?.queryNameColumn != null
+      ? cellText(item.baseRow?.[source.queryNameColumn])
+      : item.queryLabel === undefined
+        ? item.title
+        : item.queryLabel;
+  const name = label?.trim();
+  if (!name) return null;
+  let pin = item.originalPin;
+  if (source?.queryLonColumn != null && source.queryLatColumn != null) {
+    const lon = cellNumber(item.baseRow?.[source.queryLonColumn]);
+    const lat = cellNumber(item.baseRow?.[source.queryLatColumn]);
+    pin = lon != null && lat != null ? { lon, lat } : null;
+  }
   const near =
     pin && Number.isFinite(pin.lon) && Number.isFinite(pin.lat)
       ? { lon: pin.lon, lat: pin.lat }
@@ -325,6 +359,96 @@ export function lookupPinsFor(
     selected: pin.id === chosenId,
     hovered: pin.id === hoveredId,
   }));
+}
+
+/** A stable keyed owner per pane keeps requests alive while the split tree moves. */
+function PinnedLookup({
+  paneId,
+  source,
+  item,
+  workspaceId,
+  graph,
+  artifactId,
+  publish,
+}: {
+  paneId: string;
+  source: LiveToolSource;
+  item: DecisionQueueItem | null;
+  workspaceId: string;
+  graph: PaneLiveToolGraph | null;
+  artifactId: string | null;
+  publish: (id: string, result: UsePinnedLiveToolResult | null) => void;
+}) {
+  const record = React.useMemo(
+    () => pinnedToolRecordFor(item, source),
+    [item, source],
+  );
+  const result = usePinnedLiveTool({
+    workspaceId,
+    graph,
+    toolNodeId: source.nodeId ?? null,
+    targetGraphId: source.graphId,
+    outputPort: source.outputPort,
+    record,
+    paused: source.paused,
+    sourceArtifactId: artifactId,
+    queryColumns: [
+      source.queryNameColumn,
+      source.queryLonColumn,
+      source.queryLatColumn,
+    ],
+  });
+  React.useLayoutEffect(
+    () => publish(paneId, result),
+    [paneId, publish, result],
+  );
+  React.useLayoutEffect(() => () => publish(paneId, null), [paneId, publish]);
+  return null;
+}
+
+/** Several gazetteers can put identically named candidates on the same map. */
+function withPinnedLookups(
+  base: GeoMapEditOverlay,
+  models: ReadonlyMap<string, LiveToolPaneModel>,
+): GeoMapEditOverlay {
+  const pins: GeoMapLookupPin[] = [];
+  const owners = new Map<
+    string,
+    { model: LiveToolPaneModel; row: PlaceCandidateRow }
+  >();
+  const labels = new Set<string>();
+  for (const [id, model] of models) {
+    if (!model.rows.length) continue;
+    labels.add(model.sourceLabel || model.toolTitle);
+    for (const [index, pin] of lookupPinsFor(
+      model.rows,
+      model.chosenCandidateId,
+      model.hoveredCandidateId,
+    ).entries()) {
+      const row = model.rows[index];
+      if (!row) continue;
+      const key = JSON.stringify([id, pin.id]);
+      owners.set(key, { model, row });
+      pins.push({ ...pin, id: key });
+    }
+  }
+  if (!pins.length) return base;
+  return {
+    ...base,
+    lookupPins: pins,
+    lookupSourceLabel: [...labels].join(", "),
+    onPickLookupPin: [...models.values()].some((model) => model.canChoose)
+      ? (id) => {
+          const owner = owners.get(id);
+          if (owner?.model.canChoose) owner.model.onChoose(owner.row);
+        }
+      : undefined,
+    onHoverLookupPin: (id) => {
+      const owner = id == null ? undefined : owners.get(id);
+      for (const model of models.values())
+        model.onHover(owner?.model === model ? owner.row.id : null);
+    },
+  };
 }
 
 function foundCandidate(row: PlaceCandidateRow): FoundCandidate {
@@ -417,8 +541,12 @@ export function FollowInPaneControl({
       <Button
         variant="ghost"
         size="xs"
-        title={`Search ${only.title} for every record, in a pane below`}
-        data-live-tool-follow={only.nodeId}
+        title={
+          only.automatic === false
+            ? `Open ${only.title} for manual search`
+            : `Search ${only.title} for every record, in a pane below`
+        }
+        data-live-tool-follow={only.nodeId ?? only.toolKey}
         onClick={() => onFollow(only)}
       >
         <Rows3 size={13} aria-hidden="true" />
@@ -439,9 +567,9 @@ export function FollowInPaneControl({
       <MenuContent align="end" aria-label="Follow in pane">
         {tools.map((tool) => (
           <MenuItem
-            key={tool.nodeId}
+            key={tool.toolKey ?? tool.nodeId}
             hint={tool.engineLabel ?? undefined}
-            data-live-tool-follow={tool.nodeId}
+            data-live-tool-follow={tool.nodeId ?? tool.toolKey}
             onClick={() => onFollow(tool)}
           >
             {tool.title}
@@ -482,6 +610,8 @@ export function DecisionQueueBridge({
   onSaved,
   companionMapSource,
   hasOpenMapPane = false,
+  mapPaneIds,
+  onUpdateLiveToolSource,
   liveGraph,
   onPublishLineageSelection,
   incomingLineageRowIndex = null,
@@ -660,8 +790,8 @@ export function DecisionQueueBridge({
   // node takes them on its `scalar.text` and `geo.point` inputs.
   const lookupSelection = React.useMemo<PaneSelection | null>(() => {
     if (!liveGraph || !activeItem) return null;
-    const name = activeItem.title.trim();
-    if (name.length === 0) return null;
+    const name = activeItem.queryLabel?.trim();
+    if (!name) return null;
     const { effectiveLon: lon, effectiveLat: lat } = activeItem;
     return {
       kind: "geo-query",
@@ -674,12 +804,18 @@ export function DecisionQueueBridge({
     workspaceId,
     projectId: liveGraph?.projectId ?? null,
     graphId: liveGraph?.graphId ?? null,
+    projectGraphs: liveGraph?.projectGraphs,
+    secretStatusesByGraph: liveGraph?.secretStatusesByGraph,
     selection: lookupSelection,
     nodes: liveGraph?.nodes ?? [],
     edges: liveGraph?.edges ?? [],
     registry: liveGraph?.registry ?? null,
     canStartRun: liveGraph?.canStartRun ?? false,
-    scopeKey: activeItem?.key ?? "none",
+    scopeKey: JSON.stringify([
+      itemsArtifactId,
+      activeItem?.key,
+      liveGraph?.secretStatusesRevision,
+    ]),
   });
   const {
     tools: lookupTools,
@@ -711,117 +847,108 @@ export function DecisionQueueBridge({
     [liveRows],
   );
 
-  // --- The live tool pinned to a pane: it follows the record in hand -------
-  const pinnedToolNodeId = pinnedLiveToolNodeId(stageView);
-  const pinnedRecord = React.useMemo(
-    () => pinnedToolRecordFor(activeItem),
-    [activeItem],
-  );
-  const pinnedTool = usePinnedLiveTool({
-    workspaceId,
-    graph: liveGraph ?? null,
-    toolNodeId: pinnedToolNodeId,
-    record: pinnedRecord,
-  });
-  const { rows: pinnedRows, hoverCandidate } = pinnedTool;
-  const hoveredCandidateId = pinnedTool.state.hoveredCandidateId;
-  const chosenCandidateId = activeItem?.decision?.pickedCandidate ?? null;
   const { pickFoundCandidate } = session;
   const chooseRow = React.useCallback(
     (row: PlaceCandidateRow) => pickFoundCandidate(foundCandidate(row)),
     [pickFoundCandidate],
   );
-  const pinnedToolTitle = React.useMemo(() => {
-    if (!pinnedToolNodeId) return "";
-    const node = liveGraph?.nodes.find((item) => item.id === pinnedToolNodeId);
-    return node?.data.spec.title.trim() || "Live tool";
-  }, [liveGraph?.nodes, pinnedToolNodeId]);
-
-  const liveToolPane = React.useMemo<LiveToolPaneModel | null>(() => {
-    if (!pinnedToolNodeId) return null;
-    let idleMessage = `Select a record to search ${pinnedToolTitle}.`;
-    if (!liveGraph) {
-      idleMessage = `Open the Graph that holds ${pinnedToolTitle} to search it.`;
-    } else if (activeItem && !pinnedRecord) {
-      idleMessage = `${activeItem.key} has no name to search ${pinnedToolTitle} for.`;
-    }
-    return {
-      toolNodeId: pinnedToolNodeId,
-      toolTitle: pinnedToolTitle,
-      phase: pinnedTool.state.phase,
-      statusLine: pinnedTool.statusLine,
-      rows: pinnedRows,
-      chosenCandidateId,
-      hoveredCandidateId,
+  const [results, setResults] = React.useState(
+    () => new Map<string, UsePinnedLiveToolResult>(),
+  );
+  const publish = React.useCallback(
+    (id: string, result: UsePinnedLiveToolResult | null) => {
+      setResults((previous) => {
+        const next = new Map(previous);
+        if (result) next.set(id, result);
+        else next.delete(id);
+        return next;
+      });
+    },
+    [],
+  );
+  const pinned = Object.values(stageView.panes).flatMap(({ id, source }) =>
+    source.kind === "live-tool" ? [{ id, source }] : [],
+  );
+  const models = new Map<string, LiveToolPaneModel>();
+  for (const { id, source } of pinned) {
+    const result = results.get(id);
+    if (!result) continue;
+    const title = liveGraph ? liveToolTitle(liveGraph, source) : "Live tool";
+    let idleMessage = `Select a record to search ${title}.`;
+    if (!liveGraph) idleMessage = "Open a Graph to search.";
+    else if (activeItem && !result.state.record)
+      idleMessage = `${activeItem.key} has no name to search ${title} for.`;
+    else if (result.credentialStatus === "missing")
+      idleMessage = `${title} needs a credential.`;
+    else if (result.manual && result.state.record)
+      idleMessage = source.paused
+        ? "Automatic search paused."
+        : `Search ${title} on request.`;
+    models.set(id, {
+      targetKey: liveToolSourceKey(source),
+      toolNodeId: source.nodeId ?? null,
+      toolTitle: title,
+      phase: result.state.phase,
+      statusLine: result.statusLine,
+      sourceLabel: result.sourceLabel,
+      credentialStatus: result.credentialStatus,
+      rows: result.rows,
+      chosenCandidateId:
+        result.rows.find(
+          (row) =>
+            row.id === activeItem?.decision?.pickedCandidate &&
+            row.lon === activeItem.decision.lon &&
+            row.lat === activeItem.decision.lat,
+        )?.id ?? null,
+      hoveredCandidateId: result.state.hoveredCandidateId,
       canChoose: canEdit,
       idleMessage,
       onChoose: chooseRow,
-      onHover: hoverCandidate,
-      onRetry: pinnedTool.retry,
-    };
-  }, [
-    activeItem,
-    canEdit,
-    chooseRow,
-    chosenCandidateId,
-    hoverCandidate,
-    hoveredCandidateId,
-    liveGraph,
-    pinnedRecord,
-    pinnedRows,
-    pinnedTool.retry,
-    pinnedTool.state.phase,
-    pinnedTool.statusLine,
-    pinnedToolNodeId,
-    pinnedToolTitle,
-  ]);
-
-  const pinnedSourceLabel = pinnedTool.sourceLabel || pinnedToolTitle;
-  const mapEditOverlay = React.useMemo(() => {
-    if (!editOverlay) return undefined;
-    const withManualPins = withLiveLookupPins(editOverlay, livePins, (pin) => {
-      const rowId = pin.id.slice(LIVE_PIN_PREFIX.length);
-      const row = findPlaceCandidateRow(liveRows, rowId);
-      if (row) chooseRow(row);
-      dismissLookup();
-    });
-    if (pinnedRows.length === 0) return withManualPins;
-    return {
-      ...withManualPins,
-      lookupPins: lookupPinsFor(
-        pinnedRows,
-        chosenCandidateId,
-        hoveredCandidateId,
-      ),
-      lookupSourceLabel: pinnedSourceLabel,
-      onPickLookupPin: canEdit
-        ? (candidateId: string) => {
-            const row = findPlaceCandidateRow(pinnedRows, candidateId);
-            if (row) chooseRow(row);
-          }
+      onHover: result.hoverCandidate,
+      onRetry: result.retry,
+      onSearchNow:
+        result.manual && result.state.record && liveGraph?.canStartRun
+          ? result.searchNow
+          : undefined,
+      onUpdateSource: onUpdateLiveToolSource
+        ? (patch) => onUpdateLiveToolSource(id, patch)
         : undefined,
-      onHoverLookupPin: hoverCandidate,
-    };
-  }, [
-    canEdit,
-    chooseRow,
-    chosenCandidateId,
-    dismissLookup,
-    editOverlay,
-    hoverCandidate,
-    hoveredCandidateId,
-    livePins,
-    liveRows,
-    pinnedRows,
-    pinnedSourceLabel,
-  ]);
-
-  // A place lookup the record can run, offered as a pane that follows it.
-  // Size the review pane closer to its rows when the table is short so the
-  // candidate context pane below does not compete with empty white space (#459).
-  const followTools = React.useMemo(
-    () => (pinnedToolNodeId ? [] : followableLookupTools(lookupTools)),
-    [lookupTools, pinnedToolNodeId],
+    });
+  }
+  const companionId = Object.values(stageView.panes).find((pane) =>
+    samePaneSource(pane.source, companionMapSource),
+  )?.id;
+  const primaryMapId = companionId ?? mapPaneIds?.[0];
+  function mapEditOverlayForPane(
+    paneId: string,
+  ): GeoMapEditOverlay | undefined {
+    if (!editOverlay) return undefined;
+    const primary = paneId === primaryMapId;
+    const base = primary
+      ? withLiveLookupPins(editOverlay, livePins, (pin) => {
+          const row = findPlaceCandidateRow(
+            liveRows,
+            pin.id.slice(LIVE_PIN_PREFIX.length),
+          );
+          if (row) chooseRow(row);
+          dismissLookup();
+        })
+      : editOverlay;
+    const targeted = new Map<string, LiveToolPaneModel>();
+    for (const { id, source } of pinned) {
+      const model = models.get(id);
+      if (model && (source.targetMapPaneIds?.includes(paneId) ?? primary))
+        targeted.set(id, model);
+    }
+    if (!targeted.size && (!primary || (pinned.length && !livePins.length)))
+      return { ...base, stationary: true };
+    return withPinnedLookups(base, targeted);
+  }
+  const followTools = followableLookupTools(lookupTools).filter(
+    (tool) =>
+      !pinned.some(({ source }) =>
+        sameLiveToolTarget(source, sourceForTool(tool, liveGraph?.graphId)),
+      ),
   );
   const reviewSplitRatio =
     session.items.length > 0 && session.items.length <= 6
@@ -833,7 +960,7 @@ export function DecisionQueueBridge({
     onSplitPane(
       queuePaneId,
       "col",
-      { kind: "live-tool", nodeId: tool.nodeId },
+      sourceForTool(tool, liveGraph?.graphId),
       reviewSplitRatio,
     );
 
@@ -1172,39 +1299,53 @@ export function DecisionQueueBridge({
   );
 
   return (
-    <StageHost
-      view={stageView}
-      compact={compact}
-      label="Review decisions"
-      highlightedPaneId={highlightedPaneId}
-      onMovePane={onMovePane}
-      onCloseStage={onBack}
-      onToggleMaximize={onToggleMaximize}
-      onActivatePane={onActivatePane}
-      onResizeSplit={onResizeSplit}
-      paneLabel={(pane, paneIndex) => {
-        if (pane.source.kind === "decision-queue") return nodeTitle;
-        if (pane.source.kind === "chooser") return "Open in pane";
-        return (
-          options.find((option) => samePaneSource(option.source, pane.source))
-            ?.label ?? `Pane ${paneIndex + 1}`
-        );
-      }}
-      renderPane={(pane, meta) => (
-        <StagePaneHost
-          pane={pane}
-          meta={meta}
-          options={options}
-          openSources={openSources}
-          mapEditOverlay={mapEditOverlay}
-          liveToolPane={liveToolPane}
-          onSplit={onSplitPane}
-          onClosePane={onClosePane}
-          onToggleMaximize={onToggleMaximize}
-          onSetSource={onSetSource}
-          renderDecisionQueueSlot={renderDecisionQueueSlot}
+    <>
+      {pinned.map(({ id, source }) => (
+        <PinnedLookup
+          key={id}
+          paneId={id}
+          source={source}
+          item={activeItem}
+          workspaceId={workspaceId}
+          graph={liveGraph ?? null}
+          artifactId={itemsArtifactId}
+          publish={publish}
         />
-      )}
-    />
+      ))}
+      <StageHost
+        view={stageView}
+        compact={compact}
+        label="Review decisions"
+        highlightedPaneId={highlightedPaneId}
+        onMovePane={onMovePane}
+        onCloseStage={onBack}
+        onToggleMaximize={onToggleMaximize}
+        onActivatePane={onActivatePane}
+        onResizeSplit={onResizeSplit}
+        paneLabel={(pane, paneIndex) => {
+          if (pane.source.kind === "decision-queue") return nodeTitle;
+          if (pane.source.kind === "chooser") return "Open in pane";
+          return (
+            options.find((option) => samePaneSource(option.source, pane.source))
+              ?.label ?? `Pane ${paneIndex + 1}`
+          );
+        }}
+        renderPane={(pane, meta) => (
+          <StagePaneHost
+            pane={pane}
+            meta={meta}
+            options={options}
+            openSources={openSources}
+            mapEditOverlay={mapEditOverlayForPane(pane.id)}
+            liveToolPane={models.get(pane.id)}
+            onSplit={onSplitPane}
+            onClosePane={onClosePane}
+            onToggleMaximize={onToggleMaximize}
+            onSetSource={onSetSource}
+            renderDecisionQueueSlot={renderDecisionQueueSlot}
+          />
+        )}
+      />
+    </>
   );
 }

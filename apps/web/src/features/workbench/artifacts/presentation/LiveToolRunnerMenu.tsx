@@ -176,7 +176,7 @@ export function LiveToolRunnerMenu({
           size="xs"
           variant="secondary"
           disabled={!canStartRun}
-          data-live-tool-node={onlyTool.nodeId}
+          data-live-tool-node={onlyTool.nodeId ?? onlyTool.toolKey}
           onClick={() => onRunTool(onlyTool)}
         >
           <Play size={12} aria-hidden="true" {...stylex.props(s.triggerIcon)} />
@@ -211,9 +211,9 @@ export function LiveToolRunnerMenu({
         <MenuContent align="end" aria-label={triggerLabel}>
           {tools.map((tool) => (
             <MenuItem
-              key={tool.nodeId}
+              key={tool.toolKey ?? tool.nodeId}
               hint={tool.engineLabel ?? undefined}
-              data-live-tool-node={tool.nodeId}
+              data-live-tool-node={tool.nodeId ?? tool.toolKey}
               onClick={() => onRunTool(tool)}
             >
               {tool.title}

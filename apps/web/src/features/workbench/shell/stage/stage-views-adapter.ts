@@ -71,9 +71,10 @@ export function stageViewToPresentation(
   const root = persistableTree(view.root, view.panes);
   if (root === null) return null;
   const panes: SavedPane[] = [];
-  for (const paneId of listLeafPaneIds(root)) {
+  const kept = new Set(listLeafPaneIds(root));
+  for (const paneId of kept) {
     const pane = view.panes[paneId];
-    const source = pane ? savedSource(pane.source) : null;
+    const source = pane ? savedSource(pane.source, kept) : null;
     if (!pane || !source) return null;
     panes.push({
       id: pane.id,
@@ -288,7 +289,10 @@ function stageTree(node: SavedSplitNode): SplitNode {
   };
 }
 
-function savedSource(source: PaneSource): SavedPaneSource | null {
+function savedSource(
+  source: PaneSource,
+  kept?: ReadonlySet<string>,
+): SavedPaneSource | null {
   switch (source.kind) {
     case "output":
       return { kind: "output", node_id: source.nodeId, port: source.port };
@@ -299,7 +303,20 @@ function savedSource(source: PaneSource): SavedPaneSource | null {
     case "decision-queue":
       return { kind: "decision-queue", node_id: source.nodeId };
     case "live-tool":
-      return { kind: "live-tool", node_id: source.nodeId };
+      return {
+        kind: "live-tool",
+        graph_id: source.graphId,
+        node_id: source.nodeId,
+        target_map_pane_ids:
+          kept && source.targetMapPaneIds
+            ? source.targetMapPaneIds.filter((id) => kept.has(id))
+            : source.targetMapPaneIds,
+        paused: source.paused,
+        query_name_column: source.queryNameColumn,
+        query_lon_column: source.queryLonColumn,
+        query_lat_column: source.queryLatColumn,
+        output_port: source.outputPort,
+      };
     case "review-slot":
       return { kind: "review-slot", role: source.role };
     case "flow":
@@ -325,9 +342,17 @@ function stageSource(source: SavedPaneSource): PaneSource {
     case "decision-queue":
       return { kind: "decision-queue", nodeId: source.node_id };
     case "live-tool":
-      // A sibling's node id must never select a local step with the same id.
-      if (source.graph_id || !source.node_id) return { kind: "chooser" };
-      return { kind: "live-tool", nodeId: source.node_id };
+      return {
+        kind: "live-tool",
+        graphId: source.graph_id,
+        nodeId: source.node_id,
+        targetMapPaneIds: source.target_map_pane_ids,
+        paused: source.paused,
+        queryNameColumn: source.query_name_column,
+        queryLonColumn: source.query_lon_column,
+        queryLatColumn: source.query_lat_column,
+        outputPort: source.output_port,
+      };
     case "review-slot":
       return { kind: "review-slot", role: source.role };
     case "flow":
@@ -425,8 +450,19 @@ function canonicalSource(source: SavedPaneSource): unknown[] {
       return [source.kind, source.card_id];
     case "node":
     case "decision-queue":
-    case "live-tool":
       return [source.kind, source.node_id];
+    case "live-tool":
+      return [
+        source.kind,
+        source.graph_id,
+        source.node_id,
+        source.target_map_pane_ids,
+        source.paused ?? false,
+        source.query_name_column,
+        source.query_lon_column,
+        source.query_lat_column,
+        source.output_port,
+      ];
     case "review-slot":
       return [source.kind, source.role];
     case "flow":
