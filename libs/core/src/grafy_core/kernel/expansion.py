@@ -186,7 +186,15 @@ def _wire_edges(
         else:
             source_key = InstanceKey(project_id, index.graph.id, call_path, source.id)
         pending[target_key].connections.append(
-            Connection(source=source_key, edge=edge.model_copy(update=updates))
+            Connection(
+                source=source_key,
+                edge=edge.model_copy(update=updates),
+                optional_graph_input=(
+                    source.operator_id == GRAPH_INPUT_OPERATOR_ID
+                    and source.config.get("required") is False
+                    and edge.from_port == GRAPH_BOUNDARY_PORT
+                ),
+            )
         )
 
 

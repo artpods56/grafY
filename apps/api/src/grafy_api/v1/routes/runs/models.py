@@ -1,7 +1,8 @@
 from datetime import datetime
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence
 from grafy_core.conversions import MAX_ARTIFACT_CONVERSION_HOPS
@@ -232,16 +233,37 @@ class InstanceHistoryResponse(RunApiModel):
     )
 
 
+class InlineToolArgument(RunApiModel):
+    """A registered inline JSON artifact, limited to 1 MiB of canonical UTF-8."""
+
+    artifact_type: str
+    schema_version: int = 1
+    payload: dict[str, JsonValue]
+
+
 class CallNodeToolArgument(RunApiModel):
-    """One input value supplied to a node called as a tool."""
+    """One tool input. Supply exactly one of value or inline."""
 
     to_port: GraphIdentifier
     to_plug: GraphIdentifier | None = None
-    value: ArtifactRef | ArtifactRefSequence
+    value: ArtifactRef | ArtifactRefSequence | None = None
+    inline: InlineToolArgument | None = None
     conversion_path: tuple[GraphConversion, ...] = Field(
         default=(),
         max_length=MAX_ARTIFACT_CONVERSION_HOPS,
     )
+
+    @model_validator(mode="after")
+    def validate_argument(self) -> Self:
+        if (self.value is None) == (self.inline is None):
+            raise ValueError("Provide exactly one of value or inline")
+        return self
+
+
+class CallGraphToolRequest(RunApiModel):
+    """Arguments keyed by the public names of the Graph's input boundaries."""
+
+    arguments: tuple[CallNodeToolArgument, ...] = ()
 
 
 class CallNodeToolRequest(RunApiModel):
@@ -260,7 +282,8 @@ class CallNodeToolRequest(RunApiModel):
 
 
 class CallNodeToolResponse(RunApiModel):
-    """The stored result of one tool call, addressed by its fingerprint."""
+    """Graph calls include stored output fingerprints and a stable call fingerprint."""
 
     fingerprint: str
     outputs: dict[str, ArtifactOutputValue]
+    output_fingerprints: dict[str, str] | None = None

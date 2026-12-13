@@ -526,9 +526,37 @@ class GraphPresentationViewPaneSourceDecisionQueue(GraphValue):
     node_id: GraphIdentifier
 
 
+GraphPresentationViewColumnId = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH,
+    ),
+]
+
+
 class GraphPresentationViewPaneSourceLiveTool(GraphValue):
     kind: Literal["live-tool"] = "live-tool"
-    node_id: GraphIdentifier
+    graph_id: GraphIdentifier | None = None
+    node_id: GraphIdentifier | None = None
+    target_map_pane_ids: tuple[GraphIdentifier, ...] | None = Field(
+        default=None, max_length=GRAPH_PRESENTATION_VIEW_MAX_PANES
+    )
+    paused: bool = Field(default_factory=bool)
+    query_name_column: GraphPresentationViewColumnId | None = None
+    query_lon_column: GraphPresentationViewColumnId | None = None
+    query_lat_column: GraphPresentationViewColumnId | None = None
+    output_port: GraphIdentifier | None = None
+
+    @model_validator(mode="after")
+    def validate_tool(self) -> Self:
+        if self.graph_id is None and self.node_id is None:
+            raise ValueError("A live tool needs a graph_id or node_id")
+        targets = self.target_map_pane_ids or ()
+        if len(set(targets)) != len(targets):
+            raise ValueError("Live tool target map pane ids must be unique")
+        return self
 
 
 class GraphPresentationViewPaneSourceReviewSlot(GraphValue):
@@ -563,17 +591,7 @@ class GraphPresentationViewPane(GraphValue):
     sync_mode: GraphPresentationViewSyncMode | None = None
     # The pane's ordered visible table columns; None means "the renderer's
     # default", and an explicit empty list normalizes to that same None.
-    visible_columns: tuple[
-        Annotated[
-            str,
-            StringConstraints(
-                strip_whitespace=True,
-                min_length=1,
-                max_length=GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH,
-            ),
-        ],
-        ...,
-    ] | None = Field(
+    visible_columns: tuple[GraphPresentationViewColumnId, ...] | None = Field(
         default=None,
         max_length=GRAPH_PRESENTATION_VIEW_VISIBLE_COLUMNS_MAX_COUNT,
     )
@@ -638,6 +656,14 @@ class GraphPresentationView(GraphValue):
         if len(pane_ids) != len(set(pane_ids)):
             raise ValueError(f"Presentation view {self.id} pane ids must be unique")
         known_pane_ids = set(pane_ids)
+        for pane in self.panes:
+            if pane.source.kind != "live-tool":
+                continue
+            for target in pane.source.target_map_pane_ids or ():
+                if target == pane.id or target not in known_pane_ids:
+                    raise ValueError(
+                        f"Live tool {pane.id} has invalid target pane {target}"
+                    )
         leaf_pane_ids: set[str] = set()
         split_ids: set[str] = set()
         stack: list[GraphPresentationViewSplitNode] = [self.root]
@@ -704,8 +730,8 @@ def _pane_source_node_id(
     if (
         source.kind == "output"
         or source.kind == "node"
-        or source.kind == ("decision-queue")
-        or source.kind == "live-tool"
+        or source.kind == "decision-queue"
+        or (source.kind == "live-tool" and source.graph_id is None)
     ):
         return source.node_id
     return None
@@ -727,11 +753,27 @@ def _prune_split_node(
     return node.model_copy(update={"first": first, "second": second})
 
 
+def _prune_map_targets(
+    pane: GraphPresentationViewPane, dropped: set[str]
+) -> GraphPresentationViewPane:
+    source = pane.source
+    if source.kind != "live-tool" or not source.target_map_pane_ids:
+        return pane
+    # An empty tuple means results only. None would opt back into automatic targeting.
+    targets = tuple(
+        target for target in source.target_map_pane_ids if target not in dropped
+    )
+    return pane.model_copy(
+        update={"source": source.model_copy(update={"target_map_pane_ids": targets})}
+    )
+
+
 def _prune_views(
     views: tuple[GraphPresentationView, ...],
     *,
     removed_node_ids: set[str],
     removed_viewer_ids: set[str],
+    removed_graph_id: str | None = None,
 ) -> tuple[GraphPresentationView, ...]:
     """The views that survive a removal, with dropped panes collapsed away.
 
@@ -752,6 +794,10 @@ def _prune_views(
                 if source.card_id in removed_viewer_ids:
                     dropped_pane_ids.add(pane.id)
                 continue
+            if source.kind == "live-tool" and source.graph_id is not None:
+                if source.graph_id == removed_graph_id:
+                    dropped_pane_ids.add(pane.id)
+                continue
             node_id = _pane_source_node_id(source)
             if node_id is not None and node_id in removed_node_ids:
                 dropped_pane_ids.add(pane.id)
@@ -760,7 +806,9 @@ def _prune_views(
             continue
         new_root = _prune_split_node(view.root, dropped_pane_ids)
         surviving_panes = tuple(
-            pane for pane in view.panes if pane.id not in dropped_pane_ids
+            _prune_map_targets(pane, dropped_pane_ids)
+            for pane in view.panes
+            if pane.id not in dropped_pane_ids
         )
         if new_root is None or not surviving_panes:
             continue
@@ -845,6 +893,15 @@ class GraphPresentationDocument(GraphValue):
                         f"missing card {pane.source.card_id}"
                     )
         return self
+
+    def prune_for_removed_graph(self, graph_id: str) -> Self:
+        views = _prune_views(
+            self.views,
+            removed_node_ids=set(),
+            removed_viewer_ids=set(),
+            removed_graph_id=graph_id,
+        )
+        return self if views == self.views else self.model_copy(update={"views": views})
 
     def prune_for_removed_nodes(
         self,

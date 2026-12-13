@@ -590,6 +590,7 @@ class NodeSpecResponse(ApiResponse):
     secret_inputs: list[NodeSecretInputResponse] = Field(default_factory=list)
     catalog_visible: bool = True
     runnable: bool = True
+    has_http_egress: bool = Field(default_factory=bool)
 
     @classmethod
     def from_registration(
@@ -605,6 +606,7 @@ class NodeSpecResponse(ApiResponse):
         return cls(
             origin=origin,
             role=registration.role,
+            has_http_egress=registration.http_egress is not None,
             operator_id=node_class.operator_id,
             operator_version=node_class.operator_version,
             plugin_slug=registration.plugin_slug,

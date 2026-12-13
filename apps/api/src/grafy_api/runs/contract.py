@@ -218,9 +218,7 @@ class NodeContractBinder:
         instance: ExpandedInstance,
         upstream: Mapping[InstanceKey, Mapping[str, ArtifactOutputValue]],
         service_sources: Mapping[InstanceKey, ExpandedInstance] | None = None,
-        unsupported_outputs: (
-            Mapping[InstanceKey, Mapping[str, str]] | None
-        ) = None,
+        unsupported_outputs: (Mapping[InstanceKey, Mapping[str, str]] | None) = None,
         gated_outputs: Mapping[InstanceKey, Mapping[str, str]] | None = None,
     ) -> BoundNode:
         graph_node = instance.node
@@ -313,10 +311,15 @@ class NodeContractBinder:
                     f"Node {graph_node.id!r} ({node.operator_id}@"
                     f"{node.operator_version}) required input {name!r} has no "
                     "incoming connection",
-                    code="missing_engine" if port.kind == "service" else "missing_input",
+                    code="missing_engine"
+                    if port.kind == "service"
+                    else "missing_input",
                     detail={"port": name},
                 )
-            if port.exclusive_group is not None and connections_by_port.get(name, 0) > 0:
+            if (
+                port.exclusive_group is not None
+                and connections_by_port.get(name, 0) > 0
+            ):
                 label = (port.title or "").strip() or name.replace("_", " ")
                 exclusive_connected.setdefault(port.exclusive_group, []).append(label)
         for labels in exclusive_connected.values():
@@ -520,7 +523,7 @@ class NodeContractBinder:
         self,
         instance: ExpandedInstance,
         upstream: Mapping[InstanceKey, Mapping[str, ArtifactOutputValue]],
-    ) -> InputSlot:
+    ) -> InputSlot | None:
         """Resolve the single value a Graph input or output passes on.
 
         A boundary node is no registered operator and declares no contract, so
@@ -532,6 +535,11 @@ class NodeContractBinder:
         # that refusal names a registered consumer, never a pass-through.
         incoming = self._incoming(instance, upstream, {}, {}, {})
         if not incoming:
+            if (
+                instance.node.operator_id == GRAPH_INPUT_OPERATOR_ID
+                and instance.node.config.get("required") is False
+            ):
+                return None
             raise NodeComputationError(
                 f"Boundary node {instance.key.node_id!r} of graph "
                 f"{instance.key.graph_id!r} has no incoming connection or origin"
@@ -596,15 +604,15 @@ class NodeContractBinder:
             source = _source_outputs(instance, connection.source, upstream)
             value = source.get(edge.from_port)
             if value is None:
+                if connection.optional_graph_input and not source:
+                    continue
                 provider = unsupported_outputs.get(connection.source, {}).get(
                     edge.from_port
                 )
                 if provider is not None:
                     port = input_ports.get(edge.to_port)
                     label = (
-                        (port.title or "").strip()
-                        if port is not None
-                        else ""
+                        (port.title or "").strip() if port is not None else ""
                     ) or edge.to_port.replace("_", " ")
                     raise _slot_problem(f"{label} are not produced by {provider}")
                 missing_input = gated_outputs.get(connection.source, {}).get(
@@ -613,9 +621,7 @@ class NodeContractBinder:
                 if missing_input is not None:
                     port = input_ports.get(edge.to_port)
                     label = (
-                        (port.title or "").strip()
-                        if port is not None
-                        else ""
+                        (port.title or "").strip() if port is not None else ""
                     ) or edge.to_port.replace("_", " ")
                     raise _slot_problem(
                         f"{label} is not produced because {missing_input} is not connected"
@@ -761,9 +767,7 @@ class NodeContractBinder:
                     "exists. Remove the step and add it again."
                 )
             if not target_port.instance_plugs:
-                raise _slot_problem(
-                    "This input cannot take more than one connection."
-                )
+                raise _slot_problem("This input cannot take more than one connection.")
             plugs[plug.id] = plug.port
 
         for port_name, port in node.input_contract.ports.items():

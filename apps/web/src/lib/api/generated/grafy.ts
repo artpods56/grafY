@@ -1631,6 +1631,26 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/call": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Call Graph Tool
+         * @description Compute a Graph's public outputs without a Run or a placed call node.
+         */
+        readonly post: operations["call_graph_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__call_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/instances": {
         readonly parameters: {
             readonly query?: never;
@@ -2625,8 +2645,19 @@ export interface components {
             readonly screenshot?: string | null;
         };
         /**
+         * CallGraphToolRequest
+         * @description Arguments keyed by the public names of the Graph's input boundaries.
+         */
+        readonly CallGraphToolRequest: {
+            /**
+             * Arguments
+             * @default []
+             */
+            readonly arguments: readonly components["schemas"]["CallNodeToolArgument"][];
+        };
+        /**
          * CallNodeToolArgument
-         * @description One input value supplied to a node called as a tool.
+         * @description One tool input. Supply exactly one of value or inline.
          */
         readonly CallNodeToolArgument: {
             /**
@@ -2634,12 +2665,13 @@ export interface components {
              * @default []
              */
             readonly conversion_path: readonly components["schemas"]["GraphConversion"][];
+            readonly inline?: components["schemas"]["InlineToolArgument"] | null;
             /** To Plug */
             readonly to_plug?: string | null;
             /** To Port */
             readonly to_port: string;
             /** Value */
-            readonly value: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"];
+            readonly value?: components["schemas"]["ArtifactRef"] | components["schemas"]["ArtifactRefSequence"] | null;
         };
         /**
          * CallNodeToolRequest
@@ -2666,11 +2698,15 @@ export interface components {
         };
         /**
          * CallNodeToolResponse
-         * @description The stored result of one tool call, addressed by its fingerprint.
+         * @description Graph calls include stored output fingerprints and a stable call fingerprint.
          */
         readonly CallNodeToolResponse: {
             /** Fingerprint */
             readonly fingerprint: string;
+            /** Output Fingerprints */
+            readonly output_fingerprints?: {
+                readonly [key: string]: string;
+            } | null;
             /** Outputs */
             readonly outputs: {
                 readonly [key: string]: components["schemas"]["ArtifactOutputValue"];
@@ -3976,13 +4012,27 @@ export interface components {
         };
         /** GraphPresentationViewPaneSourceLiveTool */
         readonly GraphPresentationViewPaneSourceLiveTool: {
+            /** Graph Id */
+            readonly graph_id?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             readonly kind: "live-tool";
             /** Node Id */
-            readonly node_id: string;
+            readonly node_id?: string | null;
+            /** Output Port */
+            readonly output_port?: string | null;
+            /** Paused */
+            readonly paused?: boolean;
+            /** Query Lat Column */
+            readonly query_lat_column?: string | null;
+            /** Query Lon Column */
+            readonly query_lon_column?: string | null;
+            /** Query Name Column */
+            readonly query_name_column?: string | null;
+            /** Target Map Pane Ids */
+            readonly target_map_pane_ids?: readonly string[] | null;
         };
         /** GraphPresentationViewPaneSourceNode */
         readonly GraphPresentationViewPaneSourceNode: {
@@ -4155,6 +4205,23 @@ export interface components {
              * @enum {string}
              */
             readonly kind: "in_graph";
+        };
+        /**
+         * InlineToolArgument
+         * @description A registered inline JSON artifact, limited to 1 MiB of canonical UTF-8.
+         */
+        readonly InlineToolArgument: {
+            /** Artifact Type */
+            readonly artifact_type: string;
+            /** Payload */
+            readonly payload: {
+                readonly [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Schema Version
+             * @default 1
+             */
+            readonly schema_version: number;
         };
         /**
          * InstanceHistoryEntryResponse
@@ -4594,6 +4661,8 @@ export interface components {
             };
             /** Description */
             readonly description: string;
+            /** Has Http Egress */
+            readonly has_http_egress?: boolean;
             /** Input Schema */
             readonly input_schema: {
                 readonly [key: string]: unknown;
@@ -10708,6 +10777,43 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["AgentModelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly call_graph_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__call_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly graph_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["CallGraphToolRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["CallNodeToolResponse"];
                 };
             };
             /** @description Validation Error */

@@ -17,7 +17,10 @@ import pytest
 from fastapi import FastAPI
 
 from grafy_api.http_errors import register_http_error_handlers
-from grafy_api.v1.routes.artifacts.dependencies import artifact_content_service
+from grafy_api.v1.routes.artifacts.dependencies import (
+    artifact_content_service,
+    artifact_authoring_service,
+)
 from grafy_api.v1.routes.auth.dependencies import identity_service, workspace_actor
 from grafy_api.v1.routes.runs.dependencies import project_in_workspace, run_service
 from grafy_api.v1.routes.runs.views import router
@@ -127,6 +130,7 @@ def _app(service: RunServiceHarness, artifacts: WorkspaceArtifacts) -> FastAPI:
     app.dependency_overrides[identity_service] = lambda: Identity()
     app.dependency_overrides[workspace_actor] = lambda: ActorContext(user_id=VIEWER)
     app.dependency_overrides[artifact_content_service] = lambda: artifacts
+    app.dependency_overrides[artifact_authoring_service] = lambda: None
     register_http_error_handlers(app)
     return app
 

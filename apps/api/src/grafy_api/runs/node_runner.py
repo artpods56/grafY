@@ -116,6 +116,8 @@ class NodeComputationRunner:
             # conversion on that edge still writes, because the next graph
             # reads a stored ref.
             slot = self._binder.boundary_input(instance, upstream)
+            if slot is None:
+                return {}
             value, transform = self._edge_values.describe(slot)
             if transform.rewrites:
                 value = await self._edge_values.store(

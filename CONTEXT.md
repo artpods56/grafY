@@ -213,7 +213,8 @@ _Avoid_: saved graph, workspace document, canvas
 A named definition inside a Project: a typed interface (inputs and outputs
 declared by `graph.input` / `graph.output` boundary nodes), nodes, edges, origins
 and its own canvas layout. Any Graph can be run directly or called from a sibling
-Graph. Graph ids are unique within their Project.
+Graph. A View can invoke its public outputs directly without placing a call
+node. Graph ids are unique within their Project.
 _Avoid_: workflow, module
 
 ### Call node
@@ -223,7 +224,8 @@ interface. The reference is live: caller and callee are checkpointed together, s
 there is no release or pin. The call relation is acyclic and a Graph that still has
 callers cannot be removed. Changing a Graph's interface surfaces the broken
 connections at its call sites as connection issues instead of rejecting the edit.
-A call node never becomes an instance; expansion inlines the callee.
+A call node never becomes an instance. Expansion inlines the callee. A View
+reference is presentation only and never counts as a caller.
 
 ### Canvas annotation
 
@@ -404,21 +406,24 @@ computation with no instance, so it is cached but never changes what the node sh
 
 ### Live tool call
 
-One configured Node computed on temporary arguments, started from a pane selection
-or an Agent rather than from a Run. The arguments become cardless origins on a copy
-of the Node's instance and `config_overrides` merge onto that copy's settings before
-fingerprinting, so the call is cached under the exact fingerprint including the
-overrides and the Node's live instance pointer never moves: it answers for itself and
-leaves what the Node shows alone, as an Agent tool call does. Only the scalar fields
-`NodeRegistration.config_input_ports` publishes may be overridden, so secrets, HTTP
-egress destinations, port-shape fields, and hidden settings stay as the Node saved
-them. It shares the Project's one concurrency budget, is single-flight per
-fingerprint, and cancelling the waiting request withdraws its demand, as a Run
-cancellation does. Over HTTP it is
-`POST /v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call`
-(`RunService.call_tool`), which requires `view_project` and `start_run` and reads
-every argument `ArtifactRef` in that Workspace first, so a foreign id is answered as
-missing. A call node takes arguments on the callee's inputs and rejects an override.
+A configured Node or a callable Graph computed on temporary arguments
+(ADR 0032). A View binds the tool without changing how a Run treats the Node.
+Under `/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}`,
+`POST /nodes/{node_id}/call` invokes the Node and `POST /call` invokes the
+Graph's public interface. Both require `view_project` and `start_run`.
+Each argument becomes a temporary Origin from a Workspace Artifact reference,
+a sequence or a validated inline JSON value. The server derives inline Artifact
+ids from Workspace, versioned type and content so revisiting a record can
+reuse its exact result without `edit_project`.
+
+Only scalar fields published by `NodeRegistration.config_input_ports` may
+enter `config_overrides` before fingerprinting. Direct and placed Graph calls
+take public inputs, omit absent optional values and reject overrides. They
+return each public output's fingerprint and one deterministic call fingerprint.
+Calls share the Project's concurrency budget and single-flight computations.
+Cancellation withdraws demand. No Run is recorded and the called Node or
+Graph keeps its instance pointers. Tools with HTTP egress require explicit
+invocation.
 _Avoid_: ad-hoc run, dry run, node preview
 
 ### Field projection
@@ -951,17 +956,20 @@ creates, edits and removes it.
 
 ### Named view
 
-A saved split layout of up to eight panes over one Graph, stored in
-`GraphPresentationDocument.views` and shared by every participant: panes point
-at a node output, an artifact card, a node, a decision queue, a review slot, or
-the interactive data-flow tile (`flow`), and a recursive row/column split tree
-with bounded ratios places them. A view may name a coordinator (a decision-queue
-or sequence-review step). Views prune with the graph: removing a node or card
-drops its panes and collapses the parent splits, a view goes when its last pane
-or its coordinator goes, and a
-presentation replacement that omits views keeps them. A portable transfer keeps
-the panes that reference steps and drops the ones pointing at workspace-local
-artifact-ref cards.
+A saved split layout of up to eight panes in `GraphPresentationDocument.views`,
+shared by every participant. A pane shows a Node output, artifact card, Node,
+decision queue, review slot, live tool or interactive data-flow tile (`flow`).
+A recursive split tree places the panes. A view may name a decision-queue or
+sequence-review coordinator. A live tool can bind a local Node, a sibling
+Graph's Node or that Graph's public interface in the same Project. Stage owns
+the current selection, requests, previews, hover and temporary map overlays.
+Only explicit promotion carries a result into shared work.
+
+Removing a Node, card or referenced Graph drops its panes and collapses their
+splits. Removed map targets leave the remaining list explicit, even when empty.
+A view goes with its coordinator or last pane. A presentation replacement that
+omits views keeps them. Portable transfer keeps step references and drops
+panes pointing at Workspace-local artifact-ref cards.
 _Avoid_: per-user saved views, dangling panes, wiping views on canvas edits
 
 ### Workbench
