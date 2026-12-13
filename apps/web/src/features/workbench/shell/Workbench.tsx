@@ -10,6 +10,7 @@ import { usePlaceLookupProvisioning } from "./use-place-lookup-provisioning";
 import {
   geoNamesDeploymentDefaults,
   isGeoNamesLookupSpec,
+  isSgkpLookupSpec,
 } from "../authoring/place-lookup-graph";
 import {
   selectionLinkCapability,
@@ -3053,10 +3054,15 @@ function WorkbenchBody({
       active: !!decisionQueueNodeId,
       sequence: projectRoom.head?.collaboration_sequence,
     });
-  // Review's Look up places: the GeoNames catalog entry, the accounts a new
-  // lookup Graph can bind, and the Graph it adds beside the one under review.
+  // Review's Look up places: the GeoNames and SGKP catalog entries, the
+  // accounts a new GeoNames Graph can bind, and the Graph it adds beside the
+  // one under review.
   const geonamesSpec = React.useMemo(
     () => registry?.nodes.find(isGeoNamesLookupSpec) ?? null,
+    [registry],
+  );
+  const sgkpSpec = React.useMemo(
+    () => registry?.nodes.find(isSgkpLookupSpec) ?? null,
     [registry],
   );
   const placeLookupDefaults = React.useMemo(
@@ -3072,6 +3078,7 @@ function WorkbenchBody({
     projectId,
     graphs: projectGraphs ?? NO_GRAPHS,
     geonamesSpec,
+    sgkpSpec,
     submitRoomBatch,
     refreshSavedGraphs,
     onBindingFailed: setRunError,
@@ -3341,6 +3348,7 @@ function WorkbenchBody({
             title: stagePaneTitleById(pane.id),
           }))}
           geonamesSpec={geonamesSpec}
+          sgkpSpec={sgkpSpec}
           onProvisionPlaceLookupGraph={
             projectId ? provisionPlaceLookupGraph : undefined
           }

@@ -16,6 +16,7 @@ import {
   defaultTargetMaps,
   initialPlaceLookupSetup,
   NEW_GEONAMES_TOOL,
+  NEW_SGKP_TOOL,
   placeLookupSetupBlocker,
   PlaceLookupSetupForm,
   RECORD_LABEL_COLUMN,
@@ -117,6 +118,38 @@ function triggerFor(container: ParentNode, label: string): HTMLElement {
   return trigger;
 }
 
+/**
+ * The options of the list one trigger opens. Closed lists stay in the document,
+ * and the output role lists all hold the same columns, so the search is held to
+ * the list this trigger controls.
+ */
+async function openOptions(trigger: HTMLElement): Promise<HTMLElement[]> {
+  await React.act(async () => {
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const list = document.getElementById(
+    trigger.getAttribute("aria-controls") ?? "",
+  );
+  if (!list) throw new Error("the trigger opened no list");
+  return [...list.querySelectorAll<HTMLElement>("[role='option']")];
+}
+
+async function pickOwnOption(trigger: HTMLElement, label: string) {
+  const item = (await openOptions(trigger)).find(
+    (option) => option.textContent?.trim() === label,
+  );
+  if (!item) throw new Error(`no option labelled "${label}"`);
+  await React.act(async () => {
+    item.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerId: 1, bubbles: true }),
+    );
+    item.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, bubbles: true }),
+    );
+    item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+}
+
 function press(element: Element | null | undefined): void {
   if (!element) throw new Error("nothing to press");
   React.act(() => {
@@ -142,9 +175,37 @@ describe("initialPlaceLookupSetup", () => {
       lonColumn: "lon",
       latColumn: "lat",
       radiusKm: 10,
+      sgkpScope: "headwords",
+      sgkpMatchMode: "contains",
+      sgkpRadiusKm: null,
       mode: "follow",
       targetMapPaneIds: ["companion"],
+      outputIdColumn: null,
+      outputLabelColumn: null,
+      outputLonColumn: null,
+      outputLatColumn: null,
     });
+  });
+
+  it("starts a new SGKP lookup when GeoNames cannot be added", () => {
+    const value = initialPlaceLookupSetup(
+      defaults({
+        canCreateGeoNames: false,
+        canCreateSgkp: true,
+        lonColumn: null,
+        latColumn: null,
+      }),
+    );
+    expect(value).toMatchObject({
+      toolKey: NEW_SGKP_TOOL,
+      near: "none",
+      sgkpScope: "headwords",
+      sgkpMatchMode: "contains",
+      sgkpRadiusKm: null,
+    });
+    expect(
+      initialPlaceLookupSetup(defaults({ canCreateSgkp: true })).toolKey,
+    ).toBe(NEW_GEONAMES_TOOL);
   });
 
   it("starts from the first existing tool when GeoNames cannot be added", () => {
@@ -203,6 +264,15 @@ describe("placeLookupSetupBlocker", () => {
       ),
     ).toBe("Choose a GeoNames API key.");
     expect(placeLookupSetupBlocker(value, ONE_ACCOUNT)).toBeNull();
+  });
+
+  it("never asks SGKP for an API key", () => {
+    expect(
+      placeLookupSetupBlocker(
+        { ...value, toolKey: NEW_SGKP_TOOL, account: null },
+        NO_ACCOUNT,
+      ),
+    ).toBeNull();
   });
 
   it("asks for both coordinate columns", () => {
@@ -298,8 +368,15 @@ describe("PlaceLookupSetupForm", () => {
       lonColumn: "lon",
       latColumn: "lat",
       radiusKm: 25,
+      sgkpScope: "headwords",
+      sgkpMatchMode: "contains",
+      sgkpRadiusKm: null,
       mode: "manual",
       targetMapPaneIds: ["companion", "reference"],
+      outputIdColumn: null,
+      outputLabelColumn: null,
+      outputLonColumn: null,
+      outputLatColumn: null,
     });
   });
 
@@ -347,6 +424,220 @@ describe("PlaceLookupSetupForm", () => {
     ).toBe("The room is offline.");
     expect(enable(container).disabled).toBe(true);
     expect(enable(container).textContent).toBe("Enabling…");
+  });
+
+  it("offers SGKP with no API key and hands over its scope, match and radius", async () => {
+    const { container, onEnable } = mount({
+      defaults: defaults({ canCreateSgkp: true, accounts: NO_ACCOUNT }),
+    });
+    await pickSelectOption(
+      triggerFor(container, "Search with"),
+      "SGKP (new tool Graph)",
+    );
+    expect(container.textContent).not.toContain("API key");
+    expect(
+      container.querySelector("[data-place-lookup-no-account]"),
+    ).toBeNull();
+    expect(enable(container).disabled).toBe(false);
+    expect(triggerFor(container, "Scope").textContent).toContain("Headwords");
+    expect(triggerFor(container, "Match").textContent).toContain("Contains");
+    expect(triggerFor(container, "Search radius").textContent).toContain(
+      "Any distance",
+    );
+    expect(container.textContent).toContain(
+      "SGKP is searched for each record you move to, until you pause.",
+    );
+    expect(container.textContent).not.toContain("GeoNames is searched");
+    await pickSelectOption(triggerFor(container, "Scope"), "Powiat name");
+    await pickSelectOption(triggerFor(container, "Match"), "Pattern");
+    await pickSelectOption(triggerFor(container, "Search radius"), "100 km");
+    press(enable(container));
+    expect(onEnable).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolKey: NEW_SGKP_TOOL,
+        near: "original",
+        sgkpScope: "powiat_name",
+        sgkpMatchMode: "regex",
+        sgkpRadiusKm: 100,
+      }),
+    );
+  });
+
+  it("lists every SGKP scope, match and radius", async () => {
+    const { container } = mount({
+      defaults: defaults({ canCreateGeoNames: false, canCreateSgkp: true }),
+    });
+    const optionsOf = async (label: string) =>
+      (await openOptions(triggerFor(container, label))).map(
+        (option) => option.textContent,
+      );
+    expect(await optionsOf("Scope")).toEqual([
+      "Headwords",
+      "Everywhere",
+      "Powiat name",
+      "Powiat ID",
+    ]);
+    expect(await optionsOf("Match")).toEqual([
+      "Contains",
+      "Exact",
+      "Starts with",
+      "Pattern",
+    ]);
+    expect(await optionsOf("Search radius")).toEqual([
+      "Any distance",
+      "5 km",
+      "10 km",
+      "25 km",
+      "50 km",
+      "100 km",
+    ]);
+  });
+
+  it("builds a name-only SGKP lookup without a radius", async () => {
+    const { container, onEnable } = mount({
+      defaults: defaults({ canCreateGeoNames: false, canCreateSgkp: true }),
+    });
+    await pickSelectOption(triggerFor(container, "Near"), "None (name only)");
+    expect(container.textContent).not.toContain("Search radius");
+    press(enable(container));
+    expect(onEnable).toHaveBeenCalledWith(
+      expect.objectContaining({ toolKey: NEW_SGKP_TOOL, near: "none" }),
+    );
+  });
+
+  it("keeps the keyless SGKP choice when there is nothing else", () => {
+    const { container } = mount({
+      defaults: defaults({
+        canCreateGeoNames: false,
+        canCreateSgkp: true,
+        tools: [],
+        accounts: NO_ACCOUNT,
+      }),
+    });
+    expect(triggerFor(container, "Search with").textContent).toContain(
+      "SGKP (new tool Graph)",
+    );
+    expect(enable(container).disabled).toBe(false);
+  });
+
+  describe("Output columns", () => {
+    const OUTPUT = [
+      { id: "id", title: "ID" },
+      { id: "label", title: "Place" },
+      { id: "nazwa", title: "Nazwa" },
+      { id: "lon", title: "Longitude" },
+      { id: "lat", title: "Latitude" },
+      { id: "lon_wig", title: "WIG longitude" },
+      { id: "lat_wig", title: "WIG latitude" },
+    ];
+    const current = {
+      toolKey: "graph:atlas",
+      paused: false,
+      nameColumn: "name",
+      lonColumn: null,
+      latColumn: null,
+      targetMapPaneIds: ["companion"],
+    };
+    const adjusting = (overrides: Partial<typeof current> & object = {}) =>
+      defaults({
+        current: { ...current, ...overrides },
+        outputColumns: OUTPUT,
+        detectedOutputColumns: {
+          idColumn: "id",
+          labelColumn: "label",
+          lonColumn: "lon",
+          latColumn: "lat",
+        },
+      });
+
+    it("stays out of a new lookup that has no answer yet", () => {
+      const { container } = mount();
+      expect(
+        container.querySelector("[data-place-lookup-output-toggle]"),
+      ).toBeNull();
+    });
+
+    it("starts collapsed while every role is detected", () => {
+      const { container } = mount({ defaults: adjusting() });
+      const toggle = container.querySelector(
+        "[data-place-lookup-output-toggle]",
+      );
+      expect(toggle?.textContent).toBe("Output columns");
+      expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+      expect(container.querySelector("[data-place-lookup-output]")).toBeNull();
+      press(toggle);
+      expect(
+        container.querySelector("[data-place-lookup-output]"),
+      ).not.toBeNull();
+      expect(triggerFor(container, "Label").textContent).toContain(
+        "Auto (label)",
+      );
+    });
+
+    it("opens by itself when the pane already names a column", () => {
+      const { container } = mount({
+        defaults: adjusting({ outputLabelColumn: "nazwa" } as object),
+      });
+      expect(
+        container
+          .querySelector("[data-place-lookup-output-toggle]")
+          ?.getAttribute("aria-expanded"),
+      ).toBe("true");
+      expect(triggerFor(container, "Label").textContent).toContain("nazwa");
+    });
+
+    it("hands over the columns chosen for label and point", async () => {
+      const { container, onEnable } = mount({ defaults: adjusting() });
+      press(container.querySelector("[data-place-lookup-output-toggle]"));
+      await pickOwnOption(triggerFor(container, "Label"), "Nazwa (nazwa)");
+      await pickOwnOption(
+        triggerFor(container, "Longitude"),
+        "WIG longitude (lon_wig)",
+      );
+      await pickOwnOption(
+        triggerFor(container, "Latitude"),
+        "WIG latitude (lat_wig)",
+      );
+      press(enable(container));
+      expect(onEnable).toHaveBeenCalledWith(
+        expect.objectContaining({
+          toolKey: "graph:atlas",
+          outputIdColumn: null,
+          outputLabelColumn: "nazwa",
+          outputLonColumn: "lon_wig",
+          outputLatColumn: "lat_wig",
+        }),
+      );
+    });
+
+    it("goes back to detection for Auto, and for another tool", async () => {
+      const first = mount({
+        defaults: adjusting({ outputLabelColumn: "nazwa" } as object),
+      });
+      await pickOwnOption(triggerFor(first.container, "Label"), "Auto (label)");
+      press(enable(first.container));
+      expect(first.onEnable).toHaveBeenCalledWith(
+        expect.objectContaining({ outputLabelColumn: null }),
+      );
+
+      const second = mount({
+        defaults: adjusting({ outputLonColumn: "lon_wig" } as object),
+      });
+      await pickSelectOption(
+        triggerFor(second.container, "Search with"),
+        "Place-name lookup",
+      );
+      expect(
+        second.container.querySelector("[data-place-lookup-output-toggle]"),
+      ).toBeNull();
+      press(enable(second.container));
+      expect(second.onEnable).toHaveBeenCalledWith(
+        expect.objectContaining({
+          toolKey: "node:graph:lookup",
+          outputLonColumn: null,
+        }),
+      );
+    });
   });
 
   it("keeps to the Review chrome: no amber, no middle dots, no banned words", () => {

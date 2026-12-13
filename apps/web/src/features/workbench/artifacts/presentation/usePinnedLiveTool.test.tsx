@@ -700,6 +700,53 @@ describe("usePinnedLiveTool on a table answer", () => {
     expect(hook.result().rows.map((row) => row.pinIndex)).toEqual([1, null]);
   });
 
+  it("re-reads the page in memory, with no call, when the roles change", async () => {
+    answerWithTable();
+    const held = record("a", "Alpha");
+    const hook = mountHook({ toolNodeId: "lookup", record: held });
+    await settle(() => hook.result().state.phase.kind === "ready");
+    hook.render({
+      toolNodeId: "lookup",
+      record: held,
+      outputColumnOverrides: { lonColumn: "lon_wig", latColumn: "lat_wig" },
+    });
+    // Same render: no wait, no second call, no second page.
+    expect(hook.result().detectedColumns?.lonColumn).toBe("lon_wig");
+    expect(hook.result().state.phase.kind).toBe("ready");
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+    expect(api.getArtifactTablePage).toHaveBeenCalledOnce();
+  });
+
+  it("re-reads a paused pane's answer without clearing it", async () => {
+    answerWithTable();
+    const held = record("a", "Alpha");
+    const hook = mountHook({ toolNodeId: "lookup", record: held });
+    await settle(() => hook.result().state.phase.kind === "ready");
+    hook.render({ toolNodeId: "lookup", record: held, paused: true });
+    expect(hook.result().state.phase.kind).toBe("ready");
+    expect(hook.result().rows.map((row) => row.label)).toEqual([
+      "Bircza",
+      "Bóbrka",
+    ]);
+    hook.render({
+      toolNodeId: "lookup",
+      record: held,
+      paused: true,
+      outputColumnOverrides: { labelColumn: "id" },
+    });
+    expect(hook.result().state.phase.kind).toBe("ready");
+    expect(hook.result().rows.map((row) => row.label)).toEqual(["1", "2"]);
+    expect(hook.result().detectedColumns?.labelColumn).toBe("id");
+    hook.render({ toolNodeId: "lookup", record: held, paused: true });
+    expect(hook.result().rows.map((row) => row.label)).toEqual([
+      "Bircza",
+      "Bóbrka",
+    ]);
+    await flush();
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+    expect(api.getArtifactTablePage).toHaveBeenCalledOnce();
+  });
+
   it("keeps reading a stored candidates answer as JSON", async () => {
     mockApi();
     api.callNodeTool.mockResolvedValue(answer("Alpha"));

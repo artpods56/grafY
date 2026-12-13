@@ -3,8 +3,10 @@
 /**
  * Review's **Look up places** setup: which lookup follows the record, which
  * columns it reads, which maps show its pins, and whether it searches each
- * record or waits for a request. Choosing GeoNames creates a sibling tool
- * Graph (ADR 0032), so the Graph under review gains no step and no edge.
+ * record or waits for a request. Choosing GeoNames or SGKP creates a sibling
+ * tool Graph (ADR 0032), so the Graph under review gains no step and no edge.
+ * Reopened for an open lookup, it can also say which answer columns hold the
+ * place name and its point.
  *
  * The form keeps its own draft and hands one value to `onEnable`; the review
  * owns everything that follows.
@@ -13,7 +15,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
-import { MapPinned } from "lucide-react";
+import { ChevronDown, ChevronRight, MapPinned } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,14 +31,45 @@ import {
   DEPLOYMENT_DEFAULT_ACCOUNT,
   GEONAMES_DEFAULT_RADIUS_KM,
   type GeoNamesAccounts,
+  type SgkpMatchMode,
+  type SgkpScope,
 } from "../../authoring/place-lookup-graph";
 
 /** The Graph this setup would create, in place of an existing tool's key. */
 export const NEW_GEONAMES_TOOL = ":new-geonames";
+/** The SGKP Graph this setup would create. */
+export const NEW_SGKP_TOOL = ":new-sgkp";
 /** The record's own label, in place of a column id. */
 export const RECORD_LABEL_COLUMN = ":record-label";
+/** An output role left to detection, in place of a column id. */
+const AUTO_COLUMN = ":auto";
+/** SGKP's radius left unset, in place of a number of kilometres. */
+const ANY_DISTANCE = ":any";
 
 export const PLACE_LOOKUP_RADII_KM = [5, 10, 25, 50] as const;
+export const SGKP_RADII_KM = [5, 10, 25, 50, 100] as const;
+
+const SGKP_SCOPE_OPTIONS: readonly { value: SgkpScope; label: string }[] = [
+  { value: "headwords", label: "Headwords" },
+  { value: "everywhere", label: "Everywhere" },
+  { value: "powiat_name", label: "Powiat name" },
+  { value: "powiat_id", label: "Powiat ID" },
+];
+
+const SGKP_MATCH_OPTIONS: readonly { value: SgkpMatchMode; label: string }[] = [
+  { value: "contains", label: "Contains" },
+  { value: "exact", label: "Exact" },
+  { value: "starts_with", label: "Starts with" },
+  { value: "regex", label: "Pattern" },
+];
+
+/** The answer columns a person can name, and the role each one plays. */
+const OUTPUT_ROLES = [
+  { field: "outputLabelColumn", detected: "labelColumn", label: "Label" },
+  { field: "outputLonColumn", detected: "lonColumn", label: "Longitude" },
+  { field: "outputLatColumn", detected: "latColumn", label: "Latitude" },
+  { field: "outputIdColumn", detected: "idColumn", label: "ID" },
+] as const;
 
 export type PlaceLookupNear = "original" | "none" | "columns";
 export type PlaceLookupMode = "follow" | "manual";
@@ -62,7 +95,7 @@ export interface PlaceLookupMap {
 }
 
 export interface PlaceLookupSetupValue {
-  /** `NEW_GEONAMES_TOOL` or a `PlaceLookupToolOption.key`. */
+  /** `NEW_GEONAMES_TOOL`, `NEW_SGKP_TOOL` or a `PlaceLookupToolOption.key`. */
   readonly toolKey: string;
   /** A credential id, `DEPLOYMENT_DEFAULT_ACCOUNT`, or `null` for none chosen. */
   readonly account: string | null;
@@ -71,13 +104,33 @@ export interface PlaceLookupSetupValue {
   readonly near: PlaceLookupNear;
   readonly lonColumn: string | null;
   readonly latColumn: string | null;
+  /** GeoNames' search radius. */
   readonly radiusKm: number;
+  readonly sgkpScope: SgkpScope;
+  readonly sgkpMatchMode: SgkpMatchMode;
+  /** SGKP's search radius; `null` searches at any distance. */
+  readonly sgkpRadiusKm: number | null;
   readonly mode: PlaceLookupMode;
   readonly targetMapPaneIds: readonly string[];
+  /** The answer columns read as each role; `null` detects them by name. */
+  readonly outputIdColumn: string | null;
+  readonly outputLabelColumn: string | null;
+  readonly outputLonColumn: string | null;
+  readonly outputLatColumn: string | null;
+}
+
+/** Which answer columns detection picks for each role, overrides aside. */
+export interface PlaceLookupDetectedColumns {
+  readonly idColumn?: string | null;
+  readonly labelColumn?: string | null;
+  readonly lonColumn?: string | null;
+  readonly latColumn?: string | null;
 }
 
 export interface PlaceLookupSetupDefaults {
   readonly canCreateGeoNames: boolean;
+  /** SGKP needs no API key, so this asks only whether a Graph can be added. */
+  readonly canCreateSgkp?: boolean;
   readonly tools: readonly PlaceLookupToolOption[];
   readonly accounts: GeoNamesAccounts;
   readonly labelColumn: string | null;
@@ -95,7 +148,27 @@ export interface PlaceLookupSetupDefaults {
     readonly lonColumn: string | null;
     readonly latColumn: string | null;
     readonly targetMapPaneIds: readonly string[] | null;
+    readonly outputIdColumn?: string | null;
+    readonly outputLabelColumn?: string | null;
+    readonly outputLonColumn?: string | null;
+    readonly outputLatColumn?: string | null;
   } | null;
+  /** The open pane's answer columns, once it has answered with a table. */
+  readonly outputColumns?: readonly PlaceLookupColumn[];
+  readonly detectedOutputColumns?: PlaceLookupDetectedColumns;
+}
+
+/** True for a tool this setup would create rather than reuse. */
+export function isNewPlaceLookupTool(toolKey: string): boolean {
+  return toolKey === NEW_GEONAMES_TOOL || toolKey === NEW_SGKP_TOOL;
+}
+
+/** The tool a new setup starts from: GeoNames, else SGKP, else the first. */
+function initialToolKey(defaults: PlaceLookupSetupDefaults): string {
+  if (defaults.current) return defaults.current.toolKey;
+  if (defaults.canCreateGeoNames) return NEW_GEONAMES_TOOL;
+  if (defaults.canCreateSgkp) return NEW_SGKP_TOOL;
+  return defaults.tools[0]?.key ?? NEW_GEONAMES_TOOL;
 }
 
 /** Which maps a new lookup marks: the only one, else the companion map. */
@@ -115,15 +188,11 @@ export function initialPlaceLookupSetup(
 ): PlaceLookupSetupValue {
   const { current } = defaults;
   const hasPins = defaults.lonColumn !== null && defaults.latColumn !== null;
-  const toolKey =
-    current?.toolKey ??
-    (defaults.canCreateGeoNames
-      ? NEW_GEONAMES_TOOL
-      : (defaults.tools[0]?.key ?? NEW_GEONAMES_TOOL));
+  const toolKey = initialToolKey(defaults);
   const explicitNear = current?.lonColumn != null && current.latColumn != null;
   let near: PlaceLookupNear = hasPins ? "original" : "none";
   if (explicitNear) near = "columns";
-  else if (!hasPins && toolKey !== NEW_GEONAMES_TOOL) near = "columns";
+  else if (!hasPins && !isNewPlaceLookupTool(toolKey)) near = "columns";
   return {
     toolKey,
     account: defaults.accounts.initial,
@@ -133,14 +202,34 @@ export function initialPlaceLookupSetup(
     lonColumn: current?.lonColumn ?? defaults.lonColumn,
     latColumn: current?.latColumn ?? defaults.latColumn,
     radiusKm: GEONAMES_DEFAULT_RADIUS_KM,
+    sgkpScope: "headwords",
+    sgkpMatchMode: "contains",
+    sgkpRadiusKm: null,
     mode: current?.paused ? "manual" : "follow",
     targetMapPaneIds:
       current?.targetMapPaneIds ??
       defaultTargetMaps(defaults.maps, defaults.primaryMapId),
+    outputIdColumn: current?.outputIdColumn ?? null,
+    outputLabelColumn: current?.outputLabelColumn ?? null,
+    outputLonColumn: current?.outputLonColumn ?? null,
+    outputLatColumn: current?.outputLatColumn ?? null,
   };
 }
 
-/** Why Enable cannot run yet, or `null` when it can. */
+/**
+ * Whether the answer columns can be named: the pane being adjusted has
+ * answered with a table, and the setup still points at its tool. Another tool
+ * answers with other columns, so its roles start from detection again.
+ */
+export function canMapOutputColumns(
+  value: Pick<PlaceLookupSetupValue, "toolKey">,
+  defaults: PlaceLookupSetupDefaults,
+): boolean {
+  if (!defaults.outputColumns?.length) return false;
+  return !defaults.current || defaults.current.toolKey === value.toolKey;
+}
+
+/** Why Enable cannot run yet, or `null` when it can. SGKP needs no key. */
 export function placeLookupSetupBlocker(
   value: PlaceLookupSetupValue,
   accounts: GeoNamesAccounts,
@@ -252,13 +341,24 @@ export function PlaceLookupSetupForm({
   const set = (patch: Partial<PlaceLookupSetupValue>) =>
     setValue((previous) => ({ ...previous, ...patch }));
   const { accounts, maps, tools } = defaults;
-  const creating = value.toolKey === NEW_GEONAMES_TOOL;
+  const creatingGeoNames = value.toolKey === NEW_GEONAMES_TOOL;
+  const creatingSgkp = value.toolKey === NEW_SGKP_TOOL;
+  const creating = creatingGeoNames || creatingSgkp;
+  const mapsOutput = canMapOutputColumns(value, defaults);
+  // Collapsed while every role is detected, so the setup stays short; open
+  // from the start when the pane already names a column.
+  const [outputOpen, setOutputOpen] = React.useState(() =>
+    OUTPUT_ROLES.some((role) => defaults.current?.[role.field] != null),
+  );
   const chosenTool = tools.find((tool) => tool.key === value.toolKey);
   const hasPins = defaults.lonColumn !== null && defaults.latColumn !== null;
 
   const toolOptions: SelectOption[] = [
     ...(defaults.canCreateGeoNames
       ? [{ value: NEW_GEONAMES_TOOL, label: "GeoNames (new tool Graph)" }]
+      : []),
+    ...(defaults.canCreateSgkp
+      ? [{ value: NEW_SGKP_TOOL, label: "SGKP (new tool Graph)" }]
       : []),
     ...tools.map((tool) => ({
       value: tool.key,
@@ -290,12 +390,30 @@ export function PlaceLookupSetupForm({
   const near = nearOptions.some((option) => option.value === value.near)
     ? value.near
     : ((nearOptions[0]?.value ?? "columns") as PlaceLookupNear);
-  const effective = { ...value, near };
+  const effective: PlaceLookupSetupValue = mapsOutput
+    ? { ...value, near }
+    : {
+        ...value,
+        near,
+        outputIdColumn: null,
+        outputLabelColumn: null,
+        outputLonColumn: null,
+        outputLatColumn: null,
+      };
   const blocker = placeLookupSetupBlocker(effective, accounts);
   const noAccount =
-    creating &&
+    creatingGeoNames &&
     accounts.credentials.length === 0 &&
     !accounts.hasDeploymentDefault;
+  const outputColumnOptions: SelectOption[] = (
+    defaults.outputColumns ?? []
+  ).map((column) => ({
+    value: column.id,
+    label:
+      column.title && column.title !== column.id
+        ? `${column.title} (${column.id})`
+        : column.id,
+  }));
 
   return (
     <form
@@ -326,7 +444,7 @@ export function PlaceLookupSetupForm({
           onValueChange={(toolKey) => set({ toolKey })}
         />
 
-        {creating ? (
+        {creatingGeoNames ? (
           <>
             <span id={labelId("account")} {...stylex.props(s.label)}>
               API key
@@ -424,7 +542,7 @@ export function PlaceLookupSetupForm({
           </>
         ) : null}
 
-        {creating && near !== "none" ? (
+        {creatingGeoNames && near !== "none" ? (
           <>
             <span id={labelId("radius")} {...stylex.props(s.label)}>
               Search radius
@@ -441,6 +559,68 @@ export function PlaceLookupSetupForm({
               disabled={busy}
               onValueChange={(radius) => set({ radiusKm: Number(radius) })}
             />
+          </>
+        ) : null}
+
+        {creatingSgkp ? (
+          <>
+            <span id={labelId("scope")} {...stylex.props(s.label)}>
+              Scope
+            </span>
+            <Select
+              size="sm"
+              block
+              aria-labelledby={labelId("scope")}
+              value={value.sgkpScope}
+              options={SGKP_SCOPE_OPTIONS}
+              disabled={busy}
+              onValueChange={(scope) => set({ sgkpScope: scope as SgkpScope })}
+            />
+            <span id={labelId("match")} {...stylex.props(s.label)}>
+              Match
+            </span>
+            <Select
+              size="sm"
+              block
+              aria-labelledby={labelId("match")}
+              value={value.sgkpMatchMode}
+              options={SGKP_MATCH_OPTIONS}
+              disabled={busy}
+              onValueChange={(matchMode) =>
+                set({ sgkpMatchMode: matchMode as SgkpMatchMode })
+              }
+            />
+            {near !== "none" ? (
+              <>
+                <span id={labelId("radius")} {...stylex.props(s.label)}>
+                  Search radius
+                </span>
+                <Select
+                  size="sm"
+                  block
+                  aria-labelledby={labelId("radius")}
+                  value={
+                    value.sgkpRadiusKm === null
+                      ? ANY_DISTANCE
+                      : String(value.sgkpRadiusKm)
+                  }
+                  options={[
+                    { value: ANY_DISTANCE, label: "Any distance" },
+                    ...SGKP_RADII_KM.map((km) => ({
+                      value: String(km),
+                      label: `${km} km`,
+                    })),
+                  ]}
+                  disabled={busy}
+                  onValueChange={(radius) =>
+                    set({
+                      sgkpRadiusKm:
+                        radius === ANY_DISTANCE ? null : Number(radius),
+                    })
+                  }
+                />
+              </>
+            ) : null}
           </>
         ) : null}
 
@@ -496,11 +676,78 @@ export function PlaceLookupSetupForm({
             </div>
           </>
         ) : null}
+
+        {mapsOutput ? (
+          <>
+            <div {...stylex.props(s.wide)}>
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-expanded={outputOpen}
+                aria-controls={labelId("output")}
+                data-place-lookup-output-toggle=""
+                disabled={busy}
+                onClick={() => setOutputOpen((open) => !open)}
+              >
+                {outputOpen ? (
+                  <ChevronDown size={12} aria-hidden="true" />
+                ) : (
+                  <ChevronRight size={12} aria-hidden="true" />
+                )}
+                Output columns
+              </Button>
+            </div>
+            {outputOpen ? (
+              <div
+                id={labelId("output")}
+                data-place-lookup-output=""
+                {...stylex.props(s.wide, s.grid)}
+              >
+                {OUTPUT_ROLES.map((role) => {
+                  const detected =
+                    defaults.detectedOutputColumns?.[role.detected] ?? null;
+                  return (
+                    <React.Fragment key={role.field}>
+                      <span id={labelId(role.field)} {...stylex.props(s.label)}>
+                        {role.label}
+                      </span>
+                      <Select
+                        size="sm"
+                        block
+                        aria-labelledby={labelId(role.field)}
+                        value={value[role.field] ?? AUTO_COLUMN}
+                        options={[
+                          {
+                            value: AUTO_COLUMN,
+                            label: detected ? `Auto (${detected})` : "Auto",
+                          },
+                          ...outputColumnOptions,
+                        ]}
+                        disabled={busy}
+                        onValueChange={(column) =>
+                          set({
+                            [role.field]:
+                              column === AUTO_COLUMN ? null : column,
+                          })
+                        }
+                      />
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </div>
 
-      {value.mode === "follow" && creating ? (
+      {value.mode === "follow" && creatingGeoNames ? (
         <p {...stylex.props(s.hint)}>
           GeoNames is searched for each record you move to, until you pause.
+        </p>
+      ) : null}
+      {value.mode === "follow" && creatingSgkp ? (
+        <p {...stylex.props(s.hint)}>
+          SGKP is searched for each record you move to, until you pause.
         </p>
       ) : null}
       {error ? (

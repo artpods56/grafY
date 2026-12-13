@@ -15,6 +15,8 @@ import {
   DEPLOYMENT_DEFAULT_ACCOUNT,
   resolveGeoNamesCredentials,
   type GeoNamesCredentialDefault,
+  type SgkpMatchMode,
+  type SgkpScope,
 } from "../../authoring/place-lookup-graph";
 import {
   TableArtifactRenderer,
@@ -28,6 +30,7 @@ import type {
   GeoMapLookupPin,
 } from "../../artifacts/geo-map/edit-overlay";
 import {
+  detectTablePlaceColumns,
   findPlaceCandidateRow,
   placeCandidateRowsToPins,
   type PlaceCandidateRow,
@@ -71,6 +74,7 @@ import type {
 import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
 import {
   NEW_GEONAMES_TOOL,
+  NEW_SGKP_TOOL,
   PlaceLookupSetupPopover,
   RECORD_LABEL_COLUMN,
   type PlaceLookupSetupDefaults,
@@ -250,9 +254,12 @@ export interface DecisionQueueBridgeProps {
   readonly openMapPaneOptions?: readonly LiveToolMapOption[];
   /** The installed `gis.geonames.lookup@1`, when the catalog has it. */
   readonly geonamesSpec?: NodeSpec | null;
+  /** The installed `gis.sgkp.lookup@1`, when the catalog has it. */
+  readonly sgkpSpec?: NodeSpec | null;
   /**
-   * Adds a GeoNames lookup Graph beside the one under review and binds its
-   * account, without opening it. Resolves once the Graph is committed.
+   * Adds a GeoNames or SGKP lookup Graph beside the one under review (and
+   * binds a GeoNames API key), without opening it. Resolves once the Graph is
+   * committed.
    */
   readonly onProvisionPlaceLookupGraph?: (
     options: PlaceLookupProvisionOptions,
@@ -263,7 +270,9 @@ export interface DecisionQueueBridgeProps {
   readonly onOpenCredentialSettings?: () => void;
 }
 
-export interface PlaceLookupProvisionOptions {
+/** A new GeoNames lookup Graph, with the API key it binds. */
+export interface GeoNamesLookupProvisionOptions {
+  readonly provider?: "geonames";
   /** Graph name; the next free `GeoNames lookup` name when absent. */
   readonly name?: string;
   readonly radiusKm: number;
@@ -272,6 +281,22 @@ export interface PlaceLookupProvisionOptions {
   /** False builds a name-only lookup. Default true. */
   readonly withNear?: boolean;
 }
+
+/** A new SGKP lookup Graph. The dictionary is public, so there is no key. */
+export interface SgkpLookupProvisionOptions {
+  readonly provider: "sgkp";
+  /** Graph name; the next free `SGKP lookup` name when absent. */
+  readonly name?: string;
+  readonly scope?: SgkpScope;
+  readonly matchMode?: SgkpMatchMode;
+  /** `null` searches at any distance from the point. */
+  readonly radiusKm: number | null;
+  /** False builds a name-only lookup. Default true. */
+  readonly withNear?: boolean;
+}
+
+export type PlaceLookupProvisionOptions =
+  GeoNamesLookupProvisionOptions | SgkpLookupProvisionOptions;
 
 /**
  * What the queue cannot run without, in a person's words. A step with no table
@@ -739,6 +764,7 @@ export function DecisionQueueBridge({
   canEditProject = false,
   openMapPaneOptions,
   geonamesSpec = null,
+  sgkpSpec = null,
   onProvisionPlaceLookupGraph,
   onOpenGraphInCanvas,
   onOpenCredentialSettings,
@@ -1059,8 +1085,11 @@ export function DecisionQueueBridge({
   }, [liveGraph]);
   const canCreateGeoNames =
     !!geonamesSpec && canEditProject && !!onProvisionPlaceLookupGraph;
+  const canCreateSgkp =
+    !!sgkpSpec && canEditProject && !!onProvisionPlaceLookupGraph;
   const setupAvailable =
-    !!liveGraph && (canCreateGeoNames || setupTools.length > 0);
+    !!liveGraph &&
+    (canCreateGeoNames || canCreateSgkp || setupTools.length > 0);
   const toolKeyForSource = (source: LiveToolSource) =>
     toolKey(source.graphId ?? liveGraph?.graphId ?? "", source.nodeId);
 
@@ -1199,8 +1228,14 @@ export function DecisionQueueBridge({
   const setupPane = setup.paneId ? stageView.panes[setup.paneId] : undefined;
   const setupPaneSource =
     setupPane?.source.kind === "live-tool" ? setupPane.source : null;
+  // The open pane's answer table, so its columns can be read as other roles.
+  // `Auto` names what detection alone would pick, overrides aside.
+  const setupOutputColumns = setupPaneSource
+    ? results.get(setup.paneId ?? "")?.columns
+    : undefined;
   const setupDefaults: PlaceLookupSetupDefaults = {
     canCreateGeoNames,
+    canCreateSgkp,
     tools: setupTools,
     accounts: geonamesAccounts,
     labelColumn: session.config?.labelColumn ?? null,
@@ -1219,8 +1254,19 @@ export function DecisionQueueBridge({
           lonColumn: setupPaneSource.queryLonColumn ?? null,
           latColumn: setupPaneSource.queryLatColumn ?? null,
           targetMapPaneIds: setupPaneSource.targetMapPaneIds ?? null,
+          outputIdColumn: setupPaneSource.outputIdColumn ?? null,
+          outputLabelColumn: setupPaneSource.outputLabelColumn ?? null,
+          outputLonColumn: setupPaneSource.outputLonColumn ?? null,
+          outputLatColumn: setupPaneSource.outputLatColumn ?? null,
         }
       : null,
+    outputColumns: setupOutputColumns?.map((column) => ({
+      id: column.id,
+      title: column.title,
+    })),
+    detectedOutputColumns: setupOutputColumns?.length
+      ? detectTablePlaceColumns(setupOutputColumns)
+      : undefined,
   };
   const setupColumns = session.columns.map((column) => ({
     id: column.id,
@@ -1228,9 +1274,9 @@ export function DecisionQueueBridge({
   }));
 
   /**
-   * Opens or adjusts the lookup pane the setup describes. A new GeoNames
-   * lookup first gets its own sibling Graph; the Graph under review is left
-   * as it was.
+   * Opens or adjusts the lookup pane the setup describes. A new GeoNames or
+   * SGKP lookup first gets its own sibling Graph; the Graph under review is
+   * left as it was.
    */
   const enablePlaceLookup = async (value: PlaceLookupSetupValue) => {
     setSetupBusy(true);
@@ -1244,6 +1290,17 @@ export function DecisionQueueBridge({
           radiusKm: value.radiusKm,
           credentialId:
             value.account === DEPLOYMENT_DEFAULT_ACCOUNT ? null : value.account,
+          withNear: value.near !== "none",
+        });
+        target = { graphId: created.graphId, nodeId: null };
+      } else if (value.toolKey === NEW_SGKP_TOOL) {
+        if (!onProvisionPlaceLookupGraph)
+          throw new Error("This Project cannot add a lookup Graph here.");
+        const created = await onProvisionPlaceLookupGraph({
+          provider: "sgkp",
+          scope: value.sgkpScope,
+          matchMode: value.sgkpMatchMode,
+          radiusKm: value.sgkpRadiusKm,
           withNear: value.near !== "none",
         });
         target = { graphId: created.graphId, nodeId: null };
@@ -1268,6 +1325,10 @@ export function DecisionQueueBridge({
           ? [...value.targetMapPaneIds]
           : null,
         paused: !follow,
+        outputIdColumn: value.outputIdColumn,
+        outputLabelColumn: value.outputLabelColumn,
+        outputLonColumn: value.outputLonColumn,
+        outputLatColumn: value.outputLatColumn,
       };
       const source: LiveToolSource = { kind: "live-tool", ...patch };
       const existing =

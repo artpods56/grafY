@@ -7,7 +7,9 @@
  * Every state names the tool and the record (`formatPinnedToolStatusLine`), so
  * a person clicking fast through records never reads a search that belongs to
  * a row they already left. Row numbers are the numbers on the map's candidate
- * pins; a place with no coordinates has a dash and cannot be chosen. Hovering
+ * pins; a place with no coordinates has a dash and cannot be chosen, though its
+ * scan still opens. A table answer shows the columns it has something in
+ * (`planCandidateTableColumns`). Hovering
  * a row or its pin lights up the other, and `Choose` puts the candidate into
  * the record's decision draft. Nothing here reaches the Graph before the
  * review's `Save`.
@@ -16,7 +18,7 @@
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
-import { Map as MapIcon, Pause, Play } from "lucide-react";
+import { ExternalLink, Map as MapIcon, Pause, Play } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -30,10 +32,16 @@ import type { LiveToolPatch } from "./stage-types";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
 import type {
   PlaceCandidateRow,
-  PlaceMatchKind,
   PlaceTableColumn,
   ResolvedTablePlaceColumns,
 } from "../../artifacts/presentation/place-candidates-model";
+import {
+  candidateCellText,
+  planCandidateTableColumns,
+  type CandidateTableColumn,
+} from "./candidate-table-columns";
+
+export { formatCandidateDistance } from "./candidate-table-columns";
 
 const s = stylex.create({
   root: {
@@ -166,6 +174,23 @@ const s = stylex.create({
     color: tokens.colorMuted,
   },
   action: { width: "1%", textAlign: "end", whiteSpace: "nowrap" },
+  scanLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    color: {
+      default: tokens.colorMuted,
+      ":hover": tokens.colorText,
+      ":focus-visible": tokens.colorText,
+    },
+    textDecorationLine: "none",
+    whiteSpace: "nowrap",
+  },
+  unlocalized: {
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+    whiteSpace: "nowrap",
+  },
   visuallyHidden: {
     position: "absolute",
     width: 1,
@@ -226,17 +251,65 @@ export interface LiveToolMapOption {
   readonly title: string;
 }
 
-const MATCH_LABELS: Readonly<Record<PlaceMatchKind, string>> = {
-  name: "Name",
-  near: "Near",
-  both: "Name and near",
-};
+function headerStyle(column: CandidateTableColumn) {
+  if (column.kind === "number") return s.number;
+  if (column.kind === "distance") return s.distance;
+  return null;
+}
 
-/** `3.4 km`; one decimal under 100 km, whole kilometres beyond. */
-export function formatCandidateDistance(distanceKm: number | null): string {
-  if (distanceKm === null || !Number.isFinite(distanceKm)) return "";
-  if (distanceKm >= 100) return `${Math.round(distanceKm)} km`;
-  return `${(Math.round(distanceKm * 10) / 10).toFixed(1)} km`;
+/** One cell of a candidate row, drawn the way its column's kind reads. */
+function CandidateCell({
+  column,
+  row,
+  chosen,
+}: {
+  readonly column: CandidateTableColumn;
+  readonly row: PlaceCandidateRow;
+  readonly chosen: boolean;
+}) {
+  const text = candidateCellText(column, row);
+  switch (column.kind) {
+    case "number":
+      return (
+        <td {...stylex.props(s.td, s.number, chosen && s.numberChosen)}>
+          {text}
+        </td>
+      );
+    case "label":
+      return (
+        <td title={text} {...stylex.props(s.td, s.label)}>
+          {text}
+        </td>
+      );
+    case "distance":
+      return <td {...stylex.props(s.td, s.distance)}>{text}</td>;
+    case "scan":
+      return (
+        <td {...stylex.props(s.td)}>
+          {row.scanUrl ? (
+            <a
+              href={row.scanUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Open the scan of ${row.label || "this entry"}`}
+              data-candidate-scan={row.id}
+              onClick={(event) => event.stopPropagation()}
+              {...stylex.props(s.scanLink)}
+            >
+              <ExternalLink size={12} aria-hidden="true" />
+              Scan
+            </a>
+          ) : null}
+        </td>
+      );
+    case "matchedBy":
+    case "text":
+      return (
+        <td title={text || undefined} {...stylex.props(s.td, s.muted)}>
+          {text}
+        </td>
+      );
+  }
 }
 
 function statusTone(phase: PinnedLiveToolPhase) {
@@ -251,6 +324,15 @@ export function LiveToolCandidatesPane({
 }) {
   const { phase, rows, onHover, onOpenToolInCanvas, onOpenSetup } = model;
   const statusLine = model.statusLine || model.idleMessage;
+  const tableColumns = React.useMemo(
+    () =>
+      planCandidateTableColumns({
+        columns: model.columns,
+        detectedColumns: model.detectedColumns,
+        rows,
+      }),
+    [model.columns, model.detectedColumns, rows],
+  );
   const menuItems = React.useMemo<readonly PaneMenuItem[]>(() => {
     const items: PaneMenuItem[] = [];
     if (onOpenSetup)
@@ -363,21 +445,16 @@ export function LiveToolCandidatesPane({
           >
             <thead {...stylex.props(s.head)}>
               <tr>
-                <th scope="col" {...stylex.props(s.th, s.number)}>
-                  #
-                </th>
-                <th scope="col" {...stylex.props(s.th)}>
-                  Place
-                </th>
-                <th scope="col" {...stylex.props(s.th)}>
-                  Detail
-                </th>
-                <th scope="col" {...stylex.props(s.th, s.distance)}>
-                  Distance
-                </th>
-                <th scope="col" {...stylex.props(s.th)}>
-                  Matched by
-                </th>
+                {tableColumns.map((column) => (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    data-candidate-column={column.key}
+                    {...stylex.props(s.th, headerStyle(column))}
+                  >
+                    {column.title}
+                  </th>
+                ))}
                 {model.canChoose ? (
                   <th scope="col" {...stylex.props(s.th, s.action)}>
                     <span {...stylex.props(s.visuallyHidden)}>Choose</span>
@@ -389,7 +466,7 @@ export function LiveToolCandidatesPane({
               {rows.map((row) => {
                 const chosen = row.id === model.chosenCandidateId;
                 const hovered = row.id === model.hoveredCandidateId;
-                const located = row.pinIndex !== null;
+                const located = row.lon !== null && row.lat !== null;
                 return (
                   <tr
                     key={row.id}
@@ -404,54 +481,42 @@ export function LiveToolCandidatesPane({
                       chosen && s.rowChosen,
                     )}
                   >
-                    <td
-                      {...stylex.props(
-                        s.td,
-                        s.number,
-                        chosen && s.numberChosen,
-                      )}
-                    >
-                      {row.pinIndex ?? "—"}
-                    </td>
-                    <td title={row.label} {...stylex.props(s.td, s.label)}>
-                      {row.label}
-                    </td>
-                    <td
-                      title={row.detail ?? undefined}
-                      {...stylex.props(s.td, s.muted)}
-                    >
-                      {row.detail ?? ""}
-                    </td>
-                    <td {...stylex.props(s.td, s.distance)}>
-                      {formatCandidateDistance(row.distanceKm)}
-                    </td>
-                    <td {...stylex.props(s.td, s.muted)}>
-                      {row.matchedBy ? MATCH_LABELS[row.matchedBy] : ""}
-                    </td>
+                    {tableColumns.map((column) => (
+                      <CandidateCell
+                        key={column.key}
+                        column={column}
+                        row={row}
+                        chosen={chosen}
+                      />
+                    ))}
                     {model.canChoose ? (
                       <td {...stylex.props(s.td, s.action)}>
-                        <Button
-                          variant={chosen ? "soft" : "ghost"}
-                          size="xs"
-                          pressed={chosen}
-                          disabled={!located}
-                          title={
-                            located
-                              ? undefined
-                              : "This place has no coordinates"
-                          }
-                          aria-label={
-                            chosen
-                              ? `${row.label} is chosen`
-                              : `Choose ${row.label}`
-                          }
-                          data-candidate-choose={row.id}
-                          onFocus={() => onHover(row.id)}
-                          onBlur={() => onHover(null)}
-                          onClick={() => model.onChoose(row)}
-                        >
-                          {chosen ? "Chosen" : "Choose"}
-                        </Button>
+                        {located ? (
+                          <Button
+                            variant={chosen ? "soft" : "ghost"}
+                            size="xs"
+                            pressed={chosen}
+                            aria-label={
+                              chosen
+                                ? `${row.label} is chosen`
+                                : `Choose ${row.label}`
+                            }
+                            data-candidate-choose={row.id}
+                            onFocus={() => onHover(row.id)}
+                            onBlur={() => onHover(null)}
+                            onClick={() => model.onChoose(row)}
+                          >
+                            {chosen ? "Chosen" : "Choose"}
+                          </Button>
+                        ) : (
+                          <span
+                            data-candidate-unlocalized={row.id}
+                            title="This place has no coordinates"
+                            {...stylex.props(s.unlocalized)}
+                          >
+                            No coords
+                          </span>
+                        )}
                       </td>
                     ) : null}
                   </tr>

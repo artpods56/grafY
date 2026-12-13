@@ -5,6 +5,10 @@
  * `invoke` calls the matched node or Graph and reads its places.
  * `cancel` aborts that request's controller. Everything about which answer
  * still counts stays in the reducer.
+ *
+ * The output column roles are read here, not in the reducer: the last table
+ * page is kept, and naming another column re-reads it at once, with no call and
+ * whether the pane follows or is paused.
  */
 "use client";
 
@@ -22,12 +26,15 @@ import {
 import {
   EMPTY_PLACE_CANDIDATES,
   numberPlaceCandidateRows,
+  parseTablePlaceCandidates,
   type PlaceCandidateRow,
   type PlaceTableColumn,
   type ResolvedTablePlaceColumns,
+  type TablePageLike,
+  type TablePlaceCandidatesOptions,
   type TablePlaceColumnOverrides,
 } from "./place-candidates-model";
-import { readPlaceCandidatesArtifact } from "./read-place-candidates";
+import { readPlaceCandidatesAnswer } from "./read-place-candidates";
 import {
   liveToolTitle,
   matchingProjectToolsForSelection,
@@ -86,6 +93,25 @@ export interface UsePinnedLiveToolResult {
 
 const NO_ROWS: readonly PlaceCandidateRow[] = [];
 
+/** The table page an answer was read from, and how it was read then. */
+interface CachedTableAnswer {
+  readonly artifactId: string;
+  readonly page: TablePageLike;
+  readonly options: TablePlaceCandidatesOptions;
+}
+
+function sameOverrides(
+  a: TablePlaceColumnOverrides | undefined,
+  b: TablePlaceColumnOverrides | undefined,
+): boolean {
+  return (
+    (a?.idColumn ?? null) === (b?.idColumn ?? null) &&
+    (a?.labelColumn ?? null) === (b?.labelColumn ?? null) &&
+    (a?.lonColumn ?? null) === (b?.lonColumn ?? null) &&
+    (a?.latColumn ?? null) === (b?.latColumn ?? null)
+  );
+}
+
 export function reducePinnedLiveToolBatch(
   state: PinnedLiveToolState,
   actions: readonly PinnedLiveToolAction[],
@@ -131,6 +157,8 @@ export function usePinnedLiveTool({
     initialPinnedLiveToolState(null),
   );
   const stateRef = React.useRef(state);
+  const [tableAnswer, setTableAnswer] =
+    React.useState<CachedTableAnswer | null>(null);
   const controllersRef = React.useRef(new Map<number, AbortController>());
   const target = React.useMemo(
     () => ({ graphId: targetGraphId, nodeId: toolNodeId }),
@@ -236,21 +264,28 @@ export function usePinnedLiveTool({
         const ref = result.primaryRef;
         const query =
           effect.selection.kind === "geo-query" ? effect.selection : null;
-        const candidates = ref
-          ? await readPlaceCandidatesArtifact(
+        const options: TablePlaceCandidatesOptions = {
+          sourceFallback: tool.title,
+          query: query?.name,
+          near: query?.near,
+          overrides: outputColumnOverrides,
+        };
+        const answer = ref
+          ? await readPlaceCandidatesAnswer(
               workspace,
               ref,
-              {
-                sourceFallback: tool.title,
-                query: query?.name,
-                near: query?.near,
-                overrides: outputColumnOverrides,
-              },
+              options,
               controller.signal,
             )
-          : EMPTY_PLACE_CANDIDATES;
+          : { candidates: EMPTY_PLACE_CANDIDATES, tablePage: null };
+        const candidates = answer.candidates;
         if (controller.signal.aborted) return;
         controllers.delete(effect.requestId);
+        setTableAnswer(
+          ref && answer.tablePage
+            ? { artifactId: ref.artifact_id, page: answer.tablePage, options }
+            : null,
+        );
         dispatchRef.current([
           {
             type: "succeeded",
@@ -301,10 +336,6 @@ export function usePinnedLiveTool({
     sourceArtifactId,
     queryColumns,
     outputPort,
-    outputColumnOverrides?.idColumn,
-    outputColumnOverrides?.labelColumn,
-    outputColumnOverrides?.lonColumn,
-    outputColumnOverrides?.latColumn,
     record?.signature,
   ]);
   // The selection object is rebuilt on every render; its signature is its
@@ -362,17 +393,33 @@ export function usePinnedLiveTool({
   );
 
   const phase = state.phase;
+  const idColumn = outputColumnOverrides?.idColumn ?? null;
+  const labelColumn = outputColumnOverrides?.labelColumn ?? null;
+  const lonColumn = outputColumnOverrides?.lonColumn ?? null;
+  const latColumn = outputColumnOverrides?.latColumn ?? null;
+  // The answer on screen, read with the roles the pane names now. A page read
+  // under other roles is parsed again from memory.
+  const candidates = React.useMemo(() => {
+    if (phase.kind !== "ready") return null;
+    const overrides = { idColumn, labelColumn, lonColumn, latColumn };
+    if (
+      !tableAnswer ||
+      tableAnswer.artifactId !== phase.artifactRef?.artifact_id ||
+      sameOverrides(tableAnswer.options.overrides, overrides)
+    )
+      return phase.candidates;
+    return parseTablePlaceCandidates(tableAnswer.page, {
+      ...tableAnswer.options,
+      overrides,
+    });
+  }, [phase, tableAnswer, idColumn, labelColumn, lonColumn, latColumn]);
   const rows = React.useMemo(
-    () =>
-      phase.kind === "ready"
-        ? numberPlaceCandidateRows(phase.candidates.rows)
-        : NO_ROWS,
-    [phase],
+    () => (candidates ? numberPlaceCandidateRows(candidates.rows) : NO_ROWS),
+    [candidates],
   );
-  const sourceLabel = phase.kind === "ready" ? phase.candidates.source : "";
-  const columns = phase.kind === "ready" ? phase.candidates.columns : undefined;
-  const detectedColumns =
-    phase.kind === "ready" ? phase.candidates.detectedColumns : undefined;
+  const sourceLabel = candidates?.source ?? "";
+  const columns = candidates?.columns;
+  const detectedColumns = candidates?.detectedColumns;
 
   const credentialStatus = tool?.credentialStatus ?? "unknown";
   return React.useMemo(
