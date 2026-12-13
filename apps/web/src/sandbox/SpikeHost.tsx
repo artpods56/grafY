@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import type { SpikeId } from "./catalog";
 import { CellCanvasSpike } from "./spikes/cell-canvas/CellCanvasSpike";
 import { CredentialsSpike } from "./spikes/credentials/CredentialsSpike";
+import { LineageCanvasSpike } from "./spikes/lineage-canvas/LineageCanvasSpike";
 import { PortTypesSpike } from "./spikes/port-types/PortTypesSpike";
 import { ReviewSpike } from "./spikes/review/ReviewSpike";
 import { SheetsSpike } from "./spikes/sheets/SheetsSpike";
@@ -19,6 +20,7 @@ const HOSTS: Record<SpikeId, () => ReactElement> = {
   credentials: CredentialsSpike,
   sheets: SheetsSpike,
   review: ReviewSpike,
+  "lineage-canvas": LineageCanvasSpike,
 };
 
 export function SpikeHost({ spikeId }: { spikeId: SpikeId }) {

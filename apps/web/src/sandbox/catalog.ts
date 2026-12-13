@@ -37,6 +37,12 @@ export const SPIKES = [
     question:
       "Does Review read a long output page by page, beside its source, on a desk and on a phone?",
   },
+  {
+    id: "lineage-canvas",
+    title: "Lineage in the canvas look",
+    question:
+      "Where does a pane's lineage live in a View: a Data flow tile, a drawer, or a breadcrumb popover from the pane title?",
+  },
 ] as const;
 
 export type SpikeId = (typeof SPIKES)[number]["id"];
