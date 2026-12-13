@@ -520,6 +520,23 @@ function WorkbenchBody({
     canTidySelection,
   } = selection;
 
+  // Review decisions live only in the open review until Save. The bar counts
+  // them, and anything that takes the review off the Stage asks first.
+  const [unsavedDecisionCount, setUnsavedDecisionCount] = React.useState(0);
+  const [decisionLeave, setDecisionLeave] = React.useState<{
+    readonly count: number;
+    readonly proceed: () => void;
+  } | null>(null);
+  const guardDecisions = React.useCallback(
+    (proceed: () => void) => {
+      if (unsavedDecisionCount === 0) {
+        proceed();
+        return;
+      }
+      setDecisionLeave({ count: unsavedDecisionCount, proceed });
+    },
+    [unsavedDecisionCount],
+  );
   // The project bar (§4 F1–F3).
   const canSwitchGraph = !running && !isDirty;
   const graphMenu = useGraphMenu({
@@ -533,9 +550,11 @@ function WorkbenchBody({
     renameGraph: renameProjectGraph,
     duplicateGraph: duplicateProjectGraph,
     removeGraph: removeProjectGraph,
-    openGraph: openProjectGraph,
-    openCall,
-    backFromCall,
+    // Another Graph takes the review off the Stage.
+    openGraph: (graphId) => guardDecisions(() => openProjectGraph(graphId)),
+    openCall: (nodeId, calleeGraphId) =>
+      guardDecisions(() => openCall(nodeId, calleeGraphId)),
+    backFromCall: () => guardDecisions(backFromCall),
   });
   // A saved Project's name lives on the room head; the draft's is the canvas
   // document's, which the first save gives the new Project.
@@ -571,6 +590,7 @@ function WorkbenchBody({
     roomStatus: projectRoom.status,
     pendingCount: projectRoom.pendingCommandCount,
     hasPending: projectRoom.hasPendingCommands,
+    unsavedDecisions: unsavedDecisionCount,
   });
   const { data: workspaceProjects } = useWorkspaceProjects(workspace.id);
   const recentProjects = React.useMemo(
@@ -590,8 +610,8 @@ function WorkbenchBody({
     [projectId, workspaceProjects, workspaceSlug],
   );
   const navigateAway = React.useCallback(
-    (href: string) => guardLeave(() => router.push(href)),
-    [guardLeave, router],
+    (href: string) => guardDecisions(() => guardLeave(() => router.push(href))),
+    [guardDecisions, guardLeave, router],
   );
   // Projects sorts by when each was last opened.
   React.useEffect(() => {
@@ -1037,6 +1057,16 @@ function WorkbenchBody({
     setEmptyReviewGraph(null);
     closeStage();
   }, [closeStage]);
+  /** Closes the Stage, asking first while review decisions are unsaved. */
+  const leaveReview = React.useCallback(
+    (then?: () => void) => {
+      guardDecisions(() => {
+        closeReview();
+        then?.();
+      });
+    },
+    [closeReview, guardDecisions],
+  );
   const openInStage = React.useCallback(
     (ids: readonly string[]) => {
       setEmptyReviewGraph(null);
@@ -1599,7 +1629,7 @@ function WorkbenchBody({
   })();
 
   const commandHandlers: CommandHandlers = {
-    "mode.review": () => (stageOpen ? closeReview() : openStageDefault()),
+    "mode.review": () => (stageOpen ? leaveReview() : openStageDefault()),
     "canvas.review": () => {
       if (!selectionReviewTarget) return;
       if (selectionReviewTarget.kind === "decision-queue") {
@@ -2724,12 +2754,12 @@ function WorkbenchBody({
             paneArtifactId: stagePaneArtifactIdFor,
             onActivatePane: stageSession.activatePane,
             onClearSelection: stageLineage.clearSelection,
-            onOpenCanvas: closeReview,
+            onOpenCanvas: () => leaveReview(),
             onHoverPane: setHoveredFlowPaneId,
           }
         : undefined,
     [
-      closeReview,
+      leaveReview,
       stageLineage.activeSelection,
       stageLineage.activeSourcePaneId,
       stageLineage.clearSelection,
@@ -2966,8 +2996,7 @@ function WorkbenchBody({
       void cancelCurrentRun();
     },
     onShowOnCanvas: (nodeId) => {
-      closeReview();
-      showStep(nodeId);
+      leaveReview(() => showStep(nodeId));
     },
     onOpenDecisionQueue: openDecisionQueue,
     onStartTableReview: startTableReview,
@@ -3113,10 +3142,9 @@ function WorkbenchBody({
           actorName={sessionDisplayName(authSession)}
           commitCommands={commitDecisionCommands}
           options={stageOptions}
-          onBack={closeReview}
+          onBack={() => leaveReview()}
           onShowOnCanvas={() => {
-            closeReview();
-            showStep(decisionQueueNodeId);
+            leaveReview(() => showStep(decisionQueueNodeId));
           }}
           onOpenNodeSettings={() => openInStage([decisionQueueNodeId])}
           onPickKeyColumn={(columnId) =>
@@ -3140,12 +3168,28 @@ function WorkbenchBody({
           onPublishLineageSelection={stageLineage.publishSelection}
           incomingLineageRowIndex={decisionIncomingRowIndex}
           incomingLineageKey={decisionIncomingKey}
+          onUnsavedCountChange={setUnsavedDecisionCount}
           onToggleMaximize={stageSession.toggleMaximize}
           onActivatePane={stageSession.activatePane}
           onResizeSplit={stageSession.setSplitRatio}
           onSplitPane={stageSession.splitPane}
-          onClosePane={stageSession.closePane}
-          onSetSource={setStagePaneSource}
+          onClosePane={(paneId) => {
+            if (paneId === decisionQueuePaneId) {
+              guardDecisions(() => stageSession.closePane(paneId));
+            } else {
+              stageSession.closePane(paneId);
+            }
+          }}
+          onSetSource={(paneId, source) => {
+            if (
+              paneId === decisionQueuePaneId &&
+              source.kind !== "decision-queue"
+            ) {
+              guardDecisions(() => setStagePaneSource(paneId, source));
+            } else {
+              setStagePaneSource(paneId, source);
+            }
+          }}
           highlightedPaneId={highlightedFlowPaneId}
           onMovePane={stageSession.movePane}
         />
@@ -3230,7 +3274,16 @@ function WorkbenchBody({
     setEmptyReviewGraph(null);
     // The open view's own tab keeps the person's tweaks; Reset drops them.
     if (activeSavedView?.id === viewId) return;
-    openSavedView(saved);
+    const keepsReview = saved.panes.some(
+      (pane) =>
+        pane.source.kind === "decision-queue" &&
+        pane.source.node_id === decisionQueueNodeId,
+    );
+    if (keepsReview) {
+      openSavedView(saved);
+    } else {
+      guardDecisions(() => openSavedView(saved));
+    }
   };
   const saveNewView = (title: string) => {
     if (!stageView || savedViews.length >= MAX_SAVED_VIEWS) return;
@@ -3300,8 +3353,10 @@ function WorkbenchBody({
     if (committed && activeSavedView?.id === viewId) dismissSavedStage();
   };
   const newBlankView = () => {
-    setEmptyReviewGraph(null);
-    stageSession.openSingle({ kind: "chooser" });
+    guardDecisions(() => {
+      setEmptyReviewGraph(null);
+      stageSession.openSingle({ kind: "chooser" });
+    });
   };
 
   const projectBar = (
@@ -3334,7 +3389,7 @@ function WorkbenchBody({
             canSaveCurrent={canSaveStageView(stageView)}
             suggestedSaveTitle={suggestedSaveTitle}
             onSelectCanvas={() => {
-              if (stageOpen) closeReview();
+              if (stageOpen) leaveReview();
             }}
             onSelectAdHocView={() => {
               if (!stageOpen) openStageDefault();
@@ -3567,6 +3622,30 @@ function WorkbenchBody({
           href={manualCopyHref}
           workspaceName={workspaceCrumbLabel(workspace)}
           onClose={() => setManualCopyHref(null)}
+        />
+      </DialogBoundary>
+      <DialogBoundary
+        name="unsaved decisions confirmation"
+        open={decisionLeave !== null}
+        onClose={() => setDecisionLeave(null)}
+      >
+        <ConfirmDialog
+          open={decisionLeave !== null}
+          title={t("project.leaveDecisions.title")}
+          message={t("project.leaveDecisions.message", {
+            count: decisionLeave?.count ?? 0,
+          })}
+          confirmLabel={t("project.leaveDecisions.leave")}
+          cancelLabel={t("project.leave.stay")}
+          danger
+          onConfirm={() => {
+            const leave = decisionLeave;
+            setDecisionLeave(null);
+            leave?.proceed();
+          }}
+          onOpenChange={(open) => {
+            if (!open) setDecisionLeave(null);
+          }}
         />
       </DialogBoundary>
       <DialogBoundary

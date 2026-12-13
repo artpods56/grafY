@@ -67,6 +67,19 @@ export function decisionQueueFilters(
   return entries;
 }
 
+/**
+ * The pending queue is empty and nothing hides rows: every record has a
+ * decision. Rows with new source data still wait for one.
+ */
+export function isReviewComplete(
+  counts: DecisionQueueCounts,
+  filter: DecisionQueueFilter,
+  searchQuery: string,
+): boolean {
+  if (filter !== "pending" || searchQuery.trim() !== "") return false;
+  return counts.all > 0 && counts.pending === 0 && counts.newData === 0;
+}
+
 const s = stylex.create({
   bar: {
     display: "flex",
@@ -150,6 +163,41 @@ const s = stylex.create({
     gap: tokens.space1,
     flexShrink: 0,
     flexWrap: "wrap",
+  },
+  // A plain word in the warning colour: the decisions Save would keep.
+  unsaved: {
+    fontSize: tokens.fontSizeXs,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+    color: tokens.colorWarning,
+  },
+  // Unsaved count and Save read as one thing, apart from the row actions.
+  saveGroup: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    marginInlineStart: tokens.space2,
+  },
+  done: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    minWidth: 0,
+    marginInlineStart: tokens.space2,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+    whiteSpace: "nowrap",
+  },
+  doneTitle: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    fontWeight: 600,
+    color: tokens.colorTextEmphasis,
+  },
+  doneMark: {
+    color: tokens.colorSuccess,
+    flexShrink: 0,
   },
   noteDot: {
     width: "6px",
@@ -301,16 +349,16 @@ export function TableReviewBar({
   const filters = decisionQueueFilters(counts, filter);
   const position = total === 0 || index < 0 ? 0 : index + 1;
   const hasActiveItem = activeItem !== null;
-  const saveDisabled = !canEdit || dirtyCount === 0 || saving;
+  // Save shows only while it has something to keep: the bar must not offer a
+  // disabled Save beside a project bar that says everything is saved.
+  const showSave = canEdit && (dirtyCount > 0 || saving);
   const saveLabel = saving
     ? "Saving…"
     : canAutoUpdateDownstream
-      ? dirtyCount > 0
-        ? `Save & update (${dirtyCount})`
-        : "Save"
-      : dirtyCount > 0
-        ? `Save (${dirtyCount})`
-        : "Save";
+      ? "Save & update"
+      : "Save";
+  // Nothing is left to decide: the per-row tools give way to a summary.
+  const reviewComplete = isReviewComplete(counts, filter, searchQuery);
   const activeNote = activeItem?.decision?.note ?? "";
   const showCandidates =
     activeItem !== null &&
@@ -368,63 +416,86 @@ export function TableReviewBar({
           />
         </div>
 
-        <div {...stylex.props(s.searchWrap)}>
-          <Search
-            size={12}
-            aria-hidden="true"
-            {...stylex.props(s.searchIcon)}
-          />
-          <TextInput
-            aria-label="Filter review rows"
-            placeholder="Filter rows…"
-            size="dense"
-            value={searchQuery}
-            xstyle={s.searchInput}
-            onChange={(event) => onSearchChange(event.target.value)}
-            onKeyDown={(event) => event.stopPropagation()}
-          />
-          {searchQuery ? (
-            <span {...stylex.props(s.searchClear)}>
-              <IconButton
-                label="Clear row filter"
-                size="xs"
-                onClick={() => onSearchChange("")}
-              >
-                <X size={12} aria-hidden="true" />
-              </IconButton>
-            </span>
-          ) : null}
-        </div>
-
-        <span {...stylex.props(s.pager)}>
-          <IconButton
-            label="Previous record"
-            size="xs"
-            tooltip="kit"
-            shortcut="K"
-            disabled={total === 0 || index <= 0}
-            onClick={onPrev}
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-          </IconButton>
+        {reviewComplete ? (
           <span
-            aria-live="polite"
-            data-decision-position=""
-            {...stylex.props(s.pagerLabel)}
+            role="status"
+            data-decision-complete=""
+            {...stylex.props(s.done)}
           >
-            {total === 0 ? "0 / 0" : `${position} / ${total}`}
+            <span {...stylex.props(s.doneTitle)}>
+              <Check
+                size={13}
+                aria-hidden="true"
+                {...stylex.props(s.doneMark)}
+              />
+              Review complete
+            </span>
+            <span>{`${counts.verified} verified`}</span>
+            {counts.rejected > 0 ? (
+              <span>{`${counts.rejected} rejected`}</span>
+            ) : null}
           </span>
-          <IconButton
-            label="Next record"
-            size="xs"
-            tooltip="kit"
-            shortcut="J"
-            disabled={total === 0 || index >= total - 1}
-            onClick={onNext}
-          >
-            <ChevronRight size={14} aria-hidden="true" />
-          </IconButton>
-        </span>
+        ) : (
+          <div {...stylex.props(s.searchWrap)}>
+            <Search
+              size={12}
+              aria-hidden="true"
+              {...stylex.props(s.searchIcon)}
+            />
+            <TextInput
+              aria-label="Filter review rows"
+              placeholder="Filter rows…"
+              size="dense"
+              value={searchQuery}
+              xstyle={s.searchInput}
+              onChange={(event) => onSearchChange(event.target.value)}
+              onKeyDown={(event) => event.stopPropagation()}
+            />
+            {searchQuery ? (
+              <span {...stylex.props(s.searchClear)}>
+                <IconButton
+                  label="Clear row filter"
+                  size="xs"
+                  onClick={() => onSearchChange("")}
+                >
+                  <X size={12} aria-hidden="true" />
+                </IconButton>
+              </span>
+            ) : null}
+          </div>
+        )}
+
+        {total === 0 ? null : (
+          <span {...stylex.props(s.pager)}>
+            <IconButton
+              label="Previous record"
+              size="xs"
+              tooltip="kit"
+              shortcut="K"
+              disabled={total === 0 || index <= 0}
+              onClick={onPrev}
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+            </IconButton>
+            <span
+              aria-live="polite"
+              data-decision-position=""
+              {...stylex.props(s.pagerLabel)}
+            >
+              {`${position} / ${total}`}
+            </span>
+            <IconButton
+              label="Next record"
+              size="xs"
+              tooltip="kit"
+              shortcut="J"
+              disabled={total === 0 || index >= total - 1}
+              onClick={onNext}
+            >
+              <ChevronRight size={14} aria-hidden="true" />
+            </IconButton>
+          </span>
+        )}
       </div>
 
       <span {...stylex.props(s.spacer)} />
@@ -554,55 +625,68 @@ export function TableReviewBar({
           </Tooltip>
         ) : null}
 
-        <Tooltip label="Reject active row">
-          <Button
-            variant="ghost"
-            size="xs"
-            xstyle={phoneTouch.rail}
-            disabled={!canEdit || !hasActiveItem}
-            data-decision-reject=""
-            onClick={onReject}
-          >
-            <X size={13} aria-hidden="true" />
-            Reject
-          </Button>
-        </Tooltip>
+        {reviewComplete ? null : (
+          <>
+            <Tooltip label="Reject active row">
+              <Button
+                variant="ghost"
+                size="xs"
+                xstyle={phoneTouch.rail}
+                disabled={!canEdit || !hasActiveItem}
+                data-decision-reject=""
+                onClick={onReject}
+              >
+                <X size={13} aria-hidden="true" />
+                Reject
+              </Button>
+            </Tooltip>
 
-        <Tooltip label="Approve and go to the next row" shortcut="X">
-          <Button
-            variant="primary"
-            size="xs"
-            xstyle={phoneTouch.rail}
-            disabled={!canEdit || !hasActiveItem}
-            aria-keyshortcuts="X"
-            data-decision-approve-next=""
-            onClick={onApproveAndNext}
-          >
-            <Check size={13} aria-hidden="true" />
-            {compact ? "Approve" : "Approve & next"}
-          </Button>
-        </Tooltip>
+            <Tooltip label="Approve and go to the next row" shortcut="X">
+              <Button
+                variant="primary"
+                size="xs"
+                xstyle={phoneTouch.rail}
+                disabled={!canEdit || !hasActiveItem}
+                aria-keyshortcuts="X"
+                data-decision-approve-next=""
+                onClick={onApproveAndNext}
+              >
+                <Check size={13} aria-hidden="true" />
+                {compact ? "Approve" : "Approve & next"}
+              </Button>
+            </Tooltip>
+          </>
+        )}
 
-        <Tooltip
-          label={
-            canAutoUpdateDownstream
-              ? "Save decisions and refresh downstream views"
-              : "Save decisions"
-          }
-          shortcut="⌘S"
-        >
-          <Button
-            variant={dirtyCount > 0 ? "secondary" : "ghost"}
-            size="xs"
-            xstyle={phoneTouch.rail}
-            disabled={saveDisabled}
-            aria-keyshortcuts="Meta+S Control+S"
-            data-decision-save=""
-            onClick={onSave}
-          >
-            {saveLabel}
-          </Button>
-        </Tooltip>
+        {showSave ? (
+          <span {...stylex.props(s.saveGroup)}>
+            {dirtyCount > 0 && !saving ? (
+              <span data-decision-unsaved="" {...stylex.props(s.unsaved)}>
+                {`${dirtyCount} unsaved`}
+              </span>
+            ) : null}
+            <Tooltip
+              label={
+                canAutoUpdateDownstream
+                  ? "Save decisions and refresh downstream views"
+                  : "Save decisions"
+              }
+              shortcut="⌘S"
+            >
+              <Button
+                variant={reviewComplete ? "primary" : "secondary"}
+                size="xs"
+                xstyle={phoneTouch.rail}
+                disabled={saving}
+                aria-keyshortcuts="Meta+S Control+S"
+                data-decision-save=""
+                onClick={onSave}
+              >
+                {saveLabel}
+              </Button>
+            </Tooltip>
+          </span>
+        ) : null}
       </div>
     </div>
   );

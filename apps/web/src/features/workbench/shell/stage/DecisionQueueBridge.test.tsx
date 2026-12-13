@@ -200,6 +200,7 @@ function mount(options: MountOptions = {}) {
   const onPublishLineageSelection = vi.fn();
   const onBack = vi.fn();
   const onSplitPane = vi.fn();
+  const onUnsavedCountChange = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -238,6 +239,7 @@ function mount(options: MountOptions = {}) {
               onPublishLineageSelection={onPublishLineageSelection}
               incomingLineageRowIndex={merged.incomingLineageRowIndex}
               incomingLineageKey={merged.incomingLineageKey}
+              onUnsavedCountChange={onUnsavedCountChange}
               onToggleMaximize={() => undefined}
               onActivatePane={() => undefined}
               onResizeSplit={() => undefined}
@@ -260,7 +262,9 @@ function mount(options: MountOptions = {}) {
     onPublishLineageSelection,
     onBack,
     onSplitPane,
+    onUnsavedCountChange,
     rerender: renderBridge,
+    unmount: () => React.act(() => root.unmount()),
   };
 }
 
@@ -433,8 +437,26 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await flush();
 
     expect(
-      container.querySelector("[data-decision-save]")?.textContent,
-    ).toContain("Save (1)");
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("1 unsaved");
+    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
+      "Save",
+    );
+  });
+
+  it("reports unsaved decisions to the frame, and none once it closes", async () => {
+    mockArtifacts();
+    const { container, onUnsavedCountChange, unmount } = mount();
+    await settle(() => tableRows(container).length === 2);
+    expect(onUnsavedCountChange).toHaveBeenLastCalledWith(0);
+
+    await press(window, { key: "x" });
+    await settle(() => tableRows(container).length === 1);
+    expect(onUnsavedCountChange).toHaveBeenLastCalledWith(1);
+
+    unmount();
+    roots.splice(roots.length - 1, 1);
+    expect(onUnsavedCountChange).toHaveBeenLastCalledWith(0);
   });
 
   it("approves the row in hand with X and moves to the next", async () => {
@@ -447,8 +469,11 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
 
     expect(positionLabel(container)).toBe("1 / 1");
     expect(
-      container.querySelector("[data-decision-save]")?.textContent,
-    ).toContain("Save (1)");
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("1 unsaved");
+    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
+      "Save",
+    );
   });
 
   it("saves every unsaved decision on ⌘S and notifies onSaved", async () => {
@@ -460,8 +485,11 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
 
     await press(window, { key: "x" });
     expect(
-      container.querySelector("[data-decision-save]")?.textContent,
-    ).toContain("Save & update (1)");
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("1 unsaved");
+    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
+      "Save & update",
+    );
 
     await press(window, { key: "s", metaKey: true });
     await settle(() => commitCommands.mock.calls.length > 0);
@@ -698,7 +726,8 @@ describe("DecisionQueueBridge lookup", () => {
 
     const offered = container.querySelector("[data-live-tool-menu]");
     expect(offered?.textContent).toContain("Place-name lookup");
-    expect(offered?.getAttribute("title")).toContain("Search nearby");
+    // The lookup names the record it runs on.
+    expect(offered?.getAttribute("title")).toContain("Look up Alpha");
 
     const verifiedChip = container.querySelector<HTMLButtonElement>(
       "[data-decision-filter='verified']",
@@ -740,8 +769,11 @@ describe("DecisionQueueBridge lookup", () => {
 
     await click(container, "Use first match");
     expect(
-      container.querySelector("[data-decision-save]")?.textContent,
-    ).toContain("Save (1)");
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("1 unsaved");
+    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
+      "Save",
+    );
     expect(container.querySelector("[data-live-tool-bar]")).toBeNull();
   });
 

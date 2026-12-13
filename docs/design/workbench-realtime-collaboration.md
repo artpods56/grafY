@@ -531,6 +531,9 @@ editing pauses. Creation writes the draft and its first checkpoint in one transa
 A retry of the same draft reuses the Project and command IDs for that creation.
 Once the Project exists, canvas edits are live-saved through room commands.
 The project bar's sync word shows `Saving…` while commands await confirmation and `Saved` when synced.
+Review decisions are not room commands: they stay in the open review until its Save writes
+a decisions table, and they are lost if the review closes. While any are unsaved the sync
+word counts them instead of saying `Saved`, and leaving the review asks first.
 For a Project, dirtiness reflects unsynced edits, queued commands, in-flight commands
 and head recovery. Runs can start once the canvas is synced and authorized. They read
 the live head directly, even with an automatic checkpoint still pending.
