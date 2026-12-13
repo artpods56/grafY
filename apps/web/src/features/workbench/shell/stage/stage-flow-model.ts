@@ -38,9 +38,9 @@ import type { PaneSource } from "./stage-types";
 
 // --- Geometry ----------------------------------------------------------------
 
-export const FLOW_NODE_WIDTH = 176;
+export const FLOW_NODE_WIDTH = 200;
 export const FLOW_NODE_HEIGHT_COMPACT = 48;
-/** A node with a `from …` subtitle or a row of port chips. */
+/** A node with a `from …` subtitle or a row of port chips (`flowPortChips`). */
 export const FLOW_NODE_HEIGHT_TALL = 64;
 export const FLOW_COL_GAP = 48;
 export const FLOW_ROW_GAP = 12;
@@ -100,7 +100,6 @@ export interface StageFlowNode {
   readonly runState: RoomInstanceState["state"] | null;
   /** Open panes showing this node or one of its outputs, in pane order. */
   readonly openPaneIds: readonly string[];
-  readonly openPaneNumbers: readonly number[];
   readonly isActivePane: boolean;
   /** The chooser's origin: the pane that was split. */
   readonly isOrigin: boolean;
@@ -144,8 +143,6 @@ export interface PositionedStageFlowNode extends StageFlowNode {
 export interface PositionedStageFlowEdge extends StageFlowEdge {
   /** Cubic Bézier from the right-centre of `from` to the left-centre of `to`. */
   readonly path: string;
-  readonly midX: number;
-  readonly midY: number;
 }
 
 export interface StageFlowLayout {
@@ -459,7 +456,6 @@ interface DraftNode {
   readonly canvasY: number;
   readonly runState: RoomInstanceState["state"] | null;
   readonly openPaneIds: readonly string[];
-  readonly openPaneNumbers: readonly number[];
   readonly isActivePane: boolean;
 }
 
@@ -467,13 +463,12 @@ function openPanesFor(
   input: StageFlowInput,
   target: { readonly nodeId: string | null; readonly cardId: string | null },
   artifactIds: readonly string[],
-): Pick<DraftNode, "openPaneIds" | "openPaneNumbers" | "isActivePane"> {
+): Pick<DraftNode, "openPaneIds" | "isActivePane"> {
   const panes = [...input.openPanes]
     .filter((pane) => paneShowsNode(pane, target, artifactIds))
     .sort((left, right) => left.paneNumber - right.paneNumber);
   return {
     openPaneIds: panes.map((pane) => pane.paneId),
-    openPaneNumbers: panes.map((pane) => pane.paneNumber),
     isActivePane:
       input.activePaneId !== null &&
       panes.some((pane) => pane.paneId === input.activePaneId),
@@ -1037,8 +1032,20 @@ function contractPlumbing(
 
 // --- Layout ------------------------------------------------------------------
 
+/**
+ * The outputs a node offers as chips under its title: those of a step with
+ * more than one, less a decision step's review, which the node's own body
+ * opens. The layout gives a node with chips the tall height, so both read this.
+ */
+export function flowPortChips(
+  node: Pick<StageFlowNode, "outputs">,
+): readonly StageFlowPort[] {
+  if (node.outputs.length < 2) return [];
+  return node.outputs.filter((output) => !output.isDecisionQueue);
+}
+
 function nodeHeight(node: StageFlowNode): number {
-  return node.subtitle !== null || node.outputs.length >= 2
+  return node.subtitle !== null || flowPortChips(node).length > 0
     ? FLOW_NODE_HEIGHT_TALL
     : FLOW_NODE_HEIGHT_COMPACT;
 }
@@ -1116,19 +1123,9 @@ function rankNodes(
   return rank;
 }
 
-function bezier(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): { path: string; midX: number; midY: number } {
+function bezier(x1: number, y1: number, x2: number, y2: number): string {
   const dx = Math.max(24, Math.abs(x2 - x1) / 2);
-  return {
-    path: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
-    // A symmetric cubic's midpoint is the midpoint of its ends.
-    midX: (x1 + x2) / 2,
-    midY: (y1 + y2) / 2,
-  };
+  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 }
 
 /**
@@ -1198,7 +1195,7 @@ export function layoutStageFlowGraph(graph: StageFlowGraph): StageFlowLayout {
     if (!from || !to) continue;
     placedEdges.push({
       ...edge,
-      ...bezier(
+      path: bezier(
         from.x + from.width,
         from.y + from.height / 2,
         to.x,

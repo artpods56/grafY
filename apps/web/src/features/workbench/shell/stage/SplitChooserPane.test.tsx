@@ -445,7 +445,8 @@ describe("SplitChooserPane", () => {
       );
       expect(origin?.getAttribute("data-flow-status")).toBe("source");
       expect(origin?.textContent).toContain("Origin");
-      expect(origin?.textContent).toContain("P1");
+      // The origin is the pane being split: it needs no `Shown` mark.
+      expect(origin?.querySelector("[data-flow-chip='shown']")).toBeNull();
       expect(rowIds(container, "related")).toEqual([]);
       expect(
         container.querySelector("[data-chooser-section='browse']"),

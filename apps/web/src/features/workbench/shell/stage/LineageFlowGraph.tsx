@@ -8,12 +8,13 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { PaneSourceMark } from "./pane-source-options";
 import { PaneSourceMarkIcon } from "./PaneSourcePicker";
-import type {
-  PositionedStageFlowEdge,
-  PositionedStageFlowNode,
-  StageFlowLayout,
-  StageFlowMode,
-  StageFlowNode,
+import {
+  flowPortChips,
+  type PositionedStageFlowEdge,
+  type PositionedStageFlowNode,
+  type StageFlowLayout,
+  type StageFlowMode,
+  type StageFlowNode,
 } from "./stage-flow-model";
 import type { PaneSource } from "./stage-types";
 
@@ -25,7 +26,7 @@ export interface LineageFlowGraphProps {
   /** Nodes that do not match a non-empty query are dimmed. */
   readonly query?: string;
   readonly showAllSteps: boolean;
-  /** Draws the `All steps (+N)` / `Hide plumbing` toggle under the graph. */
+  /** Draws the `Show N helper steps` / `Hide helper steps` toggle under the graph. */
   readonly onToggleShowAllSteps?: () => void;
   /** `target` says whether the node's body or one of its port chips was hit. */
   readonly onSelectSource: (
@@ -39,6 +40,11 @@ export interface LineageFlowGraphProps {
   readonly ariaLabel?: string;
 }
 
+/** Plumbing steps, in the words a person reads: `3 helper steps`. */
+function helperSteps(count: number): string {
+  return `${count} helper ${count === 1 ? "step" : "steps"}`;
+}
+
 /**
  * The toggle's words, or null when there is nothing to toggle: plumbing is
  * hidden behind bridged edges, or every step is already shown.
@@ -47,9 +53,9 @@ export function flowStepsToggleLabel(
   layout: Pick<StageFlowLayout, "collapsedPlumbingCount">,
   showAllSteps: boolean,
 ): string | null {
-  if (showAllSteps) return "Hide plumbing";
+  if (showAllSteps) return "Hide helper steps";
   if (layout.collapsedPlumbingCount > 0) {
-    return `All steps (+${layout.collapsedPlumbingCount})`;
+    return `Show ${helperSteps(layout.collapsedPlumbingCount)}`;
   }
   return null;
 }
@@ -62,7 +68,10 @@ const s = stylex.create({
     minHeight: 0,
     height: "100%",
   },
+  // A flex box whose child has `margin: auto` centres a small graph in a big
+  // pane, and still scrolls a big one from its first column.
   viewport: {
+    display: "flex",
     flexGrow: 1,
     minHeight: 0,
     overflow: "auto",
@@ -71,6 +80,7 @@ const s = stylex.create({
   canvas: {
     position: "relative",
     flexShrink: 0,
+    margin: "auto",
   },
   svg: {
     position: "absolute",
@@ -90,22 +100,25 @@ const s = stylex.create({
     strokeDasharray: "4 3",
   },
   edgeMuted: {
-    stroke: tokens.colorBorderStrong,
-    strokeWidth: 1,
-    opacity: 0.45,
+    stroke: tokens.colorMuted,
+    strokeWidth: 1.25,
+    opacity: 0.6,
   },
-  arrowMuted: { fill: tokens.colorBorderStrong },
+  // Plumbing contracted into the edge: dots, so it reads as "steps in
+  // between", not as a count. Drawn over the lineage state's dash.
+  edgeBridged: {
+    strokeWidth: 2,
+    strokeDasharray: "0.1 5",
+  },
+  // A wide transparent stroke that carries the bridged edge's tooltip.
+  edgeHit: {
+    fill: "none",
+    stroke: "transparent",
+    strokeWidth: 10,
+    pointerEvents: "stroke",
+  },
+  arrowMuted: { fill: tokens.colorMuted, opacity: 0.6 },
   arrowAccent: { fill: tokens.colorAccent },
-  bridgePill: {
-    fill: tokens.colorSurfaceRaised,
-    stroke: tokens.colorBorder,
-    strokeWidth: 1,
-  },
-  bridgeText: {
-    fill: tokens.colorMuted,
-    fontSize: 10,
-    fontWeight: 600,
-  },
   node: {
     position: "absolute",
     display: "flex",
@@ -123,9 +136,11 @@ const s = stylex.create({
       "@media (prefers-reduced-motion: reduce)": "0ms",
     },
   },
+  // The soft accent is translucent: laid over the surface, so an edge that
+  // passes behind the node does not show through it.
   nodeAccent: {
     borderColor: tokens.colorAccent,
-    backgroundColor: tokens.colorAccentSoft,
+    backgroundImage: `linear-gradient(${tokens.colorAccentSoft}, ${tokens.colorAccentSoft})`,
   },
   nodeActivePane: {
     boxShadow: `0 0 0 1px ${tokens.colorAccent}`,
@@ -216,7 +231,6 @@ const s = stylex.create({
   port: {
     flexShrink: 1,
     minWidth: 0,
-    maxWidth: "50%",
     height: "16px",
     margin: 0,
     paddingBlock: 0,
@@ -276,36 +290,49 @@ function markFor(node: StageFlowNode): PaneSourceMark {
   return { kind: "artifact", artifactTypeId: node.artifactTypeId };
 }
 
+/**
+ * The word a node carries about the selection, or null. In the chooser most
+ * nodes are linked to the origin, so `Linked` would mark nothing: the node's
+ * accent says it, and only the exception, `Related`, gets a word.
+ */
 function lineageChip(
   node: StageFlowNode,
   mode: StageFlowMode,
 ): { readonly text: string; readonly title?: string } | null {
   if (node.lineageBadge) return { text: node.lineageBadge };
   if (mode !== "chooser") return null;
-  if (node.lineageStatus === "linked") {
-    return { text: "Linked", title: node.relationLabel ?? undefined };
-  }
   if (node.lineageStatus === "related") {
     return { text: "Related", title: node.relationLabel ?? undefined };
   }
   return null;
 }
 
-function openChip(node: StageFlowNode): string | null {
-  if (node.openPaneNumbers.length === 0) return null;
-  return node.openPaneNumbers.map((number) => `P${number}`).join(" ");
+/**
+ * `Shown` when a pane already shows the node. Pane headers carry no number,
+ * so the mark carries none either; hovering the node lights its pane. The
+ * chooser's origin is the pane being split, so it needs no mark.
+ */
+function shownIn(node: StageFlowNode): string | null {
+  if (node.isOrigin || node.openPaneIds.length === 0) return null;
+  return node.openPaneIds.length === 1
+    ? "Shown in a pane"
+    : `Shown in ${node.openPaneIds.length} panes`;
 }
 
 function nodeLabel(node: StageFlowNode, mode: StageFlowMode): string {
   const parts = [node.title];
   if (node.subtitle) parts.push(node.subtitle);
   if (node.isOrigin) parts.push("origin");
-  if (node.openPaneNumbers.length > 0) {
-    parts.push(`open in pane ${node.openPaneNumbers.join(", ")}`);
-  }
-  const chip = lineageChip(node, mode);
-  if (chip) parts.push(chip.title ?? chip.text);
+  const shown = shownIn(node);
+  if (shown) parts.push(shown.toLowerCase());
+  if (mode === "chooser" && node.relationLabel) parts.push(node.relationLabel);
+  else if (node.lineageBadge) parts.push(node.lineageBadge);
   return parts.join(", ");
+}
+
+/** The node's tooltip: its full title and subtitle, which may be cut. */
+function nodeTooltip(node: StageFlowNode): string {
+  return node.subtitle ? `${node.title}\n${node.subtitle}` : node.title;
 }
 
 /** The id a `url(#…)` reference can carry: `useId` returns colons. */
@@ -323,34 +350,28 @@ function FlowEdge({
   const accent =
     edge.lineageState === "active" || edge.lineageState === "linked";
   const marker = svgId(markerBase, accent ? "arrow-accent" : "arrow-muted");
+  const bridged = edge.bridgedCount > 0;
   return (
-    <g data-flow-edge={edge.id} data-flow-edge-state={edge.lineageState}>
+    <g
+      data-flow-edge={edge.id}
+      data-flow-edge-state={edge.lineageState}
+      data-flow-bridge={bridged ? edge.bridgedCount : undefined}
+    >
       <path
         d={edge.path}
         markerEnd={`url(#${marker})`}
-        {...stylex.props(s.edge, EDGE_STYLE[edge.lineageState])}
+        {...stylex.props(
+          s.edge,
+          EDGE_STYLE[edge.lineageState],
+          bridged && s.edgeBridged,
+        )}
       />
-      {edge.bridgedCount > 0 ? (
-        <g data-flow-bridge={edge.bridgedCount}>
-          <title>{edge.viaTitles.join(" → ")}</title>
-          <rect
-            x={edge.midX - 12}
-            y={edge.midY - 8}
-            width={24}
-            height={16}
-            rx={8}
-            {...stylex.props(s.bridgePill)}
-          />
-          <text
-            x={edge.midX}
-            y={edge.midY}
-            textAnchor="middle"
-            dominantBaseline="central"
-            {...stylex.props(s.bridgeText)}
-          >
-            {`+${edge.bridgedCount}`}
-          </text>
-        </g>
+      {bridged ? (
+        <path d={edge.path} {...stylex.props(s.edgeHit)}>
+          <title>
+            {`${helperSteps(edge.bridgedCount)}: ${edge.viaTitles.join(" → ")}`}
+          </title>
+        </path>
       ) : null}
     </g>
   );
@@ -374,7 +395,8 @@ function FlowNode({
   const accent =
     node.isOrigin || node.isLineageSource || node.lineageStatus === "linked";
   const lineage = lineageChip(node, mode);
-  const open = openChip(node);
+  const shown = shownIn(node);
+  const chips = flowPortChips(node);
   const styled = stylex.props(
     s.node,
     accent && s.nodeAccent,
@@ -405,7 +427,7 @@ function FlowNode({
       <button
         type="button"
         aria-label={nodeLabel(node, mode)}
-        title={node.subtitle ? `${node.title} — ${node.subtitle}` : node.title}
+        title={nodeTooltip(node)}
         data-flow-node-main=""
         onClick={() => onSelectSource(node.primarySource, node, "node")}
         {...stylex.props(s.main)}
@@ -428,9 +450,13 @@ function FlowNode({
               Origin
             </span>
           ) : null}
-          {open ? (
-            <span data-flow-chip="open" {...stylex.props(s.chip)}>
-              {open}
+          {shown ? (
+            <span
+              data-flow-chip="shown"
+              title={shown}
+              {...stylex.props(s.chip)}
+            >
+              Shown
             </span>
           ) : null}
           {lineage ? (
@@ -444,9 +470,9 @@ function FlowNode({
           ) : null}
         </span>
       </button>
-      {node.outputs.length >= 2 ? (
+      {chips.length > 0 ? (
         <div data-flow-ports="" {...stylex.props(s.ports)}>
-          {node.outputs.map((output) => (
+          {chips.map((output) => (
             <button
               key={output.port}
               type="button"

@@ -251,7 +251,6 @@ describe("buildStageFlowGraph: nodes", () => {
     expect(graph.nodes[0]).toMatchObject({
       id: "card:loose",
       openPaneIds: ["p1"],
-      openPaneNumbers: [1],
       isActivePane: true,
     });
   });
@@ -591,7 +590,7 @@ describe("buildStageFlowGraph: drawer lineage", () => {
     expect(node("step:compose")).toMatchObject({
       lineageStatus: "linked",
       lineageBadge: "2 features",
-      openPaneNumbers: [2],
+      openPaneIds: ["p2"],
     });
     const state = (id: string) =>
       graph.edges.find((item) => item.id === id)?.lineageState;
@@ -719,7 +718,7 @@ describe("buildStageFlowGraph: drawer lineage", () => {
     expect(decideNode).toMatchObject({
       lineageStatus: "linked",
       lineageBadge: "1 row",
-      openPaneNumbers: [1],
+      openPaneIds: ["p-review"],
     });
     const bridged = graph.edges.find(
       (item) => item.fromId === "step:decide" && item.toId === "step:compose",
@@ -808,7 +807,7 @@ describe("layoutStageFlowGraph", () => {
     expect(layout.edges).toHaveLength(2);
   });
 
-  it("draws a Bézier from right-centre to left-centre with a midpoint", () => {
+  it("draws a Bézier from right-centre to left-centre", () => {
     const layout = buildStageFlowLayout(
       input({
         nodes: [MATCH, TO_FEATURES],
@@ -822,7 +821,6 @@ describe("layoutStageFlowGraph", () => {
     expect(only?.path).toBe(
       `M ${x1} ${y} C ${x1 + 24} ${y}, ${x2 - 24} ${y}, ${x2} ${y}`,
     );
-    expect(only).toMatchObject({ midX: (x1 + x2) / 2, midY: y });
   });
 
   it("makes a node tall for a subtitle or several ports, and centres columns", () => {

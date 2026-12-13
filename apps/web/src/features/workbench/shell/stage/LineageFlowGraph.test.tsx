@@ -127,7 +127,7 @@ function mount(element: React.ReactElement): HTMLElement {
 }
 
 describe("LineageFlowGraph", () => {
-  it("draws nodes over an aria-hidden edge layer with bridged pills", () => {
+  it("draws nodes over an aria-hidden edge layer, plumbing as a dotted edge", () => {
     const layout = layoutOf();
     const markup = renderToStaticMarkup(
       <LineageFlowGraph
@@ -142,16 +142,20 @@ describe("LineageFlowGraph", () => {
     expect(markup).not.toContain('data-flow-node="step:layer"');
     expect(markup).toContain('data-flow-edge="step:match-&gt;step:compose"');
     expect(markup).toContain('data-flow-bridge="2"');
-    expect(markup).toContain("<title>Table to features → Vector layer</title>");
-    expect(markup).toContain("+2");
-    // The active pane's step and its open-pane chip.
+    expect(markup).toContain(
+      "<title>2 helper steps: Table to features → Vector layer</title>",
+    );
+    // No count is drawn on the edge itself.
+    expect(markup).not.toContain("+2");
+    // The active pane's step, marked shown without a pane number.
     expect(markup).toMatch(
       /data-flow-node="step:match"[^>]*data-flow-active-pane=""/,
     );
-    expect(markup).toContain(">P1<");
+    expect(markup).toContain('title="Shown in a pane"');
+    expect(markup).not.toContain(">P1<");
   });
 
-  it("gives a step with several outputs port chips and marks the open one", () => {
+  it("gives a step with several outputs port chips, less the review its body opens", () => {
     const container = mount(
       <LineageFlowGraph
         layout={layoutOf()}
@@ -166,13 +170,12 @@ describe("LineageFlowGraph", () => {
       ),
     ];
     expect(ports.map((port) => port.textContent)).toEqual([
-      "Review",
       "resolved",
       "decisions",
     ]);
     expect(
       ports.map((port) => port.hasAttribute("data-flow-port-open")),
-    ).toEqual([false, true, false]);
+    ).toEqual([true, false]);
     expect(
       container.querySelector("[data-flow-node='step:match'] [data-flow-port]"),
     ).toBeNull();
@@ -257,12 +260,56 @@ describe("LineageFlowGraph", () => {
     ).toBe(true);
   });
 
-  it("toggles plumbing with a count, and shows the toggle only when it does something", () => {
+  it("words only the exception in the chooser: Related, not Linked", () => {
+    const base = layoutOf({ mode: "chooser" });
+    const layout = {
+      ...base,
+      nodes: base.nodes.map((node) =>
+        node.id === "step:match"
+          ? {
+              ...node,
+              lineageStatus: "linked" as const,
+              relationLabel: "Linked, downstream",
+            }
+          : node.id === "step:decide"
+            ? {
+                ...node,
+                lineageStatus: "related" as const,
+                relationLabel: "Related",
+              }
+            : node,
+      ),
+    };
+    const container = mount(
+      <LineageFlowGraph
+        layout={layout}
+        mode="chooser"
+        showAllSteps={false}
+        onSelectSource={() => {}}
+      />,
+    );
+    const match = container.querySelector("[data-flow-node='step:match']")!;
+    expect(match.querySelector("[data-flow-chip='lineage']")).toBeNull();
+    // The relation still reaches a screen reader.
+    expect(
+      match.querySelector("[data-flow-node-main]")?.getAttribute("aria-label"),
+    ).toContain("Linked, downstream");
+    expect(
+      container.querySelector(
+        "[data-flow-node='step:decide'] [data-flow-chip='lineage']",
+      )?.textContent,
+    ).toBe("Related");
+  });
+
+  it("toggles helper steps with a count, and shows the toggle only when it does something", () => {
     expect(flowStepsToggleLabel({ collapsedPlumbingCount: 2 }, false)).toBe(
-      "All steps (+2)",
+      "Show 2 helper steps",
+    );
+    expect(flowStepsToggleLabel({ collapsedPlumbingCount: 1 }, false)).toBe(
+      "Show 1 helper step",
     );
     expect(flowStepsToggleLabel({ collapsedPlumbingCount: 0 }, true)).toBe(
-      "Hide plumbing",
+      "Hide helper steps",
     );
     expect(
       flowStepsToggleLabel({ collapsedPlumbingCount: 0 }, false),
@@ -281,7 +328,7 @@ describe("LineageFlowGraph", () => {
     const toggle = container.querySelector<HTMLElement>(
       "[data-flow-steps-toggle]",
     );
-    expect(toggle?.textContent).toBe("All steps (+2)");
+    expect(toggle?.textContent).toBe("Show 2 helper steps");
     React.act(() => toggle!.click());
     expect(onToggle).toHaveBeenCalledTimes(1);
   });

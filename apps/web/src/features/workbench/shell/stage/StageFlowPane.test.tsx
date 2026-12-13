@@ -277,7 +277,7 @@ describe("StageFlowPane", () => {
     const toggle = host.querySelector<HTMLButtonElement>(
       "[data-flow-steps-toggle]",
     );
-    expect(toggle?.textContent).toBe("All steps (+1)");
+    expect(toggle?.textContent).toBe("Show 1 helper step");
     React.act(() => toggle?.click());
     expect(
       host.querySelector("[data-flow-node='step:to-feat']"),

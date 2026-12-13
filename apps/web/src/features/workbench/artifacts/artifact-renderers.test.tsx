@@ -98,6 +98,9 @@ import type {
   TablePage,
 } from "@/lib/api";
 import { TableArtifactRenderer } from "./artifact-renderers/table-renderer";
+import { TableColumnPicker } from "./artifact-renderers/table/column-picker";
+import type { PaneChromeSlots } from "./presentation/chrome-types";
+import { PaneChromeProvider } from "./presentation/pane-chrome-context";
 import { GeoMapArtifactRenderer } from "./geo-map-artifact-renderer";
 import type { ArtifactViewerInteractionContext } from "./artifact-interactions";
 
@@ -214,6 +217,102 @@ describe("Table artifact rendering", () => {
     await act(async () => root.unmount());
     return markup;
   }
+
+  /** Renders the table inside a pane and returns its body and its chrome. */
+  async function renderTableInPane(page: TablePage) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(page))),
+    );
+    let slots: PaneChromeSlots = {};
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <SWRConfig
+          value={{ provider: () => new Map(), shouldRetryOnError: false }}
+        >
+          <PaneChromeProvider
+            setSlots={(next) => {
+              slots = next;
+            }}
+          >
+            <TableArtifactRenderer artifact={TABLE_ARTIFACT} mode="table" />
+          </PaneChromeProvider>
+        </SWRConfig>,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // Unmounting clears the pane's chrome, so read it first.
+    const markup = container.innerHTML;
+    const published = slots;
+    await act(async () => root.unmount());
+    return { markup, slots: published };
+  }
+
+  function rowsPage(totalRows: number, shownRows: number): TablePage {
+    return {
+      columns: [
+        { id: "name", title: "Name", value_type: "text" },
+        { id: "count", title: "Count", value_type: "integer" },
+      ],
+      rows: Array.from({ length: shownRows }, (_, index) => ({
+        name: {
+          display: `Row ${index}`,
+          truncated: false,
+          original_length: null,
+        },
+        count: { display: index, truncated: false, original_length: null },
+      })),
+      offset: 0,
+      limit: 50,
+      total_rows: totalRows,
+      column_offset: 0,
+      column_limit: 25,
+      total_columns: 2,
+    };
+  }
+
+  it("in a pane, draws no footer and no column types for a one-page table", async () => {
+    const { markup, slots } = await renderTableInPane(rowsPage(5, 5));
+
+    expect(slots.headerTools).toBeTruthy();
+    expect(slots.viewportBar ?? null).toBeNull();
+    expect(markup).not.toContain(">integer</span>");
+    expect(markup).toContain('title="Count (integer)"');
+  });
+
+  it("draws the column picker as an icon, with a count only when columns are hidden", () => {
+    const columns = Array.from({ length: 8 }, (_, index) => ({
+      id: `c${index}`,
+      title: `Column ${index}`,
+      value_type: "text" as const,
+    }));
+    const picker = (visible: number) =>
+      renderToStaticMarkup(
+        createElement(TableColumnPicker, {
+          columns,
+          visibleColumnIds: columns
+            .slice(0, visible)
+            .map((column) => column.id),
+          onVisibleColumnIdsChange: () => {},
+        }),
+      );
+
+    expect(picker(8)).not.toContain("8/8");
+    expect(picker(8)).not.toContain("Columns<");
+    expect(picker(6)).toContain("6/8");
+    expect(picker(6)).toContain(
+      'title="Choose visible columns: 6 of 8 columns shown"',
+    );
+  });
+
+  it("in a pane, keeps the footer once the table has a second page", async () => {
+    const { slots } = await renderTableInPane(rowsPage(102, 50));
+
+    expect(slots.viewportBar?.pagination?.label).toBe("1–50 of 102");
+    expect(slots.viewportBar?.statusText).toBeUndefined();
+  });
 
   it("renders a loading state before the first page arrives", () => {
     const markup = renderToStaticMarkup(
