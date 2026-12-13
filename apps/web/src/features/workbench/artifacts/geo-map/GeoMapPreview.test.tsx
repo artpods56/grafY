@@ -871,6 +871,128 @@ describe("GeoMapPreview edit camera", () => {
     );
   });
 
+  const LOOKUP_PINS = [
+    {
+      id: "g1",
+      label: "Gorodishche",
+      source: "GeoNames",
+      lon: 30.1,
+      lat: 53.7,
+      number: "1",
+    },
+    {
+      id: "g2",
+      label: "Gorodok",
+      source: "GeoNames",
+      lon: 30.9,
+      lat: 54.2,
+      number: "2",
+      selected: true,
+    },
+  ];
+
+  it("draws numbered lookup pins in their own layer, with a legend", async () => {
+    await mountEdit(
+      editOverlayFixture({
+        lookupPins: LOOKUP_PINS,
+        lookupSourceLabel: "GeoNames",
+      }),
+    );
+    expect(featureKinds(map.addSource.mock.calls[0]?.[1])).toEqual([
+      "displacement-line",
+      "lookup-candidate",
+      "lookup-candidate",
+      "active-pin",
+    ]);
+    const pins = addedLayer("grafy-edit-lookup-pins");
+    expect(pins?.["filter"]).toEqual([
+      "==",
+      ["get", "kind"],
+      "lookup-candidate",
+    ]);
+    expect(pins?.["paint"]).toMatchObject({
+      "circle-color": [
+        "case",
+        ["==", ["get", "selected"], true],
+        "#f59e0b",
+        "#ffffff",
+      ],
+    });
+    const numbers = addedLayer("grafy-edit-lookup-pins-number");
+    expect(numbers?.["layout"]).toMatchObject({
+      "text-field": ["coalesce", ["to-string", ["get", "number"]], ""],
+    });
+    const legend = document.querySelector("[data-map-lookup-legend]");
+    expect(legend?.textContent).toContain("Record");
+    expect(legend?.textContent).toContain("GeoNames candidates");
+  });
+
+  it("shows no legend without lookup pins", async () => {
+    await mountEdit(editOverlayFixture({ candidates: [CANDIDATE] }));
+    expect(document.querySelector("[data-map-lookup-legend]")).toBeNull();
+  });
+
+  it("chooses a clicked lookup pin before a table candidate", async () => {
+    const onPickLookupPin = vi.fn();
+    const onPickCandidate = vi.fn();
+    await mountEdit(
+      editOverlayFixture({
+        lookupPins: LOOKUP_PINS,
+        onPickLookupPin,
+        onPickCandidate,
+      }),
+    );
+    map.queryRenderedFeatures.mockReturnValue([
+      {
+        properties: { kind: "lookup-candidate", candidateId: "g1" },
+        layer: { id: "grafy-edit-lookup-pins" },
+        geometry: { type: "Point" },
+      },
+    ]);
+    await act(async () =>
+      mapClickHandler()({
+        point: { x: 4, y: 5 },
+        lngLat: { lng: 31, lat: 55 },
+      }),
+    );
+    expect(onPickLookupPin).toHaveBeenCalledWith("g1");
+    expect(onPickCandidate).not.toHaveBeenCalled();
+  });
+
+  it("reports the lookup pin under the pointer, once per change", async () => {
+    const onHoverLookupPin = vi.fn();
+    await mountEdit(
+      editOverlayFixture({ lookupPins: LOOKUP_PINS, onHoverLookupPin }),
+    );
+    const layerHandler = (type: string) => {
+      const handler = map.on.mock.calls.find(
+        (call) => call[0] === type && call[1] === "grafy-edit-lookup-pins",
+      )?.[2];
+      if (typeof handler !== "function") throw new Error(`no ${type} handler`);
+      return handler as (event: unknown) => void;
+    };
+    const move = layerHandler("mousemove");
+    move({ features: [{ properties: { candidateId: "g2" } }] });
+    move({ features: [{ properties: { candidateId: "g2" } }] });
+    expect(onHoverLookupPin).toHaveBeenCalledExactlyOnceWith("g2");
+    layerHandler("mouseleave")({});
+    expect(onHoverLookupPin).toHaveBeenLastCalledWith(null);
+  });
+
+  it("frames the lookup pins when the answer arrives after the record", async () => {
+    await mountEdit(editOverlayFixture());
+    expect(map.fitBounds).not.toHaveBeenCalled();
+    await renderEdit(editOverlayFixture({ lookupPins: LOOKUP_PINS }));
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+    // A hover changes no pin, so the camera stays put.
+    await renderEdit(
+      editOverlayFixture({
+        lookupPins: LOOKUP_PINS.map((pin) => ({ ...pin, hovered: true })),
+      }),
+    );
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
   it("opens the review item behind a clicked decided pin", async () => {
     const onSelectDecidedPin = vi.fn();
     const onPickCandidate = vi.fn();

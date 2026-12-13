@@ -22,6 +22,17 @@ export interface GeoMapCandidatePin {
   readonly selected?: boolean;
 }
 
+/**
+ * One answer of a live tool pinned to a pane, for example a GeoNames place.
+ * It is drawn in its own layer, in another shape than the record pins, with
+ * `number` inside it: the same number its row carries in the candidates table.
+ */
+export interface GeoMapLookupPin extends GeoMapCandidatePin {
+  readonly number: string;
+  /** The person points at this pin's row, or at the pin itself. */
+  readonly hovered?: boolean;
+}
+
 /** How a pin that already carries a decision got it. */
 export type GeoMapDecidedPinStatus =
   "approved" | "picked" | "manual_pin" | "edited" | "rejected";
@@ -52,6 +63,14 @@ export interface GeoMapEditOverlay {
   readonly decidedPins?: readonly GeoMapDecidedPin[];
   /** Opens the review item a clicked decided pin belongs to. */
   readonly onSelectDecidedPin?: (key: string) => void;
+  /** A pinned live tool's numbered answers for the record in hand. */
+  readonly lookupPins?: readonly GeoMapLookupPin[];
+  /** Who answered, for the legend: `GeoNames`. Empty names no source. */
+  readonly lookupSourceLabel?: string;
+  /** Chooses a clicked lookup pin into the record's decision. */
+  readonly onPickLookupPin?: (candidateId: string) => void;
+  /** The pointer entered a lookup pin, or left the last one (`null`). */
+  readonly onHoverLookupPin?: (candidateId: string | null) => void;
 }
 
 export const EDIT_OVERLAY_SOURCE_ID = "grafy-edit-overlay";
@@ -63,6 +82,8 @@ export const EDIT_OVERLAY_LAYER_IDS = [
   "grafy-edit-decided-pins",
   "grafy-edit-candidates",
   "grafy-edit-candidates-label",
+  "grafy-edit-lookup-pins",
+  "grafy-edit-lookup-pins-number",
   "grafy-edit-active-pin",
 ] as const;
 
@@ -254,11 +275,27 @@ function ringRadiusKm(overlay: GeoMapEditOverlay): number | null {
   return radiusKm;
 }
 
+/** Table candidates and lookup pins: everything the camera frames beside the pin. */
+function framedPins(overlay: GeoMapEditOverlay): GeoMapCandidatePin[] {
+  return [...overlay.candidates, ...(overlay.lookupPins ?? [])];
+}
+
+/**
+ * What the camera is framing, as one string: the record and the pins beside
+ * it. A lookup answer arriving after the record was opened changes it, so the
+ * map frames the new pins; a hover or a pick does not.
+ */
+export function editOverlayFocusKey(overlay: GeoMapEditOverlay): string | null {
+  if (!overlay.activeKey) return null;
+  const lookupIds = (overlay.lookupPins ?? []).map((pin) => pin.id);
+  return `${overlay.activeKey}\u0000${lookupIds.join("\u0001")}`;
+}
+
 function focusPoints(overlay: GeoMapEditOverlay): Position[] {
   const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
   const points: Position[] = [];
   if (active) points.push([active.lon, active.lat]);
-  for (const candidate of overlay.candidates) {
+  for (const candidate of framedPins(overlay)) {
     if (!Number.isFinite(candidate.lon) || !Number.isFinite(candidate.lat)) {
       continue;
     }
@@ -283,7 +320,7 @@ export function computeEditOverlayCameraTarget(
 ): EditOverlayCameraTarget | null {
   const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
   const hasExtent =
-    overlay.candidates.some(
+    framedPins(overlay).some(
       (candidate) =>
         Number.isFinite(candidate.lon) && Number.isFinite(candidate.lat),
     ) ||
@@ -397,6 +434,24 @@ export function buildEditOverlayGeoJson(
         type: "Point",
         coordinates: [candidate.lon, candidate.lat],
       },
+    });
+  }
+
+  for (const pin of overlay.lookupPins ?? []) {
+    if (!Number.isFinite(pin.lon) || !Number.isFinite(pin.lat)) continue;
+    features.push({
+      type: "Feature",
+      properties: {
+        kind: "lookup-candidate",
+        candidateId: pin.id,
+        number: pin.number,
+        label: pin.label,
+        source: pin.source,
+        selected: pin.selected === true,
+        hovered: pin.hovered === true,
+        distanceKm: candidateDistance(center, pin),
+      },
+      geometry: { type: "Point", coordinates: [pin.lon, pin.lat] },
     });
   }
 
