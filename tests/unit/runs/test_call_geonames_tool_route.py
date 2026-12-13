@@ -10,8 +10,9 @@ substituted: the transport the operator dials through answers from recorded
 bodies, so no request leaves the process and no account name travels further
 than the stub.
 
-The assertions read the stored `geo.place_candidates@1` payload field for field,
-because that JSON is the contract the web client reads its map pins from.
+The assertions read the stored `table.data@1` rows through the table service,
+column for column, because that table is what table steps and the web client
+read the places from.
 """
 
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -26,6 +27,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.tool_arguments import ARGUMENT_ARTIFACT_NAMESPACE
 from grafy_api.http_errors import register_http_error_handlers
 from grafy_api.runs.facts import ApplicationFactsFactory
@@ -62,8 +64,8 @@ from grafy_core.ports.node_secrets import (
     ResolvedNodeSecret,
 )
 from grafy_core.runtime.in_memory import InMemoryUnitOfWork
+from grafy_core.table_contracts import TABLE_DATA, TablePage
 from grafy_plugin_gis import geonames as geonames_module
-from grafy_plugin_gis.artifacts import GEO_PLACE_CANDIDATES
 from grafy_storage import LocalFileObjectStore
 from pydantic import SecretStr
 
@@ -365,6 +367,7 @@ class ToolCallRoute:
     geonames: GeoNamesStub
     secrets: StubNodeSecrets
     unit_of_work: InMemoryUnitOfWork
+    tables: ArtifactTableService
 
     @property
     def run_rows(self) -> list[Run]:
@@ -463,12 +466,19 @@ class ToolCallRoute:
         assert isinstance(payload, dict)
         return payload
 
-    async def candidates_artifacts(self) -> list[str]:
-        """Every `geo.place_candidates@1` this Workspace holds."""
+    async def table_of(self, ref: ArtifactRef) -> TablePage:
+        """Every row of one stored table, read as the table routes read it."""
+        assert ref.key() == TABLE_DATA.key
+        artifact = await self.tables.get(WORKSPACE_ID, ref.artifact_id)
+        assert artifact is not None, f"artifact {ref.artifact_id} was never stored"
+        page = await self.tables.load_table_page(artifact, offset=0, limit=100)
+        assert page.total_rows == len(page.rows)
+        return page
+
+    async def table_artifacts(self) -> list[str]:
+        """Every `table.data@1` this Workspace holds."""
         async with self.unit_of_work as uow:
-            rows = await uow.artifacts.list_by_type(
-                WORKSPACE_ID, GEO_PLACE_CANDIDATES.key
-            )
+            rows = await uow.artifacts.list_by_type(WORKSPACE_ID, TABLE_DATA.key)
         return [str(row.id) for row in rows]
 
 
@@ -545,6 +555,7 @@ async def route(
             geonames=geonames,
             secrets=secrets,
             unit_of_work=uow,
+            tables=components.artifact_tables,
         )
         try:
             yield route
@@ -560,20 +571,19 @@ def _detail(response: httpx.Response) -> dict[str, object]:
     return cast(dict[str, object], detail)
 
 
-def _candidate(
+def _row(
     geoname_id: int,
     label: str,
     *,
     lon: float,
     lat: float,
     distance_km: float | None,
-    matched_by: list[str],
+    matched_by: str,
     detail: str,
     admin1: str,
-    admin2: str,
     population: int,
 ) -> dict[str, object]:
-    """One candidate as the stored JSON says it, in the order the type declares."""
+    """One stored row, in the order the table declares its columns."""
     return {
         "id": f"geonames:{geoname_id}",
         "label": label,
@@ -582,93 +592,94 @@ def _candidate(
         "distance_km": distance_km,
         "matched_by": matched_by,
         "detail": detail,
-        "attributes": {
-            "geoname_id": geoname_id,
-            "toponym_name": label,
-            "alternate_names": None,
-            "feature_class": "P",
-            "feature_code": "PPL",
-            "country_code": "UA",
-            "admin1": admin1,
-            "admin2": admin2,
-            "population": population,
-        },
+        "source": "GeoNames",
+        "country_code": "UA",
+        "admin1": admin1,
+        "feature_class": "P",
+        "feature_code": "PPL",
+        "population": population,
     }
 
 
-#: The whole payload a name-plus-pin lookup stores, field for field.
+#: The column ids and types a lookup stores, whatever it found.
+_COLUMNS = [
+    ("id", "text"),
+    ("label", "text"),
+    ("lon", "number"),
+    ("lat", "number"),
+    ("distance_km", "number"),
+    ("matched_by", "text"),
+    ("detail", "text"),
+    ("source", "text"),
+    ("country_code", "text"),
+    ("admin1", "text"),
+    ("feature_class", "text"),
+    ("feature_code", "text"),
+    ("population", "integer"),
+]
+
+#: The rows a name-plus-pin lookup stores, column for column.
 #:
 #: Order is the contract: the village both matched by name and found at the pin
 #: comes first although two others are nearer, then the name matches by distance,
-#: then the places that only the pin found. A body of `geo.place_candidates@1`
-#: from any geocoder has to read the same way.
-ANSWER_AT_THE_PIN: dict[str, object] = {
-    "source": "GeoNames",
-    "query": NAME,
-    "near": dict(NEAR),
-    "candidates": [
-        _candidate(
-            _UNDER_PIN,
-            NAME,
-            lon=26.65,
-            lat=50.60,
-            distance_km=7.4,
-            matched_by=["name", "near"],
-            detail="populated place, Dubno, Rivne Oblast, Ukraine",
-            admin1="Rivne Oblast",
-            admin2="Dubno",
-            population=0,
-        ),
-        _candidate(
-            7_064_342,
-            NAME,
-            lon=26.56667,
-            lat=50.63667,
-            distance_km=2.2,
-            matched_by=["name"],
-            detail="populated place, Zboriv, Ternopil Oblast, Ukraine, pop. 640",
-            admin1="Ternopil Oblast",
-            admin2="Zboriv",
-            population=640,
-        ),
-        _candidate(
-            6_994_184,
-            NAME,
-            lon=26.60,
-            lat=50.71,
-            distance_km=10.61,
-            matched_by=["name"],
-            detail="populated place, Rivne, Rivne Oblast, Ukraine",
-            admin1="Rivne Oblast",
-            admin2="Rivne",
-            population=0,
-        ),
-        _candidate(
-            8_701_110,
-            "Олихів",
-            lon=26.55,
-            lat=50.62,
-            distance_km=0.0,
-            matched_by=["near"],
-            detail="populated place, Dubno, Rivne Oblast, Ukraine, pop. 1048",
-            admin1="Rivne Oblast",
-            admin2="Dubno",
-            population=1_048,
-        ),
-        _candidate(
-            7_051_216,
-            "Милування",
-            lon=26.51,
-            lat=50.65,
-            distance_km=4.37,
-            matched_by=["near"],
-            detail="populated place, Dubno, Rivne Oblast, Ukraine, pop. 512",
-            admin1="Rivne Oblast",
-            admin2="Dubno",
-            population=512,
-        ),
-    ],
-}
+#: then the places that only the pin found.
+ANSWER_AT_THE_PIN: list[dict[str, object]] = [
+    _row(
+        _UNDER_PIN,
+        NAME,
+        lon=26.65,
+        lat=50.60,
+        distance_km=7.4,
+        matched_by="both",
+        detail="populated place, Dubno, Rivne Oblast, Ukraine",
+        admin1="Rivne Oblast",
+        population=0,
+    ),
+    _row(
+        7_064_342,
+        NAME,
+        lon=26.56667,
+        lat=50.63667,
+        distance_km=2.2,
+        matched_by="name",
+        detail="populated place, Zboriv, Ternopil Oblast, Ukraine, pop. 640",
+        admin1="Ternopil Oblast",
+        population=640,
+    ),
+    _row(
+        6_994_184,
+        NAME,
+        lon=26.60,
+        lat=50.71,
+        distance_km=10.61,
+        matched_by="name",
+        detail="populated place, Rivne, Rivne Oblast, Ukraine",
+        admin1="Rivne Oblast",
+        population=0,
+    ),
+    _row(
+        8_701_110,
+        "Олихів",
+        lon=26.55,
+        lat=50.62,
+        distance_km=0.0,
+        matched_by="near",
+        detail="populated place, Dubno, Rivne Oblast, Ukraine, pop. 1048",
+        admin1="Rivne Oblast",
+        population=1_048,
+    ),
+    _row(
+        7_051_216,
+        "Милування",
+        lon=26.51,
+        lat=50.65,
+        distance_km=4.37,
+        matched_by="near",
+        detail="populated place, Dubno, Rivne Oblast, Ukraine, pop. 512",
+        admin1="Rivne Oblast",
+        population=512,
+    ),
+]
 
 #: The name search's own parameters, apart from the box it is sent in.
 _SEARCH_PARAMS = {
@@ -695,9 +706,9 @@ async def test_a_lookup_by_name_and_pin_answers_with_places_to_pin(
 
     response = await route.call(name=name, near=near)
 
-    ref = route.candidates_ref(response)
-    assert ref.key() == GEO_PLACE_CANDIDATES.key
-    assert await route.payload_of(ref) == ANSWER_AT_THE_PIN
+    table = await route.table_of(route.candidates_ref(response))
+    assert [(column.id, column.value_type) for column in table.columns] == _COLUMNS
+    assert table.rows == ANSWER_AT_THE_PIN
     assert route.geonames.paths == [SEARCH_PATH, NEARBY_PATH]
     # Dialed where the node declares its egress, and nowhere else.
     origin = httpx.URL(geonames_module.GEONAMES_ORIGIN)
@@ -777,17 +788,13 @@ async def test_a_name_without_a_pin_dials_the_search_once(
 
     response = await route.call(name=name)
 
-    ref = route.candidates_ref(response)
+    table = await route.table_of(route.candidates_ref(response))
     assert route.geonames.paths == [SEARCH_PATH]
     assert "north" not in route.geonames.params(SEARCH_PATH)
-    payload = await route.payload_of(ref)
-    assert payload["near"] is None
-    assert payload["query"] == NAME
-    candidates = cast(list[dict[str, object]], payload["candidates"])
-    assert [candidate["distance_km"] for candidate in candidates] == [None] * 3
-    assert [candidate["matched_by"] for candidate in candidates] == [["name"]] * 3
+    assert [row["distance_km"] for row in table.rows] == [None] * 3
+    assert [row["matched_by"] for row in table.rows] == ["name"] * 3
     # Nothing to rank by but size: the 640-person village leads two hamlets.
-    assert [candidate["id"] for candidate in candidates] == [
+    assert [row["id"] for row in table.rows] == [
         "geonames:7064342",
         f"geonames:{_UNDER_PIN}",
         "geonames:6994184",
@@ -812,7 +819,7 @@ async def test_a_call_without_the_username_fails_without_inventing_places(
     assert "GeoNames username" in str(detail["message"])
     assert ("lookup", "username") in route.secrets.lookups
     assert route.geonames.paths == []
-    assert await route.candidates_artifacts() == []
+    assert await route.table_artifacts() == []
 
 
 @pytest.mark.parametrize(
@@ -845,7 +852,7 @@ async def test_a_spent_credit_limit_fails_rather_than_answering_no_places(
     # The refusal repeats the account name; the tool's answer may not.
     assert ACCOUNT not in response.text
     assert route.geonames.paths == [SEARCH_PATH]
-    assert await route.candidates_artifacts() == []
+    assert await route.table_artifacts() == []
 
 
 def _inline(
@@ -945,17 +952,15 @@ async def test_graph_lookup_accepts_an_omitted_or_supplied_pin(
     route.documents.edit(_lookup_interface())
     arguments = [_inline("place", "scalar.text", {"value": NAME})]
     without = await route.client.post(url, json={"arguments": arguments})
-    ref = route.candidates_ref(without, port="matches")
-    assert (await route.payload_of(ref))["near"] is None
+    unpinned = await route.table_of(route.candidates_ref(without, port="matches"))
+    assert [row["distance_km"] for row in unpinned.rows] == [None] * 3
     assert without.json()["output_fingerprints"] == {
         "matches": without.json()["fingerprint"]
     }
     arguments.append(_inline("pin", "geo.point", dict(NEAR)))
     pinned = await route.client.post(url, json={"arguments": arguments})
-    assert (
-        await route.payload_of(route.candidates_ref(pinned, port="matches"))
-        == ANSWER_AT_THE_PIN
-    )
+    ranked = await route.table_of(route.candidates_ref(pinned, port="matches"))
+    assert ranked.rows == ANSWER_AT_THE_PIN
     assert without.json()["fingerprint"] != pinned.json()["fingerprint"]
     arguments[-1] = _inline(
         "pin", "geo.point", {"lat": NEAR["lat"], "lon": NEAR["lon"]}

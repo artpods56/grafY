@@ -16,7 +16,23 @@ and artifact-viewing checks.
 `gis.geonames.lookup@1` asks GeoNames which places match a name.
 
 Inputs are `name` (`scalar.text@1`) and an optional `near` point
-(`geo.point@1`). The output is `geo.place_candidates@1`.
+(`geo.point@1`). The output is a `table.data@1` with one row per place, so
+`table.*` and GIS steps can take it. Its columns, in order:
+
+| Column | Type | Value |
+| --- | --- | --- |
+| `id` | text | `geonames:<GeoNames id>` |
+| `label` | text | Place name |
+| `lon`, `lat` | number | WGS84 coordinates |
+| `distance_km` | number | Distance from `near`; empty without it |
+| `matched_by` | text | `name`, `near` or `both` |
+| `detail` | text | One readable line about the place |
+| `source` | text | `GeoNames` |
+| `country_code`, `admin1` | text | Country and first-order region |
+| `feature_class`, `feature_code` | text | GeoNames feature classification |
+| `population` | integer | As GeoNames reports it |
+
+Stored `geo.place_candidates@1` artifacts from earlier lookups stay readable.
 
 It calls `https://secure.geonames.org` only:
 
@@ -26,7 +42,8 @@ It calls `https://secure.geonames.org` only:
 - With `near`, also `findNearbyPlaceNameJSON`, which returns the populated places
   within `radius_km` of the point whatever they are called.
 
-The two answers are merged by GeoNames id. Places found by both come first.
+The two answers are merged by GeoNames id. Places found by both come first,
+then other name matches, then places only the point found.
 
 The node needs a GeoNames username as its `username` secret. The account is free,
 and web services must be enabled in the account settings.

@@ -30,6 +30,7 @@ from grafy_core.plugins import (
     NodeSecretInput,
     PluginRuntimeContext,
 )
+from grafy_core.table_contracts import Table, TableColumn, TableValue, TableValueType
 from pydantic import (
     BaseModel,
     Field,
@@ -43,12 +44,7 @@ from pydantic import (
 import grafy_plugin_gis.nodes as _gis_nodes
 import grafy_workbench.text.nodes as _text_nodes
 from grafy_plugin_gis.declaration import GIS
-from grafy_plugin_gis.place_contracts import (
-    GeoPlaceCandidate,
-    GeoPlaceCandidates,
-    GeoPoint,
-    PlaceMatch,
-)
+from grafy_plugin_gis.place_contracts import GeoPoint, PlaceMatch
 
 _ = (_gis_nodes.__name__, _text_nodes.__name__)  # notes classes before these ports
 
@@ -58,13 +54,31 @@ _NEARBY_URL: Final = f"{GEONAMES_ORIGIN}/findNearbyPlaceNameJSON"
 _SERVICE: Final = "GeoNames"
 _KM_PER_DEGREE: Final = 111.32
 _EARTH_RADIUS_KM: Final = 6371.0088
-_MAX_ALTERNATE_NAMES: Final = 20
 _MAX_MESSAGE_CHARACTERS: Final = 300
-# `alternateNames` also lists Wikipedia links and Wikidata ids under these codes.
-_NOT_NAMES: Final = frozenset({"link", "wkdt"})
 _ACCOUNT_REJECTED: Final = 10
 _CREDIT_LIMITS: Final[Mapping[int, str]] = {18: "daily", 19: "hourly", 20: "weekly"}
 _RADIUS_TOO_LARGE: Final = 24
+
+
+def _column(column_id: str, title: str, value_type: TableValueType) -> TableColumn:
+    return TableColumn(id=column_id, title=title, value_type=value_type)
+
+
+_PLACE_COLUMNS: Final = (
+    _column("id", "ID", TableValueType.TEXT),
+    _column("label", "Place", TableValueType.TEXT),
+    _column("lon", "Longitude", TableValueType.NUMBER),
+    _column("lat", "Latitude", TableValueType.NUMBER),
+    _column("distance_km", "Distance (km)", TableValueType.NUMBER),
+    _column("matched_by", "Matched by", TableValueType.TEXT),
+    _column("detail", "Detail", TableValueType.TEXT),
+    _column("source", "Source", TableValueType.TEXT),
+    _column("country_code", "Country", TableValueType.TEXT),
+    _column("admin1", "Region", TableValueType.TEXT),
+    _column("feature_class", "Feature class", TableValueType.TEXT),
+    _column("feature_code", "Feature code", TableValueType.TEXT),
+    _column("population", "Population", TableValueType.INTEGER),
+)
 
 type TransportFactory = Callable[[], httpx.AsyncBaseTransport]
 type FeatureClass = Literal["A", "H", "L", "P", "R", "S", "T", "U", "V"]
@@ -76,17 +90,12 @@ class _Status(BaseModel):
     value: int | None = None
 
 
-class _AlternateName(BaseModel):
-    name: str = ""
-    lang: str = ""
-
-
 class _Place(BaseModel):
     geoname_id: int = Field(alias="geonameId")
     name: str = ""
     toponym_name: str = Field(default="", alias="toponymName")
-    lat: float
-    lng: float
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
     feature_class: str = Field(default="", alias="fcl")
     feature_code: str = Field(default="", alias="fcode")
     feature_name: str = Field(default="", alias="fcodeName")
@@ -94,10 +103,7 @@ class _Place(BaseModel):
     admin2: str = Field(default="", alias="adminName2")
     country_name: str = Field(default="", alias="countryName")
     country_code: str = Field(default="", alias="countryCode")
-    population: int = 0
-    alternate_names: list[_AlternateName] = Field(
-        default_factory=list[_AlternateName], alias="alternateNames"
-    )
+    population: int | None = None
 
 
 class _Answer(BaseModel):
@@ -216,55 +222,39 @@ def _distance_km(start: GeoPoint, lon: float, lat: float) -> float:
     return 2 * _EARTH_RADIUS_KM * asin(min(1.0, sqrt(haversine)))
 
 
-def _alternate_names(place: _Place) -> str:
-    names: list[str] = []
-    for alternate in place.alternate_names:
-        if alternate.lang in _NOT_NAMES or not alternate.name:
-            continue
-        if alternate.name not in names:
-            names.append(alternate.name)
-    return ", ".join(names[:_MAX_ALTERNATE_NAMES])
-
-
 def _detail(place: _Place) -> str | None:
     parts = [place.feature_name, place.admin2, place.admin1, place.country_name]
-    if place.population > 0:
+    if place.population is not None and place.population > 0:
         parts.append(f"pop. {place.population}")
     return ", ".join(part for part in parts if part) or None
 
 
-def _candidate(
-    place: _Place, matched_by: list[PlaceMatch], near: GeoPoint | None
-) -> GeoPlaceCandidate:
-    distance_km = None
-    if near is not None:
-        distance_km = round(_distance_km(near, place.lng, place.lat), 2)
-    return GeoPlaceCandidate(
-        id=f"geonames:{place.geoname_id}",
-        label=place.name or place.toponym_name or str(place.geoname_id),
-        lon=place.lng,
-        lat=place.lat,
-        distance_km=distance_km,
-        matched_by=matched_by,
-        detail=_detail(place),
-        attributes={
-            "geoname_id": place.geoname_id,
-            "toponym_name": place.toponym_name or None,
-            "alternate_names": _alternate_names(place) or None,
-            "feature_class": place.feature_class or None,
-            "feature_code": place.feature_code or None,
-            "country_code": place.country_code or None,
-            "admin1": place.admin1 or None,
-            "admin2": place.admin2 or None,
-            "population": place.population,
-        },
-    )
+def _row(
+    place: _Place, matched_by: list[PlaceMatch], distance_km: float | None
+) -> dict[str, TableValue]:
+    """One value for every column in ``_PLACE_COLUMNS``."""
+
+    return {
+        "id": f"geonames:{place.geoname_id}",
+        "label": place.name or place.toponym_name or str(place.geoname_id),
+        "lon": place.lng,
+        "lat": place.lat,
+        "distance_km": distance_km,
+        "matched_by": "both" if len(matched_by) == 2 else matched_by[0],
+        "detail": _detail(place),
+        "source": _SERVICE,
+        "country_code": place.country_code or None,
+        "admin1": place.admin1 or None,
+        "feature_class": place.feature_class or None,
+        "feature_code": place.feature_code or None,
+        "population": place.population,
+    }
 
 
-def _ranked_candidates(
+def _ranked_rows(
     named: list[_Place], nearby: list[_Place], near: GeoPoint | None
-) -> list[GeoPlaceCandidate]:
-    """One candidate per place: both matches first, then by name, then by pin."""
+) -> list[dict[str, TableValue]]:
+    """One row per place: both matches first, then by name, then by pin."""
 
     places: dict[int, _Place] = {}
     matches: dict[int, list[PlaceMatch]] = {}
@@ -279,20 +269,23 @@ def _ranked_candidates(
             if match not in matched_by:
                 matched_by.append(match)
 
-    ranked: list[tuple[tuple[int, float, int], GeoPlaceCandidate]] = []
+    ranked: list[tuple[tuple[int, float, int], dict[str, TableValue]]] = []
     for geoname_id, place in places.items():
         matched_by = matches[geoname_id]
-        candidate = _candidate(place, matched_by, near)
         if len(matched_by) == 2:
             group = 0
         elif matched_by == ["name"]:
             group = 1
         else:
             group = 2
-        distance = inf if candidate.distance_km is None else candidate.distance_km
-        ranked.append(((group, distance, -place.population), candidate))
+        distance_km = None
+        if near is not None:
+            distance_km = round(_distance_km(near, place.lng, place.lat), 2)
+        distance = inf if distance_km is None else distance_km
+        order = (group, distance, -(place.population or 0))
+        ranked.append((order, _row(place, matched_by, distance_km)))
     ranked.sort(key=lambda entry: entry[0])
-    return [candidate for _, candidate in ranked]
+    return [row for _, row in ranked]
 
 
 async def _verify_username(
@@ -435,7 +428,7 @@ class GeoNamesLookupInput(NodeInput):
 
 class GeoNamesLookupOutput(NodeOutput):
     candidates: Annotated[
-        GeoPlaceCandidates,
+        Table,
         Field(description="Places GeoNames matched by the name or near the point."),
     ]
 
@@ -545,10 +538,8 @@ class GeoNamesLookupNode(
                 )
 
         return GeoNamesLookupOutput(
-            candidates=GeoPlaceCandidates(
-                source=_SERVICE,
-                query=name,
-                near=inputs.near,
-                candidates=_ranked_candidates(named, nearby, inputs.near),
+            candidates=Table(
+                columns=list(_PLACE_COLUMNS),
+                rows=_ranked_rows(named, nearby, inputs.near),
             )
         )

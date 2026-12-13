@@ -4021,6 +4021,14 @@ export interface components {
             readonly kind: "live-tool";
             /** Node Id */
             readonly node_id?: string | null;
+            /** Output Id Column */
+            readonly output_id_column?: string | null;
+            /** Output Label Column */
+            readonly output_label_column?: string | null;
+            /** Output Lat Column */
+            readonly output_lat_column?: string | null;
+            /** Output Lon Column */
+            readonly output_lon_column?: string | null;
             /** Output Port */
             readonly output_port?: string | null;
             /** Paused */
