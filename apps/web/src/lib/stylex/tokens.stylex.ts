@@ -69,14 +69,19 @@ export const tokens = stylex.defineVars({
     "light-dark(rgba(36, 41, 47, 0.28), rgba(238, 241, 246, 0.34))",
   colorProjectionPath: "light-dark(#24292F, #D9DFE8)",
   /**
-   * The record in hand, the same in every linked pane: the selected row, the row
-   * another pane follows to, the map pin and the chosen candidate. MapLibre
-   * paints take `LINKED_SELECTION_HEX` (`geo-map/style-constants.ts`), the dark
-   * value here.
+   * The record in hand across linked Stage panes: the selected row, the row
+   * another pane follows to, the chosen candidate row, and the driving sync
+   * icon. Stays monochrome charcoal ink to match Grafy's studio chrome.
    */
-  colorLinked: "light-dark(#d97706, #f59e0b)",
+  colorLinked: "light-dark(#24292F, #EEF1F6)",
   colorLinkedSoft:
-    "light-dark(rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.2))",
+    "light-dark(rgba(36, 41, 47, 0.075), rgba(238, 241, 246, 0.11))",
+  /**
+   * The active record on the map, where monochrome charcoal would blend into
+   * historical map ink. MapLibre paints take `LINKED_SELECTION_HEX`
+   * (`geo-map/style-constants.ts`); change the two together.
+   */
+  colorMapLinked: "light-dark(#4F46E5, #818CF8)",
   // status (functional, not brand)
   colorSuccess: "light-dark(#2a9d7c, #43c59e)",
   colorWarning: "light-dark(#8f6200, #fbbf24)",

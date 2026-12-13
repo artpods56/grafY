@@ -101,12 +101,13 @@ composing a map):
      graph outputs, cards, and steps.
    - **Per-pane sync controls** (`follow`, `filter`, `pinned`, `off`) live in
      session state only and never enter the shared graph document.
-   - **One linked colour.** The record in hand looks the same in every linked
-     pane: the selected row, the row another pane's selection resolves to, the
-     map pin, the chosen candidate, and the sync icon of the pane that drives
-     the others all take `tokens.colorLinked`. MapLibre needs a concrete colour,
-     `LINKED_SELECTION_HEX` in `geo-map/style-constants.ts`; change the two
-     together.
+   - **Linked selection colour.** In tables and pane chrome, the record in hand
+     (selected row, followed row, chosen candidate row, and driving sync icon)
+     uses monochrome charcoal ink (`tokens.colorLinked` / `tokens.colorLinkedSoft`).
+     On the map, where charcoal would blend into historical map ink, the active
+     pin, move line, and chosen candidate use archival indigo
+     (`tokens.colorMapLinked` for DOM legend chrome and `LINKED_SELECTION_HEX`
+     in `geo-map/style-constants.ts` for MapLibre); change those two together.
 
 5. **Clean separation of tool parameters from generic viewer chrome.**
    Spatial search parameters (such as a radius circle in km) belong to the

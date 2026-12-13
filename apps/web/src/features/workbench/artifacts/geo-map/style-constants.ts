@@ -4,21 +4,21 @@ import type { GeoRenderLabelStyle } from "@/lib/api";
 import type { ArtifactInteractionScalar } from "../artifact-interactions";
 
 /**
- * `tokens.colorLinked` for MapLibre, which takes a concrete colour rather than
- * `light-dark()`: the record in hand on the map, as in every linked pane. Amber
- * reads on a scan and on OSM alike.
+ * `tokens.colorMapLinked` for MapLibre, which takes a concrete colour rather
+ * than `light-dark()`: archival indigo so the record in hand stands out cleanly
+ * on sepia historical scans and OSM alike, while tables keep monochrome charcoal.
  */
-export const LINKED_SELECTION_HEX = "#f59e0b";
+export const LINKED_SELECTION_HEX = "#4F46E5";
 
 /**
- * A pinned live tool's numbered answers (`tokens.colorInfo` family): a white
- * disc ringed in blue with its row number inside, so it never reads as one of
- * the table's own record dots. The chosen one fills with
+ * A pinned live tool's numbered answers: a white disc ringed in neutral slate
+ * with its row number inside, so it never competes with the chosen indigo pin
+ * or looks like a main-table record dot. The chosen one fills with
  * `LINKED_SELECTION_HEX`; the one under the pointer, here or in the table,
- * takes the darker ring.
+ * takes the darker slate ring.
  */
-export const LOOKUP_PIN_HEX = "#2563eb";
-export const LOOKUP_PIN_HOVER_HEX = "#1e3a8a";
+export const LOOKUP_PIN_HEX = "#64748B";
+export const LOOKUP_PIN_HOVER_HEX = "#334155";
 export const LOOKUP_PIN_FILL_HEX = "#ffffff";
 
 export const MAP_FIT_OPTIONS = { padding: 28, maxZoom: 14 } as const;

@@ -109,7 +109,7 @@ const s = stylex.create({
     textAlign: "end",
     fontVariantNumeric: "tabular-nums",
     fontWeight: 700,
-    color: tokens.colorInfo,
+    color: tokens.colorMuted,
   },
   numberChosen: { color: tokens.colorLinked },
   label: {

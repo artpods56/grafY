@@ -334,7 +334,8 @@ const s = stylex.create({
       ":hover:not(:disabled)": tokens.colorDangerHover,
     },
   },
-  // Save carries what it would keep: an amber mark, the word, the count.
+  // Save carries what it would keep: a dot, the word, the count.
+  // `currentColor` stays legible on both secondary and primary Save buttons.
   save: {
     gap: "6px",
   },
@@ -343,7 +344,7 @@ const s = stylex.create({
     width: "6px",
     height: "6px",
     borderRadius: "999px",
-    backgroundColor: tokens.colorLinked,
+    backgroundColor: "currentColor",
   },
   saveCount: {
     fontVariantNumeric: "tabular-nums",
