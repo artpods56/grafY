@@ -36,8 +36,9 @@ target list leaves the choice automatic. An empty list means results only.
 The binding belongs to presentation. It adds no edge, computational caller,
 cycle or fingerprint input. Review's **Look up places** keeps it that way when
 no tool exists yet: it adds a sibling Graph (`name` and optional `near` inputs,
-a GeoNames lookup, a `candidates` output) with the account bound, and the pane
-calls that Graph's interface. The Graph under review is not edited. Nodes retain ordinary Run semantics and have no
+a GeoNames or SGKP lookup, a `candidates` output), binds the GeoNames API key
+where there is one to bind (SGKP needs none), and the pane calls that Graph's
+interface. The Graph under review is not edited. Nodes retain ordinary Run semantics and have no
 `ON-DEMAND` batch flag. Removing a Graph prunes panes that name it. Removing
 a local Node or card prunes its panes. In each case the split tree collapses,
 empty views disappear and surviving tools lose only the removed map targets.

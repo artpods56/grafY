@@ -15,6 +15,7 @@ import {
   parsePlaceCandidates,
   parseTablePlaceCandidates,
   type ParsedPlaceCandidates,
+  type TablePageLike,
   type TablePlaceCandidatesOptions,
 } from "./place-candidates-model";
 import { GEO_PLACE_CANDIDATES, TABLE_DATA } from "./selection-tools";
@@ -24,6 +25,13 @@ import { GEO_PLACE_CANDIDATES, TABLE_DATA } from "./selection-tools";
 const ROW_LIMIT = 100;
 const MAX_CELL_CHARACTERS = 512;
 
+/** A lookup's answer, with the table page it was read from when it was one. */
+export interface PlaceCandidatesAnswer {
+  readonly candidates: ParsedPlaceCandidates;
+  /** The page read, so other column roles can be applied without a fetch. */
+  readonly tablePage: TablePageLike | null;
+}
+
 /** `options` name what a table page does not carry; the older type has it all. */
 export async function readPlaceCandidatesArtifact(
   workspaceId: string,
@@ -31,16 +39,36 @@ export async function readPlaceCandidatesArtifact(
   options: TablePlaceCandidatesOptions,
   signal?: AbortSignal,
 ): Promise<ParsedPlaceCandidates> {
+  const answer = await readPlaceCandidatesAnswer(
+    workspaceId,
+    ref,
+    options,
+    signal,
+  );
+  return answer.candidates;
+}
+
+/** `readPlaceCandidatesArtifact`, keeping the table page it parsed. */
+export async function readPlaceCandidatesAnswer(
+  workspaceId: string,
+  ref: ArtifactRef,
+  options: TablePlaceCandidatesOptions,
+  signal?: AbortSignal,
+): Promise<PlaceCandidatesAnswer> {
   const typeKey = artifactTypeKey({
     id: ref.artifact_type,
     schema_version: ref.schema_version,
   });
   if (typeKey === artifactTypeKey(GEO_PLACE_CANDIDATES)) {
-    return parsePlaceCandidates(
-      await fetchArtifactJsonPayload(workspaceId, ref.artifact_id, signal),
-    );
+    return {
+      candidates: parsePlaceCandidates(
+        await fetchArtifactJsonPayload(workspaceId, ref.artifact_id, signal),
+      ),
+      tablePage: null,
+    };
   }
-  if (typeKey !== artifactTypeKey(TABLE_DATA)) return EMPTY_PLACE_CANDIDATES;
+  if (typeKey !== artifactTypeKey(TABLE_DATA))
+    return { candidates: EMPTY_PLACE_CANDIDATES, tablePage: null };
   const page = await getArtifactTablePage(
     workspaceId,
     ref.artifact_id,
@@ -50,5 +78,8 @@ export async function readPlaceCandidatesArtifact(
     MAX_CELL_CHARACTERS,
     signal,
   );
-  return parseTablePlaceCandidates(page, options);
+  return {
+    candidates: parseTablePlaceCandidates(page, options),
+    tablePage: page,
+  };
 }

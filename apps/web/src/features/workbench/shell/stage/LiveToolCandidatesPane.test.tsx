@@ -10,7 +10,12 @@ import path from "node:path";
 import type { PaneChromeSlots } from "../../artifacts/presentation/chrome-types";
 import { PaneChromeProvider } from "../../artifacts/presentation/pane-chrome-context";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
-import type { PlaceCandidateRow } from "../../artifacts/presentation/place-candidates-model";
+import {
+  numberPlaceCandidateRows,
+  parseTablePlaceCandidates,
+  type PlaceCandidateRow,
+  type TablePageLike,
+} from "../../artifacts/presentation/place-candidates-model";
 
 import {
   formatCandidateDistance,
@@ -228,11 +233,17 @@ describe("LiveToolCandidatesPane", () => {
         (item) => item.querySelector("td")?.textContent,
       ),
     ).toEqual(["—", "1"]);
-    const unplaced = container.querySelector<HTMLButtonElement>(
-      "[data-candidate-choose='geonames:1']",
+    expect(
+      container.querySelector("[data-candidate-choose='geonames:1']"),
+    ).toBeNull();
+    const unplaced = container.querySelector(
+      "[data-candidate-unlocalized='geonames:1']",
     );
-    expect(unplaced?.disabled).toBe(true);
-    React.act(() => unplaced?.click());
+    expect(unplaced?.textContent).toBe("No coords");
+    expect(unplaced?.getAttribute("title")).toBe(
+      "This place has no coordinates",
+    );
+    React.act(() => (unplaced as HTMLElement | null)?.click());
     expect(onChoose).not.toHaveBeenCalled();
   });
 
@@ -303,6 +314,309 @@ describe("LiveToolCandidatesPane", () => {
     const container = mount(model(READY, { rows: ROWS, canChoose: false }));
     expect(container.querySelectorAll("[data-candidate-row]")).toHaveLength(2);
     expect(container.querySelector("[data-candidate-choose]")).toBeNull();
+  });
+});
+
+describe("LiveToolCandidatesPane on a table answer", () => {
+  const SGKP_PAGE: TablePageLike = {
+    columns: [
+      { id: "id", title: "ID", value_type: "text" },
+      { id: "label", title: "Place", value_type: "text" },
+      { id: "powiat", title: "Powiat", value_type: "text" },
+      { id: "rodzaj", title: "Type", value_type: "text" },
+      { id: "lon", title: "Longitude", value_type: "number" },
+      { id: "lat", title: "Latitude", value_type: "number" },
+      { id: "distance_km", title: "Distance (km)", value_type: "number" },
+      { id: "komentarz", title: "Note", value_type: "text" },
+      { id: "niepewnosc", title: "Uncertainty", value_type: "text" },
+      { id: "nazwa_wig", title: "WIG name", value_type: "text" },
+      { id: "inne_nazwy", title: "Other names", value_type: "text" },
+      { id: "transliteracja", title: "Transliteration", value_type: "text" },
+      { id: "prng", title: "PRNG", value_type: "text" },
+      { id: "osm_id", title: "OSM ID", value_type: "text" },
+      { id: "wig_id", title: "WIG ID", value_type: "text" },
+      { id: "map_label", title: "Map label", value_type: "text" },
+      { id: "scan_url", title: "Scan", value_type: "text" },
+      { id: "source", title: "Source", value_type: "text" },
+    ],
+    rows: [
+      {
+        id: "sgkp:1",
+        label: "Bircza",
+        powiat: "dobromilski",
+        rodzaj: "miasteczko",
+        lon: 22.47,
+        lat: 49.69,
+        distance_km: 2.04,
+        komentarz: "Siedziba parafii",
+        niepewnosc: null,
+        nazwa_wig: null,
+        inne_nazwy: null,
+        transliteracja: null,
+        prng: "1",
+        osm_id: null,
+        wig_id: null,
+        map_label: "[Bircza]",
+        scan_url: "https://atlas.example/scan/1",
+        source: "SGKP",
+      },
+      {
+        id: "sgkp:2",
+        label: "Lipa",
+        powiat: "dobromilski",
+        rodzaj: "wieś",
+        lon: null,
+        lat: null,
+        distance_km: null,
+        komentarz: null,
+        niepewnosc: null,
+        nazwa_wig: null,
+        inne_nazwy: null,
+        transliteracja: null,
+        prng: null,
+        osm_id: null,
+        wig_id: null,
+        map_label: null,
+        scan_url: "https://atlas.example/scan/2",
+        source: "SGKP",
+      },
+    ],
+  };
+
+  function tableModel(
+    page: TablePageLike,
+    overrides: Partial<LiveToolPaneModel> = {},
+  ): LiveToolPaneModel {
+    const parsed = parseTablePlaceCandidates(page);
+    return model(
+      { kind: "ready", ...settled, candidates: parsed, artifactRef: null },
+      {
+        rows: numberPlaceCandidateRows(parsed.rows),
+        columns: parsed.columns,
+        detectedColumns: parsed.detectedColumns,
+        ...overrides,
+      },
+    );
+  }
+
+  function headings(container: HTMLElement): string[] {
+    return [...container.querySelectorAll("thead th")].map(
+      (cell) => cell.textContent ?? "",
+    );
+  }
+
+  function rowCells(container: HTMLElement, id: string): string[] {
+    return [
+      ...(container
+        .querySelector(`[data-candidate-row='${id}']`)
+        ?.querySelectorAll("td") ?? []),
+    ].map((cell) => cell.textContent ?? "");
+  }
+
+  it("shows an SGKP answer's place, powiat, type, distance, note and scan", () => {
+    const container = mount(tableModel(SGKP_PAGE));
+    expect(headings(container)).toEqual([
+      "#",
+      "Place",
+      "Powiat",
+      "Type",
+      "Distance",
+      "Note",
+      "Scan",
+      "Choose",
+    ]);
+    expect(rowCells(container, "sgkp:1")).toEqual([
+      "1",
+      "Bircza",
+      "dobromilski",
+      "miasteczko",
+      "2.0 km",
+      "Siedziba parafii",
+      "Scan",
+      "Choose",
+    ]);
+    expect(container.textContent).not.toContain("·");
+  });
+
+  it("opens a scan in a new tab without choosing the row", () => {
+    const onChoose = vi.fn();
+    const outerClick = vi.fn();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    React.act(() =>
+      root.render(
+        <div onClick={outerClick}>
+          <LiveToolCandidatesPane model={tableModel(SGKP_PAGE, { onChoose })} />
+        </div>,
+      ),
+    );
+    const link = container.querySelector<HTMLAnchorElement>(
+      "[data-candidate-scan='sgkp:1']",
+    );
+    expect(link?.getAttribute("href")).toBe("https://atlas.example/scan/1");
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link?.textContent).toBe("Scan");
+    expect(link?.querySelector("svg")).not.toBeNull();
+    React.act(() => {
+      link?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(outerClick).not.toHaveBeenCalled();
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it("keeps an entry with no coordinates readable, scannable, not choosable", () => {
+    const container = mount(tableModel(SGKP_PAGE));
+    expect(rowCells(container, "sgkp:2")).toEqual([
+      "—",
+      "Lipa",
+      "dobromilski",
+      "wieś",
+      "",
+      "",
+      "Scan",
+      "No coords",
+    ]);
+    expect(
+      container
+        .querySelector("[data-candidate-scan='sgkp:2']")
+        ?.getAttribute("href"),
+    ).toBe("https://atlas.example/scan/2");
+    expect(
+      container.querySelector("[data-candidate-choose='sgkp:2']"),
+    ).toBeNull();
+    expect(
+      container.querySelector("[data-candidate-unlocalized='sgkp:2']"),
+    ).not.toBeNull();
+    // A reader sees the same row, still with its scan, and nothing to choose.
+    const reader = mount(tableModel(SGKP_PAGE, { canChoose: false }));
+    expect(rowCells(reader, "sgkp:2").at(-1)).toBe("Scan");
+    expect(reader.querySelector("[data-candidate-unlocalized]")).toBeNull();
+  });
+
+  it("drops Distance and Scan when no row has one", () => {
+    const container = mount(
+      tableModel({
+        columns: SGKP_PAGE.columns,
+        rows: SGKP_PAGE.rows.map((entry) => ({
+          ...entry,
+          distance_km: null,
+          scan_url: null,
+        })),
+      }),
+    );
+    expect(headings(container)).toEqual([
+      "#",
+      "Place",
+      "Powiat",
+      "Type",
+      "Note",
+      "Choose",
+    ]);
+    expect(container.querySelector("[data-candidate-scan]")).toBeNull();
+  });
+
+  it("shows a GeoNames answer as Place, Detail, Distance and Matched by", () => {
+    const container = mount(
+      tableModel({
+        columns: [
+          { id: "id", title: "ID", value_type: "text" },
+          { id: "label", title: "Place", value_type: "text" },
+          { id: "lon", title: "Longitude", value_type: "number" },
+          { id: "lat", title: "Latitude", value_type: "number" },
+          { id: "distance_km", title: "Distance (km)", value_type: "number" },
+          { id: "matched_by", title: "Matched by", value_type: "text" },
+          { id: "detail", title: "Detail", value_type: "text" },
+          { id: "source", title: "Source", value_type: "text" },
+          { id: "country_code", title: "Country", value_type: "text" },
+          { id: "admin1", title: "Region", value_type: "text" },
+          { id: "feature_class", title: "Feature class", value_type: "text" },
+          { id: "feature_code", title: "Feature code", value_type: "text" },
+          { id: "population", title: "Population", value_type: "integer" },
+        ],
+        rows: [
+          {
+            id: "geonames:1",
+            label: "Bircza",
+            lon: 22.47,
+            lat: 49.69,
+            distance_km: 0.4,
+            matched_by: "both",
+            detail: "PL, Subcarpathia",
+            source: "GeoNames",
+            country_code: "PL",
+            admin1: "Subcarpathia",
+            feature_class: "P",
+            feature_code: "PPL",
+            population: 2000,
+          },
+        ],
+      }),
+    );
+    expect(headings(container)).toEqual([
+      "#",
+      "Place",
+      "Detail",
+      "Distance",
+      "Matched by",
+      "Choose",
+    ]);
+    expect(rowCells(container, "geonames:1")).toEqual([
+      "1",
+      "Bircza",
+      "PL, Subcarpathia",
+      "0.4 km",
+      "Name and near",
+      "Choose",
+    ]);
+  });
+
+  it("shows a person's own table by its own columns", () => {
+    const container = mount(
+      tableModel({
+        columns: [
+          { id: "fid", title: "FID", value_type: "integer" },
+          { id: "nazwa", title: "Nazwa", value_type: "text" },
+          { id: "parafia", title: "Parafia", value_type: "text" },
+          { id: "dlugosc", title: "Długość", value_type: "number" },
+          { id: "szerokosc", title: "Szerokość", value_type: "number" },
+          { id: "uwagi", title: "Uwagi", value_type: "text" },
+        ],
+        rows: [
+          {
+            fid: 7,
+            nazwa: "Bircza",
+            parafia: "Bircza",
+            dlugosc: 22.47,
+            szerokosc: 49.69,
+            uwagi: null,
+          },
+        ],
+      }),
+    );
+    expect(headings(container)).toEqual(["#", "Nazwa", "Parafia", "Choose"]);
+    expect(rowCells(container, "7")).toEqual([
+      "1",
+      "Bircza",
+      "Bircza",
+      "Choose",
+    ]);
+  });
+
+  it("keeps the older candidates answer's fixed columns", () => {
+    const container = mount(model(READY, { rows: ROWS }));
+    expect(headings(container)).toEqual([
+      "#",
+      "Place",
+      "Detail",
+      "Distance",
+      "Matched by",
+      "Choose",
+    ]);
   });
 });
 

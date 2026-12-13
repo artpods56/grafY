@@ -270,6 +270,7 @@ interface MountOptions {
       | "canEditProject"
       | "openMapPaneOptions"
       | "geonamesSpec"
+      | "sgkpSpec"
       | "onProvisionPlaceLookupGraph"
       | "onOpenGraphInCanvas"
       | "onOpenCredentialSettings"
@@ -1143,6 +1144,43 @@ async function submitPlaceLookup(): Promise<void> {
   await flush();
 }
 
+/** The control the setup labels `label`, by the span that names it. */
+function setupControl(label: string): HTMLElement {
+  const setup = document.body.querySelector("[data-place-lookup-setup]");
+  const span = [...(setup?.querySelectorAll("span") ?? [])].find(
+    (element) => element.textContent === label,
+  );
+  const control = span?.id
+    ? setup?.querySelector<HTMLElement>(`[aria-labelledby="${span.id}"]`)
+    : null;
+  if (!control) throw new Error(`the setup has no ${label}`);
+  return control;
+}
+
+/** Picks from the list this trigger opens; closed lists stay in the page. */
+async function pickSetupOption(label: string, option: string): Promise<void> {
+  const trigger = setupControl(label);
+  await React.act(async () => {
+    trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const list = document.getElementById(
+    trigger.getAttribute("aria-controls") ?? "",
+  );
+  const item = [
+    ...(list?.querySelectorAll<HTMLElement>("[role='option']") ?? []),
+  ].find((entry) => entry.textContent?.trim() === option);
+  if (!item) throw new Error(`${label} offers no ${option}`);
+  await React.act(async () => {
+    item.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerId: 1, bubbles: true }),
+    );
+    item.dispatchEvent(
+      new PointerEvent("pointerup", { pointerId: 1, bubbles: true }),
+    );
+    item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+}
+
 async function clickFollowToggle(
   container: ParentNode,
   state: "follow" | "pause",
@@ -1493,6 +1531,58 @@ describe("DecisionQueueBridge pinned live tool", () => {
         graphId: "tool-graph",
         nodeId: null,
         paused: false,
+      }),
+      0.38,
+    );
+    // The Graph under review gets no command at all.
+    expect(commitCommands).not.toHaveBeenCalled();
+  });
+
+  it("creates a sibling SGKP Graph with no GeoNames API key at all", async () => {
+    mockLookup();
+    const onProvisionPlaceLookupGraph = vi.fn(async () => ({
+      graphId: "sgkp-graph",
+      nodeId: "sgkp-lookup",
+    }));
+    const { container, onSplitPane, commitCommands } = mount({
+      liveGraph,
+      placeLookup: {
+        geonamesSpec: lookupStep.data.spec,
+        sgkpSpec: {
+          ...lookupStep.data.spec,
+          operator_id: "gis.sgkp.lookup",
+          operator_version: 1,
+          title: "SGKP lookup",
+        },
+        canEditProject: true,
+        workspaceCredentials: [],
+        onProvisionPlaceLookupGraph,
+      },
+    });
+    await settle(() => tableRows(container).length === 2);
+    await openPlaceLookup(container);
+    await pickSetupOption("Search with", "SGKP (new tool Graph)");
+    const setup = document.body.querySelector("[data-place-lookup-setup]");
+    expect(setup?.textContent).not.toContain("API key");
+    await pickSetupOption("Scope", "Everywhere");
+    await submitPlaceLookup();
+    expect(onProvisionPlaceLookupGraph).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        provider: "sgkp",
+        scope: "everywhere",
+        matchMode: "contains",
+        radiusKm: null,
+      }),
+    );
+    expect(onSplitPane).toHaveBeenCalledWith(
+      "p0",
+      "col",
+      expect.objectContaining({
+        kind: "live-tool",
+        graphId: "sgkp-graph",
+        nodeId: null,
+        paused: false,
+        outputLabelColumn: null,
       }),
       0.38,
     );
@@ -1931,6 +2021,77 @@ describe("DecisionQueueBridge table lookups", () => {
         source: "SGKP",
         lon: 30.33,
         lat: 53.9,
+      }),
+    );
+  });
+
+  it("reads an open pane's answer under the output columns its setup names", async () => {
+    const columns = ["id", "label", "lon", "lat", "lon_wig", "lat_wig"];
+    const cell = (display: unknown) => ({
+      display,
+      truncated: false,
+      original_length: null,
+    });
+    const page: TablePage = {
+      ...makeTablePage(),
+      columns: columns.map((id) => ({ id, title: id, value_type: "text" })),
+      rows: [
+        ["g-1", "Bircza", null, null, 22.4, 49.6],
+        ["g-2", "Bóbrka", 24.2, 49.7, null, null],
+      ].map((values) =>
+        Object.fromEntries(
+          values.map((value, index) => [columns[index], cell(value)]),
+        ),
+      ),
+      total_rows: 2,
+      total_columns: columns.length,
+    };
+    mockTableLookups({ "geonames-result": page });
+    const { container, onUpdateLiveToolSource } = mount({
+      liveGraph: tableGraph,
+      paneData: { ...pinnedPaneData(), registry, nodes: [tableStep] },
+      stageView: pinnedView(),
+    });
+    await settle(
+      () => !!container.querySelector("[data-live-tool-pane='ready']"),
+    );
+    expect(rowNumbers(container)).toEqual(["—", "1"]);
+
+    let setupItem: HTMLElement | null = null;
+    for (const trigger of container.querySelectorAll<HTMLElement>(
+      "[data-pane-menu]",
+    )) {
+      await React.act(async () => trigger.click());
+      setupItem = document.querySelector<HTMLElement>(
+        "[data-pane-menu-item='live-tool-setup']",
+      );
+      if (setupItem) break;
+    }
+    if (!setupItem) throw new Error("the pane offers no Lookup settings");
+    await React.act(async () => {
+      setupItem?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await settle(
+      () => !!document.body.querySelector("[data-place-lookup-output-toggle]"),
+    );
+    await React.act(async () => {
+      document.body
+        .querySelector<HTMLElement>("[data-place-lookup-output-toggle]")
+        ?.click();
+    });
+    expect(setupControl("Longitude").textContent).toContain("Auto (lon)");
+    await pickSetupOption("Longitude", "lon_wig");
+    await pickSetupOption("Latitude", "lat_wig");
+    await submitPlaceLookup();
+    expect(onUpdateLiveToolSource).toHaveBeenCalledWith(
+      "p1",
+      expect.objectContaining({
+        nodeId: "step-lookup",
+        outputIdColumn: null,
+        outputLabelColumn: null,
+        outputLonColumn: "lon_wig",
+        outputLatColumn: "lat_wig",
       }),
     );
   });

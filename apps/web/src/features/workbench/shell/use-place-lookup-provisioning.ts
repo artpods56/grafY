@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * Adds the GeoNames lookup Graph Review asks for (ADR 0032) beside the Graph
- * under review, without opening it, and binds its account.
+ * Adds the place lookup Graph Review asks for (ADR 0032) — GeoNames or the
+ * SGKP dictionary — beside the Graph under review, without opening it.
  *
  * The Graph rides one `add_graph` room command, so every open tab sees it and
- * the open Graph keeps its document and its run state. The account binding
- * waits for that command to commit: the server addresses a node's credential
- * slot by Graph and node, and neither exists before then.
+ * the open Graph keeps its document and its run state. A GeoNames Graph then
+ * has its API key bound; that waits for the command to commit, because the
+ * server addresses a node's credential slot by Graph and node and neither
+ * exists before then. SGKP needs no key, so its Graph is done once added.
  */
 
 import * as React from "react";
@@ -23,9 +24,11 @@ import { ApiError } from "@/lib/api/client";
 
 import {
   buildGeoNamesToolGraphDocument,
+  buildSgkpToolGraphDocument,
   GEONAMES_USERNAME_SECRET,
   nextPlaceLookupGraphName,
   PLACE_LOOKUP_NODE_IDS,
+  SGKP_NODE_IDS,
 } from "../authoring/place-lookup-graph";
 import { createUuid } from "../authoring/uuid";
 import type { RoomProjectCommand } from "../collaboration/protocol";
@@ -92,6 +95,8 @@ export interface UsePlaceLookupProvisioningInput {
   readonly projectId: string | null;
   readonly graphs: readonly GraphDefinition[];
   readonly geonamesSpec: NodeSpec | null;
+  /** The installed `gis.sgkp.lookup@1`, for its config defaults. */
+  readonly sgkpSpec?: NodeSpec | null;
   readonly submitRoomBatch: (
     commands: readonly RoomProjectCommand[],
   ) => Promise<unknown>;
@@ -105,6 +110,7 @@ export function usePlaceLookupProvisioning({
   projectId,
   graphs,
   geonamesSpec,
+  sgkpSpec = null,
   submitRoomBatch,
   refreshSavedGraphs,
   onBindingFailed,
@@ -115,36 +121,53 @@ export function usePlaceLookupProvisioning({
     graphsRef.current = graphs;
   }, [graphs]);
   return React.useCallback(
-    async ({
-      name,
-      radiusKm,
-      credentialId,
-      withNear = true,
-    }: PlaceLookupProvisionOptions) => {
+    async (options: PlaceLookupProvisionOptions) => {
       if (!projectId)
         throw new Error("Save the Project before adding a lookup.");
       const graphId = createUuid();
+      const withNear = options.withNear ?? true;
+      if (options.provider === "sgkp") {
+        await submitRoomBatch([
+          {
+            kind: "add_graph",
+            graph_id: graphId,
+            name:
+              options.name ??
+              nextPlaceLookupGraphName(graphsRef.current, "SGKP lookup"),
+            document: buildSgkpToolGraphDocument({
+              spec: sgkpSpec,
+              scope: options.scope,
+              matchMode: options.matchMode,
+              radiusKm: options.radiusKm,
+              includeUnlocalized: true,
+              withNear,
+            }),
+          },
+        ]);
+        refreshSavedGraphs();
+        return { graphId, nodeId: SGKP_NODE_IDS.lookup };
+      }
       const nodeId = PLACE_LOOKUP_NODE_IDS.lookup;
       await submitRoomBatch([
         {
           kind: "add_graph",
           graph_id: graphId,
-          name: name ?? nextPlaceLookupGraphName(graphsRef.current),
+          name: options.name ?? nextPlaceLookupGraphName(graphsRef.current),
           document: buildGeoNamesToolGraphDocument({
             spec: geonamesSpec,
-            radiusKm,
+            radiusKm: options.radiusKm,
             withNear,
           }),
         },
       ]);
       refreshSavedGraphs();
       // A failed binding leaves a Graph worth keeping: its pane says the
-      // account is missing and offers to add one. Throwing here would only
+      // API key is missing and offers to add one. Throwing here would only
       // invite a second Graph on retry.
       try {
         await bindPlaceLookupAccount(
           { workspaceId, projectId, graphId, nodeId },
-          credentialId,
+          options.credentialId,
         );
       } catch (error) {
         onBindingFailed(
@@ -164,6 +187,7 @@ export function usePlaceLookupProvisioning({
       onBindingFailed,
       projectId,
       refreshSavedGraphs,
+      sgkpSpec,
       submitRoomBatch,
       workspaceId,
     ],
