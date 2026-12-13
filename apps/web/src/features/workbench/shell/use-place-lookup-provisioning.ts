@@ -62,7 +62,7 @@ export async function bindPlaceLookupAccount(
       listing.graph_id !== address.graphId ||
       !slot
     )
-      throw new Error("The GeoNames account slot is unavailable.");
+      throw new Error("The GeoNames API key slot is unavailable.");
     if (slot.configured) return;
     if (credentialId === null && !slot.deployment_default_available) return;
     await setSharedBinding(
@@ -149,8 +149,8 @@ export function usePlaceLookupProvisioning({
       } catch (error) {
         onBindingFailed(
           error instanceof Error
-            ? `The lookup Graph was added, but its GeoNames account could not be set: ${error.message}`
-            : "The lookup Graph was added, but its GeoNames account could not be set.",
+            ? `The lookup Graph was added, but its GeoNames API key could not be set: ${error.message}`
+            : "The lookup Graph was added, but its GeoNames API key could not be set.",
         );
       }
       await mutate(

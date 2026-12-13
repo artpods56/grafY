@@ -291,7 +291,7 @@ export function LiveToolCandidatesPane({
               data-live-tool-repair=""
               onClick={model.onRepairCredential}
             >
-              Add account
+              Add key
             </Button>
           ) : null}
           {phase.kind === "idle" && model.onSearchNow ? (

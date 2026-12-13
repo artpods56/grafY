@@ -195,13 +195,13 @@ describe("placeLookupSetupBlocker", () => {
   it("asks for an account before creating a GeoNames Graph", () => {
     expect(
       placeLookupSetupBlocker({ ...value, account: null }, NO_ACCOUNT),
-    ).toBe("Add a GeoNames account in Settings first.");
+    ).toBe("Add a GeoNames API key in Settings first.");
     expect(
       placeLookupSetupBlocker(
         { ...value, account: null },
         { ...ONE_ACCOUNT, initial: null },
       ),
-    ).toBe("Choose a GeoNames account.");
+    ).toBe("Choose a GeoNames API key.");
     expect(placeLookupSetupBlocker(value, ONE_ACCOUNT)).toBeNull();
   });
 
@@ -221,7 +221,7 @@ describe("PlaceLookupSetupForm", () => {
     expect(triggerFor(container, "Search with").textContent).toContain(
       "GeoNames (new tool Graph)",
     );
-    expect(triggerFor(container, "Account").textContent).toContain(
+    expect(triggerFor(container, "API key").textContent).toContain(
       "Team GeoNames",
     );
     expect(triggerFor(container, "Search radius").textContent).toContain(
@@ -249,7 +249,7 @@ describe("PlaceLookupSetupForm", () => {
         },
       }),
     });
-    expect(triggerFor(container, "Account").textContent).toContain(
+    expect(triggerFor(container, "API key").textContent).toContain(
       "Workspace default",
     );
     expect(enable(container).disabled).toBe(false);
@@ -323,7 +323,7 @@ describe("PlaceLookupSetupForm", () => {
       triggerFor(container, "Search with"),
       "Historical place search (Graph)",
     );
-    expect(container.textContent).not.toContain("Account");
+    expect(container.textContent).not.toContain("API key");
     press(container.querySelector("[data-place-lookup-open-canvas]"));
     expect(onOpenInCanvas).toHaveBeenCalledWith("atlas");
     await pickSelectOption(

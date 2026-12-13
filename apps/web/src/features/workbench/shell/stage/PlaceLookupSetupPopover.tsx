@@ -147,8 +147,8 @@ export function placeLookupSetupBlocker(
 ): string | null {
   if (value.toolKey === NEW_GEONAMES_TOOL && value.account === null) {
     return accounts.credentials.length === 0 && !accounts.hasDeploymentDefault
-      ? "Add a GeoNames account in Settings first."
-      : "Choose a GeoNames account.";
+      ? "Add a GeoNames API key in Settings first."
+      : "Choose a GeoNames API key.";
   }
   if (value.near === "columns" && (!value.lonColumn || !value.latColumn))
     return "Choose a longitude and a latitude column.";
@@ -329,11 +329,11 @@ export function PlaceLookupSetupForm({
         {creating ? (
           <>
             <span id={labelId("account")} {...stylex.props(s.label)}>
-              Account
+              API key
             </span>
             {noAccount ? (
               <p data-place-lookup-no-account="" {...stylex.props(s.hint)}>
-                No GeoNames account yet.
+                No GeoNames API key yet.
               </p>
             ) : (
               <Select
@@ -342,7 +342,7 @@ export function PlaceLookupSetupForm({
                 aria-labelledby={labelId("account")}
                 value={value.account}
                 options={accountOptions}
-                placeholder="Choose an account"
+                placeholder="Choose an API key"
                 disabled={busy}
                 onValueChange={(account) => set({ account })}
               />
@@ -363,8 +363,8 @@ export function PlaceLookupSetupForm({
                     ) : undefined
                   }
                 >
-                  GeoNames needs a free account username, added once for the
-                  Workspace.
+                  Add a GeoNames API key (your GeoNames username) once in
+                  Settings.
                 </Notice>
               </div>
             ) : null}

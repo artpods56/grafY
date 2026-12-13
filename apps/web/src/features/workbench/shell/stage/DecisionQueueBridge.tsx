@@ -1063,7 +1063,7 @@ export function DecisionQueueBridge({
     else if (activeItem && !result.state.record)
       idleMessage = `${activeItem.key} has no name to search ${title} for.`;
     else if (result.credentialStatus === "missing")
-      idleMessage = `${title} needs a credential.`;
+      idleMessage = `${title} needs an API key.`;
     else if (result.manual && result.state.record)
       idleMessage = source.paused
         ? "Automatic search paused."

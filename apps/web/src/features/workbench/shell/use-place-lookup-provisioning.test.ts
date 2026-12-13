@@ -105,7 +105,7 @@ describe("bindPlaceLookupAccount", () => {
       graph_id: "other",
     });
     await expect(bindPlaceLookupAccount(address, "cred-1")).rejects.toThrow(
-      "The GeoNames account slot is unavailable.",
+      "The GeoNames API key slot is unavailable.",
     );
   });
 });

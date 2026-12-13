@@ -374,12 +374,12 @@ describe("LiveToolCandidatesPane controls", () => {
     const container = mount(
       model(idle, {
         credentialStatus: "missing",
-        idleMessage: "GeoNames needs a credential.",
+        idleMessage: "GeoNames needs an API key.",
         onRepairCredential,
       }),
     );
     const repair = control(container, "[data-live-tool-repair]");
-    expect(repair?.textContent).toBe("Add account");
+    expect(repair?.textContent).toBe("Add key");
     press(repair);
     expect(onRepairCredential).toHaveBeenCalledOnce();
     expect(
