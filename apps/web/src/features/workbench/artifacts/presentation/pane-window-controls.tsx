@@ -1,18 +1,34 @@
 "use client";
 
 import * as React from "react";
-import { Columns2, Maximize2, Minimize2, Rows2, X } from "lucide-react";
+import {
+  Columns2,
+  Maximize2,
+  Minimize2,
+  MoreHorizontal,
+  Rows2,
+  X,
+} from "lucide-react";
 
 import { IconButton } from "@/components/ui/button";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@/components/ui/menu";
 import { t } from "@/lib/i18n";
+
+import type { PaneMenuItem } from "./chrome-types";
 
 export interface PaneWindowControlActions {
   readonly maximized?: boolean;
   readonly onSplitRight?: () => void;
   readonly onSplitDown?: () => void;
   /**
-   * The Stage is full: Split stays in its place but is disabled, and its
-   * tooltip says why, instead of the buttons vanishing.
+   * The Stage is full: Split stays in the menu but is disabled, and its
+   * tooltip says why, instead of the item vanishing.
    */
   readonly splitDisabled?: boolean;
   /** Why Split is disabled, shown as its tooltip. */
@@ -21,9 +37,15 @@ export interface PaneWindowControlActions {
   readonly onClose?: () => void;
 }
 
-/** Split, maximize and close, drawn only for the gestures a pane offers. */
+/**
+ * Maximize at hand, and a `⋯` menu with what is used now and then: the pane's
+ * own rare actions, Split right, Split down and Close. Layout is set up once in
+ * a while and the data is read all session, so the header does not repeat four
+ * window buttons on every pane.
+ */
 export function paneWindowControls(
   actions: PaneWindowControlActions,
+  menuItems: readonly PaneMenuItem[] = [],
 ): React.ReactNode {
   const {
     maximized = false,
@@ -36,35 +58,11 @@ export function paneWindowControls(
   } = actions;
   const splitTitle =
     splitDisabled && splitDisabledReason ? splitDisabledReason : undefined;
-  if (!onSplitRight && !onSplitDown && !onToggleMaximize && !onClose) {
-    return null;
-  }
+  const hasSplit = Boolean(onSplitRight || onSplitDown);
+  const hasMenu = hasSplit || Boolean(onClose) || menuItems.length > 0;
+  if (!onToggleMaximize && !hasMenu) return null;
   return (
     <>
-      {onSplitRight ? (
-        <IconButton
-          label={t("stage.splitRight")}
-          title={splitTitle}
-          size="sm"
-          variant="ghost"
-          disabled={splitDisabled}
-          onClick={onSplitRight}
-        >
-          <Columns2 size={14} aria-hidden="true" />
-        </IconButton>
-      ) : null}
-      {onSplitDown ? (
-        <IconButton
-          label={t("stage.splitDown")}
-          title={splitTitle}
-          size="sm"
-          variant="ghost"
-          disabled={splitDisabled}
-          onClick={onSplitDown}
-        >
-          <Rows2 size={14} aria-hidden="true" />
-        </IconButton>
-      ) : null}
       {onToggleMaximize ? (
         <IconButton
           label={maximized ? t("stage.restore") : t("stage.maximize")}
@@ -79,15 +77,70 @@ export function paneWindowControls(
           )}
         </IconButton>
       ) : null}
-      {onClose ? (
-        <IconButton
-          label={t("stage.closePane")}
-          size="sm"
-          variant="ghost"
-          onClick={onClose}
-        >
-          <X size={14} aria-hidden="true" />
-        </IconButton>
+      {hasMenu ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <IconButton
+                label={t("stage.paneMenu")}
+                size="sm"
+                variant="ghost"
+                data-pane-menu=""
+              />
+            }
+          >
+            <MoreHorizontal size={14} aria-hidden="true" />
+          </MenuTrigger>
+          <MenuContent align="end">
+            {menuItems.map((item) => (
+              <MenuItem
+                key={item.id}
+                icon={item.icon}
+                title={item.description}
+                disabled={item.disabled}
+                data-pane-menu-item={item.id}
+                onClick={item.onSelect}
+              >
+                {item.label}
+              </MenuItem>
+            ))}
+            {menuItems.length > 0 && (hasSplit || onClose) ? (
+              <MenuSeparator />
+            ) : null}
+            {onSplitRight ? (
+              <MenuItem
+                icon={<Columns2 size={14} />}
+                title={splitTitle}
+                disabled={splitDisabled}
+                data-pane-menu-item="split-right"
+                onClick={onSplitRight}
+              >
+                {t("stage.splitRight")}
+              </MenuItem>
+            ) : null}
+            {onSplitDown ? (
+              <MenuItem
+                icon={<Rows2 size={14} />}
+                title={splitTitle}
+                disabled={splitDisabled}
+                data-pane-menu-item="split-down"
+                onClick={onSplitDown}
+              >
+                {t("stage.splitDown")}
+              </MenuItem>
+            ) : null}
+            {hasSplit && onClose ? <MenuSeparator /> : null}
+            {onClose ? (
+              <MenuItem
+                icon={<X size={14} />}
+                data-pane-menu-item="close"
+                onClick={onClose}
+              >
+                {t("stage.closePane")}
+              </MenuItem>
+            ) : null}
+          </MenuContent>
+        </Menu>
       ) : null}
     </>
   );

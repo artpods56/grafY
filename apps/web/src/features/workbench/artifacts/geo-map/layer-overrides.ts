@@ -12,7 +12,7 @@ import {
 import { categoryLayerId, layerId, layerRenderIds } from "./layer-identity";
 import { lineageFeatureFilter } from "./lineage-overlay";
 import { setLayerVisibility, setPaint } from "./map-style";
-import { DEFAULT_LABEL_STYLE } from "./style-constants";
+import { DEFAULT_LABEL_STYLE, LINKED_SELECTION_HEX } from "./style-constants";
 
 /**
  * Applies the manual selection links, and the lineage filter when a pane
@@ -103,7 +103,7 @@ export function applyInteractionOverrides(
       setPaint(map, layerId(layer, kind), "line-color", [
         "case",
         highlight,
-        "#f59e0b",
+        LINKED_SELECTION_HEX,
         line.color,
       ]);
       setPaint(map, layerId(layer, kind), "line-width", [
@@ -116,7 +116,7 @@ export function applyInteractionOverrides(
     setPaint(map, layerId(layer, "fill"), "fill-color", [
       "case",
       highlight,
-      "#f59e0b",
+      LINKED_SELECTION_HEX,
       layer.style.fill.color,
     ]);
   }

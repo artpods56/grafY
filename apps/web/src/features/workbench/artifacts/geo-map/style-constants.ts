@@ -3,6 +3,13 @@ import type maplibregl from "maplibre-gl";
 import type { GeoRenderLabelStyle } from "@/lib/api";
 import type { ArtifactInteractionScalar } from "../artifact-interactions";
 
+/**
+ * `tokens.colorLinked` for MapLibre, which takes a concrete colour rather than
+ * `light-dark()`: the record in hand on the map, as in every linked pane. Amber
+ * reads on a scan and on OSM alike.
+ */
+export const LINKED_SELECTION_HEX = "#f59e0b";
+
 export const MAP_FIT_OPTIONS = { padding: 28, maxZoom: 14 } as const;
 
 export const FEATURE_HIT_RADIUS = 12;

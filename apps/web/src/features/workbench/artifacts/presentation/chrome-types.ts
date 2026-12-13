@@ -53,6 +53,21 @@ export interface PaneToolGroup {
   items: readonly PaneToolItem[];
 }
 
+/**
+ * An action for the pane's `⋯` menu: something done now and then, such as
+ * adding a step that reads the pane's table. Everyday reading tools belong in
+ * `headerTools` instead.
+ */
+export interface PaneMenuItem {
+  readonly id: string;
+  readonly label: string;
+  readonly icon?: React.ReactNode;
+  /** What the action does or where it leads, shown as the item's tooltip. */
+  readonly description?: string;
+  readonly disabled?: boolean;
+  readonly onSelect: () => void;
+}
+
 /** The drawer on the right of the workspace: the thing in hand, read and edited. */
 export interface PaneInspectorModel {
   title: string;
@@ -78,6 +93,8 @@ export interface PaneViewportBarModel {
 export interface PaneChromeSlots {
   /** Controls in the header, between the title and the pane's own actions. */
   headerTools?: React.ReactNode;
+  /** Rare actions, listed first in the header's `⋯` menu above Split and Close. */
+  menuItems?: readonly PaneMenuItem[];
   /** A strip under the header: a notice, a reading bar, a mode hint. */
   subHeader?: React.ReactNode;
   toolRail?: readonly PaneToolGroup[];

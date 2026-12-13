@@ -83,6 +83,7 @@ import { s } from "./styles";
 import {
   DEFAULT_LABEL_STYLE,
   FEATURE_HIT_RADIUS,
+  LINKED_SELECTION_HEX,
   MAP_FIT_OPTIONS,
   type SelectedGeoFeature,
 } from "./style-constants";
@@ -291,7 +292,11 @@ const EDIT_OVERLAY_LAYERS: maplibregl.LayerSpecification[] = [
     type: "line",
     source: EDIT_OVERLAY_SOURCE_ID,
     filter: ["==", ["get", "kind"], "displacement-line"],
-    paint: { "line-color": "#dc2626", "line-width": 2 },
+    paint: {
+      "line-color": LINKED_SELECTION_HEX,
+      "line-width": 2,
+      "line-dasharray": [2, 1.5],
+    },
   },
   {
     id: EDIT_DECIDED_PINS,
@@ -322,10 +327,11 @@ const EDIT_OVERLAY_LAYERS: maplibregl.LayerSpecification[] = [
     filter: ["==", ["get", "kind"], "candidate"],
     paint: {
       "circle-radius": ["case", ["==", ["get", "selected"], true], 7, 5],
+      // The chosen candidate is the record in hand: the shared linked colour.
       "circle-color": [
         "case",
         ["==", ["get", "selected"], true],
-        "#2563eb",
+        LINKED_SELECTION_HEX,
         "#111827",
       ],
       "circle-stroke-color": "#ffffff",
@@ -356,7 +362,7 @@ const EDIT_OVERLAY_LAYERS: maplibregl.LayerSpecification[] = [
     filter: ["==", ["get", "kind"], "active-pin"],
     paint: {
       "circle-radius": 8,
-      "circle-color": "#dc2626",
+      "circle-color": LINKED_SELECTION_HEX,
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": 2,
     },

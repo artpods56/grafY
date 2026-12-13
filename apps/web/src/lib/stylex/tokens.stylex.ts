@@ -68,6 +68,15 @@ export const tokens = stylex.defineVars({
   colorAccentBorder:
     "light-dark(rgba(36, 41, 47, 0.28), rgba(238, 241, 246, 0.34))",
   colorProjectionPath: "light-dark(#24292F, #D9DFE8)",
+  /**
+   * The record in hand, the same in every linked pane: the selected row, the row
+   * another pane follows to, the map pin and the chosen candidate. MapLibre
+   * paints take `LINKED_SELECTION_HEX` (`geo-map/style-constants.ts`), the dark
+   * value here.
+   */
+  colorLinked: "light-dark(#d97706, #f59e0b)",
+  colorLinkedSoft:
+    "light-dark(rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.2))",
   // status (functional, not brand)
   colorSuccess: "light-dark(#2a9d7c, #43c59e)",
   colorWarning: "light-dark(#8f6200, #fbbf24)",

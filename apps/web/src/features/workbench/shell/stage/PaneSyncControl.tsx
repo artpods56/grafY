@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import {
   Menu,
   MenuContent,
@@ -66,10 +66,20 @@ function isPaneSyncMode(value: unknown): value is PaneSyncMode {
 
 const s = stylex.create({
   // Filter and Pinned change what the pane shows, so the trigger says so even
-  // when nothing is selected; Follow says so only while it is linked.
+  // when nothing is selected.
   tinted: {
     backgroundColor: tokens.colorAccentSoft,
     color: tokens.colorTextEmphasis,
+  },
+  // Linked right now, as the pane that drives the others or one that follows
+  // it: the icon takes the shared linked colour, the colour of the record in
+  // hand in every linked pane.
+  linked: {
+    color: tokens.colorLinked,
+  },
+  driving: {
+    color: tokens.colorLinked,
+    backgroundColor: tokens.colorLinkedSoft,
   },
   menu: {
     minWidth: 236,
@@ -91,17 +101,24 @@ export interface PaneSyncControlProps {
   readonly onModeChange: (mode: PaneSyncMode) => void;
   /** The pane is showing another pane's linked items right now. */
   readonly receiving?: boolean;
+  /** The pane's selection is the one the other panes follow. */
+  readonly driving?: boolean;
   /** Where this pane's linked items come from, or that it drives the others. */
   readonly provenanceSummary?: string | null;
   /** Opens the Stage's data-flow drawer. */
   readonly onInspectFlow?: () => void;
 }
 
-/** The pane header's sync menu: how this pane follows the others. */
+/**
+ * The pane header's sync menu: how this pane follows the others. The trigger
+ * is an icon whose colour says whether the pane is linked right now; its
+ * tooltip names the pane it follows.
+ */
 export function PaneSyncControl({
   mode,
   onModeChange,
   receiving = false,
+  driving = false,
   provenanceSummary = null,
   onInspectFlow,
 }: PaneSyncControlProps) {
@@ -110,26 +127,30 @@ export function PaneSyncControl({
     PANE_SYNC_MODES.find((option) => option.mode === mode) ??
     PANE_SYNC_MODES[0]!;
   const Icon = current.icon;
-  const tinted = mode === "filter" || mode === "pinned" || receiving;
+  const look = driving
+    ? s.driving
+    : receiving
+      ? s.linked
+      : mode === "filter" || mode === "pinned"
+        ? s.tinted
+        : undefined;
   return (
     <Menu>
       <MenuTrigger
         render={
-          <Button
-            size="xs"
+          <IconButton
+            size="sm"
             variant="ghost"
-            aria-label={`Linked selection: ${current.label}`}
-            title={
-              provenance ? `${current.hint} · ${provenance}` : current.hint
-            }
+            label={`Linked selection: ${current.label}`}
+            title={provenance ?? `${current.label}: ${current.hint}`}
             data-pane-sync={mode}
             data-pane-sync-receiving={receiving ? "" : undefined}
-            xstyle={tinted ? s.tinted : undefined}
+            data-pane-sync-driving={driving ? "" : undefined}
+            xstyle={look}
           />
         }
       >
-        <Icon size={13} aria-hidden="true" />
-        {current.label}
+        <Icon size={14} aria-hidden="true" />
       </MenuTrigger>
       <MenuContent align="end" xstyle={s.menu}>
         {provenance ? (

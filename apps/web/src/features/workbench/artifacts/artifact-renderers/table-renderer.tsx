@@ -781,10 +781,10 @@ function TableArtifactRendererState({
       item.sourceIndex === undefined ? [] : [item.sourceIndex],
     ) ?? [],
   );
-  const highlightedSourceIndices = new Set([
-    ...(page.highlighted_row_indices ?? []),
-    ...(lineageMarkedRows ?? []),
-  ]);
+  // A row another pane's selection resolves to is the same record as the one
+  // selected there, so it takes the selected look, not the plain highlight.
+  const linkedSourceIndices = new Set(lineageMarkedRows ?? []);
+  const highlightedSourceIndices = new Set(page.highlighted_row_indices ?? []);
   const cancelPreviewClick = () => {
     if (previewClickTimer.current === null) return;
     window.clearTimeout(previewClickTimer.current);
@@ -1234,6 +1234,7 @@ function TableArtifactRendererState({
                   const selected =
                     selectedSourceIndices.has(rowIndex) ||
                     review?.activeRowIndex === rowIndex;
+                  const inHand = selected || linkedSourceIndices.has(rowIndex);
                   const highlighted = highlightedSourceIndices.has(rowIndex);
                   const rowInteractive = Boolean(interaction || review);
                   const beginCellEdit = (
@@ -1321,7 +1322,7 @@ function TableArtifactRendererState({
                       aria-selected={rowInteractive ? selected : undefined}
                       {...stylex.props(
                         s.tableRow,
-                        selected
+                        inHand
                           ? s.tableRowSelected
                           : highlighted
                             ? s.tableRowHighlighted
@@ -1354,9 +1355,9 @@ function TableArtifactRendererState({
                         scope="row"
                         {...stylex.props(
                           s.tableIndexCell,
-                          selected && scrolled.left
+                          inHand && scrolled.left
                             ? s.tableIndexCellSelectedScrolled
-                            : selected
+                            : inHand
                               ? s.tableIndexCellSelected
                               : scrolled.left
                                 ? s.tableIndexCellScrolled

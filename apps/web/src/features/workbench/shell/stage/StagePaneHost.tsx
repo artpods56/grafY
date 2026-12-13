@@ -7,6 +7,7 @@ import useSWR from "swr";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { t } from "@/lib/i18n";
 import {
   getArtifactTableSchema,
@@ -219,7 +220,9 @@ export interface PaneSync {
   readonly onModeChange: (mode: PaneSyncMode) => void;
   /** The pane is showing another pane's linked items right now. */
   readonly receiving?: boolean;
-  /** `Following P1 (1 row · 2 hops)`, `Driving linked panes (…)`, or null. */
+  /** The pane's selection is the one the other panes follow. */
+  readonly driving?: boolean;
+  /** `Follows P1: 1 row, 2 hops`, `Drives linked panes: 1 row selected`, or null. */
   readonly provenanceSummary?: string | null;
   /** Opens the Stage's data-flow drawer. */
   readonly onInspectFlow?: () => void;
@@ -573,35 +576,49 @@ function TableReviewChrome({
     [data.edges, data.nodes, data.origins, data.viewerEdges, source],
   );
   const { onOpenDecisionQueue, onStartTableReview, canEdit } = data;
+  const existingDecisionTitle = data.nodes.find(
+    (node) => node.id === existingDecisionNodeId,
+  )?.data.spec.title;
   const slots = React.useMemo<PaneChromeSlots | null>(() => {
+    // The step's default title is also "Review decisions", so the button
+    // alone reads as if it pointed at itself: the tooltip names where it goes.
     if (existingDecisionNodeId && onOpenDecisionQueue) {
       return {
         headerTools: (
-          <Button
-            size="xs"
-            variant="ghost"
-            data-table-review-decisions=""
-            onClick={() => onOpenDecisionQueue(existingDecisionNodeId)}
+          <Tooltip
+            label={
+              existingDecisionTitle
+                ? `Opens "${existingDecisionTitle}", the review step reading this table`
+                : "Opens the review step reading this table"
+            }
           >
-            <ListChecks size={13} aria-hidden="true" />
-            Review decisions
-          </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              data-table-review-decisions=""
+              onClick={() => onOpenDecisionQueue(existingDecisionNodeId)}
+            >
+              <ListChecks size={13} aria-hidden="true" />
+              Review decisions
+            </Button>
+          </Tooltip>
         ),
       };
     }
+    // Adding a review step changes the Graph, a building action, so it waits
+    // in the pane's menu rather than beside the data.
     if (canEdit && onStartTableReview) {
       return {
-        headerTools: (
-          <Button
-            size="xs"
-            variant="ghost"
-            data-table-start-review=""
-            onClick={() => onStartTableReview(source, artifact)}
-          >
-            <ListChecks size={13} aria-hidden="true" />
-            Start reviewing rows…
-          </Button>
-        ),
+        menuItems: [
+          {
+            id: "start-review",
+            label: "Start reviewing rows…",
+            icon: <ListChecks size={14} aria-hidden="true" />,
+            description:
+              "Adds a review step that reads this table and opens it",
+            onSelect: () => onStartTableReview(source, artifact),
+          },
+        ],
       };
     }
     return null;
@@ -609,6 +626,7 @@ function TableReviewChrome({
     artifact,
     canEdit,
     existingDecisionNodeId,
+    existingDecisionTitle,
     onOpenDecisionQueue,
     onStartTableReview,
     source,
@@ -1639,6 +1657,7 @@ function StageDataPaneHost({
             mode={sync.mode}
             onModeChange={sync.onModeChange}
             receiving={sync.receiving}
+            driving={sync.driving}
             provenanceSummary={sync.provenanceSummary}
             onInspectFlow={sync.onInspectFlow}
           />
