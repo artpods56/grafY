@@ -27,12 +27,22 @@ export interface StepInputFacts {
   readonly required?: boolean;
 }
 
+/** What a step's spec says about it beyond its inputs. */
+export interface ExpensiveStepOptions {
+  /** The operator calls out over HTTP (GeoNames, WFS). */
+  readonly hasHttpEgress?: boolean;
+}
+
 /**
- * Whether a step calls an engine (LLM, OCR) that has to be wired in. The same
- * line `cheapDownstreamTargets` draws: saving decisions refreshes downstream on
- * its own only when no such step is on the way.
+ * Whether a step calls out: to an engine (LLM, OCR) that has to be wired in, or
+ * over HTTP. Saving decisions refreshes downstream on its own only when no such
+ * step is on the way (`cheapDownstreamTargets`).
  */
-export function isExpensiveStep(inputs: readonly StepInputFacts[]): boolean {
+export function isExpensiveStep(
+  inputs: readonly StepInputFacts[],
+  options?: ExpensiveStepOptions,
+): boolean {
+  if (options?.hasHttpEgress === true) return true;
   return inputs.some((input) => input.kind === "service" && input.required);
 }
 
