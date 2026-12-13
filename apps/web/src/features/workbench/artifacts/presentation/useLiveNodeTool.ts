@@ -288,7 +288,7 @@ function conversionPath(
   return steps.map((step) => ({ id: step.id, version: step.version }));
 }
 
-function abortLike(failure: unknown): boolean {
+export function abortLike(failure: unknown): boolean {
   return (
     typeof failure === "object" &&
     failure !== null &&
@@ -296,7 +296,7 @@ function abortLike(failure: unknown): boolean {
   );
 }
 
-function failureMessage(failure: unknown): string {
+export function failureMessage(failure: unknown): string {
   if (failure instanceof ApiError) {
     if (failure.status === 401 || failure.status === 403) {
       return "You cannot run this tool here.";
@@ -318,6 +318,95 @@ function failureMessage(failure: unknown): string {
     return failure.message;
   }
   return "The tool call did not answer.";
+}
+
+/**
+ * The code a failed call carried, for telling a source's request limit from a
+ * failure about this record. An HTTP 429 with no code of its own answers `429`.
+ */
+export function failureCode(failure: unknown): string | null {
+  if (!(failure instanceof ApiError)) return null;
+  if (failure.code) return failure.code;
+  return failure.status === 429 ? "429" : null;
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (!signal.aborted) return;
+  const aborted = new Error("The tool call was cancelled.");
+  aborted.name = "AbortError";
+  throw aborted;
+}
+
+export interface CallMatchedToolInput {
+  readonly workspaceId: string;
+  readonly projectId: string;
+  readonly graphId: string;
+  readonly tool: MatchedGraphTool;
+  readonly signal: AbortSignal;
+}
+
+/**
+ * One live call of a matched node: the ephemeral arguments its binding asks
+ * for are written first, then `POST …/nodes/{id}/call`. No Run, nothing stored
+ * on the graph. Throws an `AbortError` once `signal` is aborted, so a caller
+ * that moved on never reads an answer that is no longer about it.
+ */
+export async function callMatchedTool({
+  workspaceId,
+  projectId,
+  graphId,
+  tool,
+  signal,
+}: CallMatchedToolInput): Promise<LiveToolResult> {
+  const args: CallNodeToolArgument[] = [];
+  for (const arg of tool.binding.artifactArgs) {
+    args.push({
+      to_port: arg.toPort,
+      value: arg.ref,
+      conversion_path: conversionPath(arg.conversionPath),
+    });
+  }
+  for (const ephemeral of tool.binding.ephemeralArtifacts) {
+    const created = await createArtifact(
+      workspaceId,
+      {
+        artifact_type: ephemeral.artifactType,
+        schema_version: ephemeral.schemaVersion,
+        payload: ephemeral.payload,
+      },
+      signal,
+    );
+    // The artifact exists either way; only the caller's patience ended.
+    throwIfAborted(signal);
+    args.push({
+      to_port: ephemeral.toPort,
+      value: createdArtifactToRef(created),
+      conversion_path: conversionPath(ephemeral.conversionPath),
+    });
+  }
+  const body: CallNodeToolRequest = {
+    arguments: args,
+    call_path: [],
+    config_overrides: { ...tool.binding.configOverrides },
+  };
+  const response = await callNodeTool(
+    workspaceId,
+    projectId,
+    graphId,
+    tool.nodeId,
+    body,
+    signal,
+  );
+  throwIfAborted(signal);
+  return {
+    tool,
+    fingerprint: response.fingerprint,
+    outputs: response.outputs,
+    primaryRef: extractPrimaryArtifactRef(
+      response.outputs,
+      tool.binding.primaryOutputPort,
+    ),
+  };
 }
 
 export interface UseLiveNodeToolInput {
@@ -442,60 +531,16 @@ export function useLiveNodeTool(
         error: null,
       });
 
-      const args: CallNodeToolArgument[] = [];
-      for (const arg of tool.binding.artifactArgs) {
-        args.push({
-          to_port: arg.toPort,
-          value: arg.ref,
-          conversion_path: conversionPath(arg.conversionPath),
-        });
-      }
-
       try {
-        for (const ephemeral of tool.binding.ephemeralArtifacts) {
-          const created = await createArtifact(
-            workspaceId,
-            {
-              artifact_type: ephemeral.artifactType,
-              schema_version: ephemeral.schemaVersion,
-              payload: ephemeral.payload,
-            },
-            controller.signal,
-          );
-          // The artifact exists either way; only the pane's patience ended.
-          if (stale()) return;
-          args.push({
-            to_port: ephemeral.toPort,
-            value: createdArtifactToRef(created),
-            conversion_path: conversionPath(ephemeral.conversionPath),
-          });
-        }
-
-        const body: CallNodeToolRequest = {
-          arguments: args,
-          call_path: [],
-          config_overrides: { ...tool.binding.configOverrides },
-        };
-        const response = await callNodeTool(
+        const result = await callMatchedTool({
           workspaceId,
           projectId,
           graphId,
-          tool.nodeId,
-          body,
-          controller.signal,
-        );
+          tool,
+          signal: controller.signal,
+        });
         if (stale()) return;
         if (activeRef.current === controller) activeRef.current = null;
-
-        const result: LiveToolResult = {
-          tool,
-          fingerprint: response.fingerprint,
-          outputs: response.outputs,
-          primaryRef: extractPrimaryArtifactRef(
-            response.outputs,
-            tool.binding.primaryOutputPort,
-          ),
-        };
         settle(requestId, (current) => ({
           ...current,
           runningTool: null,

@@ -6,7 +6,7 @@
 
 import type { PaneSource } from "./stage-types";
 
-export type PaneSourceGroup = "graph" | "outputs" | "cards" | "steps";
+export type PaneSourceGroup = "graph" | "outputs" | "cards" | "tools" | "steps";
 
 /**
  * The row's leading mark. An artifact row carries its artifact type, so the
@@ -38,6 +38,8 @@ export const PANE_SOURCE_GROUPS: readonly {
   // own titles, while step outputs repeat operator names.
   { id: "cards", label: "Canvas cards" },
   { id: "outputs", label: "Step outputs" },
+  // A place lookup pinned to a pane: it follows the review's record in hand.
+  { id: "tools", label: "Live tools" },
   { id: "steps", label: "Step settings" },
 ];
 

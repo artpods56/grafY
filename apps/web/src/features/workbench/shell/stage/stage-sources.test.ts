@@ -15,6 +15,7 @@ import {
   findDecisionNodeForTableSource,
   GEO_MAP_DOCUMENT_TYPE_ID,
   isMapPaneSource,
+  isPlaceLookupStep,
   resolveStagePaneArtifactId,
   stageGraphArtifactIds,
   stageSourceOptions,
@@ -200,6 +201,33 @@ describe("stageSourceOptions", () => {
     ]);
     // The step itself stays openable, settings and all.
     expect(options.map((option) => option.id)).toContain("node:decide");
+  });
+
+  it("offers a place lookup as a live-tool pane that follows the record", () => {
+    const lookup = step("lookup", "gis.geonames.lookup", {
+      outputs: { matches: "geo.place_candidates" },
+    });
+    const options = stageSourceOptions({
+      nodes: [TABLE, lookup],
+      edges: [],
+      viewers: [],
+    });
+    expect(
+      options.filter((option) => option.source.kind === "live-tool"),
+    ).toEqual([
+      {
+        id: "live-tool:lookup",
+        group: "tools",
+        mark: { kind: "artifact", artifactTypeId: "geo.place_candidates" },
+        label: "“lookup”",
+        detail: "Follows the record in hand",
+        source: { kind: "live-tool", nodeId: "lookup" },
+      },
+    ]);
+    // A step whose answer is not a candidates table is not a live tool.
+    expect(options.map((option) => option.id)).not.toContain("live-tool:table");
+    expect(isPlaceLookupStep(lookup)).toBe(true);
+    expect(isPlaceLookupStep(TABLE)).toBe(false);
   });
 
   it("names an output row by its step, so it points at the canvas element", () => {

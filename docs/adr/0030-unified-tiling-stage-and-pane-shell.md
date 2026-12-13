@@ -120,6 +120,20 @@ a scan beside its regions and a table.
    into temporary pins on the edit overlay. A viewer that reads the output type
    otherwise opens it in a pane beside.
 
+   A place lookup can also be pinned to a `live-tool` pane (`{ kind: "live-tool",
+   nodeId }`, saved in a Named View like any other source). The pane then searches
+   every record the decision queue moves to, without a click: `DecisionQueueBridge`
+   owns one `usePinnedLiveTool` per review, which drives the pure
+   `pinnedLiveToolReducer` (one request at a time, a late answer for a record already
+   left is dropped, every status line names the tool and the record). It searches by
+   the record's name and the pin its source row carries, not the pin as moved, so
+   choosing a candidate does not reshuffle the table it came from. The pane shows the
+   answer as numbered rows. The map draws the same rows as a separate numbered layer
+   with a legend, and hovering a row lights its pin and the other way round. `Choose`,
+   in the table or on a pin, writes `picked_candidate` and the candidate's point into
+   the record's draft. Results stay with the person; only a chosen candidate reaches
+   the Graph, on `Save`. Outside a review the pane has no record and says so.
+
 5. **The other hosts are retired.** `CellFocusView`, `card-focus`,
    `use-card-focus`, `use-focus-route`, and the private fullscreen
    `WorkbenchModal` in `TiffArtifactView` are deleted. A TIFF uses the same

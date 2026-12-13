@@ -62,6 +62,20 @@ const INERT_OVERLAY_CALLBACKS = {
   onPickCandidate: () => {},
 };
 
+/**
+ * A candidate found outside the record's rows, as `Choose` hands it over: the
+ * id the decision keeps as `picked_candidate`, and the point it moves the pin
+ * to.
+ */
+export interface FoundCandidate {
+  readonly id: string;
+  readonly label: string;
+  readonly source: string;
+  readonly lon: number;
+  readonly lat: number;
+  readonly distanceKm: number | null;
+}
+
 export interface DecisionOriginInput {
   readonly id: string;
   readonly artifactRef: ArtifactRef | null;
@@ -110,6 +124,11 @@ export interface UseDecisionQueueSessionResult {
   readonly selectNext: () => void;
   readonly selectPrev: () => void;
   readonly pickCandidate: (candidateId: string) => void;
+  /**
+   * Picks a candidate the record's own rows do not carry — a place a pinned
+   * live tool found — into the record in hand's draft, with its point.
+   */
+  readonly pickFoundCandidate: (candidate: FoundCandidate) => void;
   readonly moveOrDropPin: (lon: number, lat: number) => void;
   readonly editField: (columnId: string, value: unknown) => void;
   readonly setNote: (note: string | null) => void;
@@ -534,6 +553,22 @@ export function useDecisionQueueSession(
     [activeFromRef, dispatch],
   );
 
+  const pickFoundCandidate = React.useCallback(
+    (candidate: FoundCandidate) => {
+      const item = activeFromRef();
+      if (!item) return;
+      void dispatch({
+        type: "pick_candidate",
+        key: item.key,
+        candidateId: candidate.id,
+        lon: candidate.lon,
+        lat: candidate.lat,
+        basedOnHash: item.currentHash,
+      });
+    },
+    [activeFromRef, dispatch],
+  );
+
   const moveOrDropPin = React.useCallback(
     (lon: number, lat: number) => {
       const item = activeFromRef();
@@ -728,6 +763,7 @@ export function useDecisionQueueSession(
     selectNext,
     selectPrev,
     pickCandidate,
+    pickFoundCandidate,
     moveOrDropPin,
     editField,
     setNote,

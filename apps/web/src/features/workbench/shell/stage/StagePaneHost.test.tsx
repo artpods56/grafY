@@ -23,6 +23,7 @@ import {
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 
+import type { LiveToolPaneModel } from "./LiveToolCandidatesPane";
 import type { PaneSourceOption } from "./PaneSourcePicker";
 import {
   StagePaneHost,
@@ -200,6 +201,44 @@ function data(overrides: Partial<StagePaneData> = {}): StagePaneData {
     onShowOnCanvas: vi.fn(),
     onSplitBeside: vi.fn(),
     ...overrides,
+  };
+}
+
+function liveToolModel(toolNodeId: string): LiveToolPaneModel {
+  return {
+    toolNodeId,
+    toolTitle: "GeoNames lookup",
+    phase: {
+      kind: "ready",
+      recordKey: "r1",
+      recordLabel: "Gorodishche",
+      toolNodeId,
+      toolTitle: "GeoNames lookup",
+      candidates: { source: "GeoNames", query: null, near: null, rows: [] },
+      artifactRef: null,
+    },
+    statusLine: "GeoNames lookup found 1 candidate for Gorodishche",
+    rows: [
+      {
+        index: 1,
+        id: "geonames:1",
+        label: "Gorodishche",
+        source: "GeoNames",
+        lon: 30.1,
+        lat: 53.2,
+        distanceKm: 2.5,
+        matchedBy: "both",
+        detail: "Populated place",
+        attributes: {},
+      },
+    ],
+    chosenCandidateId: null,
+    hoveredCandidateId: null,
+    canChoose: true,
+    idleMessage: "Select a record.",
+    onChoose: vi.fn(),
+    onHover: vi.fn(),
+    onRetry: vi.fn(),
   };
 }
 
@@ -520,7 +559,7 @@ describe("StagePaneHost", () => {
     ).not.toBeNull();
   });
 
-  it("draws a live-tool pane as a placeholder titled after its step", () => {
+  it("asks for a review when a live-tool pane has no record to follow", () => {
     const container = renderHost(
       { kind: "live-tool", nodeId: "step-1" },
       data(),
@@ -533,8 +572,55 @@ describe("StagePaneHost", () => {
       container.querySelector("button[aria-label='Transcribe pages']"),
     ).not.toBeNull();
     expect(container.textContent).toContain(
-      "This pane follows the pinned live tool.",
+      "Transcribe pages searches for the record in hand.",
     );
+    expect(container.querySelector("[data-live-tool-pane]")).toBeNull();
+  });
+
+  it("draws the review's pinned tool answer in a live-tool pane on its node", () => {
+    const container = mount(
+      <StagePaneProvider value={data()}>
+        <StagePaneHost
+          pane={hostPane({ kind: "live-tool", nodeId: "step-1" })}
+          meta={meta()}
+          options={[outputOption]}
+          openSources={[]}
+          liveToolPane={liveToolModel("step-1")}
+          onSplit={() => undefined}
+          onClosePane={() => undefined}
+          onToggleMaximize={() => undefined}
+          onSetSource={() => undefined}
+        />
+      </StagePaneProvider>,
+    );
+    expect(
+      container.querySelector("[data-live-tool-pane='ready']"),
+    ).not.toBeNull();
+    expect(container.querySelectorAll("[data-candidate-row]")).toHaveLength(1);
+    // The pane keeps the standard header: picker titled after the step.
+    expect(
+      container.querySelector("button[aria-label='Transcribe pages']"),
+    ).not.toBeNull();
+  });
+
+  it("does not draw another node's answer in a live-tool pane", () => {
+    const container = mount(
+      <StagePaneProvider value={data()}>
+        <StagePaneHost
+          pane={hostPane({ kind: "live-tool", nodeId: "step-1" })}
+          meta={meta()}
+          options={[outputOption]}
+          openSources={[]}
+          liveToolPane={liveToolModel("other-node")}
+          onSplit={() => undefined}
+          onClosePane={() => undefined}
+          onToggleMaximize={() => undefined}
+          onSetSource={() => undefined}
+        />
+      </StagePaneProvider>,
+    );
+    expect(container.querySelector("[data-live-tool-pane]")).toBeNull();
+    expect(container.querySelector("[data-pane-notice]")).not.toBeNull();
   });
 
   it("titles a live-tool pane 'Live tool' when its step is gone", () => {
