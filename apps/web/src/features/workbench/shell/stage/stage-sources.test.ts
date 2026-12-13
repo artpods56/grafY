@@ -63,15 +63,22 @@ function step(
   operatorId: string,
   options: {
     readonly inputs?: readonly string[];
+    /** Inputs that are not tables, by their type. */
+    readonly typedInputs?: Readonly<Record<string, string>>;
     readonly outputs?: Readonly<Record<string, string | null>>;
   } = {},
 ): WorkflowNode {
   const spec = nodeSpecFixture({
     operator_id: operatorId,
     title: `“${id}”`,
-    inputs: (options.inputs ?? []).map((name) =>
-      port(name, "input", "table.data"),
-    ),
+    inputs: [
+      ...(options.inputs ?? []).map((name) =>
+        port(name, "input", "table.data"),
+      ),
+      ...Object.entries(options.typedInputs ?? {}).map(([name, typeId]) =>
+        port(name, "input", typeId),
+      ),
+    ],
     outputs: Object.entries(options.outputs ?? {}).map(([name, typeId]) =>
       port(name, "output", typeId),
     ),
@@ -204,31 +211,75 @@ describe("stageSourceOptions", () => {
     expect(options.map((option) => option.id)).toContain("node:decide");
   });
 
-  it("offers a place lookup as a live-tool pane that follows the record", () => {
-    const lookup = step("lookup", "gis.geonames.lookup", {
-      outputs: { matches: "geo.place_candidates" },
-    });
+  it.each(["table.data", "geo.place_candidates"])(
+    "offers a lookup answering with %s as a live-tool pane",
+    (answer) => {
+      const lookup = step("lookup", "gis.geonames.lookup", {
+        typedInputs: { name: "scalar.text", near: "geo.point" },
+        outputs: { candidates: answer },
+      });
+      const options = stageSourceOptions({
+        nodes: [TABLE, lookup],
+        edges: [],
+        viewers: [],
+      });
+      expect(
+        options.filter((option) => option.source.kind === "live-tool"),
+      ).toEqual([
+        {
+          id: "live-tool:lookup",
+          group: "tools",
+          mark: { kind: "artifact", artifactTypeId: answer },
+          label: "“lookup”",
+          detail: "Search on request",
+          source: { kind: "live-tool", nodeId: "lookup" },
+        },
+      ]);
+      expect(isPlaceLookupStep(lookup)).toBe(true);
+    },
+  );
+
+  it("offers no lookup for a step that only reads and writes tables", () => {
+    const tableSteps = [
+      TABLE,
+      DECISION,
+      step("filter", "table.filter", {
+        inputs: ["table"],
+        outputs: { table: "table.data" },
+      }),
+      step("join", "table.join", {
+        inputs: ["left", "right"],
+        outputs: { table: "table.data" },
+      }),
+      step("apply", TABLE_APPLY_DECISIONS_OPERATOR_ID, {
+        inputs: ["items", "decisions"],
+        outputs: { resolved: "table.data" },
+      }),
+    ];
     const options = stageSourceOptions({
-      nodes: [TABLE, lookup],
+      nodes: tableSteps,
+      edges: [],
+      viewers: [],
+    });
+    expect(options.filter((option) => option.group === "tools")).toEqual([]);
+    for (const node of tableSteps) {
+      expect(isPlaceLookupStep(node)).toBe(false);
+    }
+  });
+
+  it("marks a sibling Graph's lookup with the type it answers with", () => {
+    const options = stageSourceOptions({
+      graphId: "open",
+      projectGraphs: [lookupGraph("atlas", ["name"], false, "table.data")],
+      nodes: [],
       edges: [],
       viewers: [],
     });
     expect(
-      options.filter((option) => option.source.kind === "live-tool"),
-    ).toEqual([
-      {
-        id: "live-tool:lookup",
-        group: "tools",
-        mark: { kind: "artifact", artifactTypeId: "geo.place_candidates" },
-        label: "“lookup”",
-        detail: "Search on request",
-        source: { kind: "live-tool", nodeId: "lookup" },
-      },
-    ]);
-    // A step whose answer is not a candidates table is not a live tool.
-    expect(options.map((option) => option.id)).not.toContain("live-tool:table");
-    expect(isPlaceLookupStep(lookup)).toBe(true);
-    expect(isPlaceLookupStep(TABLE)).toBe(false);
+      options
+        .filter((option) => option.group === "tools")
+        .map((option) => option.mark),
+    ).toEqual([{ kind: "artifact", artifactTypeId: "table.data" }]);
   });
 
   it("names an output row by its step, so it points at the canvas element", () => {

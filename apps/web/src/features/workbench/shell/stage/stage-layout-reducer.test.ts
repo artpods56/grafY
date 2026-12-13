@@ -979,3 +979,31 @@ it("patches a live binding and keeps results only after its last map closes or i
   expect(valid("lookup")).toBe(true);
   expect(valid("local")).toBe(false);
 });
+
+it("takes a changed result column for a changed live binding", () => {
+  const opened = run(INITIAL_STAGE_STATE, {
+    kind: "open_pair",
+    first: card("map"),
+    second: { kind: "live-tool", nodeId: "lookup" },
+    paneIds: ["map-1", "tool"],
+    splitId: "s",
+    viewId: "v",
+  }).state;
+  for (const column of [
+    "outputIdColumn",
+    "outputLabelColumn",
+    "outputLonColumn",
+    "outputLatColumn",
+  ]) {
+    const action = {
+      kind: "patch_live_tool_source",
+      paneId: "tool",
+      patch: { [column]: "haslo" },
+    } as const;
+    const changed = run(opened, action).state;
+    expect(viewOf(changed).panes.tool?.source).toMatchObject({
+      [column]: "haslo",
+    });
+    expect(run(changed, action).state).toBe(changed);
+  }
+});

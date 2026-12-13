@@ -1769,6 +1769,203 @@ describe("DecisionQueueBridge pinned live tool", () => {
   });
 });
 
+describe("DecisionQueueBridge table lookups", () => {
+  const tableStep = {
+    ...lookupStep,
+    data: createWorkflowNodeData({
+      ...lookupStep.data.spec,
+      outputs: [
+        artifactPortFixture({
+          name: "candidates",
+          direction: "output",
+          required: false,
+          artifact_type: { id: "table.data", schema_version: 1 },
+        }),
+      ],
+    }),
+  };
+
+  /** A table page whose first place has no point, as an SGKP entry may. */
+  function placePage(
+    prefix: string,
+    source: string,
+    lonColumn = "lon",
+    latColumn = "lat",
+  ): TablePage {
+    const columns = ["id", "label", lonColumn, latColumn, "source"];
+    const rows = [
+      [`${prefix}-unplaced`, `${source} unplaced`, null, null],
+      [`${prefix}-first`, `${source} first`, 30.33, 53.9],
+      [`${prefix}-second`, `${source} second`, 29.68, 53.14],
+    ].map((values) =>
+      Object.fromEntries(
+        [...values, source].map((value, index) => [
+          columns[index],
+          { display: value, truncated: false, original_length: null },
+        ]),
+      ),
+    );
+    return {
+      ...makeTablePage(),
+      columns: columns.map((id) => ({ id, title: id, value_type: "text" })),
+      rows,
+      total_rows: rows.length,
+      total_columns: columns.length,
+    };
+  }
+
+  function mockTableLookups(pages: Readonly<Record<string, TablePage>>) {
+    mockArtifacts();
+    api.getArtifactTablePage.mockImplementation(
+      async (_workspace: string, id: string) => pages[id] ?? makeTablePage(),
+    );
+    api.callNodeTool.mockResolvedValue({
+      fingerprint: "fp-geonames",
+      outputs: { candidates: artifact("geonames-result") },
+    });
+  }
+
+  const registry = {
+    ...liveGraph.registry!,
+    nodes: [tableStep.data.spec],
+  };
+  const tableGraph = { ...liveGraph, nodes: [tableStep], registry };
+
+  function rowNumbers(container: ParentNode): string[] {
+    return [...container.querySelectorAll("[data-candidate-row]")].map(
+      (row) => row.querySelector("td")?.textContent ?? "",
+    );
+  }
+
+  it("lands pin 1 on the first place with a point, beside a second gazetteer", async () => {
+    mockTableLookups({
+      "geonames-result": placePage("geonames", "GeoNames"),
+      "sgkp-result": placePage("sgkp", "SGKP", "x_wgs", "y_wgs"),
+    });
+    api.callGraphTool.mockResolvedValue({
+      fingerprint: "fp-sgkp",
+      outputs: { matches: artifact("sgkp-result") },
+    });
+    const projectGraphs = [
+      lookupGraph("sgkp", ["name", "near"], false, "table.data"),
+    ];
+    let view = pinnedView();
+    view = reduceStage(
+      { view, lastView: null },
+      {
+        kind: "split_pane",
+        axis: "row",
+        targetPaneId: "p0",
+        newPaneId: "p2",
+        newSource: {
+          kind: "live-tool",
+          graphId: "sgkp",
+          nodeId: null,
+          outputLonColumn: "x_wgs",
+          outputLatColumn: "y_wgs",
+        },
+        splitId: "s-sgkp",
+      },
+      () => {},
+    ).view!;
+    const { container } = mount({
+      liveGraph: { ...tableGraph, projectGraphs },
+      paneData: {
+        ...pinnedPaneData(),
+        registry,
+        nodes: [tableStep],
+        projectGraphs,
+      },
+      stageView: view,
+      mapPaneIds: ["p0"],
+    });
+    await settle(
+      () =>
+        container.querySelectorAll("[data-live-tool-pane='ready']").length ===
+        2,
+    );
+    for (const id of ["geonames-result", "sgkp-result"]) {
+      expect(api.getArtifactTablePage).toHaveBeenCalledWith(
+        "ws",
+        id,
+        0,
+        100,
+        [],
+        512,
+        expect.any(AbortSignal),
+      );
+    }
+    expect(rowNumbers(container).sort()).toEqual([
+      "1",
+      "1",
+      "2",
+      "2",
+      "—",
+      "—",
+    ]);
+    const overlay = () => bridge.overlays.get("p0")!;
+    expect(
+      overlay()
+        .lookupPins?.map((pin) => pin.label)
+        .sort(),
+    ).toEqual([
+      "GeoNames first",
+      "GeoNames second",
+      "SGKP first",
+      "SGKP second",
+    ]);
+    const pin = overlay().lookupPins?.find((p) => p.label === "SGKP first");
+    expect(pin?.number).toBe("1");
+
+    React.act(() => overlay().onHoverLookupPin?.(pin!.id));
+    expect(
+      [...container.querySelectorAll("[data-hovered='true']")].map((row) =>
+        row.getAttribute("data-candidate-row"),
+      ),
+    ).toEqual(["sgkp-first"]);
+
+    React.act(() => overlay().onPickLookupPin?.(pin!.id));
+    expect(bridge.pickFoundCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        id: "sgkp-first",
+        source: "SGKP",
+        lon: 30.33,
+        lat: 53.9,
+      }),
+    );
+  });
+
+  it("reads a one-off lookup's table and uses its first place with a point", async () => {
+    mockTableLookups({
+      "geonames-result": placePage("geonames", "GeoNames"),
+    });
+    const { container } = mount({ liveGraph: tableGraph });
+    await settle(() => tableRows(container).length === 2);
+    await runLookup(container, "step-lookup");
+    await settle(() =>
+      Boolean(
+        container
+          .querySelector("[data-live-tool-bar='preview']")
+          ?.textContent?.includes("Found 3 lookup candidates"),
+      ),
+    );
+    expect(api.getArtifactTablePage).toHaveBeenCalledWith(
+      "ws",
+      "geonames-result",
+      0,
+      100,
+      [],
+      512,
+      expect.any(AbortSignal),
+    );
+
+    await click(container, "Use first match");
+    expect(bridge.pickFoundCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "geonames-first", source: "GeoNames" }),
+    );
+  });
+});
+
 describe("pinned live tool helpers", () => {
   it("searches a record by its name and source pin, not the moved one", () => {
     const record = pinnedToolRecordFor({
@@ -1871,10 +2068,11 @@ describe("pinned live tool helpers", () => {
     expect(
       followableLookupTools([
         tool("lookup", "geo.place_candidates@1"),
+        tool("gazetteer", "table.data@1"),
         tool("ocr", "scalar.text@1"),
         tool("bare", null),
       ]).map((match) => match.nodeId),
-    ).toEqual(["lookup"]);
+    ).toEqual(["lookup", "gazetteer"]);
   });
 });
 

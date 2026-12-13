@@ -901,6 +901,10 @@ function sameSource(a: PaneSource, b: PaneSource): boolean {
         (a.queryNameColumn ?? null) === (b.queryNameColumn ?? null) &&
         (a.queryLonColumn ?? null) === (b.queryLonColumn ?? null) &&
         (a.queryLatColumn ?? null) === (b.queryLatColumn ?? null) &&
+        (a.outputIdColumn ?? null) === (b.outputIdColumn ?? null) &&
+        (a.outputLabelColumn ?? null) === (b.outputLabelColumn ?? null) &&
+        (a.outputLonColumn ?? null) === (b.outputLonColumn ?? null) &&
+        (a.outputLatColumn ?? null) === (b.outputLatColumn ?? null) &&
         JSON.stringify(a.targetMapPaneIds ?? null) ===
           JSON.stringify(b.targetMapPaneIds ?? null)
       );

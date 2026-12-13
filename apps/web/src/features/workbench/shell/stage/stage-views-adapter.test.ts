@@ -567,6 +567,10 @@ describe("live-tool pane source", () => {
           queryLatColumn: "y",
           queryLonColumn: "x",
           outputPort: "places",
+          outputIdColumn: "sgkp_id",
+          outputLabelColumn: "haslo",
+          outputLonColumn: "dlugosc",
+          outputLatColumn: "szerokosc",
         } as const;
         const view = pairView({
           panes: { pa: { id: "pa", source }, pb: { id: "pb", source: MAP } },
@@ -582,6 +586,10 @@ describe("live-tool pane source", () => {
           query_lat_column: "y",
           query_lon_column: "x",
           output_port: "places",
+          output_id_column: "sgkp_id",
+          output_label_column: "haslo",
+          output_lon_column: "dlugosc",
+          output_lat_column: "szerokosc",
         });
         const reopened = presentationToStageView(saved).view;
         expect(reopened.panes.pa?.source).toEqual(source);
@@ -595,6 +603,22 @@ describe("live-tool pane source", () => {
             },
           }),
         ).toBe(true);
+        for (const column of [
+          "outputIdColumn",
+          "outputLabelColumn",
+          "outputLonColumn",
+          "outputLatColumn",
+        ]) {
+          expect(
+            savedViewHasUnsavedChanges(saved, {
+              ...reopened,
+              panes: {
+                ...reopened.panes,
+                pa: { id: "pa", source: { ...source, [column]: "other" } },
+              },
+            }),
+          ).toBe(true);
+        }
       }
     },
   );

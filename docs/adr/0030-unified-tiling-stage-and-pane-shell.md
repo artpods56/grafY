@@ -105,9 +105,11 @@ a scan beside its regions and a table.
    leaves out service-provider nodes, graph boundary nodes, and a node whose required
    service input has no enabled edge. A geo-query fills no config field: the place
    name goes to the node's one `scalar.text` input and the record's pin to its one
-   `geo.point` input, a node with two of either is not offered, and the map's
-   candidate pins come only from a `geo.place_candidates` output read by its schema.
-   Nothing is inferred from a field or column being called `lon` or `name`. `useLiveNodeTool.ts` owns one live call per
+   `geo.point` input, a node with two of either is not offered, and it must answer
+   with a `table.data` of places (ADR 0032; a stored `geo.place_candidates@1` stays
+   readable). No config field is inferred from being called `lon` or `name`; the
+   result table's label and coordinate columns are read by name unless the binding
+   names them. `useLiveNodeTool.ts` owns one live call per
    scope key: a second run, a Stop, or the pane moving to another page or record
    aborts the previous call and drops whatever it answers later, so a window on page
    2 can never paint over page 3. `LiveToolRunnerMenu` is a `headerTools` control and

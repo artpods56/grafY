@@ -30,6 +30,7 @@ import {
 } from "../../routes";
 import {
   MAX_STAGE_PANES,
+  type LiveToolSource,
   type PaneSource,
   type SplitAxis,
   type SplitNode,
@@ -303,30 +304,7 @@ function encodePaneSource(source: PaneSource): string {
     case "decision-queue":
       return `decision-queue:${encodePart(source.nodeId)}`;
     case "live-tool":
-      if (
-        source.nodeId &&
-        !source.graphId &&
-        !source.paused &&
-        source.targetMapPaneIds == null &&
-        !source.queryNameColumn &&
-        !source.queryLonColumn &&
-        !source.queryLatColumn &&
-        !source.outputPort
-      ) {
-        return `live-tool:${encodePart(source.nodeId)}`;
-      }
-      return `live-tool:v2:${encodePart(
-        JSON.stringify([
-          source.graphId,
-          source.nodeId,
-          source.paused ?? false,
-          source.queryNameColumn,
-          source.queryLonColumn,
-          source.queryLatColumn,
-          source.outputPort,
-          source.targetMapPaneIds,
-        ]),
-      )}`;
+      return encodeLiveTool(source);
     case "review-slot":
       return `review-slot:${source.role}`;
     case "flow":
@@ -339,6 +317,113 @@ function encodePaneSource(source: PaneSource): string {
       return exhaustive;
     }
   }
+}
+
+/**
+ * `live-tool:<nodeId>` for a local node with nothing else set, else
+ * `live-tool:v2:` and a tuple. The four result-column overrides are appended
+ * only when one is set, so a link without them stays the 8-element tuple.
+ */
+function encodeLiveTool(source: LiveToolSource): string {
+  const outputColumns = [
+    source.outputIdColumn,
+    source.outputLabelColumn,
+    source.outputLonColumn,
+    source.outputLatColumn,
+  ];
+  const namesOutputColumn = outputColumns.some(Boolean);
+  if (
+    source.nodeId &&
+    !source.graphId &&
+    !source.paused &&
+    source.targetMapPaneIds == null &&
+    !source.queryNameColumn &&
+    !source.queryLonColumn &&
+    !source.queryLatColumn &&
+    !source.outputPort &&
+    !namesOutputColumn
+  ) {
+    return `live-tool:${encodePart(source.nodeId)}`;
+  }
+  const tuple: unknown[] = [
+    source.graphId,
+    source.nodeId,
+    source.paused ?? false,
+    source.queryNameColumn,
+    source.queryLonColumn,
+    source.queryLatColumn,
+    source.outputPort,
+    source.targetMapPaneIds,
+  ];
+  if (namesOutputColumn) tuple.push(...outputColumns);
+  return `live-tool:v2:${encodePart(JSON.stringify(tuple))}`;
+}
+
+/** A name in a `live-tool` tuple: absent, or a string that names something. */
+function isOptionalName(value: unknown): value is string | null {
+  return value === null || (typeof value === "string" && value.length > 0);
+}
+
+function decodeLiveTool(encoded: string): LiveToolSource | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(encoded);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(value) || (value.length !== 8 && value.length !== 12)) {
+    return null;
+  }
+  const [
+    graphId,
+    nodeId,
+    paused,
+    queryNameColumn,
+    queryLonColumn,
+    queryLatColumn,
+    outputPort,
+    targetMapPaneIds,
+    ...outputColumns
+  ] = value;
+  if (!graphId && !nodeId) return null;
+  const names = [
+    graphId,
+    nodeId,
+    queryNameColumn,
+    queryLonColumn,
+    queryLatColumn,
+    outputPort,
+    ...outputColumns,
+  ];
+  if (!names.every(isOptionalName)) return null;
+  if (typeof paused !== "boolean") return null;
+  if (
+    targetMapPaneIds !== null &&
+    (!Array.isArray(targetMapPaneIds) ||
+      !targetMapPaneIds.every((id) => typeof id === "string"))
+  )
+    return null;
+  const source = {
+    kind: "live-tool" as const,
+    graphId,
+    nodeId,
+    paused,
+    queryNameColumn,
+    queryLonColumn,
+    queryLatColumn,
+    outputPort,
+    targetMapPaneIds,
+  };
+  if (outputColumns.length === 0) return source;
+  const [outputIdColumn, outputLabelColumn, outputLonColumn, outputLatColumn] =
+    outputColumns;
+  return {
+    ...source,
+    outputIdColumn,
+    outputLabelColumn,
+    outputLonColumn,
+    outputLatColumn,
+  };
 }
 
 function decodePaneSource(token: string): PaneSource | null {
@@ -385,52 +470,7 @@ function decodePaneSource(token: string): PaneSource | null {
     return { kind: "decision-queue", nodeId: first };
   }
   if (kind === "live-tool" && fields.length === 2 && first === "v2") {
-    try {
-      const value: unknown = JSON.parse(second);
-      if (!Array.isArray(value) || value.length !== 8) return null;
-      const [
-        graphId,
-        nodeId,
-        paused,
-        queryNameColumn,
-        queryLonColumn,
-        queryLatColumn,
-        outputPort,
-        targetMapPaneIds,
-      ] = value;
-      if (!graphId && !nodeId) return null;
-      if (
-        ![
-          graphId,
-          nodeId,
-          queryNameColumn,
-          queryLonColumn,
-          queryLatColumn,
-          outputPort,
-        ].every((v) => v === null || (typeof v === "string" && v.length > 0))
-      )
-        return null;
-      if (typeof paused !== "boolean") return null;
-      if (
-        targetMapPaneIds !== null &&
-        (!Array.isArray(targetMapPaneIds) ||
-          !targetMapPaneIds.every((id) => typeof id === "string"))
-      )
-        return null;
-      return {
-        kind: "live-tool",
-        graphId,
-        nodeId,
-        paused,
-        queryNameColumn,
-        queryLonColumn,
-        queryLatColumn,
-        outputPort,
-        targetMapPaneIds,
-      };
-    } catch {
-      return null;
-    }
+    return decodeLiveTool(second);
   }
   if (kind === "live-tool" && fields.length === 1 && first) {
     return { kind: "live-tool", nodeId: first };
