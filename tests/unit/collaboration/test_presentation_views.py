@@ -39,6 +39,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationViewPaneSourceCard,
     GraphPresentationViewPaneSourceDecisionQueue,
     GraphPresentationViewPaneSourceFlow,
+    GraphPresentationViewPaneSourceLiveTool,
     GraphPresentationViewPaneSourceNode,
     GraphPresentationViewPaneSourceOutput,
     GraphPresentationViewPaneSourceReviewSlot,
@@ -126,6 +127,10 @@ def _node_pane(pane_id: str, node_id: str) -> GraphPresentationViewPane:
 
 def _queue_pane(pane_id: str, node_id: str) -> GraphPresentationViewPane:
     return _pane(pane_id, GraphPresentationViewPaneSourceDecisionQueue(node_id=node_id))
+
+
+def _live_tool_pane(pane_id: str, node_id: str) -> GraphPresentationViewPane:
+    return _pane(pane_id, GraphPresentationViewPaneSourceLiveTool(node_id=node_id))
 
 
 def _review_pane(
@@ -741,3 +746,185 @@ def test_cross_workspace_copy_keeps_views() -> None:
     copied = sanitize_document_for_cross_workspace_copy(document)
 
     assert copied.presentation.views == (view,)
+
+
+def test_a_live_tool_pane_validates_and_round_trips() -> None:
+    source = GraphPresentationViewPaneSourceLiveTool(node_id="geonames")
+    assert source.kind == "live-tool"
+    assert source.node_id == "geonames"
+
+    # The union is an Annotated alias, so it validates through a pane's source.
+    pane = GraphPresentationViewPane.model_validate(
+        {"id": "pane-a", "source": {"kind": "live-tool", "node_id": "geonames"}}
+    )
+    assert isinstance(pane.source, GraphPresentationViewPaneSourceLiveTool)
+
+    view = _view(
+        "live",
+        "Live tool",
+        root=_split("1", _leaf("a"), _leaf("b")),
+        panes=(_live_tool_pane("a", "geonames"), _node_pane("b", "reader")),
+    )
+    document = GraphPresentationDocument(views=(view,))
+    round_tripped = GraphPresentationDocument.model_validate_json(
+        document.model_dump_json()
+    )
+    assert round_tripped == document
+    live_source = round_tripped.views[0].panes[0].source
+    assert isinstance(live_source, GraphPresentationViewPaneSourceLiveTool)
+    assert live_source.kind == "live-tool"
+    assert live_source.node_id == "geonames"
+    assert '"kind":"live-tool"' in document.model_dump_json()
+
+
+def test_a_live_tool_pane_rejects_a_blank_or_extra_field() -> None:
+    with pytest.raises(ValidationError, match="node_id"):
+        GraphPresentationViewPaneSourceLiveTool(node_id="   ")
+    with pytest.raises(ValidationError):
+        GraphPresentationViewPaneSourceLiveTool.model_validate(
+            {"kind": "live-tool", "node_id": "geonames", "port": "out"}
+        )
+    with pytest.raises(ValidationError, match="node_id"):
+        GraphPresentationViewPaneSourceLiveTool.model_validate({"kind": "live-tool"})
+
+
+def test_a_graph_rejects_a_live_tool_pane_pointing_at_a_missing_node() -> None:
+    view = _view(
+        "ghost-tool",
+        "Ghost tool",
+        root=_leaf("a"),
+        panes=(_live_tool_pane("a", "ghost"),),
+    )
+
+    with pytest.raises(ValidationError, match="references missing node"):
+        GraphDocument(
+            nodes=(_node("reader"),),
+            presentation=GraphPresentationDocument(views=(view,)),
+        )
+
+
+def test_removing_a_live_tool_node_prunes_its_pane_and_collapses_splits() -> None:
+    # row( leaf-a, col( leaf-b, leaf-c ) )
+    root = _split("1", _leaf("a"), _split("2", _leaf("b"), _leaf("c"), axis="col"))
+    document = GraphDocument(
+        nodes=(_node("n1"), _node("tool"), _node("n3")),
+        presentation=GraphPresentationDocument(
+            views=(
+                _view(
+                    "with-tool",
+                    "With a live tool",
+                    root=root,
+                    panes=(
+                        _output_pane("a", "n1"),
+                        _live_tool_pane("b", "tool"),
+                        _node_pane("c", "n3"),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    without_tool = apply_graph_command(
+        document=document,
+        command=RemoveNodesCommand(node_ids=("tool",)),
+    )
+
+    view = without_tool.presentation.views[0]
+    assert tuple(pane.id for pane in view.panes) == ("pane-a", "pane-c")
+    new_root = view.root
+    assert isinstance(new_root, GraphPresentationViewSplitBranch)
+    assert new_root.id == "split-1"
+    assert new_root.first.kind == "leaf"
+    assert new_root.second.kind == "leaf"
+
+    emptied = apply_graph_command(
+        document=without_tool,
+        command=RemoveNodesCommand(node_ids=("n1", "n3")),
+    )
+    assert emptied.presentation.views == ()
+
+
+def test_a_lone_live_tool_pane_drops_its_view_when_the_node_goes() -> None:
+    document = GraphDocument(
+        nodes=(_node("tool"),),
+        presentation=GraphPresentationDocument(
+            views=(
+                _view(
+                    "only-tool",
+                    "Only the live tool",
+                    root=_leaf("a"),
+                    panes=(_live_tool_pane("a", "tool"),),
+                ),
+            ),
+        ),
+    )
+
+    after = apply_graph_command(
+        document=document,
+        command=RemoveNodesCommand(node_ids=("tool",)),
+    )
+
+    assert after.presentation.views == ()
+
+
+def test_portable_transfer_keeps_live_tool_panes_and_strips_card_panes() -> None:
+    card = _viewer("artifact-viewer-card", artifact_ref=_artifact_ref())
+    mixed = _view(
+        "mixed-tool",
+        "Mixed with a live tool",
+        root=_split("1", _leaf("a"), _split("2", _leaf("b"), _leaf("c"), axis="col")),
+        panes=(
+            _output_pane("a", "reader"),
+            _card_pane("b", "artifact-viewer-card"),
+            _live_tool_pane("c", "tool"),
+        ),
+    )
+    only_card = _view(
+        "only-card",
+        "Only a card",
+        root=_leaf("a"),
+        panes=(_card_pane("a", "artifact-viewer-card"),),
+    )
+    document = GraphDocument(
+        nodes=(_node("reader"), _node("tool")),
+        presentation=GraphPresentationDocument(
+            viewers=(card, _viewer("artifact-viewer-output")),
+            views=(mixed, only_card),
+        ),
+    )
+
+    sanitized, summary = sanitize_document_for_portable_transfer(document)
+
+    assert summary.stripped_artifact_cards == 1
+    views = sanitized.presentation.views
+    assert tuple(view.id for view in views) == ("view-mixed-tool",)
+    assert tuple(pane.id for pane in views[0].panes) == ("pane-a", "pane-c")
+    assert isinstance(
+        views[0].panes[1].source, GraphPresentationViewPaneSourceLiveTool
+    )
+    root = views[0].root
+    assert isinstance(root, GraphPresentationViewSplitBranch)
+    assert root.id == "split-1"
+    assert root.first.kind == "leaf"
+    assert root.second.kind == "leaf"
+
+
+def test_cross_workspace_copy_keeps_live_tool_panes() -> None:
+    view = _view(
+        "copied-tool",
+        "Copied live tool",
+        root=_split("1", _leaf("a"), _leaf("b")),
+        panes=(_live_tool_pane("a", "tool"), _output_pane("b", "reader")),
+    )
+    document = GraphDocument(
+        nodes=(_node("tool"), _node("reader")),
+        presentation=GraphPresentationDocument(views=(view,)),
+    )
+
+    copied = sanitize_document_for_cross_workspace_copy(document)
+
+    assert copied.presentation.views == (view,)
+    assert isinstance(
+        copied.presentation.views[0].panes[0].source,
+        GraphPresentationViewPaneSourceLiveTool,
+    )

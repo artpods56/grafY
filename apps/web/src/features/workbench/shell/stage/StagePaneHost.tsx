@@ -371,6 +371,10 @@ export function stagePaneTitle(
     }
     case "decision-queue":
       return "Decisions";
+    case "live-tool": {
+      const node = data.nodes.find((item) => item.id === source.nodeId);
+      return node?.data.spec.title ?? "Live tool";
+    }
     case "review-slot":
       return source.role === "output" ? "Output" : "Source";
     case "flow":
@@ -401,6 +405,7 @@ function paneSourceKey(source: PaneSource): string {
       return `artifact:${source.ref.artifact_id}`;
     case "node":
     case "decision-queue":
+    case "live-tool":
       return `${source.kind}:${source.nodeId}`;
     case "review-slot":
       return `review-slot:${source.role}`;
@@ -1235,6 +1240,8 @@ function PaneBody({
       return (
         <PaneNotice>This pane follows the open decision queue.</PaneNotice>
       );
+    case "live-tool":
+      return <PaneNotice>This pane follows the pinned live tool.</PaneNotice>;
     case "review-slot":
     case "flow":
     case "chooser":

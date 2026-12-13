@@ -4821,6 +4821,7 @@
                 "card": "#/components/schemas/GraphPresentationViewPaneSourceCard",
                 "decision-queue": "#/components/schemas/GraphPresentationViewPaneSourceDecisionQueue",
                 "flow": "#/components/schemas/GraphPresentationViewPaneSourceFlow",
+                "live-tool": "#/components/schemas/GraphPresentationViewPaneSourceLiveTool",
                 "node": "#/components/schemas/GraphPresentationViewPaneSourceNode",
                 "output": "#/components/schemas/GraphPresentationViewPaneSourceOutput",
                 "review-slot": "#/components/schemas/GraphPresentationViewPaneSourceReviewSlot"
@@ -4839,6 +4840,9 @@
               },
               {
                 "$ref": "#/components/schemas/GraphPresentationViewPaneSourceDecisionQueue"
+              },
+              {
+                "$ref": "#/components/schemas/GraphPresentationViewPaneSourceLiveTool"
               },
               {
                 "$ref": "#/components/schemas/GraphPresentationViewPaneSourceReviewSlot"
@@ -4928,6 +4932,28 @@
           }
         },
         "title": "GraphPresentationViewPaneSourceFlow",
+        "type": "object"
+      },
+      "GraphPresentationViewPaneSourceLiveTool": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "live-tool",
+            "default": "live-tool",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "GraphPresentationViewPaneSourceLiveTool",
         "type": "object"
       },
       "GraphPresentationViewPaneSourceNode": {

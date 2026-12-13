@@ -40,7 +40,8 @@ export function pruneSavedViews(
     for (const pane of view.panes) {
       const source = pane.source;
       // A review slot and the data-flow map name no step or card, so a
-      // removal never takes them.
+      // removal never takes them. Every other source but a card points at a
+      // step (output, node, decision queue, live tool) and goes with it.
       if (source.kind === "review-slot" || source.kind === "flow") continue;
       if (source.kind === "card") {
         if (cardGone(source.card_id)) dropped.add(pane.id);

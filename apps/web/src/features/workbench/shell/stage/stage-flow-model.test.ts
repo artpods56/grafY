@@ -14,6 +14,7 @@ import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import {
   buildStageFlowGraph,
   buildStageFlowLayout,
+  flowNodeIdForSource,
   FLOW_COL_GAP,
   FLOW_NODE_HEIGHT_COMPACT,
   FLOW_NODE_HEIGHT_TALL,
@@ -253,6 +254,24 @@ describe("buildStageFlowGraph: nodes", () => {
       openPaneIds: ["p1"],
       isActivePane: true,
     });
+  });
+
+  it("counts a live-tool pane as open on its step", () => {
+    const graph = buildStageFlowGraph(
+      input({
+        nodes: [step("lookup", "gis.geonames", { title: "GeoNames lookup" })],
+        openPanes: [pane("p1", 1, { kind: "live-tool", nodeId: "lookup" })],
+        activePaneId: "p1",
+      }),
+    );
+    expect(graph.nodes[0]).toMatchObject({
+      id: "step:lookup",
+      openPaneIds: ["p1"],
+      isActivePane: true,
+    });
+    expect(flowNodeIdForSource({ kind: "live-tool", nodeId: "lookup" })).toBe(
+      "step:lookup",
+    );
   });
 
   it("leads a decision step with Review and opens its queue first", () => {

@@ -523,6 +523,11 @@ class GraphPresentationViewPaneSourceDecisionQueue(GraphValue):
     node_id: GraphIdentifier
 
 
+class GraphPresentationViewPaneSourceLiveTool(GraphValue):
+    kind: Literal["live-tool"] = "live-tool"
+    node_id: GraphIdentifier
+
+
 class GraphPresentationViewPaneSourceReviewSlot(GraphValue):
     kind: Literal["review-slot"] = "review-slot"
     role: Literal["source", "output"]
@@ -537,6 +542,7 @@ GraphPresentationViewPaneSource = Annotated[
     | GraphPresentationViewPaneSourceCard
     | GraphPresentationViewPaneSourceNode
     | GraphPresentationViewPaneSourceDecisionQueue
+    | GraphPresentationViewPaneSourceLiveTool
     | GraphPresentationViewPaneSourceReviewSlot
     | GraphPresentationViewPaneSourceFlow,
     Field(discriminator="kind"),
@@ -665,6 +671,7 @@ def _pane_source_node_id(
         source.kind == "output"
         or source.kind == "node"
         or source.kind == ("decision-queue")
+        or source.kind == "live-tool"
     ):
         return source.node_id
     return None

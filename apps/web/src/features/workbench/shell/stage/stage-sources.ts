@@ -603,6 +603,7 @@ export function resolveStagePaneArtifactRef(
     }
     case "node":
     case "decision-queue":
+    case "live-tool":
     case "review-slot":
     case "flow":
     case "chooser":

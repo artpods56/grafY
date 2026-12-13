@@ -149,6 +149,7 @@ export function isSourceValid(
     case "output":
     case "node":
     case "decision-queue":
+    case "live-tool":
       return knownNodeIds.has(source.nodeId);
     case "card":
       return knownCardIds.has(source.cardId);
@@ -804,6 +805,8 @@ function sameSource(a: PaneSource, b: PaneSource): boolean {
       return b.kind === "review-slot" && a.role === b.role;
     case "decision-queue":
       return b.kind === "decision-queue" && a.nodeId === b.nodeId;
+    case "live-tool":
+      return b.kind === "live-tool" && a.nodeId === b.nodeId;
     case "flow":
       return b.kind === "flow";
     case "chooser":

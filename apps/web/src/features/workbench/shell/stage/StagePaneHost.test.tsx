@@ -452,6 +452,34 @@ describe("StagePaneHost", () => {
     ).not.toBeNull();
   });
 
+  it("draws a live-tool pane as a placeholder titled after its step", () => {
+    const container = renderHost(
+      { kind: "live-tool", nodeId: "step-1" },
+      data(),
+      [outputOption],
+    );
+    expect(
+      container.querySelector("[data-stage-pane='live-tool']"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector("button[aria-label='Transcribe pages']"),
+    ).not.toBeNull();
+    expect(container.textContent).toContain(
+      "This pane follows the pinned live tool.",
+    );
+  });
+
+  it("titles a live-tool pane 'Live tool' when its step is gone", () => {
+    const container = renderHost(
+      { kind: "live-tool", nodeId: "gone" },
+      data(),
+      [outputOption],
+    );
+    expect(
+      container.querySelector("button[aria-label='Live tool']"),
+    ).not.toBeNull();
+  });
+
   it("hands a decision queue pane to the bridge, provider or not", async () => {
     // The queue draws its own PaneShell and reads no Graph data, so a test can
     // mount it without a provider at all.

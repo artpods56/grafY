@@ -710,7 +710,7 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
     ).toBe("lib-1");
   });
 
-  it("names no artifact for history, steps, queues and missing cards", () => {
+  it("names no artifact for history, steps, queues, live tools and missing cards", () => {
     expect(
       resolveStagePaneArtifactId(
         { kind: "output", nodeId: "match", port: "matches", historyId: "h" },
@@ -725,6 +725,9 @@ describe("resolveStagePaneArtifactId and stageGraphArtifactIds", () => {
         { kind: "decision-queue", nodeId: "match" },
         graph,
       ),
+    ).toBeNull();
+    expect(
+      resolveStagePaneArtifactId({ kind: "live-tool", nodeId: "match" }, graph),
     ).toBeNull();
     expect(
       resolveStagePaneArtifactId({ kind: "card", cardId: "gone" }, graph),
