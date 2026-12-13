@@ -388,7 +388,7 @@ describe("useDecisionQueueSession", () => {
     // Rejecting takes the record out of "pending", so the queue lands on the
     // next one instead of reading "0 of 2" over a row a person can see.
     await React.act(async () => {
-      harness.session().rejectItem();
+      harness.session().reject();
     });
     expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
       "b",
@@ -424,12 +424,52 @@ describe("useDecisionQueueSession", () => {
 
     // Approve settles the record, so the queue moves on to the next one.
     await React.act(async () => {
-      harness.session().approveAndNext();
+      harness.session().approve();
     });
     expect(harness.session().activeItem?.key).toBe("b");
     expect(harness.session().visibleItems.map((item) => item.key)).toEqual([
       "b",
     ]);
+  });
+
+  it("moves on after Approve and Reject while auto-advance holds, and stays put without it", async () => {
+    const harness = await mount({ decisionsId: null });
+    // Under All a decided record stays in the list, so only auto-advance
+    // decides whether the queue moves.
+    await React.act(async () => {
+      harness.session().setFilter("all");
+    });
+    expect(harness.session().autoAdvance).toBe(true);
+    expect(harness.session().activeItem?.key).toBe("a");
+
+    await React.act(async () => {
+      harness.session().reject();
+    });
+    expect(harness.session().activeItem?.key).toBe("b");
+
+    await React.act(async () => {
+      harness.session().selectPrev();
+      harness.session().setAutoAdvance(false);
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    await React.act(async () => {
+      harness.session().approve();
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().activeItem?.decision?.status).toBe("approved");
+    await React.act(async () => {
+      harness.session().reject();
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    expect(harness.session().activeItem?.decision?.status).toBe("rejected");
+
+    await React.act(async () => {
+      harness.session().setAutoAdvance(true);
+    });
+    await React.act(async () => {
+      harness.session().approve();
+    });
+    expect(harness.session().activeItem?.key).toBe("b");
   });
 
   it("moves the selection with the filter, and off it when the filter is empty", async () => {

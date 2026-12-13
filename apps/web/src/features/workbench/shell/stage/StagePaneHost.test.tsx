@@ -12,6 +12,7 @@ import {
 } from "@/features/workspaces/workspace-context";
 
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { ArtifactPresentationEntry } from "../../artifacts/presentation/types";
 import { createWorkflowNodeData } from "../../authoring/types";
@@ -648,7 +649,15 @@ describe("StagePaneHost", () => {
         onToggleMaximize={() => undefined}
         onSetSource={() => undefined}
         renderDecisionQueueSlot={(_pane, _meta, windowControls) => (
-          <div data-queue-slot="">{windowControls}</div>
+          <div data-queue-slot="">
+            <PaneShell
+              ariaLabel="Queue"
+              headerLeading={<span>Queue</span>}
+              {...windowControls}
+            >
+              rows
+            </PaneShell>
+          </div>
         )}
       />,
     );

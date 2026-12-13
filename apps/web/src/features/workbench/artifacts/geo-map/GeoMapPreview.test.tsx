@@ -914,7 +914,7 @@ describe("GeoMapPreview edit camera", () => {
       "circle-color": [
         "case",
         ["==", ["get", "selected"], true],
-        "#f59e0b",
+        "#4F46E5",
         "#ffffff",
       ],
     });

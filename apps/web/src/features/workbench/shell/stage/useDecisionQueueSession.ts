@@ -132,9 +132,16 @@ export interface UseDecisionQueueSessionResult {
   readonly moveOrDropPin: (lon: number, lat: number) => void;
   readonly editField: (columnId: string, value: unknown) => void;
   readonly setNote: (note: string | null) => void;
-  readonly approveItem: () => void;
-  readonly approveAndNext: () => void;
-  readonly rejectItem: () => void;
+  /**
+   * Whether Approve and Reject move on to the next visible row once they have
+   * decided the one in hand. On by default; the pane's `⋯` menu turns it off.
+   */
+  readonly autoAdvance: boolean;
+  readonly setAutoAdvance: (autoAdvance: boolean) => void;
+  /** Approves the row in hand, then moves on while `autoAdvance` holds. */
+  readonly approve: () => void;
+  /** Rejects the row in hand, then moves on while `autoAdvance` holds. */
+  readonly reject: () => void;
   readonly revertDecision: () => void;
   readonly discardDraft: () => void;
   readonly pruneOrphans: () => void;
@@ -613,39 +620,25 @@ export function useDecisionQueueSession(
     [activeFromRef, dispatch],
   );
 
-  const approveItem = React.useCallback(() => {
-    const item = activeFromRef();
-    if (!item) return;
-    void dispatch({
-      type: "approve_current",
-      key: item.key,
-      basedOnHash: item.currentHash,
-    });
-  }, [activeFromRef, dispatch]);
+  const [autoAdvance, setAutoAdvance] = React.useState(true);
 
-  const approveAndNext = React.useCallback(() => {
-    const item = activeFromRef();
-    if (!item) return;
-    const visible = visibleFromRef();
-    const index = visible.findIndex((entry) => entry.key === item.key);
-    const following = index >= 0 ? visible[index + 1] : undefined;
-    void dispatch({
-      type: "approve_current",
-      key: item.key,
-      basedOnHash: item.currentHash,
-    });
-    if (following) void dispatch({ type: "select_key", key: following.key });
-  }, [activeFromRef, dispatch, visibleFromRef]);
-
-  const rejectItem = React.useCallback(() => {
-    const item = activeFromRef();
-    if (!item) return;
-    void dispatch({
-      type: "reject",
-      key: item.key,
-      basedOnHash: item.currentHash,
-    });
-  }, [activeFromRef, dispatch]);
+  // The row after the one in hand is found before the decision lands: once
+  // decided, the row may leave the Pending filter and take its place with it.
+  const decide = React.useCallback(
+    (type: "approve_current" | "reject") => {
+      const item = activeFromRef();
+      if (!item) return;
+      const visible = visibleFromRef();
+      const index = visible.findIndex((entry) => entry.key === item.key);
+      const following =
+        autoAdvance && index >= 0 ? visible[index + 1] : undefined;
+      void dispatch({ type, key: item.key, basedOnHash: item.currentHash });
+      if (following) void dispatch({ type: "select_key", key: following.key });
+    },
+    [activeFromRef, autoAdvance, dispatch, visibleFromRef],
+  );
+  const approve = React.useCallback(() => decide("approve_current"), [decide]);
+  const reject = React.useCallback(() => decide("reject"), [decide]);
 
   const revertDecision = React.useCallback(() => {
     const key = sessionRef.current.edit.activeKey;
@@ -767,9 +760,10 @@ export function useDecisionQueueSession(
     moveOrDropPin,
     editField,
     setNote,
-    approveItem,
-    approveAndNext,
-    rejectItem,
+    autoAdvance,
+    setAutoAdvance,
+    approve,
+    reject,
     revertDecision,
     discardDraft,
     pruneOrphans,

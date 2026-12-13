@@ -65,6 +65,11 @@ export interface PaneMenuItem {
   /** What the action does or where it leads, shown as the item's tooltip. */
   readonly description?: string;
   readonly disabled?: boolean;
+  /**
+   * A setting rather than an action: the item draws a check while on, and
+   * `onSelect` flips it. Leave it out for a plain action.
+   */
+  readonly checked?: boolean;
   readonly onSelect: () => void;
 }
 

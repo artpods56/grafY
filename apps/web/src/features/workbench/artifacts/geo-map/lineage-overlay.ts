@@ -34,8 +34,8 @@ export const LINEAGE_HIGHLIGHT_LAYER_IDS = [
   LINEAGE_POINT,
 ] as const;
 
-/** The shared linked colour, cased in near-black so it reads on any basemap. */
-const LINEAGE_AMBER = LINKED_SELECTION_HEX;
+/** The map's linked colour, cased in near-black so it reads on any basemap. */
+const LINEAGE_LINKED = LINKED_SELECTION_HEX;
 const LINEAGE_INK = "#111827";
 
 const POINTS: maplibregl.FilterSpecification = [
@@ -62,7 +62,7 @@ export const LINEAGE_HIGHLIGHT_LAYERS: maplibregl.LayerSpecification[] = [
     filter: POINTS,
     paint: {
       "circle-radius": 14,
-      "circle-color": LINEAGE_AMBER,
+      "circle-color": LINEAGE_LINKED,
       "circle-opacity": 0.22,
       "circle-blur": 0.6,
       "circle-pitch-scale": "viewport",
@@ -73,7 +73,7 @@ export const LINEAGE_HIGHLIGHT_LAYERS: maplibregl.LayerSpecification[] = [
     type: "fill",
     source: LINEAGE_HIGHLIGHT_SOURCE_ID,
     filter: POLYGONS,
-    paint: { "fill-color": LINEAGE_AMBER, "fill-opacity": 0.16 },
+    paint: { "fill-color": LINEAGE_LINKED, "fill-opacity": 0.16 },
   },
   {
     id: LINEAGE_CASING,
@@ -87,7 +87,7 @@ export const LINEAGE_HIGHLIGHT_LAYERS: maplibregl.LayerSpecification[] = [
     type: "line",
     source: LINEAGE_HIGHLIGHT_SOURCE_ID,
     filter: NOT_POINTS,
-    paint: { "line-color": LINEAGE_AMBER, "line-width": 3 },
+    paint: { "line-color": LINEAGE_LINKED, "line-width": 3 },
   },
   {
     id: LINEAGE_POINT,
@@ -97,7 +97,7 @@ export const LINEAGE_HIGHLIGHT_LAYERS: maplibregl.LayerSpecification[] = [
     paint: {
       "circle-radius": 8,
       "circle-color": "rgba(0,0,0,0)",
-      "circle-stroke-color": LINEAGE_AMBER,
+      "circle-stroke-color": LINEAGE_LINKED,
       "circle-stroke-width": 3,
       "circle-pitch-scale": "viewport",
     },

@@ -18,6 +18,11 @@ export type TooltipProps = {
   /** The keyboard shortcut, drawn as a key cap after the label, e.g. "⌘K". */
   shortcut?: string;
   /**
+   * Lines under the label, for a control whose state needs more than a few
+   * words: a progress meter's breakdown. The popup then stacks its contents.
+   */
+  detail?: React.ReactNode;
+  /**
    * The one element the tooltip describes. Base UI draws its trigger through
    * this element (`render`), so it keeps its own tag, props and ref.
    */
@@ -68,6 +73,18 @@ const s = stylex.create({
       ":is([data-starting-style], [data-ending-style])": "scale(0.97)",
     },
   },
+  popupStacked: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: tokens.space1,
+    paddingBlock: tokens.space2,
+  },
+  detail: {
+    display: "grid",
+    gap: "2px",
+    fontWeight: 400,
+    color: tokens.colorMuted,
+  },
 });
 
 /**
@@ -90,6 +107,7 @@ export function TooltipProvider({ children }: { children: React.ReactNode }) {
 export function Tooltip({
   label,
   shortcut,
+  detail,
   children,
   side = "top",
   delay = TOOLTIP_DELAY_MS,
@@ -105,9 +123,14 @@ export function Tooltip({
           collisionPadding={8}
           {...stylex.props(s.positioner)}
         >
-          <BaseTooltip.Popup {...stylex.props(s.popup)}>
+          <BaseTooltip.Popup
+            {...stylex.props(s.popup, detail != null && s.popupStacked)}
+          >
             <span>{label}</span>
             {shortcut ? <Kbd>{shortcut}</Kbd> : null}
+            {detail != null ? (
+              <span {...stylex.props(s.detail)}>{detail}</span>
+            ) : null}
           </BaseTooltip.Popup>
         </BaseTooltip.Positioner>
       </BaseTooltip.Portal>

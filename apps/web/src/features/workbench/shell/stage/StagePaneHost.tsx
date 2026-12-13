@@ -36,7 +36,10 @@ import type {
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { GeoMapEditOverlay } from "../../artifacts/geo-map/edit-overlay";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
-import { paneWindowControls } from "../../artifacts/presentation/pane-window-controls";
+import {
+  paneWindowControls,
+  type PaneWindowControlActions,
+} from "../../artifacts/presentation/pane-window-controls";
 import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
 import { PaneLiveToolDock } from "../../artifacts/presentation/pane-live-tools";
 import type {
@@ -296,12 +299,13 @@ export interface StagePaneHostProps {
   ) => React.ReactNode;
   /**
    * The decision queue's own list pane, drawn by `DecisionQueueBridge`. It owns
-   * its `PaneShell`, like Review's panes do, and so needs the window controls.
+   * its `PaneShell` and spreads these window actions onto it, so the queue's
+   * own `⋯` items (auto-advance) share one menu with Split and Close.
    */
   readonly renderDecisionQueueSlot?: (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
-    windowControls: React.ReactNode,
+    windowControls: PaneWindowControlActions,
   ) => React.ReactNode;
 }
 
@@ -1391,7 +1395,7 @@ export function StagePaneHost({
   const splitDisabledReason = splitDisabled
     ? t("stage.splitLimit", { max: MAX_STAGE_PANES })
     : undefined;
-  const windowControls = {
+  const windowControls: PaneWindowControlActions = {
     maximized: meta.isMaximized,
     onSplitRight: isChooser ? undefined : () => split("row"),
     onSplitDown: isChooser ? undefined : () => split("col"),
@@ -1424,15 +1428,7 @@ export function StagePaneHost({
   // The queue, like Review's panes, owns its `PaneShell` and needs no Graph
   // data, so it is drawn before the provider is read and stands alone in a test.
   if (pane.source.kind === "decision-queue" && renderDecisionQueueSlot) {
-    return (
-      <>
-        {renderDecisionQueueSlot(
-          pane,
-          meta,
-          paneWindowControls(windowControls),
-        )}
-      </>
-    );
+    return <>{renderDecisionQueueSlot(pane, meta, windowControls)}</>;
   }
   if (pane.source.kind === "flow") {
     if (!data?.flowContext) {

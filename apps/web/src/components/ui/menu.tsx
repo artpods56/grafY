@@ -188,6 +188,8 @@ export type MenuRadioItemProps = Omit<
   icon?: React.ReactNode;
   /** A second, quiet line under the label, e.g. when the conversation was updated. */
   detail?: React.ReactNode;
+  /** Trailing quiet text before the check, e.g. how many rows the choice shows. */
+  hint?: React.ReactNode;
   className?: string;
   xstyle?: stylex.StyleXStyles;
 };
@@ -195,7 +197,7 @@ export type MenuRadioItemProps = Omit<
 /** One choice in a MenuRadioGroup, with a check on the chosen one. */
 export const MenuRadioItem = React.forwardRef<HTMLElement, MenuRadioItemProps>(
   function MenuRadioItem(
-    { icon, detail, className, xstyle, children, ...props },
+    { icon, detail, hint, className, xstyle, children, ...props },
     ref,
   ) {
     const styled = stylex.props(menu.item, xstyle);
@@ -228,6 +230,7 @@ export const MenuRadioItem = React.forwardRef<HTMLElement, MenuRadioItemProps>(
         ) : (
           <span {...stylex.props(menu.label)}>{children}</span>
         )}
+        {hint != null ? <span {...stylex.props(menu.hint)}>{hint}</span> : null}
         {icon == null ? null : check}
       </BaseMenu.RadioItem>
     );
