@@ -7,7 +7,13 @@ import {
 
 /** What the project bar's sync word says (§4 F1, sync states). */
 export type SyncStatusKind =
-  "draft" | "saving" | "saved" | "viewer" | "offline" | "paused";
+  | "draft"
+  | "saving"
+  | "saved"
+  | "unsaved-decisions"
+  | "viewer"
+  | "offline"
+  | "paused";
 
 export interface SyncStatusInput {
   /** The `/new` draft: no Project exists yet. */
@@ -21,6 +27,11 @@ export interface SyncStatusInput {
   readonly pendingCount: number;
   /** The room still holds unconfirmed commands (or awaits a full snapshot). */
   readonly hasPending: boolean;
+  /**
+   * Review decisions made but not saved. They live only in the open review
+   * until Save, so the bar must not say Saved over them.
+   */
+  readonly unsavedDecisions: number;
 }
 
 export interface SyncStatus {
@@ -64,6 +75,12 @@ export function syncStatus(input: SyncStatusInput): SyncStatus {
     );
   }
   if (input.viewer) return status("viewer", t("project.sync.viewOnly"));
+  if (input.unsavedDecisions > 0) {
+    return status(
+      "unsaved-decisions",
+      t("project.sync.unsavedDecisions", { count: input.unsavedDecisions }),
+    );
+  }
   if (input.hasPending || input.pendingCount > 0) {
     return status("saving", t("project.sync.saving"));
   }

@@ -156,6 +156,12 @@ export interface DecisionQueueBridgeProps {
   readonly incomingLineageRowIndex?: number | null;
   /** Monotonic key identifying one incoming lineage selection, so it applies once. */
   readonly incomingLineageKey?: string | null;
+  /**
+   * How many decisions are made but not saved; zero once the review closes.
+   * They live only in this review, so the frame counts them and asks before
+   * anything takes the review off the Stage.
+   */
+  readonly onUnsavedCountChange?: (count: number) => void;
   readonly onToggleMaximize: (paneId: string) => void;
   readonly onActivatePane: (paneId: string) => void;
   readonly onResizeSplit: (splitId: string, ratio: number) => void;
@@ -325,6 +331,7 @@ export function DecisionQueueBridge({
   onPublishLineageSelection,
   incomingLineageRowIndex = null,
   incomingLineageKey = null,
+  onUnsavedCountChange,
   onToggleMaximize,
   onActivatePane,
   onResizeSplit,
@@ -364,6 +371,12 @@ export function DecisionQueueBridge({
     },
     [activeItem?.key, selectKey],
   );
+
+  React.useEffect(() => {
+    if (!onUnsavedCountChange) return;
+    onUnsavedCountChange(dirtyCount);
+    return () => onUnsavedCountChange(0);
+  }, [dirtyCount, onUnsavedCountChange]);
 
   const hasActiveItem = activeItem !== null;
   React.useEffect(() => {
@@ -647,7 +660,7 @@ export function DecisionQueueBridge({
         tools={lookupTools}
         canStartRun={liveGraph?.canStartRun ?? false}
         runningTool={runningLookup}
-        label="Search nearby"
+        label={activeItem ? `Look up ${activeItem.title}` : "Look up"}
         onRunTool={(tool) => {
           void runLookup(tool);
         }}

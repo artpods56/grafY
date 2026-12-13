@@ -13,6 +13,7 @@ const saved: SyncStatusInput = {
   roomStatus: "ready",
   pendingCount: 0,
   hasPending: false,
+  unsavedDecisions: 0,
 };
 
 describe("syncStatus", () => {
@@ -36,6 +37,30 @@ describe("syncStatus", () => {
       label: "Saved",
       editingPaused: false,
     });
+  });
+
+  it("counts unsaved review decisions instead of saying Saved over them", () => {
+    expect(syncStatus({ ...saved, unsavedDecisions: 1 })).toEqual({
+      kind: "unsaved-decisions",
+      label: "1 unsaved decision",
+      editingPaused: false,
+    });
+    expect(
+      syncStatus({
+        ...saved,
+        unsavedDecisions: 3,
+        hasPending: true,
+        pendingCount: 1,
+      }).label,
+    ).toBe("3 unsaved decisions");
+    expect(
+      syncStatus({
+        ...saved,
+        unsavedDecisions: 3,
+        roomStatus: "reconnecting",
+        pendingCount: 2,
+      }).kind,
+    ).toBe("offline");
   });
 
   it("says View only to a viewer", () => {

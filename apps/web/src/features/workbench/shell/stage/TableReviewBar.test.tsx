@@ -9,6 +9,7 @@ import {
   DecisionQueueBanners,
   TableReviewBar,
   decisionQueueFilters,
+  isReviewComplete,
   type TableReviewBarProps,
 } from "./TableReviewBar";
 
@@ -100,6 +101,32 @@ describe("decisionQueueFilters", () => {
   });
 });
 
+describe("isReviewComplete", () => {
+  const done = { pending: 0, verified: 5, rejected: 1, newData: 0, all: 6 };
+
+  it("holds only on the pending queue with nothing left in it", () => {
+    expect(isReviewComplete(done, "pending", "")).toBe(true);
+    expect(isReviewComplete(done, "all", "")).toBe(false);
+    expect(isReviewComplete(done, "pending", "Gor")).toBe(false);
+    expect(isReviewComplete({ ...done, pending: 1 }, "pending", "")).toBe(
+      false,
+    );
+  });
+
+  it("waits for rows with new source data and needs rows at all", () => {
+    expect(isReviewComplete({ ...done, newData: 1 }, "pending", "")).toBe(
+      false,
+    );
+    expect(
+      isReviewComplete(
+        { pending: 0, verified: 0, rejected: 0, newData: 0, all: 0 },
+        "pending",
+        "",
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("TableReviewBar", () => {
   it("renders filter chips, pager, actions, and Save & update when cheap downstream exists", () => {
     const props = barProps({
@@ -112,8 +139,12 @@ describe("TableReviewBar", () => {
       container.querySelector("[data-decision-position]")?.textContent,
     ).toBe("1 / 3");
     expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
-      "Save & update (2)",
+      "Save & update",
     );
+    // Approve only changes the draft: the count of what Save would keep says so.
+    expect(
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("2 unsaved");
 
     React.act(() => {
       container
@@ -130,6 +161,64 @@ describe("TableReviewBar", () => {
     expect(props.onApproveAndNext).toHaveBeenCalledTimes(1);
     expect(props.onReject).toHaveBeenCalledTimes(1);
     expect(props.onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no Save while nothing is unsaved", () => {
+    const container = mount(
+      <TableReviewBar {...barProps({ dirtyCount: 0 })} />,
+    );
+    expect(container.querySelector("[data-decision-save]")).toBeNull();
+    expect(container.querySelector("[data-decision-unsaved]")).toBeNull();
+
+    const saving = mount(
+      <TableReviewBar {...barProps({ dirtyCount: 0, saving: true })} />,
+    );
+    expect(saving.querySelector("[data-decision-save]")?.textContent).toBe(
+      "Saving…",
+    );
+  });
+
+  it("swaps the per-row tools for a summary once every row is decided", () => {
+    const counts = { pending: 0, verified: 5, rejected: 1, newData: 0, all: 6 };
+    const container = mount(
+      <TableReviewBar
+        {...barProps({
+          counts,
+          index: -1,
+          total: 0,
+          activeItem: null,
+          dirtyCount: 3,
+        })}
+      />,
+    );
+    const summary = container.querySelector("[data-decision-complete]");
+    expect(summary?.textContent).toContain("Review complete");
+    expect(summary?.textContent).toContain("5 verified");
+    expect(summary?.textContent).toContain("1 rejected");
+    expect(container.querySelector("[data-decision-approve-next]")).toBeNull();
+    expect(container.querySelector("[data-decision-reject]")).toBeNull();
+    expect(container.querySelector("[data-decision-position]")).toBeNull();
+    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
+      "Save",
+    );
+    expect(
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("3 unsaved");
+  });
+
+  it("hides the pager while the filter shows no rows", () => {
+    const container = mount(
+      <TableReviewBar
+        {...barProps({
+          searchQuery: "zzz",
+          index: -1,
+          total: 0,
+          activeItem: null,
+        })}
+      />,
+    );
+    expect(container.querySelector("[data-decision-position]")).toBeNull();
+    expect(container.querySelector("[data-decision-complete]")).toBeNull();
   });
 
   it("shows Discard for dirty drafts and Reset for saved decisions", () => {

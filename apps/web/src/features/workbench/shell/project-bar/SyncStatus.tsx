@@ -11,14 +11,15 @@ const DOT = {
   draft: s.dotQuiet,
   saving: s.dotPending,
   saved: s.dotSaved,
+  "unsaved-decisions": s.dotWarning,
   viewer: s.dotQuiet,
   offline: s.dotWarning,
   paused: s.dotWarning,
 } as const;
 
 /**
- * The sync word: a dot and "Saved", "Saving…", "Not saved yet", "View only" or
- * an offline sentence. Text, never a disabled button (S8). The wide and compact
+ * The sync word: a dot and "Saved", "Saving…", "Not saved yet", "View only",
+ * the count of unsaved review decisions, or an offline sentence. Text, never a disabled button (S8). The wide and compact
  * bars never both mount it, so the name "Sync status" stays unique.
  */
 export function SyncStatus({ status }: { status: SyncStatusValue }) {
