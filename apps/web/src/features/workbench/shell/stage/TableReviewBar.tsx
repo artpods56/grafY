@@ -312,23 +312,56 @@ const s = stylex.create({
   actionsFolded: {
     flexWrap: "nowrap",
   },
-  // A plain word in the warning colour: the decisions Save would keep.
-  unsaved: {
-    fontSize: tokens.fontSizeXs,
+  // The row loop (Note, Reset, Reject, Approve) on its left, the session's
+  // commit (Save) on its right.
+  actionsDivider: {
+    flexShrink: 0,
+    width: "1px",
+    height: "16px",
+    marginInline: "4px",
+    backgroundColor: tokens.colorBorderStrong,
+  },
+  // Reject stays a ghost beside the one filled button, tinted toward danger so
+  // the two read as opposite answers; the tint deepens under the pointer.
+  reject: {
+    color: {
+      default: `color-mix(in srgb, ${tokens.colorDanger} 72%, ${tokens.colorText})`,
+      ":hover:not(:disabled)": tokens.colorDanger,
+      ":disabled": tokens.colorTextDisabled,
+    },
+    backgroundColor: {
+      default: "transparent",
+      ":hover:not(:disabled)": tokens.colorDangerHover,
+    },
+  },
+  // The decision's key, as quiet text inside its button: no cap, no frame.
+  // A touch screen has no keyboard to press it on.
+  keyHint: {
+    display: {
+      default: "inline",
+      "@media (pointer: coarse)": "none",
+    },
+    marginInlineStart: "2px",
+    fontFamily: tokens.fontMono,
+    fontSize: "10px",
+    fontWeight: 400,
+    lineHeight: 1,
+    opacity: 0.55,
+  },
+  // Save carries what it would keep: an amber mark, the word, the count.
+  save: {
+    gap: "6px",
+  },
+  saveDot: {
+    flexShrink: 0,
+    width: "6px",
+    height: "6px",
+    borderRadius: "999px",
+    backgroundColor: tokens.colorLinked,
+  },
+  saveCount: {
     fontVariantNumeric: "tabular-nums",
-    whiteSpace: "nowrap",
-    color: tokens.colorWarning,
-  },
-  // Unsaved count and Save read as one thing, apart from the row actions.
-  saveGroup: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: tokens.space2,
-    marginInlineStart: tokens.space2,
-  },
-  saveGroupFolded: {
-    gap: tokens.space1,
-    marginInlineStart: tokens.space1,
+    fontWeight: 600,
   },
   visuallyHidden: {
     position: "absolute",
@@ -463,7 +496,9 @@ export interface TableReviewBarProps {
   readonly saving: boolean;
   readonly canAutoUpdateDownstream?: boolean;
   readonly onSave: () => void;
-  readonly onApproveAndNext: () => void;
+  /** Approve and Reject move on to the next row; the tooltips say so. */
+  readonly autoAdvance?: boolean;
+  readonly onApprove: () => void;
   readonly onReject: () => void;
   readonly onSetNote: (note: string) => void;
   readonly onPickCandidate: (candidate: DecisionQueueCandidate) => void;
@@ -776,7 +811,8 @@ export function TableReviewBar({
   saving,
   canAutoUpdateDownstream = false,
   onSave,
-  onApproveAndNext,
+  autoAdvance = true,
+  onApprove,
   onReject,
   onSetNote,
   onPickCandidate,
@@ -812,6 +848,16 @@ export function TableReviewBar({
   const revertLabel = activeItem?.isDirty
     ? "Reset: undo unsaved edits on this row"
     : "Reset: set this row back to pending";
+  const showDecisions = !reviewComplete;
+  // Something of the row loop is drawn left of Save, so a rule parts them.
+  const showRowLoop =
+    showCandidates || hasActiveItem || canRevert || showDecisions;
+  const keyHint = (key: string) =>
+    compact ? null : (
+      <span aria-hidden="true" {...stylex.props(s.keyHint)}>
+        {key}
+      </span>
+    );
 
   return (
     <div
@@ -1055,67 +1101,90 @@ export function TableReviewBar({
           )
         ) : null}
 
-        {reviewComplete ? null : (
+        {showDecisions ? (
           <>
-            <Tooltip label="Reject active row">
+            <Tooltip
+              label={autoAdvance ? "Reject row and move to next" : "Reject row"}
+              shortcut="R"
+            >
               <Button
                 variant="ghost"
                 size="xs"
-                xstyle={phoneTouch.rail}
+                xstyle={[s.reject, phoneTouch.rail]}
                 disabled={!canEdit || !hasActiveItem}
+                aria-keyshortcuts="R"
                 data-decision-reject=""
                 onClick={onReject}
               >
                 <X size={13} aria-hidden="true" />
                 Reject
+                {keyHint("R")}
               </Button>
             </Tooltip>
 
-            <Tooltip label="Approve and go to the next row" shortcut="X">
+            <Tooltip
+              label={
+                autoAdvance ? "Approve row and move to next" : "Approve row"
+              }
+              shortcut="X"
+            >
               <Button
                 variant="primary"
                 size="xs"
                 xstyle={phoneTouch.rail}
                 disabled={!canEdit || !hasActiveItem}
                 aria-keyshortcuts="X"
-                data-decision-approve-next=""
-                onClick={onApproveAndNext}
+                data-decision-approve=""
+                onClick={onApprove}
               >
                 <Check size={13} aria-hidden="true" />
-                {compact ? "Approve" : "Approve & next"}
+                Approve
+                {keyHint("X")}
               </Button>
             </Tooltip>
           </>
-        )}
+        ) : null}
+
+        {showSave && showRowLoop ? (
+          <span
+            aria-hidden="true"
+            data-decision-actions-divider=""
+            {...stylex.props(s.actionsDivider)}
+          />
+        ) : null}
 
         {showSave ? (
-          <span {...stylex.props(s.saveGroup, folded && s.saveGroupFolded)}>
-            {dirtyCount > 0 && !saving ? (
-              <span data-decision-unsaved="" {...stylex.props(s.unsaved)}>
-                {`${dirtyCount} unsaved`}
-              </span>
-            ) : null}
-            <Tooltip
-              label={
-                canAutoUpdateDownstream
-                  ? "Save decisions and refresh downstream views"
-                  : "Save decisions"
+          <Tooltip
+            label={
+              canAutoUpdateDownstream
+                ? "Save decisions and refresh downstream views"
+                : "Save decisions"
+            }
+            shortcut="⌘S"
+          >
+            <Button
+              variant={reviewComplete ? "primary" : "secondary"}
+              size="xs"
+              xstyle={[s.save, phoneTouch.rail]}
+              disabled={saving}
+              aria-label={
+                dirtyCount > 0
+                  ? `${saveLabel} ${dirtyCount} unsaved ${dirtyCount === 1 ? "decision" : "decisions"}`
+                  : saveLabel
               }
-              shortcut="⌘S"
+              aria-keyshortcuts="Meta+S Control+S"
+              data-decision-save=""
+              onClick={onSave}
             >
-              <Button
-                variant={reviewComplete ? "primary" : "secondary"}
-                size="xs"
-                xstyle={phoneTouch.rail}
-                disabled={saving}
-                aria-keyshortcuts="Meta+S Control+S"
-                data-decision-save=""
-                onClick={onSave}
-              >
-                {saveLabel}
-              </Button>
-            </Tooltip>
-          </span>
+              <span aria-hidden="true" {...stylex.props(s.saveDot)} />
+              <span data-decision-save-label="">{saveLabel}</span>
+              {dirtyCount > 0 ? (
+                <span data-decision-unsaved="" {...stylex.props(s.saveCount)}>
+                  {dirtyCount}
+                </span>
+              ) : null}
+            </Button>
+          </Tooltip>
         ) : null}
       </div>
     </div>

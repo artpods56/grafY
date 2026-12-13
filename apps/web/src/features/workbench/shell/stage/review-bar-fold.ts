@@ -3,9 +3,9 @@
  *
  * The figures are the widths, in px, of what shares that one 36px row, measured
  * in the browser at the kit's `xs` step and 11px type and rounded up. The row
- * reserves room for every control the bar can show in its state (Reset, Save
- * with its unsaved count), not only the ones shown now, so approving the first
- * row does not push the bar back down a row. Up there the row filter opens in a
+ * reserves room for every control the bar can show in its state (Reset, the
+ * rule before Save, Save with a three-digit count), not only the ones shown
+ * now, so deciding the first row does not push the bar back down a row. Up there the row filter opens in a
  * popover, so typing in it never changes the row's width either.
  *
  * A filtered meter ("Verified 120") is up to 20px wider than the pending one
@@ -31,9 +31,11 @@ const READ_GAPS = 3 * 4;
 const NOTE = 22;
 const RESET = 22;
 const CANDIDATES = 44;
-const REJECT = 70;
-const APPROVE = 118;
-const SAVE = 158; // "12 unsaved" and "Save & update"
+const REJECT = 85; // "✕ Reject R"
+const APPROVE = 96; // "✓ Approve X"
+const SAVE_RULE = 9; // the rule between the row's decisions and Save
+const SAVE = 132; // "● Save & update 123", secondary
+const SAVE_COMPLETE = 134; // the same in the primary's heavier type
 const GAP = 4;
 
 export interface ReviewBarFoldInput {
@@ -72,13 +74,18 @@ export function reviewBarFoldWidth({
     (liveTool ? LIVE_TOOL : 0) +
     (openMapBeside ? OPEN_MAP_BESIDE : 0);
   if (reviewComplete) {
-    return header + BAR_FRAME + PROGRESS_COMPLETE + (canEdit ? GAP + SAVE : 0);
+    return (
+      header +
+      BAR_FRAME +
+      PROGRESS_COMPLETE +
+      (canEdit ? GAP + SAVE_COMPLETE : 0)
+    );
   }
   const read = PROGRESS + DIVIDER + SEARCH + PAGER + READ_GAPS;
   const rowTools = NOTE + (candidates ? GAP + CANDIDATES : 0);
-  // Reset, Reject, Approve and Save each sit one gap on; Save one more apart.
+  // Reset, Reject, Approve, the rule and Save each sit one gap on.
   const decide = canEdit
-    ? rowTools + RESET + REJECT + APPROVE + SAVE + 5 * GAP
+    ? rowTools + RESET + REJECT + APPROVE + SAVE_RULE + SAVE + 5 * GAP
     : rowTools;
   return header + BAR_FRAME + read + decide;
 }

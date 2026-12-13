@@ -1,5 +1,7 @@
 import type * as React from "react";
 
+import type { PaneMenuItem } from "../../presentation/chrome-types";
+
 export type TableReviewRowStatus = "pending" | "verified" | "rejected" | "auto";
 
 export interface TableReviewRowOverlay {
@@ -26,6 +28,8 @@ export interface TableReviewOverlay {
   /** The pane width from which `subHeader` folds into the pane header. */
   readonly subHeaderFoldWidth?: number;
   readonly extraHeaderTools?: React.ReactNode;
+  /** Review settings for the pane's `⋯` menu, such as auto-advance. */
+  readonly menuItems?: readonly PaneMenuItem[];
   readonly banners?: React.ReactNode;
   readonly emptyMessage?: string;
   readonly onShowAll?: () => void;

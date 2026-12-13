@@ -13,6 +13,7 @@ import {
 import { IconButton } from "@/components/ui/button";
 import {
   Menu,
+  MenuCheckboxItem,
   MenuContent,
   MenuItem,
   MenuSeparator,
@@ -92,18 +93,31 @@ export function paneWindowControls(
             <MoreHorizontal size={14} aria-hidden="true" />
           </MenuTrigger>
           <MenuContent align="end">
-            {menuItems.map((item) => (
-              <MenuItem
-                key={item.id}
-                icon={item.icon}
-                title={item.description}
-                disabled={item.disabled}
-                data-pane-menu-item={item.id}
-                onClick={item.onSelect}
-              >
-                {item.label}
-              </MenuItem>
-            ))}
+            {menuItems.map((item) =>
+              item.checked === undefined ? (
+                <MenuItem
+                  key={item.id}
+                  icon={item.icon}
+                  title={item.description}
+                  disabled={item.disabled}
+                  data-pane-menu-item={item.id}
+                  onClick={item.onSelect}
+                >
+                  {item.label}
+                </MenuItem>
+              ) : (
+                <MenuCheckboxItem
+                  key={item.id}
+                  checked={item.checked}
+                  title={item.description}
+                  disabled={item.disabled}
+                  data-pane-menu-item={item.id}
+                  onCheckedChange={item.onSelect}
+                >
+                  {item.label}
+                </MenuCheckboxItem>
+              ),
+            )}
             {menuItems.length > 0 && (hasSplit || onClose) ? (
               <MenuSeparator />
             ) : null}

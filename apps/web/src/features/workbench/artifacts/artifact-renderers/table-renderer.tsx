@@ -602,6 +602,7 @@ function TableArtifactRendererState({
     return {
       subHeader: review?.subHeader,
       subHeaderFoldWidth: review?.subHeaderFoldWidth,
+      menuItems: review?.menuItems,
       headerTools: (
         <>
           {review?.extraHeaderTools}
@@ -724,6 +725,7 @@ function TableArtifactRendererState({
     pageSize,
     requestedCellView,
     review?.extraHeaderTools,
+    review?.menuItems,
     review?.subHeader,
     review?.subHeaderFoldWidth,
     selectedCell,

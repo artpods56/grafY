@@ -394,7 +394,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     expect(bar?.getAttribute("data-placement")).toBe("header");
     // No second row between the pane header and the column headers.
     expect(container.querySelector("[data-pane-slot='sub-header']")).toBeNull();
-    expect(bar?.querySelector("[data-decision-approve-next]")).not.toBeNull();
+    expect(bar?.querySelector("[data-decision-approve]")).not.toBeNull();
     expect(bar?.querySelector("[data-decision-reject]")).not.toBeNull();
 
     await press(window, { key: "j" });
@@ -403,7 +403,7 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
 
   it("keeps the review bar on its own row in a narrow pane", async () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-      width: 900,
+      width: 860,
     } as DOMRect);
     mockArtifacts();
     const { container } = mount();
@@ -497,10 +497,10 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
 
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
-    ).toBe("1 unsaved");
-    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
-      "Save",
-    );
+    ).toBe("1");
+    expect(
+      container.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Save");
   });
 
   it("reports unsaved decisions to the frame, and none once it closes", async () => {
@@ -529,9 +529,60 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     expect(positionLabel(container)).toBe("1 / 1");
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
-    ).toBe("1 unsaved");
-    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
-      "Save",
+    ).toBe("1");
+    expect(
+      container.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Save");
+  });
+
+  it("rejects the row in hand with R, and leaves R typed into a field alone", async () => {
+    mockArtifacts();
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+
+    const field = document.createElement("input");
+    document.body.append(field);
+    await press(field, { key: "r" });
+    expect(tableRows(container)).toHaveLength(2);
+    expect(container.querySelector("[data-decision-save]")).toBeNull();
+
+    await press(window, { key: "r" });
+    await settle(() => tableRows(container).length === 1);
+    expect(positionLabel(container)).toBe("1 / 1");
+    expect(
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("1");
+  });
+
+  it("keeps auto-advance as a checked setting in the pane menu", async () => {
+    mockArtifacts();
+    const { container } = mount();
+    await settle(() => tableRows(container).length === 2);
+
+    const openMenu = async () => {
+      const trigger =
+        container.querySelector<HTMLButtonElement>("[data-pane-menu]");
+      await React.act(async () => trigger?.click());
+      return document.querySelector<HTMLElement>(
+        "[data-pane-menu-item='review-auto-advance']",
+      );
+    };
+    // One menu: the setting sits with Split and Close, not in a second ⋯.
+    expect(container.querySelectorAll("[data-pane-menu]")).toHaveLength(1);
+    const item = await openMenu();
+    expect(item?.textContent).toBe("Advance to next row after decision");
+    expect(
+      document.querySelector("[data-pane-menu-item='close']"),
+    ).not.toBeNull();
+    expect(item?.getAttribute("role")).toBe("menuitemcheckbox");
+    expect(item?.getAttribute("aria-checked")).toBe("true");
+
+    await React.act(async () => item?.click());
+    await settle(
+      () =>
+        document
+          .querySelector("[data-pane-menu-item='review-auto-advance']")
+          ?.getAttribute("aria-checked") === "false",
     );
   });
 
@@ -545,10 +596,10 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     await press(window, { key: "x" });
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
-    ).toBe("1 unsaved");
-    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
-      "Save & update",
-    );
+    ).toBe("1");
+    expect(
+      container.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Save & update");
 
     await press(window, { key: "s", metaKey: true });
     await settle(() => commitCommands.mock.calls.length > 0);
@@ -841,10 +892,10 @@ describe("DecisionQueueBridge lookup", () => {
     await click(container, "Use first match");
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
-    ).toBe("1 unsaved");
-    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
-      "Save",
-    );
+    ).toBe("1");
+    expect(
+      container.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Save");
     expect(container.querySelector("[data-live-tool-bar]")).toBeNull();
   });
 
@@ -965,7 +1016,7 @@ describe("DecisionQueueBridge pinned live tool", () => {
     });
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
-    ).toBe("1 unsaved");
+    ).toBe("1");
     expect(
       container
         .querySelector("[data-candidate-row='g1']")

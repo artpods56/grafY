@@ -75,7 +75,7 @@ function barProps(
     dirtyCount: 0,
     saving: false,
     onSave: vi.fn(),
-    onApproveAndNext: vi.fn(),
+    onApprove: vi.fn(),
     onReject: vi.fn(),
     onSetNote: vi.fn(),
     onPickCandidate: vi.fn(),
@@ -286,17 +286,17 @@ describe("TableReviewBar", () => {
     expect(
       container.querySelector("[data-decision-position]")?.textContent,
     ).toBe("1 / 3");
-    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
-      "Save & update",
-    );
+    expect(
+      container.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Save & update");
     // Approve only changes the draft: the count of what Save would keep says so.
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
-    ).toBe("2 unsaved");
+    ).toBe("2");
 
     React.act(() => {
       container
-        .querySelector<HTMLButtonElement>("[data-decision-approve-next]")
+        .querySelector<HTMLButtonElement>("[data-decision-approve]")
         ?.click();
       container
         .querySelector<HTMLButtonElement>("[data-decision-reject]")
@@ -306,7 +306,7 @@ describe("TableReviewBar", () => {
         ?.click();
     });
 
-    expect(props.onApproveAndNext).toHaveBeenCalledTimes(1);
+    expect(props.onApprove).toHaveBeenCalledTimes(1);
     expect(props.onReject).toHaveBeenCalledTimes(1);
     expect(props.onSave).toHaveBeenCalledTimes(1);
   });
@@ -321,9 +321,9 @@ describe("TableReviewBar", () => {
     const saving = mount(
       <TableReviewBar {...barProps({ dirtyCount: 0, saving: true })} />,
     );
-    expect(saving.querySelector("[data-decision-save]")?.textContent).toBe(
-      "Saving…",
-    );
+    expect(
+      saving.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Saving…");
   });
 
   it("swaps the per-row tools for a summary once every row is decided", () => {
@@ -348,16 +348,16 @@ describe("TableReviewBar", () => {
     expect(
       container.querySelector("[data-decision-progress-label]")?.textContent,
     ).toBe("Complete");
-    expect(container.querySelector("[data-decision-approve-next]")).toBeNull();
+    expect(container.querySelector("[data-decision-approve]")).toBeNull();
     expect(container.querySelector("[data-decision-reject]")).toBeNull();
     expect(container.querySelector("[data-decision-position]")).toBeNull();
     expect(container.querySelector("[data-decision-search-toggle]")).toBeNull();
-    expect(container.querySelector("[data-decision-save]")?.textContent).toBe(
-      "Save",
-    );
+    expect(
+      container.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Save");
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
-    ).toBe("3 unsaved");
+    ).toBe("3");
   });
 
   it("hides the pager while the filter shows no rows", () => {
@@ -464,26 +464,33 @@ describe("TableReviewBar", () => {
       "Reset: set this row back to pending",
     );
     expect(reset?.textContent).toBe("");
-    // Approve & next stays the one primary button, beside Reject and Save.
+    // Approve stays the one primary button, beside Reject and Save, each
+    // decision with its key as quiet text.
     expect(
-      container.querySelector("[data-decision-approve-next]")?.textContent,
-    ).toBe("Approve & next");
-    expect(container.querySelector("[data-decision-reject]")).not.toBeNull();
+      container.querySelector("[data-decision-approve]")?.textContent,
+    ).toBe("ApproveX");
+    expect(container.querySelector("[data-decision-reject]")?.textContent).toBe(
+      "RejectR",
+    );
+    // The rule parts the row loop from the session's Save.
+    expect(
+      container.querySelector("[data-decision-actions-divider]"),
+    ).not.toBeNull();
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
-    ).toBe("2 unsaved");
+    ).toBe("2");
 
     React.act(() => {
       reset?.click();
       container
-        .querySelector<HTMLButtonElement>("[data-decision-approve-next]")
+        .querySelector<HTMLButtonElement>("[data-decision-approve]")
         ?.click();
       container
         .querySelector<HTMLButtonElement>("[data-decision-save]")
         ?.click();
     });
     expect(props.onRevert).toHaveBeenCalledTimes(1);
-    expect(props.onApproveAndNext).toHaveBeenCalledTimes(1);
+    expect(props.onApprove).toHaveBeenCalledTimes(1);
     expect(props.onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -536,10 +543,58 @@ describe("TableReviewBar", () => {
     const summary = container.querySelector("[data-decision-complete]");
     expect(summary?.textContent).toContain("Review complete");
     expect(summary?.textContent).toContain("5 verified");
-    expect(container.querySelector("[data-decision-approve-next]")).toBeNull();
+    expect(container.querySelector("[data-decision-approve]")).toBeNull();
     // With nothing left to decide, Save is the primary action.
     const save = container.querySelector("[data-decision-save]");
-    expect(save?.textContent).toBe("Save");
+    // It wears another weight than the secondary Save beside Approve.
+    const during = mount(
+      <PaneSubHeaderPlacementContext.Provider value="header">
+        <TableReviewBar {...barProps({ dirtyCount: 1 })} />
+      </PaneSubHeaderPlacementContext.Provider>,
+    );
+    expect(save?.className).not.toBe(
+      during.querySelector("[data-decision-save]")?.className,
+    );
+    expect(
+      container.querySelector("[data-decision-save-label]")?.textContent,
+    ).toBe("Save");
+    // No row tools left, so no rule before Save.
+    expect(
+      container.querySelector("[data-decision-actions-divider]"),
+    ).toBeNull();
+  });
+
+  it("makes Approve and Reject a symmetric pair with keys, and one Save with its count", () => {
+    const container = mount(
+      <TableReviewBar
+        {...barProps({ dirtyCount: 12, canAutoUpdateDownstream: true })}
+      />,
+    );
+    const approve = container.querySelector("[data-decision-approve]");
+    const reject = container.querySelector("[data-decision-reject]");
+    expect(approve?.getAttribute("aria-keyshortcuts")).toBe("X");
+    expect(reject?.getAttribute("aria-keyshortcuts")).toBe("R");
+    expect(approve?.textContent).toBe("ApproveX");
+    expect(reject?.textContent).toBe("RejectR");
+
+    // One button: the label and the count inside it, no loose "12 unsaved".
+    const save = container.querySelector("[data-decision-save]");
+    expect(save?.textContent).toBe("Save & update12");
+    expect(save?.getAttribute("aria-label")).toBe(
+      "Save & update 12 unsaved decisions",
+    );
+    expect(container.textContent).not.toContain("unsaved");
+
+    // A phone has no keys to press: the hints go.
+    const phone = mount(
+      <TableReviewBar {...barProps({ compact: true, dirtyCount: 1 })} />,
+    );
+    expect(phone.querySelector("[data-decision-approve]")?.textContent).toBe(
+      "Approve",
+    );
+    expect(phone.querySelector("[data-decision-reject]")?.textContent).toBe(
+      "Reject",
+    );
   });
 
   it("renders banners for save error, conflict, new data, and orphans", () => {

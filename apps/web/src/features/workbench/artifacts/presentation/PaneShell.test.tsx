@@ -365,3 +365,59 @@ describe("PaneShell sub-header fold", () => {
     ).toBe("Review barNotice");
   });
 });
+
+describe("PaneShell menu", () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  function Publisher({ slots }: { slots: PaneChromeSlots }) {
+    usePaneChrome(slots);
+    return <p>Rows</p>;
+  }
+
+  it("draws a checked setting as a checkbox item that flips on select", async () => {
+    const onSelect = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await React.act(async () => {
+      root.render(
+        <PaneShell
+          ariaLabel="Review"
+          headerLeading={<span>Review seats</span>}
+          onClose={noop}
+        >
+          <Publisher
+            slots={{
+              menuItems: [
+                {
+                  id: "advance",
+                  label: "Advance to next row after decision",
+                  checked: true,
+                  onSelect,
+                },
+                { id: "add-step", label: "Add a step", onSelect: noop },
+              ],
+            }}
+          />
+        </PaneShell>,
+      );
+    });
+    const trigger =
+      container.querySelector<HTMLButtonElement>("[data-pane-menu]");
+    await React.act(async () => trigger?.click());
+
+    const setting = document.querySelector("[data-pane-menu-item='advance']");
+    expect(setting?.getAttribute("role")).toBe("menuitemcheckbox");
+    expect(setting?.getAttribute("aria-checked")).toBe("true");
+    const action = document.querySelector("[data-pane-menu-item='add-step']");
+    expect(action?.getAttribute("role")).toBe("menuitem");
+
+    await React.act(async () => (setting as HTMLElement).click());
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    await React.act(async () => root.unmount());
+  });
+});

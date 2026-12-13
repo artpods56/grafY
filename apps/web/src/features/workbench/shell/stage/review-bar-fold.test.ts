@@ -26,6 +26,13 @@ describe("reviewBarFoldWidth", () => {
     expect(width).toBeGreaterThan(720);
   });
 
+  it("folds an active review into a 920px pane, Save with its count and all", () => {
+    expect(reviewBarFoldWidth(reviewing)).toBeLessThanOrEqual(920);
+    expect(
+      reviewBarFoldWidth({ ...reviewing, reviewComplete: true }),
+    ).toBeLessThanOrEqual(920);
+  });
+
   it("needs only the meter and Save once every row is decided", () => {
     const active = reviewBarFoldWidth(reviewing) ?? 0;
     const complete = reviewBarFoldWidth({ ...reviewing, reviewComplete: true });

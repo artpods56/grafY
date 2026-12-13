@@ -31,6 +31,8 @@ import {
 import type { PinnedToolRecord } from "../../artifacts/presentation/pinned-live-tool-reducer";
 import { usePinnedLiveTool } from "../../artifacts/presentation/usePinnedLiveTool";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
+import type { PaneMenuItem } from "../../artifacts/presentation/chrome-types";
+import type { PaneWindowControlActions } from "../../artifacts/presentation/pane-window-controls";
 import {
   LiveToolResultBar,
   LiveToolRunnerMenu,
@@ -495,7 +497,10 @@ export function DecisionQueueBridge({
   });
   const {
     activeItem,
-    approveAndNext,
+    approve,
+    reject,
+    autoAdvance,
+    setAutoAdvance,
     dirtyCount,
     saveAll,
     selectKey,
@@ -537,7 +542,8 @@ export function DecisionQueueBridge({
       const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (key === "j") selectNext();
       else if (key === "k") selectPrev();
-      else if (key === "x" && canEdit && hasActiveItem) approveAndNext();
+      else if (key === "x" && canEdit && hasActiveItem) approve();
+      else if (key === "r" && canEdit && hasActiveItem) reject();
       else if (key === "v") setToolMode("select");
       else if (key === "m") setToolMode("move-pin");
       else if (key === "p") setToolMode("drop-pin");
@@ -551,10 +557,11 @@ export function DecisionQueueBridge({
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [
-    approveAndNext,
+    approve,
     canEdit,
     dirtyCount,
     hasActiveItem,
+    reject,
     saveAll,
     selectNext,
     selectPrev,
@@ -966,6 +973,24 @@ export function DecisionQueueBridge({
       </div>
     ) : null;
 
+  // A setting kept in the `⋯` menu, so the header carries no extra control.
+  const reviewMenuItems = React.useMemo<readonly PaneMenuItem[] | undefined>(
+    () =>
+      canEdit
+        ? [
+            {
+              id: "review-auto-advance",
+              label: "Advance to next row after decision",
+              description:
+                "Approve and Reject move on to the next row in the queue",
+              checked: autoAdvance,
+              onSelect: () => setAutoAdvance(!autoAdvance),
+            },
+          ]
+        : undefined,
+    [autoAdvance, canEdit, setAutoAdvance],
+  );
+
   const reviewBar = (
     <TableReviewBar
       compact={compact}
@@ -984,8 +1009,9 @@ export function DecisionQueueBridge({
       saving={session.saving}
       canAutoUpdateDownstream={canAutoUpdateDownstream}
       onSave={() => void saveAll()}
-      onApproveAndNext={approveAndNext}
-      onReject={session.rejectItem}
+      autoAdvance={autoAdvance}
+      onApprove={approve}
+      onReject={reject}
       onSetNote={session.setNote}
       onPickCandidate={(candidate: DecisionQueueCandidate) =>
         session.pickCandidate(candidate.id)
@@ -1016,6 +1042,7 @@ export function DecisionQueueBridge({
         liveTool: lookupTools.length > 0 || runningLookup !== null,
       }) ?? undefined,
     extraHeaderTools,
+    menuItems: reviewMenuItems,
     banners: paneBanners,
     emptyMessage: emptyFilterMessage(session.filter, session.searchQuery),
     onShowAll:
@@ -1034,7 +1061,7 @@ export function DecisionQueueBridge({
   const renderDecisionQueueSlot = (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
-    windowControls: React.ReactNode,
+    windowControls: PaneWindowControlActions,
   ) => (
     <PaneShell
       ariaLabel={nodeTitle}
@@ -1047,7 +1074,7 @@ export function DecisionQueueBridge({
       active={meta.isActive && meta.paneCount > 1}
       onHeaderDragStart={meta.onHeaderDragStart}
       headerLeading={<span {...stylex.props(s.title)}>{nodeTitle}</span>}
-      headerActions={windowControls}
+      {...windowControls}
     >
       {missingNoTable ? (
         <div data-decision-unconfigured="" {...stylex.props(s.notice)}>
