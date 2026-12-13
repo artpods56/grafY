@@ -53,6 +53,54 @@ export const s = stylex.create({
     gap: "2px",
     textAlign: "left",
   },
+  /**
+   * The record-versus-candidates key, top left over the tiles. Plain type on a
+   * quiet plate: it explains the pins without competing with them.
+   */
+  lookupLegend: {
+    position: "absolute",
+    top: tokens.space2,
+    left: tokens.space2,
+    zIndex: 2,
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space3,
+    paddingBlock: "3px",
+    paddingInline: tokens.space2,
+    borderRadius: tokens.radiusSm,
+    backgroundColor: tokens.colorSurface,
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: 1.3,
+    pointerEvents: "none",
+  },
+  lookupLegendItem: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    whiteSpace: "nowrap",
+  },
+  lookupLegendRecord: {
+    width: "9px",
+    height: "9px",
+    borderRadius: "50%",
+    backgroundColor: tokens.colorLinked,
+  },
+  lookupLegendCandidate: {
+    display: "inline-grid",
+    placeItems: "center",
+    width: "13px",
+    height: "13px",
+    boxSizing: "border-box",
+    borderRadius: "50%",
+    borderWidth: "1.5px",
+    borderStyle: "solid",
+    borderColor: tokens.colorInfo,
+    color: tokens.colorInfo,
+    fontSize: "8px",
+    fontWeight: 700,
+    lineHeight: 1,
+  },
   /** Positions the floating control pill over the map tiles. */
   mapControls: {
     position: "absolute",

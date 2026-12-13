@@ -46,6 +46,10 @@ import type {
 } from "../../artifacts/presentation/selection-tools";
 import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
 import type { PaneLiveToolHost } from "../../artifacts/presentation/types";
+import {
+  LiveToolCandidatesPane,
+  type LiveToolPaneModel,
+} from "./LiveToolCandidatesPane";
 import type { PaneChromeSlots } from "../../artifacts/presentation/chrome-types";
 import {
   useInstanceOutputs,
@@ -267,6 +271,12 @@ export interface StagePaneHostProps {
    * gets it, so the map beside the queue moves with the record in hand.
    */
   readonly mapEditOverlay?: GeoMapEditOverlay;
+  /**
+   * The pinned live tool's answer for the review's record in hand, drawn by a
+   * `live-tool` pane on the same node. Without one such a pane says what it
+   * waits for.
+   */
+  readonly liveToolPane?: LiveToolPaneModel | null;
   readonly onSplit: (
     paneId: string,
     axis: SplitAxis,
@@ -1267,14 +1277,18 @@ function NodeBody({ paneId, nodeId }: { paneId: string; nodeId: string }) {
 
 function PaneBody({
   pane,
+  title,
   active,
   mapEditOverlay,
   liveTools,
+  liveToolPane,
 }: {
   readonly pane: StagePane;
+  readonly title: string;
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
   readonly liveTools?: PaneLiveToolHost;
+  readonly liveToolPane?: LiveToolPaneModel | null;
 }) {
   const source = pane.source;
   switch (source.kind) {
@@ -1320,7 +1334,13 @@ function PaneBody({
         <PaneNotice>This pane follows the open decision queue.</PaneNotice>
       );
     case "live-tool":
-      return <PaneNotice>This pane follows the pinned live tool.</PaneNotice>;
+      return liveToolPane && liveToolPane.toolNodeId === source.nodeId ? (
+        <LiveToolCandidatesPane model={liveToolPane} />
+      ) : (
+        <PaneNotice>
+          {`${title} searches for the record in hand. Open Review decisions beside this pane to follow its records.`}
+        </PaneNotice>
+      );
     case "review-slot":
     case "flow":
     case "chooser":
@@ -1343,6 +1363,7 @@ export function StagePaneHost({
   options,
   openSources,
   mapEditOverlay,
+  liveToolPane,
   onSplit,
   onClosePane,
   onToggleMaximize,
@@ -1470,6 +1491,7 @@ export function StagePaneHost({
       meta={meta}
       options={options}
       mapEditOverlay={mapEditOverlay}
+      liveToolPane={liveToolPane}
       windowControls={windowControls}
       onSetSource={onSetSource}
     />
@@ -1671,6 +1693,7 @@ function StageDataPaneHost({
   meta,
   options,
   mapEditOverlay,
+  liveToolPane,
   windowControls,
   onSetSource,
 }: {
@@ -1678,6 +1701,7 @@ function StageDataPaneHost({
   readonly meta: SplitPaneRenderMeta;
   readonly options: readonly PaneSourceOption[];
   readonly mapEditOverlay?: GeoMapEditOverlay;
+  readonly liveToolPane?: LiveToolPaneModel | null;
   readonly windowControls: Parameters<typeof paneWindowControls>[0];
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
 }) {
@@ -1759,9 +1783,11 @@ function StageDataPaneHost({
       >
         <PaneBody
           pane={pane}
+          title={title}
           active={meta.isActive}
           mapEditOverlay={mapEditOverlay}
           liveTools={liveTools}
+          liveToolPane={liveToolPane}
         />
       </ErrorBoundary>
     </PaneShell>

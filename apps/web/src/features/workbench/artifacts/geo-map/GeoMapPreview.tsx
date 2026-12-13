@@ -42,6 +42,7 @@ import {
   EDIT_OVERLAY_SOURCE_ID,
   buildEditOverlayGeoJson,
   computeEditOverlayCameraTarget,
+  editOverlayFocusKey,
   formatEditPinStatus,
   type EditOverlayFeatureCollection,
   type GeoMapEditOverlay,
@@ -84,6 +85,9 @@ import {
   DEFAULT_LABEL_STYLE,
   FEATURE_HIT_RADIUS,
   LINKED_SELECTION_HEX,
+  LOOKUP_PIN_FILL_HEX,
+  LOOKUP_PIN_HEX,
+  LOOKUP_PIN_HOVER_HEX,
   MAP_FIT_OPTIONS,
   type SelectedGeoFeature,
 } from "./style-constants";
@@ -111,6 +115,8 @@ const [
   EDIT_DECIDED_PINS,
   EDIT_CANDIDATES,
   EDIT_CANDIDATES_LABEL,
+  EDIT_LOOKUP_PINS,
+  EDIT_LOOKUP_PINS_NUMBER,
   EDIT_ACTIVE_PIN,
 ] = EDIT_OVERLAY_LAYER_IDS;
 
@@ -158,6 +164,7 @@ const EDIT_TOOLS: readonly {
 
 const installedOverlays = new WeakSet<maplibregl.Map>();
 const boundOverlayGestures = new WeakSet<maplibregl.Map>();
+const boundLookupHover = new WeakSet<maplibregl.Map>();
 
 function hasOverlayApi(map: maplibregl.Map): boolean {
   return (
@@ -268,6 +275,30 @@ function bindActivePinDrag(
   });
 }
 
+/**
+ * Tells the overlay which numbered lookup pin is under the pointer, so its
+ * table row lights up. Only a change is reported: entering pin 2, then
+ * leaving every pin (`null`).
+ */
+function bindLookupPinHover(
+  map: maplibregl.Map,
+  readOverlay: () => GeoMapEditOverlay | undefined,
+): void {
+  if (boundLookupHover.has(map) || typeof map.on !== "function") return;
+  boundLookupHover.add(map);
+  let hovered: string | null = null;
+  const report = (candidateId: string | null) => {
+    if (candidateId === hovered) return;
+    hovered = candidateId;
+    readOverlay()?.onHoverLookupPin?.(candidateId);
+  };
+  map.on("mousemove", EDIT_LOOKUP_PINS, (event) => {
+    const raw = event.features?.[0]?.properties?.candidateId;
+    report(typeof raw === "string" && raw ? raw : null);
+  });
+  map.on("mouseleave", EDIT_LOOKUP_PINS, () => report(null));
+}
+
 const EDIT_OVERLAY_LAYERS: maplibregl.LayerSpecification[] = [
   {
     id: EDIT_RADIUS_FILL,
@@ -356,6 +387,48 @@ const EDIT_OVERLAY_LAYERS: maplibregl.LayerSpecification[] = [
     },
   },
   {
+    id: EDIT_LOOKUP_PINS,
+    type: "circle",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "lookup-candidate"],
+    paint: {
+      "circle-radius": ["case", ["==", ["get", "hovered"], true], 11, 9],
+      "circle-color": [
+        "case",
+        ["==", ["get", "selected"], true],
+        LINKED_SELECTION_HEX,
+        LOOKUP_PIN_FILL_HEX,
+      ],
+      "circle-stroke-color": [
+        "case",
+        ["==", ["get", "hovered"], true],
+        LOOKUP_PIN_HOVER_HEX,
+        LOOKUP_PIN_HEX,
+      ],
+      "circle-stroke-width": ["case", ["==", ["get", "hovered"], true], 3, 2],
+    },
+  },
+  {
+    id: EDIT_LOOKUP_PINS_NUMBER,
+    type: "symbol",
+    source: EDIT_OVERLAY_SOURCE_ID,
+    filter: ["==", ["get", "kind"], "lookup-candidate"],
+    layout: {
+      "text-field": ["coalesce", ["to-string", ["get", "number"]], ""],
+      "text-size": 10,
+      "text-allow-overlap": true,
+      "text-ignore-placement": true,
+    },
+    paint: {
+      "text-color": [
+        "case",
+        ["==", ["get", "hovered"], true],
+        LOOKUP_PIN_HOVER_HEX,
+        LOOKUP_PIN_HEX,
+      ],
+    },
+  },
+  {
     id: EDIT_ACTIVE_PIN,
     type: "circle",
     source: EDIT_OVERLAY_SOURCE_ID,
@@ -393,6 +466,7 @@ function syncMapEditOverlay(
         if (!present) map.addLayer(layer);
       }
       bindActivePinDrag(map, drag, readOverlay);
+      bindLookupPinHover(map, readOverlay);
       installedOverlays.add(map);
     }
     if (drag.current) return;
@@ -439,6 +513,38 @@ function focusMapOnEditOverlay(
     zoom,
     duration: EDIT_CAMERA_DURATION_MS,
   });
+}
+
+/**
+ * What the two kinds of pin on a review map stand for, shown only while a
+ * pinned live tool has answers on it: the record in hand, and the numbered
+ * candidates the tool found for it.
+ */
+export function LookupPinLegend({
+  sourceLabel,
+}: {
+  readonly sourceLabel: string;
+}) {
+  const source = sourceLabel.trim();
+  return (
+    <div
+      role="group"
+      aria-label="Map legend"
+      data-map-lookup-legend=""
+      {...stylex.props(s.lookupLegend)}
+    >
+      <span {...stylex.props(s.lookupLegendItem)}>
+        <span aria-hidden="true" {...stylex.props(s.lookupLegendRecord)} />
+        Record
+      </span>
+      <span {...stylex.props(s.lookupLegendItem)}>
+        <span aria-hidden="true" {...stylex.props(s.lookupLegendCandidate)}>
+          1
+        </span>
+        {source ? `${source} candidates` : "Candidates"}
+      </span>
+    </div>
+  );
 }
 
 /** MapLibre's zoom, the way the viewport bar reads a discrete scale (`z 12`). */
@@ -758,16 +864,17 @@ export function GeoMapPreview({
   }, [editOverlay, mapReady]);
 
   React.useEffect(() => {
-    if (!editOverlay?.activeKey) {
+    const focusKey = editOverlay ? editOverlayFocusKey(editOverlay) : null;
+    if (!editOverlay || focusKey === null) {
       lastFocusedKeyRef.current = null;
       return;
     }
     const map = mapRef.current;
     if (!map || !mapReady || pinDragRef.current) return;
     const focused = lastFocusedKeyRef.current;
-    if (focused?.map === map && focused.key === editOverlay.activeKey) return;
+    if (focused?.map === map && focused.key === focusKey) return;
     focusMapOnEditOverlay(map, editOverlay);
-    lastFocusedKeyRef.current = { map, key: editOverlay.activeKey };
+    lastFocusedKeyRef.current = { map, key: focusKey };
   }, [editOverlay, mapReady]);
 
   React.useEffect(() => {
@@ -948,6 +1055,8 @@ export function GeoMapPreview({
     };
     const candidateIdAt = (event: maplibregl.MapMouseEvent): string | null =>
       markerKeyAt(event, EDIT_CANDIDATES, "candidateId");
+    const lookupPinIdAt = (event: maplibregl.MapMouseEvent): string | null =>
+      markerKeyAt(event, EDIT_LOOKUP_PINS, "candidateId");
     const decidedKeyAt = (event: maplibregl.MapMouseEvent): string | null =>
       markerKeyAt(event, EDIT_DECIDED_PINS, "recordKey");
     map.on("click", (event) => {
@@ -959,6 +1068,13 @@ export function GeoMapPreview({
       }
       if (overlay?.toolMode === "move-pin") return;
       if (overlay?.toolMode === "select") {
+        if (overlay.onPickLookupPin) {
+          const lookupId = lookupPinIdAt(event);
+          if (lookupId) {
+            overlay.onPickLookupPin(lookupId);
+            return;
+          }
+        }
         if (overlay.onPickCandidate) {
           const candidateId = candidateIdAt(event);
           if (candidateId) {
@@ -1494,6 +1610,9 @@ export function GeoMapPreview({
       {/* The map's first tiles have not drawn yet: the loading shine crosses
           the body until MapLibre finishes its first render. */}
       {!mapReady && !mapError ? <PlateShine /> : null}
+      {editOverlay?.lookupPins && editOverlay.lookupPins.length > 0 ? (
+        <LookupPinLegend sourceLabel={editOverlay.lookupSourceLabel ?? ""} />
+      ) : null}
       {inPane ? null : (
         <Surface
           tone="floating"

@@ -111,6 +111,19 @@ function isDecisionStep(node: WorkflowNode): boolean {
  * read the graph in the same direction. When two steps share a title, each
  * output's detail also says what feeds the step (`features · from …`).
  */
+const PLACE_CANDIDATES_TYPE_ID = "geo.place_candidates";
+
+/**
+ * A step whose result is a `geo.place_candidates@1` answer: a place lookup a
+ * `live-tool` pane can pin, so it runs for every record the review moves to.
+ */
+export function isPlaceLookupStep(node: WorkflowNode): boolean {
+  const primary = node.data.spec.outputs[0];
+  if (!primary || portIsService(primary)) return false;
+  const type = primary.artifact_type;
+  return type?.id === PLACE_CANDIDATES_TYPE_ID && type.schema_version === 1;
+}
+
 export function stageSourceOptions(input: {
   readonly nodes: readonly WorkflowNode[];
   readonly edges: readonly WorkflowEdge[];
@@ -156,6 +169,17 @@ export function stageSourceOptions(input: {
       mark: { kind: "artifact", artifactTypeId: ref?.artifact_type ?? null },
       label: viewer.data.title?.trim() || "Card",
       source: { kind: "card", cardId: viewer.id },
+    });
+  }
+  for (const node of steps) {
+    if (!isPlaceLookupStep(node)) continue;
+    options.push({
+      id: `live-tool:${node.id}`,
+      group: "tools",
+      mark: { kind: "artifact", artifactTypeId: PLACE_CANDIDATES_TYPE_ID },
+      label: node.data.spec.title,
+      detail: "Follows the record in hand",
+      source: { kind: "live-tool", nodeId: node.id },
     });
   }
   for (const node of steps) {

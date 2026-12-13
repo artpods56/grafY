@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { LocateFixed, Map as MapIcon } from "lucide-react";
+import { ChevronDown, LocateFixed, Map as MapIcon, Rows3 } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { phoneTouch } from "@/components/ui/touch-target";
 import type { ArtifactRef } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
@@ -19,7 +20,16 @@ import {
 import type {
   GeoMapCandidatePin,
   GeoMapEditOverlay,
+  GeoMapLookupPin,
 } from "../../artifacts/geo-map/edit-overlay";
+import { artifactTypeKey } from "../../artifacts/artifact-type-key";
+import {
+  findPlaceCandidateRow,
+  placeCandidateRowsToPins,
+  type PlaceCandidateRow,
+} from "../../artifacts/presentation/place-candidates-model";
+import type { PinnedToolRecord } from "../../artifacts/presentation/pinned-live-tool-reducer";
+import { usePinnedLiveTool } from "../../artifacts/presentation/usePinnedLiveTool";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
 import {
   LiveToolResultBar,
@@ -28,6 +38,7 @@ import {
 import { useLiveToolPayload } from "../../artifacts/presentation/pane-live-tools";
 import {
   GEO_PLACE_CANDIDATES,
+  type MatchedGraphTool,
   type PaneSelection,
   type PaneToolResultPreview,
 } from "../../artifacts/presentation/selection-tools";
@@ -42,6 +53,7 @@ import type {
   DecisionQueueConfig,
   DecisionQueueItem,
 } from "./decision-queue-model";
+import type { LiveToolPaneModel } from "./LiveToolCandidatesPane";
 import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import { StageHost } from "./StageHost";
@@ -62,6 +74,7 @@ import { reviewBarFoldWidth } from "./review-bar-fold";
 import {
   useDecisionQueueSession,
   type DecisionOriginInput,
+  type FoundCandidate,
 } from "./useDecisionQueueSession";
 
 const s = stylex.create({
@@ -238,6 +251,78 @@ export function withLiveLookupPins(
   };
 }
 
+const PLACE_CANDIDATES_KEY = artifactTypeKey(GEO_PLACE_CANDIDATES);
+
+/** Matched tools whose answer is a place-candidates table a pane can follow. */
+export function followableLookupTools(
+  tools: readonly MatchedGraphTool[],
+): MatchedGraphTool[] {
+  return tools.filter(
+    (tool) => tool.binding.primaryOutputTypeKey === PLACE_CANDIDATES_KEY,
+  );
+}
+
+/** The node the Stage's `live-tool` pane pins, if one is open. */
+export function pinnedLiveToolNodeId(view: StageView): string | null {
+  for (const pane of Object.values(view.panes)) {
+    if (pane.source.kind === "live-tool") return pane.source.nodeId;
+  }
+  return null;
+}
+
+/**
+ * The record a pinned lookup searches for: the queue item's name and the pin
+ * its source row carries. Not the pin as it stands now: choosing a candidate
+ * moves that pin, and a new search then would reshuffle the very table the
+ * person just chose from. The signature is the selection's identity, so a
+ * re-render costs no second call.
+ */
+export function pinnedToolRecordFor(
+  item: Pick<DecisionQueueItem, "key" | "title" | "originalPin"> | null,
+): PinnedToolRecord | null {
+  if (!item) return null;
+  const name = item.title.trim();
+  if (name.length === 0) return null;
+  const pin = item.originalPin;
+  const near =
+    pin && Number.isFinite(pin.lon) && Number.isFinite(pin.lat)
+      ? { lon: pin.lon, lat: pin.lat }
+      : null;
+  return {
+    key: item.key,
+    label: name,
+    selection: { kind: "geo-query", name, near },
+    signature: `${name}\u0000${near ? `${near.lon},${near.lat}` : ""}`,
+  };
+}
+
+/**
+ * The pinned tool's rows as map pins, numbered as in the table, with the
+ * chosen and the hovered one marked.
+ */
+export function lookupPinsFor(
+  rows: readonly PlaceCandidateRow[],
+  chosenId: string | null,
+  hoveredId: string | null,
+): GeoMapLookupPin[] {
+  return placeCandidateRowsToPins(rows).map((pin) => ({
+    ...pin,
+    selected: pin.id === chosenId,
+    hovered: pin.id === hoveredId,
+  }));
+}
+
+function foundCandidate(row: PlaceCandidateRow): FoundCandidate {
+  return {
+    id: row.id,
+    label: row.label,
+    source: row.source,
+    lon: row.lon,
+    lat: row.lat,
+    distanceKm: row.distanceKm,
+  };
+}
+
 function reviewRowStatus(item: DecisionQueueItem): TableReviewRowStatus {
   if (item.decision?.status === "rejected") return "rejected";
   if (item.decision) return "verified";
@@ -297,6 +382,59 @@ function emptyFilterMessage(filter: string, searchQuery: string): string {
     default:
       return "This table has no rows.";
   }
+}
+
+/**
+ * Opens a place lookup as a pane that searches every record the review moves
+ * to: one button for one lookup, a short menu for several.
+ */
+export function FollowInPaneControl({
+  tools,
+  onFollow,
+}: {
+  readonly tools: readonly MatchedGraphTool[];
+  readonly onFollow: (tool: MatchedGraphTool) => void;
+}) {
+  const [only] = tools;
+  if (!only) return null;
+  if (tools.length === 1) {
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        title={`Search ${only.title} for every record, in a pane below`}
+        data-live-tool-follow={only.nodeId}
+        onClick={() => onFollow(only)}
+      >
+        <Rows3 size={13} aria-hidden="true" />
+        Follow in pane
+      </Button>
+    );
+  }
+  return (
+    <Menu>
+      <MenuTrigger
+        data-live-tool-follow=""
+        render={<Button variant="ghost" size="xs" />}
+      >
+        <Rows3 size={13} aria-hidden="true" />
+        Follow in pane
+        <ChevronDown size={12} aria-hidden="true" />
+      </MenuTrigger>
+      <MenuContent align="end" aria-label="Follow in pane">
+        {tools.map((tool) => (
+          <MenuItem
+            key={tool.nodeId}
+            hint={tool.engineLabel ?? undefined}
+            data-live-tool-follow={tool.nodeId}
+            onClick={() => onFollow(tool)}
+          >
+            {tool.title}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
 }
 
 /**
@@ -537,16 +675,116 @@ export function DecisionQueueBridge({
     }));
   }, [lookupPayload, lookupResult]);
 
-  const mapEditOverlay = React.useMemo(
-    () =>
-      editOverlay
-        ? withLiveLookupPins(editOverlay, livePins, (pin) => {
-            moveOrDropPin(pin.lon, pin.lat);
-            dismissLookup();
-          })
-        : undefined,
-    [dismissLookup, editOverlay, livePins, moveOrDropPin],
+  // --- The live tool pinned to a pane: it follows the record in hand -------
+  const pinnedToolNodeId = pinnedLiveToolNodeId(stageView);
+  const pinnedRecord = React.useMemo(
+    () => pinnedToolRecordFor(activeItem),
+    [activeItem],
   );
+  const pinnedTool = usePinnedLiveTool({
+    workspaceId,
+    graph: liveGraph ?? null,
+    toolNodeId: pinnedToolNodeId,
+    record: pinnedRecord,
+  });
+  const { rows: pinnedRows, hoverCandidate } = pinnedTool;
+  const hoveredCandidateId = pinnedTool.state.hoveredCandidateId;
+  const chosenCandidateId = activeItem?.decision?.pickedCandidate ?? null;
+  const { pickFoundCandidate } = session;
+  const chooseRow = React.useCallback(
+    (row: PlaceCandidateRow) => pickFoundCandidate(foundCandidate(row)),
+    [pickFoundCandidate],
+  );
+  const pinnedToolTitle = React.useMemo(() => {
+    if (!pinnedToolNodeId) return "";
+    const node = liveGraph?.nodes.find((item) => item.id === pinnedToolNodeId);
+    return node?.data.spec.title.trim() || "Live tool";
+  }, [liveGraph?.nodes, pinnedToolNodeId]);
+
+  const liveToolPane = React.useMemo<LiveToolPaneModel | null>(() => {
+    if (!pinnedToolNodeId) return null;
+    let idleMessage = `Select a record to search ${pinnedToolTitle}.`;
+    if (!liveGraph) {
+      idleMessage = `Open the Graph that holds ${pinnedToolTitle} to search it.`;
+    } else if (activeItem && !pinnedRecord) {
+      idleMessage = `${activeItem.key} has no name to search ${pinnedToolTitle} for.`;
+    }
+    return {
+      toolNodeId: pinnedToolNodeId,
+      toolTitle: pinnedToolTitle,
+      phase: pinnedTool.state.phase,
+      statusLine: pinnedTool.statusLine,
+      rows: pinnedRows,
+      chosenCandidateId,
+      hoveredCandidateId,
+      canChoose: canEdit,
+      idleMessage,
+      onChoose: chooseRow,
+      onHover: hoverCandidate,
+      onRetry: pinnedTool.retry,
+    };
+  }, [
+    activeItem,
+    canEdit,
+    chooseRow,
+    chosenCandidateId,
+    hoverCandidate,
+    hoveredCandidateId,
+    liveGraph,
+    pinnedRecord,
+    pinnedRows,
+    pinnedTool.retry,
+    pinnedTool.state.phase,
+    pinnedTool.statusLine,
+    pinnedToolNodeId,
+    pinnedToolTitle,
+  ]);
+
+  const pinnedSourceLabel = pinnedTool.sourceLabel || pinnedToolTitle;
+  const mapEditOverlay = React.useMemo(() => {
+    if (!editOverlay) return undefined;
+    const withManualPins = withLiveLookupPins(editOverlay, livePins, (pin) => {
+      moveOrDropPin(pin.lon, pin.lat);
+      dismissLookup();
+    });
+    if (pinnedRows.length === 0) return withManualPins;
+    return {
+      ...withManualPins,
+      lookupPins: lookupPinsFor(
+        pinnedRows,
+        chosenCandidateId,
+        hoveredCandidateId,
+      ),
+      lookupSourceLabel: pinnedSourceLabel,
+      onPickLookupPin: canEdit
+        ? (candidateId: string) => {
+            const row = findPlaceCandidateRow(pinnedRows, candidateId);
+            if (row) chooseRow(row);
+          }
+        : undefined,
+      onHoverLookupPin: hoverCandidate,
+    };
+  }, [
+    canEdit,
+    chooseRow,
+    chosenCandidateId,
+    dismissLookup,
+    editOverlay,
+    hoverCandidate,
+    hoveredCandidateId,
+    livePins,
+    moveOrDropPin,
+    pinnedRows,
+    pinnedSourceLabel,
+  ]);
+
+  // A place lookup the record can run, offered as a pane that follows it.
+  const followTools = React.useMemo(
+    () => (pinnedToolNodeId ? [] : followableLookupTools(lookupTools)),
+    [lookupTools, pinnedToolNodeId],
+  );
+  const followInPane = (tool: MatchedGraphTool) =>
+    onSplitPane(queuePaneId, "col", { kind: "live-tool", nodeId: tool.nodeId });
 
   const lookupPreview = React.useMemo<PaneToolResultPreview | null>(() => {
     const primaryRef = lookupResult?.primaryRef;
@@ -671,6 +909,7 @@ export function DecisionQueueBridge({
         }}
         onCancel={cancelLookup}
       />
+      <FollowInPaneControl tools={followTools} onFollow={followInPane} />
       {onShowOnCanvas ? (
         <IconButton
           label="Show on canvas"
@@ -860,6 +1099,7 @@ export function DecisionQueueBridge({
           options={options}
           openSources={openSources}
           mapEditOverlay={mapEditOverlay}
+          liveToolPane={liveToolPane}
           onSplit={onSplitPane}
           onClosePane={onClosePane}
           onToggleMaximize={onToggleMaximize}

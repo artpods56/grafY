@@ -4,11 +4,13 @@ import {
   buildEditOverlayGeoJson,
   computeEditOverlayCameraTarget,
   EDIT_OVERLAY_LAYER_IDS,
+  editOverlayFocusKey,
   formatEditPinStatus,
   geodesicCirclePolygon,
   haversineKm,
   type GeoMapDecidedPin,
   type GeoMapEditOverlay,
+  type GeoMapLookupPin,
 } from "./edit-overlay";
 
 const EARTH_RADIUS_KM = 6371.0088;
@@ -47,6 +49,8 @@ describe("EDIT_OVERLAY_LAYER_IDS", () => {
       "grafy-edit-decided-pins",
       "grafy-edit-candidates",
       "grafy-edit-candidates-label",
+      "grafy-edit-lookup-pins",
+      "grafy-edit-lookup-pins-number",
       "grafy-edit-active-pin",
     ]);
   });
@@ -330,5 +334,97 @@ describe("formatEditPinStatus", () => {
     );
     expect(formatEditPinStatus(active, active)).toBe("53.95070, 30.62620");
     expect(formatEditPinStatus(null, original)).toBe("");
+  });
+});
+
+describe("lookup pins", () => {
+  const lookupPins: readonly GeoMapLookupPin[] = [
+    {
+      id: "geonames:1",
+      label: "Gorodishche",
+      source: "GeoNames",
+      lon: 30.4,
+      lat: 53.8,
+      distanceKm: 3.2,
+      number: "1",
+    },
+    {
+      id: "geonames:2",
+      label: "Gorodok",
+      source: "GeoNames",
+      lon: 30.9,
+      lat: 54.1,
+      distanceKm: null,
+      number: "2",
+      selected: true,
+      hovered: true,
+    },
+    {
+      id: "broken",
+      label: "Nowhere",
+      source: "GeoNames",
+      lon: Number.NaN,
+      lat: 54,
+      number: "3",
+    },
+  ];
+
+  it("draws each finite lookup pin as its own numbered kind", () => {
+    const features = buildEditOverlayGeoJson(
+      overlay({ candidates: [], radiusKm: null, lookupPins }),
+    ).features.filter(
+      (feature) => feature.properties.kind === "lookup-candidate",
+    );
+    expect(features.map((feature) => feature.properties)).toEqual([
+      {
+        kind: "lookup-candidate",
+        candidateId: "geonames:1",
+        number: "1",
+        label: "Gorodishche",
+        source: "GeoNames",
+        selected: false,
+        hovered: false,
+        distanceKm: 3.2,
+      },
+      expect.objectContaining({
+        candidateId: "geonames:2",
+        number: "2",
+        selected: true,
+        hovered: true,
+      }),
+    ]);
+    // With no distance of its own, the pin's distance is measured from the pin in hand.
+    expect(features[1]?.properties.distanceKm).toBeGreaterThan(0);
+  });
+
+  it("keeps lookup pins apart from the table's own candidates", () => {
+    const kinds = buildEditOverlayGeoJson(overlay({ lookupPins })).features.map(
+      (feature) => feature.properties.kind,
+    );
+    expect(kinds.filter((kind) => kind === "candidate")).toHaveLength(1);
+    expect(kinds.filter((kind) => kind === "lookup-candidate")).toHaveLength(2);
+    // The pin in hand is still drawn last, over every candidate.
+    expect(kinds.at(-1)).toBe("active-pin");
+  });
+
+  it("frames lookup pins with the pin in hand", () => {
+    const target = computeEditOverlayCameraTarget(
+      overlay({ candidates: [], radiusKm: null, lookupPins }),
+    );
+    expect(target?.kind).toBe("bounds");
+    if (target?.kind !== "bounds") return;
+    expect(target.bounds[1][0]).toBeCloseTo(30.9);
+    expect(target.bounds[1][1]).toBeCloseTo(54.1);
+  });
+
+  it("refocuses when an answer arrives, not on a hover or a pick", () => {
+    const base = overlay({ lookupPins: [] });
+    const answered = overlay({ lookupPins });
+    const hovered = overlay({
+      lookupPins: lookupPins.map((pin) => ({ ...pin, hovered: !pin.hovered })),
+    });
+    expect(editOverlayFocusKey(base)).not.toBe(editOverlayFocusKey(answered));
+    expect(editOverlayFocusKey(hovered)).toBe(editOverlayFocusKey(answered));
+    expect(editOverlayFocusKey(overlay({ activeKey: null }))).toBeNull();
   });
 });

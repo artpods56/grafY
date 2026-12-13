@@ -19,7 +19,15 @@ import type {
   GeoMapEditOverlay,
 } from "../../artifacts/geo-map/edit-overlay";
 
-import { DecisionQueueBridge, withLiveLookupPins } from "./DecisionQueueBridge";
+import {
+  DecisionQueueBridge,
+  followableLookupTools,
+  lookupPinsFor,
+  pinnedLiveToolNodeId,
+  pinnedToolRecordFor,
+  withLiveLookupPins,
+} from "./DecisionQueueBridge";
+import { StagePaneProvider, type StagePaneData } from "./StagePaneHost";
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import type { PaneSourceOption } from "./PaneSourcePicker";
 import type { StageView } from "./stage-types";
@@ -190,6 +198,8 @@ interface MountOptions {
   readonly canAutoUpdateDownstream?: boolean;
   readonly incomingLineageRowIndex?: number | null;
   readonly incomingLineageKey?: string | null;
+  readonly stageView?: StageView;
+  readonly paneData?: StagePaneData;
 }
 
 function mount(options: MountOptions = {}) {
@@ -207,47 +217,56 @@ function mount(options: MountOptions = {}) {
   roots.push(root);
   const renderBridge = (overrides: Partial<MountOptions> = {}) => {
     const merged = { ...options, ...overrides };
+    const bridge = (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <DecisionQueueBridge
+          stageView={merged.stageView ?? queueView()}
+          compact={false}
+          workspaceId="ws"
+          nodeId="step-1"
+          nodeTitle="Review seats"
+          nodeConfig={merged.nodeConfig ?? CONFIG}
+          itemsArtifactRef={
+            merged.itemsArtifactRef === undefined
+              ? artifact("items-1")
+              : merged.itemsArtifactRef
+          }
+          decisionsOrigin={merged.decisionsOrigin ?? null}
+          canEdit={merged.canEdit ?? true}
+          actorName="Ada"
+          commitCommands={commitCommands}
+          options={OPTIONS}
+          onBack={onBack}
+          onOpenNodeSettings={onOpenNodeSettings}
+          onPickKeyColumn={onPickKeyColumn}
+          canAutoUpdateDownstream={merged.canAutoUpdateDownstream}
+          onSaved={onSaved}
+          companionMapSource={merged.companionMapSource}
+          hasOpenMapPane={merged.hasOpenMapPane}
+          liveGraph={merged.liveGraph}
+          onPublishLineageSelection={onPublishLineageSelection}
+          incomingLineageRowIndex={merged.incomingLineageRowIndex}
+          incomingLineageKey={merged.incomingLineageKey}
+          onUnsavedCountChange={onUnsavedCountChange}
+          onToggleMaximize={() => undefined}
+          onActivatePane={() => undefined}
+          onResizeSplit={() => undefined}
+          onSplitPane={onSplitPane}
+          onClosePane={() => undefined}
+          onSetSource={() => undefined}
+        />
+      </SWRConfig>
+    );
     React.act(() => {
       root.render(
         <WorkspaceContextScope value={workspaceScope}>
-          <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-            <DecisionQueueBridge
-              stageView={queueView()}
-              compact={false}
-              workspaceId="ws"
-              nodeId="step-1"
-              nodeTitle="Review seats"
-              nodeConfig={merged.nodeConfig ?? CONFIG}
-              itemsArtifactRef={
-                merged.itemsArtifactRef === undefined
-                  ? artifact("items-1")
-                  : merged.itemsArtifactRef
-              }
-              decisionsOrigin={merged.decisionsOrigin ?? null}
-              canEdit={merged.canEdit ?? true}
-              actorName="Ada"
-              commitCommands={commitCommands}
-              options={OPTIONS}
-              onBack={onBack}
-              onOpenNodeSettings={onOpenNodeSettings}
-              onPickKeyColumn={onPickKeyColumn}
-              canAutoUpdateDownstream={merged.canAutoUpdateDownstream}
-              onSaved={onSaved}
-              companionMapSource={merged.companionMapSource}
-              hasOpenMapPane={merged.hasOpenMapPane}
-              liveGraph={merged.liveGraph}
-              onPublishLineageSelection={onPublishLineageSelection}
-              incomingLineageRowIndex={merged.incomingLineageRowIndex}
-              incomingLineageKey={merged.incomingLineageKey}
-              onUnsavedCountChange={onUnsavedCountChange}
-              onToggleMaximize={() => undefined}
-              onActivatePane={() => undefined}
-              onResizeSplit={() => undefined}
-              onSplitPane={onSplitPane}
-              onClosePane={() => undefined}
-              onSetSource={() => undefined}
-            />
-          </SWRConfig>
+          {merged.paneData ? (
+            <StagePaneProvider value={merged.paneData}>
+              {bridge}
+            </StagePaneProvider>
+          ) : (
+            bridge
+          )}
         </WorkspaceContextScope>,
       );
     });
@@ -842,6 +861,264 @@ describe("DecisionQueueBridge lookup", () => {
         ref: expect.objectContaining({ artifact_id: "lookup-1" }),
       }),
     );
+  });
+});
+
+// --- a lookup pinned to a pane, following the record in hand ----------------
+
+function pinnedView(): StageView {
+  return {
+    id: "stage",
+    root: {
+      kind: "split",
+      id: "s0",
+      axis: "col",
+      ratio: 0.6,
+      first: { kind: "leaf", paneId: "p0" },
+      second: { kind: "leaf", paneId: "p1" },
+    },
+    panes: {
+      p0: { id: "p0", source: { kind: "decision-queue", nodeId: "step-1" } },
+      p1: { id: "p1", source: { kind: "live-tool", nodeId: "step-lookup" } },
+    },
+    activePaneId: "p0",
+    maximizedPaneId: null,
+    coordinator: { kind: "decision-queue", nodeId: "step-1" },
+  };
+}
+
+function pinnedPaneData(): StagePaneData {
+  return {
+    workspaceId: "ws",
+    projectId: "project",
+    graphId: "graph",
+    refreshToken: 0,
+    artifactTypes: [],
+    registry: liveGraph.registry,
+    viewers: [],
+    viewerEdges: [],
+    nodes: [lookupStep],
+    edges: [],
+    origins: [],
+    instanceStates: {},
+    surfaces: {},
+    canEdit: true,
+    canStartRun: true,
+    onConfigChange: vi.fn(),
+    onRunNode: vi.fn(),
+    onCancelRun: vi.fn(),
+    onShowOnCanvas: vi.fn(),
+    onSplitBeside: vi.fn(),
+  };
+}
+
+function liveToolStatus(container: ParentNode): string {
+  return (
+    container.querySelector("[data-live-tool-status]")?.textContent?.trim() ??
+    ""
+  );
+}
+
+describe("DecisionQueueBridge pinned live tool", () => {
+  it("searches the record in hand without a click and lists numbered rows", async () => {
+    mockLookup();
+    const { container } = mount({
+      liveGraph,
+      stageView: pinnedView(),
+      paneData: pinnedPaneData(),
+    });
+    await settle(() =>
+      Boolean(container.querySelector("[data-live-tool-pane='ready']")),
+    );
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+    expect(liveToolStatus(container)).toBe(
+      "Place-name lookup found 2 candidates for Alpha",
+    );
+    const rows = [...container.querySelectorAll("[data-candidate-row]")];
+    expect(
+      rows.map((row) => row.getAttribute("data-candidate-number")),
+    ).toEqual(["1", "2"]);
+    expect(rows[1]?.textContent).toContain("Babruysk");
+  });
+
+  it("chooses a candidate into the record's draft without searching again", async () => {
+    mockLookup();
+    const { container } = mount({
+      liveGraph,
+      stageView: pinnedView(),
+      paneData: pinnedPaneData(),
+    });
+    await settle(() =>
+      Boolean(container.querySelector("[data-candidate-choose='g1']")),
+    );
+    const choose = container.querySelector<HTMLButtonElement>(
+      "[data-candidate-choose='g1']",
+    );
+    await React.act(async () => {
+      choose?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      container.querySelector("[data-decision-unsaved]")?.textContent,
+    ).toBe("1 unsaved");
+    expect(
+      container
+        .querySelector("[data-candidate-row='g1']")
+        ?.getAttribute("data-chosen"),
+    ).toBe("true");
+    // The pin moved to the candidate, but the search keeps the source pin.
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
+  });
+
+  it("follows the next record and names it while searching", async () => {
+    mockLookup();
+    const { container } = mount({
+      liveGraph,
+      stageView: pinnedView(),
+      paneData: pinnedPaneData(),
+    });
+    await settle(() =>
+      Boolean(container.querySelector("[data-live-tool-pane='ready']")),
+    );
+    let answer: (value: unknown) => void = () => undefined;
+    api.callNodeTool.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await press(document.body, { key: "j" });
+    await settle(() =>
+      Boolean(container.querySelector("[data-live-tool-pane='loading']")),
+    );
+    expect(liveToolStatus(container)).toBe(
+      "Searching Place-name lookup for Beta…",
+    );
+    expect(api.callNodeTool).toHaveBeenCalledTimes(2);
+    await React.act(async () => {
+      answer({
+        fingerprint: "fp-beta",
+        outputs: {
+          matches: {
+            ...artifact("lookup-1"),
+            artifact_type: "geo.place_candidates",
+          },
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await settle(() =>
+      liveToolStatus(container).endsWith("candidates for Beta"),
+    );
+  });
+
+  it("offers Follow in pane, which splits the queue with a live-tool pane", async () => {
+    mockLookup();
+    const { container, onSplitPane } = mount({ liveGraph });
+    await settle(() => tableRows(container).length === 2);
+    const follow = container.querySelector<HTMLButtonElement>(
+      "[data-live-tool-follow='step-lookup']",
+    );
+    expect(follow?.textContent).toContain("Follow in pane");
+    await React.act(async () => {
+      follow?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onSplitPane).toHaveBeenCalledWith("p0", "col", {
+      kind: "live-tool",
+      nodeId: "step-lookup",
+    });
+    // Nothing is searched until the pane exists.
+    expect(api.callNodeTool).not.toHaveBeenCalled();
+  });
+
+  it("offers no Follow in pane once the lookup is pinned", async () => {
+    mockLookup();
+    const { container } = mount({
+      liveGraph,
+      stageView: pinnedView(),
+      paneData: pinnedPaneData(),
+    });
+    await settle(() => tableRows(container).length === 2);
+    expect(container.querySelector("[data-live-tool-follow]")).toBeNull();
+  });
+});
+
+describe("pinned live tool helpers", () => {
+  it("finds the pinned node in the Stage", () => {
+    expect(pinnedLiveToolNodeId(pinnedView())).toBe("step-lookup");
+    expect(pinnedLiveToolNodeId(queueView())).toBeNull();
+  });
+
+  it("searches a record by its name and source pin, not the moved one", () => {
+    const record = pinnedToolRecordFor({
+      key: "a",
+      title: " Alpha ",
+      originalPin: { lon: 1, lat: 2 },
+    });
+    expect(record).toEqual({
+      key: "a",
+      label: "Alpha",
+      selection: { kind: "geo-query", name: "Alpha", near: { lon: 1, lat: 2 } },
+      signature: "Alpha\u00001,2",
+    });
+    expect(
+      pinnedToolRecordFor({ key: "b", title: "Beta", originalPin: null })
+        ?.selection,
+    ).toEqual({ kind: "geo-query", name: "Beta", near: null });
+    expect(
+      pinnedToolRecordFor({ key: "c", title: "  ", originalPin: null }),
+    ).toBeNull();
+    expect(pinnedToolRecordFor(null)).toBeNull();
+  });
+
+  it("numbers pins like the rows and marks the chosen and hovered one", () => {
+    const rows = [1, 2].map((index) => ({
+      index,
+      id: `g${index}`,
+      label: `Place ${index}`,
+      source: "GeoNames",
+      lon: index,
+      lat: index,
+      distanceKm: null,
+      matchedBy: null,
+      detail: null,
+      attributes: {},
+    }));
+    expect(
+      lookupPinsFor(rows, "g2", "g1").map((pin) => ({
+        id: pin.id,
+        number: pin.number,
+        selected: pin.selected,
+        hovered: pin.hovered,
+      })),
+    ).toEqual([
+      { id: "g1", number: "1", selected: false, hovered: true },
+      { id: "g2", number: "2", selected: true, hovered: false },
+    ]);
+  });
+
+  it("follows only tools that answer with place candidates", () => {
+    const tool = (nodeId: string, primaryOutputTypeKey: string | null) => ({
+      nodeId,
+      title: nodeId,
+      operatorId: nodeId,
+      engineLabel: null,
+      binding: {
+        artifactArgs: [],
+        ephemeralArtifacts: [],
+        configOverrides: {},
+        primaryOutputPort: "out",
+        primaryOutputTypeKey,
+      },
+    });
+    expect(
+      followableLookupTools([
+        tool("lookup", "geo.place_candidates@1"),
+        tool("ocr", "scalar.text@1"),
+        tool("bare", null),
+      ]).map((match) => match.nodeId),
+    ).toEqual(["lookup"]);
   });
 });
 

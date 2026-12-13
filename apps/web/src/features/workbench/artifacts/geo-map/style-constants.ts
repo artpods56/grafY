@@ -10,6 +10,17 @@ import type { ArtifactInteractionScalar } from "../artifact-interactions";
  */
 export const LINKED_SELECTION_HEX = "#f59e0b";
 
+/**
+ * A pinned live tool's numbered answers (`tokens.colorInfo` family): a white
+ * disc ringed in blue with its row number inside, so it never reads as one of
+ * the table's own record dots. The chosen one fills with
+ * `LINKED_SELECTION_HEX`; the one under the pointer, here or in the table,
+ * takes the darker ring.
+ */
+export const LOOKUP_PIN_HEX = "#2563eb";
+export const LOOKUP_PIN_HOVER_HEX = "#1e3a8a";
+export const LOOKUP_PIN_FILL_HEX = "#ffffff";
+
 export const MAP_FIT_OPTIONS = { padding: 28, maxZoom: 14 } as const;
 
 export const FEATURE_HIT_RADIUS = 12;
