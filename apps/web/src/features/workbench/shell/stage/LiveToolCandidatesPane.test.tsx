@@ -48,6 +48,7 @@ const settled = {
 function row(index: number, overrides: Partial<PlaceCandidateRow> = {}) {
   return {
     index,
+    pinIndex: index,
     id: `geonames:${index}`,
     label: `Place ${index}`,
     source: "GeoNames",

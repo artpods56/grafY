@@ -506,7 +506,13 @@ function withPinnedLookups(
   };
 }
 
-function foundCandidate(row: PlaceCandidateRow): FoundCandidate {
+/**
+ * A candidate the queue can place on the map. A row the source gave no point for
+ * is still a row a person can read and choose from the table, but it moves no
+ * pin, so it hands over no coordinate.
+ */
+function foundCandidate(row: PlaceCandidateRow): FoundCandidate | null {
+  if (row.lon === null || row.lat === null) return null;
   return {
     id: row.id,
     label: row.label,
@@ -942,18 +948,22 @@ export function DecisionQueueBridge({
     if (!lookupResult || !payload) return NO_LIVE_ROWS;
     return parsePlaceCandidates(payload).rows;
   }, [lookupPayload, lookupResult]);
-  const livePins = React.useMemo(
-    () =>
-      liveRows.map((row) => ({
-        ...foundCandidate(row),
-        id: `${LIVE_PIN_PREFIX}${row.id}`,
-      })),
-    [liveRows],
-  );
+  const livePins = React.useMemo(() => {
+    const pins: (FoundCandidate & { readonly id: string })[] = [];
+    for (const row of liveRows) {
+      const candidate = foundCandidate(row);
+      if (candidate)
+        pins.push({ ...candidate, id: `${LIVE_PIN_PREFIX}${row.id}` });
+    }
+    return pins;
+  }, [liveRows]);
 
   const { pickFoundCandidate } = session;
   const chooseRow = React.useCallback(
-    (row: PlaceCandidateRow) => pickFoundCandidate(foundCandidate(row)),
+    (row: PlaceCandidateRow) => {
+      const candidate = foundCandidate(row);
+      if (candidate) pickFoundCandidate(candidate);
+    },
     [pickFoundCandidate],
   );
   const [results, setResults] = React.useState(

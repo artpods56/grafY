@@ -1835,6 +1835,7 @@ describe("pinned live tool helpers", () => {
       source: "GeoNames",
       lon: index,
       lat: index,
+      pinIndex: index,
       distanceKm: null,
       matchedBy: null,
       detail: null,
