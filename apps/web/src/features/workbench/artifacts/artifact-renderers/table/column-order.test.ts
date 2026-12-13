@@ -11,8 +11,10 @@ import {
   orderedTableColumns,
   reconcileColumnOrder,
   resetColumns,
+  restoreColumnPlacement,
   showAllColumns,
   toggleColumnVisibility,
+  type ColumnPlacement,
   type TableColumnMeta,
 } from "./column-order";
 import {
@@ -52,6 +54,46 @@ function identyfikacja(): TableColumnMeta[] {
     col("longitude", { title: "Longitude", value_type: "number" }),
     col("latitude", { title: "Latitude", value_type: "number" }),
   ];
+}
+
+/** The same review as the node writes it, ids and headers and all. */
+function matchPlaces(): TableColumnMeta[] {
+  return [
+    col("match_id", { title: "Match ID", value_type: "integer" }),
+    col("match_status", { title: "Status" }),
+    col("match_score", { title: "Score", value_type: "number" }),
+    col("in_expected_scope", {
+      title: "In expected sheet",
+      value_type: "boolean",
+    }),
+    col("ocr_text", { title: "OCR text" }),
+    col("seat_name", { title: "Seat name" }),
+    col("decided_lon", { title: "Decided lon", value_type: "number" }),
+    col("decided_lat", { title: "Decided lat", value_type: "number" }),
+  ];
+}
+
+/**
+ * The one invariant the whole model rests on, checked beside the expected lists:
+ * the order holds every column of the schema exactly once, and what is shown is a
+ * subsequence of it. A placement that keeps this cannot lose a column or ask the
+ * query for one the artifact does not have, whatever else moved.
+ */
+function expectPlacementHolds(
+  schema: readonly TableColumnMeta[],
+  placement: ColumnPlacement,
+): void {
+  const schemaIds = new Set(schema.map((column) => column.id));
+  expect(placement.order).toEqual([...new Set(placement.order)]);
+  expect(new Set(placement.order)).toEqual(schemaIds);
+
+  const position = new Map<string, number>();
+  for (const [index, id] of placement.order.entries()) position.set(id, index);
+  for (const id of placement.visibleIds) {
+    expect(position.has(id), `${id} is a column of the order`).toBe(true);
+  }
+  const slots = placement.visibleIds.map((id) => position.get(id) ?? -1);
+  expect(slots).toEqual([...slots].sort((a, b) => a - b));
 }
 
 describe("reconcileColumnOrder", () => {
@@ -267,47 +309,52 @@ describe("moveVisibleColumn", () => {
     expect(visibleIds).toEqual(["a", "b", "c"]);
   });
 
-  it("puts the visible ids in display order on the way out", () => {
+  it("follows the visible list when it arrives out of display order", () => {
+    // The two lists are the host's, and a drag works on them as they stand: the
+    // order follows where the reader moved the column, instead of the move being
+    // rewritten back to the order some earlier save left.
     const { order, visibleIds } = moveVisibleColumn(
       ["a", "b", "c"],
       ["c", "a", "b"],
       "a",
       "b",
     );
-    expect(visibleIds).toEqual(["b", "a", "c"]);
-    expect(order).toEqual(["b", "a", "c"]);
+    expect(visibleIds).toEqual(["c", "b", "a"]);
+    expect(order).toEqual(["c", "b", "a"]);
   });
 
   it("keeps every column of the order after a drag, the hidden ones included", () => {
-    const { order } = moveVisibleColumn(
+    const { order, visibleIds } = moveVisibleColumn(
       ["a", "h1", "b", "h2", "c"],
       ["a", "b", "c"],
       "c",
       "a",
     );
     expect(order).toEqual(["c", "h1", "a", "h2", "b"]);
+    expect(visibleIds).toEqual(["c", "a", "b"]);
   });
 
-  it("keeps a visible id the order had lost at the tail of both lists", () => {
+  it("keeps a stale id in the visible list from cancelling a drag of a real column", () => {
+    // The drag is worked out first and the lists projected afterwards, so the
+    // reader's move lands and the column the last run left behind simply goes.
     const { order, visibleIds } = moveVisibleColumn(
-      ["a", "b", "c"],
-      ["c", "extra", "a"],
+      ["a", "h", "b"],
+      ["a", "gone", "b"],
+      "b",
       "a",
-      "c",
     );
-    expect(visibleIds).toEqual(["c", "a", "extra"]);
-    expect(order).toEqual(["c", "b", "a", "extra"]);
+    expect(visibleIds).toEqual(["b", "a"]);
+    expect(order).toEqual(["b", "h", "a"]);
   });
 
   it("changes nothing when the drag goes nowhere", () => {
     const order = ["a", "b"];
-    const visibleIds = ["a", "b"];
-    const ontoItself = moveVisibleColumn(order, visibleIds, "a", "a");
-    expect(ontoItself.order).toBe(order);
-    expect(ontoItself.visibleIds).toBe(visibleIds);
-    const nowhere = moveVisibleColumn(order, visibleIds, "a", "gone");
-    expect(nowhere.order).toBe(order);
-    expect(nowhere.visibleIds).toBe(visibleIds);
+    const ontoItself = moveVisibleColumn(order, ["a", "b"], "a", "a");
+    expect(ontoItself.order).toEqual(["a", "b"]);
+    expect(ontoItself.visibleIds).toEqual(["a", "b"]);
+    const nowhere = moveVisibleColumn(order, ["a", "b"], "a", "gone");
+    expect(nowhere.order).toEqual(["a", "b"]);
+    expect(nowhere.visibleIds).toEqual(["a", "b"]);
   });
 });
 
@@ -458,6 +505,66 @@ describe("showAllColumns", () => {
   });
 });
 
+describe("restoreColumnPlacement", () => {
+  it("brings back a saved order and a saved selection together", () => {
+    const schema = tableColumns("a", "b", "c", "d");
+    const restored = restoreColumnPlacement(schema, ["c", "a"], ["c", "a"]);
+    expect(restored.order).toEqual(["c", "a", "b", "d"]);
+    expect(restored.visibleIds).toEqual(["c", "a"]);
+    expectPlacementHolds(schema, restored);
+  });
+
+  it("drops a saved selection for a column the schema no longer has", () => {
+    const schema = tableColumns("a", "b");
+    const restored = restoreColumnPlacement(schema, null, ["gone", "b"]);
+    expect(restored.visibleIds).toEqual(["b"]);
+    expectPlacementHolds(schema, restored);
+  });
+
+  it("falls back to the default columns when nothing of the selection survived", () => {
+    const schema = numberedColumns(DEFAULT_VISIBLE_COLUMN_COUNT + 2);
+    const restored = restoreColumnPlacement(schema, null, [
+      "gone",
+      "also-gone",
+    ]);
+    expect(restored.visibleIds).toEqual(
+      idsOf(schema).slice(0, DEFAULT_VISIBLE_COLUMN_COUNT),
+    );
+    expectPlacementHolds(schema, restored);
+  });
+
+  it("puts a saved selection back in the display order it belongs to", () => {
+    const schema = tableColumns("a", "b", "c");
+    const restored = restoreColumnPlacement(
+      schema,
+      ["c", "b", "a"],
+      ["a", "c"],
+    );
+    expect(restored.visibleIds).toEqual(["c", "a"]);
+    expectPlacementHolds(schema, restored);
+  });
+
+  it("keeps a restored selection inside the visible limit", () => {
+    const schema = tableColumns("a", "b", "c", "d");
+    const restored = restoreColumnPlacement(
+      schema,
+      ["d", "c", "b", "a"],
+      ["d", "c", "b", "a"],
+      { maxVisible: 2 },
+    );
+    expect(restored.visibleIds).toEqual(["d", "c"]);
+    expectPlacementHolds(schema, restored);
+  });
+
+  it("counts a limit that is not a number as no limit at all", () => {
+    const schema = tableColumns("a", "b", "c");
+    const restored = restoreColumnPlacement(schema, null, null, {
+      maxVisible: Number.NaN,
+    });
+    expect(restored.visibleIds).toEqual(["a", "b", "c"]);
+  });
+});
+
 describe("resetColumns", () => {
   it("goes back to the schema order and the default columns", () => {
     const schema = numberedColumns(DEFAULT_VISIBLE_COLUMN_COUNT + 2);
@@ -532,19 +639,21 @@ describe("defaultReviewVisibleColumns", () => {
   });
 
   it("hides the coordinates next to a linked map without dropping them", () => {
-    const { order, visibleIds } = defaultReviewVisibleColumns(identyfikacja(), {
+    const schema = identyfikacja();
+    const placement = defaultReviewVisibleColumns(schema, {
       ...coordinatesNamed,
       hasLinkedMap: true,
     });
-    expect(order).toContain("longitude");
-    expect(order).toContain("latitude");
-    expect(visibleIds).toEqual([
+    expect(placement.order).toContain("longitude");
+    expect(placement.order).toContain("latitude");
+    expect(placement.visibleIds).toEqual([
       "ocr_text",
       "settlement",
       "status",
       "score",
       "match_id",
     ]);
+    expectPlacementHolds(schema, placement);
   });
 
   it("brings a coordinate back at its slot through the same toggle as any column", () => {
@@ -567,14 +676,16 @@ describe("defaultReviewVisibleColumns", () => {
       "latitude",
       "match_id",
     ]);
+    expectPlacementHolds(schema, shown);
   });
 
   it("keeps the coordinates when there is no map they repeat", () => {
-    const { visibleIds } = defaultReviewVisibleColumns(identyfikacja(), {
+    const schema = identyfikacja();
+    const placement = defaultReviewVisibleColumns(schema, {
       ...coordinatesNamed,
       hasLinkedMap: false,
     });
-    expect(visibleIds).toEqual([
+    expect(placement.visibleIds).toEqual([
       "ocr_text",
       "settlement",
       "status",
@@ -583,7 +694,8 @@ describe("defaultReviewVisibleColumns", () => {
       "latitude",
     ]);
     // An identifier that fell past the default count starts out hidden too.
-    expect(visibleIds).not.toContain("match_id");
+    expect(placement.visibleIds).not.toContain("match_id");
+    expectPlacementHolds(schema, placement);
   });
 
   it("reads a coordinate from its name when the review named none", () => {
@@ -650,10 +762,113 @@ describe("defaultReviewVisibleColumns", () => {
     expect(order).toEqual(["miejscowosc", "podzial"]);
   });
 
-  it("reads a column that does not say what it holds as text, not as a technical one", () => {
-    const schema = [{ id: "record_key" }, { id: "value_a" }, { id: "score" }];
+  it("keeps a column whose type the extractor could not settle ahead of the verdict", () => {
+    // `mixed` and `unknown` are what the extract and concat nodes leave behind,
+    // and they say nothing about a column, so neither demotes it below `score`.
+    const schema = [
+      col("match_score", { value_type: "number" }),
+      col("match_status", { value_type: "text" }),
+      col("toponim", { title: "Toponim", value_type: "mixed" }),
+      col("nazwa", { title: "Nazwa", value_type: "unknown" }),
+    ];
     const { order } = defaultReviewVisibleColumns(schema);
-    expect(order).toEqual(["value_a", "score", "record_key"]);
+    expect(order).toEqual(["toponim", "nazwa", "match_score", "match_status"]);
+  });
+
+  it("keeps a geometry payload out of the compared text", () => {
+    const schema = [
+      col("settlement"),
+      col("geom", { title: "WKT" }),
+      col("geometry", { value_type: "text" }),
+    ];
+    const { order } = defaultReviewVisibleColumns(schema, {
+      hasLinkedMap: true,
+    });
+    expect(order).toEqual(["settlement", "geom", "geometry"]);
+  });
+
+  it("does not let a stem run past the word it stands for", () => {
+    const schema = [
+      col("state"),
+      col("latvia"),
+      col("idol"),
+      col("population", { value_type: "number" }),
+    ];
+    const { order } = defaultReviewVisibleColumns(schema, {
+      hasLinkedMap: true,
+    });
+    expect(order).toEqual(["state", "latvia", "idol", "population"]);
+  });
+
+  it("places the columns the review named by what it named them for", () => {
+    // Nothing in these names the word lists could have read.
+    const schema = tableColumns("alpha", "beta", "gamma", "delta", "epsilon");
+    const { order, visibleIds } = defaultReviewVisibleColumns(schema, {
+      keyColumn: "alpha",
+      labelColumn: "epsilon",
+      lonColumn: "beta",
+      latColumn: "gamma",
+      candidateSourceColumn: "delta",
+      hasLinkedMap: true,
+    });
+    expect(order).toEqual(["epsilon", "delta", "beta", "gamma", "alpha"]);
+    expect(visibleIds).toEqual(["epsilon", "delta", "alpha"]);
+  });
+
+  it("takes a configured column reference written as its header title", () => {
+    // A decision config keeps what its picker wrote, often a title, which is how
+    // `resolveColumnId` and the server's `resolve_table_column` read it too.
+    const schema = identyfikacja();
+    const placement = defaultReviewVisibleColumns(schema, {
+      labelColumn: "OCR text",
+      lonColumn: "Longitude",
+      latColumn: "Latitude",
+      hasLinkedMap: true,
+    });
+    expect(placement.order[0]).toBe("ocr_text");
+    expect(placement.visibleIds).not.toContain("longitude");
+    expect(placement.order).toContain("latitude");
+    expectPlacementHolds(schema, placement);
+  });
+
+  it("ignores a configured title two columns share", () => {
+    const schema = [
+      col("a", { title: "Name" }),
+      col("b", { title: "Name" }),
+      col("score", { value_type: "number" }),
+    ];
+    const { order } = defaultReviewVisibleColumns(schema, {
+      labelColumn: "Name",
+    });
+    expect(order).toEqual(["a", "b", "score"]);
+  });
+
+  it("opens the review the matching node writes", () => {
+    const schema = matchPlaces();
+    const placement = defaultReviewVisibleColumns(schema, {
+      lonColumn: "decided_lon",
+      latColumn: "decided_lat",
+      hasLinkedMap: true,
+    });
+    expect(placement.order).toEqual([
+      "ocr_text",
+      "seat_name",
+      "match_status",
+      "match_score",
+      "in_expected_scope",
+      "decided_lon",
+      "decided_lat",
+      "match_id",
+    ]);
+    expect(placement.visibleIds).toEqual([
+      "ocr_text",
+      "seat_name",
+      "match_status",
+      "match_score",
+      "in_expected_scope",
+      "match_id",
+    ]);
+    expectPlacementHolds(schema, placement);
   });
 
   it("degrades to the first columns of a table it does not recognise", () => {
