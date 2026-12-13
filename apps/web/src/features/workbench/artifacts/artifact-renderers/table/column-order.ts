@@ -226,6 +226,10 @@ export function moveVisibleColumn(
  * This is what a host calls when a table opens, and it is the one place a stale
  * column id is resolved: the other writers only keep the two lists in step, so a
  * drag here cannot be cancelled by a column the last run left behind.
+ *
+ * A host that stored only which columns were shown gets that selection back in
+ * display order; a stored column order has to come along as `savedOrder` for the
+ * row to keep it.
  */
 export function restoreColumnPlacement(
   schemaColumns: readonly TableColumnMeta[],
@@ -549,7 +553,6 @@ const VERDICT_WORDS: readonly string[] = [
   "verified",
 ];
 
-/** A reading of the source: prose a reviewer compares, not a number. */
 /**
  * The reading of the source a reviewer compares: the OCR of the record and the
  * candidate readings it was matched against. `candidate_source`, which a decision
@@ -591,10 +594,11 @@ const PLACE_NAME_WORDS: readonly string[] = [
 ];
 
 /**
- * The `TableValueType`s a reader reads as prose, which the contract names in
- * `libs/api/contract.ts`, and the two an extractor falls back to when it could not
- * decide, which say nothing about the column either way. A column carrying no
- * type at all is read as prose too: the absence is not evidence of a technical one.
+ * The `TableValueType`s a reader reads as prose, named by the contract in
+ * `libs/core/src/grafy_core/table_contracts.py`, and the two an extractor falls
+ * back to when it could not decide, which say nothing about the column either way.
+ * A column carrying no type at all is read as prose too: the absence is not
+ * evidence of a technical one.
  */
 const READABLE_VALUE_TYPES: readonly string[] = [
   "text",
@@ -739,7 +743,9 @@ function refillVisibleSlots(
     }
     const next = visible[slot];
     slot += 1;
-    rebuilt.push(next ?? id);
+    // An order that carried one column twice, which only a host could do, is not
+    // answered with a different column twice.
+    if (next !== undefined && !rebuilt.includes(next)) rebuilt.push(next);
   }
   return rebuilt;
 }

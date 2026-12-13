@@ -276,75 +276,69 @@ describe("moveColumnByStep", () => {
 });
 
 describe("moveVisibleColumn", () => {
+  // The orders these cases start from are the whole schema of that table, so the
+  // invariant is checked after every drag.
+  const schemaOf = (order: readonly string[]) => tableColumns(...order);
+
   it("keeps a hidden column in its slot while two visible ones pass", () => {
-    const { order, visibleIds } = moveVisibleColumn(
-      ["a", "h", "b", "c"],
-      ["a", "b", "c"],
-      "b",
-      "a",
-    );
-    expect(visibleIds).toEqual(["b", "a", "c"]);
-    expect(order).toEqual(["b", "h", "a", "c"]);
+    const order = ["a", "h", "b", "c"];
+    const placement = moveVisibleColumn(order, ["a", "b", "c"], "b", "a");
+    expect(placement.visibleIds).toEqual(["b", "a", "c"]);
+    expect(placement.order).toEqual(["b", "h", "a", "c"]);
+    expectPlacementHolds(schemaOf(order), placement);
   });
 
   it("moves a hidden column inside the popover list without touching visibility", () => {
-    const { order, visibleIds } = moveVisibleColumn(
-      ["a", "h", "b", "c"],
-      ["a", "b", "c"],
-      "h",
-      "a",
-    );
-    expect(order).toEqual(["h", "a", "b", "c"]);
-    expect(visibleIds).toEqual(["a", "b", "c"]);
+    const order = ["a", "h", "b", "c"];
+    const placement = moveVisibleColumn(order, ["a", "b", "c"], "h", "a");
+    expect(placement.order).toEqual(["h", "a", "b", "c"]);
+    expect(placement.visibleIds).toEqual(["a", "b", "c"]);
+    expectPlacementHolds(schemaOf(order), placement);
   });
 
   it("puts a visible column at a hidden one's slot when it is dropped on it", () => {
-    const { order, visibleIds } = moveVisibleColumn(
-      ["a", "b", "h", "c"],
-      ["a", "b", "c"],
-      "b",
-      "h",
-    );
-    expect(order).toEqual(["a", "h", "b", "c"]);
-    expect(visibleIds).toEqual(["a", "b", "c"]);
+    const order = ["a", "b", "h", "c"];
+    const placement = moveVisibleColumn(order, ["a", "b", "c"], "b", "h");
+    expect(placement.order).toEqual(["a", "h", "b", "c"]);
+    expect(placement.visibleIds).toEqual(["a", "b", "c"]);
+    expectPlacementHolds(schemaOf(order), placement);
   });
 
   it("follows the visible list when it arrives out of display order", () => {
     // The two lists are the host's, and a drag works on them as they stand: the
     // order follows where the reader moved the column, instead of the move being
     // rewritten back to the order some earlier save left.
-    const { order, visibleIds } = moveVisibleColumn(
-      ["a", "b", "c"],
-      ["c", "a", "b"],
-      "a",
-      "b",
-    );
-    expect(visibleIds).toEqual(["c", "b", "a"]);
-    expect(order).toEqual(["c", "b", "a"]);
+    const order = ["a", "b", "c"];
+    const placement = moveVisibleColumn(order, ["c", "a", "b"], "a", "b");
+    expect(placement.visibleIds).toEqual(["c", "b", "a"]);
+    expect(placement.order).toEqual(["c", "b", "a"]);
+    expectPlacementHolds(schemaOf(order), placement);
   });
 
   it("keeps every column of the order after a drag, the hidden ones included", () => {
-    const { order, visibleIds } = moveVisibleColumn(
-      ["a", "h1", "b", "h2", "c"],
-      ["a", "b", "c"],
-      "c",
-      "a",
-    );
-    expect(order).toEqual(["c", "h1", "a", "h2", "b"]);
-    expect(visibleIds).toEqual(["c", "a", "b"]);
+    const order = ["a", "h1", "b", "h2", "c"];
+    const placement = moveVisibleColumn(order, ["a", "b", "c"], "c", "a");
+    expect(placement.order).toEqual(["c", "h1", "a", "h2", "b"]);
+    expect(placement.visibleIds).toEqual(["c", "a", "b"]);
+    expectPlacementHolds(schemaOf(order), placement);
   });
 
   it("keeps a stale id in the visible list from cancelling a drag of a real column", () => {
     // The drag is worked out first and the lists projected afterwards, so the
     // reader's move lands and the column the last run left behind simply goes.
-    const { order, visibleIds } = moveVisibleColumn(
-      ["a", "h", "b"],
-      ["a", "gone", "b"],
-      "b",
-      "a",
-    );
-    expect(visibleIds).toEqual(["b", "a"]);
-    expect(order).toEqual(["b", "h", "a"]);
+    const order = ["a", "h", "b"];
+    const placement = moveVisibleColumn(order, ["a", "gone", "b"], "b", "a");
+    expect(placement.visibleIds).toEqual(["b", "a"]);
+    expect(placement.order).toEqual(["b", "h", "a"]);
+    expectPlacementHolds(schemaOf(order), placement);
+  });
+
+  it("answers an order that named one column twice with no column named twice", () => {
+    // Only a host could hand over such an order, and a drag must not trade its
+    // duplicate for a different column's.
+    const placement = moveVisibleColumn(["a", "a", "b"], ["a", "b"], "a", "b");
+    expect(placement.order).toEqual(["b", "a"]);
+    expect(placement.visibleIds).toEqual(["b", "a"]);
   });
 
   it("changes nothing when the drag goes nowhere", () => {
@@ -355,6 +349,7 @@ describe("moveVisibleColumn", () => {
     const nowhere = moveVisibleColumn(order, ["a", "b"], "a", "gone");
     expect(nowhere.order).toEqual(["a", "b"]);
     expect(nowhere.visibleIds).toEqual(["a", "b"]);
+    expectPlacementHolds(schemaOf(order), nowhere);
   });
 });
 
@@ -832,15 +827,17 @@ describe("defaultReviewVisibleColumns", () => {
   });
 
   it("ignores a configured title two columns share", () => {
+    // The two share a header but not a place in the review, so guessing one of
+    // them would move an identifier to the head of the table.
     const schema = [
-      col("a", { title: "Name" }),
-      col("b", { title: "Name" }),
+      col("record_id", { title: "Name", value_type: "integer" }),
+      col("settlement", { title: "Name" }),
       col("score", { value_type: "number" }),
     ];
     const { order } = defaultReviewVisibleColumns(schema, {
       labelColumn: "Name",
     });
-    expect(order).toEqual(["a", "b", "score"]);
+    expect(order).toEqual(["settlement", "score", "record_id"]);
   });
 
   it("opens the review the matching node writes", () => {
