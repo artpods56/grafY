@@ -13,6 +13,12 @@ export const MAX_STAGE_PANES = 8;
 export const MIN_SPLIT_RATIO = 0.2;
 export const MAX_SPLIT_RATIO = 0.8;
 
+/**
+ * The map's share when paired with a review table: map on the left at full
+ * height, review on the right where a pinned live tool can split beneath it.
+ */
+export const DECISION_QUEUE_MAP_SPLIT_RATIO = 0.46;
+
 /** `row` stacks panes side by side. `col` stacks them one above the other. */
 export type SplitAxis = "row" | "col";
 

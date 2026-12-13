@@ -60,12 +60,14 @@ import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import { StageHost } from "./StageHost";
 import { StagePaneHost } from "./StagePaneHost";
-import type {
-  PaneSource,
-  SplitAxis,
-  StageDropTarget,
-  StagePane,
-  StageView,
+import {
+  DECISION_QUEUE_MAP_SPLIT_RATIO,
+  type PaneDropSide,
+  type PaneSource,
+  type SplitAxis,
+  type StageDropTarget,
+  type StagePane,
+  type StageView,
 } from "./stage-types";
 import {
   DecisionQueueBanners,
@@ -187,9 +189,21 @@ export interface DecisionQueueBridgeProps {
     paneId: string,
     axis: SplitAxis,
     source: PaneSource,
+    ratio?: number,
+  ) => void;
+  /** Docks a pane along a whole Stage edge (used to place the companion map full-height on the left). */
+  readonly onSplitRoot?: (
+    side: PaneDropSide,
+    source: PaneSource,
+    ratio?: number,
   ) => void;
   readonly onClosePane: (paneId: string) => void;
   readonly onSetSource: (paneId: string, source: PaneSource) => void;
+  /** Saves ordered visible columns on a pane for Named Views. */
+  readonly onSetPaneColumns?: (
+    paneId: string,
+    visibleColumns: readonly string[] | null,
+  ) => void;
   /** The pane a Data flow tile points at. */
   readonly highlightedPaneId?: string | null;
   /** A pane dragged by its header dropped on another pane or a Stage edge. */
@@ -479,8 +493,10 @@ export function DecisionQueueBridge({
   onActivatePane,
   onResizeSplit,
   onSplitPane,
+  onSplitRoot,
   onClosePane,
   onSetSource,
+  onSetPaneColumns,
   highlightedPaneId = null,
   onMovePane,
 }: DecisionQueueBridgeProps) {
@@ -575,7 +591,17 @@ export function DecisionQueueBridge({
     )?.id ?? stageView.activePaneId;
   const openMapBeside =
     companionMapSource && !hasOpenMapPane
-      ? () => onSplitPane(queuePaneId, "row", companionMapSource)
+      ? () => {
+          if (onSplitRoot) {
+            onSplitRoot(
+              "left",
+              companionMapSource,
+              DECISION_QUEUE_MAP_SPLIT_RATIO,
+            );
+            return;
+          }
+          onSplitPane(queuePaneId, "row", companionMapSource);
+        }
       : undefined;
 
   // Map 0-based source row indices to queue items & overlays.
@@ -787,12 +813,25 @@ export function DecisionQueueBridge({
   ]);
 
   // A place lookup the record can run, offered as a pane that follows it.
+  // Size the review pane closer to its rows when the table is short so the
+  // candidate context pane below does not compete with empty white space (#459).
   const followTools = React.useMemo(
     () => (pinnedToolNodeId ? [] : followableLookupTools(lookupTools)),
     [lookupTools, pinnedToolNodeId],
   );
+  const reviewSplitRatio =
+    session.items.length > 0 && session.items.length <= 6
+      ? 0.38
+      : session.items.length <= 10
+        ? 0.45
+        : undefined;
   const followInPane = (tool: MatchedGraphTool) =>
-    onSplitPane(queuePaneId, "col", { kind: "live-tool", nodeId: tool.nodeId });
+    onSplitPane(
+      queuePaneId,
+      "col",
+      { kind: "live-tool", nodeId: tool.nodeId },
+      reviewSplitRatio,
+    );
 
   const lookupPreview = React.useMemo<PaneToolResultPreview | null>(() => {
     const primaryRef = lookupResult?.primaryRef;
@@ -1021,6 +1060,19 @@ export function DecisionQueueBridge({
     />
   );
 
+  const reviewColumnContext = React.useMemo(
+    () => ({
+      keyColumn: session.config?.keyColumn ?? null,
+      labelColumn: session.config?.labelColumn ?? null,
+      lonColumn: session.config?.lonColumn ?? null,
+      latColumn: session.config?.latColumn ?? null,
+      candidateSourceColumn: session.config?.candidateSourceColumn ?? null,
+      autoStatusColumn: session.config?.autoStatusColumn ?? null,
+      hasLinkedMap: hasOpenMapPane,
+    }),
+    [hasOpenMapPane, session.config],
+  );
+
   const tableReviewOverlay: TableReviewOverlay = {
     canEdit,
     editableColumnIds,
@@ -1054,6 +1106,7 @@ export function DecisionQueueBridge({
         : undefined,
     onSelectRow,
     onEditCell,
+    columnContext: reviewColumnContext,
   };
 
   const missingNoTable = missingQueueInput(itemsArtifactRef, true);
@@ -1103,6 +1156,12 @@ export function DecisionQueueBridge({
           mode="table"
           presentation="inspector"
           review={tableReviewOverlay}
+          visibleColumns={pane.visibleColumns ?? null}
+          onVisibleColumnsChange={
+            onSetPaneColumns
+              ? (columns) => onSetPaneColumns(pane.id, columns)
+              : undefined
+          }
         />
       ) : null}
     </PaneShell>

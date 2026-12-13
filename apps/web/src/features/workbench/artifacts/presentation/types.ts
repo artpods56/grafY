@@ -60,6 +60,10 @@ export interface ArtifactPaneRendererProps {
   readonly mapEditOverlay?: GeoMapEditOverlay;
   /** Set when a Graph is open behind this pane, so its steps can run here. */
   readonly liveTools?: PaneLiveToolHost;
+  /** Ordered visible columns saved on this pane, when it draws a table. */
+  readonly visibleColumns?: readonly string[] | null;
+  /** Persists a pane's ordered visible columns (`null` clears back to default). */
+  readonly onVisibleColumnsChange?: (columns: readonly string[] | null) => void;
 }
 
 /**

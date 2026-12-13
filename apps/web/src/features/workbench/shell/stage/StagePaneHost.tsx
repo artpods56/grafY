@@ -225,6 +225,11 @@ export interface StagePaneData {
   readonly stagePanes?: Readonly<Record<string, StagePane>>;
   /** Live Stage context for any `Data flow` tile (`kind: "flow"`). */
   readonly flowContext?: StageFlowPaneContext;
+  /** Saves a table pane's ordered visible columns on the open Stage view. */
+  readonly onSetPaneColumns?: (
+    paneId: string,
+    visibleColumns: readonly string[] | null,
+  ) => void;
 }
 
 export interface PaneSync {
@@ -461,6 +466,8 @@ function Presented({
   editing = false,
   onEditingChange,
   onSaveArtifact,
+  visibleColumns,
+  onVisibleColumnsChange,
 }: {
   readonly workspaceId: string;
   readonly artifact: ArtifactRef;
@@ -475,6 +482,8 @@ function Presented({
   readonly editing?: boolean;
   readonly onEditingChange?: (editing: boolean) => void;
   readonly onSaveArtifact?: (nextRef: ArtifactRef) => void;
+  readonly visibleColumns?: readonly string[] | null;
+  readonly onVisibleColumnsChange?: (columns: readonly string[] | null) => void;
 }) {
   const entry = defaultPresentationRegistry.resolve({ artifact, previewKind });
   const Renderer = entry.PaneRenderer;
@@ -496,6 +505,8 @@ function Presented({
         liveTools={liveTools}
         onEditingChange={onEditingChange}
         onSaveArtifact={onSaveArtifact}
+        visibleColumns={visibleColumns}
+        onVisibleColumnsChange={onVisibleColumnsChange}
       />
       {/* A TIFF decides for itself what a call's output means. Every other
           presentation gets the one thing that is always true of an output: it can
@@ -665,14 +676,25 @@ function CardBody({
   active,
   mapEditOverlay,
   liveTools,
+  visibleColumns,
 }: {
   readonly paneId: string;
   cardId: string;
   active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
   readonly liveTools?: PaneLiveToolHost;
+  readonly visibleColumns?: readonly string[] | null;
 }) {
   const data = useStagePaneData();
+  const { onSetPaneColumns } = data;
+  const onVisibleColumnsChange = React.useMemo(
+    () =>
+      onSetPaneColumns
+        ? (columns: readonly string[] | null) =>
+            onSetPaneColumns(paneId, columns)
+        : undefined,
+    [onSetPaneColumns, paneId],
+  );
   const viewer = data.viewers.find((item) => item.id === cardId);
   const source = React.useMemo<PaneSource>(
     () => ({ kind: "card", cardId }),
@@ -726,6 +748,8 @@ function CardBody({
         active={active}
         mapEditOverlay={mapEditOverlay}
         liveTools={liveTools}
+        visibleColumns={visibleColumns}
+        onVisibleColumnsChange={onVisibleColumnsChange}
       />
     </>
   );
@@ -739,6 +763,7 @@ function ArtifactBody({
   active,
   mapEditOverlay,
   liveTools,
+  visibleColumns,
 }: {
   readonly paneId: string;
   readonly artifact: ArtifactRef;
@@ -747,8 +772,18 @@ function ArtifactBody({
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
   readonly liveTools?: PaneLiveToolHost;
+  readonly visibleColumns?: readonly string[] | null;
 }) {
   const data = useStagePaneData();
+  const { onSetPaneColumns } = data;
+  const onVisibleColumnsChange = React.useMemo(
+    () =>
+      onSetPaneColumns
+        ? (columns: readonly string[] | null) =>
+            onSetPaneColumns(paneId, columns)
+        : undefined,
+    [onSetPaneColumns, paneId],
+  );
   const previewKind = previewKindOfType(
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
     data.artifactTypes,
@@ -789,6 +824,8 @@ function ArtifactBody({
       editing={canAdopt && editing}
       onEditingChange={canAdopt ? setEditing : undefined}
       onSaveArtifact={onSaveArtifact}
+      visibleColumns={visibleColumns}
+      onVisibleColumnsChange={onVisibleColumnsChange}
     />
   );
 }
@@ -945,6 +982,7 @@ function OutputBody({
   active,
   mapEditOverlay,
   liveTools,
+  visibleColumns,
 }: {
   readonly paneId: string;
   readonly nodeId: string;
@@ -953,8 +991,18 @@ function OutputBody({
   readonly active: boolean;
   readonly mapEditOverlay?: GeoMapEditOverlay;
   readonly liveTools?: PaneLiveToolHost;
+  readonly visibleColumns?: readonly string[] | null;
 }) {
   const data = useStagePaneData();
+  const { onSetPaneColumns } = data;
+  const onVisibleColumnsChange = React.useMemo(
+    () =>
+      onSetPaneColumns
+        ? (columns: readonly string[] | null) =>
+            onSetPaneColumns(paneId, columns)
+        : undefined,
+    [onSetPaneColumns, paneId],
+  );
   const instance = data.instanceStates[nodeId];
   const key = stageOutputKey(nodeId, port, historyId);
   const hasOverride = data.outputOverride
@@ -1039,6 +1087,8 @@ function OutputBody({
           canEdit={data.canEdit}
           mapEditOverlay={mapEditOverlay}
           liveTools={liveTools}
+          visibleColumns={visibleColumns}
+          onVisibleColumnsChange={onVisibleColumnsChange}
         />
       ) : (
         <PaneNotice>
@@ -1304,6 +1354,7 @@ function PaneBody({
           active={active}
           mapEditOverlay={mapEditOverlay}
           liveTools={liveTools}
+          visibleColumns={pane.visibleColumns}
         />
       );
     case "output":
@@ -1316,6 +1367,7 @@ function PaneBody({
           active={active}
           mapEditOverlay={mapEditOverlay}
           liveTools={liveTools}
+          visibleColumns={pane.visibleColumns}
         />
       );
     case "artifact":
@@ -1329,6 +1381,7 @@ function PaneBody({
           active={active}
           mapEditOverlay={mapEditOverlay}
           liveTools={liveTools}
+          visibleColumns={pane.visibleColumns}
         />
       );
     case "node":

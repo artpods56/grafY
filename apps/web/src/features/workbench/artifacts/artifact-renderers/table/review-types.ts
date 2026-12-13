@@ -1,6 +1,7 @@
 import type * as React from "react";
 
 import type { PaneMenuItem } from "../../presentation/chrome-types";
+import type { ReviewColumnContext } from "./column-order";
 
 export type TableReviewRowStatus = "pending" | "verified" | "rejected" | "auto";
 
@@ -39,4 +40,10 @@ export interface TableReviewOverlay {
     columnId: string,
     value: unknown,
   ) => void;
+  /**
+   * Decision-step column roles and linked-map state, driving compare-first
+   * default column ordering, hidden coordinates beside a map, and plain-text
+   * `Match` labeling (#459).
+   */
+  readonly columnContext?: ReviewColumnContext;
 }

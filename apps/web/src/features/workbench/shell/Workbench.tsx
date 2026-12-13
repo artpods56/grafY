@@ -3051,6 +3051,7 @@ function WorkbenchBody({
     },
     stagePanes: stageView?.panes,
     flowContext,
+    onSetPaneColumns: stageSession.setPaneColumns,
     staleReasonFor: (nodeId) =>
       staleReasonText(staleReason(runStates[nodeId], savedStale.get(nodeId))),
   };
@@ -3220,6 +3221,8 @@ function WorkbenchBody({
           onActivatePane={stageSession.activatePane}
           onResizeSplit={stageSession.setSplitRatio}
           onSplitPane={stageSession.splitPane}
+          onSplitRoot={stageSession.splitRoot}
+          onSetPaneColumns={stageSession.setPaneColumns}
           onClosePane={(paneId) => {
             if (paneId === decisionQueuePaneId) {
               guardDecisions(() => stageSession.closePane(paneId));
