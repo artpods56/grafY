@@ -325,6 +325,8 @@ function stageSource(source: SavedPaneSource): PaneSource {
     case "decision-queue":
       return { kind: "decision-queue", nodeId: source.node_id };
     case "live-tool":
+      // A sibling's node id must never select a local step with the same id.
+      if (source.graph_id || !source.node_id) return { kind: "chooser" };
       return { kind: "live-tool", nodeId: source.node_id };
     case "review-slot":
       return { kind: "review-slot", role: source.role };

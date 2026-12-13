@@ -26,7 +26,11 @@ from grafy_core.runtime.artifact_values import (
 )
 from grafy_core.runtime.resolvers import ResolutionError
 
+from grafy_api.artifacts.tool_arguments import store_tool_argument
 from grafy_api.catalog import artifact_payload_schema, is_artifact_authorable
+
+
+MAX_INLINE_TOOL_ARGUMENT_BYTES = 1_024 * 1_024
 
 
 class InvalidArtifactPayloadError(ValueError):
@@ -70,6 +74,31 @@ def _payload_references(
     return refs
 
 
+async def _check_references(
+    uow: UnitOfWorkPort,
+    workspace_id: UUID,
+    refs: list[ArtifactRef],
+    derived_from_artifact_id: UUID | None = None,
+) -> None:
+    required_ids = {ref.artifact_id for ref in refs}
+    if derived_from_artifact_id is not None:
+        required_ids.add(derived_from_artifact_id)
+    if not required_ids:
+        return
+    targets = await uow.artifacts.get_many(workspace_id, required_ids)
+    for artifact_id in required_ids - targets.keys():
+        raise NotFoundError("Artifact", str(artifact_id))
+    for ref in refs:
+        target = targets[ref.artifact_id].ref()
+        if target.key() != ref.key() or (
+            ref.content_hash is not None and target.content_hash != ref.content_hash
+        ):
+            raise InvalidArtifactPayloadError(
+                f"Reference to artifact {ref.artifact_id} does not "
+                "match its stored type or content hash"
+            )
+
+
 class ArtifactAuthoringService:
     """Validate a JSON document and append an artifact in its Workspace."""
 
@@ -90,6 +119,73 @@ class ArtifactAuthoringService:
         self._bucket = bucket
         self._storage_backend = storage_backend
 
+    def _validate_payload(
+        self,
+        artifact_type: str,
+        schema_version: int,
+        payload: JsonObject,
+        *,
+        inline_tool: bool = False,
+    ) -> tuple[ArtifactTypeSpec, list[ArtifactRef]]:
+        spec = self._artifact_types.get((artifact_type, schema_version))
+        label = f"{artifact_type}@{schema_version}"
+        if spec is None or not is_artifact_authorable(spec):
+            raise InvalidArtifactPayloadError(f"{label} cannot be authored as JSON")
+
+        if inline_tool and spec.bundle.format != "inline-json":
+            raise InvalidArtifactPayloadError("Tool arguments require inline JSON")
+
+        try:
+            # Bound tool input before schema validation or running a type's resolver.
+            content = json.dumps(
+                payload, allow_nan=False, ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8")
+        except (ValueError, TypeError) as exc:
+            raise InvalidArtifactPayloadError(
+                f"Invalid JSON payload for {label}"
+            ) from exc
+        if inline_tool and len(content) > MAX_INLINE_TOOL_ARGUMENT_BYTES:
+            raise InvalidArtifactPayloadError("Inline tool argument exceeds 1 MiB")
+        try:
+            validate = cast(
+                Callable[[object], None],
+                Draft202012Validator(
+                    artifact_payload_schema(spec), format_checker=FormatChecker()
+                ).validate,
+            )
+            validate(payload)
+        except JsonSchemaValidationError as exc:
+            raise InvalidArtifactPayloadError(
+                f"Invalid {label} payload at {exc.json_path}: {exc.message}"
+            ) from exc
+        return spec, _payload_references(spec, payload)
+
+    async def tool_argument(
+        self,
+        workspace_id: UUID,
+        *,
+        artifact_type: str,
+        schema_version: int,
+        payload: JsonObject,
+    ) -> ArtifactRef:
+        """Validate like JSON authoring, but only admit bounded inline values."""
+        spec, refs = self._validate_payload(
+            artifact_type, schema_version, payload, inline_tool=True
+        )
+        artifact = ArtifactObject(
+            workspace_id=workspace_id,
+            artifact_type=artifact_type,
+            schema_version=schema_version,
+            storage_backend="inline",
+            content_type="application/json",
+        )
+        encoded = await self._encode(spec, artifact, payload)
+        async with self._uow as uow:
+            await _check_references(uow, workspace_id, refs)
+            return await store_tool_argument(
+                uow, workspace_id, spec.key, encoded, written_by="live_tool_call"
+            )
+
     async def create(
         self,
         workspace_id: UUID,
@@ -102,34 +198,7 @@ class ArtifactAuthoringService:
         derived_from_artifact_id: UUID | None = None,
         title: str | None = None,
     ) -> tuple[ArtifactObject, datetime]:
-        spec = self._artifact_types.get((artifact_type, schema_version))
-        label = f"{artifact_type}@{schema_version}"
-        if spec is None or not is_artifact_authorable(spec):
-            raise InvalidArtifactPayloadError(f"{label} cannot be authored as JSON")
-
-        try:
-            # Reject non-finite numbers and invalid Unicode before writing to storage.
-            _ = json.dumps(payload, allow_nan=False, ensure_ascii=False).encode("utf-8")
-            validate = cast(
-                Callable[[object], None],
-                Draft202012Validator(
-                    artifact_payload_schema(spec), format_checker=FormatChecker()
-                ).validate,
-            )
-            validate(payload)
-        except JsonSchemaValidationError as exc:
-            raise InvalidArtifactPayloadError(
-                f"Invalid {label} payload at {exc.json_path}: {exc.message}"
-            ) from exc
-        except (ValueError, TypeError) as exc:
-            raise InvalidArtifactPayloadError(
-                f"Invalid JSON payload for {label}"
-            ) from exc
-
-        refs = _payload_references(spec, payload)
-        required_ids = {ref.artifact_id for ref in refs}
-        if derived_from_artifact_id is not None:
-            required_ids.add(derived_from_artifact_id)
+        spec, refs = self._validate_payload(artifact_type, schema_version, payload)
 
         created_at = datetime.now(UTC)
         metadata: JsonObject = {
@@ -151,20 +220,7 @@ class ArtifactAuthoringService:
             metadata=metadata,
         )
         async with self._uow as uow:
-            if required_ids:
-                targets = await uow.artifacts.get_many(workspace_id, required_ids)
-                for artifact_id in required_ids - targets.keys():
-                    raise NotFoundError("Artifact", str(artifact_id))
-                for ref in refs:
-                    target = targets[ref.artifact_id].ref()
-                    if target.key() != ref.key() or (
-                        ref.content_hash is not None
-                        and target.content_hash != ref.content_hash
-                    ):
-                        raise InvalidArtifactPayloadError(
-                            f"Reference to artifact {ref.artifact_id} does not "
-                            "match its stored type or content hash"
-                        )
+            await _check_references(uow, workspace_id, refs, derived_from_artifact_id)
             encoded = await self._encode(spec, artifact, payload)
             if encoded.stored is not None:
                 artifact.storage_backend = self._storage_backend

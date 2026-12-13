@@ -16,15 +16,17 @@ because that JSON is the contract the web client reads its map pins from.
 
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid5
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
+from grafy_api.artifacts.tool_arguments import ARGUMENT_ARTIFACT_NAMESPACE
 from grafy_api.http_errors import register_http_error_handlers
 from grafy_api.runs.facts import ApplicationFactsFactory
 from grafy_api.runs.persistence import ProjectDocumentSource
@@ -46,6 +48,7 @@ from grafy_core.domain.identity import (
     WorkspaceAccess,
     WorkspaceCapability,
     WorkspaceMembership,
+    WorkspacePatPrincipal,
     WorkspaceRole,
 )
 from grafy_core.domain.node_secrets import JsonValue
@@ -64,7 +67,7 @@ from grafy_plugin_gis.artifacts import GEO_PLACE_CANDIDATES
 from grafy_storage import LocalFileObjectStore
 from pydantic import SecretStr
 
-from tests.unit.kernel.builders import make_node, make_origin
+from tests.unit.kernel.builders import make_edge, make_node, make_origin
 from tests.unit.runs.fakes import (
     PROJECT_ID,
     USER_ID,
@@ -353,6 +356,7 @@ class ToolCallRoute:
     """The `/call` route over the real Run service and the real node runtime."""
 
     client: httpx.AsyncClient
+    app: FastAPI
     service: RunService
     store: InMemoryResultStore
     events: FakeRunEvents
@@ -532,6 +536,7 @@ async def route(
     ) as client:
         route = ToolCallRoute(
             client=client,
+            app=app,
             service=service,
             store=store,
             events=events,
@@ -841,3 +846,299 @@ async def test_a_spent_credit_limit_fails_rather_than_answering_no_places(
     assert ACCOUNT not in response.text
     assert route.geonames.paths == [SEARCH_PATH]
     assert await route.candidates_artifacts() == []
+
+
+def _inline(
+    port: str, artifact_type: str, payload: Mapping[str, object]
+) -> dict[str, object]:
+    return {
+        "to_port": port,
+        "inline": {"artifact_type": artifact_type, "payload": payload},
+    }
+
+
+def _lookup_interface(*, multiple: bool = False) -> ProjectDocument:
+    nodes = [
+        make_node("query", operator_id="graph.input", config={"public_name": "place"}),
+        make_node(
+            "point",
+            operator_id="graph.input",
+            config={"public_name": "pin", "required": False},
+        ),
+        lookup_node(),
+        make_node(
+            "result", operator_id="graph.output", config={"public_name": "matches"}
+        ),
+    ]
+    edges = [
+        make_edge("name", "query", NODE_ID, from_port="value", to_port="name"),
+        make_edge("near", "point", NODE_ID, from_port="value", to_port="near"),
+        make_edge("places", NODE_ID, "result", from_port="candidates"),
+    ]
+    if multiple:
+        nodes.append(
+            make_node(
+                "echo", operator_id="graph.output", config={"public_name": "query"}
+            )
+        )
+        edges.append(make_edge("original", "query", "echo", from_port="value"))
+    return document(
+        graph(GRAPH_ID, nodes, edges),
+        graph("caller", [make_node("placed", kind="call", operator_id=GRAPH_ID)]),
+    )
+
+
+_GRAPH_URL = (
+    f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/{GRAPH_ID}/call"
+)
+_PLACED_URL = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/graphs/caller/nodes/placed/call"
+
+
+def _restrict_to_calls(route: ToolCallRoute) -> None:
+    route.app.dependency_overrides[workspace_actor] = lambda: WorkspacePatPrincipal(
+        actor=ActorContext(user_id=USER_ID),
+        workspace_id=WORKSPACE_ID,
+        capabilities=frozenset(
+            {WorkspaceCapability.VIEW_PROJECT, WorkspaceCapability.START_RUN}
+        ),
+        token_id=UUID(int=42),
+    )
+
+
+async def test_inline_revisit_reuses_the_first_lookup_without_edit_access(
+    route: ToolCallRoute,
+) -> None:
+    _restrict_to_calls(route)
+    denied = await route.client.post(
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts",
+        json={
+            "artifact_type": "scalar.text",
+            "schema_version": 1,
+            "payload": {"value": NAME},
+        },
+    )
+    assert denied.status_code == 403
+    responses: list[httpx.Response] = []
+    for name in (NAME, "Олихів", NAME):
+        responses.append(
+            await route.client.post(
+                route.url,
+                json={"arguments": [_inline("name", "scalar.text", {"value": name})]},
+            )
+        )
+    first, other, again = responses
+    assert route.candidates_ref(first) == route.candidates_ref(again)
+    assert first.json()["fingerprint"] == again.json()["fingerprint"]
+    assert route.candidates_ref(first) != route.candidates_ref(other)
+    assert [request.url.params["name"] for request in route.geonames.requests] == [
+        NAME,
+        "Олихів",
+    ]
+    assert await route.store.get_pointer(_key()) is None
+
+
+@pytest.mark.parametrize("url", [_GRAPH_URL, _PLACED_URL])
+async def test_graph_lookup_accepts_an_omitted_or_supplied_pin(
+    route: ToolCallRoute, url: str
+) -> None:
+    _restrict_to_calls(route)
+    route.documents.edit(_lookup_interface())
+    arguments = [_inline("place", "scalar.text", {"value": NAME})]
+    without = await route.client.post(url, json={"arguments": arguments})
+    ref = route.candidates_ref(without, port="matches")
+    assert (await route.payload_of(ref))["near"] is None
+    assert without.json()["output_fingerprints"] == {
+        "matches": without.json()["fingerprint"]
+    }
+    arguments.append(_inline("pin", "geo.point", dict(NEAR)))
+    pinned = await route.client.post(url, json={"arguments": arguments})
+    assert (
+        await route.payload_of(route.candidates_ref(pinned, port="matches"))
+        == ANSWER_AT_THE_PIN
+    )
+    assert without.json()["fingerprint"] != pinned.json()["fingerprint"]
+    arguments[-1] = _inline(
+        "pin", "geo.point", {"lat": NEAR["lat"], "lon": NEAR["lon"]}
+    )
+    again = await route.client.post(url, json={"arguments": arguments})
+    assert again.json() == pinned.json()
+    assert route.geonames.paths == [SEARCH_PATH, SEARCH_PATH, NEARBY_PATH]
+    assert route.run_rows == []
+    path = () if url == _GRAPH_URL else ("placed",)
+    for node in ("query", "point", NODE_ID, "result"):
+        assert (
+            await route.store.get_pointer(
+                InstanceKey(str(PROJECT_ID), GRAPH_ID, path, node)
+            )
+            is None
+        )
+
+
+async def test_multi_output_fingerprint_is_shared_across_calls_and_output_order(
+    route: ToolCallRoute,
+) -> None:
+    project = _lookup_interface(multiple=True)
+    route.documents.edit(project)
+    body = {"arguments": [_inline("place", "scalar.text", {"value": NAME})]}
+    first = await route.client.post(_GRAPH_URL, json=body)
+    assert first.status_code == 200, first.text
+    result = first.json()
+    fingerprints = result["output_fingerprints"]
+    assert set(fingerprints) == set(result["outputs"]) == {"matches", "query"}
+    assert result["fingerprint"] not in fingerprints.values()
+    for fingerprint in fingerprints.values():
+        assert await route.store.get_result(fingerprint) is not None
+    original = project.get_graph(GRAPH_ID).document
+    reordered = original.model_copy(update={"nodes": tuple(reversed(original.nodes))})
+    route.documents.edit(project.replace_graph_document(GRAPH_ID, reordered))
+    placed = await route.client.post(_PLACED_URL, json=body)
+    assert placed.json() == result
+    assert route.geonames.paths == [SEARCH_PATH]
+    pinned = await route.client.post(
+        _GRAPH_URL,
+        json={
+            "arguments": [
+                _inline("place", "scalar.text", {"value": NAME}),
+                _inline("pin", "geo.point", dict(NEAR)),
+            ]
+        },
+    )
+    assert pinned.json()["output_fingerprints"]["query"] == fingerprints["query"]
+    assert pinned.json()["fingerprint"] != result["fingerprint"]
+
+
+async def test_graph_call_rejects_missing_or_unknown_inputs_and_no_outputs(
+    route: ToolCallRoute,
+) -> None:
+    empty = await route.client.post(_GRAPH_URL, json={})
+    assert empty.status_code == 422
+    assert _detail(empty)["code"] == "nothing_to_compute"
+    route.documents.edit(_lookup_interface())
+    missing = await route.client.post(_GRAPH_URL, json={})
+    assert missing.status_code == 422
+    assert _detail(missing)["code"] == "missing_input"
+    assert _detail(missing)["field"] == "place"
+    unknown = await route.client.post(
+        _GRAPH_URL,
+        json={"arguments": [_inline("name", "scalar.text", {"value": NAME})]},
+    )
+    assert unknown.status_code == 422
+    assert _detail(unknown)["code"] == "unknown_target"
+    assert route.geonames.paths == []
+    assert route.secrets.lookups == []
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        {"to_port": "name"},
+        {
+            **_inline("name", "scalar.text", {"value": NAME}),
+            "value": {
+                "artifact_id": str(UUID(int=56)),
+                "artifact_type": "scalar.text",
+                "schema_version": 1,
+            },
+        },
+        _inline("name", "scalar.text", {"value": 123}),
+        _inline("near", "geo.point", {"lon": 182, "lat": 0}),
+        _inline("name", "unknown.type", {}),
+        _inline("name", "file.tiff", {}),
+        _inline("name", "scalar.text", {"value": "a" * 1_048_576}),
+    ],
+)
+async def test_invalid_tool_arguments_are_rejected(
+    route: ToolCallRoute, argument: dict[str, object]
+) -> None:
+    response = await route.client.post(route.url, json={"arguments": [argument]})
+    assert response.status_code == 422, response.text
+    assert route.geonames.paths == []
+    assert route.secrets.lookups == []
+
+
+async def test_inline_json_data_reaches_a_graph_output_with_its_content_identity(
+    route: ToolCallRoute,
+) -> None:
+    route.documents.edit(
+        document(
+            graph(
+                GRAPH_ID,
+                [
+                    make_node(
+                        "input",
+                        operator_id="graph.input",
+                        config={"public_name": "data"},
+                    ),
+                    make_node(
+                        "output",
+                        operator_id="graph.output",
+                        config={"public_name": "echo"},
+                    ),
+                ],
+                [make_edge("pass", "input", "output", from_port="value")],
+            )
+        )
+    )
+    payload = {"z": [1, False], "a": NAME}
+    response = await route.client.post(
+        _GRAPH_URL, json={"arguments": [_inline("data", "json.data", payload)]}
+    )
+    ref = route.candidates_ref(response, port="echo")
+    digest = sha256(('{"a":"' + NAME + '","z":[1,false]}').encode()).hexdigest()
+    assert ref.content_hash == digest
+    assert ref.artifact_id == uuid5(
+        ARGUMENT_ARTIFACT_NAMESPACE, f"{WORKSPACE_ID}:json.data@1:{digest}"
+    )
+    assert await route.payload_of(ref) == payload
+
+
+@pytest.mark.parametrize(
+    "only", [WorkspaceCapability.START_RUN, WorkspaceCapability.VIEW_PROJECT]
+)
+async def test_direct_call_requires_both_scopes_before_materialization(
+    route: ToolCallRoute,
+    only: WorkspaceCapability,
+) -> None:
+    route.documents.edit(_lookup_interface())
+    route.app.dependency_overrides[workspace_actor] = lambda: WorkspacePatPrincipal(
+        actor=ActorContext(user_id=USER_ID),
+        workspace_id=WORKSPACE_ID,
+        capabilities=frozenset({only}),
+        token_id=UUID(int=42),
+    )
+    response = await route.client.post(
+        _GRAPH_URL,
+        json={"arguments": [_inline("place", "scalar.text", {"value": NAME})]},
+    )
+    assert response.status_code == 403
+    assert route.geonames.paths == []
+    assert route.documents.reads == 0
+
+
+async def test_an_omitted_optional_input_does_not_make_an_output_optional(
+    route: ToolCallRoute,
+) -> None:
+    route.documents.edit(
+        document(
+            graph(
+                GRAPH_ID,
+                [
+                    make_node(
+                        "input",
+                        operator_id="graph.input",
+                        config={"public_name": "data", "required": False},
+                    ),
+                    make_node(
+                        "output",
+                        operator_id="graph.output",
+                        config={"public_name": "echo"},
+                    ),
+                ],
+                [make_edge("pass", "input", "output", from_port="value")],
+            )
+        )
+    )
+    response = await route.client.post(_GRAPH_URL, json={})
+    assert response.status_code == 422
+    assert _detail(response)["code"] == "tool_call_failed"
+    assert "output" in str(_detail(response)["message"])

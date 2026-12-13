@@ -1,5 +1,6 @@
 """The catalog names every setting a connection can set, apart from the inputs."""
 
+from grafy_api.services.families import build_application_registry
 from grafy_api.v1.routes.catalog.models import NodeSpecResponse
 from grafy_core.plugins import PluginRegistry
 from grafy_workbench.value import VALUE
@@ -62,3 +63,14 @@ def test_an_ordinary_input_carries_no_config_field() -> None:
     assert all(port.config_field is None for port in spec.inputs)
     # A hidden setting (the stored correction) is never offered as a connection.
     assert spec.config_input_ports == []
+
+
+def test_catalog_identifies_operators_with_http_egress() -> None:
+    registry = build_application_registry()
+    spec = NodeSpecResponse.from_registration(
+        registry.node_registration("gis.geonames.lookup", 1),
+        pack_slugs=(),
+        catalog_visible=True,
+    )
+    assert spec.has_http_egress
+    assert not _integer_spec().has_http_egress

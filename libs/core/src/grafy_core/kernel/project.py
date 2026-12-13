@@ -526,9 +526,17 @@ class ProjectDocument(GraphValue):
         callers = self.callers_of(graph.id)
         if callers:
             raise GraphHasCallersError(graph.id, callers)
-        return self._rebuild(
-            tuple(existing for existing in self.graphs if existing.id != graph_id)
-        )
+        survivors: list[GraphDefinition] = []
+        for existing in self.graphs:
+            if existing.id == graph_id:
+                continue
+            document = existing.document
+            presentation = document.presentation.prune_for_removed_graph(graph_id)
+            if presentation is not document.presentation:
+                document = document.model_copy(update={"presentation": presentation})
+                existing = existing.model_copy(update={"document": document})
+            survivors.append(existing)
+        return self._rebuild(survivors)
 
     def _rebuild(self, graphs: Sequence[GraphDefinition]) -> "ProjectDocument":
         """Validate the rules callers can be told about, then build the value."""

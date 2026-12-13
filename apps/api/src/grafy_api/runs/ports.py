@@ -56,12 +56,13 @@ class ToolCallFailedError(RuntimeError):
 class ToolCallResult:
     """What a tool call produced, and the address it is stored under.
 
-    ``fingerprint`` is the temporary instance's: the same arguments give the same
-    one, which is how a repeated call is recognised as the same computation.
+    A multi-output Graph aggregates its public output fingerprints for the call.
+    The individual fingerprints remain the keys into the result store.
     """
 
     fingerprint: str
     outputs: Mapping[str, ArtifactOutputValue]
+    output_fingerprints: dict[str, str] | None = None
 
 
 class RunNotFoundError(LookupError):

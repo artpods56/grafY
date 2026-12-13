@@ -48,6 +48,7 @@ class Connection:
 
     source: InstanceKey
     edge: GraphEdge
+    optional_graph_input: bool = False
 
 
 @dataclass(frozen=True, slots=True)

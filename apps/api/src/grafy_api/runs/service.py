@@ -22,10 +22,12 @@ The three pieces of local state, and why each is allowed to exist:
 """
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
@@ -294,6 +296,27 @@ class RunService:
         )
         return run
 
+    async def call_graph(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        graph_id: str,
+        arguments: Sequence[GraphOrigin],
+    ) -> ToolCallResult:
+        """Invoke the Graph's public interface at the root of its own expansion."""
+        document = await self._documents.head_document(workspace_id, project_id)
+        expanded = self._expand(document, graph_id=graph_id, project_id=project_id)
+        return await self._call_subgraph(
+            document=document,
+            expanded=expanded,
+            workspace_id=workspace_id,
+            project_id=project_id,
+            callee=document.get_graph(graph_id),
+            prefix=(),
+            arguments=arguments,
+        )
+
     async def call_tool(
         self,
         *,
@@ -333,15 +356,23 @@ class RunService:
         )
         placed = _document_node(document, graph_id, path, node_id)
         if placed is not None and placed.kind == CALL_NODE_KIND:
+            if overrides:
+                field_name = next(iter(overrides))
+                raise RunRejectedError(
+                    "invalid_config_override",
+                    f"Config field {field_name!r} cannot be overridden on call node "
+                    f"{placed.id!r}.",
+                    node_id=placed.id,
+                    field=field_name,
+                )
             return await self._call_subgraph(
                 document=document,
                 expanded=expanded,
                 workspace_id=workspace_id,
                 project_id=project_id,
-                call_path=path,
-                call_node=placed,
+                callee=document.get_graph(placed.operator_id),
+                prefix=(*path, placed.id),
                 arguments=arguments,
-                overrides=overrides,
             )
         instance = expanded.instances.get(key)
         if instance is not None:
@@ -700,33 +731,13 @@ class RunService:
         expanded: ExpandedGraph,
         workspace_id: UUID,
         project_id: UUID,
-        call_path: tuple[str, ...],
-        call_node: GraphNode,
+        callee: GraphDefinition,
+        prefix: tuple[str, ...],
         arguments: Sequence[GraphOrigin],
-        overrides: Mapping[str, object],
     ) -> ToolCallResult:
-        """Run the callee a call node places, without moving its instance pointers.
-
-        Arguments name the callee's public inputs. Overrides have nowhere to land:
-        a call node is not an operator, so a non-empty mapping is rejected and an
-        empty one leaves argument calls working.
-        """
-        if overrides:
-            field_name = next(iter(overrides))
-            raise RunRejectedError(
-                "invalid_config_override",
-                f"Config field {field_name!r} cannot be overridden on call node "
-                f"{call_node.id!r}.",
-                node_id=call_node.id,
-                field=field_name,
-            )
+        """Invoke a direct or placed Graph without moving any callee pointers."""
         called, outputs, hidden = _bind_call_arguments(
-            document,
-            expanded,
-            project_id=str(project_id),
-            call_path=call_path,
-            call_node=call_node,
-            arguments=arguments,
+            callee, expanded, prefix=prefix, arguments=arguments
         )
         facts = await self._facts.for_project(
             workspace_id=workspace_id,
@@ -764,7 +775,12 @@ class RunService:
             value = stored.outputs.get(GRAPH_BOUNDARY_PORT)
             if value is not None:
                 produced[public_name or key.node_id] = value
-        return ToolCallResult(fingerprint=primary, outputs=produced)
+        by_output = {name: fingerprints[key] for name, key in outputs}
+        return ToolCallResult(
+            fingerprint=_graph_call_fingerprint(by_output),
+            outputs=produced,
+            output_fingerprints=by_output,
+        )
 
     def _reject_config_overrides(
         self,
@@ -1211,13 +1227,18 @@ def _boundary_public_name(node: GraphNode) -> str:
     return public_name if isinstance(public_name, str) else ""
 
 
+def _graph_call_fingerprint(outputs: dict[str, str]) -> str:
+    if len(outputs) == 1:
+        return next(iter(outputs.values()))
+    pairs = json.dumps(sorted(outputs.items()), separators=(",", ":"))
+    return sha256(pairs.encode("utf-8")).hexdigest()
+
+
 def _bind_call_arguments(
-    document: ProjectDocument,
+    callee: GraphDefinition,
     expanded: ExpandedGraph,
     *,
-    project_id: str,
-    call_path: tuple[str, ...],
-    call_node: GraphNode,
+    prefix: tuple[str, ...],
     arguments: Sequence[GraphOrigin],
 ) -> tuple[
     ExpandedGraph,
@@ -1230,17 +1251,11 @@ def _bind_call_arguments(
     single ``value`` port, so a plug on the argument is dropped. Returned outputs
     are ``(public_name, key)`` in document order.
     """
-    try:
-        callee = document.get_graph(call_node.operator_id)
-    except UnknownGraphError as exc:
-        raise RunRejectedError(
-            "unknown_target", str(exc), node_id=call_node.id
-        ) from exc
-    prefix = (*call_path, call_node.id)
+    call_node_id = prefix[-1] if prefix else None
     inputs: dict[str, InstanceKey] = {}
     outputs: list[tuple[str, InstanceKey]] = []
     for node in callee.document.nodes:
-        key = InstanceKey(project_id, callee.id, prefix, node.id)
+        key = InstanceKey(expanded.project_id, callee.id, prefix, node.id)
         if node.operator_id == GRAPH_INPUT_OPERATOR_ID:
             inputs[_boundary_public_name(node)] = key
         elif node.operator_id == GRAPH_OUTPUT_OPERATOR_ID:
@@ -1248,8 +1263,8 @@ def _bind_call_arguments(
     if not outputs:
         raise RunRejectedError(
             "nothing_to_compute",
-            f"call node {call_node.id!r} publishes no output",
-            node_id=call_node.id,
+            f"Graph {callee.id!r} publishes no output",
+            node_id=call_node_id,
         )
     grouped: dict[InstanceKey, list[GraphOrigin]] = {}
     for argument in arguments:
@@ -1257,8 +1272,8 @@ def _bind_call_arguments(
         if boundary is None:
             raise RunRejectedError(
                 "unknown_target",
-                f"call node {call_node.id!r} has no input {argument.to_port!r}",
-                node_id=call_node.id,
+                f"Graph {callee.id!r} has no input {argument.to_port!r}",
+                node_id=call_node_id,
             )
         grouped.setdefault(boundary, []).append(
             argument.model_copy(
@@ -1275,8 +1290,17 @@ def _bind_call_arguments(
             called = with_arguments(called, key, origins)
         except UnknownToolInstanceError as exc:
             raise RunRejectedError(
-                "unknown_target", str(exc), node_id=call_node.id
+                "unknown_target", str(exc), node_id=call_node_id
             ) from exc
+    for port in callee.interface.inputs:
+        instance = called.instances[inputs[port.name]]
+        if port.required and not instance.connections and not instance.origins:
+            raise RunRejectedError(
+                "missing_input",
+                f"Graph {callee.id!r} requires input {port.name!r}",
+                node_id=instance.key.node_id,
+                field=port.name,
+            )
     hidden = frozenset(
         key for key in called.instances if key.call_path[: len(prefix)] == prefix
     )

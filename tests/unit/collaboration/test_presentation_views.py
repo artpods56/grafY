@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from grafy_core.kernel.project import GraphDefinition, ProjectDocument
 from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
 from grafy_core.domain.collaboration import (
     MoveAnnotationPosition,
@@ -901,9 +902,7 @@ def test_portable_transfer_keeps_live_tool_panes_and_strips_card_panes() -> None
     views = sanitized.presentation.views
     assert tuple(view.id for view in views) == ("view-mixed-tool",)
     assert tuple(pane.id for pane in views[0].panes) == ("pane-a", "pane-c")
-    assert isinstance(
-        views[0].panes[1].source, GraphPresentationViewPaneSourceLiveTool
-    )
+    assert isinstance(views[0].panes[1].source, GraphPresentationViewPaneSourceLiveTool)
     root = views[0].root
     assert isinstance(root, GraphPresentationViewSplitBranch)
     assert root.id == "split-1"
@@ -1003,9 +1002,7 @@ def test_visible_columns_reject_blank_and_overlong_ids() -> None:
     with pytest.raises(ValidationError, match="visible_columns"):
         _columns_pane("a", ("ok", "   "))
     with pytest.raises(ValidationError, match="visible_columns"):
-        _columns_pane(
-            "a", ("x" * (GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH + 1),)
-        )
+        _columns_pane("a", ("x" * (GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH + 1),))
     longest = "x" * GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH
     ok = _columns_pane("a", (longest,))
     assert ok.visible_columns == (longest,)
@@ -1049,3 +1046,132 @@ def test_portable_transfer_and_cross_workspace_copy_keep_visible_columns() -> No
     copied_view = copied.presentation.views[0]
     assert copied_view.panes[0].visible_columns == ("ocr_text", "score", "match_id")
     assert copied_view.panes[1].visible_columns is None
+
+
+@pytest.mark.parametrize("node_id", [None, "lookup"])
+def test_sibling_tool_is_presentation_only_and_pruned_with_its_graph(
+    node_id: str | None,
+) -> None:
+    source = GraphPresentationViewPaneSourceLiveTool(
+        graph_id="tools",
+        node_id=node_id,
+        output_port="matches",
+        target_map_pane_ids=("pane-map",),
+        paused=True,
+        query_name_column=" place ",
+        query_lon_column="x",
+        query_lat_column="y",
+    )
+    assert source.query_name_column == "place"
+    view = _view(
+        "places",
+        "Places",
+        root=_split("s", _leaf("map"), _leaf("tool")),
+        panes=(_output_pane("map", "render"), _pane("tool", source)),
+    )
+    lone = _view(
+        "alone",
+        "Lookup",
+        root=_leaf("only"),
+        panes=(
+            _pane("only", GraphPresentationViewPaneSourceLiveTool(graph_id="tools")),
+        ),
+    )
+    main = GraphDocument(
+        nodes=(_node("render"),),
+        presentation=GraphPresentationDocument(views=(view, lone)),
+    )
+    tools = GraphDocument(nodes=(_node("lookup"),))
+    project = ProjectDocument(
+        graphs=(
+            GraphDefinition(id="main", name="Main", document=main),
+            GraphDefinition(id="tools", name="Tools", document=tools),
+        )
+    )
+    assert ProjectDocument.model_validate_json(project.model_dump_json()) == project
+    assert project.callers_of("tools") == ()
+    assert main.presentation.prune_for_removed_nodes({"lookup"}) == main.presentation
+    after = project.remove_graph("tools")
+    (surviving,) = after.get_graph("main").document.presentation.views
+    assert surviving.root == _leaf("map")
+    assert surviving.panes == (view.panes[0],)
+    assert project.get_graph("main").document.presentation.views == (view, lone)
+
+
+@pytest.mark.parametrize(
+    "targets", [("pane-map", "pane-map"), ("pane-tool",), ("missing",)]
+)
+def test_live_tool_targets_must_be_distinct_other_panes(
+    targets: tuple[str, ...],
+) -> None:
+    with pytest.raises(ValidationError, match="target"):
+        _view(
+            "places",
+            "Places",
+            root=_split("s", _leaf("map"), _leaf("tool")),
+            panes=(
+                _output_pane("map", "render"),
+                _pane(
+                    "tool",
+                    GraphPresentationViewPaneSourceLiveTool(
+                        graph_id="tools",
+                        target_map_pane_ids=targets,
+                    ),
+                ),
+            ),
+        )
+
+
+def test_dropping_maps_keeps_explicit_targets_distinct_from_automatic_targeting() -> (
+    None
+):
+    source = GraphPresentationViewPaneSourceLiveTool(
+        node_id="lookup",
+        target_map_pane_ids=("pane-first", "pane-second"),
+    )
+    view = _view(
+        "places",
+        "Places",
+        root=_split("a", _leaf("first"), _split("b", _leaf("second"), _leaf("tool"))),
+        panes=(
+            _output_pane("first", "render"),
+            _card_pane("second", "artifact-viewer-card"),
+            _pane("tool", source),
+        ),
+    )
+    presentation = GraphPresentationDocument(
+        viewers=(_viewer("artifact-viewer-card"),), views=(view,)
+    )
+    first = presentation.prune_for_removed_nodes({"render"})
+    remaining = first.views[0].panes[-1].source
+    assert remaining.kind == "live-tool"
+    assert remaining.target_map_pane_ids == ("pane-second",)
+    second = first.prune_for_removed_viewers({"artifact-viewer-card"})
+    last = second.views[0].panes[0].source
+    assert last.kind == "live-tool"
+    assert last.target_map_pane_ids == ()
+    assert (
+        GraphPresentationDocument.model_validate_json(second.model_dump_json())
+        == second
+    )
+    assert (
+        GraphPresentationViewPaneSourceLiveTool(node_id="lookup").target_map_pane_ids
+        is None
+    )
+
+
+def test_live_tool_query_columns_and_target_counts_are_bounded() -> None:
+    with pytest.raises(ValidationError):
+        GraphPresentationViewPaneSourceLiveTool(node_id="lookup", query_lat_column=" ")
+    with pytest.raises(ValidationError):
+        GraphPresentationViewPaneSourceLiveTool(
+            node_id="lookup",
+            query_lon_column="x" * (GRAPH_PRESENTATION_VIEW_COLUMN_ID_MAX_LENGTH + 1),
+        )
+    with pytest.raises(ValidationError):
+        GraphPresentationViewPaneSourceLiveTool(
+            node_id="lookup",
+            target_map_pane_ids=tuple(
+                str(n) for n in range(GRAPH_PRESENTATION_VIEW_MAX_PANES + 1)
+            ),
+        )

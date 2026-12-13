@@ -1,8 +1,6 @@
 """Run HTTP routes: the demand side of a Project (ADR 0020).
 
-Eight routes, all under one Project, and all of them read the Project before the Run
-service: a Run is a demand over a document, so a request that names no Project of
-this Workspace has nothing to demand.
+Every route reads the Project in its Workspace before using the Run service.
 
 * ``POST /projects/{project_id}/runs`` starts a Run for a Graph and its targets.
 * ``GET  /projects/{project_id}/runs`` lists Runs, ``?active=true`` for the ones
@@ -16,6 +14,7 @@ this Workspace has nothing to demand.
   showing something.
 * ``GET  /projects/{project_id}/instance-history`` reads the outputs one instance
   had, newest first, each with the Run, person and settings that produced it.
+* ``POST /projects/{project_id}/graphs/{graph_id}/call`` invokes the public interface.
 * ``POST /projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/call`` computes
   one node as a tool: arguments and scalar config overrides, no Run, no pointer move.
 
@@ -31,17 +30,25 @@ from fastapi.responses import StreamingResponse
 
 from grafy_core.artifacts import ArtifactRefSequence
 from grafy_core.domain.graph_documents import GraphOrigin
-from grafy_core.domain.identity import WorkspaceCapability
+from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.kernel.instances import InstanceKey
 from grafy_core.kernel.results import INSTANCE_HISTORY_LIMIT
 
+from grafy_api.artifacts.authoring import (
+    ArtifactAuthoringService,
+    InvalidArtifactPayloadError,
+)
+from grafy_api.artifacts.content import ArtifactContentService
 from grafy_api.member_names import member_display_names
 
 from grafy_api.runs.ports import RunRejectedError, ToolCallFailedError
-from grafy_api.v1.routes.artifacts.dependencies import ArtifactContentDependency
+from grafy_api.v1.routes.artifacts.dependencies import (
+    ArtifactAuthoringDependency,
+    ArtifactContentDependency,
+)
 from grafy_api.v1.routes.auth.dependencies import (
     IdentityUnitOfWorkFactoryDependency,
-    require_workspace_capability,
+    require_workspace_capability_dependency,
 )
 from grafy_api.v1.routes.runs.dependencies import (
     NodePreviewHubDependency,
@@ -49,6 +56,7 @@ from grafy_api.v1.routes.runs.dependencies import (
     RunServiceDependency,
 )
 from grafy_api.v1.routes.runs.models import (
+    CallGraphToolRequest,
     CallNodeToolArgument,
     CallNodeToolRequest,
     CallNodeToolResponse,
@@ -90,7 +98,7 @@ def _rejected(exc: RunRejectedError) -> HTTPException:
     """
 
     return HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         detail=_rejection_detail(exc),
     )
 
@@ -106,7 +114,7 @@ def _missing_call_target(exc: RunRejectedError) -> HTTPException:
 
 def _tool_failed(exc: ToolCallFailedError) -> HTTPException:
     return HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         detail={"code": "tool_call_failed", "message": str(exc)},
     )
 
@@ -121,7 +129,10 @@ async def start_run(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
-    access: require_workspace_capability(WorkspaceCapability.START_RUN),
+    access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.START_RUN),
+    ],
 ) -> RunResponse:
     """Ask for a Graph's targets to become fresh, and start satisfying the demand."""
 
@@ -144,7 +155,10 @@ async def list_runs(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
+    access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
+    ],
     active: Annotated[
         bool, Query(description="Only the Runs still active in this Project.")
     ] = False,
@@ -183,7 +197,10 @@ async def get_run(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
+    access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
+    ],
 ) -> RunResponse:
     run = await runs.get_run(
         workspace_id=project.workspace_id,
@@ -200,7 +217,10 @@ async def cancel_run(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
-    access: require_workspace_capability(WorkspaceCapability.CANCEL_RUN),
+    access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.CANCEL_RUN),
+    ],
 ) -> RunResponse:
     """Withdraw one Run's demand; a computation another Run still needs goes on."""
 
@@ -218,7 +238,10 @@ async def list_graph_instances(
     graph_id: str,
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
-    access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
+    access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
+    ],
 ) -> InstanceStateListResponse:
     """Derived state for every instance of one Graph: fresh, queued, running,
     failed or stale. Nothing here is stored; it is read off the document, the
@@ -244,8 +267,14 @@ async def get_instance_result(
     project_id: UUID,
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
-    runs_access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
-    artifacts_access: require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS),
+    runs_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
+    ],
+    artifacts_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
+    ],
     graph_id: Annotated[str, Query(min_length=1)],
     node_id: Annotated[str, Query(min_length=1)],
     call_path: Annotated[
@@ -292,8 +321,14 @@ async def get_instance_history(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     identity: IdentityUnitOfWorkFactoryDependency,
-    runs_access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
-    artifacts_access: require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS),
+    runs_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
+    ],
+    artifacts_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
+    ],
     graph_id: Annotated[str, Query(min_length=1)],
     node_id: Annotated[str, Query(min_length=1)],
     call_path: Annotated[
@@ -371,8 +406,14 @@ async def stream_node_preview(
     node_id: str,
     project: ProjectScopeDependency,
     previews: NodePreviewHubDependency,
-    runs_access: require_workspace_capability(WorkspaceCapability.VIEW_RUNS),
-    artifacts_access: require_workspace_capability(WorkspaceCapability.VIEW_ARTIFACTS),
+    runs_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_RUNS),
+    ],
+    artifacts_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_ARTIFACTS),
+    ],
 ) -> StreamingResponse:
     """Opt-in Server-Sent Events stream of ephemeral live preview frames for one node.
 
@@ -407,24 +448,96 @@ def _artifact_ids(arguments: tuple[CallNodeToolArgument, ...]) -> tuple[UUID, ..
         value = argument.value
         if isinstance(value, ArtifactRefSequence):
             ids.extend(item.artifact_id for item in value.item_refs)
-        else:
+        elif value is not None:
             ids.append(value.artifact_id)
     return tuple(ids)
 
 
-def _origins(
-    node_id: str, arguments: tuple[CallNodeToolArgument, ...]
+async def _origins(
+    workspace_id: UUID,
+    target_id: str,
+    arguments: tuple[CallNodeToolArgument, ...],
+    artifacts: ArtifactContentService,
+    authoring: ArtifactAuthoringService,
 ) -> tuple[GraphOrigin, ...]:
-    return tuple(
-        GraphOrigin(
-            id=f"tool-arg-{index}",
-            to_node=node_id,
-            to_port=argument.to_port,
-            to_plug=argument.to_plug,
-            value=argument.value,
-            conversion_path=argument.conversion_path,
+    for artifact_id in _artifact_ids(arguments):
+        if await artifacts.get(workspace_id, artifact_id) is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Artifact not found",
+            )
+    origins: list[GraphOrigin] = []
+    for index, argument in enumerate(arguments):
+        value = argument.value
+        if value is None:
+            inline = argument.inline
+            assert inline is not None
+            try:
+                value = await authoring.tool_argument(
+                    workspace_id,
+                    artifact_type=inline.artifact_type,
+                    schema_version=inline.schema_version,
+                    payload=dict(inline.payload),
+                )
+            except InvalidArtifactPayloadError as exc:
+                raise _rejected(
+                    RunRejectedError(
+                        "invalid_argument", str(exc), field=argument.to_port
+                    )
+                ) from exc
+        origins.append(
+            GraphOrigin(
+                id=f"tool-arg-{index}",
+                to_node=target_id,
+                to_port=argument.to_port,
+                to_plug=argument.to_plug,
+                value=value,
+                conversion_path=argument.conversion_path,
+            )
         )
-        for index, argument in enumerate(arguments)
+    return tuple(origins)
+
+
+@router.post("/projects/{project_id}/graphs/{graph_id}/call")
+async def call_graph_tool(
+    project_id: UUID,
+    graph_id: str,
+    payload: CallGraphToolRequest,
+    project: ProjectScopeDependency,
+    runs: RunServiceDependency,
+    artifacts: ArtifactContentDependency,
+    authoring: ArtifactAuthoringDependency,
+    view_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_PROJECT),
+    ],
+    run_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.START_RUN),
+    ],
+) -> CallNodeToolResponse:
+    """Compute a Graph's public outputs without a Run or a placed call node."""
+    del project_id, view_access, run_access
+    arguments = await _origins(
+        project.workspace_id, graph_id, payload.arguments, artifacts, authoring
+    )
+    try:
+        result = await runs.call_graph(
+            workspace_id=project.workspace_id,
+            project_id=project.id,
+            graph_id=graph_id,
+            arguments=arguments,
+        )
+    except RunRejectedError as exc:
+        if exc.code == "unknown_graph":
+            raise _missing_call_target(exc) from exc
+        raise _rejected(exc) from exc
+    except ToolCallFailedError as exc:
+        raise _tool_failed(exc) from exc
+    return CallNodeToolResponse(
+        fingerprint=result.fingerprint,
+        outputs=dict(result.outputs),
+        output_fingerprints=result.output_fingerprints,
     )
 
 
@@ -437,8 +550,15 @@ async def call_node_tool(
     project: ProjectScopeDependency,
     runs: RunServiceDependency,
     artifacts: ArtifactContentDependency,
-    view_access: require_workspace_capability(WorkspaceCapability.VIEW_PROJECT),
-    run_access: require_workspace_capability(WorkspaceCapability.START_RUN),
+    authoring: ArtifactAuthoringDependency,
+    view_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.VIEW_PROJECT),
+    ],
+    run_access: Annotated[
+        WorkspaceAccess,
+        require_workspace_capability_dependency(WorkspaceCapability.START_RUN),
+    ],
 ) -> CallNodeToolResponse:
     """Compute one node with arguments and scalar config, and record no instance.
 
@@ -448,12 +568,9 @@ async def call_node_tool(
     """
 
     del project_id, view_access, run_access
-    for artifact_id in _artifact_ids(payload.arguments):
-        if await artifacts.get(project.workspace_id, artifact_id) is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Artifact not found",
-            )
+    arguments = await _origins(
+        project.workspace_id, node_id, payload.arguments, artifacts, authoring
+    )
     try:
         result = await runs.call_tool(
             workspace_id=project.workspace_id,
@@ -461,7 +578,7 @@ async def call_node_tool(
             graph_id=graph_id,
             call_path=payload.call_path,
             node_id=node_id,
-            arguments=_origins(node_id, payload.arguments),
+            arguments=arguments,
             config_overrides=payload.config_overrides,
         )
     except RunRejectedError as exc:
@@ -473,6 +590,7 @@ async def call_node_tool(
     return CallNodeToolResponse(
         fingerprint=result.fingerprint,
         outputs=dict(result.outputs),
+        output_fingerprints=result.output_fingerprints,
     )
 
 

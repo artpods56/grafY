@@ -45,7 +45,11 @@ export function pruneSavedViews(
       if (source.kind === "review-slot" || source.kind === "flow") continue;
       if (source.kind === "card") {
         if (cardGone(source.card_id)) dropped.add(pane.id);
-      } else if (nodeGone(source.node_id)) {
+      } else if (
+        !(source.kind === "live-tool" && source.graph_id) &&
+        source.node_id &&
+        nodeGone(source.node_id)
+      ) {
         dropped.add(pane.id);
       }
     }

@@ -1316,9 +1316,25 @@
         "title": "Body_submit_feedback_v1_feedback_post",
         "type": "object"
       },
+      "CallGraphToolRequest": {
+        "additionalProperties": false,
+        "description": "Arguments keyed by the public names of the Graph's input boundaries.",
+        "properties": {
+          "arguments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CallNodeToolArgument"
+            },
+            "title": "Arguments",
+            "type": "array"
+          }
+        },
+        "title": "CallGraphToolRequest",
+        "type": "object"
+      },
       "CallNodeToolArgument": {
         "additionalProperties": false,
-        "description": "One input value supplied to a node called as a tool.",
+        "description": "One tool input. Supply exactly one of value or inline.",
         "properties": {
           "conversion_path": {
             "default": [],
@@ -1328,6 +1344,16 @@
             "maxItems": 8,
             "title": "Conversion Path",
             "type": "array"
+          },
+          "inline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InlineToolArgument"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "to_plug": {
             "anyOf": [
@@ -1355,14 +1381,16 @@
               },
               {
                 "$ref": "#/components/schemas/ArtifactRefSequence"
+              },
+              {
+                "type": "null"
               }
             ],
             "title": "Value"
           }
         },
         "required": [
-          "to_port",
-          "value"
+          "to_port"
         ],
         "title": "CallNodeToolArgument",
         "type": "object"
@@ -1403,11 +1431,25 @@
       },
       "CallNodeToolResponse": {
         "additionalProperties": false,
-        "description": "The stored result of one tool call, addressed by its fingerprint.",
+        "description": "Graph calls include stored output fingerprints and a stable call fingerprint.",
         "properties": {
           "fingerprint": {
             "title": "Fingerprint",
             "type": "string"
+          },
+          "output_fingerprints": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Fingerprints"
           },
           "outputs": {
             "additionalProperties": {
@@ -4954,6 +4996,19 @@
       "GraphPresentationViewPaneSourceLiveTool": {
         "additionalProperties": false,
         "properties": {
+          "graph_id": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Id"
+          },
           "kind": {
             "const": "live-tool",
             "default": "live-tool",
@@ -4961,15 +5016,92 @@
             "type": "string"
           },
           "node_id": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Node Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "output_port": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Port"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "query_lat_column": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Lat Column"
+          },
+          "query_lon_column": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Lon Column"
+          },
+          "query_name_column": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Name Column"
+          },
+          "target_map_pane_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Map Pane Ids"
           }
         },
-        "required": [
-          "node_id"
-        ],
         "title": "GraphPresentationViewPaneSourceLiveTool",
         "type": "object"
       },
@@ -5631,6 +5763,34 @@
           "command"
         ],
         "title": "InGraphCommand",
+        "type": "object"
+      },
+      "InlineToolArgument": {
+        "additionalProperties": false,
+        "description": "A registered inline JSON artifact, limited to 1 MiB of canonical UTF-8.",
+        "properties": {
+          "artifact_type": {
+            "title": "Artifact Type",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifact_type",
+          "payload"
+        ],
+        "title": "InlineToolArgument",
         "type": "object"
       },
       "InstanceHistoryEntryResponse": {
@@ -6885,6 +7045,10 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "has_http_egress": {
+            "title": "Has Http Egress",
+            "type": "boolean"
           },
           "input_schema": {
             "additionalProperties": true,
@@ -18919,6 +19083,87 @@
         "summary": "Get Agent Model",
         "tags": [
           "agents"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/call": {
+      "post": {
+        "description": "Compute a Graph's public outputs without a Run or a placed call node.",
+        "operationId": "call_graph_tool_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__call_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallGraphToolRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallNodeToolResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Call Graph Tool",
+        "tags": [
+          "runs"
         ]
       }
     },

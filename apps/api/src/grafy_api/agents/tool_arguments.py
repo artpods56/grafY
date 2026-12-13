@@ -1,8 +1,11 @@
-import json
 from collections.abc import Callable, Mapping
-from hashlib import sha256
 from typing import cast
-from uuid import UUID, uuid5
+from uuid import UUID
+
+from grafy_api.artifacts.tool_arguments import (
+    ARGUMENT_ARTIFACT_NAMESPACE as ARGUMENT_ARTIFACT_NAMESPACE,
+    store_tool_argument,
+)
 from grafy_api.agents.toolbox import (
     ArgumentArtifacts,
     JsonType,
@@ -13,12 +16,9 @@ from grafy_core.artifacts import (
     ArtifactRef,
     ArtifactTypeKey,
 )
-from grafy_core.domain.errors import ObjectAlreadyExistsError
 from grafy_core.plugins import PluginRegistry
 from grafy_core.ports.artifacts import UnitOfWorkPort
-
-
-ARGUMENT_ARTIFACT_NAMESPACE = UUID("6d7f4d10-1a2b-4c3d-8e4f-5a6b7c8d9e01")
+from grafy_core.runtime.artifact_values import encode_inline_payload
 
 
 class ContentAddressedArguments(ArgumentArtifacts):
@@ -36,7 +36,7 @@ class ContentAddressedArguments(ArgumentArtifacts):
             if spec.materialized_json_type not in ("string", "integer"):
                 continue
             properties = spec.payload_schema.get("properties")
-            if not isinstance(properties, dict) or set(properties) != {"value"}:
+            if not isinstance(properties, dict) or properties.keys() != {"value"}:
                 continue
             self._json_types[spec.key] = (
                 "string" if spec.materialized_json_type == "string" else "integer"
@@ -53,38 +53,14 @@ class ContentAddressedArguments(ArgumentArtifacts):
         value: str | int,
     ) -> ArtifactRef:
         payload: dict[str, object] = {"value": value}
-        content = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
-        digest = sha256(content).hexdigest()
-        artifact_id = uuid5(
-            ARGUMENT_ARTIFACT_NAMESPACE,
-            f"{workspace_id}:{key.id}@{key.schema_version}:{digest}",
-        )
         async with self._uow_factory() as uow:
-            existing = await uow.artifacts.get(workspace_id, artifact_id)
-            if existing is not None:
-                return existing.ref()
-            artifact = ArtifactObject(
-                id=artifact_id,
-                workspace_id=workspace_id,
-                artifact_type=key.id,
-                schema_version=key.schema_version,
-                content_type="application/json",
-                storage_backend="inline",
-                inline_payload=payload,
-                byte_size=len(content),
-                sha256=digest,
-                metadata={"written_by": "agent_tool_call"},
+            return await store_tool_argument(
+                uow,
+                workspace_id,
+                key,
+                encode_inline_payload(payload),
+                written_by="agent_tool_call",
             )
-            try:
-                await uow.artifacts.add(artifact)
-                await uow.commit()
-            except ObjectAlreadyExistsError:
-                # Two identical calls wrote at once. The id is the content's, so the one
-                # that lost the race holds exactly what the winner stored.
-                await uow.rollback()
-        return artifact.ref()
 
     async def page_for(
         self,
@@ -106,38 +82,14 @@ class ContentAddressedArguments(ArgumentArtifacts):
         )
         key = HTML_PAGE.key
         payload = cast(dict[str, object], page.model_dump(mode="json"))
-        content = json.dumps(
-            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
-        digest = sha256(content).hexdigest()
-        artifact_id = uuid5(
-            ARGUMENT_ARTIFACT_NAMESPACE,
-            f"{workspace_id}:{key.id}@{key.schema_version}:{digest}",
-        )
         async with self._uow_factory() as uow:
-            existing = await uow.artifacts.get(workspace_id, artifact_id)
-            if existing is not None:
-                return existing.ref()
-            artifact = ArtifactObject(
-                id=artifact_id,
-                workspace_id=workspace_id,
-                artifact_type=key.id,
-                schema_version=key.schema_version,
-                content_type="application/json",
-                storage_backend="inline",
-                inline_payload=payload,
-                byte_size=len(content),
-                sha256=digest,
-                metadata={"written_by": "agent_tool_call"},
+            return await store_tool_argument(
+                uow,
+                workspace_id,
+                key,
+                encode_inline_payload(payload),
+                written_by="agent_tool_call",
             )
-            try:
-                await uow.artifacts.add(artifact)
-                await uow.commit()
-            except ObjectAlreadyExistsError:
-                # Two identical calls wrote at once. The id is the content's, so the one
-                # that lost the race holds exactly what the winner stored.
-                await uow.rollback()
-        return artifact.ref()
 
     async def get_artifact(
         self, *, workspace_id: UUID, artifact_id: UUID
