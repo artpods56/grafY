@@ -158,8 +158,11 @@ export interface ReviewCorrectionsHost {
   ) => SavedGraphNode | null;
   /** The Corrections step was added: hold it once Review closes. */
   readonly onStepAdded: (nodeId: string) => void;
-  /** "Correction saved. 2 steps are now out of date." [Run] */
-  readonly onSaved: (outOfDate: number) => void;
+  /**
+   * "Correction saved.", with the steps it put out of date: the Run status
+   * names them, so the notice does not count them a second time.
+   */
+  readonly onSaved: (outOfDate: readonly string[]) => void;
   readonly onError: (message: string) => void;
 }
 
@@ -960,8 +963,8 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       // The step itself (new or not) and everything after it go out of date;
       // the producer stays up to date.
       const outOfDate = liveStep
-        ? stepsFrom(liveStep.nodeId, liveDoc.edges).length
-        : stepsFrom(nodeId, liveDoc.edges).length;
+        ? stepsFrom(liveStep.nodeId, liveDoc.edges)
+        : stepsFrom(nodeId, liveDoc.edges).filter((id) => id !== nodeId);
       host.onSaved(outOfDate);
       if (added) host.onStepAdded(added);
       return true;

@@ -10,12 +10,21 @@ import { Progress } from "@/components/ui/progress";
 import { t } from "@/lib/i18n";
 
 import type { RunButtonModel } from "./run-button-model";
+import type { RunFreshness } from "./run-freshness-model";
 import { RunMenuContent, type RunMenuProps } from "./RunMenu";
 import { runStyles as s } from "./run.styles";
 
-export interface RunButtonProps extends Omit<RunMenuProps, "blocked"> {
+export interface RunButtonProps extends Omit<
+  RunMenuProps,
+  "blocked" | "outOfDate"
+> {
   readonly model: RunButtonModel;
   readonly compact?: boolean;
+  /**
+   * In a View: the Run button reads as what is out of date, with Update, and
+   * always at secondary weight so the View's own primary action stays the one.
+   */
+  readonly freshness?: RunFreshness | null;
   /** The main action: Run, or open Before you run (the caller decides). */
   readonly onRun: () => void;
   readonly onStop: () => void;
@@ -24,11 +33,13 @@ export interface RunButtonProps extends Omit<RunMenuProps, "blocked"> {
 /**
  * ▶ Run {n} steps ▾ (§7.1). The accessible name is always the full
  * `run.button.label` ("Run 3 steps") at every tier; the compact text
- * ("Run 3") is visual only.
+ * ("Run 3") is visual only. In a View it is a freshness status instead:
+ * `● Map and 1 other result out of date  Update ▾`.
  */
 export function RunButton({
   model,
   compact = false,
+  freshness = null,
   onRun,
   onStop,
   commands,
@@ -45,11 +56,113 @@ export function RunButton({
     <RunMenuContent
       commands={commands}
       blocked={model.blocked}
+      outOfDate={freshness?.steps}
       onShowStep={onShowStep}
       onShowRuns={onShowRuns}
     />
   );
   const reason = model.reasonKey ? t(model.reasonKey) : undefined;
+
+  if (freshness && model.kind === "upToDate") {
+    return (
+      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+        <MenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={model.ariaLabel}
+              data-run-freshness="fresh"
+              xstyle={compact ? s.compactButton : s.mainAlone}
+            />
+          }
+        >
+          <Check size={14} aria-hidden="true" />
+          {compact ? null : freshness.label}
+        </MenuTrigger>
+        {menu}
+      </Menu>
+    );
+  }
+  if (
+    freshness &&
+    (model.kind === "run" ||
+      (model.kind === "disabled" && freshness.steps.length > 0))
+  ) {
+    const update = (
+      <Button
+        variant="secondary"
+        size="sm"
+        aria-label={
+          compact
+            ? `${freshness.label}. ${freshness.actionAriaLabel}`
+            : freshness.actionAriaLabel
+        }
+        disabled={!model.enabled}
+        data-run-update=""
+        xstyle={compact ? [s.compactButton, s.mainAlone] : s.main}
+        onClick={onRun}
+      >
+        {compact ? (
+          <span aria-hidden="true" {...stylex.props(s.staleMark)} />
+        ) : null}
+        {freshness.actionLabel}
+        {blockedDot}
+      </Button>
+    );
+    return (
+      <span {...stylex.props(s.freshnessGroup)}>
+        {!compact && model.othersLabel ? (
+          <button
+            type="button"
+            {...stylex.props(s.others)}
+            onClick={onShowRuns}
+          >
+            {model.othersLabel}
+          </button>
+        ) : null}
+        {compact ? null : (
+          <span
+            role="status"
+            data-run-freshness="stale"
+            title={freshness.label}
+            {...stylex.props(s.freshness)}
+          >
+            <span aria-hidden="true" {...stylex.props(s.staleMark)} />
+            <span {...stylex.props(s.freshnessText)}>{freshness.label}</span>
+          </span>
+        )}
+        {compact ? (
+          update
+        ) : (
+          <span {...stylex.props(s.split)}>
+            {reason && !model.enabled ? (
+              <span title={reason} {...stylex.props(s.split)}>
+                {update}
+              </span>
+            ) : (
+              update
+            )}
+            <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+              <MenuTrigger
+                render={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-label={t("run.button.menu")}
+                    xstyle={s.caret}
+                  />
+                }
+              >
+                <ChevronDown size={14} aria-hidden="true" />
+              </MenuTrigger>
+              {menu}
+            </Menu>
+          </span>
+        )}
+      </span>
+    );
+  }
 
   if (compact) {
     if (model.kind === "stop") {

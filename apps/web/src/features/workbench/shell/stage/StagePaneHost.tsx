@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, ListChecks } from "lucide-react";
+import { ChevronDown, ListChecks, RefreshCw } from "lucide-react";
 import useSWR from "swr";
 
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -206,6 +206,11 @@ export interface StagePaneData {
    */
   readonly outputOverride?: Readonly<Record<string, ArtifactRef | null>>;
   readonly progressFor?: (nodeId: string) => PaneRunProgress | null;
+  /**
+   * Why a step's result is out of date, when known ("Out of date: from before
+   * your saved decisions"), for the result pane's header mark.
+   */
+  readonly staleReasonFor?: (nodeId: string) => string | null;
   /**
    * Every pane of the open Stage, so a chooser pane reads the pane it was
    * split from as it is now: its title, its source and the artifact it draws.
@@ -681,8 +686,18 @@ function CardBody({
   );
   const isTable =
     artifact.artifact_type === "table.data" && previewKind === "table";
+  const title = viewer.data.title?.trim() || "Card";
+  // A card that follows a step reads that step's result: it goes out of date
+  // with it, and refreshes with it.
+  const producerId = data.viewerEdges.find(
+    (edge) => edge.target === cardId,
+  )?.source;
+  const producer = producerId
+    ? data.nodes.find((node) => node.id === producerId)
+    : undefined;
   return (
     <>
+      {producer ? <NodeRunChrome nodeId={producer.id} name={title} /> : null}
       {isTable ? (
         <TableReviewChrome source={source} artifact={artifact} />
       ) : null}
@@ -690,7 +705,7 @@ function CardBody({
         workspaceId={data.workspaceId}
         artifact={artifact}
         previewKind={previewKind}
-        title={viewer.data.title?.trim() || "Card"}
+        title={title}
         mode={viewer.data.mode}
         interaction={interaction}
         canEdit={data.canEdit}
@@ -779,7 +794,13 @@ function runProgress(
   return data.progressFor?.(nodeId) ?? null;
 }
 
+/**
+ * A result pane's run chrome: the live state and Stop in the header, an
+ * `Out of date` mark saying why, Retry after a failure, and the pane's local
+ * refresh (`Refresh Map`) in its `⋯` menu, apart from the Graph's Update.
+ */
 function OutputChrome({
+  name,
   runState,
   progress,
   canStartRun,
@@ -787,7 +808,9 @@ function OutputChrome({
   onRun,
   onCancel,
   failure,
+  staleReason,
 }: {
+  readonly name: string;
   readonly runState: PaneRunState;
   readonly progress: PaneRunProgress | null;
   readonly canStartRun: boolean;
@@ -795,7 +818,9 @@ function OutputChrome({
   readonly onRun?: () => void;
   readonly onCancel?: () => void;
   readonly failure: string | null;
+  readonly staleReason: string | null;
 }) {
+  const refreshable = runState === "stale";
   const slots = React.useMemo<PaneChromeSlots>(
     () => ({
       headerTools:
@@ -807,6 +832,8 @@ function OutputChrome({
             canCancelRun={canCancelRun}
             onRunNode={onRun}
             onCancelRun={onCancel}
+            staleReason={staleReason}
+            runInMenu
           />
         ),
       subHeader: failure ? (
@@ -814,11 +841,80 @@ function OutputChrome({
           {failure}
         </span>
       ) : undefined,
+      menuItems:
+        refreshable && onRun
+          ? [
+              {
+                id: "refresh-result",
+                label: t("run.pane.refresh", { name }),
+                icon: <RefreshCw size={14} aria-hidden="true" />,
+                description: t("run.pane.refreshHint"),
+                disabled: !canStartRun,
+                onSelect: onRun,
+              },
+            ]
+          : undefined,
     }),
-    [canCancelRun, canStartRun, failure, onCancel, onRun, progress, runState],
+    [
+      canCancelRun,
+      canStartRun,
+      failure,
+      name,
+      onCancel,
+      onRun,
+      progress,
+      refreshable,
+      runState,
+      staleReason,
+    ],
   );
   usePaneChrome(slots);
   return null;
+}
+
+/** The run chrome of the step whose result a pane draws. */
+function NodeRunChrome({
+  nodeId,
+  name,
+}: {
+  readonly nodeId: string;
+  readonly name: string;
+}) {
+  const data = useStagePaneData();
+  const instance = data.instanceStates[nodeId];
+  const node = data.nodes.find((item) => item.id === nodeId);
+  const runState = paneRunState(instance, node?.data.execution.status);
+  const failure = failureSentence(instance, node?.data.spec.title ?? "Step");
+  const surface = data.surfaces[nodeId];
+  const operator = surface?.kind === "operator" ? surface : null;
+  const canCancel = operator
+    ? Boolean(operator.canCancel)
+    : runState === "running" || runState === "queued";
+  const { canStartRun, onRunNode, onCancelRun } = data;
+  const onRun = React.useMemo(
+    () => (canStartRun ? () => onRunNode(nodeId) : undefined),
+    [canStartRun, nodeId, onRunNode],
+  );
+  const operatorCancel = operator?.onCancelRun;
+  const onCancel = React.useMemo(
+    () => operatorCancel ?? (() => onCancelRun(nodeId)),
+    [nodeId, onCancelRun, operatorCancel],
+  );
+  return (
+    <OutputChrome
+      name={name}
+      runState={runState}
+      progress={runProgress(data, nodeId)}
+      canStartRun={canStartRun}
+      canCancelRun={canCancel}
+      onRun={onRun}
+      onCancel={onCancel}
+      failure={failure}
+      staleReason={
+        runState === "stale" ? (data.staleReasonFor?.(nodeId) ?? null) : null
+      }
+    />
+  );
 }
 
 function storedArtifact(stored: StoredOutput | undefined): ArtifactRef | null {
@@ -868,16 +964,7 @@ function OutputBody({
     fingerprint: instance?.last_result_fingerprint ?? null,
   });
   const node = data.nodes.find((item) => item.id === nodeId);
-  const step = node?.data.spec.title ?? "Step";
-  const runState = paneRunState(instance, node?.data.execution.status);
-  const failure = failureSentence(instance, step);
-  const surface = data.surfaces[nodeId];
-  const operator = surface?.kind === "operator" ? surface : null;
-  const canCancel = operator
-    ? Boolean(operator.canCancel)
-    : runState === "running" || runState === "queued";
-  const onRun = data.canStartRun ? () => data.onRunNode(nodeId) : undefined;
-  const onCancel = operator?.onCancelRun ?? (() => data.onCancelRun(nodeId));
+  const failure = failureSentence(instance, node?.data.spec.title ?? "Step");
 
   let artifact: ArtifactRef | null = null;
   let loading = false;
@@ -923,15 +1010,7 @@ function OutputBody({
 
   return (
     <>
-      <OutputChrome
-        runState={runState}
-        progress={runProgress(data, nodeId)}
-        canStartRun={data.canStartRun}
-        canCancelRun={canCancel}
-        onRun={onRun}
-        onCancel={onCancel}
-        failure={failure}
-      />
+      <NodeRunChrome nodeId={nodeId} name={portTitle} />
       {isTable && artifact ? (
         <TableReviewChrome source={source} artifact={artifact} />
       ) : null}

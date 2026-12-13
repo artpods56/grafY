@@ -1031,6 +1031,8 @@ export function buildInlineDecisionInsertCommands(input: {
 
 export interface CheapDownstreamPlan {
   readonly leafTargetIds: readonly string[];
+  /** The decision step and every step after it: what a save puts out of date. */
+  readonly closureIds: readonly string[];
   readonly allCheap: boolean;
   readonly hasDownstream: boolean;
 }
@@ -1089,6 +1091,7 @@ export function cheapDownstreamTargets(
 
   return {
     leafTargetIds: leafTargetIds.length > 0 ? leafTargetIds : [decisionNodeId],
+    closureIds: [...visited],
     allCheap,
     hasDownstream: visited.size > 1,
   };

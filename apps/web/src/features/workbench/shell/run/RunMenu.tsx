@@ -13,12 +13,21 @@ import { commandSpec, type CommandId } from "../commands/registry";
 import type { WorkbenchCommands } from "../commands/useWorkbenchCommands";
 import { useMacPlatform } from "../commands/useWorkbenchCommands";
 
+import type { FreshnessStep } from "./run-freshness-model";
 import type { PreflightBlock } from "./run-preflight";
 import { runStyles as s } from "./run.styles";
+
+/** Rows the View's menu lists before it cuts the rest to "and N more". */
+const LISTED_STEPS = 8;
 
 export interface RunMenuProps {
   readonly commands: WorkbenchCommands;
   readonly blocked: readonly PreflightBlock[];
+  /**
+   * In a View: the steps Update recomputes, listed above the actions with the
+   * ones that call an engine marked. Absent on the Canvas.
+   */
+  readonly outOfDate?: readonly FreshnessStep[];
   readonly onShowStep: (nodeId: string) => void;
   readonly onShowRuns: () => void;
 }
@@ -30,6 +39,7 @@ export interface RunMenuProps {
 export function RunMenuContent({
   commands,
   blocked,
+  outOfDate: outOfDateSteps,
   onShowStep,
   onShowRuns,
 }: RunMenuProps) {
@@ -44,13 +54,42 @@ export function RunMenuContent({
   const retry = commands.states["run.retryFailed"];
   return (
     <MenuContent align="end" aria-label={t("run.button.menu")}>
+      {outOfDateSteps && outOfDateSteps.length > 0 ? (
+        <>
+          <div {...stylex.props(s.menuNote)}>{t("run.freshness.menuLead")}</div>
+          <ul data-run-out-of-date="" {...stylex.props(s.stepList)}>
+            {outOfDateSteps.slice(0, LISTED_STEPS).map((step) => (
+              <li
+                key={step.id}
+                data-run-step={step.id}
+                {...stylex.props(s.stepRow)}
+              >
+                <span {...stylex.props(s.stepTitle)}>{step.title}</span>
+                {step.expensive ? (
+                  <span data-run-expensive="" {...stylex.props(s.stepCost)}>
+                    {t("run.freshness.expensive")}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+            {outOfDateSteps.length > LISTED_STEPS ? (
+              <li {...stylex.props(s.stepRow, s.stepMore)}>
+                {t("run.freshness.more", {
+                  count: outOfDateSteps.length - LISTED_STEPS,
+                })}
+              </li>
+            ) : null}
+          </ul>
+          <MenuSeparator />
+        </>
+      ) : null}
       <MenuItem
         icon={<Play size={13} />}
         hint={hint("run.outOfDate")}
         disabled={!outOfDate.enabled}
         onClick={() => commands.run("run.outOfDate")}
       >
-        {t("run.menu.all")}
+        {outOfDateSteps ? t("run.freshness.menuAll") : t("run.menu.all")}
       </MenuItem>
       <MenuItem
         icon={<ListChecks size={13} />}

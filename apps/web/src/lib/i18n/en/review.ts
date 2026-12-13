@@ -84,10 +84,7 @@ export const review = {
     "Keep corrections in a new “Corrections” step after {step}?",
   "review.confirmStep.body": "Steps after it will read your corrected text.",
   "review.confirmStep.action": "Add step and save",
-  "review.saved": {
-    one: "Correction saved. {count} step is now out of date.",
-    other: "Correction saved. {count} steps are now out of date.",
-  },
+  "review.saved": "Correction saved.",
   "review.unsaved": "You have changes on this page.",
   "review.keepEditing": "Keep editing",
   "review.conflict": "{name} corrected this page while you were editing.",

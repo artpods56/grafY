@@ -23,6 +23,30 @@ export const run = {
   "run.menu.selectedHint": "Earlier steps they need run too.",
   "run.menu.retry": "Retry failed pages",
   "run.menu.history": "Show runs",
+  "run.freshness.one": "{name} out of date",
+  "run.freshness.many": {
+    one: "{name} and {count} other output out of date",
+    other: "{name} and {count} other outputs out of date",
+  },
+  "run.freshness.update": "Update",
+  "run.freshness.updateAria": {
+    one: "Update: run the graph's {count} out-of-date step",
+    other: "Update: run the graph's {count} out-of-date steps",
+  },
+  "run.freshness.menuAll": "Run graph: all out-of-date steps",
+  "run.freshness.menuLead": "Update recomputes",
+  "run.freshness.expensive": "Calls an engine",
+  "run.freshness.more": "and {count} more",
+  "run.freshness.reason.decisions":
+    "Out of date: from before your saved decisions",
+  "run.freshness.reason.corrections":
+    "Out of date: from before your saved corrections",
+  "run.freshness.reason.changed":
+    "Out of date: made before its inputs or settings changed",
+  "run.freshness.reason.notRun": "Not run yet",
+  "run.pane.refresh": "Refresh {name}",
+  "run.pane.refreshHint":
+    "Runs the step that makes this, and the earlier steps it needs",
   "run.disabled.draft":
     "Add something first. Your project saves automatically.",
   "run.disabled.saving": "Waiting to save…",

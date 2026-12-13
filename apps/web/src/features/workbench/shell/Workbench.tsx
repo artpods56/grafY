@@ -210,6 +210,16 @@ import { AddKeyDialog, type AddKeyTarget } from "./dialogs/AddKeyDialog";
 import { BeforeYouRun } from "./run/BeforeYouRun";
 import { LargeRunDialog, type LargeRun } from "./run/LargeRunDialog";
 import { RunButton } from "./run/RunButton";
+import {
+  isExpensiveStep,
+  pruneSaved,
+  recordSaved,
+  runFreshness,
+  staleReason,
+  staleReasonText,
+  type FreshnessPane,
+  type SavedCause,
+} from "./run/run-freshness-model";
 import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
 import { itemsProgressFor } from "./run/item-progress";
@@ -523,6 +533,11 @@ function WorkbenchBody({
   // Review decisions live only in the open review until Save. The bar counts
   // them, and anything that takes the review off the Stage asks first.
   const [unsavedDecisionCount, setUnsavedDecisionCount] = React.useState(0);
+  // Steps put out of date by decisions or corrections saved in this session:
+  // their panes say so, and the View's Run status names them (#454).
+  const [savedStale, setSavedStale] = React.useState<
+    ReadonlyMap<string, SavedCause>
+  >(() => new Map());
   const [decisionLeave, setDecisionLeave] = React.useState<{
     readonly count: number;
     readonly proceed: () => void;
@@ -1369,6 +1384,23 @@ function WorkbenchBody({
     canRunNow: canRunSavedGraph && Boolean(registry),
     itemsOf,
   });
+  // A saved step that starts running is being recomputed: forget why it was
+  // out of date, adjusting during render when the room's states change.
+  const runStates = runFlow.states;
+  const [prunedStates, setPrunedStates] = React.useState(runStates);
+  if (prunedStates !== runStates) {
+    setPrunedStates(runStates);
+    setSavedStale((saved) => pruneSaved(saved, runStates));
+  }
+  const expensiveSteps = React.useMemo(
+    () =>
+      new Set(
+        nodes
+          .filter((node) => isExpensiveStep(node.data.spec.inputs))
+          .map((node) => node.id),
+      ),
+    [nodes],
+  );
   const [preflightOpen, setPreflightOpen] = React.useState(false);
   const [largeRun, setLargeRun] = React.useState<LargeRun | null>(null);
   const [addKeyTarget, setAddKeyTarget] = React.useState<AddKeyTarget | null>(
@@ -1821,16 +1853,19 @@ function WorkbenchBody({
       onStepAdded: (nodeId) => {
         reviewStepAddedRef.current = nodeId;
       },
-      onSaved: (outOfDate) =>
+      // The Run status names what the correction put out of date, so the
+      // notice only confirms the save; off the Stage it keeps its Run.
+      onSaved: (outOfDate) => {
+        setSavedStale((saved) => recordSaved(saved, outOfDate, "corrections"));
         toastManager.add({
-          title: t("review.saved", { count: outOfDate }),
+          title: t("review.saved"),
           type: "success",
           data: {
             channel: null,
             kind: "success",
             tone: noticeTone("success"),
             actions:
-              canStartRun && !running
+              canStartRun && !running && !stageOpen && outOfDate.length > 0
                 ? [
                     {
                       label: t("review.run"),
@@ -1839,7 +1874,8 @@ function WorkbenchBody({
                   ]
                 : [],
           },
-        }),
+        });
+      },
       onError: (message) =>
         toastManager.add({ title: message, type: "error", priority: "high" }),
     },
@@ -3015,6 +3051,8 @@ function WorkbenchBody({
     },
     stagePanes: stageView?.panes,
     flowContext,
+    staleReasonFor: (nodeId) =>
+      staleReasonText(staleReason(runStates[nodeId], savedStale.get(nodeId))),
   };
   // The queue runs a place-name lookup of its own, and picks the pane to open
   // the answer in itself, so it takes the Graph without a pane callback.
@@ -3067,9 +3105,7 @@ function WorkbenchBody({
       decisionQueueNodeId,
       nodes.map((node) => ({
         id: node.id,
-        hasRequiredServiceInput: node.data.spec.inputs.some(
-          (input) => input.kind === "service" && input.required,
-        ),
+        hasRequiredServiceInput: expensiveSteps.has(node.id),
       })),
       edges.map((edge) => ({
         source: edge.source,
@@ -3077,7 +3113,7 @@ function WorkbenchBody({
         enabled: edge.data?.enabled,
       })),
     );
-  }, [decisionQueueNodeId, edges, nodes]);
+  }, [decisionQueueNodeId, edges, expensiveSteps, nodes]);
   const pendingDecisionRefreshRef = React.useRef<{
     readonly nodeId: string;
     readonly targets: readonly string[];
@@ -3158,6 +3194,13 @@ function WorkbenchBody({
             canStartRun && !running && decisionDownstream?.allCheap,
           )}
           onSaved={() => {
+            setSavedStale((saved) =>
+              recordSaved(
+                saved,
+                decisionDownstream?.closureIds ?? [decisionQueueNodeId],
+                "decisions",
+              ),
+            );
             if (decisionDownstream?.allCheap && canStartRun) {
               pendingDecisionRefreshRef.current = {
                 nodeId: decisionQueueNodeId,
@@ -3363,6 +3406,38 @@ function WorkbenchBody({
     });
   };
 
+  // In a View, Run reads as what is out of date (#454), naming the open panes
+  // whose result it is first.
+  const freshnessPanes: FreshnessPane[] = [];
+  if (stageView) {
+    for (const pane of Object.values(stageView.panes)) {
+      const source = pane.source;
+      const nodeId =
+        source.kind === "output"
+          ? source.nodeId
+          : source.kind === "card"
+            ? artifactViewers.edges.find(
+                (edge) => edge.target === source.cardId,
+              )?.source
+            : undefined;
+      if (!nodeId) continue;
+      const title = stageOptions.find((option) =>
+        samePaneSource(option.source, source),
+      )?.label;
+      if (title) freshnessPanes.push({ nodeId, title });
+    }
+  }
+  const freshness = stageOpen
+    ? runFreshness({
+        run: runFlow.model,
+        steps: runFlow.steps,
+        states: runStates,
+        expensive: expensiveSteps,
+        panes: freshnessPanes,
+        saved: savedStale,
+      })
+    : null;
+
   const projectBar = (
     <ProjectBar
       homeHref={workspaceProjectsPath(workspaceSlug)}
@@ -3412,6 +3487,7 @@ function WorkbenchBody({
       run={
         <RunButton
           model={runFlow.model}
+          freshness={freshness}
           compact={compact}
           commands={commands}
           onRun={() => commands.run("run.outOfDate")}
