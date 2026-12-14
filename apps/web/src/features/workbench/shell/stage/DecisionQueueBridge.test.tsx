@@ -566,10 +566,32 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     expect(positionLabel(container)).toBe("2 / 2");
   });
 
-  it("edits a table cell inline on double-click and marks it edited", async () => {
-    mockArtifacts();
-    const { container } = mount();
-    await settle(() => tableRows(container).length === 2);
+  it("refreshes a following lookup when an inline edit is accepted, before Save", async () => {
+    mockLookup();
+    const view = pinnedView();
+    const { container } = mount({
+      liveGraph,
+      paneData: pinnedPaneData(),
+      stageView: {
+        ...view,
+        panes: {
+          ...view.panes,
+          p1: {
+            id: "p1",
+            source: {
+              kind: "live-tool",
+              nodeId: "step-lookup",
+              queryNameColumn: "name",
+            },
+          },
+        },
+      },
+    });
+    await settle(
+      () =>
+        tableRows(container).length === 2 &&
+        api.callNodeTool.mock.calls.length === 1,
+    );
 
     const firstRow = tableRows(container)[0]!;
     const nameCell = [...firstRow.querySelectorAll("td")].find(
@@ -588,11 +610,15 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
         HTMLInputElement.prototype,
         "value",
       )?.set;
-      setter?.call(input, "Alpha Edited");
+      setter?.call(input, "Adamówka");
       input?.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    expect(api.callNodeTool).toHaveBeenCalledOnce();
     await press(input!, { key: "Enter" });
-    await flush();
+    await settle(() => api.callNodeTool.mock.calls.length === 2);
+    expect(
+      api.callNodeTool.mock.calls[1]?.[4].arguments[0].inline.payload,
+    ).toEqual({ value: "Adamówka" });
 
     expect(
       container.querySelector("[data-decision-unsaved]")?.textContent,
@@ -914,13 +940,15 @@ function mockLookup() {
   });
 }
 
-async function runLookup(container: ParentNode, nodeId: string): Promise<void> {
-  const item = container.querySelector<HTMLElement>(
-    `[data-live-tool-node='${nodeId}']`,
+/** Searches the record once with the tool Look up places starts from. */
+async function runLookup(container: ParentNode): Promise<void> {
+  await openPlaceLookup(container);
+  const once = document.body.querySelector<HTMLElement>(
+    "[data-place-lookup-search-once]",
   );
-  if (!item) throw new Error(`the header offers no ${nodeId}`);
+  if (!once) throw new Error("Look up places offers no Search once");
   await React.act(async () => {
-    item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    once.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
@@ -931,10 +959,20 @@ describe("DecisionQueueBridge lookup", () => {
     const { container } = mount({ liveGraph });
     await settle(() => tableRows(container).length === 2);
 
-    const offered = container.querySelector("[data-live-tool-menu]");
-    expect(offered?.textContent).toContain("Place-name lookup");
+    // One way into a place lookup: no second runner beside Look up places.
+    expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
+    await openPlaceLookup(container);
+    const once = document.body.querySelector("[data-place-lookup-search-once]");
     // The lookup names the record it runs on.
-    expect(offered?.getAttribute("title")).toContain("Look up Alpha");
+    expect(once?.getAttribute("title")).toContain(
+      "Place-name lookup for Alpha",
+    );
+    await React.act(async () => {
+      document.body
+        .querySelector<HTMLElement>("[data-place-lookup-trigger]")
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 
     await React.act(async () => {
       container
@@ -948,7 +986,26 @@ describe("DecisionQueueBridge lookup", () => {
         ?.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(container.querySelector("[data-live-tool-menu]")).toBeNull();
+    await openPlaceLookup(container);
+    expect(
+      document.body.querySelector("[data-place-lookup-search-once]"),
+    ).toBeNull();
+  });
+
+  it("runs Search once with the column shown in setup", async () => {
+    mockLookup();
+    const { container } = mount({ liveGraph });
+    await settle(() => tableRows(container).length === 2);
+    await openPlaceLookup(container);
+    await pickSetupOption("Place name", "Seat");
+    const button = document.body.querySelector<HTMLElement>(
+      "[data-place-lookup-search-once]",
+    )!;
+    expect(button.title).toContain("for a once");
+    await React.act(async () => button.click());
+    expect(
+      api.callNodeTool.mock.calls[0]?.[4].arguments[0].inline.payload,
+    ).toEqual({ value: "a" });
   });
 
   it("sends the record's name and pin as typed inputs, with no config", async () => {
@@ -956,7 +1013,7 @@ describe("DecisionQueueBridge lookup", () => {
     const { container } = mount({ liveGraph });
     await settle(() => tableRows(container).length === 2);
 
-    await runLookup(container, "step-lookup");
+    await runLookup(container);
 
     expect(api.callNodeTool).toHaveBeenCalledOnce();
     expect(api.createArtifact).not.toHaveBeenCalled();
@@ -984,7 +1041,7 @@ describe("DecisionQueueBridge lookup", () => {
     mockLookup();
     const { container } = mount({ liveGraph });
     await settle(() => tableRows(container).length === 2);
-    await runLookup(container, "step-lookup");
+    await runLookup(container);
 
     await settle(() =>
       Boolean(container.querySelector("[data-live-tool-bar='preview']")),
@@ -1015,7 +1072,7 @@ describe("DecisionQueueBridge lookup", () => {
     mockLookup();
     const { container } = mount({ liveGraph, mapPaneIds: ["p0"] });
     await settle(() => tableRows(container).length === 2);
-    await runLookup(container, "step-lookup");
+    await runLookup(container);
     await settle(() =>
       Boolean(container.querySelector("[data-live-tool-bar='preview']")),
     );
@@ -1045,7 +1102,7 @@ describe("DecisionQueueBridge lookup", () => {
     mockLookup();
     const { container, onSplitPane } = mount({ liveGraph });
     await settle(() => tableRows(container).length === 2);
-    await runLookup(container, "step-lookup");
+    await runLookup(container);
     await settle(() =>
       Boolean(container.querySelector("[data-live-tool-bar='preview']")),
     );
@@ -1185,10 +1242,13 @@ async function clickFollowToggle(
   container: ParentNode,
   state: "follow" | "pause",
 ): Promise<void> {
-  const toggle = container.querySelector<HTMLButtonElement>(
-    `[data-live-tool-follow-toggle='${state}']`,
-  );
-  if (!toggle) throw new Error(`the pane offers no ${state}`);
+  const label = state === "follow" ? "Follow records" : "On request";
+  const toggle = [
+    ...container.querySelectorAll<HTMLElement>(
+      "[data-live-tool-mode] [role='radio']",
+    ),
+  ].find((radio) => radio.textContent === label);
+  if (!toggle) throw new Error(`the pane offers no ${label}`);
   await React.act(async () => {
     toggle.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -2057,16 +2117,9 @@ describe("DecisionQueueBridge table lookups", () => {
     );
     expect(rowNumbers(container)).toEqual(["—", "1"]);
 
-    let setupItem: HTMLElement | null = null;
-    for (const trigger of container.querySelectorAll<HTMLElement>(
-      "[data-pane-menu]",
-    )) {
-      await React.act(async () => trigger.click());
-      setupItem = document.querySelector<HTMLElement>(
-        "[data-pane-menu-item='live-tool-setup']",
-      );
-      if (setupItem) break;
-    }
+    const setupItem = container.querySelector<HTMLElement>(
+      "[data-live-tool-settings]",
+    );
     if (!setupItem) throw new Error("the pane offers no Lookup settings");
     await React.act(async () => {
       setupItem?.click();
@@ -2102,7 +2155,7 @@ describe("DecisionQueueBridge table lookups", () => {
     });
     const { container } = mount({ liveGraph: tableGraph });
     await settle(() => tableRows(container).length === 2);
-    await runLookup(container, "step-lookup");
+    await runLookup(container);
     await settle(() =>
       Boolean(
         container
@@ -2183,6 +2236,50 @@ describe("pinned live tool helpers", () => {
       pinnedToolRecordFor(item, { ...source, queryLonColumn: "bad" })
         ?.selection,
     ).toMatchObject({ near: null });
+  });
+
+  it("refreshes mapped lookup inputs on a same-record edit without following a picked pin", () => {
+    const item = {
+      key: "a",
+      title: "Original",
+      originalPin: { lon: 1, lat: 2 },
+      baseRow: { alias: "Original", x: 1, y: 2 },
+      decision: {
+        key: "a",
+        status: "edited" as const,
+        dirty: true,
+        note: null,
+        pickedCandidate: null,
+        basedOnHash: "hash",
+        lon: 5,
+        lat: 6,
+        fieldOverrides: { alias: "Adamówka", x: "3" },
+      },
+    };
+    const source = {
+      kind: "live-tool",
+      queryNameColumn: "alias",
+      queryLonColumn: "x",
+      queryLatColumn: "y",
+    } as const;
+    const record = pinnedToolRecordFor(item, source);
+    expect(record?.selection).toEqual({
+      kind: "geo-query",
+      name: "Adamówka",
+      near: { lon: 3, lat: 2 },
+    });
+    expect(record?.signature).not.toBe(
+      pinnedToolRecordFor({ ...item, decision: null }, source)?.signature,
+    );
+    expect(
+      pinnedToolRecordFor(
+        {
+          ...item,
+          decision: { ...item.decision, fieldOverrides: { alias: " " } },
+        },
+        source,
+      ),
+    ).toBeNull();
   });
 
   it("numbers pins like the rows and marks the chosen and hovered one", () => {

@@ -44,12 +44,14 @@ import {
   computeEditOverlayCameraTarget,
   editOverlayFocusKey,
   formatEditPinStatus,
+  lookupPinGroups,
+  visibleLookupOverlay,
   type EditOverlayFeatureCollection,
   type GeoMapEditOverlay,
   type GeoMapToolMode,
   type GeoPoint,
 } from "./edit-overlay";
-import { LayerInspector } from "./LayerInspector";
+import { LayerInspector, LookupOverlayInspector } from "./LayerInspector";
 import {
   applyInteractionOverrides,
   applyLayerOverrides,
@@ -299,6 +301,23 @@ function bindLookupPinHover(
   map.on("mouseleave", EDIT_LOOKUP_PINS, () => report(null));
 }
 
+/**
+ * Puts the review overlay back over everything. Restacking the artifact's
+ * layers (a toggle, a reorder, a style change) moves each to the top, and a
+ * lookup pin under a historical raster is a pin nobody can see or click.
+ */
+function raiseEditOverlay(map: maplibregl.Map): void {
+  if (typeof map.moveLayer !== "function" || typeof map.getLayer !== "function")
+    return;
+  for (const id of EDIT_OVERLAY_LAYER_IDS) {
+    try {
+      if (map.getLayer(id)) map.moveLayer(id);
+    } catch {
+      // Not drawn.
+    }
+  }
+}
+
 const EDIT_OVERLAY_LAYERS: maplibregl.LayerSpecification[] = [
   {
     id: EDIT_RADIUS_FILL,
@@ -468,6 +487,7 @@ function syncMapEditOverlay(
       bindActivePinDrag(map, drag, readOverlay);
       bindLookupPinHover(map, readOverlay);
       installedOverlays.add(map);
+      raiseEditOverlay(map);
     }
     if (drag.current) return;
     writeOverlayData(map, data);
@@ -711,7 +731,7 @@ export function GeoMapPreview({
   availableHeight,
   onUnload,
   interaction,
-  editOverlay,
+  editOverlay: fullOverlay,
 }: GeoMapPreviewProps) {
   const { workspace } = useWorkspaceContext();
   const workspaceId = workspace.id;
@@ -723,6 +743,14 @@ export function GeoMapPreview({
   const [inspectorOpen, setInspectorOpen] = React.useState(false);
   const [expandedLayerId, setExpandedLayerId] = React.useState<string | null>(
     null,
+  );
+  /** Lookup sources the person hid in the Layer inspector, by group key. */
+  const [hiddenLookupGroups, setHiddenLookupGroups] = React.useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const editOverlay = React.useMemo(
+    () => visibleLookupOverlay(fullOverlay, hiddenLookupGroups),
+    [fullOverlay, hiddenLookupGroups],
   );
   const [mapReady, setMapReady] = React.useState(false);
   const [mapError, setMapError] = React.useState<string | null>(null);
@@ -1152,6 +1180,7 @@ export function GeoMapPreview({
       lineageFilter,
     );
     raiseLineageHighlight(map);
+    raiseEditOverlay(map);
   }, [interaction?.incoming, layers, lineageFilter, mapReady]);
 
   // The matched features' own geometry, read exactly by stored index.
@@ -1184,6 +1213,7 @@ export function GeoMapPreview({
     const map = mapRef.current;
     if (!map || !mapReady) return;
     syncLineageHighlight(map, shownLineageHighlight);
+    raiseEditOverlay(map);
   }, [shownLineageHighlight, mapReady]);
 
   // Follow brings each new match into view once, never zooming out from a
@@ -1413,7 +1443,32 @@ export function GeoMapPreview({
   }, []);
   const resetLayers = React.useCallback(() => {
     setLayers(descriptor.layers.map(cloneLayer));
+    setHiddenLookupGroups(new Set());
   }, [descriptor.layers]);
+  const lookupGroups = React.useMemo(
+    () => lookupPinGroups(fullOverlay),
+    [fullOverlay],
+  );
+  const layerCount = layers.length + lookupGroups.length;
+  const toggleLookupGroup = React.useCallback((key: string) => {
+    setHiddenLookupGroups((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }, []);
+  // Drawn above every layer, so listed after the last (top) one.
+  const lookupOverlayInspector = React.useMemo(
+    () =>
+      lookupGroups.length ? (
+        <LookupOverlayInspector
+          groups={lookupGroups}
+          hidden={hiddenLookupGroups}
+          onToggle={toggleLookupGroup}
+        />
+      ) : null,
+    [hiddenLookupGroups, lookupGroups, toggleLookupGroup],
+  );
   const paneSlots = React.useMemo<PaneChromeSlots>(() => {
     const feature = selectedFeature;
     const inspector = feature
@@ -1493,6 +1548,7 @@ export function GeoMapPreview({
                     }}
                   />
                 ))}
+                {lookupOverlayInspector}
               </>
             ),
           }
@@ -1507,7 +1563,7 @@ export function GeoMapPreview({
             onClick={toggleLayers}
           >
             <Layers3 size={13} aria-hidden="true" />
-            Layers ({layers.length})
+            Layers ({layerCount})
           </Button>
           {editOverlay?.activePin ? (
             <IconButton
@@ -1575,6 +1631,8 @@ export function GeoMapPreview({
     fitDescriptor,
     inspectorOpen,
     layers,
+    layerCount,
+    lookupOverlayInspector,
     mapChrome,
     moveLayer,
     onUnload,
@@ -1670,7 +1728,7 @@ export function GeoMapPreview({
             }}
           >
             <Layers3 size={13} aria-hidden="true" />
-            {layers.length} {layers.length === 1 ? "layer" : "layers"}
+            {layerCount} {layerCount === 1 ? "layer" : "layers"}
           </Button>
           {onUnload ? (
             <IconButton
@@ -1692,11 +1750,7 @@ export function GeoMapPreview({
         >
           <div {...stylex.props(s.inspectorHeader)}>
             <span {...stylex.props(s.inspectorTitle)}>Layer inspector</span>
-            <Button
-              size="xs"
-              variant="secondary"
-              onClick={() => setLayers(descriptor.layers.map(cloneLayer))}
-            >
+            <Button size="xs" variant="secondary" onClick={resetLayers}>
               <RotateCcw size={11} />
               Reset all
             </Button>
@@ -1723,6 +1777,7 @@ export function GeoMapPreview({
               }}
             />
           ))}
+          {lookupOverlayInspector}
         </div>
       ) : null}
       {!inPane && selectedFeature ? (

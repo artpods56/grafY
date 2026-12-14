@@ -4,29 +4,58 @@
  * The body of a `live-tool` Stage pane: the pinned tool's answer for the
  * record in hand, as a dense table of numbered candidates.
  *
- * Every state names the tool and the record (`formatPinnedToolStatusLine`), so
- * a person clicking fast through records never reads a search that belongs to
- * a row they already left. Row numbers are the numbers on the map's candidate
- * pins; a place with no coordinates has a dash and cannot be chosen, though its
- * scan still opens. A table answer shows the columns it has something in
- * (`planCandidateTableColumns`). Hovering
- * a row or its pin lights up the other, and `Choose` puts the candidate into
- * the record's decision draft. Nothing here reaches the Graph before the
- * review's `Save`.
+ * Inside a pane the controls go to the pane's chrome, so the pane spends one
+ * header and one strip on them: the header names the tool (the pane title)
+ * and holds the mode (`Follow records` or `On request`), the maps that carry
+ * the pins by name, the answer's columns and the lookup's settings, which open
+ * as the pane's own inspector. The strip says what is searched, from which
+ * column, near what, and how the search went. The full sentence
+ * (`formatPinnedToolStatusLine`) stays in the live region, so a person
+ * clicking fast through records never hears a search that belongs to a row
+ * they already left.
+ *
+ * Row numbers are the numbers on the map's candidate pins; a place with no
+ * coordinates has a dash and cannot be chosen, though its scan still opens. A
+ * table answer shows the columns it has something in
+ * (`planCandidateTableColumns`) until a person picks their own with the
+ * table's column picker. Hovering a row or its pin lights up the other, and
+ * `Choose` puts the candidate into the record's decision draft. Nothing here
+ * reaches the Graph before the review's `Save`.
  */
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import { Popover } from "@base-ui/react/popover";
-import { ExternalLink, Map as MapIcon, Pause, Play } from "lucide-react";
+import {
+  RefreshCw,
+  ExternalLink,
+  Map as MapIcon,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { overlay } from "@/lib/stylex/overlay.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
+import type { TableSchema } from "@/lib/api";
 
-import type { PaneMenuItem } from "../../artifacts/presentation/chrome-types";
+import {
+  moveVisibleColumn,
+  moveColumnByStep,
+  reconcileColumnOrder,
+  showAllColumns,
+  toggleColumnVisibility,
+  type ColumnPlacement,
+} from "../../artifacts/artifact-renderers/table/column-order";
+import { TableColumnPicker } from "../../artifacts/artifact-renderers/table/column-picker";
+import { s as table } from "../../artifacts/artifact-renderers/table/styles";
+import type {
+  PaneChromeSlots,
+  PaneMenuItem,
+} from "../../artifacts/presentation/chrome-types";
 import { usePaneChrome } from "../../artifacts/presentation/pane-chrome-context";
 import type { LiveToolPatch } from "./stage-types";
 import type { PinnedLiveToolPhase } from "../../artifacts/presentation/pinned-live-tool-reducer";
@@ -43,39 +72,114 @@ import {
 
 export { formatCandidateDistance } from "./candidate-table-columns";
 
+/** From this pane width the strip shares the header row (ADR 0030). */
+const STRIP_FOLD_WIDTH = 820;
+
 const s = stylex.create({
   root: {
     display: "grid",
-    gridTemplateRows: "auto minmax(0, 1fr)",
+    gridTemplateRows: "minmax(0, 1fr)",
     height: "100%",
     minHeight: 0,
     minWidth: 0,
   },
-  statusRow: {
+  // Outside a pane the tools and the strip keep a row of their own.
+  rootStandalone: { gridTemplateRows: "auto auto minmax(0, 1fr)" },
+  standaloneBar: {
     display: "flex",
     alignItems: "center",
-    gap: tokens.space2,
+    justifyContent: "flex-end",
+    gap: tokens.space1,
+    minHeight: 30,
+    paddingInline: tokens.space2,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.colorBorder,
+  },
+  standaloneStrip: {
     minHeight: 28,
     paddingInline: tokens.space3,
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.colorBorder,
-    fontSize: tokens.fontSizeSm,
-    color: tokens.colorMuted,
   },
-  statusText: {
-    flex: "1 1 auto",
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  statusActions: {
+  tools: {
     display: "flex",
     alignItems: "center",
     gap: tokens.space1,
     flexShrink: 0,
   },
+  fullMode: {
+    display: {
+      default: "inline-flex",
+      "@container (max-width: 530px)": "none",
+    },
+  },
+  smallMode: {
+    display: {
+      default: "none",
+      "@container (max-width: 530px)": "inline-flex",
+    },
+  },
+  actionText: {
+    display: { default: "inline", "@container (max-width: 460px)": "none" },
+  },
+  strip: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space3,
+    minWidth: 0,
+    width: "100%",
+    flex: "1 1 0%",
+    containerType: "inline-size",
+    fontSize: tokens.fontSizeSm,
+    lineHeight: tokens.lineHeightTight,
+    color: tokens.colorMuted,
+  },
+  query: {
+    display: "flex",
+    alignItems: "baseline",
+    gap: tokens.space2,
+    flex: "1 1 auto",
+    minWidth: 0,
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+  },
+  queryText: {
+    flexShrink: 0,
+    maxWidth: "55%",
+    minWidth: "4ch",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    fontWeight: 600,
+    color: tokens.colorText,
+  },
+  queryFacet: {
+    flexShrink: 2,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  nearFacet: {
+    display: { default: "inline", "@container (max-width: 325px)": "none" },
+  },
+  queryColumn: { color: tokens.colorText },
+  phase: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    flexShrink: 0,
+    marginInlineStart: "auto",
+    whiteSpace: "nowrap",
+  },
+  phaseOnly: {
+    flex: "1 1 auto",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  statusFailed: { color: tokens.colorDanger },
+  statusLimited: { color: tokens.colorWarning },
   mapsPositioner: { zIndex: layers.popups },
   mapsPopup: {
     display: "grid",
@@ -92,9 +196,18 @@ const s = stylex.create({
     fontWeight: 600,
     color: tokens.colorMuted,
   },
-  statusFailed: { color: tokens.colorDanger },
-  statusLimited: { color: tokens.colorWarning },
+  mapsLabel: {
+    display: { default: "inline", "@container (max-width: 460px)": "none" },
+    maxWidth: "18ch",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
   body: { minHeight: 0, overflow: "auto" },
+  standaloneSettings: {
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.colorBorder,
+  },
   detail: {
     margin: 0,
     paddingBlock: tokens.space2,
@@ -103,77 +216,23 @@ const s = stylex.create({
     lineHeight: tokens.lineHeightBody,
     color: tokens.colorMuted,
   },
-  table: {
-    width: "100%",
-    borderCollapse: "collapse",
-    fontSize: tokens.fontSizeSm,
-    lineHeight: tokens.lineHeightTight,
-    color: tokens.colorText,
-  },
-  head: {
-    position: "sticky",
-    top: 0,
-    zIndex: 1,
-    backgroundColor: tokens.colorSurface,
-  },
-  th: {
-    paddingBlock: tokens.space1,
-    paddingInline: tokens.space2,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorBorder,
-    textAlign: "start",
-    fontSize: tokens.fontSizeXs,
-    fontWeight: 600,
-    color: tokens.colorMuted,
-    whiteSpace: "nowrap",
-  },
-  row: {
-    height: 28,
-    borderBottomWidth: 1,
-    borderBottomStyle: "solid",
-    borderBottomColor: tokens.colorBorder,
-  },
-  rowHovered: { backgroundColor: tokens.colorHoverStrong },
-  // The chosen candidate wears the linked colour, like its pin on the map.
-  rowChosen: {
-    backgroundColor: tokens.colorLinkedSoft,
-    boxShadow: `inset 2px 0 0 ${tokens.colorLinked}`,
-  },
-  td: {
-    paddingBlock: 0,
-    paddingInline: tokens.space2,
-    verticalAlign: "middle",
-  },
-  number: {
-    width: "2.5ch",
-    textAlign: "end",
-    fontVariantNumeric: "tabular-nums",
-    fontWeight: 700,
-    color: tokens.colorMuted,
-  },
-  numberChosen: { color: tokens.colorLinked },
-  label: {
-    maxWidth: "24ch",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    fontWeight: 600,
-  },
-  muted: {
-    maxWidth: "32ch",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    color: tokens.colorMuted,
-  },
+  // The shared table cells, a step narrower: a lookup pane is a side pane.
+  cell: { minWidth: 0, maxWidth: "32ch", verticalAlign: "middle" },
+  headerCell: { minWidth: 0, maxWidth: "32ch" },
+  numberChosen: { color: tokens.colorLinked, fontWeight: 700 },
+  label: { fontWeight: 600 },
+  muted: { color: tokens.colorMuted },
   distance: {
     textAlign: "end",
     fontVariantNumeric: "tabular-nums",
-    whiteSpace: "nowrap",
     color: tokens.colorMuted,
   },
-  action: { width: "1%", textAlign: "end", whiteSpace: "nowrap" },
+  action: {
+    width: "1%",
+    paddingBlock: 2,
+    textAlign: "end",
+    whiteSpace: "nowrap",
+  },
   scanLink: {
     display: "inline-flex",
     alignItems: "center",
@@ -201,6 +260,24 @@ const s = stylex.create({
   },
 });
 
+/** What the record's search reads, as the strip names it. */
+export interface LiveToolQuery {
+  /** The text searched for, e.g. `Kraków`. */
+  readonly text: string;
+  /** Where it comes from: a column's title, or `Record name`. */
+  readonly column: string;
+  /** What it is searched near, e.g. `the record's pin`; `null` for nothing. */
+  readonly near: string | null;
+}
+
+/** The lookup's settings form, shown as the pane's own inspector. */
+export interface LiveToolSettings {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  /** The form, built by the review that owns the lookup. */
+  readonly body: React.ReactNode;
+}
+
 /** What the `live-tool` pane draws, built by the review that owns the record. */
 export interface LiveToolPaneModel {
   /** The node the pane pins; a pane pinning another node shows no answer. */
@@ -214,11 +291,16 @@ export interface LiveToolPaneModel {
   readonly phase: PinnedLiveToolPhase;
   /** `formatPinnedToolStatusLine` of the state; `""` while idle. */
   readonly statusLine: string;
+  /** What the record's search reads; absent while there is nothing to search. */
+  readonly query?: LiveToolQuery | null;
   readonly rows: readonly PlaceCandidateRow[];
   /** The result table's columns; absent for the older candidates type. */
   readonly columns?: readonly PlaceTableColumn[];
   /** The columns read as each role. */
   readonly detectedColumns?: ResolvedTablePlaceColumns;
+  /** The answer columns a person chose to show; `null` keeps the plan. */
+  readonly visibleColumns?: readonly string[] | null;
+  readonly onVisibleColumnsChange?: (columns: readonly string[] | null) => void;
   /** The candidate the record's decision holds, if it holds one. */
   readonly chosenCandidateId: string | null;
   readonly hoveredCandidateId: string | null;
@@ -242,8 +324,8 @@ export interface LiveToolPaneModel {
   readonly onRepairCredential?: () => void;
   /** Opens the tool's Graph on the canvas. */
   readonly onOpenToolInCanvas?: () => void;
-  /** Reopens the lookup setup for this pane. */
-  readonly onOpenSetup?: () => void;
+  /** The lookup's settings, opened beside the candidates. */
+  readonly settings?: LiveToolSettings | null;
 }
 
 export interface LiveToolMapOption {
@@ -251,11 +333,8 @@ export interface LiveToolMapOption {
   readonly title: string;
 }
 
-function headerStyle(column: CandidateTableColumn) {
-  if (column.kind === "number") return s.number;
-  if (column.kind === "distance") return s.distance;
-  return null;
-}
+type LookupMode = "follow" | "manual";
+type TableValueType = TableSchema["columns"][number]["value_type"];
 
 /** One cell of a candidate row, drawn the way its column's kind reads. */
 function CandidateCell({
@@ -271,21 +350,29 @@ function CandidateCell({
   switch (column.kind) {
     case "number":
       return (
-        <td {...stylex.props(s.td, s.number, chosen && s.numberChosen)}>
+        <td
+          {...stylex.props(
+            table.tableIndexCell,
+            chosen && table.tableIndexCellSelected,
+            chosen && s.numberChosen,
+          )}
+        >
           {text}
         </td>
       );
     case "label":
       return (
-        <td title={text} {...stylex.props(s.td, s.label)}>
+        <td title={text} {...stylex.props(table.tableCell, s.cell, s.label)}>
           {text}
         </td>
       );
     case "distance":
-      return <td {...stylex.props(s.td, s.distance)}>{text}</td>;
+      return (
+        <td {...stylex.props(table.tableCell, s.cell, s.distance)}>{text}</td>
+      );
     case "scan":
       return (
-        <td {...stylex.props(s.td)}>
+        <td {...stylex.props(table.tableCell, s.cell)}>
           {row.scanUrl ? (
             <a
               href={row.scanUrl}
@@ -305,7 +392,10 @@ function CandidateCell({
     case "matchedBy":
     case "text":
       return (
-        <td title={text || undefined} {...stylex.props(s.td, s.muted)}>
+        <td
+          title={text || undefined}
+          {...stylex.props(table.tableCell, s.cell, s.muted)}
+        >
           {text}
         </td>
       );
@@ -317,12 +407,190 @@ function statusTone(phase: PinnedLiveToolPhase) {
   return phase.reason === "rate_limit" ? s.statusLimited : s.statusFailed;
 }
 
+/** The phase in a word or two, beside the query the strip already names. */
+function phaseWords(model: LiveToolPaneModel): string {
+  const { phase } = model;
+  switch (phase.kind) {
+    case "idle":
+      return model.idleMessage;
+    case "loading":
+      return "Searching…";
+    case "ready": {
+      const count = model.rows.length;
+      return `${count} ${count === 1 ? "candidate" : "candidates"}`;
+    }
+    case "empty":
+      return "No matches";
+    case "error":
+      return phase.reason === "rate_limit" ? "Limit reached" : "Search failed";
+  }
+}
+
+/** What the record's search reads, and how it went. */
+function QueryStrip({ model }: { readonly model: LiveToolPaneModel }) {
+  const { phase, query } = model;
+  const statusLine = model.statusLine || model.idleMessage;
+  // A paused or waiting pane still says what it would search.
+  const showQuery = query != null && query.text !== "";
+  return (
+    <div data-live-tool-strip="" {...stylex.props(s.strip)}>
+      <span
+        role="status"
+        aria-live="polite"
+        data-live-tool-status=""
+        {...stylex.props(s.visuallyHidden)}
+      >
+        {statusLine}
+      </span>
+      {showQuery ? (
+        <span
+          data-live-tool-query=""
+          title={`${query.text} from ${query.column}${query.near ? " near " + query.near : ""}`}
+          {...stylex.props(s.query)}
+        >
+          <span data-live-tool-query-text="" {...stylex.props(s.queryText)}>
+            {query.text}
+          </span>
+          <span data-live-tool-query-column="" {...stylex.props(s.queryFacet)}>
+            from <span {...stylex.props(s.queryColumn)}>{query.column}</span>
+          </span>
+          {query.near ? (
+            <span
+              data-live-tool-query-near=""
+              {...stylex.props(s.queryFacet, s.nearFacet)}
+            >
+              near <span {...stylex.props(s.queryColumn)}>{query.near}</span>
+            </span>
+          ) : null}
+        </span>
+      ) : null}
+      <span
+        data-live-tool-phase={phase.kind}
+        {...stylex.props(s.phase, !showQuery && s.phaseOnly)}
+      >
+        <span aria-hidden="true" {...stylex.props(statusTone(phase))}>
+          {showQuery || phase.kind !== "idle" ? phaseWords(model) : statusLine}
+        </span>
+        {model.credentialStatus === "missing" && model.onRepairCredential ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            data-live-tool-repair=""
+            onClick={model.onRepairCredential}
+          >
+            Add key
+          </Button>
+        ) : null}
+        {phase.kind === "error" && phase.reason === "failed" ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            data-live-tool-retry=""
+            onClick={model.onRetry}
+          >
+            Retry
+          </Button>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+/** The header's controls: mode, search, maps, columns and settings. */
+function LookupTools({
+  model,
+  tableColumns,
+}: {
+  readonly model: LiveToolPaneModel;
+  readonly tableColumns: readonly CandidateTableColumn[];
+}) {
+  const { phase, settings } = model;
+  const mode: LookupMode = model.following ? "follow" : "manual";
+  return (
+    <span {...stylex.props(s.tools)}>
+      {model.onToggleFollow ? (
+        <>
+          <span {...stylex.props(s.smallMode)}>
+            <IconButton
+              size="xs"
+              label={
+                mode === "follow"
+                  ? "Following records · Switch to on request"
+                  : "On request · Follow records"
+              }
+              pressed={mode === "follow"}
+              onClick={model.onToggleFollow}
+            >
+              <RefreshCw size={13} aria-hidden="true" />
+            </IconButton>
+          </span>
+          <span
+            {...stylex.props(s.fullMode)}
+            data-live-tool-mode={mode}
+            title={
+              mode === "follow"
+                ? "Searching each record the review moves to"
+                : "Searching only when you press Search"
+            }
+          >
+            <SegmentedControl<LookupMode>
+              size="sm"
+              aria-label="When to search"
+              value={mode}
+              options={[
+                {
+                  value: "follow",
+                  label: "Follow records",
+                },
+                {
+                  value: "manual",
+                  label: "On request",
+                },
+              ]}
+              onValueChange={(next) => {
+                if (next !== mode) model.onToggleFollow?.();
+              }}
+            />
+          </span>
+        </>
+      ) : null}
+      {phase.kind === "idle" && model.onSearchNow ? (
+        <Button
+          variant="secondary"
+          size="xs"
+          aria-label="Search"
+          data-live-tool-search=""
+          title="Search for the record in hand"
+          onClick={model.onSearchNow}
+        >
+          <Search size={12} aria-hidden="true" />
+          <span {...stylex.props(s.actionText)}>Search</span>
+        </Button>
+      ) : null}
+      <TargetMapsControl model={model} />
+      <CandidateColumnsControl model={model} tableColumns={tableColumns} />
+      {settings ? (
+        <IconButton
+          label="Lookup settings"
+          size="xs"
+          tooltip="kit"
+          pressed={settings.open}
+          data-live-tool-settings=""
+          onClick={() => settings.onOpenChange(!settings.open)}
+        >
+          <SlidersHorizontal size={13} aria-hidden="true" />
+        </IconButton>
+      ) : null}
+    </span>
+  );
+}
+
 export function LiveToolCandidatesPane({
   model,
 }: {
   readonly model: LiveToolPaneModel;
 }) {
-  const { phase, rows, onHover, onOpenToolInCanvas, onOpenSetup } = model;
+  const { phase, rows, onHover, onOpenToolInCanvas, settings } = model;
   const statusLine = model.statusLine || model.idleMessage;
   const tableColumns = React.useMemo(
     () =>
@@ -330,105 +598,62 @@ export function LiveToolCandidatesPane({
         columns: model.columns,
         detectedColumns: model.detectedColumns,
         rows,
+        visibleColumnIds: model.visibleColumns,
       }),
-    [model.columns, model.detectedColumns, rows],
+    [model.columns, model.detectedColumns, model.visibleColumns, rows],
   );
-  const menuItems = React.useMemo<readonly PaneMenuItem[]>(() => {
-    const items: PaneMenuItem[] = [];
-    if (onOpenSetup)
-      items.push({
-        id: "live-tool-setup",
-        label: "Lookup settings…",
-        description: "Change the columns, maps and mode of this lookup",
-        onSelect: onOpenSetup,
-      });
-    if (onOpenToolInCanvas)
-      items.push({
-        id: "live-tool-open-canvas",
-        label: "Open tool in Canvas",
-        description: "Leave Review and open the Graph this lookup runs",
-        onSelect: onOpenToolInCanvas,
-      });
-    return items;
-  }, [onOpenSetup, onOpenToolInCanvas]);
-  const chrome = React.useMemo(
-    () => (menuItems.length ? { menuItems } : null),
-    [menuItems],
+  const menuItems = React.useMemo<readonly PaneMenuItem[]>(
+    () =>
+      onOpenToolInCanvas
+        ? [
+            {
+              id: "live-tool-open-canvas",
+              label: "Open tool in Canvas",
+              description: "Leave Review and open the Graph this lookup runs",
+              onSelect: onOpenToolInCanvas,
+            },
+          ]
+        : [],
+    [onOpenToolInCanvas],
   );
-  usePaneChrome(chrome);
+  const tools = <LookupTools model={model} tableColumns={tableColumns} />;
+  const strip = <QueryStrip model={model} />;
+  const chrome: PaneChromeSlots = {
+    headerTools: tools,
+    subHeader: strip,
+    subHeaderFoldWidth: STRIP_FOLD_WIDTH,
+    menuItems: menuItems.length ? menuItems : undefined,
+    inspector:
+      settings?.open === true
+        ? {
+            title: "Lookup settings",
+            onClose: () => settings.onOpenChange(false),
+            body: settings.body,
+          }
+        : null,
+  };
+  const inPane = usePaneChrome(chrome);
   return (
     <div
       data-live-tool-pane={phase.kind}
       data-live-tool-node={model.toolNodeId}
-      {...stylex.props(s.root)}
+      {...stylex.props(s.root, !inPane && s.rootStandalone)}
     >
-      <div {...stylex.props(s.statusRow)}>
-        <span
-          role="status"
-          aria-live="polite"
-          data-live-tool-status=""
-          title={statusLine}
-          {...stylex.props(s.statusText, statusTone(phase))}
-        >
-          {statusLine}
-        </span>
-        <div {...stylex.props(s.statusActions)}>
-          {model.credentialStatus === "missing" && model.onRepairCredential ? (
-            <Button
-              variant="ghost"
-              size="xs"
-              data-live-tool-repair=""
-              onClick={model.onRepairCredential}
-            >
-              Add key
-            </Button>
-          ) : null}
-          {phase.kind === "idle" && model.onSearchNow ? (
-            <Button
-              variant="secondary"
-              size="xs"
-              data-live-tool-search=""
-              onClick={model.onSearchNow}
-            >
-              Search
-            </Button>
-          ) : null}
-          {phase.kind === "error" && phase.reason === "failed" ? (
-            <Button
-              variant="ghost"
-              size="xs"
-              data-live-tool-retry=""
-              onClick={model.onRetry}
-            >
-              Retry
-            </Button>
-          ) : null}
-          <TargetMapsControl model={model} />
-          {model.onToggleFollow ? (
-            <Button
-              variant="ghost"
-              size="xs"
-              data-live-tool-follow-toggle={
-                model.following ? "pause" : "follow"
-              }
-              title={
-                model.following
-                  ? "Stop searching each record"
-                  : "Search each record the review moves to"
-              }
-              onClick={model.onToggleFollow}
-            >
-              {model.following ? (
-                <Pause size={12} aria-hidden="true" />
-              ) : (
-                <Play size={12} aria-hidden="true" />
-              )}
-              {model.following ? "Pause" : "Follow"}
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      {inPane ? null : (
+        <>
+          <div {...stylex.props(s.standaloneBar)}>{tools}</div>
+          <div {...stylex.props(s.standaloneStrip)}>{strip}</div>
+        </>
+      )}
       <div {...stylex.props(s.body)}>
+        {!inPane && settings?.open ? (
+          <div
+            data-live-tool-settings-body=""
+            {...stylex.props(s.standaloneSettings)}
+          >
+            {settings.body}
+          </div>
+        ) : null}
         {phase.kind === "error" ? (
           <p data-live-tool-detail="" {...stylex.props(s.detail)}>
             {phase.reason === "rate_limit"
@@ -441,22 +666,38 @@ export function LiveToolCandidatesPane({
             aria-label={statusLine}
             data-live-tool-table=""
             onPointerLeave={() => onHover(null)}
-            {...stylex.props(s.table)}
+            {...stylex.props(table.dataTable)}
           >
-            <thead {...stylex.props(s.head)}>
+            <thead>
               <tr>
-                {tableColumns.map((column) => (
-                  <th
-                    key={column.key}
-                    scope="col"
-                    data-candidate-column={column.key}
-                    {...stylex.props(s.th, headerStyle(column))}
-                  >
-                    {column.title}
-                  </th>
-                ))}
+                {tableColumns.map((column) =>
+                  column.kind === "number" ? (
+                    <th
+                      key={column.key}
+                      scope="col"
+                      data-candidate-column={column.key}
+                      {...stylex.props(table.tableIndexHeader)}
+                    >
+                      {column.title}
+                    </th>
+                  ) : (
+                    <th
+                      key={column.key}
+                      scope="col"
+                      data-candidate-column={column.key}
+                      {...stylex.props(table.tableHeader, s.headerCell)}
+                    >
+                      <span {...stylex.props(table.tableHeaderTitle)}>
+                        {column.title}
+                      </span>
+                    </th>
+                  ),
+                )}
                 {model.canChoose ? (
-                  <th scope="col" {...stylex.props(s.th, s.action)}>
+                  <th
+                    scope="col"
+                    {...stylex.props(table.tableHeader, s.headerCell, s.action)}
+                  >
                     <span {...stylex.props(s.visuallyHidden)}>Choose</span>
                   </th>
                 ) : null}
@@ -476,9 +717,9 @@ export function LiveToolCandidatesPane({
                     data-hovered={hovered ? "true" : undefined}
                     onPointerEnter={() => onHover(row.id)}
                     {...stylex.props(
-                      s.row,
-                      hovered && s.rowHovered,
-                      chosen && s.rowChosen,
+                      table.tableRow,
+                      hovered && table.tableRowHighlighted,
+                      chosen && table.tableRowSelected,
                     )}
                   >
                     {tableColumns.map((column) => (
@@ -490,7 +731,7 @@ export function LiveToolCandidatesPane({
                       />
                     ))}
                     {model.canChoose ? (
-                      <td {...stylex.props(s.td, s.action)}>
+                      <td {...stylex.props(table.tableCell, s.cell, s.action)}>
                         {located ? (
                           <Button
                             variant={chosen ? "soft" : "ghost"}
@@ -530,16 +771,32 @@ export function LiveToolCandidatesPane({
   );
 }
 
+/** `Seats map`, `2 maps`, or `No map`: where the pins are, by name. */
+export function targetMapsLabel(
+  maps: readonly LiveToolMapOption[],
+  targetIds: readonly string[],
+): string {
+  const shown = maps.filter((map) => targetIds.includes(map.id));
+  if (shown.length === 0) return "No map";
+  if (shown.length === 1) return shown[0]?.title ?? "No map";
+  return `${shown.length} maps`;
+}
+
 /**
- * Which open maps carry this pane's pins, shown once there is a choice to
- * make: two or more maps.
+ * Which open maps carry this pane's pins, named on the trigger, whenever a
+ * map is open: even one map can be told to drop them.
  */
 function TargetMapsControl({ model }: { readonly model: LiveToolPaneModel }) {
   const maps = model.availableMaps ?? [];
   const onSetTargetMaps = model.onSetTargetMaps;
-  if (maps.length < 2 || !onSetTargetMaps) return null;
-  const targets = new Set(model.targetMapPaneIds ?? []);
-  const shown = maps.filter((map) => targets.has(map.id)).length;
+  if (maps.length === 0 || !onSetTargetMaps) return null;
+  const targetIds = model.targetMapPaneIds ?? [];
+  const targets = new Set(targetIds);
+  const label = targetMapsLabel(maps, targetIds);
+  const names = maps
+    .filter((map) => targets.has(map.id))
+    .map((map) => map.title)
+    .join(", ");
   const toggle = (id: string, on: boolean) => {
     const next = maps
       .map((map) => map.id)
@@ -549,17 +806,22 @@ function TargetMapsControl({ model }: { readonly model: LiveToolPaneModel }) {
   return (
     <Popover.Root>
       <Popover.Trigger
+        aria-label={`Pins on ${label}`}
         data-live-tool-maps=""
         render={
           <Button
             variant="ghost"
             size="xs"
-            title="Choose the maps that show these candidates"
+            title={
+              names
+                ? `Candidate pins show on ${names}`
+                : "Candidate pins show on no map"
+            }
           />
         }
       >
         <MapIcon size={12} aria-hidden="true" />
-        {`Maps ${shown}/${maps.length}`}
+        <span {...stylex.props(s.mapsLabel)}>{`Pins on ${label}`}</span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
@@ -569,7 +831,7 @@ function TargetMapsControl({ model }: { readonly model: LiveToolPaneModel }) {
           {...stylex.props(s.mapsPositioner)}
         >
           <Popover.Popup {...stylex.props(overlay.popup, s.mapsPopup)}>
-            <p {...stylex.props(s.mapsTitle)}>Show candidates on</p>
+            <p {...stylex.props(s.mapsTitle)}>Show candidate pins on</p>
             {maps.map((map) => (
               <Checkbox
                 key={map.id}
@@ -583,5 +845,67 @@ function TargetMapsControl({ model }: { readonly model: LiveToolPaneModel }) {
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+/**
+ * The table's own column picker over the answer's columns, for a table
+ * answer: identifying columns the plan leaves out can be shown here too.
+ */
+function CandidateColumnsControl({
+  model,
+  tableColumns,
+}: {
+  readonly model: LiveToolPaneModel;
+  readonly tableColumns: readonly CandidateTableColumn[];
+}) {
+  const { columns, onVisibleColumnsChange } = model;
+  const pickerColumns = React.useMemo(
+    () =>
+      (columns ?? []).map((column) => ({
+        id: column.id,
+        title: column.title,
+        value_type: (column.valueType ?? "text") as TableValueType,
+      })),
+    [columns],
+  );
+  const [localOrder, setLocalOrder] = React.useState<readonly string[] | null>(
+    null,
+  );
+  if (!columns?.length || !onVisibleColumnsChange) return null;
+  const visibleIds = tableColumns.flatMap((column) =>
+    column.columnId === null ? [] : [column.columnId],
+  );
+  const order = reconcileColumnOrder(pickerColumns, localOrder ?? visibleIds);
+  const commit = (next: ColumnPlacement) => {
+    setLocalOrder(next.order);
+    onVisibleColumnsChange(next.visibleIds);
+  };
+  return (
+    <span data-live-tool-columns="">
+      <TableColumnPicker
+        columns={pickerColumns}
+        visibleColumnIds={visibleIds}
+        columnOrder={order}
+        onToggleColumn={(id) =>
+          commit(toggleColumnVisibility(pickerColumns, order, visibleIds, id))
+        }
+        onMoveColumn={(from, to) =>
+          commit(moveVisibleColumn(order, visibleIds, from, to))
+        }
+        onMoveColumnByStep={(id, delta) => {
+          const next = moveColumnByStep(order, id, delta);
+          commit({
+            order: next,
+            visibleIds: next.filter((key) => visibleIds.includes(key)),
+          });
+        }}
+        onShowAll={() => commit(showAllColumns(pickerColumns, order))}
+        onReset={() => {
+          setLocalOrder(null);
+          onVisibleColumnsChange(null);
+        }}
+      />
+    </span>
   );
 }

@@ -980,6 +980,32 @@ it("patches a live binding and keeps results only after its last map closes or i
   expect(valid("local")).toBe(false);
 });
 
+it("retains lookup columns across map and mode changes until the tool changes", () => {
+  const opened = run(INITIAL_STAGE_STATE, {
+    kind: "open_single",
+    source: { kind: "live-tool", nodeId: "geonames" },
+    paneId: "tool",
+    viewId: "v",
+  }).state;
+  const configured = run(opened, {
+    kind: "set_pane_columns",
+    paneId: "tool",
+    visibleColumns: ["label", "lon"],
+  }).state;
+  const changed = run(configured, {
+    kind: "patch_live_tool_source",
+    paneId: "tool",
+    patch: { targetMapPaneIds: [], paused: true },
+  }).state;
+  expect(viewOf(changed).panes.tool?.visibleColumns).toEqual(["label", "lon"]);
+  const other = run(changed, {
+    kind: "patch_live_tool_source",
+    paneId: "tool",
+    patch: { nodeId: "sgkp" },
+  }).state;
+  expect(viewOf(other).panes.tool?.visibleColumns).toBeUndefined();
+});
+
 it("takes a changed result column for a changed live binding", () => {
   const opened = run(INITIAL_STAGE_STATE, {
     kind: "open_pair",

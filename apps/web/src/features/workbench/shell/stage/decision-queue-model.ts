@@ -152,6 +152,17 @@ export function cellText(value: unknown): string | null {
   return null;
 }
 
+/** Match the Review cell, including an explicit clear, without changing source evidence. */
+export function lookupCell(
+  row: Readonly<Record<string, unknown>> | undefined,
+  decision: Pick<RecordDecision, "fieldOverrides"> | null | undefined,
+  column: string,
+): unknown {
+  const edits = decision?.fieldOverrides;
+  if (edits && Object.hasOwn(edits, column)) return edits[column];
+  return row?.[column];
+}
+
 export function cellNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim() !== "") {
@@ -498,7 +509,9 @@ function buildItem(input: {
         ),
       )
     : [];
-  const queryLabel = labelColumn ? cellText(baseRow[labelColumn]) : null;
+  const queryLabel = labelColumn
+    ? cellText(lookupCell(baseRow, decision, labelColumn))
+    : null;
   const title = queryLabel ?? key;
   const source =
     sourceColumn && config.mode === "candidate_groups"

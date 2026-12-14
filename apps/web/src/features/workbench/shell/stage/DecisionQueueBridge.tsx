@@ -61,7 +61,7 @@ import {
 import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
 import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
 import { isShortcutTarget } from "../commands/keymap";
-import { cellText, cellNumber } from "./decision-queue-model";
+import { cellText, cellNumber, lookupCell } from "./decision-queue-model";
 import type {
   DecisionQueueCandidate,
   DecisionQueueConfig,
@@ -70,11 +70,14 @@ import type {
 import type {
   LiveToolMapOption,
   LiveToolPaneModel,
+  LiveToolQuery,
 } from "./LiveToolCandidatesPane";
+import { lookupMapOptions } from "./lookup-map-options";
 import { samePaneSource, type PaneSourceOption } from "./PaneSourcePicker";
 import {
   NEW_GEONAMES_TOOL,
   NEW_SGKP_TOOL,
+  PlaceLookupSetupForm,
   PlaceLookupSetupPopover,
   RECORD_LABEL_COLUMN,
   type PlaceLookupSetupDefaults,
@@ -380,6 +383,45 @@ function sourceForTool(
 }
 
 /**
+ * What a pinned lookup's strip says it searches: the record's text, the
+ * column it comes from, and what it is searched near.
+ */
+export function lookupQueryFor(
+  record: PinnedToolRecord | null,
+  source: LiveToolSource,
+  columns: readonly { readonly id: string; readonly title: string }[],
+  labelColumn: string | null,
+  usesPoint: boolean,
+): LiveToolQuery | null {
+  if (!record) return null;
+  const titleOf = (id: string) =>
+    columns.find((column) => column.id === id)?.title || id;
+  const nameColumn = source.queryNameColumn ?? labelColumn;
+  const near =
+    usesPoint && record.selection.kind === "geo-query"
+      ? record.selection.near
+      : null;
+  let nearLabel: string | null = null;
+  if (near && source.queryLonColumn != null && source.queryLatColumn != null)
+    nearLabel = `${titleOf(source.queryLonColumn)}, ${titleOf(source.queryLatColumn)}`;
+  else if (near) nearLabel = "original coordinates";
+  return {
+    text: record.label,
+    column: nameColumn ? titleOf(nameColumn) : "Record name",
+    near: nearLabel,
+  };
+}
+
+function lookupInputColumns(value: PlaceLookupSetupValue) {
+  return {
+    queryNameColumn:
+      value.nameColumn === RECORD_LABEL_COLUMN ? null : value.nameColumn,
+    queryLonColumn: value.near === "columns" ? value.lonColumn : null,
+    queryLatColumn: value.near === "columns" ? value.latColumn : null,
+  };
+}
+
+/**
  * The record a pinned lookup searches for: the queue item's name and the pin
  * its source row carries. Not the pin as it stands now: choosing a candidate
  * moves that pin, and a new search then would reshuffle the very table the
@@ -389,14 +431,16 @@ function sourceForTool(
 export function pinnedToolRecordFor(
   item:
     | (Pick<DecisionQueueItem, "key" | "title" | "originalPin" | "queryLabel"> &
-        Partial<Pick<DecisionQueueItem, "baseRow">>)
+        Partial<Pick<DecisionQueueItem, "baseRow" | "decision">>)
     | null,
   source?: LiveToolSource,
 ): PinnedToolRecord | null {
   if (!item) return null;
   const label =
     source?.queryNameColumn != null
-      ? cellText(item.baseRow?.[source.queryNameColumn])
+      ? cellText(
+          lookupCell(item.baseRow, item.decision, source.queryNameColumn),
+        )
       : item.queryLabel === undefined
         ? item.title
         : item.queryLabel;
@@ -404,8 +448,12 @@ export function pinnedToolRecordFor(
   if (!name) return null;
   let pin = item.originalPin;
   if (source?.queryLonColumn != null && source.queryLatColumn != null) {
-    const lon = cellNumber(item.baseRow?.[source.queryLonColumn]);
-    const lat = cellNumber(item.baseRow?.[source.queryLatColumn]);
+    const lon = cellNumber(
+      lookupCell(item.baseRow, item.decision, source.queryLonColumn),
+    );
+    const lat = cellNumber(
+      lookupCell(item.baseRow, item.decision, source.queryLatColumn),
+    );
     pin = lon != null && lat != null ? { lon, lat } : null;
   }
   const near =
@@ -1016,12 +1064,13 @@ export function DecisionQueueBridge({
   const primaryMapId = companionId ?? mapPaneIds?.[0];
   const availableMaps = React.useMemo<readonly LiveToolMapOption[]>(
     () =>
-      openMapPaneOptions ??
-      (mapPaneIds ?? []).map((id, index) => ({
-        id,
-        title: `Map ${index + 1}`,
-      })),
-    [mapPaneIds, openMapPaneOptions],
+      openMapPaneOptions
+        ? lookupMapOptions(stageView.root, openMapPaneOptions)
+        : (mapPaneIds ?? []).map((id, index) => ({
+            id,
+            title: `Map ${index + 1}`,
+          })),
+    [mapPaneIds, openMapPaneOptions, stageView.root],
   );
 
   // --- Session-local consent to follow records (ADR 0032) --------------------
@@ -1168,15 +1217,40 @@ export function DecisionQueueBridge({
               if (source.graphId) onOpenGraphInCanvas(source.graphId);
             }
           : undefined,
-      onOpenSetup: setupAvailable ? () => openSetup(id) : undefined,
+      query: lookupQueryFor(
+        result.state.record,
+        source,
+        session.columns,
+        session.config?.labelColumn ?? null,
+        result.usesPoint,
+      ),
+      visibleColumns: stageView.panes[id]?.visibleColumns ?? null,
+      onVisibleColumnsChange: onSetPaneColumns
+        ? (columns) => onSetPaneColumns(id, columns)
+        : undefined,
+      // The form itself is added below, once the setup it edits is known.
+      settings: setupAvailable
+        ? {
+            open: setup.open && setup.paneId === id,
+            onOpenChange: (open) => {
+              if (open) openSetup(id);
+              else if (!setupBusy) closeSetup();
+            },
+            body: null,
+          }
+        : null,
     });
   }
+  const [onceMaps, setOnceMaps] = React.useState<readonly string[] | null>(
+    null,
+  );
   function mapEditOverlayForPane(
     paneId: string,
   ): GeoMapEditOverlay | undefined {
     if (!editOverlay) return undefined;
     const primary = paneId === primaryMapId;
-    const base = primary
+    const showOnce = onceMaps?.includes(paneId) ?? primary;
+    const base = showOnce
       ? withLiveLookupPins(editOverlay, livePins, (pin) => {
           const row = findPlaceCandidateRow(
             liveRows,
@@ -1192,10 +1266,47 @@ export function DecisionQueueBridge({
       if (model && (source.targetMapPaneIds?.includes(paneId) ?? primary))
         targeted.set(id, model);
     }
-    if (!targeted.size && (!primary || (pinned.length && !livePins.length)))
+    if (
+      !targeted.size &&
+      !(showOnce && livePins.length) &&
+      (!primary || pinned.length)
+    )
       return { ...base, stationary: true };
     return withPinnedLookups(base, targeted);
   }
+  // With Look up places on offer the header has one way into a place
+  // lookup: its setup opens a pane, or searches the record once. The one-off
+  // runner keeps the tools that answer with something else.
+  function searchOnce(value: PlaceLookupSetupValue) {
+    if (!activeItem || !liveGraph?.canStartRun || !liveGraph.registry)
+      return null;
+    const record = pinnedToolRecordFor(activeItem, {
+      kind: "live-tool",
+      ...lookupInputColumns(value),
+    });
+    if (!record) return null;
+    const tool = matchingProjectToolsForSelection(
+      record.selection,
+      liveGraph,
+      liveGraph.projectGraphs,
+      liveGraph.registry,
+    ).find((entry) => entry.toolKey === value.toolKey);
+    if (!tool) return null;
+    return {
+      recordLabel: record.label,
+      onSearch: () => {
+        setOnceMaps(availableMaps.length ? value.targetMapPaneIds : null);
+        closeSetup();
+        void runLookup(tool);
+      },
+    };
+  }
+  const runnerTools = setupAvailable
+    ? lookupTools.filter(
+        (tool) =>
+          !isPlaceLookupOutputTypeKey(tool.binding.primaryOutputTypeKey),
+      )
+    : lookupTools;
   const followTools = followableLookupTools(lookupTools).filter(
     (tool) =>
       !pinned.some(({ source }) =>
@@ -1310,17 +1421,13 @@ export function DecisionQueueBridge({
         target = { graphId: tool.graphId, nodeId: tool.nodeId };
       }
       const follow = value.mode === "follow";
-      const explicitNear = value.near === "columns";
       const patch: LiveToolPatch = {
         graphId:
           target.graphId && target.graphId !== liveGraph?.graphId
             ? target.graphId
             : null,
         nodeId: target.nodeId,
-        queryNameColumn:
-          value.nameColumn === RECORD_LABEL_COLUMN ? null : value.nameColumn,
-        queryLonColumn: explicitNear ? value.lonColumn : null,
-        queryLatColumn: explicitNear ? value.latColumn : null,
+        ...lookupInputColumns(value),
         targetMapPaneIds: availableMaps.length
           ? [...value.targetMapPaneIds]
           : null,
@@ -1353,6 +1460,38 @@ export function DecisionQueueBridge({
       setSetupBusy(false);
     }
   };
+  const setupFormProps = {
+    defaults: setupDefaults,
+    columns: setupColumns,
+    busy: setupBusy,
+    error: setupError,
+    submitLabel: setupPaneSource ? "Apply" : "Open pane",
+    onEnable: (value: PlaceLookupSetupValue) => {
+      void enablePlaceLookup(value);
+    },
+    onOpenInCanvas: onOpenGraphInCanvas,
+    onOpenCredentialSettings,
+  };
+  // An open lookup is adjusted in its own pane's inspector, beside the
+  // candidates it changes; only a new lookup starts from the header.
+  const setupPaneModel = setup.paneId ? models.get(setup.paneId) : undefined;
+  const setupInPane = setup.paneId !== null && !!setupPaneModel?.settings;
+  if (setup.open && setup.paneId && setupPaneModel?.settings) {
+    models.set(setup.paneId, {
+      ...setupPaneModel,
+      settings: {
+        ...setupPaneModel.settings,
+        body: (
+          <PlaceLookupSetupForm
+            key={`${setup.paneId}:${setup.revision}`}
+            variant="inspector"
+            {...setupFormProps}
+            onCancel={closeSetup}
+          />
+        ),
+      },
+    });
+  }
 
   const lookupPreview = React.useMemo<PaneToolResultPreview | null>(() => {
     const primaryRef = lookupResult?.primaryRef;
@@ -1469,7 +1608,7 @@ export function DecisionQueueBridge({
         )
       ) : null}
       <LiveToolRunnerMenu
-        tools={lookupTools}
+        tools={runnerTools}
         canStartRun={liveGraph?.canStartRun ?? false}
         runningTool={runningLookup}
         label={activeItem ? `Look up ${activeItem.title}` : "Look up"}
@@ -1480,20 +1619,12 @@ export function DecisionQueueBridge({
       />
       {setupAvailable ? (
         <PlaceLookupSetupPopover
-          open={setup.open}
+          open={setup.open && !setupInPane}
           onOpenChange={(open) => (open ? openSetup(null) : closeSetup())}
           formKey={`${setup.paneId ?? "new"}:${setup.revision}`}
           compact={compact}
-          defaults={setupDefaults}
-          columns={setupColumns}
-          busy={setupBusy}
-          error={setupError}
-          submitLabel={setupPaneSource ? "Apply" : "Enable"}
-          onEnable={(value) => {
-            void enablePlaceLookup(value);
-          }}
-          onOpenInCanvas={onOpenGraphInCanvas}
-          onOpenCredentialSettings={onOpenCredentialSettings}
+          {...setupFormProps}
+          searchOnce={searchOnce}
         />
       ) : (
         <FollowInPaneControl tools={followTools} onFollow={followInPane} />
@@ -1632,7 +1763,7 @@ export function DecisionQueueBridge({
           session.searchQuery,
         ),
         candidates: session.config?.mode === "candidate_groups",
-        liveTool: lookupTools.length > 0 || runningLookup !== null,
+        liveTool: runnerTools.length > 0 || runningLookup !== null,
       }) ?? undefined,
     extraHeaderTools,
     menuItems: reviewMenuItems,

@@ -47,6 +47,11 @@ const map = vi.hoisted(() => {
     getSource: vi.fn(() => undefined),
     removeLayer: vi.fn(),
     removeSource: vi.fn(),
+    moveLayer: vi.fn(),
+    setFilter: vi.fn(),
+    setLayerZoomRange: vi.fn(),
+    setLayoutProperty: vi.fn(),
+    setPaintProperty: vi.fn(),
     queryRenderedFeatures: vi.fn(
       (): Array<{
         properties: Record<string, unknown>;
@@ -81,6 +86,11 @@ vi.mock("maplibre-gl", () => ({
       getSource = map.getSource;
       removeLayer = map.removeLayer;
       removeSource = map.removeSource;
+      moveLayer = map.moveLayer;
+      setFilter = map.setFilter;
+      setLayerZoomRange = map.setLayerZoomRange;
+      setLayoutProperty = map.setLayoutProperty;
+      setPaintProperty = map.setPaintProperty;
       queryRenderedFeatures = map.queryRenderedFeatures;
       getCanvasContainer = () => document.createElement("div");
     },
@@ -991,6 +1001,112 @@ describe("GeoMapPreview edit camera", () => {
       }),
     );
     expect(map.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  describe("over the map's own layers", () => {
+    const drawn = new Set<string>([
+      ...EDIT_OVERLAY_LAYER_IDS,
+      "grafy-geo-scan-raster",
+    ]);
+
+    beforeEach(() => {
+      map.getLayer.mockImplementation((id: string) =>
+        drawn.has(id) ? {} : undefined,
+      );
+      map.isStyleLoaded.mockImplementation(() => true);
+    });
+
+    afterEach(() => {
+      map.getLayer.mockImplementation(() => undefined);
+      map.isStyleLoaded.mockImplementation(() => false);
+    });
+
+    function movedLayerIds(): string[] {
+      return map.moveLayer.mock.calls.map((call) => String(call[0]));
+    }
+
+    function expectOverlayOnTop() {
+      const moved = movedLayerIds();
+      expect(moved.slice(-EDIT_OVERLAY_LAYER_IDS.length)).toEqual([
+        ...EDIT_OVERLAY_LAYER_IDS,
+      ]);
+      expect(moved.lastIndexOf("grafy-geo-scan-raster")).toBeLessThan(
+        moved.length - EDIT_OVERLAY_LAYER_IDS.length,
+      );
+    }
+
+    it("keeps lookup pins above a historical raster through a restack", async () => {
+      await mountEdit(editOverlayFixture({ lookupPins: LOOKUP_PINS }));
+      expectOverlayOnTop();
+
+      map.moveLayer.mockClear();
+      await click("Layers (2)");
+      await click("Hide Survey scan");
+      await click("Show Survey scan");
+      expect(movedLayerIds()).toContain("grafy-geo-scan-raster");
+      expectOverlayOnTop();
+    });
+
+    it("lists lookup pins by source and hides one source until Reset all", async () => {
+      await mountEdit(
+        editOverlayFixture({
+          lookupPins: [
+            ...LOOKUP_PINS,
+            {
+              id: "s1",
+              label: "Grodzisko",
+              source: "SGKP",
+              lon: 30.4,
+              lat: 53.9,
+              number: "1",
+            },
+          ],
+        }),
+      );
+      expect(
+        container.querySelector("[data-lookup-overlay-inspector]"),
+      ).toBeNull();
+      await click("Layers (3)");
+      const section = container.querySelector(
+        "[data-lookup-overlay-inspector]",
+      );
+      expect(section?.textContent).toContain("Above all layers");
+      const rows = [
+        ...(section?.querySelectorAll("[data-lookup-overlay-group]") ?? []),
+      ].map((row) => row.textContent);
+      expect(rows).toEqual(["GeoNames2 pins", "SGKP1 pin"]);
+      // Listed after the artifact's layers: it is drawn above them.
+      const text = container.textContent ?? "";
+      expect(text.indexOf("Survey scan")).toBeLessThan(
+        text.indexOf("Lookup results"),
+      );
+
+      await click("Hide SGKP lookup pins");
+      expect(button("Show SGKP lookup pins")).toBeDefined();
+      expect(map.fitBounds).toHaveBeenCalledTimes(2);
+
+      // A new answer for the record keeps the source hidden.
+      map.fitBounds.mockClear();
+      await renderEdit(
+        editOverlayFixture({
+          lookupPins: [
+            {
+              id: "s2",
+              label: "Grodziec",
+              source: "SGKP",
+              lon: 30.2,
+              lat: 53.8,
+              number: "1",
+            },
+          ],
+        }),
+      );
+      expect(map.fitBounds).not.toHaveBeenCalled();
+      expect(button("Show SGKP lookup pins")).toBeDefined();
+      await click("Reset all");
+      expect(map.fitBounds).toHaveBeenCalledOnce();
+      expect(button("Hide SGKP lookup pins")).toBeDefined();
+    });
   });
 
   it("opens the review item behind a clicked decided pin", async () => {

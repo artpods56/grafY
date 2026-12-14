@@ -438,6 +438,26 @@ describe("LiveToolCandidatesPane on a table answer", () => {
     expect(container.textContent).not.toContain("·");
   });
 
+  it("draws the columns picked with the table's own column picker", () => {
+    expect(
+      mount(tableModel(SGKP_PAGE)).querySelector("[data-live-tool-columns]"),
+    ).toBeNull();
+    const container = mount(
+      tableModel(SGKP_PAGE, {
+        visibleColumns: ["label", "lon", "lat"],
+        onVisibleColumnsChange: vi.fn(),
+      }),
+    );
+    expect(container.querySelector("[data-live-tool-columns]")).not.toBe(null);
+    expect(headings(container)).toEqual([
+      "#",
+      "Place",
+      "Longitude",
+      "Latitude",
+      "Choose",
+    ]);
+  });
+
   it("opens a scan in a new tab without choosing the row", () => {
     const onChoose = vi.fn();
     const outerClick = vi.fn();
@@ -647,24 +667,40 @@ describe("LiveToolCandidatesPane controls", () => {
     ).toBeNull();
   });
 
-  it("pauses a following pane and resumes a paused one in one click", () => {
+  function modeRadio(container: ParentNode, label: string) {
+    return (
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          "[data-live-tool-mode] [role='radio']",
+        ),
+      ].find((radio) => radio.textContent === label) ?? null
+    );
+  }
+
+  it("names both modes and switches between them in one click", () => {
     const onToggleFollow = vi.fn();
     const following = mount(model(ready, { following: true, onToggleFollow }));
-    const pause = control(following, "[data-live-tool-follow-toggle]");
-    expect(pause?.textContent).toBe("Pause");
-    expect(pause?.getAttribute("data-live-tool-follow-toggle")).toBe("pause");
-    press(pause);
-    const paused = mount(model(idle, { following: false, onToggleFollow }));
-    const follow = control(paused, "[data-live-tool-follow-toggle]");
-    expect(follow?.textContent).toBe("Follow");
-    press(follow);
-    expect(onToggleFollow).toHaveBeenCalledTimes(2);
     expect(
-      control(mount(model(idle)), "[data-live-tool-follow-toggle]"),
-    ).toBeNull();
+      following
+        .querySelector("[data-live-tool-mode]")
+        ?.getAttribute("data-live-tool-mode"),
+    ).toBe("follow");
+    expect(
+      modeRadio(following, "Follow records")?.getAttribute("aria-checked"),
+    ).toBe("true");
+    press(modeRadio(following, "Follow records"));
+    expect(onToggleFollow).not.toHaveBeenCalled();
+    press(modeRadio(following, "On request"));
+    const paused = mount(model(idle, { following: false, onToggleFollow }));
+    expect(modeRadio(paused, "On request")?.getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    press(modeRadio(paused, "Follow records"));
+    expect(onToggleFollow).toHaveBeenCalledTimes(2);
+    expect(control(mount(model(idle)), "[data-live-tool-mode]")).toBeNull();
   });
 
-  it("lets each open map show or drop the pins once two maps are open", async () => {
+  it("names the maps that carry the pins and lets each show or drop them", async () => {
     const onSetTargetMaps = vi.fn();
     const maps = [
       { id: "companion", title: "Seats map" },
@@ -680,6 +716,12 @@ describe("LiveToolCandidatesPane controls", () => {
           }),
         ),
         "[data-live-tool-maps]",
+      )?.textContent,
+    ).toBe("Pins on Seats map");
+    expect(
+      control(
+        mount(model(ready, { availableMaps: [], onSetTargetMaps })),
+        "[data-live-tool-maps]",
       ),
     ).toBeNull();
     const container = mount(
@@ -690,7 +732,7 @@ describe("LiveToolCandidatesPane controls", () => {
       }),
     );
     const trigger = control(container, "[data-live-tool-maps]");
-    expect(trigger?.textContent).toBe("Maps 1/2");
+    expect(trigger?.textContent).toBe("Pins on Seats map");
     await React.act(async () => {
       trigger?.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -725,30 +767,68 @@ describe("LiveToolCandidatesPane controls", () => {
     ).toBeNull();
   });
 
-  it("puts Lookup settings and Open tool in Canvas in the pane menu", () => {
-    const onOpenSetup = vi.fn();
-    const onOpenToolInCanvas = vi.fn();
+  function mountInPane(paneModel: LiveToolPaneModel) {
     let slots: PaneChromeSlots = {};
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
     roots.push(root);
-    React.act(() =>
-      root.render(
-        <PaneChromeProvider setSlots={(next) => (slots = next)}>
-          <LiveToolCandidatesPane
-            model={model(idle, { onOpenSetup, onOpenToolInCanvas })}
-          />
-        </PaneChromeProvider>,
-      ),
+    const render = (next: LiveToolPaneModel) =>
+      React.act(() =>
+        root.render(
+          <PaneChromeProvider setSlots={(published) => (slots = published)}>
+            <LiveToolCandidatesPane model={next} />
+          </PaneChromeProvider>,
+        ),
+      );
+    render(paneModel);
+    return { container, slots: () => slots, render };
+  }
+
+  it("hands its controls to the pane chrome and keeps the body for candidates", () => {
+    const onOpenToolInCanvas = vi.fn();
+    const pane = mountInPane(
+      model(ready, {
+        statusLine: "GeoNames found 2 candidates for Городище",
+        rows: ROWS,
+        following: true,
+        onToggleFollow: vi.fn(),
+        onOpenToolInCanvas,
+      }),
     );
-    expect(slots.menuItems?.map((item) => item.label)).toEqual([
-      "Lookup settings…",
+    // One header and one strip: nothing of the toolbar is left in the body.
+    expect(pane.container.querySelector("[data-live-tool-strip]")).toBeNull();
+    expect(pane.container.querySelector("[data-live-tool-mode]")).toBeNull();
+    expect(pane.slots().subHeader).toBeTruthy();
+    expect(pane.slots().subHeaderFoldWidth).toBeGreaterThan(0);
+    expect(pane.slots().headerTools).toBeTruthy();
+    expect(pane.slots().menuItems?.map((item) => item.label)).toEqual([
       "Open tool in Canvas",
     ]);
-    slots.menuItems?.forEach((item) => item.onSelect());
-    expect(onOpenSetup).toHaveBeenCalledOnce();
+    pane.slots().menuItems?.forEach((item) => item.onSelect());
     expect(onOpenToolInCanvas).toHaveBeenCalledOnce();
+  });
+
+  it("opens its settings as the pane's own inspector", () => {
+    const onOpenChange = vi.fn();
+    const form = <form data-test-settings="" />;
+    const closed = mount(
+      model(idle, { settings: { open: false, onOpenChange, body: form } }),
+    );
+    press(control(closed, "[data-live-tool-settings]"));
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+
+    const pane = mountInPane(
+      model(idle, { settings: { open: false, onOpenChange, body: form } }),
+    );
+    expect(pane.slots().inspector ?? null).toBeNull();
+    pane.render(
+      model(idle, { settings: { open: true, onOpenChange, body: form } }),
+    );
+    expect(pane.slots().inspector?.title).toBe("Lookup settings");
+    expect(pane.slots().inspector?.body).toBe(form);
+    pane.slots().inspector?.onClose();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
   it("keeps to the Stage chrome: no amber controls, no middle dots", () => {
@@ -775,6 +855,42 @@ describe("LiveToolCandidatesPane controls", () => {
     // Amber stays on the request-limit message alone.
     expect(source.match(/colorWarning/g)).toHaveLength(1);
     expect(source).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  });
+});
+
+describe("LiveToolCandidatesPane query strip", () => {
+  it("says what it searched, from which column and near what", () => {
+    const container = mount(
+      model(READY, {
+        statusLine: "GeoNames found 2 candidates for Городище",
+        rows: ROWS,
+        query: {
+          text: "Городище",
+          column: "Settlement",
+          near: "the record's pin",
+        },
+      }),
+    );
+    const text = (selector: string) =>
+      container.querySelector(selector)?.textContent ?? "";
+    expect(text("[data-live-tool-query-text]")).toBe("Городище");
+    expect(text("[data-live-tool-query-column]")).toBe("from Settlement");
+    expect(text("[data-live-tool-query-near]")).toBe("near the record's pin");
+    expect(text("[data-live-tool-phase]")).toBe("2 candidates");
+    // The live region keeps the whole sentence.
+    expect(text("[data-live-tool-status]")).toBe(
+      "GeoNames found 2 candidates for Городище",
+    );
+  });
+
+  it("drops Near when the search reads a name alone", () => {
+    const container = mount(
+      model(READY, {
+        rows: ROWS,
+        query: { text: "Городище", column: "Record name", near: null },
+      }),
+    );
+    expect(container.querySelector("[data-live-tool-query-near]")).toBeNull();
   });
 });
 
