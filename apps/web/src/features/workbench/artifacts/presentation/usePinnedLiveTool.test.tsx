@@ -345,6 +345,7 @@ describe("usePinnedLiveTool", () => {
       outputPort: "alternative",
     });
     expect(api.callGraphTool).not.toHaveBeenCalled();
+    expect(hook.result().usesPoint).toBe(false);
     api.callGraphTool.mockResolvedValue({
       fingerprint: "fp",
       outputs: {

@@ -8,6 +8,8 @@ import {
   formatEditPinStatus,
   geodesicCirclePolygon,
   haversineKm,
+  lookupPinGroups,
+  visibleLookupOverlay,
   type GeoMapDecidedPin,
   type GeoMapEditOverlay,
   type GeoMapLookupPin,
@@ -426,5 +428,53 @@ describe("lookup pins", () => {
     expect(editOverlayFocusKey(base)).not.toBe(editOverlayFocusKey(answered));
     expect(editOverlayFocusKey(hovered)).toBe(editOverlayFocusKey(answered));
     expect(editOverlayFocusKey(overlay({ activeKey: null }))).toBeNull();
+  });
+
+  it("groups finite lookup pins by source, in arrival order", () => {
+    const sgkp: GeoMapLookupPin = {
+      id: "sgkp:1",
+      label: "Grodzisko",
+      source: "SGKP",
+      lon: 30.5,
+      lat: 53.9,
+      number: "1",
+    };
+    const unnamed: GeoMapLookupPin = { ...sgkp, id: "x", source: " " };
+    expect(
+      lookupPinGroups(
+        overlay({
+          lookupPins: [lookupPins[0]!, sgkp, ...lookupPins.slice(1), unnamed],
+          lookupSourceLabel: "Places",
+        }),
+      ),
+    ).toEqual([
+      { key: "GeoNames", count: 2 },
+      { key: "SGKP", count: 1 },
+      { key: "Places", count: 1 },
+    ]);
+    expect(lookupPinGroups(undefined)).toEqual([]);
+    expect(lookupPinGroups(overlay({ lookupPins: [unnamed] }))).toEqual([
+      { key: "Lookup", count: 1 },
+    ]);
+  });
+
+  it("excludes hidden pins from the legend, camera and rendered data", () => {
+    const source = overlay({
+      lookupPins,
+      candidates: [],
+      lookupSourceLabel: "GeoNames",
+    });
+    const visible = visibleLookupOverlay(source, new Set(["GeoNames"]))!;
+    expect(visible.lookupSourceLabel).toBe("");
+    expect(visible.lookupPins).toEqual([]);
+    expect(editOverlayFocusKey(visible)).toBe(
+      editOverlayFocusKey({ ...source, lookupPins: [] }),
+    );
+    expect(
+      buildEditOverlayGeoJson(visible).features.some(
+        (feature) => feature.properties.kind === "lookup-candidate",
+      ),
+    ).toBe(false);
+    expect(visibleLookupOverlay(source, new Set())).toBe(source);
   });
 });

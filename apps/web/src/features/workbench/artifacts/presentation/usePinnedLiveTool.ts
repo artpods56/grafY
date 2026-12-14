@@ -74,6 +74,7 @@ export interface UsePinnedLiveToolInput {
 
 export interface UsePinnedLiveToolResult {
   readonly state: PinnedLiveToolState;
+  readonly usesPoint: boolean;
   /** The phase in one sentence naming the tool and the record; `""` when idle. */
   readonly statusLine: string;
   /** The current answer's rows, numbered as their pins are. */
@@ -421,10 +422,15 @@ export function usePinnedLiveTool({
   const columns = candidates?.columns;
   const detectedColumns = candidates?.detectedColumns;
 
+  const usesPoint =
+    tool?.binding.ephemeralArtifacts.some(
+      (input) => input.artifactType === "geo.point",
+    ) ?? false;
   const credentialStatus = tool?.credentialStatus ?? "unknown";
   return React.useMemo(
     () => ({
       state,
+      usesPoint,
       statusLine: formatPinnedToolStatusLine(state),
       rows,
       sourceLabel,
@@ -438,6 +444,7 @@ export function usePinnedLiveTool({
     }),
     [
       state,
+      usesPoint,
       rows,
       sourceLabel,
       columns,

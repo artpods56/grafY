@@ -379,4 +379,26 @@ describe("planCandidateTableColumns", () => {
     });
     expect(titles(columns)).toEqual(["#", "Place"]);
   });
+
+  it("draws the columns a person chose, in their order, hidden ones included", () => {
+    const parsed = parseTablePlaceCandidates({
+      columns: SGKP_COLUMNS,
+      rows: [sgkpRow("1", "Bircza")],
+    });
+    const rows = numberPlaceCandidateRows(parsed.rows);
+    const columns = planCandidateTableColumns({
+      columns: parsed.columns,
+      detectedColumns: parsed.detectedColumns,
+      rows,
+      visibleColumnIds: ["scan_url", "label", "lon", "gone"],
+    });
+    expect(titles(columns)).toEqual(["#", "Scan", "Place", "Longitude"]);
+    expect(columns.map((column) => column.kind)).toEqual([
+      "number",
+      "scan",
+      "label",
+      "text",
+    ]);
+    expect(cells(columns, rows[0])).toEqual(["1", "Scan", "Bircza", "22.4"]);
+  });
 });

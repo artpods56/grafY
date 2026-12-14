@@ -257,6 +257,8 @@ const s = stylex.create({
     gap: tokens.space3,
     padding: tokens.space3,
   },
+  // The pane's inspector draws its own title and padding.
+  formInspector: { padding: 0 },
   heading: {
     margin: 0,
     fontSize: tokens.fontSizeSm,
@@ -320,6 +322,16 @@ export interface PlaceLookupSetupFormProps {
   readonly onCancel: () => void;
   readonly onOpenInCanvas?: (graphId: string) => void;
   readonly onOpenCredentialSettings?: () => void;
+  /**
+   * `popover` titles the form itself; `inspector` sits in a lookup pane's
+   * settings drawer, which already says what it is.
+   */
+  readonly variant?: "popover" | "inspector";
+  /** Resolve the one-off action from the same input bindings shown in the form. */
+  readonly searchOnce?: (value: PlaceLookupSetupValue) => {
+    readonly recordLabel: string;
+    readonly onSearch: () => void;
+  } | null;
 }
 
 export function PlaceLookupSetupForm({
@@ -332,6 +344,8 @@ export function PlaceLookupSetupForm({
   onCancel,
   onOpenInCanvas,
   onOpenCredentialSettings,
+  variant = "popover",
+  searchOnce,
 }: PlaceLookupSetupFormProps) {
   const [value, setValue] = React.useState(() =>
     initialPlaceLookupSetup(defaults),
@@ -401,6 +415,7 @@ export function PlaceLookupSetupForm({
         outputLatColumn: null,
       };
   const blocker = placeLookupSetupBlocker(effective, accounts);
+  const once = creating || blocker ? null : searchOnce?.(effective);
   const noAccount =
     creatingGeoNames &&
     accounts.credentials.length === 0 &&
@@ -417,18 +432,21 @@ export function PlaceLookupSetupForm({
 
   return (
     <form
-      data-place-lookup-setup=""
-      aria-labelledby={labelId("heading")}
-      {...stylex.props(s.form)}
+      data-place-lookup-setup={variant}
+      aria-labelledby={variant === "popover" ? labelId("heading") : undefined}
+      aria-label={variant === "inspector" ? "Lookup settings" : undefined}
+      {...stylex.props(s.form, variant === "inspector" && s.formInspector)}
       onSubmit={(event) => {
         event.preventDefault();
         if (busy || blocker) return;
         onEnable(effective);
       }}
     >
-      <h2 id={labelId("heading")} {...stylex.props(s.heading)}>
-        Look up places
-      </h2>
+      {variant === "popover" ? (
+        <h2 id={labelId("heading")} {...stylex.props(s.heading)}>
+          Look up places
+        </h2>
+      ) : null}
       <div {...stylex.props(s.grid)}>
         <span id={labelId("tool")} {...stylex.props(s.label)}>
           Search with
@@ -774,6 +792,18 @@ export function PlaceLookupSetupForm({
         <Button variant="ghost" size="xs" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
+        {once ? (
+          <Button
+            variant="secondary"
+            size="xs"
+            data-place-lookup-search-once=""
+            title={`Search ${chosenTool?.title ?? "this lookup"} for ${once.recordLabel} once, without a pane`}
+            disabled={busy}
+            onClick={once.onSearch}
+          >
+            Search once
+          </Button>
+        ) : null}
         <Button
           type="submit"
           variant="primary"

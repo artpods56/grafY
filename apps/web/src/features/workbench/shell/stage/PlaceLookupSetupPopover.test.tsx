@@ -286,6 +286,39 @@ describe("placeLookupSetupBlocker", () => {
 });
 
 describe("PlaceLookupSetupForm", () => {
+  it("searches an existing tool once, and offers no Search once for a new Graph", async () => {
+    const onSearch = vi.fn();
+    const searchOnce = vi.fn(() => ({ recordLabel: "Alpha", onSearch }));
+    const { container } = mount({ searchOnce });
+    // A new GeoNames Graph cannot answer yet: it opens a pane.
+    expect(
+      container.querySelector("[data-place-lookup-search-once]"),
+    ).toBeNull();
+    await pickOwnOption(
+      triggerFor(container, "Search with"),
+      "Place-name lookup",
+    );
+    const once = container.querySelector("[data-place-lookup-search-once]");
+    expect(once?.getAttribute("title")).toBe(
+      "Search Place-name lookup for Alpha once, without a pane",
+    );
+    press(once);
+    expect(searchOnce).toHaveBeenCalledWith(
+      expect.objectContaining({ toolKey: "node:graph:lookup" }),
+    );
+    expect(onSearch).toHaveBeenCalledOnce();
+  });
+
+  it("leaves its title to the inspector it sits in", () => {
+    const popover = mount().container;
+    expect(popover.querySelector("h2")?.textContent).toBe("Look up places");
+    const inspector = mount({ variant: "inspector" }).container;
+    expect(inspector.querySelector("h2")).toBeNull();
+    expect(inspector.querySelector("form")?.getAttribute("aria-label")).toBe(
+      "Lookup settings",
+    );
+  });
+
   it("pre-selects the only GeoNames account and enables at once", () => {
     const { container, onEnable } = mount();
     expect(triggerFor(container, "Search with").textContent).toContain(

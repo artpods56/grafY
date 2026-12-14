@@ -447,8 +447,14 @@ function setPaneSource(
   const view = state.view;
   const pane = view?.panes[paneId];
   if (!view || !pane || sameSource(pane.source, source)) return state;
-  // A different source shows a different table, so its column layout goes.
-  const nextPane = withoutVisibleColumns({ ...pane, source });
+  // Changing a lookup's destinations or follow mode keeps the same result table.
+  const sameTable =
+    pane.source.kind === "live-tool" &&
+    source.kind === "live-tool" &&
+    sameLiveToolTarget(pane.source, source) &&
+    pane.source.outputPort === source.outputPort;
+  const updated = { ...pane, source };
+  const nextPane = sameTable ? updated : withoutVisibleColumns(updated);
   return replaceView(
     state,
     { ...view, panes: { ...view.panes, [paneId]: nextPane } },

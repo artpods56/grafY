@@ -92,6 +92,11 @@ export interface CandidateTableInput {
   readonly columns?: readonly PlaceTableColumn[];
   readonly detectedColumns?: ResolvedTablePlaceColumns;
   readonly rows: readonly PlaceCandidateRow[];
+  /**
+   * The answer columns a person chose to show, in order; `null` or absent
+   * keeps the plan below. Number stays first either way.
+   */
+  readonly visibleColumnIds?: readonly string[] | null;
 }
 
 /** A cell with nothing to read: no value, blank text, or an empty list. */
@@ -146,9 +151,27 @@ export function planCandidateTableColumns({
   columns,
   detectedColumns: detected,
   rows,
+  visibleColumnIds,
 }: CandidateTableInput): readonly CandidateTableColumn[] {
   if (!columns?.length) return LEGACY_COLUMNS;
   const labelColumn = detected?.labelColumn ?? null;
+  if (visibleColumnIds) {
+    const byId = new Map(columns.map((column) => [column.id, column]));
+    const chosen: CandidateTableColumn[] = [NUMBER_COLUMN];
+    for (const id of visibleColumnIds) {
+      const column = byId.get(id);
+      if (!column) continue;
+      byId.delete(id);
+      const kind = id === labelColumn ? "label" : kindOf(id, detected);
+      chosen.push({
+        key: id,
+        kind,
+        title: KIND_TITLES[kind] ?? column.title,
+        columnId: id,
+      });
+    }
+    if (chosen.length > 1) return chosen;
+  }
   const hidden = new Set<string>(TECHNICAL_COLUMNS);
   for (const role of [
     detected?.idColumn,

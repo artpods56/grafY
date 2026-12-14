@@ -35,6 +35,7 @@ export const s = stylex.create({
   // Each part names its row, so an absent sub-header leaves row 2 empty (an
   // `auto` row with nothing in it is 0px) instead of pulling the body up into it.
   head: {
+    containerType: "inline-size",
     gridRow: 1,
     display: "flex",
     alignItems: "center",

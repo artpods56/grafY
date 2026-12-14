@@ -89,6 +89,57 @@ export const EDIT_OVERLAY_LAYER_IDS = [
   "grafy-edit-active-pin",
 ] as const;
 
+/**
+ * Lookup answers of one source, as the Layer inspector lists them: `GeoNames`
+ * with its pin count. Groups come in the order their first pin arrived.
+ */
+export interface LookupPinGroup {
+  readonly key: string;
+  readonly count: number;
+}
+
+/**
+ * The source a lookup pin is grouped and hidden by: its own source, else the
+ * overlay's source label, else `Lookup`.
+ */
+function lookupPinGroupKey(
+  pin: GeoMapLookupPin,
+  fallbackLabel: string | undefined,
+): string {
+  return pin.source.trim() || fallbackLabel?.trim() || "Lookup";
+}
+
+export function lookupPinGroups(
+  overlay: GeoMapEditOverlay | undefined,
+): LookupPinGroup[] {
+  const counts = new Map<string, number>();
+  for (const pin of overlay?.lookupPins ?? []) {
+    if (!Number.isFinite(pin.lon) || !Number.isFinite(pin.lat)) continue;
+    const key = lookupPinGroupKey(pin, overlay?.lookupSourceLabel);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts].map(([key, count]) => ({ key, count }));
+}
+
+/** Render, frame and label the same visible pins. Keep the inspector on the full set. */
+export function visibleLookupOverlay(
+  overlay: GeoMapEditOverlay | undefined,
+  hidden: ReadonlySet<string>,
+): GeoMapEditOverlay | undefined {
+  if (!overlay?.lookupPins?.length || !hidden.size) return overlay;
+  const lookupPins = overlay.lookupPins.filter(
+    (pin) => !hidden.has(lookupPinGroupKey(pin, overlay.lookupSourceLabel)),
+  );
+  if (lookupPins.length === overlay.lookupPins.length) return overlay;
+  const visible = { ...overlay, lookupPins };
+  return {
+    ...visible,
+    lookupSourceLabel: lookupPinGroups(visible)
+      .map(({ key }) => key)
+      .join(", "),
+  };
+}
+
 /** Mean Earth radius, kilometres. */
 const EARTH_RADIUS_KM = 6371.0088;
 

@@ -63,6 +63,20 @@ are Select, Move pin, and Drop pin, and those tools write the draft. The map
 still publishes a selection for a selection link. Placing a pin or picking a
 candidate leaves that published selection as it was.
 
+### Place lookup during Review
+
+A lookup reads the reviewed name, including an accepted cell edit before
+Save. Clearing the name clears the query. A tool following the record can
+therefore receive a correction before it is saved, subject to the session
+consent in ADR 0032. Typing in an open cell editor does not submit a query.
+A pinned search keeps the original search centre when a reviewer picks a
+result, so the list stays stable while they compare candidates.
+
+Each target map draws temporary lookup pins above its document layers.
+Hiding a source in that map's inspector also excludes it from camera framing.
+It leaves the lookup running and other maps unchanged. Reset all restores
+visibility. Removing a map from the lookup's targets stops sending it pins.
+
 ## Record lineage linking and contextual Split in Stage (ADR 0031)
 
 In Stage, panes whose artifacts share backend record lineage

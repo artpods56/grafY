@@ -147,6 +147,28 @@ describe("resolveColumnId", () => {
 });
 
 describe("buildDecisionQueueRows", () => {
+  it("uses the reviewed name for lookup before and after save, and restores the source on reset", () => {
+    const source = table([{ seat_id: "a", name: "с. Городецъ" }]);
+    const edit = decision("a", {
+      status: "edited",
+      fieldOverrides: { name: "Adamówka" },
+    });
+    const read = (changes: Partial<SharedEditState>) =>
+      buildDecisionQueueRows(source, config(), state(changes)).items[0]!;
+    const draft = { ...edit, dirty: true };
+    const pending = read({ drafts: { a: draft } });
+    expect(pending.queryLabel).toBe("Adamówka");
+    expect(pending.baseRow.name).toBe("с. Городецъ");
+    expect(read({ committed: { a: edit } }).queryLabel).toBe("Adamówka");
+    expect(
+      read({
+        committed: { a: edit },
+        drafts: { a: { ...draft, fieldOverrides: { name: "" } } },
+      }).queryLabel,
+    ).toBeNull();
+    expect(read({}).queryLabel).toBe("с. Городецъ");
+  });
+
   it("lists one row per key in first-seen order and reads the decision pin", () => {
     const firstAlpha = {
       seat_id: "a",

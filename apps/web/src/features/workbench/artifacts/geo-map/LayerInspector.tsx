@@ -4,11 +4,13 @@ import * as stylex from "@stylexjs/stylex";
 import { ArrowDown, ArrowUp, Eye, EyeOff, RotateCcw } from "lucide-react";
 
 import type { GeoRenderLayer } from "@/lib/api";
+import { tokens } from "@/lib/stylex/tokens.stylex";
 import { Button, IconButton } from "@/components/ui/button";
 import { Field, TextInput } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 
 import { clampedNumberChange } from "./control-primitives";
+import type { LookupPinGroup } from "./edit-overlay";
 import { s } from "./styles";
 import {
   CategorizedPointControls,
@@ -25,7 +27,93 @@ const local = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
+  overlayHeading: {
+    display: "flex",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: "6px",
+    minWidth: 0,
+  },
+  overlayRow: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto auto",
+    alignItems: "center",
+    gap: "6px",
+    minHeight: "25px",
+    paddingInlineStart: "8px",
+  },
+  overlayName: {
+    overflow: "hidden",
+    color: tokens.colorText,
+    fontSize: tokens.fontSizeXs,
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  overlayHidden: { color: tokens.colorSubtle },
+  overlayCount: {
+    color: tokens.colorMuted,
+    fontSize: tokens.fontSizeXs,
+    fontVariantNumeric: "tabular-nums",
+    whiteSpace: "nowrap",
+  },
 });
+
+/**
+ * The temporary pins a live lookup put on the map for the record in hand, one
+ * row per source with its count. They are not part of the map artifact: they
+ * are drawn above every layer, cannot be reordered under one, and only hide.
+ */
+export function LookupOverlayInspector({
+  groups,
+  hidden,
+  onToggle,
+}: {
+  groups: readonly LookupPinGroup[];
+  hidden: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+}) {
+  return (
+    <section
+      aria-label="Lookup results"
+      data-lookup-overlay-inspector=""
+      {...stylex.props(s.layer)}
+    >
+      <div {...stylex.props(local.overlayHeading)}>
+        <span {...stylex.props(s.featureKicker)}>Lookup results</span>
+        <span {...stylex.props(s.featureMeta)}>Above all layers</span>
+      </div>
+      {groups.map((group) => {
+        const isHidden = hidden.has(group.key);
+        return (
+          <div
+            key={group.key}
+            data-lookup-overlay-group={group.key}
+            {...stylex.props(local.overlayRow)}
+          >
+            <span
+              title={group.key}
+              {...stylex.props(
+                local.overlayName,
+                isHidden && local.overlayHidden,
+              )}
+            >
+              {group.key}
+            </span>
+            <span {...stylex.props(local.overlayCount)}>
+              {group.count} {group.count === 1 ? "pin" : "pins"}
+            </span>
+            <IconButton
+              label={`${isHidden ? "Show" : "Hide"} ${group.key} lookup pins`}
+              onClick={() => onToggle(group.key)}
+            >
+              {isHidden ? <EyeOff size={13} /> : <Eye size={13} />}
+            </IconButton>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
 
 export function LayerInspector({
   layer,
