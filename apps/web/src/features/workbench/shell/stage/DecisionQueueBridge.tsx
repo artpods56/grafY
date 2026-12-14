@@ -2,7 +2,13 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { ChevronDown, LocateFixed, Map as MapIcon, Rows3 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  LocateFixed,
+  Map as MapIcon,
+  Rows3,
+} from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
@@ -111,7 +117,21 @@ import {
   useDecisionQueueSession,
   type DecisionOriginInput,
   type FoundCandidate,
+  type RelatedCandidatesState,
 } from "./useDecisionQueueSession";
+import {
+  choosableRelatedIndices,
+  defaultRelatedColumns,
+  isStaleRelatedPick,
+  pickedRelatedRow,
+  reflectedValues,
+  RELATED_CANDIDATES_TITLE,
+  RELATED_CANDIDATES_TOOL,
+  relatedCandidateRows,
+  relatedCandidatesPhase,
+  relatedPickCandidateId,
+} from "./related-candidates-model";
+import { LiveToolCandidatesPane } from "./LiveToolCandidatesPane";
 
 const s = stylex.create({
   title: {
@@ -152,6 +172,35 @@ const s = stylex.create({
     lineHeight: tokens.lineHeightBody,
     color: tokens.colorMuted,
   },
+  bannerWarning: { color: tokens.colorWarning },
+  // The items table over the related candidates, which fold to their bar.
+  // A column: the items take what the candidates leave, and the candidates
+  // take only their rows, up to 45% of the pane, then scroll.
+  reviewWithRelated: {
+    display: "flex",
+    flexDirection: "column",
+    height: "100%",
+    minHeight: 0,
+    minWidth: 0,
+  },
+  reviewTable: {
+    flex: "1 1 0%",
+    minHeight: 120,
+    minWidth: 0,
+    overflow: "hidden",
+  },
+  relatedSection: {
+    flex: "0 1 auto",
+    display: "grid",
+    gridTemplateRows: "minmax(0, 1fr)",
+    minHeight: 0,
+    minWidth: 0,
+    maxHeight: "45%",
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: tokens.colorBorder,
+  },
+  relatedToggleTitle: { fontWeight: 600 },
 });
 
 export interface DecisionQueueBridgeProps {
@@ -166,6 +215,8 @@ export interface DecisionQueueBridgeProps {
   readonly nodeConfig: Readonly<Record<string, unknown>>;
   /** The table the queue reads: the step's `items` input. Null until it has one. */
   readonly itemsArtifactRef: ArtifactRef | null;
+  /** The step's `candidates` input: related rows matched to items by key. */
+  readonly candidatesArtifactRef?: ArtifactRef | null;
   /** The origin holding the step's authored decisions, if it has one. */
   readonly decisionsOrigin: DecisionOriginInput | null;
   readonly canEdit: boolean;
@@ -544,6 +595,7 @@ function withPinnedLookups(
   models: ReadonlyMap<string, LiveToolPaneModel>,
 ): GeoMapEditOverlay {
   const pins: GeoMapLookupPin[] = [];
+  let previewLookupPinId: string | undefined;
   const owners = new Map<
     string,
     { model: LiveToolPaneModel; row: PlaceCandidateRow }
@@ -561,6 +613,7 @@ function withPinnedLookups(
       const row = findPlaceCandidateRow(model.rows, pin.id);
       if (!row) continue;
       const key = JSON.stringify([id, pin.id]);
+      if (model.previewId === pin.id) previewLookupPinId = key;
       owners.set(key, { model, row });
       pins.push({ ...pin, id: key });
     }
@@ -569,11 +622,16 @@ function withPinnedLookups(
   return {
     ...base,
     lookupPins: pins,
+    previewLookupPinId,
     lookupSourceLabel: [...labels].join(", "),
     onPickLookupPin: [...models.values()].some((model) => model.canChoose)
       ? (id) => {
           const owner = owners.get(id);
-          if (owner?.model.canChoose) owner.model.onChoose(owner.row);
+          if (!owner?.model.canChoose) return;
+          // A pin is the same row as the table's: what it cannot choose there,
+          // it cannot choose here.
+          if (owner.model.isChoosable?.(owner.row) === false) return;
+          owner.model.onChoose(owner.row);
         }
       : undefined,
     onHoverLookupPin: (id) => {
@@ -608,13 +666,36 @@ function reviewRowStatus(item: DecisionQueueItem): TableReviewRowStatus {
   return "pending";
 }
 
-function buildReviewRowOverlay(
+/**
+ * The cells a related pick puts over its item: the picked candidate's values
+ * under the column ids both tables share. Null for any other decision, and
+ * for a pick whose candidate is gone.
+ */
+export function relatedReflectionFor(
+  item: Pick<DecisionQueueItem, "key" | "decision">,
+  related: RelatedCandidatesState | null,
+): Readonly<Record<string, unknown>> | null {
+  const index = related?.index;
+  if (!index || !related.reflectedColumnIds.length) return null;
+  const row = pickedRelatedRow(index, item.key, item.decision?.pickedCandidate);
+  return row ? reflectedValues(row, related.reflectedColumnIds) : null;
+}
+
+export function buildReviewRowOverlay(
   item: DecisionQueueItem,
   config: DecisionQueueConfig | null,
+  reflected: Readonly<Record<string, unknown>> | null = null,
 ): TableReviewRowOverlay {
   const effectiveValues: Record<string, unknown> = { ...item.baseRow };
   const editedColumnIds = new Set<string>();
   const decision = item.decision;
+  if (reflected) {
+    for (const [columnId, value] of Object.entries(reflected)) {
+      effectiveValues[columnId] = value;
+      if (!Object.is(value, item.baseRow[columnId]))
+        editedColumnIds.add(columnId);
+    }
+  }
   if (decision) {
     for (const [columnId, value] of Object.entries(decision.fieldOverrides)) {
       effectiveValues[columnId] = value;
@@ -777,6 +858,7 @@ export function DecisionQueueBridge({
   nodeTitle,
   nodeConfig,
   itemsArtifactRef,
+  candidatesArtifactRef = null,
   decisionsOrigin,
   canEdit,
   actorName,
@@ -822,6 +904,7 @@ export function DecisionQueueBridge({
     nodeId,
     nodeConfig,
     itemsArtifactRef,
+    candidatesArtifactRef,
     decisionsOrigin,
     canEdit,
     actorName,
@@ -925,7 +1008,11 @@ export function DecisionQueueBridge({
     const byRow = new Map<number, DecisionQueueItem>();
     const overlayByRow = new Map<number, TableReviewRowOverlay>();
     for (const item of session.items) {
-      const overlay = buildReviewRowOverlay(item, session.config);
+      const overlay = buildReviewRowOverlay(
+        item,
+        session.config,
+        relatedReflectionFor(item, session.related),
+      );
       for (const index of item.sourceRowIndices) {
         byRow.set(index, item);
         overlayByRow.set(index, overlay);
@@ -934,7 +1021,7 @@ export function DecisionQueueBridge({
       overlayByRow.set(item.sourceRowIndex, overlay);
     }
     return { itemByRowIndex: byRow, rowBySourceIndex: overlayByRow };
-  }, [session.config, session.items]);
+  }, [session.config, session.items, session.related]);
 
   // Publish the active review row to Stage Record Lineage so sibling panes
   // (map, source register, OCR readings, transliteration) stay in sync.
@@ -1142,6 +1229,23 @@ export function DecisionQueueBridge({
   const toolKeyForSource = (source: LiveToolSource) =>
     toolKey(source.graphId ?? liveGraph?.graphId ?? "", source.nodeId);
 
+  const [preview, setPreview] = React.useState<{
+    key: string;
+    pane: string;
+    id: string;
+  } | null>(null);
+  const recordKey = activeItem?.key;
+  if (preview && preview.key !== recordKey) setPreview(null);
+  function previewControls(pane: string) {
+    return {
+      previewId:
+        preview?.key === recordKey && preview?.pane === pane
+          ? preview.id
+          : null,
+      onPreview: (id: string | null) =>
+        setPreview(recordKey && id ? { key: recordKey, pane, id } : null),
+    };
+  }
   const models = new Map<string, LiveToolPaneModel>();
   for (const { id, source } of pinned) {
     const result = results.get(id);
@@ -1158,6 +1262,7 @@ export function DecisionQueueBridge({
         ? "Automatic search paused."
         : `Search ${title} on request.`;
     models.set(id, {
+      ...previewControls(id),
       targetKey: liveToolSourceKey(source),
       toolNodeId: source.nodeId ?? null,
       toolTitle: title,
@@ -1241,6 +1346,107 @@ export function DecisionQueueBridge({
         : null,
     });
   }
+  // --- Related candidates of the record in hand -------------------------------
+  // The step's own `candidates` table, read once: following a record costs no
+  // request, and a choice is the decision's `related:<id>`.
+  const related = session.related;
+  const { pickRelatedCandidate } = session;
+  const [relatedOpen, setRelatedOpen] = React.useState(true);
+  // A hover belongs to the record it was made on.
+  const [relatedHoverOn, setRelatedHoverOn] = React.useState<{
+    readonly key: string | null;
+    readonly id: string | null;
+  }>({ key: null, id: null });
+  const relatedHover =
+    relatedHoverOn.key === (activeItem?.key ?? null) ? relatedHoverOn.id : null;
+  const activeKey = activeItem?.key ?? null;
+  const setRelatedHover = React.useCallback(
+    (id: string | null) => setRelatedHoverOn({ key: activeKey, id }),
+    [activeKey],
+  );
+  const [relatedColumns, setRelatedColumns] = React.useState<
+    readonly string[] | null
+  >(null);
+  const [relatedMaps, setRelatedMaps] = React.useState<
+    readonly string[] | null
+  >(null);
+  const relatedIndex = related?.index ?? null;
+  const relatedCandidates = React.useMemo(
+    () =>
+      relatedIndex
+        ? relatedCandidateRows(relatedIndex, activeItem?.key ?? null)
+        : null,
+    [activeItem?.key, relatedIndex],
+  );
+  const relatedChoosable = React.useMemo(
+    () =>
+      relatedIndex
+        ? choosableRelatedIndices(relatedIndex, activeItem?.key ?? null)
+        : null,
+    [activeItem?.key, relatedIndex],
+  );
+  const relatedDefaultColumns = React.useMemo(
+    () => (relatedIndex ? defaultRelatedColumns(relatedIndex) : null),
+    [relatedIndex],
+  );
+  let relatedModel: LiveToolPaneModel | null = null;
+  if (related) {
+    const rows = relatedCandidates?.rows ?? NO_LIVE_ROWS;
+    const { phase, statusLine } = relatedCandidatesPhase({
+      loading: related.loading,
+      error: related.error,
+      item: activeItem,
+      candidates: relatedCandidates ?? {
+        source: "",
+        query: null,
+        near: null,
+        rows,
+      },
+    });
+    const chosenId = relatedPickCandidateId(
+      activeItem?.decision?.pickedCandidate,
+    );
+    relatedModel = {
+      ...previewControls(RELATED_CANDIDATES_TOOL),
+      toolNodeId: null,
+      targetKey: RELATED_CANDIDATES_TOOL,
+      toolTitle: RELATED_CANDIDATES_TITLE,
+      sourceLabel: RELATED_CANDIDATES_TITLE,
+      phase,
+      statusLine,
+      rows,
+      columns: relatedCandidates?.columns,
+      detectedColumns: relatedCandidates?.detectedColumns,
+      visibleColumns: relatedColumns ?? relatedDefaultColumns,
+      onVisibleColumnsChange: setRelatedColumns,
+      chosenCandidateId:
+        chosenId !== null && rows.some((row) => row.id === chosenId)
+          ? chosenId
+          : null,
+      hoveredCandidateId: relatedHover,
+      canChoose: canEdit && activeItem !== null,
+      chooseWithoutPoint: true,
+      isChoosable: (row) => relatedChoosable?.has(row.index) ?? false,
+      unchoosableReason:
+        "This candidate has no id of its own in the candidates table, so it cannot be kept as a choice",
+      idleMessage: "Select a record to see its candidates.",
+      onChoose: pickRelatedCandidate,
+      onHover: setRelatedHover,
+      onRetry: related.retry,
+      availableMaps,
+      targetMapPaneIds: relatedMaps ?? (primaryMapId ? [primaryMapId] : []),
+      onSetTargetMaps: setRelatedMaps,
+    };
+  }
+  const relatedStale =
+    relatedIndex && activeItem
+      ? isStaleRelatedPick(
+          relatedIndex,
+          activeItem.key,
+          activeItem.decision?.pickedCandidate,
+        )
+      : !related &&
+        relatedPickCandidateId(activeItem?.decision?.pickedCandidate) !== null;
   const [onceMaps, setOnceMaps] = React.useState<readonly string[] | null>(
     null,
   );
@@ -1266,6 +1472,8 @@ export function DecisionQueueBridge({
       if (model && (source.targetMapPaneIds?.includes(paneId) ?? primary))
         targeted.set(id, model);
     }
+    if (relatedModel && (relatedMaps?.includes(paneId) ?? primary))
+      targeted.set(RELATED_CANDIDATES_TOOL, relatedModel);
     if (
       !targeted.size &&
       !(showOnce && livePins.length) &&
@@ -1648,6 +1856,7 @@ export function DecisionQueueBridge({
     session.conflict ||
     session.orphanKeys.length > 0 ||
     session.activeItem?.hasNewData ||
+    relatedStale ||
     lookupPreview !== null ||
     lookupError !== null ? (
       <div {...stylex.props(s.banners)}>
@@ -1658,6 +1867,15 @@ export function DecisionQueueBridge({
             {...stylex.props(s.bannerText)}
           >
             {session.error}
+          </p>
+        ) : null}
+        {relatedStale ? (
+          <p
+            data-related-stale=""
+            role="status"
+            {...stylex.props(s.bannerText, s.bannerWarning)}
+          >
+            {`The chosen candidate ${relatedPickCandidateId(activeItem?.decision?.pickedCandidate) ?? ""} is no longer among this record's candidates. Choose another, or reset the decision.`}
           </p>
         ) : null}
         <DecisionQueueBanners
@@ -1783,6 +2001,44 @@ export function DecisionQueueBridge({
 
   const missingNoTable = missingQueueInput(itemsArtifactRef, true);
 
+  // The candidates sit under the items, folded to one bar on request.
+  const withRelatedCandidates = (table: React.ReactNode) => {
+    if (!relatedModel) return table;
+    const toggle = (
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-expanded={relatedOpen}
+        data-related-candidates-toggle=""
+        onClick={() => setRelatedOpen((open) => !open)}
+      >
+        {relatedOpen ? (
+          <ChevronDown size={13} aria-hidden="true" />
+        ) : (
+          <ChevronRight size={13} aria-hidden="true" />
+        )}
+        <span {...stylex.props(s.relatedToggleTitle)}>
+          {RELATED_CANDIDATES_TITLE}
+        </span>
+      </Button>
+    );
+    return (
+      <div {...stylex.props(s.reviewWithRelated)}>
+        <div {...stylex.props(s.reviewTable)}>{table}</div>
+        <section
+          aria-label={RELATED_CANDIDATES_TITLE}
+          data-related-candidates=""
+          {...stylex.props(s.relatedSection)}
+        >
+          <LiveToolCandidatesPane
+            model={relatedModel}
+            embedded={{ leading: toggle, collapsed: !relatedOpen }}
+          />
+        </section>
+      </div>
+    );
+  };
+
   const renderDecisionQueueSlot = (
     pane: StagePane,
     meta: SplitPaneRenderMeta,
@@ -1820,21 +2076,23 @@ export function DecisionQueueBridge({
           onOpenNodeSettings={onOpenNodeSettings}
         />
       ) : itemsArtifactRef ? (
-        <TableArtifactRenderer
-          artifact={{
-            artifact_id: itemsArtifactRef.artifact_id,
-            content_url: null,
-          }}
-          mode="table"
-          presentation="inspector"
-          review={tableReviewOverlay}
-          visibleColumns={pane.visibleColumns ?? null}
-          onVisibleColumnsChange={
-            onSetPaneColumns
-              ? (columns) => onSetPaneColumns(pane.id, columns)
-              : undefined
-          }
-        />
+        withRelatedCandidates(
+          <TableArtifactRenderer
+            artifact={{
+              artifact_id: itemsArtifactRef.artifact_id,
+              content_url: null,
+            }}
+            mode="table"
+            presentation="inspector"
+            review={tableReviewOverlay}
+            visibleColumns={pane.visibleColumns ?? null}
+            onVisibleColumnsChange={
+              onSetPaneColumns
+                ? (columns) => onSetPaneColumns(pane.id, columns)
+                : undefined
+            }
+          />,
+        )
       ) : null}
     </PaneShell>
   );

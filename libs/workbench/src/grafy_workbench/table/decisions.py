@@ -208,7 +208,8 @@ def _index_related(
     lon_column: str | None,
     lat_column: str | None,
     output_columns: list[TableColumn],
-) -> dict[tuple[str, str], tuple[int, dict[str, TableValue]]]:
+    decisions: dict[str, dict[str, TableValue]],
+) -> dict[str, tuple[int, dict[str, TableValue]]]:
     if table is None:
         return {}
     columns = table.columns
@@ -230,16 +231,20 @@ def _index_related(
         and col.id not in existing
         and col.id not in _ADDED_DECISION_COLUMNS
     )
-    index: dict[tuple[str, str], tuple[int, dict[str, TableValue]]] = {}
+    # Unselectable rows can still be inspected. Materialize only actual choices.
+    index: dict[str, tuple[int, dict[str, TableValue]]] = {}
     for i, row in enumerate(table.rows):
         key = _record_key(row[foreign])
         candidate_id = _record_key(row[identity])
         if key is None or candidate_id is None:
-            raise UserFacingNodeError(
-                f"Candidate row {i + 1} needs a record key and a candidate ID."
-            )
-        pair = key, f"related:{candidate_id.strip()}"
-        if pair in index:
+            continue
+        decision = decisions.get(key)
+        if (
+            decision is None
+            or decision.get(DECISION_CANDIDATE_COL) != f"related:{candidate_id.strip()}"
+        ):
+            continue
+        if key in index:
             raise UserFacingNodeError(
                 f"Duplicate candidate ID {candidate_id!r} for record {key!r}."
             )
@@ -250,7 +255,7 @@ def _index_related(
             fields[lat_column] = row[lat]
         fields.pop(key_column, None)
         fields.pop(foreign, None)
-        index[pair] = i, fields
+        index[key] = i, fields
     return index
 
 
@@ -520,6 +525,7 @@ class ApplyTableDecisionsNode(
         inputs: ApplyTableDecisionsInput,
         /,
     ) -> ApplyTableDecisionsOutput:
+        decisions_by_key, decision_indices = _index_decisions(inputs.decisions)
         columns = inputs.items.columns
         try:
             key_column = resolve_table_column(columns, config.key_column)
@@ -534,6 +540,7 @@ class ApplyTableDecisionsNode(
                 lon_column,
                 lat_column,
                 output_columns,
+                decisions_by_key,
             )
             auto_column = _optional_column(columns, config.auto_status_column)
             # The label is for the review queue. Resolve it so a bad name fails here.
@@ -541,7 +548,6 @@ class ApplyTableDecisionsNode(
         except TableColumnLookupError as exc:
             raise UserFacingNodeError(str(exc)) from exc
 
-        decisions_by_key, decision_indices = _index_decisions(inputs.decisions)
         groups, group_indices = _group_rows(inputs.items.rows, key_column)
         resolved_rows: list[dict[str, TableValue]] = []
         verified_rows: list[dict[str, TableValue]] = []
@@ -579,7 +585,7 @@ class ApplyTableDecisionsNode(
             picked = decision.get(DECISION_CANDIDATE_COL)
             related_idx = None
             if isinstance(picked, str) and picked.startswith("related:"):
-                selection = related.get((key, picked))
+                selection = related.get(key)
                 if selection is None:
                     raise UserFacingNodeError(
                         f"The selected candidate for record {key!r} is missing. Reconnect its table or reset the choice in Review."

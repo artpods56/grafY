@@ -1425,7 +1425,7 @@ export function GeoMapPreview({
     const map = mapRef.current;
     const overlay = editOverlayRef.current;
     if (!map || !overlay) return;
-    focusMapOnEditOverlay(map, overlay);
+    focusMapOnEditOverlay(map, { ...overlay, previewLookupPinId: undefined });
   }, []);
   const toggleLayers = React.useCallback(() => {
     setSelectedFeature(null);

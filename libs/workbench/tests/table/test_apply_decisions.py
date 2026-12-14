@@ -630,6 +630,7 @@ async def test_related_table_matches_within_key_and_preserves_manual_edits() -> 
             for k in ("a", "b")
         ],
     )
+    candidates.rows.append({**candidates.rows[1], "id": None})
     choices = _decisions(
         [
             {
@@ -663,9 +664,9 @@ async def test_related_table_matches_within_key_and_preserves_manual_edits() -> 
 @pytest.mark.parametrize(
     ("ids", "message"),
     [
-        (["x", "x"], "Duplicate candidate"),
+        (["gone", "gone"], "Duplicate candidate"),
         (["x"], "missing"),
-        ([None], "needs a record key"),
+        ([None], "missing"),
     ],
 )
 async def test_invalid_related_choice_cannot_silently_verify_another_row(

@@ -85,6 +85,21 @@ const s = stylex.create({
   },
   // Outside a pane the tools and the strip keep a row of their own.
   rootStandalone: { gridTemplateRows: "auto auto minmax(0, 1fr)" },
+  // Inside another pane's body: one bar, then the table.
+  rootEmbedded: { gridTemplateRows: "auto minmax(0, 1fr)" },
+  rootCollapsed: { gridTemplateRows: "auto" },
+  embeddedBar: {
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    minHeight: 30,
+    minWidth: 0,
+    paddingInline: tokens.space2,
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: tokens.colorBorder,
+  },
+  embeddedLeading: { display: "flex", alignItems: "center", flexShrink: 0 },
   standaloneBar: {
     display: "flex",
     alignItems: "center",
@@ -309,6 +324,8 @@ export interface LiveToolPaneModel {
   /** What the pane says while there is no record to search for. */
   readonly idleMessage: string;
   readonly onChoose: (row: PlaceCandidateRow) => void;
+  readonly previewId?: string | null;
+  readonly onPreview?: (id: string | null) => void;
   readonly onHover: (candidateId: string | null) => void;
   readonly onRetry: () => void;
   /** True while the pane searches each record the review moves to. */
@@ -326,6 +343,30 @@ export interface LiveToolPaneModel {
   readonly onOpenToolInCanvas?: () => void;
   /** The lookup's settings, opened beside the candidates. */
   readonly settings?: LiveToolSettings | null;
+  /**
+   * True where a candidate without a point can be chosen too: a related
+   * candidate stands for a row, not only for a place.
+   */
+  readonly chooseWithoutPoint?: boolean;
+  /**
+   * Whether a row can be chosen at all, beside its point; absent allows every
+   * row. A row this refuses says why in `unchoosableReason`.
+   */
+  readonly isChoosable?: (row: PlaceCandidateRow) => boolean;
+  readonly unchoosableReason?: string;
+  /** What `Choose` is called on a row, `Choose` when absent. */
+  readonly chooseLabel?: string;
+}
+
+/**
+ * Drawn inside another pane's body rather than as a pane: the pane's chrome
+ * stays its owner's, and the candidates keep one bar of their own.
+ */
+export interface LiveToolEmbedding {
+  /** The bar's leading control, e.g. the section's fold toggle and title. */
+  readonly leading: React.ReactNode;
+  /** True shows the bar only. */
+  readonly collapsed: boolean;
 }
 
 export interface LiveToolMapOption {
@@ -341,7 +382,11 @@ function CandidateCell({
   column,
   row,
   chosen,
+  onPreview,
+  previewing,
 }: {
+  readonly onPreview?: (id: string | null) => void;
+  readonly previewing: boolean;
   readonly column: CandidateTableColumn;
   readonly row: PlaceCandidateRow;
   readonly chosen: boolean;
@@ -357,7 +402,24 @@ function CandidateCell({
             chosen && s.numberChosen,
           )}
         >
-          {text}
+          {onPreview && row.pinIndex != null ? (
+            <Button
+              size="xs"
+              variant={previewing ? "soft" : "ghost"}
+              pressed={previewing}
+              title={previewing ? "Show all candidates" : "Preview on map"}
+              aria-label={
+                previewing
+                  ? "Show all candidates"
+                  : `Preview ${row.label || row.id} on map`
+              }
+              onClick={() => onPreview(previewing ? null : row.id)}
+            >
+              {text}
+            </Button>
+          ) : (
+            text
+          )}
         </td>
       );
     case "label":
@@ -587,8 +649,10 @@ function LookupTools({
 
 export function LiveToolCandidatesPane({
   model,
+  embedded = null,
 }: {
   readonly model: LiveToolPaneModel;
+  readonly embedded?: LiveToolEmbedding | null;
 }) {
   const { phase, rows, onHover, onOpenToolInCanvas, settings } = model;
   const statusLine = model.statusLine || model.idleMessage;
@@ -632,14 +696,39 @@ export function LiveToolCandidatesPane({
           }
         : null,
   };
-  const inPane = usePaneChrome(chrome);
+  const hosted = usePaneChrome(embedded ? null : chrome);
+  const inPane = hosted && !embedded;
+  if (embedded?.collapsed) {
+    return (
+      <div
+        data-live-tool-pane={phase.kind}
+        data-live-tool-embedded="collapsed"
+        {...stylex.props(s.root, s.rootCollapsed)}
+      >
+        <div {...stylex.props(s.embeddedBar)}>
+          <span {...stylex.props(s.embeddedLeading)}>{embedded.leading}</span>
+          {strip}
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       data-live-tool-pane={phase.kind}
       data-live-tool-node={model.toolNodeId}
-      {...stylex.props(s.root, !inPane && s.rootStandalone)}
+      data-live-tool-embedded={embedded ? "open" : undefined}
+      {...stylex.props(
+        s.root,
+        embedded ? s.rootEmbedded : !inPane && s.rootStandalone,
+      )}
     >
-      {inPane ? null : (
+      {embedded ? (
+        <div {...stylex.props(s.embeddedBar)}>
+          <span {...stylex.props(s.embeddedLeading)}>{embedded.leading}</span>
+          {strip}
+          {tools}
+        </div>
+      ) : inPane ? null : (
         <>
           <div {...stylex.props(s.standaloneBar)}>{tools}</div>
           <div {...stylex.props(s.standaloneStrip)}>{strip}</div>
@@ -708,9 +797,13 @@ export function LiveToolCandidatesPane({
                 const chosen = row.id === model.chosenCandidateId;
                 const hovered = row.id === model.hoveredCandidateId;
                 const located = row.lon !== null && row.lat !== null;
+                const identified = model.isChoosable?.(row) ?? true;
+                const choosable =
+                  identified && (located || model.chooseWithoutPoint === true);
+                const chooseLabel = model.chooseLabel ?? "Choose";
                 return (
                   <tr
-                    key={row.id}
+                    key={JSON.stringify([row.index, row.id])}
                     data-candidate-row={row.id}
                     data-candidate-number={row.pinIndex ?? undefined}
                     data-chosen={chosen ? "true" : undefined}
@@ -728,27 +821,44 @@ export function LiveToolCandidatesPane({
                         column={column}
                         row={row}
                         chosen={chosen}
+                        previewing={model.previewId === row.id}
+                        onPreview={
+                          model.targetMapPaneIds?.length && identified
+                            ? model.onPreview
+                            : undefined
+                        }
                       />
                     ))}
                     {model.canChoose ? (
                       <td {...stylex.props(table.tableCell, s.cell, s.action)}>
-                        {located ? (
+                        {choosable ? (
                           <Button
                             variant={chosen ? "soft" : "ghost"}
                             size="xs"
                             pressed={chosen}
                             aria-label={
                               chosen
-                                ? `${row.label} is chosen`
-                                : `Choose ${row.label}`
+                                ? `${row.label || row.id} is chosen`
+                                : `${chooseLabel} ${row.label || row.id}`
                             }
                             data-candidate-choose={row.id}
                             onFocus={() => onHover(row.id)}
                             onBlur={() => onHover(null)}
                             onClick={() => model.onChoose(row)}
                           >
-                            {chosen ? "Chosen" : "Choose"}
+                            {chosen ? "Chosen" : chooseLabel}
                           </Button>
+                        ) : !identified ? (
+                          <span
+                            data-candidate-unchoosable={row.id}
+                            title={
+                              model.unchoosableReason ??
+                              "This row cannot be chosen"
+                            }
+                            {...stylex.props(s.unlocalized)}
+                          >
+                            No id
+                          </span>
                         ) : (
                           <span
                             data-candidate-unlocalized={row.id}

@@ -57,6 +57,7 @@ describe("resolveDecisionQueuePorts", () => {
       }),
     ).toEqual({
       items: { kind: "edge", nodeId: "table", port: "table" },
+      candidates: null,
       // An edge on `decisions` is not the authored table the queue retargets.
       decisionsOrigin: null,
     });
@@ -114,6 +115,26 @@ describe("resolveDecisionQueuePorts", () => {
   it("says nothing is wired when both ports are empty", () => {
     expect(
       resolveDecisionQueuePorts({ nodeId: "decide", edges: [], origins: [] }),
-    ).toEqual({ items: null, decisionsOrigin: null });
+    ).toEqual({ items: null, candidates: null, decisionsOrigin: null });
+  });
+
+  it("reads the related candidates from their own edge or origin", () => {
+    expect(
+      resolveDecisionQueuePorts({
+        nodeId: "decide",
+        edges: [
+          edge("items", "match", "items"),
+          edge("candidates", "match", "alternatives"),
+        ],
+        origins: [],
+      }).candidates,
+    ).toEqual({ kind: "edge", nodeId: "match", port: "alternatives" });
+    expect(
+      resolveDecisionQueuePorts({
+        nodeId: "decide",
+        edges: [edge("candidates", "match", "alternatives", false)],
+        origins: [origin("o-candidates", "candidates", ref("art-cands"))],
+      }).candidates,
+    ).toEqual({ kind: "origin", ref: ref("art-cands") });
   });
 });

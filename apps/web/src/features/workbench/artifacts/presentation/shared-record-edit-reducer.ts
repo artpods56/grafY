@@ -95,6 +95,11 @@ export type SharedEditAction =
       readonly lon: number | null;
       readonly lat: number | null;
       readonly basedOnHash: string;
+      /**
+       * Field edits the new candidate makes stale: the columns it stands in
+       * for. Left out, every edit the record had stays.
+       */
+      readonly clearOverrides?: readonly string[];
     }
   | {
       readonly type: "set_pin";
@@ -691,9 +696,17 @@ export function reduceSharedEdit(
         : { ...state, activeKey: action.key };
     case "hydrate_remote":
       return hydrateRemote(state, action);
-    case "pick_candidate":
+    case "pick_candidate": {
+      const seeded = seedDraft(state, action.key, action.basedOnHash, "picked");
+      let fieldOverrides = seeded.fieldOverrides;
+      if (action.clearOverrides?.length) {
+        const kept = copyOverrides(fieldOverrides);
+        for (const columnId of action.clearOverrides) delete kept[columnId];
+        fieldOverrides = kept;
+      }
       return withDraft(state, {
-        ...seedDraft(state, action.key, action.basedOnHash, "picked"),
+        ...seeded,
+        fieldOverrides,
         status: "picked",
         pickedCandidate: action.candidateId,
         lon: finiteOrNull(action.lon),
@@ -701,6 +714,7 @@ export function reduceSharedEdit(
         basedOnHash: action.basedOnHash,
         dirty: true,
       });
+    }
     case "set_pin":
       return withDraft(state, {
         ...seedDraft(state, action.key, action.basedOnHash, "manual_pin"),

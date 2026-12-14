@@ -47,6 +47,8 @@ export const GEO_MAP_DOCUMENT_TYPE_ID = "geo.map_document";
 /** The step's table input, and where its authored decisions come back in. */
 export const DECISION_ITEMS_PORT = "items";
 export const DECISION_DECISIONS_PORT = "decisions";
+/** The step's optional table of related candidates, matched to items by key. */
+export const DECISION_CANDIDATES_PORT = "candidates";
 
 /**
  * Whether a node is a step the Stage can open: not a service provider and not

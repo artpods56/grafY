@@ -81,7 +81,9 @@ joining. Explicit field and pin edits take precedence. Both resolved and
 verified rows trace back to the chosen candidate. If the chosen ID disappears,
 reconnect the source or reset the choice before running Review again.
 
-For **Match place names**, connect **Matched places table** to **Items** and
+Creating Review directly from a freshly ranked **Matched places table**
+connects both outputs and picks `reference_id`. To add the ranking manually
+to an existing Review, connect **Matched places table** to **Items** and
 **Match candidates** to **Related candidates**. Use `reference_id` as the item
 key on a new Review. An existing Review can keep an existing key present on
 both outputs. Changing the key on a populated Review would orphan decisions.
