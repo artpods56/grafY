@@ -21,14 +21,17 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+import logging
 import os
 import socket
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Final, cast
+from typing import Final, NoReturn, cast
 
 import httpx
 from pydantic import AnyHttpUrl
+
+logger = logging.getLogger(__name__)
 
 TRUSTED_DESTINATIONS_ENVIRONMENT_VARIABLE: Final = "GRAFY_EGRESS_TRUSTED_DESTINATIONS"
 DNS_TIMEOUT_SECONDS: Final = 3.0
@@ -258,6 +261,27 @@ async def _lookup(
     )
 
 
+def _reject(
+    host: str,
+    port: int,
+    message: str,
+    *,
+    cause: BaseException | None = None,
+) -> NoReturn:
+    """Log why egress refused a destination before raising to callers.
+
+    Callers deliberately show graph users a short generic message so internal
+    addresses are never leaked to the Workbench; recording the host, port, and
+    reason here keeps operators from flying blind when split-horizon DNS or
+    container resolution fails.
+    """
+
+    logger.warning("egress_rejected host=%s port=%s reason=%s", host, port, message)
+    if cause is not None:
+        raise EgressRejectedError(message) from cause
+    raise EgressRejectedError(message)
+
+
 async def resolved_dial_addresses(
     host: str,
     port: int,
@@ -277,18 +301,24 @@ async def resolved_dial_addresses(
     effective_policy = default_egress_policy() if policy is None else policy
     normalized_host = _normalized_host(host)
     if not normalized_host:
-        raise EgressRejectedError("destination has no host")
+        _reject(host, port, "destination has no host")
 
     try:
         answers = await _lookup(normalized_host, port, timeout_seconds)
     except asyncio.TimeoutError as exc:
-        raise EgressRejectedError(
-            f"host {normalized_host!r} did not resolve within {timeout_seconds} seconds"
-        ) from exc
+        _reject(
+            normalized_host,
+            port,
+            f"host {normalized_host!r} did not resolve within {timeout_seconds} seconds",
+            cause=exc,
+        )
     except OSError as exc:
-        raise EgressRejectedError(
-            f"host {normalized_host!r} did not resolve: {exc}"
-        ) from exc
+        _reject(
+            normalized_host,
+            port,
+            f"host {normalized_host!r} did not resolve: {exc}",
+            cause=exc,
+        )
 
     addresses: list[str] = []
     for answer in answers:
@@ -296,7 +326,11 @@ async def resolved_dial_addresses(
         if address not in addresses:
             addresses.append(address)
     if not addresses:
-        raise EgressRejectedError(f"host {normalized_host!r} resolved to no address")
+        _reject(
+            normalized_host,
+            port,
+            f"host {normalized_host!r} resolved to no address",
+        )
 
     if effective_policy.trusts_host(normalized_host, port):
         return tuple(addresses)
@@ -306,8 +340,10 @@ async def resolved_dial_addresses(
             address
         ):
             continue
-        raise EgressRejectedError(
-            f"host {normalized_host!r} resolved to non-public address {address}"
+        _reject(
+            normalized_host,
+            port,
+            f"host {normalized_host!r} resolved to non-public address {address}",
         )
     return tuple(addresses)
 
