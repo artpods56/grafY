@@ -1,3 +1,4 @@
+import logging
 import socket
 from typing import Any
 
@@ -284,3 +285,43 @@ async def test_the_transport_closes_the_transport_it_wraps() -> None:
     inner = RecordingTransport()
     await PinnedPublicAddressTransport(transport=inner).aclose()
     assert inner.closed
+
+
+async def test_rejection_logs_host_port_and_reason_for_operators(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    patch_answers(monkeypatch, ["10.255.0.2"])
+    with caplog.at_level(logging.WARNING, logger="grafy_core.egress"):
+        with pytest.raises(EgressRejectedError, match="10.255.0.2"):
+            await resolved_dial_addresses("internal.example.org", 443)
+
+    assert any(
+        "egress_rejected" in record.message
+        and "host=internal.example.org" in record.message
+        and "port=443" in record.message
+        and "10.255.0.2" in record.message
+        for record in caplog.records
+    )
+
+
+async def test_dns_failure_logs_rejection_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def failing_lookup(host: str, port: int, timeout_seconds: float) -> list[Any]:
+        del host, port, timeout_seconds
+        raise socket.gaierror(-3, "Temporary failure in name resolution")
+
+    monkeypatch.setattr(egress_module, "_lookup", failing_lookup)
+    with caplog.at_level(logging.WARNING, logger="grafy_core.egress"):
+        with pytest.raises(EgressRejectedError, match="did not resolve"):
+            await resolved_dial_addresses("unresolved.example.org", 443)
+
+    assert any(
+        "egress_rejected" in record.message
+        and "host=unresolved.example.org" in record.message
+        and "port=443" in record.message
+        and "Temporary failure in name resolution" in record.message
+        for record in caplog.records
+    )
