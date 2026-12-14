@@ -101,6 +101,36 @@ class ApplyTableDecisionsConfig(NodeConfig):
         description="Identifies each candidate source in candidate groups mode.",
         json_schema_extra=field_ui(column_from_port="items"),
     )
+    candidate_key_column: ColumnId | None = Field(
+        default=None,
+        title="Record key in candidates",
+        description="Matches the item key. Defaults to the same column ID.",
+        json_schema_extra=field_ui(column_from_port="candidates"),
+    )
+    candidate_id_column: ColumnId | None = Field(
+        default=None,
+        title="Candidate ID",
+        description="Unique within each record. Defaults to candidate_id.",
+        json_schema_extra=field_ui(column_from_port="candidates"),
+    )
+    candidate_label_column: ColumnId | None = Field(
+        default=None,
+        title="Candidate label",
+        description="Text shown in the related candidates list and on pins.",
+        json_schema_extra=field_ui(column_from_port="candidates", advanced=True),
+    )
+    candidate_lon_column: ColumnId | None = Field(
+        default=None,
+        title="Candidate longitude",
+        description="WGS84 longitude of a related record.",
+        json_schema_extra=field_ui(column_from_port="candidates", advanced=True),
+    )
+    candidate_lat_column: ColumnId | None = Field(
+        default=None,
+        title="Candidate latitude",
+        description="WGS84 latitude of a related record.",
+        json_schema_extra=field_ui(column_from_port="candidates", advanced=True),
+    )
     auto_status_column: ColumnId | None = Field(
         default=None,
         title="Auto-status column",
@@ -122,6 +152,11 @@ class ApplyTableDecisionsInput(NodeInput):
     items: Table = Field(
         title="Items",
         description="Source table, one row per record or candidate rows grouped by the key column.",
+    )
+    candidates: Table | None = Field(
+        default=None,
+        title="Related candidates",
+        description="Optional alternatives joined by record key. Choosing one replaces matching fields and adds candidate-only columns.",
     )
     decisions: Table | None = Field(
         default=None,
@@ -149,13 +184,14 @@ def _record_key(value: TableValue) -> str | None:
             return None
         return value
     if isinstance(value, bool):
-        return str(value)
+        return str(value).lower()
     if isinstance(value, int):
         return str(value)
     if isinstance(value, float):
         if not math.isfinite(value):
             return None
-        return str(value)
+        # Review serializes integral numeric cells through JavaScript String().
+        return str(int(value)) if value.is_integer() else str(value)
     return None
 
 
@@ -163,6 +199,59 @@ def _optional_column(columns: list[TableColumn], reference: str | None) -> str |
     if reference is None:
         return None
     return resolve_table_column(columns, reference)
+
+
+def _index_related(
+    table: Table | None,
+    config: ApplyTableDecisionsConfig,
+    key_column: str,
+    lon_column: str | None,
+    lat_column: str | None,
+    output_columns: list[TableColumn],
+) -> dict[tuple[str, str], tuple[int, dict[str, TableValue]]]:
+    if table is None:
+        return {}
+    columns = table.columns
+    foreign = resolve_table_column(
+        columns, config.candidate_key_column or config.key_column
+    )
+    identity = resolve_table_column(
+        columns, config.candidate_id_column or "candidate_id"
+    )
+    _optional_column(columns, config.candidate_label_column)
+    lon = _optional_column(columns, config.candidate_lon_column)
+    lat = _optional_column(columns, config.candidate_lat_column)
+    # Keep the schema stable even before a reviewer makes the first choice.
+    existing = {col.id for col in output_columns}
+    output_columns.extend(
+        col
+        for col in columns
+        if col.id != foreign
+        and col.id not in existing
+        and col.id not in _ADDED_DECISION_COLUMNS
+    )
+    index: dict[tuple[str, str], tuple[int, dict[str, TableValue]]] = {}
+    for i, row in enumerate(table.rows):
+        key = _record_key(row[foreign])
+        candidate_id = _record_key(row[identity])
+        if key is None or candidate_id is None:
+            raise UserFacingNodeError(
+                f"Candidate row {i + 1} needs a record key and a candidate ID."
+            )
+        pair = key, f"related:{candidate_id.strip()}"
+        if pair in index:
+            raise UserFacingNodeError(
+                f"Duplicate candidate ID {candidate_id!r} for record {key!r}."
+            )
+        fields = dict(row)
+        if lon and lon_column:
+            fields[lon_column] = row[lon]
+        if lat and lat_column:
+            fields[lat_column] = row[lat]
+        fields.pop(key_column, None)
+        fields.pop(foreign, None)
+        index[pair] = i, fields
+    return index
 
 
 def _index_decisions(
@@ -437,6 +526,15 @@ class ApplyTableDecisionsNode(
             lon_column = _optional_column(columns, config.lon_column)
             lat_column = _optional_column(columns, config.lat_column)
             candidate_column = _optional_column(columns, config.candidate_source_column)
+            output_columns = list(columns)
+            related = _index_related(
+                inputs.candidates,
+                config,
+                key_column,
+                lon_column,
+                lat_column,
+                output_columns,
+            )
             auto_column = _optional_column(columns, config.auto_status_column)
             # The label is for the review queue. Resolve it so a bad name fails here.
             _optional_column(columns, config.label_column)
@@ -451,8 +549,10 @@ class ApplyTableDecisionsNode(
         resolved_decision_pairs: list[tuple[int, int]] = []
         verified_item_pairs: list[tuple[int, int]] = []
         verified_decision_pairs: list[tuple[int, int]] = []
+        resolved_candidate_pairs: list[tuple[int, int]] = []
+        verified_candidate_pairs: list[tuple[int, int]] = []
         extra_types: dict[str, TableValueType] = {}
-        source_ids = {column.id for column in columns}
+        source_ids = {column.id for column in output_columns}
 
         for key, group_rows in groups.items():
             decision = decisions_by_key.get(key)
@@ -476,6 +576,16 @@ class ApplyTableDecisionsNode(
                     resolved_item_pairs.append((out_idx, src_idx))
                 continue
 
+            picked = decision.get(DECISION_CANDIDATE_COL)
+            related_idx = None
+            if isinstance(picked, str) and picked.startswith("related:"):
+                selection = related.get((key, picked))
+                if selection is None:
+                    raise UserFacingNodeError(
+                        f"The selected candidate for record {key!r} is missing. Reconnect its table or reset the choice in Review."
+                    )
+                related_idx, fields = selection
+                base = {**base, **fields}
             status = _decision_status(decision)
             row_out = _apply_decision_to_row(
                 base, decision, status, lon_column, lat_column
@@ -489,6 +599,8 @@ class ApplyTableDecisionsNode(
                     resolved_item_pairs.append((out_idx, src_idx))
                 if dec_idx is not None:
                     resolved_decision_pairs.append((out_idx, dec_idx))
+                if related_idx is not None:
+                    resolved_candidate_pairs.append((out_idx, related_idx))
             if keep_verified:
                 out_idx = len(verified_rows)
                 verified_rows.append(row_out)
@@ -496,10 +608,12 @@ class ApplyTableDecisionsNode(
                     verified_item_pairs.append((out_idx, src_idx))
                 if dec_idx is not None:
                     verified_decision_pairs.append((out_idx, dec_idx))
+                if related_idx is not None:
+                    verified_candidate_pairs.append((out_idx, related_idx))
             if keep_resolved or keep_verified:
                 _remember_extra_types(row_out, source_ids, extra_types)
 
-        out_columns = _with_decision_columns(columns, extra_types)
+        out_columns = _with_decision_columns(output_columns, extra_types)
         column_ids = [column.id for column in out_columns]
         resolved_mappings: list[PortExplicitLineage] = [
             PortExplicitLineage(
@@ -535,6 +649,19 @@ class ApplyTableDecisionsNode(
                     pairs=tuple(verified_decision_pairs),
                 )
             )
+        for mappings, pairs in (
+            (resolved_mappings, resolved_candidate_pairs),
+            (verified_mappings, verified_candidate_pairs),
+        ):
+            if pairs:
+                mappings.append(
+                    PortExplicitLineage(
+                        input_port="candidates",
+                        item_kind="row",
+                        role="candidate",
+                        pairs=tuple(pairs),
+                    )
+                )
         context.record_lineage(
             "resolved", output_kind="row", mappings=resolved_mappings
         )

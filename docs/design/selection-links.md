@@ -63,6 +63,41 @@ are Select, Move pin, and Drop pin, and those tools write the draft. The map
 still publishes a selection for a selection link. Placing a pin or picking a
 candidate leaves that published selection as it was.
 
+### Related candidates during Review
+
+Connect a table to **Related candidates** on Review decisions. The table may
+come from a step or an artifact. Its record key defaults to the item key
+column ID. Set **Record key in candidates** when the names differ. Each
+candidate needs an ID unique within its record, by default `candidate_id`.
+Use the same key representation in both tables. Label and coordinate columns
+are optional. A row without a point can still be chosen.
+
+Review follows the active item. A choice records `related:<id>` in
+`picked_candidate` so it can be distinguished from a lookup result.
+When the graph runs, the chosen row supplies fields with matching column IDs
+and adds its own fields to the output schema. The item key is protected and
+the foreign key is omitted. Rename unrelated fields with the same ID before
+joining. Explicit field and pin edits take precedence. Both resolved and
+verified rows trace back to the chosen candidate. If the chosen ID disappears,
+reconnect the source or reset the choice before running Review again.
+
+For **Match place names**, connect **Matched places table** to **Items** and
+**Match candidates** to **Related candidates**. Use `reference_id` as the item
+key on a new Review. An existing Review can keep an existing key present on
+both outputs. Changing the key on a populated Review would orphan decisions.
+`match_id` is a position after sorting. Generated reference and candidate IDs
+are based on row contents and duplicate occurrence, so reordering distinct
+rows keeps their IDs but editing those rows can change them. Prefer a durable
+business key from the reference table where available.
+
+The candidate limit defaults to ten positive scores per reference plus ties
+at the cutoff. The list includes candidates below the acceptance threshold.
+`match_score` measures name similarity. The expected sheet bonus contributes
+to `rank_score` and the gap between the top two ranks (`match_margin`).
+A missing margin means there was no runner-up. `shared_match_count` counts
+automatic suggestions of that OCR row across records, independently of
+reviewer choices.
+
 ### Place lookup during Review
 
 A lookup reads the reviewed name, including an accepted cell edit before

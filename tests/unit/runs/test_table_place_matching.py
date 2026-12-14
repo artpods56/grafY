@@ -2,6 +2,12 @@ from uuid import uuid4
 
 import pytest
 
+from grafy_core.lineage import PortExplicitLineage
+from grafy_workbench.table.decisions import (
+    ApplyTableDecisionsConfig,
+    ApplyTableDecisionsInput,
+    ApplyTableDecisionsNode,
+)
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.table_contracts import Table, TableColumn, TableValueType
 from grafy_plugin_map_toponyms.place_matching import (
@@ -91,6 +97,10 @@ async def test_match_places_joins_geometry_and_prefers_expected_scope() -> None:
     assert rows[0]["match_status"] == "matched"
     assert rows[0]["ocr_source_tiff"] == "336.tif"
     assert rows[0]["in_expected_scope"] is True
+    assert rows[0]["match_margin"] == 0.1
+    assert rows[0]["rank_score"] == 1.1
+    assert result.alternatives.rows[1]["ocr_source_tiff"] == "16.tif"
+    assert result.alternatives.rows[1]["match_score"] == 1
     assert rows[0]["geometry_wkt"] == "POINT (30.8 53.1)"
 
     assert rows[1]["match_id"] == 2
@@ -178,3 +188,128 @@ async def test_match_places_sorts_by_score_hoists_key_columns_and_passes_point_w
     assert [row["match_status"] for row in rows] == ["matched", "matched", "unmatched"]
     assert rows[0]["point_wkt"] == "POINT (30.8 53.1)"
     assert rows[2]["point_wkt"] is None
+
+
+async def test_ranked_alternatives_keep_ties_and_identify_shared_suggestions() -> None:
+    reference = Table(
+        columns=[TableColumn(id="seat_name", title="Seat")],
+        rows=[{"seat_name": "Городище"}, {"seat_name": "Городище"}],
+    )
+    candidates = Table(
+        columns=[
+            TableColumn(id="name", title="Name"),
+            TableColumn(id="sheet", title="Sheet"),
+        ],
+        rows=[
+            {"name": "Городище", "sheet": "A"},
+            {"name": "Городище", "sheet": "B"},
+            {"name": "Корма", "sheet": "C"},
+        ],
+    )
+    context = NodeExecutionContext(workspace_id=uuid4())
+    result = await MatchPlacesNode().run(
+        context,
+        MatchPlacesConfig(candidate_limit=1),
+        MatchPlacesInput(reference=reference, candidates=candidates),
+    )
+    rows = result.alternatives.rows
+    assert [row["candidate_rank"] for row in rows] == [1, 2, 1, 2]
+    assert [row["shared_match_count"] for row in rows] == [2, 0, 2, 0]
+    assert all(row["match_margin"] == 0 for row in rows)
+    assert rows[0]["reference_id"] != rows[2]["reference_id"]
+    assert rows[0]["candidate_id"] == rows[2]["candidate_id"]
+    assert rows[0]["candidate_id"] != rows[1]["candidate_id"]
+    assert result.matched.rows == [rows[0], rows[2]]
+    ref, cand = context.output_lineage["alternatives"].mappings
+    assert isinstance(ref, PortExplicitLineage)
+    assert isinstance(cand, PortExplicitLineage)
+    assert ref.pairs == ((0, 0), (1, 0), (2, 1), (3, 1))
+    assert cand.pairs == ((0, 0), (1, 1), (2, 0), (3, 1))
+
+
+async def test_review_can_pick_below_threshold_after_reordering_inputs() -> None:
+    reference = Table(
+        columns=[TableColumn(id="seat_name", title="Seat")],
+        rows=[{"seat_name": "Городище"}, {"seat_name": "Корма"}],
+    )
+    candidates = Table(
+        columns=[
+            TableColumn(id="name", title="Name"),
+            TableColumn(id="geometry_wkt", title="Geometry"),
+        ],
+        rows=[
+            {"name": "Городища", "geometry_wkt": "POINT (30 55)"},
+            {"name": "Корма", "geometry_wkt": "POINT (31 56)"},
+        ],
+    )
+    config = MatchPlacesConfig(min_score=1, strong_score=1, candidate_limit=1)
+    ctx = NodeExecutionContext(workspace_id=uuid4())
+    result = await MatchPlacesNode().run(
+        ctx, config, MatchPlacesInput(reference=reference, candidates=candidates)
+    )
+    assert result.matched.rows[0]["geometry_wkt"] is None
+    alt = result.alternatives.rows[0]
+    assert alt["match_status"] == "unmatched"
+    assert alt["ocr_name"] == "Городища"
+    rerun = await MatchPlacesNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        config,
+        MatchPlacesInput(
+            reference=Table(columns=reference.columns, rows=reference.rows[::-1]),
+            candidates=Table(columns=candidates.columns, rows=candidates.rows[::-1]),
+        ),
+    )
+    decisions = Table(
+        columns=[
+            TableColumn(id=key, title=key)
+            for key in ("record_key", "picked_candidate", "decision_status")
+        ],
+        rows=[
+            {
+                "record_key": alt["reference_id"],
+                "picked_candidate": f"related:{alt['candidate_id']}",
+                "decision_status": "picked",
+            }
+        ],
+    )
+    reviewed = await ApplyTableDecisionsNode().run(
+        ctx,
+        ApplyTableDecisionsConfig(key_column="reference_id"),
+        ApplyTableDecisionsInput(
+            items=rerun.matched, candidates=rerun.alternatives, decisions=decisions
+        ),
+    )
+    assert reviewed.resolved.rows[0]["decision_status"] == "pending"
+    assert reviewed.decisions.rows == [reviewed.resolved.rows[1]]
+    assert reviewed.decisions.rows[0]["geometry_wkt"] == "POINT (30 55)"
+    assert reviewed.decisions.rows[0]["ocr_name"] == "Городища"
+    assert reviewed.decisions.rows[0]["match_id"] == 2
+    for port, index in [("resolved", 1), ("decisions", 0)]:
+        mapping = ctx.output_lineage[port].mappings[-1]
+        assert isinstance(mapping, PortExplicitLineage)
+        assert mapping.input_port == "candidates"
+        assert mapping.pairs == ((index, 1),)
+
+
+async def test_hidden_unmatched_record_still_has_inspectable_candidates() -> None:
+    result = await MatchPlacesNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        MatchPlacesConfig(include_unmatched=False, min_score=1, strong_score=1),
+        MatchPlacesInput(
+            reference=Table(
+                columns=[TableColumn(id="seat_name", title="Seat")],
+                rows=[{"seat_name": "Городище"}, {"seat_name": "ab"}],
+            ),
+            candidates=Table(
+                columns=[TableColumn(id="name", title="Name")],
+                rows=[{"name": "Городища"}],
+            ),
+        ),
+    )
+    assert result.matched.rows == []
+    assert len(result.alternatives.rows) == 1
+    row = result.alternatives.rows[0]
+    assert row["seat_name"] == "Городище"
+    assert row["match_id"] is None
+    assert row["match_margin"] is None
+    assert row["shared_match_count"] == 0
