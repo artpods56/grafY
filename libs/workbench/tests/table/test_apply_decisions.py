@@ -608,3 +608,83 @@ async def test_override_column_id_must_be_a_table_column_id() -> None:
 
     with pytest.raises(UserFacingNodeError, match="column id"):
         await _apply(items, decisions)
+
+
+async def test_related_table_matches_within_key_and_preserves_manual_edits() -> None:
+    items = _items([{"seat_id": "a", "name": "A"}, {"seat_id": "b", "name": "B"}])
+    candidates = Table(
+        columns=[
+            TableColumn(id=k, title=k)
+            for k in ("parent", "id", "name", "seat_id", "x", "y", "detail")
+        ],
+        rows=[
+            {
+                "parent": k,
+                "id": 7,
+                "name": k.upper() + "!",
+                "seat_id": "unrelated",
+                "x": 30,
+                "y": 51,
+                "detail": k,
+            }
+            for k in ("a", "b")
+        ],
+    )
+    candidates.rows.append({**candidates.rows[1], "id": None})
+    choices = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "b",
+                DECISION_CANDIDATE_COL: "related:7",
+                DECISION_PATCH_COL: {"name": "Edited"},
+                DECISION_LON_COL: 31,
+            },
+            {DECISION_KEY_COL: "a", DECISION_CANDIDATE_COL: "7", DECISION_LAT_COL: 50},
+        ]
+    )
+    result = await ApplyTableDecisionsNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        _config(
+            candidate_key_column="parent",
+            candidate_id_column="id",
+            candidate_lon_column="x",
+            candidate_lat_column="y",
+            lon_column="longitude",
+            lat_column="latitude",
+        ),
+        ApplyTableDecisionsInput(items=items, candidates=candidates, decisions=choices),
+    )
+    a, b = result.resolved.rows
+    assert a["name"] == "A" and a["detail"] is None and a["latitude"] == 50
+    assert b["name"] == "Edited" and b["seat_id"] == "b" and b["detail"] == "b"
+    assert (b["longitude"], b["latitude"]) == (31, 51)
+    assert "parent" not in b
+
+
+@pytest.mark.parametrize(
+    ("ids", "message"),
+    [
+        (["gone", "gone"], "Duplicate candidate"),
+        (["x"], "missing"),
+        ([None], "missing"),
+    ],
+)
+async def test_invalid_related_choice_cannot_silently_verify_another_row(
+    ids: list[str | None], message: str
+) -> None:
+    candidates = Table(
+        columns=[TableColumn(id=k, title=k) for k in ("seat_id", "candidate_id")],
+        rows=[{"seat_id": "a", "candidate_id": identity} for identity in ids],
+    )
+    with pytest.raises(UserFacingNodeError, match=message):
+        await ApplyTableDecisionsNode().run(
+            NodeExecutionContext(workspace_id=uuid4()),
+            _config(),
+            ApplyTableDecisionsInput(
+                items=_items([{"seat_id": "a"}]),
+                candidates=candidates,
+                decisions=_decisions(
+                    [{DECISION_KEY_COL: "a", DECISION_CANDIDATE_COL: "related:gone"}]
+                ),
+            ),
+        )

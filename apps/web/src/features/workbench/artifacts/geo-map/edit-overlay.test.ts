@@ -409,6 +409,25 @@ describe("lookup pins", () => {
     expect(kinds.at(-1)).toBe("active-pin");
   });
 
+  it("previews only a visible candidate and restores the extent on dismissal", () => {
+    const base = overlay({ lookupPins });
+    const preview = { ...base, previewLookupPinId: "geonames:2" };
+    expect(editOverlayFocusKey(base)).not.toBe(editOverlayFocusKey(preview));
+    expect(computeEditOverlayCameraTarget(preview)).toMatchObject({
+      kind: "point",
+      center: [30.9, 54.1],
+    });
+    expect(
+      computeEditOverlayCameraTarget({
+        ...preview,
+        lookupPins: lookupPins.slice(0, 1),
+      }),
+    ).toMatchObject({ kind: "bounds" });
+    expect(computeEditOverlayCameraTarget(base)).toMatchObject({
+      kind: "bounds",
+    });
+  });
+
   it("frames lookup pins with the pin in hand", () => {
     const target = computeEditOverlayCameraTarget(
       overlay({ candidates: [], radiusKm: null, lookupPins }),

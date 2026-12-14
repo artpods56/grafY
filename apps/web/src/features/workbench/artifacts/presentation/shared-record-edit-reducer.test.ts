@@ -142,6 +142,45 @@ describe("decision table payload", () => {
 });
 
 describe("reduceSharedEdit", () => {
+  it("drops the field edits a new pick makes stale, and its old point", () => {
+    let state = INITIAL_SHARED_EDIT_STATE;
+    state = apply(state, {
+      type: "set_pin",
+      key: "12",
+      lon: 30.2,
+      lat: 54.3,
+      basedOnHash: HASH,
+    }).state;
+    for (const [columnId, value] of [
+      ["ocr_text", "Krakow"],
+      ["note_col", "kept"],
+    ] as const) {
+      state = apply(state, {
+        type: "edit_field",
+        key: "12",
+        columnId,
+        value,
+        basedOnHash: HASH,
+      }).state;
+    }
+    state = apply(state, {
+      type: "pick_candidate",
+      key: "12",
+      candidateId: "related:c2",
+      lon: null,
+      lat: null,
+      basedOnHash: HASH,
+      clearOverrides: ["ocr_text", "longitude"],
+    }).state;
+    expect(effectiveDecisionForKey(state, "12")).toMatchObject({
+      status: "picked",
+      pickedCandidate: "related:c2",
+      lon: null,
+      lat: null,
+      fieldOverrides: { note_col: "kept" },
+    });
+  });
+
   it("picks, moves, edits, notes, rejects, and approves one key", () => {
     let state = INITIAL_SHARED_EDIT_STATE;
     state = apply(state, { type: "select_key", key: "12" }).state;

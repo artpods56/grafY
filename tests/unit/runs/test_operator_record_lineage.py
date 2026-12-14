@@ -658,15 +658,56 @@ async def test_pipeline_persists_lineage_and_resolves_a_pin_to_the_source_region
         "seed-decisions",
     )
 
-    matched_ref = _ref(
-        await harness.run(
-            MatchPlacesNode(),
-            "match",
-            {"reference": register, "candidates": collect_ref},
-            {"sort_by": "score_desc"},
-        ),
-        "matched",
+    match = await harness.run(
+        MatchPlacesNode(),
+        "match",
+        {"reference": register, "candidates": collect_ref},
+        {"sort_by": "score_desc"},
     )
+    matched_ref = _ref(match, "matched")
+    alternatives_ref = _ref(match, "alternatives")
+    alternatives = await harness.values.resolve(alternatives_ref, WORKSPACE_ID)
+    assert isinstance(alternatives, Table)
+    second = alternatives.rows[1]
+    assert second["candidate_rank"] == 2
+    choice = await harness.seed(
+        TABLE_DATA.key,
+        Table(
+            columns=[
+                _col(DECISION_KEY_COL),
+                _col(DECISION_STATUS_COL),
+                _col("picked_candidate"),
+            ],
+            rows=[
+                {
+                    DECISION_KEY_COL: second["reference_id"],
+                    DECISION_STATUS_COL: "picked",
+                    "picked_candidate": f"related:{second['candidate_id']}",
+                }
+            ],
+        ),
+        "seed-choice",
+    )
+    picked = await harness.run(
+        ApplyTableDecisionsNode(),
+        "pick",
+        {"items": matched_ref, "candidates": alternatives_ref, "decisions": choice},
+        {"key_column": "reference_id"},
+    )
+    gold_ref = _ref(picked, "decisions")
+    gold = await harness.values.resolve(gold_ref, WORKSPACE_ID)
+    assert isinstance(gold, Table)
+    assert [row["candidate_id"] for row in gold.rows] == [second["candidate_id"]]
+    gold_doc = await harness.lineage_document(gold_ref)
+    assert gold_doc is not None
+    picked_mapping = gold_doc.mappings[-1]
+    assert isinstance(picked_mapping, ExplicitLineageMapping)
+    assert (
+        gold_doc.sources[picked_mapping.source_index].artifact_id
+        == alternatives_ref.artifact_id
+    )
+    assert picked_mapping.pairs == [(0, 1)]
+
     applied = await harness.run(
         ApplyTableDecisionsNode(),
         "apply",

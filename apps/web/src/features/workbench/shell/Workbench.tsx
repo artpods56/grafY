@@ -2961,7 +2961,16 @@ function WorkbenchBody({
           const operatorIdByNodeId = new Map(
             nodes.map((node) => [node.id, node.data.spec.operator_id]),
           );
+          // Older materialized matches lack a durable join key and a ranking.
+          const producer = nodes.find((node) => node.id === itemsSourceNodeId)
+            ?.data.spec;
+          const includeRanking =
+            producer?.operator_id === "table.match_places" &&
+            itemsSourcePort === "matched" &&
+            suggestedConfig.key_column === "reference_id" &&
+            producer.outputs.some((port) => port.name === "alternatives");
           const commands = buildInlineDecisionInsertCommands({
+            candidatesPort: includeRanking ? "alternatives" : undefined,
             newNode: nodeWithConfig,
             sourceNodeId: itemsSourceNodeId,
             sourcePort: itemsSourcePort,
@@ -3274,6 +3283,7 @@ function WorkbenchBody({
           nodeTitle={decisionQueueNode.data.spec.title}
           nodeConfig={decisionQueueNode.data.config}
           itemsArtifactRef={decisionQueueInputs.itemsArtifactRef}
+          candidatesArtifactRef={decisionQueueInputs.candidatesArtifactRef}
           decisionsOrigin={decisionQueueInputs.decisionsOrigin}
           canEdit={canEditProject && localAuthoringEnabled}
           actorName={sessionDisplayName(authSession)}

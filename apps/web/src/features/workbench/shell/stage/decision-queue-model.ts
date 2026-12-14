@@ -686,6 +686,7 @@ const LABEL_COLUMN_NAMES = [
   "title",
   "seat",
   "seat_name",
+  "seat_raw",
   "place",
   "place_name",
   "toponym",
@@ -755,7 +756,11 @@ export function suggestDecisionColumns(
     lat_column?: string;
   } = {};
   const anyColumn = () => true;
+  const rankedReference = isMatchPlacesSchema(columns)
+    ? columns.find((column) => column.id === "reference_id")?.id
+    : undefined;
   const key =
+    rankedReference ??
     firstColumnNamed(columns, KEY_COLUMN_NAMES, anyColumn) ??
     columns.find((column) => columnName(column.id).endsWith("_id"))?.id ??
     columns[0]?.id;
@@ -961,6 +966,7 @@ export function buildInlineDecisionInsertCommands(input: {
   readonly newNode: SavedGraphNode;
   readonly sourceNodeId: string | null;
   readonly sourcePort: string | null;
+  readonly candidatesPort?: string;
   readonly sourceCardId?: string | null;
   readonly sourceArtifactRef?: ArtifactRef | null;
   readonly existingEdges: readonly InlineDecisionEdgeRef[];
@@ -978,21 +984,26 @@ export function buildInlineDecisionInsertCommands(input: {
   const commands: GraphCommand[] = [{ kind: "add_node", node: newNode }];
 
   if (sourceNodeId && sourcePort) {
-    commands.push({
-      kind: "add_edge",
-      edge: {
-        id: `edge-${createId()}`,
-        from_node: sourceNodeId,
-        from_port: sourcePort,
-        to_node: newNode.id,
-        to_port: "items",
-        to_plug: null,
-        enabled: true,
-        collection_mode: "direct",
-        projection: null,
-        conversion_path: [],
-      },
-    });
+    const connect = (fromPort: string, toPort: string): GraphCommand => {
+      return {
+        kind: "add_edge",
+        edge: {
+          id: `edge-${createId()}`,
+          from_node: sourceNodeId,
+          from_port: fromPort,
+          to_node: newNode.id,
+          to_port: toPort,
+          to_plug: null,
+          enabled: true,
+          collection_mode: "direct",
+          projection: null,
+          conversion_path: [],
+        },
+      };
+    };
+    commands.push(connect(sourcePort, "items"));
+    if (input.candidatesPort)
+      commands.push(connect(input.candidatesPort, "candidates"));
     const rewiredEdgeIds: string[] = [];
     const addedRewiredEdges: GraphCommand[] = [];
     for (const edge of existingEdges) {

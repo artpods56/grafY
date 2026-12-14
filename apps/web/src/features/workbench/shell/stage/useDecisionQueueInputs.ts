@@ -22,7 +22,11 @@ import {
 } from "../../artifacts/use-graph-outputs";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 
-import { DECISION_DECISIONS_PORT, DECISION_ITEMS_PORT } from "./stage-sources";
+import {
+  DECISION_CANDIDATES_PORT,
+  DECISION_DECISIONS_PORT,
+  DECISION_ITEMS_PORT,
+} from "./stage-sources";
 import type { DecisionOriginInput } from "./useDecisionQueueSession";
 
 /** Where an input port gets its artifact from. */
@@ -32,6 +36,8 @@ export type DecisionPortSource =
 
 export interface DecisionQueuePorts {
   readonly items: DecisionPortSource | null;
+  /** The optional related-candidates table; null while nothing feeds it. */
+  readonly candidates: DecisionPortSource | null;
   readonly decisionsOrigin: DecisionOriginInput | null;
 }
 
@@ -45,9 +51,30 @@ function originArtifactRef(origin: SavedGraphOrigin): ArtifactRef | null {
   return cardArtifactRefs(origin.value)[0] ?? null;
 }
 
+/** Where one input port reads from: an enabled edge before an origin. */
+function portSource(
+  nodeId: string,
+  port: string,
+  edges: readonly WorkflowEdge[],
+  origins: readonly SavedGraphOrigin[],
+): DecisionPortSource | null {
+  const edge = edges.find(
+    (entry) =>
+      entry.target === nodeId &&
+      entry.targetPort === port &&
+      edgeIsEnabled(entry),
+  );
+  if (edge) return { kind: "edge", nodeId: edge.source, port: edge.sourcePort };
+  const origin = origins.find(
+    (entry) => entry.to_node === nodeId && entry.to_port === port,
+  );
+  const ref = origin ? originArtifactRef(origin) : null;
+  return ref ? { kind: "origin", ref } : null;
+}
+
 /**
- * The two ports a queue needs. An enabled edge wins over an origin; a port
- * with neither is empty, which is what makes the queue say so.
+ * The ports a queue reads. An enabled edge wins over an origin; a port with
+ * neither is empty, which is what makes the queue say so.
  */
 export function resolveDecisionQueuePorts(input: {
   readonly nodeId: string;
@@ -55,27 +82,13 @@ export function resolveDecisionQueuePorts(input: {
   readonly origins: readonly SavedGraphOrigin[];
 }): DecisionQueuePorts {
   const { nodeId, edges, origins } = input;
-  const itemsEdge = edges.find(
-    (edge) =>
-      edge.target === nodeId &&
-      edge.targetPort === DECISION_ITEMS_PORT &&
-      edgeIsEnabled(edge),
-  );
-  const itemsOrigin = origins.find(
-    (origin) =>
-      origin.to_node === nodeId && origin.to_port === DECISION_ITEMS_PORT,
-  );
   const decisionsOrigin = origins.find(
     (origin) =>
       origin.to_node === nodeId && origin.to_port === DECISION_DECISIONS_PORT,
   );
-  const itemsRef = itemsOrigin ? originArtifactRef(itemsOrigin) : null;
   return {
-    items: itemsEdge
-      ? { kind: "edge", nodeId: itemsEdge.source, port: itemsEdge.sourcePort }
-      : itemsRef
-        ? { kind: "origin", ref: itemsRef }
-        : null,
+    items: portSource(nodeId, DECISION_ITEMS_PORT, edges, origins),
+    candidates: portSource(nodeId, DECISION_CANDIDATES_PORT, edges, origins),
     decisionsOrigin: decisionsOrigin
       ? {
           id: decisionsOrigin.id,
@@ -98,6 +111,8 @@ function storedRef(
 export interface DecisionQueueInputs {
   /** The table the queue reviews; null while the step has none. */
   readonly itemsArtifactRef: ArtifactRef | null;
+  /** The related-candidates table; null while the port has none. */
+  readonly candidatesArtifactRef: ArtifactRef | null;
   /** The origin Save retargets; null while the step has none. */
   readonly decisionsOrigin: DecisionOriginInput | null;
 }
@@ -118,7 +133,8 @@ export function useDecisionQueueInputs(input: {
 }): DecisionQueueInputs {
   const { workspaceId, projectId, graphId, refreshToken, nodeId } = input;
   const ports = React.useMemo(() => {
-    if (!nodeId) return { items: null, decisionsOrigin: null };
+    if (!nodeId)
+      return { items: null, candidates: null, decisionsOrigin: null };
     return resolveDecisionQueuePorts({
       nodeId,
       edges: input.edges,
@@ -140,13 +156,40 @@ export function useDecisionQueueInputs(input: {
     refreshToken,
   });
 
+  const candidatesFeed =
+    ports.candidates?.kind === "edge" ? ports.candidates : null;
+  const candidatesProducerId = candidatesFeed?.nodeId ?? "";
+  const candidatesStored = useInstanceOutputs({
+    workspaceId,
+    projectId: candidatesFeed ? projectId : null,
+    graphId: candidatesFeed ? graphId : null,
+    nodeId: candidatesProducerId,
+    resultFingerprint: candidatesFeed
+      ? (input.instanceStates[candidatesProducerId]?.last_result_fingerprint ??
+        null)
+      : null,
+    refreshToken,
+  });
+
   const originRef = ports.items?.kind === "origin" ? ports.items.ref : null;
   const edgeRef = feed ? storedRef(stored.outputs, feed.port) : null;
+  const candidatesOriginRef =
+    ports.candidates?.kind === "origin" ? ports.candidates.ref : null;
+  const candidatesEdgeRef = candidatesFeed
+    ? storedRef(candidatesStored.outputs, candidatesFeed.port)
+    : null;
   return React.useMemo<DecisionQueueInputs>(
     () => ({
       itemsArtifactRef: edgeRef ?? originRef,
+      candidatesArtifactRef: candidatesEdgeRef ?? candidatesOriginRef,
       decisionsOrigin: ports.decisionsOrigin,
     }),
-    [edgeRef, originRef, ports.decisionsOrigin],
+    [
+      candidatesEdgeRef,
+      candidatesOriginRef,
+      edgeRef,
+      originRef,
+      ports.decisionsOrigin,
+    ],
   );
 }

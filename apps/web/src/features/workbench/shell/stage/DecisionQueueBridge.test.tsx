@@ -245,6 +245,7 @@ const roots: Root[] = [];
 
 interface MountOptions {
   readonly itemsArtifactRef?: ArtifactRef | null;
+  readonly candidatesArtifactRef?: ArtifactRef | null;
   readonly nodeConfig?: Readonly<Record<string, unknown>>;
   readonly decisionsOrigin?: {
     id: string;
@@ -322,6 +323,7 @@ function mount(options: MountOptions = {}) {
               ? artifact("items-1")
               : merged.itemsArtifactRef
           }
+          candidatesArtifactRef={merged.candidatesArtifactRef ?? null}
           decisionsOrigin={merged.decisionsOrigin ?? null}
           canEdit={merged.canEdit ?? true}
           actorName="Ada"
@@ -2410,5 +2412,265 @@ describe("withLiveLookupPins", () => {
   it("hands back the same overlay while the lookup found nothing", () => {
     const base = overlay();
     expect(withLiveLookupPins(base, [], () => undefined)).toBe(base);
+  });
+});
+
+describe("DecisionQueueBridge related candidates", () => {
+  const candidatesPayload = {
+    columns: [
+      { id: "seat_id", title: "Seat", value_type: "text" },
+      { id: "candidate_id", title: "Candidate", value_type: "text" },
+      { id: "candidate_rank", title: "Rank", value_type: "integer" },
+      { id: "match_score", title: "Score", value_type: "number" },
+      { id: "match_status", title: "Status", value_type: "text" },
+      { id: "name", title: "Name", value_type: "text" },
+      { id: "longitude", title: "Longitude", value_type: "number" },
+      { id: "latitude", title: "Latitude", value_type: "number" },
+    ],
+    rows: [
+      {
+        seat_id: "a",
+        candidate_id: "c1",
+        candidate_rank: 1,
+        match_score: 0.9,
+        match_status: "ambiguous",
+        name: "Alpha Prime",
+        longitude: 5,
+        latitude: 6,
+      },
+      {
+        seat_id: "a",
+        candidate_id: "c2",
+        candidate_rank: 2,
+        match_score: 0.4,
+        match_status: "ambiguous",
+        name: "Alpha Minor",
+        longitude: null,
+        latitude: null,
+      },
+      {
+        seat_id: "a",
+        candidate_id: "",
+        candidate_rank: 3,
+        match_score: 0.1,
+        match_status: "ambiguous",
+        name: "Alpha Nameless",
+        longitude: 7,
+        latitude: 8,
+      },
+      {
+        seat_id: "b",
+        candidate_id: "c1",
+        candidate_rank: 1,
+        match_score: 0.8,
+        match_status: "unique",
+        name: "Beta Prime",
+        longitude: 9,
+        latitude: 9,
+      },
+    ],
+  };
+
+  function mockWithCandidates() {
+    mockArtifacts();
+    const items = api.fetchArtifactJsonPayload.getMockImplementation();
+    api.fetchArtifactJsonPayload.mockImplementation(
+      async (workspace: string, id: string) =>
+        id === "cands-1" ? candidatesPayload : items?.(workspace, id),
+    );
+  }
+
+  function section(container: ParentNode): HTMLElement {
+    const found = container.querySelector<HTMLElement>(
+      "[data-related-candidates]",
+    );
+    if (!found) throw new Error("no related candidates section");
+    return found;
+  }
+
+  function candidateRows(container: ParentNode): string[] {
+    return [
+      ...section(container).querySelectorAll("tr[data-candidate-row]"),
+    ].map((row) => row.getAttribute("data-candidate-row") ?? "");
+  }
+
+  it("follows the record in hand without asking for more", async () => {
+    mockWithCandidates();
+    const { container } = mount({
+      candidatesArtifactRef: artifact("cands-1"),
+    });
+    await settle(() => candidateRows(container).length === 3);
+    const strip = section(container);
+    // The label is the name, then rank and score; the status stays hidden.
+    const headers = [
+      ...strip.querySelectorAll("th[data-candidate-column]"),
+    ].map((header) => header.getAttribute("data-candidate-column"));
+    expect(headers).toEqual([
+      ":number",
+      "name",
+      "candidate_rank",
+      "match_score",
+    ]);
+    expect(text(strip)).toContain("Alpha Prime");
+    // A candidate without a point can be chosen; one without an id cannot.
+    expect(strip.querySelector("[data-candidate-choose='c2']")).not.toBeNull();
+    expect(strip.querySelector("[data-candidate-unchoosable]")).not.toBeNull();
+    const reads = api.fetchArtifactJsonPayload.mock.calls.length;
+
+    await press(document.body, { key: "j" });
+    await settle(() => candidateRows(container).length === 1);
+    expect(text(section(container))).toContain("Beta Prime");
+    expect(api.fetchArtifactJsonPayload.mock.calls.length).toBe(reads);
+  });
+
+  it("keeps a choice as related:<id>, shows it over the item, and saves it", async () => {
+    mockWithCandidates();
+    const { container } = mount({
+      mapPaneIds: ["p0"],
+      candidatesArtifactRef: artifact("cands-1"),
+    });
+    await settle(() => candidateRows(container).length === 3);
+
+    await click(section(container), "Choose Alpha Prime");
+    await settle(() => text(tableRows(container)[0]!).includes("Alpha Prime"));
+    expect(
+      section(container)
+        .querySelector("[data-candidate-row='c1']")
+        ?.getAttribute("data-chosen"),
+    ).toBe("true");
+
+    // Changing the choice to one with no point drops the old point.
+    await click(section(container), "Choose Alpha Minor");
+    await settle(() => text(tableRows(container)[0]!).includes("Alpha Minor"));
+    expect(bridge.overlays.get("p0")?.activePin).toBeNull();
+
+    await press(document.body, { key: "s", metaKey: true });
+    await settle(() => api.createArtifact.mock.calls.length === 1);
+    const body = api.createArtifact.mock.calls[0]?.[1] as {
+      payload: { rows: Record<string, unknown>[] };
+    };
+    expect(body.payload.rows).toEqual([
+      expect.objectContaining({
+        record_key: "a",
+        decision_status: "picked",
+        picked_candidate: "related:c2",
+        decision_lon: null,
+        decision_lat: null,
+      }),
+    ]);
+  });
+
+  it("previews a numbered candidate and returns to the extent without choosing", async () => {
+    mockWithCandidates();
+    const { container } = mount({
+      candidatesArtifactRef: artifact("cands-1"),
+      mapPaneIds: ["p0"],
+    });
+    await settle(() => candidateRows(container).length === 3);
+    await click(section(container), "Preview Alpha Prime on map");
+    const overlay = bridge.overlays.get("p0");
+    expect(overlay?.previewLookupPinId).toBe(overlay?.lookupPins?.[0]?.id);
+    expect(section(container).querySelector("[data-chosen='true']")).toBeNull();
+    await click(section(container), "Show all candidates");
+    expect(bridge.overlays.get("p0")?.previewLookupPinId).toBeUndefined();
+    expect(api.createArtifact).not.toHaveBeenCalled();
+  });
+
+  it("puts the candidates on the map, numbered, and chooses from a pin", async () => {
+    mockWithCandidates();
+    const { container } = mount({
+      candidatesArtifactRef: artifact("cands-1"),
+      mapPaneIds: ["p0"],
+    });
+    await settle(() => candidateRows(container).length === 3);
+    const overlay = bridge.overlays.get("p0");
+    const pins = overlay?.lookupPins ?? [];
+    expect(pins.map((pin) => pin.label)).toEqual([
+      "Alpha Prime",
+      "Alpha Nameless",
+    ]);
+    await React.act(async () => {
+      overlay?.onPickLookupPin?.(pins[1]!.id);
+    });
+    // A pin of a row with no id of its own chooses nothing.
+    expect(section(container).querySelector("[data-chosen='true']")).toBeNull();
+    await React.act(async () => {
+      bridge.overlays.get("p0")?.onPickLookupPin?.(pins[0]!.id);
+    });
+    await settle(
+      () => section(container).querySelector("[data-chosen='true']") !== null,
+    );
+  });
+
+  it("folds to its bar and says when a choice has gone stale", async () => {
+    mockWithCandidates();
+    const items = api.fetchArtifactJsonPayload.getMockImplementation();
+    api.fetchArtifactJsonPayload.mockImplementation(
+      async (workspace: string, id: string) =>
+        id === "dec-1"
+          ? {
+              columns: [],
+              rows: [
+                {
+                  record_key: "a",
+                  decision_status: "picked",
+                  picked_candidate: "related:gone",
+                  based_on_hash: "",
+                  decided_at: "",
+                },
+              ],
+            }
+          : items?.(workspace, id),
+    );
+    const { container } = mount({
+      candidatesArtifactRef: artifact("cands-1"),
+      decisionsOrigin: { id: "o-dec", artifactRef: artifact("dec-1") },
+    });
+    await settle(() => candidateRows(container).length === 1);
+    // The saved record is verified; the queue opens on pending ones.
+    await React.act(async () => {
+      container
+        .querySelector<HTMLElement>("[data-decision-filter-menu]")
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await React.act(async () => {
+      document.body
+        .querySelector<HTMLElement>("[data-decision-filter='verified']")
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await settle(
+      () => container.querySelector("[data-related-stale]") !== null,
+    );
+    await click(section(container), "Match candidates");
+    expect(
+      section(container)
+        .querySelector("[data-live-tool-embedded]")
+        ?.getAttribute("data-live-tool-embedded"),
+    ).toBe("collapsed");
+    expect(candidateRows(container)).toEqual([]);
+  });
+
+  it("says when the candidates table cannot be read", async () => {
+    mockArtifacts();
+    const items = api.fetchArtifactJsonPayload.getMockImplementation();
+    api.fetchArtifactJsonPayload.mockImplementation(
+      async (workspace: string, id: string) => {
+        if (id === "cands-1") throw new Error("Candidates are gone.");
+        return items?.(workspace, id);
+      },
+    );
+    const { container } = mount({
+      candidatesArtifactRef: artifact("cands-1"),
+    });
+    await settle(
+      () =>
+        container.querySelector("[data-live-tool-detail]")?.textContent ===
+        "Candidates are gone.",
+    );
+    expect(
+      section(container).querySelector("[data-live-tool-retry]"),
+    ).not.toBeNull();
   });
 });

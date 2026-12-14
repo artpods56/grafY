@@ -1,6 +1,10 @@
 """Fuzzy place-name matching between reference tables and historical map OCR."""
 
+from collections import Counter
+from dataclasses import dataclass
 from difflib import SequenceMatcher
+from hashlib import sha256
+import json
 import re
 import unicodedata
 from typing import Annotated, Literal, final, override
@@ -255,6 +259,14 @@ class MatchPlacesConfig(NodeConfig):
         title="Minimum score for a strong match",
         json_schema_extra=field_ui(widget="slider"),
     )
+    candidate_limit: int = Field(
+        default=10,
+        ge=1,
+        le=100,
+        title="Candidates per record",
+        description="Keep the highest ranked positive scores, including ties at the cutoff and results below the acceptance threshold.",
+        json_schema_extra=field_ui(advanced=True),
+    )
     candidate_prefix: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
     ] = Field(
@@ -284,6 +296,61 @@ class MatchPlacesInput(NodeInput):
 
 class MatchPlacesOutput(NodeOutput):
     matched: Table = Field(title="Matched places table")
+    alternatives: Table = Field(title="Match candidates")
+
+
+@dataclass(frozen=True, slots=True)
+class _Hit:
+    rank_score: float
+    score: float
+    in_scope: bool
+    index: int
+
+
+def _row_ids(table: Table) -> list[str]:
+    """Keep identities across reordering. Identical duplicate rows get distinct keys."""
+    counts: Counter[str] = Counter()
+    ids: list[str] = []
+    for row in table.rows:
+        data = json.dumps(row, sort_keys=True, separators=(",", ":"))
+        digest = sha256(data.encode()).hexdigest()[:32]
+        counts[digest] += 1
+        ids.append(f"{digest}-{counts[digest]}")
+    return ids
+
+
+def _status(score: float, config: MatchPlacesConfig) -> str:
+    if score >= config.strong_score:
+        return "matched"
+    if score >= config.min_score:
+        return "candidate"
+    return "unmatched"
+
+
+def _record_matches(
+    context: NodeExecutionContext,
+    port: str,
+    references: list[tuple[int, int]],
+    candidates: list[tuple[int, int]],
+) -> None:
+    mappings = [
+        PortExplicitLineage(
+            input_port="reference",
+            item_kind="row",
+            role="reference",
+            pairs=tuple(references),
+        )
+    ]
+    if candidates:
+        mappings.append(
+            PortExplicitLineage(
+                input_port="candidates",
+                item_kind="row",
+                role="candidate",
+                pairs=tuple(candidates),
+            )
+        )
+    context.record_lineage(port, output_kind="row", mappings=mappings)
 
 
 _GEO_PASSTHROUGH_COLUMNS = frozenset(
@@ -329,9 +396,7 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
         use_scope = ref_scope_col is not None and cand_scope_col is not None
 
         # Precompute normalized forms for all candidate rows once.
-        prepared_candidates: list[
-            tuple[dict[str, TableValue], list[str], set[str], int]
-        ] = []
+        prepared_candidates: list[tuple[list[str], set[str], int]] = []
         for cand_idx, cand_row in enumerate(candidates.rows):
             raw_name = cand_row[cand_col.id]
             if not isinstance(raw_name, str) or not raw_name.strip():
@@ -344,11 +409,38 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                 if use_scope and cand_scope_col is not None
                 else set()
             )
-            prepared_candidates.append((cand_row, forms, cand_scopes, cand_idx))
+            prepared_candidates.append((forms, cand_scopes, cand_idx))
 
         # Build output column schema without collisions, preferring readable titles
         # when imported CSV columns carry positional ids like "col_1".
+        review_columns = [
+            TableColumn(
+                id="reference_id", title="Reference ID", value_type=TableValueType.TEXT
+            ),
+            TableColumn(
+                id="candidate_id", title="Candidate ID", value_type=TableValueType.TEXT
+            ),
+            TableColumn(
+                id="candidate_rank", title="Rank", value_type=TableValueType.INTEGER
+            ),
+            TableColumn(
+                id="rank_score",
+                title="Score with sheet bonus",
+                value_type=TableValueType.NUMBER,
+            ),
+            TableColumn(
+                id="match_margin",
+                title="Lead over second place",
+                value_type=TableValueType.NUMBER,
+            ),
+            TableColumn(
+                id="shared_match_count",
+                title="Records suggesting this candidate",
+                value_type=TableValueType.INTEGER,
+            ),
+        ]
         used_ids: set[str] = {
+            *(col.id for col in review_columns),
             "match_id",
             "match_status",
             "match_score",
@@ -435,17 +527,11 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                 out_columns.append(col)
                 seen_col_ids.add(col.id)
 
-        pending_matches: list[
-            tuple[
-                int,
-                str,
-                float,
-                bool,
-                dict[str, TableValue],
-                dict[str, TableValue] | None,
-                int | None,
-            ]
-        ] = []
+        out_columns.extend(review_columns)
+        reference_ids = _row_ids(reference)
+        candidate_ids = _row_ids(candidates)
+        pending_matches: list[tuple[int, str, float, list[_Hit], float | None]] = []
+        suggested: Counter[int] = Counter()
         for idx, ref_row in enumerate(reference.rows):
             raw_ref = ref_row[ref_col.id]
             ref_text = raw_ref if isinstance(raw_ref, str) else ""
@@ -455,42 +541,28 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
                 else set()
             )
 
-            best_rank = -1.0
-            best_score = 0.0
-            best_in_scope = False
-            best_cand: dict[str, TableValue] | None = None
-            best_cand_idx: int | None = None
-
+            hits: list[_Hit] = []
             target = "".join(normalize_place_tokens(ref_text))
             if len(target) >= 3:
-                for cand_row, cand_forms, cand_scopes, cand_idx in prepared_candidates:
+                for cand_forms, cand_scopes, cand_idx in prepared_candidates:
                     score = _score_target_against_forms(target, cand_forms)
                     if score <= 0.0:
                         continue
-                    in_scope = bool(
-                        ref_scopes and cand_scopes and (ref_scopes & cand_scopes)
-                    )
+                    in_scope = bool(ref_scopes & cand_scopes)
                     rank = score + (config.scope_boost if in_scope else 0.0)
-                    if rank > best_rank or (rank == best_rank and score > best_score):
-                        best_rank = rank
-                        best_score = score
-                        best_in_scope = in_scope
-                        best_cand = cand_row
-                        best_cand_idx = cand_idx
+                    hits.append(_Hit(rank, score, in_scope, cand_idx))
 
-            if best_cand is not None and best_score >= config.strong_score:
-                status = "matched"
-            elif best_cand is not None and best_score >= config.min_score:
-                status = "candidate"
-            else:
-                status = "unmatched"
-
-            if status == "unmatched" and not config.include_unmatched:
-                continue
-
-            pending_matches.append(
-                (idx, status, best_score, best_in_scope, ref_row, best_cand, best_cand_idx)
-            )
+            # Stable sort preserves the original winner on an exact tie.
+            hits.sort(key=lambda hit: (hit.rank_score, hit.score), reverse=True)
+            best_score = hits[0].score if hits else 0.0
+            status = _status(best_score, config) if hits else "unmatched"
+            if status != "unmatched":
+                suggested[hits[0].index] += 1
+            margin = hits[0].rank_score - hits[1].rank_score if len(hits) > 1 else None
+            end = config.candidate_limit
+            while end < len(hits) and hits[end].rank_score == hits[end - 1].rank_score:
+                end += 1
+            pending_matches.append((idx, status, best_score, hits[:end], margin))
 
         if config.sort_by == "score_desc":
             pending_matches.sort(
@@ -498,52 +570,55 @@ class MatchPlacesNode(Node[MatchPlacesConfig, MatchPlacesInput, MatchPlacesOutpu
             )
 
         out_rows: list[dict[str, TableValue]] = []
+        alternatives: list[dict[str, TableValue]] = []
         ref_pairs: list[tuple[int, int]] = []
         cand_pairs: list[tuple[int, int]] = []
-        for match_id, (
-            ref_idx,
-            status,
-            best_score,
-            best_in_scope,
-            ref_row,
-            best_cand,
-            best_cand_idx,
-        ) in enumerate(pending_matches, start=1):
-            out_idx = match_id - 1
-            ref_pairs.append((out_idx, ref_idx))
-            if status != "unmatched" and best_cand_idx is not None:
-                cand_pairs.append((out_idx, best_cand_idx))
-            row: dict[str, TableValue] = {
-                "match_id": match_id,
-                "match_status": status,
-                "match_score": round(best_score, 3),
-                "in_expected_scope": best_in_scope if status != "unmatched" else False,
+        alt_refs: list[tuple[int, int]] = []
+        alt_cands: list[tuple[int, int]] = []
+        for ref_idx, status, best_score, ranked, margin in pending_matches:
+            keep = status != "unmatched" or config.include_unmatched
+            base: dict[str, TableValue] = {
+                "match_id": len(out_rows) + 1 if keep else None,
+                "reference_id": reference_ids[ref_idx],
+                "match_margin": round(margin, 8) if margin is not None else None,
             }
             for src_id, dst_id in ref_col_map:
-                row[dst_id] = ref_row[src_id]
-            for src_id, dst_id in cand_col_map:
-                if status == "unmatched" or best_cand is None:
-                    row[dst_id] = None
-                else:
-                    row[dst_id] = best_cand[src_id]
-            out_rows.append(row)
-
-        mappings: list[PortExplicitLineage] = [
-            PortExplicitLineage(
-                input_port="reference",
-                item_kind="row",
-                role="reference",
-                pairs=tuple(ref_pairs),
-            )
-        ]
-        if cand_pairs:
-            mappings.append(
-                PortExplicitLineage(
-                    input_port="candidates",
-                    item_kind="row",
-                    role="candidate",
-                    pairs=tuple(cand_pairs),
+                base[dst_id] = reference.rows[ref_idx][src_id]
+            first_alternative = len(alternatives)
+            for position, hit in enumerate(ranked, start=1):
+                candidate = candidates.rows[hit.index]
+                row: dict[str, TableValue] = {
+                    **base,
+                    "candidate_id": candidate_ids[hit.index],
+                    "candidate_rank": position,
+                    "rank_score": round(hit.rank_score, 8),
+                    "match_status": _status(hit.score, config),
+                    "match_score": round(hit.score, 3),
+                    "in_expected_scope": hit.in_scope,
+                    "shared_match_count": suggested[hit.index],
+                }
+                for src_id, dst_id in cand_col_map:
+                    row[dst_id] = candidate[src_id]
+                alt_refs.append((len(alternatives), ref_idx))
+                alt_cands.append((len(alternatives), hit.index))
+                alternatives.append(row)
+            if not keep:
+                continue
+            ref_pairs.append((len(out_rows), ref_idx))
+            if status != "unmatched":
+                cand_pairs.append((len(out_rows), ranked[0].index))
+                out_rows.append(alternatives[first_alternative])
+            else:
+                base.update(
+                    match_status=status,
+                    match_score=round(best_score, 3),
+                    in_expected_scope=False,
                 )
-            )
-        context.record_lineage("matched", output_kind="row", mappings=mappings)
-        return MatchPlacesOutput(matched=Table(columns=out_columns, rows=out_rows))
+                out_rows.append({col.id: base.get(col.id) for col in out_columns})
+
+        _record_matches(context, "matched", ref_pairs, cand_pairs)
+        _record_matches(context, "alternatives", alt_refs, alt_cands)
+        return MatchPlacesOutput(
+            matched=Table(columns=out_columns, rows=out_rows),
+            alternatives=Table(columns=out_columns, rows=alternatives),
+        )

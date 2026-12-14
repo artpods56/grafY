@@ -705,6 +705,20 @@ describe("sourceRowIndex tracking", () => {
 });
 
 describe("findSafeKeyColumn", () => {
+  it("uses the reference identity and seat label on a ranked match result", () => {
+    const cols = [
+      "match_id",
+      "match_status",
+      "seat_raw",
+      "candidate_id",
+      "reference_id",
+    ].map((id) => ({ id, title: id, value_type: "text" }));
+    expect(suggestDecisionColumns(cols)).toMatchObject({
+      key_column: "reference_id",
+      label_column: "seat_raw",
+    });
+    expect(findSafeKeyColumn(cols)).toBe("reference_id");
+  });
   it("skips ordinal match_id on table.match_places outputs and picks unique ref_key", () => {
     const cols: TablePayloadColumn[] = [
       { id: "match_id", title: "Match ID", value_type: "integer" },
@@ -758,6 +772,40 @@ describe("findSafeKeyColumn", () => {
 });
 
 describe("buildInlineDecisionInsertCommands", () => {
+  it("adds the companion ranking without redirecting its existing consumers", () => {
+    const commands = buildInlineDecisionInsertCommands({
+      newNode: {
+        id: "review",
+        kind: "builtin",
+        operator_id: "table.apply_decisions",
+        operator_version: 1,
+        position: { x: 200, y: 100 },
+        config: { key_column: "reference_id" },
+        input_plugs: [],
+        artifact_type_bindings: [],
+      },
+      sourceNodeId: "match",
+      sourcePort: "matched",
+      candidatesPort: "alternatives",
+      existingEdges: [
+        {
+          id: "other",
+          source: "match",
+          sourcePort: "alternatives",
+          target: "export",
+          targetPort: "table",
+        },
+      ],
+    });
+    expect(commands).toMatchObject([
+      { kind: "add_node" },
+      { kind: "add_edge", edge: { from_port: "matched", to_port: "items" } },
+      {
+        kind: "add_edge",
+        edge: { from_port: "alternatives", to_port: "candidates" },
+      },
+    ]);
+  });
   it("inserts the step inline and rewires downstream edges onto resolved", () => {
     let seq = 0;
     const commands = buildInlineDecisionInsertCommands({

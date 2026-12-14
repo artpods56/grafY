@@ -67,6 +67,8 @@ export interface GeoMapEditOverlay {
   readonly onSelectDecidedPin?: (key: string) => void;
   /** A pinned live tool's numbered answers for the record in hand. */
   readonly lookupPins?: readonly GeoMapLookupPin[];
+  /** A request to inspect a pin without changing the decision. */
+  readonly previewLookupPinId?: string;
   /** Who answered, for the legend: `GeoNames`. Empty names no source. */
   readonly lookupSourceLabel?: string;
   /** Chooses a clicked lookup pin into the record's decision. */
@@ -340,8 +342,23 @@ function framedPins(overlay: GeoMapEditOverlay): GeoMapCandidatePin[] {
  */
 export function editOverlayFocusKey(overlay: GeoMapEditOverlay): string | null {
   if (overlay.stationary || !overlay.activeKey) return null;
+  const preview = previewPin(overlay);
+  if (preview)
+    return JSON.stringify([
+      overlay.activeKey,
+      preview.id,
+      preview.lon,
+      preview.lat,
+    ]);
   const lookupIds = (overlay.lookupPins ?? []).map((pin) => pin.id);
   return `${overlay.activeKey}\u0000${lookupIds.join("\u0001")}`;
+}
+
+function previewPin(overlay: GeoMapEditOverlay) {
+  if (!overlay.previewLookupPinId) return null;
+  return overlay.lookupPins?.find(
+    (pin) => pin.id === overlay.previewLookupPinId && finitePoint(pin),
+  );
 }
 
 function focusPoints(overlay: GeoMapEditOverlay): Position[] {
@@ -371,6 +388,13 @@ function focusPoints(overlay: GeoMapEditOverlay): Position[] {
 export function computeEditOverlayCameraTarget(
   overlay: GeoMapEditOverlay,
 ): EditOverlayCameraTarget | null {
+  const preview = previewPin(overlay);
+  if (preview)
+    return {
+      kind: "point",
+      center: [preview.lon, preview.lat],
+      minZoom: CAMERA_POINT_MIN_ZOOM,
+    };
   const active = finitePoint(overlay.activePin) ? overlay.activePin : null;
   const hasExtent =
     framedPins(overlay).some(

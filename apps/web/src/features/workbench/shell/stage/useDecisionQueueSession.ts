@@ -43,6 +43,7 @@ import {
   filterItems,
   parseDecisionQueueConfig,
   parseTablePayload,
+  resolveColumnId,
   type DecisionQueueColumnView,
   type DecisionQueueConfig,
   type DecisionQueueCounts,
@@ -52,6 +53,17 @@ import {
   type DecisionQueueRows,
   type TablePayload,
 } from "./decision-queue-model";
+import type { PlaceCandidateRow } from "../../artifacts/presentation/place-candidates-model";
+import {
+  choosableRelatedIndices,
+  indexRelatedCandidates,
+  parseRelatedCandidatesConfig,
+  pickedRelatedRow,
+  reflectedColumnIds,
+  relatedPickId,
+  staleOverrideColumns,
+  type RelatedCandidatesIndex,
+} from "./related-candidates-model";
 
 export type { DecisionQueueFilter, DecisionQueueCounts, DecisionQueueItem };
 
@@ -86,6 +98,8 @@ export interface UseDecisionQueueSessionInput {
   readonly nodeId: string;
   readonly nodeConfig: Readonly<Record<string, unknown>>;
   readonly itemsArtifactRef: ArtifactRef | null;
+  /** The step's related-candidates table, when its `candidates` port has one. */
+  readonly candidatesArtifactRef?: ArtifactRef | null;
   readonly decisionsOrigin: DecisionOriginInput | null;
   readonly canEdit: boolean;
   readonly actorName: string | null;
@@ -93,9 +107,23 @@ export interface UseDecisionQueueSessionInput {
   readonly onSaved?: (artifactRef: ArtifactRef) => void;
 }
 
+/** The related-candidates table as the queue reads it. */
+export interface RelatedCandidatesState {
+  readonly loading: boolean;
+  readonly error: string | null;
+  /** Null while loading, on error, or when the step has no key to match on. */
+  readonly index: RelatedCandidatesIndex | null;
+  /** Item columns a picked candidate stands in for. */
+  readonly reflectedColumnIds: readonly string[];
+  /** Reads the table again after a failed load. */
+  readonly retry: () => void;
+}
+
 export interface UseDecisionQueueSessionResult {
   readonly loading: boolean;
   readonly error: string | null;
+  /** Null when the step's `candidates` port is empty. */
+  readonly related: RelatedCandidatesState | null;
   readonly config: DecisionQueueConfig | null;
   readonly columns: readonly DecisionQueueColumnView[];
   readonly items: readonly DecisionQueueItem[];
@@ -129,6 +157,11 @@ export interface UseDecisionQueueSessionResult {
    * live tool found — into the record in hand's draft, with its point.
    */
   readonly pickFoundCandidate: (candidate: FoundCandidate) => void;
+  /**
+   * Picks a row of the related-candidates table as `related:<id>`, with its
+   * point or none, and drops the field edits it stands in for.
+   */
+  readonly pickRelatedCandidate: (row: PlaceCandidateRow) => void;
   readonly moveOrDropPin: (lon: number, lat: number) => void;
   readonly editField: (columnId: string, value: unknown) => void;
   readonly setNote: (note: string | null) => void;
@@ -337,6 +370,7 @@ export function useDecisionQueueSession(
     nodeId,
     nodeConfig,
     itemsArtifactRef,
+    candidatesArtifactRef = null,
     decisionsOrigin,
     canEdit,
     actorName,
@@ -361,6 +395,21 @@ export function useDecisionQueueSession(
   const decisionsSwr = useSWR(decisionsKey, loadDecisionArtifact, {
     revalidateOnFocus: false,
   });
+  const candidatesKey: ArtifactKey | null = candidatesArtifactRef
+    ? [ARTIFACT_KEY, workspaceId, candidatesArtifactRef.artifact_id]
+    : null;
+  const candidatesSwr = useSWR(candidatesKey, loadDecisionArtifact, {
+    revalidateOnFocus: false,
+  });
+  const relatedConfig = React.useMemo(
+    () => parseRelatedCandidatesConfig(nodeConfig),
+    [nodeConfig],
+  );
+  const relatedIndex = React.useMemo(() => {
+    if (!candidatesSwr.data || !relatedConfig) return null;
+    const table = parseTablePayload(candidatesSwr.data);
+    return table ? indexRelatedCandidates(table, relatedConfig) : null;
+  }, [candidatesSwr.data, relatedConfig]);
 
   const itemsTable = React.useMemo(
     () => (itemsSwr.data ? parseTablePayload(itemsSwr.data) : null),
@@ -396,11 +445,13 @@ export function useDecisionQueueSession(
     itemsArtifactRef && !itemsSwr.data
       ? EMPTY_ROWS
       : buildDecisionQueueRows(loadedTable, config, edit);
-  const visibleItems = filterItems(
-    model.items,
-    shownUi.filter,
-    shownUi.searchQuery,
-  );
+  // A related row can explicitly clear the source point. Keep the original
+  // as evidence, but do not draw it as the chosen candidate's location.
+  const items =
+    relatedIndex && loadedTable && config
+      ? projectRelatedPins(model.items, relatedIndex, loadedTable, config)
+      : model.items;
+  const visibleItems = filterItems(items, shownUi.filter, shownUi.searchQuery);
   // The queue is never left without a record while it has one to show, so a
   // decision that moves a row out of the filter hands it to the next row. The
   // render-phase sync is the one the remote hydration already uses.
@@ -410,12 +461,12 @@ export function useDecisionQueueSession(
   );
   if (shown !== projected) setSession(shown);
   const activeItem =
-    model.items.find((item) => item.key === shown.edit.activeKey) ?? null;
+    items.find((item) => item.key === shown.edit.activeKey) ?? null;
   const activeIndex = activeItem
     ? visibleItems.findIndex((item) => item.key === activeItem.key)
     : -1;
   const decidedPins = buildDecidedPinsForOverlay(
-    model.items,
+    items,
     activeItem?.key ?? null,
   );
 
@@ -454,6 +505,11 @@ export function useDecisionQueueSession(
       onSaved,
       decisionsOrigin,
     };
+  });
+
+  const relatedRef = React.useRef(relatedIndex);
+  React.useLayoutEffect(() => {
+    relatedRef.current = relatedIndex;
   });
 
   const rowsFor = React.useCallback((state: SharedEditState) => {
@@ -571,6 +627,43 @@ export function useDecisionQueueSession(
         lon: candidate.lon,
         lat: candidate.lat,
         basedOnHash: item.currentHash,
+      });
+    },
+    [activeFromRef, dispatch],
+  );
+
+  const pickRelatedCandidate = React.useCallback(
+    (row: PlaceCandidateRow) => {
+      const item = activeFromRef();
+      if (!item) return;
+      const index = relatedRef.current;
+      // Only a row with its own unique id can be kept as a pick.
+      if (!index || !choosableRelatedIndices(index, item.key).has(row.index))
+        return;
+      const table = tableRef.current;
+      const itemConfig = configRef.current;
+      const keyColumn = table
+        ? (resolveColumnIdOrNull(table, itemConfig?.keyColumn) ?? null)
+        : null;
+      const clearOverrides = table
+        ? staleOverrideColumns(
+            index,
+            item.key,
+            reflectedColumnIds(table.columns, index, keyColumn),
+            [
+              resolveColumnIdOrNull(table, itemConfig?.lonColumn),
+              resolveColumnIdOrNull(table, itemConfig?.latColumn),
+            ],
+          )
+        : [];
+      void dispatch({
+        type: "pick_candidate",
+        key: item.key,
+        candidateId: relatedPickId(row.id),
+        lon: row.lon,
+        lat: row.lat,
+        basedOnHash: item.currentHash,
+        clearOverrides,
       });
     },
     [activeFromRef, dispatch],
@@ -728,13 +821,50 @@ export function useDecisionQueueSession(
   ]);
 
   const failure = errorText(itemsSwr.error) ?? errorText(decisionsSwr.error);
+  const relatedReflected = React.useMemo(() => {
+    if (!relatedIndex || !itemsTable) return [];
+    const keyColumn = resolveColumnIdOrNull(itemsTable, config?.keyColumn);
+    return reflectedColumnIds(itemsTable.columns, relatedIndex, keyColumn);
+  }, [config?.keyColumn, itemsTable, relatedIndex]);
+  const retryCandidates = candidatesSwr.mutate;
+  const related = React.useMemo<RelatedCandidatesState | null>(() => {
+    if (!candidatesArtifactRef) return null;
+    let relatedError = candidatesSwr.error
+      ? (errorText(candidatesSwr.error) ?? null)
+      : null;
+    if (!relatedError && candidatesSwr.data !== undefined) {
+      if (!relatedConfig)
+        relatedError = "Set the step's key column to match candidates.";
+      else if (!relatedIndex)
+        relatedError = "The candidates input is not a table.";
+      else if (!relatedIndex.columns.keyColumn)
+        relatedError = `The candidates table has no ${relatedConfig.keyColumn} column to match items on.`;
+    }
+    return {
+      loading: candidatesSwr.isLoading,
+      error: relatedError,
+      index: relatedError ? null : relatedIndex,
+      reflectedColumnIds: relatedReflected,
+      retry: () => void retryCandidates(),
+    };
+  }, [
+    candidatesArtifactRef,
+    candidatesSwr.data,
+    candidatesSwr.error,
+    candidatesSwr.isLoading,
+    relatedConfig,
+    relatedIndex,
+    relatedReflected,
+    retryCandidates,
+  ]);
 
   return {
     loading: itemsSwr.isLoading || decisionsSwr.isLoading,
     error: failure,
+    related,
     config,
     columns: columnViews(loadedTable, config),
-    items: model.items,
+    items,
     visibleItems,
     activeItem,
     activeIndex,
@@ -757,6 +887,7 @@ export function useDecisionQueueSession(
     selectPrev,
     pickCandidate,
     pickFoundCandidate,
+    pickRelatedCandidate,
     moveOrDropPin,
     editField,
     setNote,
@@ -771,6 +902,52 @@ export function useDecisionQueueSession(
     saveAll,
     resolveConflict,
   };
+}
+
+function projectRelatedPins(
+  items: readonly DecisionQueueItem[],
+  index: RelatedCandidatesIndex,
+  table: TablePayload,
+  config: DecisionQueueConfig,
+): readonly DecisionQueueItem[] {
+  const lon = resolveColumnIdOrNull(table, config.lonColumn);
+  const lat = resolveColumnIdOrNull(table, config.latColumn);
+  if (!lon || !lat) return items;
+  const x = index.columns.lonColumn ?? lon;
+  const y = index.columns.latColumn ?? lat;
+  return items.map((item) => {
+    if (
+      !item.decision ||
+      item.decision.lon != null ||
+      item.decision.lat != null
+    )
+      return item;
+    const row = pickedRelatedRow(
+      index,
+      item.key,
+      item.decision.pickedCandidate,
+    );
+    if (!row) return item;
+    if (
+      (Object.hasOwn(row, x) && row[x] == null) ||
+      (Object.hasOwn(row, y) && row[y] == null)
+    ) {
+      return {
+        ...item,
+        effectivePin: null,
+        effectiveLon: null,
+        effectiveLat: null,
+      };
+    }
+    return item;
+  });
+}
+
+function resolveColumnIdOrNull(
+  table: TablePayload,
+  ref: string | null | undefined,
+): string | null {
+  return ref ? resolveColumnId(table.columns, ref) : null;
 }
 
 async function persistEffects(
