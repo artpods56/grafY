@@ -500,3 +500,25 @@ def test_a_placement_larger_than_a_header_is_refused(
         window_module._placement_json(  # pyright: ignore[reportPrivateUsage]
             0, 0, 2, 2, (1.0, 0.0, 0.0, 0.0, -1.0, 0.0), 'PROJCS["a"]' * 4
         )
+
+
+def test_tiled_overviews_window_uses_the_higher_tiled_pixel_limit(
+    rgb_tiled_with_overviews: Writer, settings: Settings
+) -> None:
+    from grafy_tiler.raster import SourceTooLarge
+
+    path = rgb_tiled_with_overviews()
+    allowing_cog = settings.model_copy(
+        update={"max_pixels": 1000, "max_tiled_pixels": 2_000_000}
+    )
+    read = read_window(str(path), 0, 10, 10, 16, 16, settings=allowing_cog)
+    assert np.array_equal(
+        np.asarray(Image.open(io.BytesIO(read.png))),
+        _stored(path, 10, 10, 16, 16).transpose(1, 2, 0),
+    )
+
+    refusing_cog = settings.model_copy(
+        update={"max_pixels": 1000, "max_tiled_pixels": 1000}
+    )
+    with pytest.raises(SourceTooLarge):
+        read_window(str(path), 0, 10, 10, 16, 16, settings=refusing_cog)

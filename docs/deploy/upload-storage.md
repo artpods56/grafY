@@ -135,3 +135,40 @@ strings too.
 Verify a small signed PUT through the public HTTPS origin, compare the stored
 bytes, and confirm that an unsigned PUT and a second PUT to the same object
 are rejected. Remove the test object afterward.
+
+## Registering large pre-stored artifacts (>2 GiB)
+
+Browser uploads cap at `GRAFY_STAGED_UPLOAD_MAX_BYTES` (hard max 2 GiB), and
+single-PUT presigned S3 requests cap at 5 GiB. For larger immutable assets such
+as multi-gigabyte Cloud-Optimized GeoTIFFs (BigTIFF COGs), copy the file into
+the deployment's artifact bucket via multipart upload (for example `mc cp`) and
+register it in a Workspace Library without routing the bytes through the browser
+or gateway:
+
+1. Upload the object under a workspace-scoped key inside `GRAFY_STORAGE_BUCKET`
+   so keys stay isolated per Workspace and never collide with browser upload
+   keys (`objects/<uuid>`):
+
+   ```bash
+   mc cp /path/to/map_COG.tif \
+     local/workbench-artifacts/objects/<workspace-slug>/map_COG.tif
+   ```
+
+2. Validate the stored bytes, stream their SHA-256, and register the Library
+   artifact inside the running API container (use `--dry-run` first to inspect
+   without writing a row):
+
+   ```bash
+   docker exec grafy-api-1 .venv/bin/python -m grafy_api.register_stored_artifact \
+     --workspace <workspace-slug> \
+     --object-key objects/<workspace-slug>/map_COG.tif \
+     --filename map_COG.tif \
+     --expected-sha256 <64-hex-sha256>
+   ```
+
+The command enforces the tiler's safe-key grammar, verifies file magic bytes
+(including classic TIFF and BigTIFF), streams the stored object to compute its
+authoritative SHA-256, rejects duplicate registrations for the same object key
+in that Workspace, and inserts a standard Library `ArtifactObject`. Removing the
+item from the Workspace Library deletes both the database row and the unreferenced
+object in MinIO, just like a browser upload.

@@ -267,3 +267,39 @@ async def test_large_geo_tiff_reuses_a_georeferenced_overview(
     second = await client.get(f"{_TILE}.jpg", headers=headers)
     assert _open_image(second).getextrema() == (75, 75)
     assert second.headers["content-type"] == "image/jpeg"
+
+
+async def test_geo_tile_uses_prebuilt_overviews_at_low_zoom(
+    client: httpx.AsyncClient,
+    auth: Callable[..., dict[str, str]],
+    storage_root: Path,
+) -> None:
+    """Prebuilt overviews must be read at low zoom instead of forcing a full-res VRT."""
+    from rasterio.enums import Resampling
+
+    path = storage_root / BUCKET / "cog_ov.tif"
+    width, height = 2048, 2048
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        width=width,
+        height=height,
+        count=1,
+        dtype="uint8",
+        tiled=True,
+        blockxsize=256,
+        blockysize=256,
+        crs="EPSG:3857",
+        transform=_transform(width, height),
+    ) as ds:
+        ds.write(np.full((height, width), 40, dtype=np.uint8), 1)
+        ds.build_overviews([2, 4, 8], Resampling.average)
+
+    # Overwrite the coarsest overview (256x256) with a distinct value so a tile
+    # read at this exact zoom proves GDAL selected the overview pyramid.
+    with rasterio.open(path, "r+", OVERVIEW_LEVEL=2) as ov:
+        ov.write(np.full((ov.height, ov.width), 190, dtype=np.uint8), 1)
+
+    image = _open_image(await client.get(f"{_TILE}.png", headers=auth(path.name)))
+    assert image.getextrema() == (190, 190)

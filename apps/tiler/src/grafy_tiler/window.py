@@ -15,8 +15,8 @@ from rio_tiler.utils import render as encode_image
 
 from grafy_tiler.raster import (
     SourceError,
-    SourceTooLarge,
     check_page,
+    check_pixel_limit,
     open_page,
     page_count,
     pixel_window,
@@ -99,8 +99,7 @@ def read_window(
     check_page(page, pages, settings)
     with open_page(path, page) as ds:
         check_bounds(ds.width, ds.height, col, row, width, height)
-        if ds.width * ds.height > settings.max_pixels:
-            raise SourceTooLarge("image has too many pixels")
+        check_pixel_limit(ds, settings)
         layout = _layout(ds)
         check_decode_bound(ds, layout, col, row, width, height, settings)
         affine, crs = _georeference(ds, col, row)

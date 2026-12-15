@@ -90,6 +90,8 @@ def test_magic_confirmation_matches_the_declared_signatures() -> None:
     tiff = _spec("file.tiff").confirmation_rule
     assert tiff.confirms(b"II*\x00")
     assert tiff.confirms(b"MM\x00*")
+    assert tiff.confirms(b"II+\x00")
+    assert tiff.confirms(b"MM\x00+")
     assert not tiff.confirms(b"II\x2a\x01")
 
 

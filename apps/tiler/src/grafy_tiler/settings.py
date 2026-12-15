@@ -41,9 +41,13 @@ class Settings(BaseSettings):
 
     tile_size: Literal[256, 512] = 512
     jpeg_quality: int = Field(default=85, ge=1, le=100)
-    # Hard caps on what one grant may ask the renderer to open.
-    max_source_bytes: int = Field(default=1024**3, ge=1)
+    # Hard caps on what one grant may ask the renderer to open. Tiled rasters
+    # with prebuilt overviews (COGs) never decode the full image at once, so
+    # they carry a separate, higher pixel cap than untiled or overview-free
+    # scans.
+    max_source_bytes: int = Field(default=16 * 1024**3, ge=1)
     max_pixels: int = Field(default=2_000_000_000, ge=1)
+    max_tiled_pixels: int = Field(default=100_000_000_000, ge=1)
     max_pages: int = Field(default=1024, ge=1)
     # A native window decodes whole blocks or strips, not just its own pixels.
     # This bounds that decode, so a 10x10 crop of a single-strip image cannot

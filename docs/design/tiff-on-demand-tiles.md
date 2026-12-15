@@ -88,7 +88,8 @@ tiles) is a later feature. It will live next to `render.py`, behind a reserved
 | Striped TIFF without overviews | Every low-zoom tile would decode the whole image. If measured too slow, the first view builds a lazy overview of at most 2048 px into the cache. It is evictable and never an import-time conversion. pyvips is only a fallback if that is insufficient. |
 | CMYK | Naive CMYK to RGB; no ICC in v1. |
 | Multipage | Page `n` via `GTIFF_DIR`; `info` reports `page_count`. |
-| Limits | Source at most 1 GiB, at most 2e9 pixels, at most 1024 pages. |
+| Limits | Source at most 16 GiB (`TILER_MAX_SOURCE_BYTES`, classic TIFF and BigTIFF), at most 2e9 pixels for untiled or overview-less scans (`TILER_MAX_PIXELS`), at most 100e9 pixels for tiled rasters with prebuilt overviews such as COGs (`TILER_MAX_TILED_PIXELS`), at most 1024 pages. |
+| Geo tile overviews | When a georeferenced TIFF carries prebuilt overviews, Web Mercator geo tiles skip the explicit full-resolution VRT output grid so GDAL selects the matching overview instead of scanning full resolution at low zooms. |
 | GDAL trap | `GDAL_DISABLE_READDIR_ON_OPEN` must stay unset: with it, opening a later page of a multipage TIFF over `/vsis3/` hangs inside GDAL. |
 | Read-only account | `s3:GetObject` alone is enough; GDAL's listing probes are denied and ignored. |
 
@@ -228,6 +229,9 @@ concurrency is a bounded render thread pool inside one process. The plugins'
 | `TILER_QUEUE_DEPTH` | 32, then 503 |
 | `TILER_RENDER_TIMEOUT_SECONDS` | 30 |
 | `TILER_CACHE_MAX_BYTES` | 2 GiB |
+| `TILER_MAX_SOURCE_BYTES` | 16 GiB |
+| `TILER_MAX_PIXELS` | 2e9 (untiled / no overviews) |
+| `TILER_MAX_TILED_PIXELS` | 100e9 (tiled with overviews) |
 | `TILER_GDAL_CACHE_MB` | 128 |
 
 Error mapping the API relays: unreadable TIFF 422 (memoized 60 s), out-of-range

@@ -147,6 +147,7 @@ async def test_the_granted_size_must_match_the_stored_object(
 async def test_missing_unreadable_and_oversize_sources(
     client: httpx.AsyncClient,
     auth: Callable[..., dict[str, str]],
+    settings: Settings,
     garbage: Writer,
     gray8: Writer,
 ) -> None:
@@ -154,7 +155,7 @@ async def test_missing_unreadable_and_oversize_sources(
     missing = Grant(BUCKET, "nope.tif", "a" * 64, 10, 0, int(time.time()) + 60)
     token = missing.sign_grant(SIGNING_KEY.encode())
     assert (await client.get("/info", headers={GRANT_HEADER: token})).status_code == 422
-    huge = auth(gray8().name, byte_size=2 * 1024**3)
+    huge = auth(gray8().name, byte_size=settings.max_source_bytes + 1)
     assert (
         await client.get("/info", headers=huge)
     ).status_code == 403  # over TILER_MAX_SOURCE_BYTES
