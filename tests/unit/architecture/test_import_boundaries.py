@@ -466,6 +466,7 @@ def test_application_owners_do_not_depend_on_route_modules() -> None:
         api_root / "node_secrets.py",
         api_root / "credentials.py",
         api_root / "uploads.py",
+        api_root / "register_stored_artifact.py",
         api_root / "feedback.py",
         api_root / "feedback_github.py",
         api_root / "services" / "composition.py",

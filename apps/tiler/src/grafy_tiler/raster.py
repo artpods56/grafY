@@ -192,6 +192,32 @@ def check_page(page: int, pages: int, settings: Settings) -> None:
         raise PageNotFound(f"page {page} of {pages}")
 
 
+_MAX_PYRAMID_BLOCK_PIXELS: Final = 1024 * 1024
+
+
+def _has_tiled_overviews(ds: DatasetReader) -> bool:
+    """True when the page carries prebuilt overviews and bounded internal tiles."""
+    if not ds.overviews(1) or not ds.block_shapes:
+        return False
+    return all(
+        block_width < ds.width
+        and block_height * block_width <= _MAX_PYRAMID_BLOCK_PIXELS
+        for block_height, block_width in ds.block_shapes
+    )
+
+
+def check_pixel_limit(ds: DatasetReader, settings: Settings) -> None:
+    """Cap untiled or overview-free scans tighter than pre-pyramided COGs."""
+    width, height = ds.width, ds.height
+    if width < 1 or height < 1:
+        raise SourceTooLarge("image has too many pixels")
+    limit = (
+        settings.max_tiled_pixels if _has_tiled_overviews(ds) else settings.max_pixels
+    )
+    if width * height > limit:
+        raise SourceTooLarge("image has too many pixels")
+
+
 def describe(path: str, page: int, settings: Settings) -> ImageInfo:
     pages = page_count(path)
     check_page(page, pages, settings)
@@ -202,9 +228,8 @@ def describe(path: str, page: int, settings: Settings) -> ImageInfo:
 def _describe(
     ds: DatasetReader, page: int, page_count: int, settings: Settings
 ) -> ImageInfo:
+    check_pixel_limit(ds, settings)
     width, height = ds.width, ds.height
-    if width < 1 or height < 1 or width * height > settings.max_pixels:
-        raise SourceTooLarge("image has too many pixels")
     interpretation = ds.colorinterp
     if interpretation[0] == ColorInterp.palette:
         kind: Kind = "palette"

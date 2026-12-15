@@ -163,6 +163,44 @@ def test_pixel_limit(settings: Settings, gray8: Writer) -> None:
         describe(str(gray8()), 0, limited)
 
 
+def test_tiled_overviews_use_the_higher_tiled_pixel_limit(
+    settings: Settings, rgb_tiled_with_overviews: Writer
+) -> None:
+    path = str(rgb_tiled_with_overviews())  # 1500 x 900 tiled with overviews
+    allowing_cog = settings.model_copy(
+        update={"max_pixels": 1000, "max_tiled_pixels": 2_000_000}
+    )
+    info = describe(path, 0, allowing_cog)
+    assert (info.width, info.height) == (1500, 900)
+
+    refusing_cog = settings.model_copy(
+        update={"max_pixels": 1000, "max_tiled_pixels": 1000}
+    )
+    with pytest.raises(SourceTooLarge):
+        describe(path, 0, refusing_cog)
+
+
+def test_bigtiff_is_described(settings: Settings, storage_root: Path) -> None:
+    import numpy as np
+    import rasterio
+
+    path = storage_root / BUCKET / "big.tif"
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        BIGTIFF="YES",
+        width=64,
+        height=32,
+        count=1,
+        dtype="uint8",
+    ) as ds:
+        ds.write(np.full((32, 64), 42, dtype=np.uint8), 1)
+    assert path.read_bytes()[:4] in {b"II+\x00", b"MM\x00+"}
+    info = describe(str(path), 0, settings)
+    assert (info.width, info.height, info.kind) == (64, 32, "gray")
+
+
 def test_garbage_is_a_source_error(settings: Settings, garbage: Writer) -> None:
     with pytest.raises(SourceError):
         describe(str(garbage()), 0, settings)

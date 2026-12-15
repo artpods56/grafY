@@ -8,7 +8,7 @@ from uuid import UUID
 from grafy_core.artifact_collections import JSON_COLLECTIONS_STORAGE_FORMAT
 from grafy_core.artifacts import ArtifactExportFormat, ArtifactObject, ArtifactTypeSpec
 from grafy_core.ports.artifacts import UnitOfWorkPort
-from grafy_core.ports.storage import FileStoragePort, FileStreamProtocol
+from grafy_core.ports.storage import ChunkReader, FileStoragePort, FileStreamProtocol
 from grafy_core.runtime.table_storage import iter_table_csv, load_table_artifact
 from grafy_core.spatial_storage import load_feature_collection
 from grafy_core.table_contracts import TABLE_DATA
@@ -35,7 +35,7 @@ BUFFERED_ARTIFACT_RESPONSE_MAX_BYTES = 64 * 1_024 * 1_024
 
 @dataclass(frozen=True, slots=True)
 class ArtifactContentRead:
-    body: bytes | FileStreamProtocol | Callable[[], AsyncIterator[bytes]]
+    body: bytes | FileStreamProtocol | ChunkReader | Callable[[], AsyncIterator[bytes]]
     content_length: int | None
 
     async def chunks(self) -> AsyncIterator[bytes]:
@@ -212,7 +212,7 @@ class ArtifactContentService:
                     f"expected {artifact.byte_size}"
                 )
             return ArtifactContentRead(
-                body=await self._open_stored_content(artifact),
+                body=await self._open_stored_chunks(artifact),
                 content_length=stored.byte_size,
             )
         if (
@@ -303,6 +303,25 @@ class ArtifactContentService:
         raise WorkbenchOperationError(
             f"Artifact {artifact.id} does not support download format {format!r}"
         )
+
+    async def _open_stored_chunks(
+        self,
+        artifact: ArtifactObject,
+    ) -> ChunkReader:
+        if artifact.bucket is None or artifact.object_key is None:
+            raise ArtifactContentUnavailableError(
+                f"Artifact {artifact.id} has no stored payload"
+            )
+        try:
+            return await self._storage.open_chunks(
+                bucket=artifact.bucket,
+                path=artifact.object_key,
+            )
+        except Exception as exc:
+            raise ArtifactContentUnavailableError(
+                f"Could not open artifact {artifact.id} from "
+                f"{artifact.bucket}/{artifact.object_key}"
+            ) from exc
 
     async def _open_stored_content(
         self,

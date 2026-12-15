@@ -66,6 +66,8 @@ TIFF_FILE = ArtifactTypeSpec(
     confirmation_rule=_magic(
         ((0, b"II*\x00"),),
         ((0, b"MM\x00*"),),
+        ((0, b"II+\x00"),),
+        ((0, b"MM\x00+"),),
     ),
     preview_kind=ArtifactPreviewKind.TIFF,
 )

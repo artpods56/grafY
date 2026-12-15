@@ -60,23 +60,31 @@ def render_geo_tile_image(
     ds: DatasetReader, info: ImageInfo, z: int, x: int, y: int
 ) -> ImageData:
     """Warp one Web Mercator tile to display pixels plus 0..255 coverage."""
-    # Ask GDAL to warp directly to the tile grid. The default rio-tiler VRT
-    # can describe the entire tile at native resolution before downsampling.
     size = GEO_TILE_SIZE
-    bounds = WEB_MERCATOR_TMS.xy_bounds(Tile(x, y, z))
+    indexes = _geo_indexes(info, ds)
     with Reader(None, dataset=ds) as reader:  # pyright: ignore[reportCallIssue] -- attrs defaults
-        tile = reader.tile(
-            x,
-            y,
-            z,
-            tilesize=size,
-            indexes=_geo_indexes(info, ds),
-            vrt_options={
-                "transform": from_bounds(*bounds, size, size),
-                "width": size,
-                "height": size,
-            },
-        )
+        if info.overview_count > 0:
+            # Let rio-tiler pick the source's prebuilt overviews; overriding
+            # VRT dimensions here bypasses overview selection in GDAL and
+            # forces multi-second full-resolution warps on large COGs.
+            tile = reader.tile(x, y, z, tilesize=size, indexes=indexes)
+        else:
+            # Ask GDAL to warp directly to the tile grid when no overviews
+            # exist, so the default VRT does not describe the whole tile at
+            # native resolution before downsampling.
+            bounds = WEB_MERCATOR_TMS.xy_bounds(Tile(x, y, z))
+            tile = reader.tile(
+                x,
+                y,
+                z,
+                tilesize=size,
+                indexes=indexes,
+                vrt_options={
+                    "transform": from_bounds(*bounds, size, size),
+                    "width": size,
+                    "height": size,
+                },
+            )
     return _display_image(tile, info, ds)
 
 

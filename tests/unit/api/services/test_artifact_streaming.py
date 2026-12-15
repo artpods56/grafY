@@ -37,6 +37,7 @@ class TrackingStorage:
     def __init__(self, content: bytes) -> None:
         self.stream = TrackingStream(content)
         self.load_calls = 0
+        self.open_chunks_calls = 0
 
     async def stat(self, bucket: str, path: str) -> StoredObjectInfo:
         return StoredObjectInfo(
@@ -51,8 +52,9 @@ class TrackingStorage:
         self.load_calls += 1
         return self.stream
 
-    async def open_chunks(self, bucket: str, path: str):
-        return await self.load(bucket, path)
+    async def open_chunks(self, bucket: str, path: str) -> TrackingStream:
+        self.open_chunks_calls += 1
+        return self.stream
 
 
 async def _consume(content: ArtifactContentRead) -> bytes:
@@ -80,7 +82,8 @@ async def test_stored_artifact_content_streams_fixed_chunks_and_closes_source() 
     content = await service.open_content(artifact)
     assert content.content_length == len(expected)
     assert await _consume(content) == expected
-    assert storage.load_calls == 1
+    assert storage.open_chunks_calls == 1
+    assert storage.load_calls == 0
     assert storage.stream.read_sizes
     assert set(storage.stream.read_sizes) == {ARTIFACT_RESPONSE_CHUNK_SIZE}
     assert storage.stream.closed_by_response
