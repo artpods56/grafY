@@ -7,8 +7,11 @@ are a read-only rendering, the document analog of the TIFF tile proxy.
 import asyncio
 import hashlib
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
+from threading import Lock
 from typing import Final
 from uuid import UUID
 
@@ -79,12 +82,24 @@ def pdf_source(artifact: ArtifactObject) -> PdfSource:
     return PdfSource(sha256=artifact.sha256, byte_size=artifact.byte_size)
 
 
+# PDFium shares process-wide state across documents. Every preview and source
+# view uses this lock from its worker thread, including document teardown.
+_PDF_LOCK = Lock()
+
+
+@contextmanager
+def open_pdf(content: bytes) -> Iterator[pdfium.PdfDocument]:
+    with _PDF_LOCK:
+        document = pdfium.PdfDocument(content)
+        try:
+            yield document
+        finally:
+            document.close()
+
+
 def _page_count(content: bytes) -> int:
-    document = pdfium.PdfDocument(content)
-    try:
+    with open_pdf(content) as document:
         count = len(document)
-    finally:
-        document.close()
     if count < 1:
         raise ImageProxyError(422, "PDF has no pages")
     if count > MAX_PAGE_COUNT:
@@ -97,17 +112,14 @@ def _page_count(content: bytes) -> int:
 
 def render_page_image(content: bytes, page: int, *, max_edge: int) -> Image.Image:
     """Rasterize one page, at most ``RENDER_SCALE`` and no wider than ``max_edge``."""
-    document = pdfium.PdfDocument(content)
-    try:
+    with open_pdf(content) as document:
         if page >= len(document):
             raise ImageProxyError(404, "PDF has no such page")
         pdf_page = document[page]
         width, height = pdf_page.get_size()
         scale = min(RENDER_SCALE, max_edge / max(width, height))
         bitmap = pdf_page.render(scale=scale)  # pyright: ignore[reportUnknownMemberType, reportArgumentType, reportUnknownVariableType]
-        return bitmap.to_pil()  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-    finally:
-        document.close()
+        return bitmap.to_pil().copy()  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
 
 
 def _render_page(content: bytes, page: int) -> bytes:
@@ -188,6 +200,7 @@ __all__ = [
     "ArtifactPdfService",
     "PDF_PREVIEW_RENDERER_VERSION",
     "PdfSource",
+    "open_pdf",
     "pdf_source",
     "render_page_image",
 ]

@@ -48,6 +48,8 @@ add_annotation. Every edit is validated and applied as the Workbench's own
 commands, live for anyone watching the canvas.
 Run and read: start_run -> wait_for_run -> get_instance_result -> read_table_page /
 get_geo_render / read_artifact_text. Files: upload_file, list_library.
+See an image, scan or PDF page: get_source_info, view_source_image (whole page), then
+view_source_region (an exact pixel rectangle) for detail.
 Undo: checkpoint_project records a restore point; restore_checkpoint goes back.
 Artifacts are referenced by id plus type `id@version` (for example `file.csv@1`).
 Canvas coordinates grow right and down; a node is about 300 x 200.

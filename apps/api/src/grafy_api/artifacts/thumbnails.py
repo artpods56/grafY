@@ -62,7 +62,7 @@ MAX_SOURCE_PIXELS: Final = 89_000_000
 DEFAULT_CACHE_BYTES: Final = 64 * 1024 * 1024
 DEFAULT_CONCURRENT_RENDERS: Final = 2
 
-_WIDE_INTEGER_MODES: Final = frozenset({"I", "I;16", "I;16L", "I;16B"})
+WIDE_INTEGER_MODES: Final = frozenset({"I", "I;16", "I;16L", "I;16B"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +122,7 @@ class ThumbnailCache:
 
 def _encode(image: Image.Image, edge: int) -> bytes:
     image.thumbnail((edge, edge), Image.Resampling.LANCZOS, reducing_gap=2.0)
-    if image.mode in _WIDE_INTEGER_MODES:
+    if image.mode in WIDE_INTEGER_MODES:
         # Pillow clips 16-bit samples to 255 on conversion; bring them into
         # range first or a 16-bit scan comes out white.
         image = image.point(lambda value: value * (1 / 256)).convert("L")  # pyright: ignore[reportUnknownLambdaType, reportUnknownMemberType, reportUnknownVariableType]
@@ -206,7 +206,7 @@ class ArtifactThumbnailService:
         elif media_type in RASTER_MEDIA_TYPES:
             if page != 0:
                 raise ImageProxyError(404, "Image has no such page")
-            source = _raster_source(artifact)
+            source = raster_source(artifact)
             render = partial(_render_raster, edge=edge)
         else:
             raise ImageProxyError(415, "Thumbnails need an image or PDF artifact")
@@ -262,7 +262,7 @@ class ArtifactThumbnailService:
         return body
 
 
-def _raster_source(artifact: ArtifactObject) -> ThumbnailSource:
+def raster_source(artifact: ArtifactObject) -> ThumbnailSource:
     if (
         not artifact.bucket
         or not artifact.object_key
@@ -278,9 +278,13 @@ def _raster_source(artifact: ArtifactObject) -> ThumbnailSource:
 
 __all__ = [
     "ArtifactThumbnailService",
+    "MAX_SOURCE_PIXELS",
+    "RASTER_MEDIA_TYPES",
     "THUMBNAIL_EDGES",
     "THUMBNAIL_MEDIA_TYPE",
     "THUMBNAIL_RENDERER_VERSION",
     "ThumbnailCache",
     "ThumbnailSource",
+    "WIDE_INTEGER_MODES",
+    "raster_source",
 ]

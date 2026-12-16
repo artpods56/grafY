@@ -7,7 +7,7 @@ from typing import Literal, Self, cast
 from uuid import UUID, uuid4
 
 import httpx
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from grafy_core.domain.collaboration import (
     AddGraphCommand,
@@ -25,6 +25,9 @@ from .agents import AgentClient
 from .errors import ExecutionTimeoutError, GrafyClientError
 from .library import LibraryClient
 from .models import (
+    SourceImage,
+    SourceInfo,
+    SourceViewMeta,
     CatalogPack,
     CreatedArtifact,
     CredentialVerification,
@@ -1024,6 +1027,90 @@ class ArtifactClient:
             params={"page": page},
         )
         return ImageInfo.model_validate(payload)
+
+    async def source_info(
+        self, workspace_id: UUID, artifact_id: UUID, *, page: int = 0
+    ) -> SourceInfo:
+        """Size, page count and limits of an image or PDF artifact's page."""
+        payload = await self._transport.request_json(
+            operation="read source info",
+            method="GET",
+            path=self._path(workspace_id, artifact_id, "/source/info"),
+            params={"page": page},
+        )
+        return SourceInfo.model_validate(payload)
+
+    async def source_view(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        *,
+        page: int = 0,
+        max_edge: int = 1024,
+    ) -> SourceImage:
+        """The whole page as a PNG no longer than ``max_edge`` on its long side."""
+        return await self._source_image(
+            "read source view",
+            workspace_id,
+            artifact_id,
+            "/source/view",
+            {"page": page, "max_edge": max_edge},
+        )
+
+    async def source_region(
+        self,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        *,
+        x: int,
+        y: int,
+        width: int,
+        height: int,
+        page: int = 0,
+        max_edge: int = 1024,
+    ) -> SourceImage:
+        """A pixel rectangle of the page as a PNG, native size up to ``max_edge``."""
+        return await self._source_image(
+            "read source region",
+            workspace_id,
+            artifact_id,
+            "/source/region",
+            {
+                "x": x,
+                "y": y,
+                "width": width,
+                "height": height,
+                "page": page,
+                "max_edge": max_edge,
+            },
+        )
+
+    async def _source_image(
+        self,
+        operation: str,
+        workspace_id: UUID,
+        artifact_id: UUID,
+        suffix: str,
+        params: Mapping[str, int],
+    ) -> SourceImage:
+        response = await self._transport.send(
+            operation=operation,
+            method="GET",
+            path=self._path(workspace_id, artifact_id, suffix),
+            params=params,
+        )
+        try:
+            view = SourceViewMeta.model_validate_json(
+                response.headers.get("X-Grafy-Source-View", "")
+            )
+        except ValidationError as exc:
+            raise GrafyClientError(
+                operation=operation,
+                detail="Server returned a picture without a valid description",
+                status_code=response.status_code,
+                request_id=response.headers.get("X-Request-ID"),
+            ) from exc
+        return SourceImage(png=response.content, view=view)
 
     async def geo_render(self, workspace_id: UUID, artifact_id: UUID) -> GeoRender:
         payload = await self._transport.request_json(

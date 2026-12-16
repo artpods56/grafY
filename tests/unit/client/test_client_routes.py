@@ -882,3 +882,128 @@ async def test_send_turn_generates_client_turn_id_when_omitted() -> None:
 
     assert len(seen_ids) == 1
     assert UUID(seen_ids[0]).version == 4
+
+
+SOURCE_VIEW = {
+    "artifact_id": str(ARTIFACT_ID),
+    "source_kind": "tiff",
+    "media_type": "image/tiff",
+    "page": 1,
+    "page_count": 3,
+    "source_width": 40000,
+    "source_height": 30000,
+    "region": {"x": 100, "y": 200, "width": 300, "height": 400},
+    "output_width": 150,
+    "output_height": 200,
+    "scale": 0.5,
+    "georeferenced": True,
+    "bounds_wgs84": [14.0, 49.0, 24.0, 55.0],
+    "placement": {"affine": [2.0, 0.0, 10.0, 0.0, -2.0, 20.0], "crs": "EPSG:2180"},
+}
+
+
+@pytest.mark.asyncio
+async def test_source_info_reads_the_pixel_space() -> None:
+    seen: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "source_kind": "pdf",
+                "media_type": "application/pdf",
+                "page": 2,
+                "page_count": 5,
+                "width": 1190,
+                "height": 1684,
+                "georeferenced": False,
+                "bounds_wgs84": None,
+                "max_region_pixels": 1000000,
+                "max_output_edge": 1024,
+            },
+        )
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        info = await client.artifacts.source_info(WORKSPACE_ID, ARTIFACT_ID, page=2)
+
+    assert seen[0].method == "GET"
+    assert seen[0].url.path == (
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{ARTIFACT_ID}/source/info"
+    )
+    assert parse_qs(seen[0].url.query.decode()) == {"page": ["2"]}
+    assert (info.source_kind, info.page_count, info.width) == ("pdf", 5, 1190)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("region", [False, True])
+async def test_source_picture_carries_png_bytes_and_its_description(
+    region: bool,
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            content=b"\x89PNG-bytes",
+            headers={
+                "Content-Type": "image/png",
+                "X-Grafy-Source-View": json.dumps(SOURCE_VIEW),
+            },
+        )
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        if region:
+            image = await client.artifacts.source_region(
+                WORKSPACE_ID,
+                ARTIFACT_ID,
+                x=100,
+                y=200,
+                width=300,
+                height=400,
+                page=1,
+                max_edge=200,
+            )
+        else:
+            image = await client.artifacts.source_view(
+                WORKSPACE_ID, ARTIFACT_ID, page=1, max_edge=200
+            )
+
+    suffix = "region" if region else "view"
+    assert seen[0].url.path == (
+        f"/v1/workspaces/{WORKSPACE_ID}/artifacts/{ARTIFACT_ID}/source/{suffix}"
+    )
+    query = parse_qs(seen[0].url.query.decode())
+    assert query["page"] == ["1"] and query["max_edge"] == ["200"]
+    assert (query.get("x"), query.get("width")) == (
+        (["100"], ["300"]) if region else (None, None)
+    )
+    assert image.png == b"\x89PNG-bytes"
+    assert image.view.region.width == 300
+    assert image.view.placement is not None and image.view.placement.crs == "EPSG:2180"
+    assert image.view.scale == 0.5
+
+
+@pytest.mark.asyncio
+async def test_source_picture_without_a_valid_description_is_an_error() -> None:
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b"png", headers={"Content-Type": "image/png"}
+        )
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        with pytest.raises(GrafyClientError, match="without a valid description"):
+            await client.artifacts.source_view(WORKSPACE_ID, ARTIFACT_ID)

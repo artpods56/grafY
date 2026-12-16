@@ -545,6 +545,66 @@ class ImageInfo(ClientModel):
     bounds_wgs84: tuple[float, float, float, float] | None = None
 
 
+type SourceKind = Literal["tiff", "raster", "pdf"]
+
+
+class SourceInfo(ClientModel):
+    """The pixel space of one page of an image or PDF artifact."""
+
+    source_kind: SourceKind
+    media_type: str
+    page: int
+    page_count: int
+    width: int
+    height: int
+    georeferenced: bool = False
+    bounds_wgs84: tuple[float, float, float, float] | None = None
+    max_region_pixels: int
+    max_output_edge: int
+
+
+class SourceRegion(ClientModel):
+    """A half-open pixel rectangle ``[x, x + width) x [y, y + height)``."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+class SourcePlacement(ClientModel):
+    """``(a, b, c, d, e, f)`` mapping crop-local pixel corners to ``crs``."""
+
+    affine: tuple[float, float, float, float, float, float]
+    crs: str
+
+
+class SourceViewMeta(ClientModel):
+    """What a source picture shows: page space, region, output size and scale."""
+
+    artifact_id: UUID
+    source_kind: SourceKind
+    media_type: str
+    page: int
+    page_count: int
+    source_width: int
+    source_height: int
+    region: SourceRegion
+    output_width: int
+    output_height: int
+    scale: float
+    georeferenced: bool = False
+    bounds_wgs84: tuple[float, float, float, float] | None = None
+    placement: SourcePlacement | None = None
+
+
+class SourceImage(ClientModel):
+    """A PNG of part of a page, with the description of its pixels."""
+
+    png: bytes
+    view: SourceViewMeta
+
+
 class AgentConversation(ClientModel):
     id: UUID
     workspace_id: UUID
