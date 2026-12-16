@@ -103,6 +103,7 @@ from grafy_api.renders.models import (
     RenderError,
     RenderRect,
     ViewRenderMeta,
+    WorldBoundsResponse,
 )
 from grafy_api.renders.service import HeadlessRenderService
 from grafy_api.runs.ports import InstanceStateSnapshot
@@ -714,6 +715,15 @@ def test_split_tree_arbitrary_ratio_and_clamping() -> None:
     )
     assert clamped["a"].height == int(500 * 0.8 + 0.5)
     assert clamped["b"] == RenderRect(x=0, y=404, width=800, height=500 - 400 - 4)
+
+
+def test_overview_keeps_tiny_cards_without_drawing_an_inverted_body() -> None:
+    card = draw.CanvasCardSpec("tiny", "Map", None, 100, 100, 200, 150, None)
+    bounds = WorldBoundsResponse(min_x=0, min_y=0, max_x=8000, max_y=5000)
+    spec = draw.CanvasSpec(bounds, (), (card,), (), (), ())
+    image = draw.draw_canvas(spec, 256, 256)
+    assert image.size == (256, 256)
+    assert image.getbbox() is not None
 
 
 def test_canvas_world_bounds_covers_nodes_cards_and_annotations() -> None:
