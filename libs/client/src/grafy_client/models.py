@@ -120,6 +120,7 @@ class CatalogNode(ClientModel):
     secret_inputs: tuple[dict[str, object], ...] = ()
     catalog_visible: bool = True
     runnable: bool = True
+    has_http_egress: bool = False
 
 
 class CatalogConversionKey(ClientModel):
