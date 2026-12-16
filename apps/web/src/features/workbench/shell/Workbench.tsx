@@ -3367,6 +3367,7 @@ function WorkbenchBody({
           onPublishLineageSelection={stageLineage.publishSelection}
           incomingLineageRowIndex={decisionIncomingRowIndex}
           incomingLineageKey={decisionIncomingKey}
+          onReopenInspection={viewFollow.restoreContext}
           onUnsavedCountChange={setUnsavedDecisionCount}
           onToggleMaximize={stageSession.toggleMaximize}
           onActivatePane={stageSession.activatePane}

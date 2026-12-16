@@ -90,6 +90,7 @@ Workbench never authorizes MCP.
 | library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
 | artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `get_geo_render`, `get_image_info` |
 | source images | `get_source_info`, `view_source_image`, `view_source_region` |
+| review | `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
 | agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |
 
@@ -193,6 +194,33 @@ the overview first and then at several regions. The API never decodes a TIFF who
 the overview is the tiler's thumbnail and a region is a native window, so a TIFF
 needs the tiler (a deployment without one answers 501) and only 8-bit gray or RGB
 pages. Design notes: `docs/design/mcp-source-views.md`.
+
+## Propose decisions for a person to verify
+
+A Review decisions step (`table.apply_decisions@1`) keeps one decisions table,
+keyed by the step's key column. `list_review_decisions`, `propose_review_decisions`
+and `handback_review_decision` read and write that table. Reading needs
+`view_project` and `view_artifacts`. Proposing and handing back also need
+`edit_project`.
+
+`propose_review_decisions` files 1 to 50 rows with status `proposed`. Each row
+can carry evidence (a summary, a confidence from 0 to 1, and sources) and an
+inspection context (the view, pane, selection and viewport you were looking at).
+Those rows are not gold. `table.apply_decisions@1` leaves `proposed` and
+`handback` out of its verified output and does not apply them to the source row.
+A person accepts, corrects, rejects or hands a record back in the Workbench.
+Accept becomes `approved`. A field edit saved from Review becomes `edited`.
+Both are gold. A proposal on a record that already has a human decision comes
+back as a conflict. Hand it back from Review before proposing again.
+
+`handback_review_decision` sets one record to `handback` with a note. Use it
+when you cannot decide. Pass the record key as you read it, including spaces
+and slashes. The key goes in the request body, so a slash stays one record.
+
+`list_review_decisions` returns the recorded rows and counts for the whole
+queue (`pending`, `proposed`, `handback`, `verified`, `rejected`, `total`).
+`verified` means `approved`, `picked`, `manual_pin` and `edited`. Narrow with
+`status` or `record_key`. Design notes: `docs/design/research-review-proposals.md`.
 
 ## Troubleshooting
 

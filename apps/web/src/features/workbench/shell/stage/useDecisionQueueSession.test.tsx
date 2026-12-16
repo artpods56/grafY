@@ -502,6 +502,140 @@ describe("useDecisionQueueSession", () => {
     expect(harness.session().activeIndex).toBe(0);
   });
 
+  it("hands the active record back to the agent with guidance, keeping evidence", async () => {
+    const evidence = {
+      summary: "GeoNames match for the OCR reading",
+      confidence: 0.86,
+      sources: [{ kind: "candidate", label: "GeoNames 12345" }],
+    } as const;
+    publish("dec-1", {
+      a: decision("a", {
+        status: "proposed",
+        basedOnHash: hashA,
+        pickedCandidate: "geonames",
+        lon: 11,
+        lat: 12,
+        evidence,
+      }),
+    });
+    const harness = await mount({ decisionsId: "dec-1" });
+    // The proposal is counted apart from pending and verified.
+    expect(harness.session().counts).toMatchObject({
+      pending: 1,
+      proposed: 1,
+      handback: 0,
+      verified: 0,
+    });
+
+    await React.act(async () => {
+      harness.session().setFilter("proposed");
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    await React.act(async () => {
+      harness.session().handBack("  re-check scan p. 4  ");
+    });
+    const item = harness.session().items.find((entry) => entry.key === "a");
+    expect(item?.decision).toMatchObject({
+      status: "handback",
+      note: "re-check scan p. 4",
+      evidence,
+    });
+    expect(harness.session().counts.handback).toBe(1);
+    expect(harness.session().counts.proposed).toBe(0);
+    expect(harness.session().dirtyCount).toBe(1);
+  });
+
+  it("approving a proposal promotes it and saves the evidence and context columns", async () => {
+    const evidence = {
+      summary: "GeoNames match for the OCR reading",
+      confidence: 0.86,
+    } as const;
+    const context = {
+      graph_id: "graph-1",
+      view_id: "view-1",
+      view_title: "Agent view",
+      active_pane_id: "pane-a",
+      panes: [
+        {
+          pane_id: "pane-a",
+          candidates: null,
+          filters: [],
+          selection: null,
+          viewport: null,
+        },
+      ],
+    } as const;
+    publish("dec-1", {
+      a: decision("a", {
+        status: "proposed",
+        basedOnHash: hashA,
+        pickedCandidate: "geonames",
+        lon: 11,
+        lat: 12,
+        evidence,
+        inspectionContext: context,
+        decidedBy: "agent",
+      }),
+    });
+    const harness = await mount({ decisionsId: "dec-1" });
+    await React.act(async () => {
+      harness.session().setFilter("proposed");
+    });
+    expect(harness.session().activeItem?.key).toBe("a");
+    // The proposed pin previews on the overlay before the human decides.
+    expect(harness.session().editOverlay?.activePin).toEqual({
+      lon: 11,
+      lat: 12,
+    });
+
+    await React.act(async () => {
+      harness.session().approve();
+    });
+    expect(
+      harness.session().items.find((item) => item.key === "a")?.decision,
+    ).toMatchObject({
+      status: "approved",
+      evidence,
+      inspectionContext: context,
+    });
+    expect(harness.session().counts.verified).toBe(1);
+    expect(harness.session().counts.proposed).toBe(0);
+
+    await React.act(async () => {
+      await harness.session().saveAll();
+    });
+    expect(api.createArtifact).toHaveBeenCalledTimes(1);
+    const body = api.createArtifact.mock.calls[0]?.[1] as {
+      payload: {
+        columns: { id: string }[];
+        rows: Record<string, unknown>[];
+      };
+    };
+    expect(body.payload.columns.map((column) => column.id)).toEqual([
+      "record_key",
+      "decision_status",
+      "picked_candidate",
+      "decision_lon",
+      "decision_lat",
+      "decision_note",
+      "field_overrides",
+      "based_on_hash",
+      "decided_by",
+      "decided_at",
+      "evidence",
+      "inspection_context",
+    ]);
+    expect(body.payload.rows).toEqual([
+      expect.objectContaining({
+        record_key: "a",
+        decision_status: "approved",
+        evidence,
+        inspection_context: context,
+        decided_by: "Ada",
+      }),
+    ]);
+  });
+
   it("hands the map every decided record but the one in hand", async () => {
     publish("dec-1", {
       a: decision("a", { basedOnHash: hashA, lon: 11, lat: 12 }),

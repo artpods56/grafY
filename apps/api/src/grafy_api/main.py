@@ -38,6 +38,7 @@ from grafy_api.v1.routes.library.views import router as library_router
 from grafy_api.v1.routes.node_fields.views import router as node_fields_router
 from grafy_api.v1.routes.node_secrets.views import router as node_secrets_router
 from grafy_api.v1.routes.projects.renders import router as renders_router
+from grafy_api.v1.routes.projects.reviews import router as reviews_router
 from grafy_api.v1.routes.projects.view_sessions import router as view_sessions_router
 from grafy_api.v1.routes.projects.views import browser_router as project_browser_router
 from grafy_api.v1.routes.projects.views import folder_router as project_folders_router
@@ -170,6 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(projects_router, prefix="/v1")
     application.include_router(view_sessions_router, prefix="/v1")
     application.include_router(renders_router, prefix="/v1")
+    application.include_router(reviews_router, prefix="/v1")
     application.include_router(collaboration_router, prefix="/v1")
     application.include_router(runs_router, prefix="/v1")
     application.include_router(agents_router, prefix="/v1")

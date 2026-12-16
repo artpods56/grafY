@@ -14,11 +14,14 @@ from grafy_core.domain.credentials import (
 )
 
 from grafy_client import (
+    EvidenceSource,
     GrafyClient,
     GrafyClientError,
     InlineToolArgument,
     PanePatch,
     ProjectHead,
+    ProposalEvidence,
+    ReviewProposalItem,
     ToolCallArgument,
 )
 
@@ -199,6 +202,86 @@ VIEW_RENDER = {
     "truncated": False,
 }
 
+
+def _review_record_payload(
+    record_key: str = "site-1",
+    status: str = "proposed",
+) -> dict[str, Any]:
+    return {
+        "record_key": record_key,
+        "decision_status": status,
+        "picked_candidate": "c2",
+        "decision_lon": None,
+        "decision_lat": None,
+        "decision_note": "north bank",
+        "field_overrides": {"name": "Novi Dvor"},
+        "based_on_hash": "a" * 64,
+        "decided_by": None,
+        "decided_at": "",
+        "evidence": {
+            "summary": "Toponym on plate 12 matches the candidate.",
+            "confidence": 0.82,
+            "sources": [
+                {
+                    "kind": "source_region",
+                    "label": "plate 12, crop",
+                    "artifact_id": str(ARTIFACT_ID),
+                    "content_hash": "b" * 64,
+                    "page": 3,
+                    "region": {
+                        "x": 10,
+                        "y": 20,
+                        "width": 300,
+                        "height": 200,
+                    },
+                    "candidate_id": None,
+                    "row_index": None,
+                    "url": None,
+                    "quote": None,
+                }
+            ],
+        },
+        "inspection_context": {
+            "graph_id": "main",
+            "view_id": "v1",
+            "view_version": "7",
+            "view_title": "Places",
+            "active_pane_id": "p1",
+            "captured_at": STAMP,
+            "panes": [{"pane_id": "p1"}],
+        },
+    }
+
+
+REVIEW_COUNTS = {
+    "pending": 3,
+    "proposed": 1,
+    "handback": 0,
+    "verified": 2,
+    "rejected": 1,
+    "total": 7,
+}
+
+
+def _decisions_payload(record_key: str = "site-1") -> dict[str, Any]:
+    return {
+        "project_id": str(PROJECT_ID),
+        "graph_id": "main",
+        "node_id": "lookup",
+        "decisions_artifact_id": str(ARTIFACT_ID),
+        "counts": REVIEW_COUNTS,
+        "decisions": [_review_record_payload(record_key=record_key)],
+    }
+
+
+def _handback_payload(record_key: str = "site-1") -> dict[str, Any]:
+    return {
+        "decisions_artifact_id": str(ARTIFACT_ID),
+        "content_hash": "c" * 64,
+        "decision": _review_record_payload(record_key=record_key, status="handback"),
+    }
+
+
 PANE_RENDER = {
     "kind": "pane",
     "project_id": str(PROJECT_ID),
@@ -241,6 +324,7 @@ BASE = f"/v1/workspaces/{WORKSPACE_ID}"
 PROJECTS = f"{BASE}/projects"
 LIBRARY = f"{BASE}/library"
 AGENTS = f"{PROJECTS}/{PROJECT_ID}/graphs/main/agents/agent-1"
+REVIEWS = f"{PROJECTS}/{PROJECT_ID}/graphs/main/reviews/lookup"
 
 
 ROUTE_CASES: tuple[RouteCase, ...] = (
@@ -912,7 +996,141 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             assert_eq(r.meta.summary, "12 rows"),
         ),
     ),
+    # Reviews (issue #503 stage 6)
+    RouteCase(
+        name="reviews.list_decisions",
+        call=lambda c: c.reviews.list_decisions(
+            WORKSPACE_ID, PROJECT_ID, "main", "lookup", status="proposed"
+        ),
+        expected_method="GET",
+        expected_path=f"{REVIEWS}/decisions",
+        expected_query={"status": ["proposed"]},
+        response_json=_decisions_payload(),
+        assert_result=lambda r: (
+            assert_eq(r.decisions_artifact_id, ARTIFACT_ID),
+            assert_eq(r.counts.total, 7),
+            assert_eq(r.counts.proposed, 1),
+            assert_eq(r.decisions[0].decision_status, "proposed"),
+            assert_eq(r.decisions[0].field_overrides, {"name": "Novi Dvor"}),
+            assert_eq(r.decisions[0].evidence.confidence, 0.82),
+            assert_eq(r.decisions[0].evidence.sources[0].region.width, 300),
+            assert_eq(r.decisions[0].inspection_context.view_id, "v1"),
+            assert_eq(r.decisions[0].inspection_context.panes[0].pane_id, "p1"),
+        ),
+    ),
+    RouteCase(
+        name="reviews.propose",
+        call=lambda c: c.reviews.propose(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            "main",
+            "lookup",
+            [
+                ReviewProposalItem(
+                    record_key="site-1",
+                    picked_candidate="c2",
+                    note="north bank",
+                    based_on_hash="a" * 64,
+                    evidence=ProposalEvidence(
+                        summary="Toponym on plate 12 matches the candidate.",
+                        confidence=0.8,
+                        sources=(
+                            EvidenceSource(
+                                kind="candidate",
+                                label="c2",
+                                candidate_id="c2",
+                            ),
+                        ),
+                    ),
+                )
+            ],
+            session_id=ROOM_EPOCH,
+        ),
+        expected_method="POST",
+        expected_path=f"{REVIEWS}/proposals",
+        expected_json={
+            "proposals": [
+                {
+                    "record_key": "site-1",
+                    "picked_candidate": "c2",
+                    "note": "north bank",
+                    "field_overrides": {},
+                    "based_on_hash": "a" * 64,
+                    "evidence": {
+                        "summary": "Toponym on plate 12 matches the candidate.",
+                        "confidence": 0.8,
+                        "sources": [
+                            {"kind": "candidate", "label": "c2", "candidate_id": "c2"}
+                        ],
+                    },
+                }
+            ],
+            "session_id": str(ROOM_EPOCH),
+        },
+        response_json={
+            "decisions_artifact_id": str(ARTIFACT_ID),
+            "content_hash": "c" * 64,
+            "proposed_keys": ["site-1"],
+            "counts": REVIEW_COUNTS,
+        },
+        assert_result=lambda r: (
+            assert_eq(r.decisions_artifact_id, ARTIFACT_ID),
+            assert_eq(r.proposed_keys, ("site-1",)),
+            assert_eq(r.counts.pending, 3),
+        ),
+    ),
+    RouteCase(
+        name="reviews.handback",
+        call=lambda c: c.reviews.handback(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            "main",
+            "lookup",
+            "site-1",
+            note="Two plates disagree.",
+        ),
+        expected_method="POST",
+        expected_path=f"{REVIEWS}/decisions/handback",
+        expected_json={"record_key": "site-1", "note": "Two plates disagree."},
+        response_json=_handback_payload(),
+        assert_result=lambda r: (
+            assert_eq(r.decisions_artifact_id, ARTIFACT_ID),
+            assert_eq(r.decision.decision_status, "handback"),
+        ),
+    ),
 )
+
+
+@pytest.mark.asyncio
+async def test_handback_sends_a_slash_key_in_the_body() -> None:
+    """A key with spaces and slashes addresses one record, never a path detour."""
+    seen: list[tuple[bytes, bytes]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.raw_path, request.content))
+        return httpx.Response(200, json=_handback_payload(record_key="Site A / plan 3"))
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        result = await client.reviews.handback(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            "main",
+            "lookup",
+            "Site A / plan 3",
+            note="Needs a paleographer.",
+        )
+
+    path, body = seen[0]
+    assert path == (
+        f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
+        "/graphs/main/reviews/lookup/decisions/handback"
+    ).encode()
+    assert b"Site A / plan 3" in body
+    assert result.decision.record_key == "Site A / plan 3"
 
 
 def assert_eq(actual: Any, expected: Any) -> None:
@@ -938,8 +1156,7 @@ async def test_client_route_contracts(case: RouteCase) -> None:
             return httpx.Response(
                 case.response_status,
                 content=case.response_content,
-                headers=case.response_headers
-                or {"content-type": "application/json"},
+                headers=case.response_headers or {"content-type": "application/json"},
             )
         return httpx.Response(case.response_status, json=case.response_json)
 

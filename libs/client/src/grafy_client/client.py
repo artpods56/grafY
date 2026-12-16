@@ -63,6 +63,7 @@ from .models import (
     Workspace,
 )
 from .renders import RendersClient
+from .reviews import ReviewsClient
 from .transport import HttpTransport
 from .view_sessions import ViewSessionClient
 
@@ -1218,6 +1219,7 @@ class GrafyClient:
         self.library = LibraryClient(self._transport)
         self.artifacts = ArtifactClient(self._transport)
         self.agents = AgentClient(self._transport)
+        self.reviews = ReviewsClient(self._transport)
 
     def __repr__(self) -> str:
         return f"GrafyClient(base_url={self._transport.base_url!r}, token=<redacted>)"
@@ -1242,6 +1244,7 @@ __all__ = [
     "ArtifactClient",
     "CatalogClient",
     "GrafyClient",
+    "ReviewsClient",
     "ProjectClient",
     "RunClient",
     "UploadClient",

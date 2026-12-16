@@ -171,4 +171,41 @@ describe("reduceViewFollow", () => {
     ).toEqual({ kind: "idle" });
     expect(run({ kind: "idle" }, { kind: "leave" })).toEqual({ kind: "idle" });
   });
+
+  it("restore goes straight to local with the recorded snapshot, from any phase", () => {
+    const recorded = snapshot({
+      session_id: "inspection-context",
+      revision: 1,
+      expires_at: "",
+      view_title: "Agent view",
+      panes: [
+        {
+          pane_id: "pane-a",
+          candidates: null,
+          filters: [],
+          selection: null,
+          viewport: null,
+        },
+      ],
+    });
+    const restored = { kind: "local", snapshot: recorded } as const;
+    expect(
+      run({ kind: "idle" }, { kind: "restore", snapshot: recorded }),
+    ).toEqual(restored);
+    expect(run(opening, { kind: "restore", snapshot: recorded })).toEqual(
+      restored,
+    );
+    expect(run(following, { kind: "restore", snapshot: recorded })).toEqual(
+      restored,
+    );
+    // A restored recording is never followed: later snapshots do not advance it.
+    expect(
+      run(restored, {
+        kind: "received",
+        snapshot: snapshot({ revision: 99 }),
+      }),
+    ).toBe(restored);
+    expect(run(restored, { kind: "takeover" })).toBe(restored);
+    expect(run(restored, { kind: "leave" })).toEqual({ kind: "idle" });
+  });
 });

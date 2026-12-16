@@ -8,6 +8,9 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CornerUpLeft,
+  Eye,
+  Info,
   Layers,
   MessageSquare,
   MessageSquareText,
@@ -37,6 +40,9 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 import { usePaneSubHeaderPlacement } from "../../artifacts/presentation/pane-chrome-context";
 import type {
   DecisionStatus,
+  InspectionContext,
+  ProposalEvidence,
+  ProposalEvidenceSource,
   SharedEditConflict,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
 import { ReviewLine } from "../review/ReviewLine";
@@ -55,16 +61,36 @@ interface FilterEntry {
   readonly count: number;
 }
 
-/** The filters in the order the review bar draws them. New data only while there is some. */
+/**
+ * The filters in the order the review bar draws them. Proposals and handbacks
+ * show while there are some (or the person stands on them); new data only while
+ * there is some.
+ */
 export function decisionQueueFilters(
   counts: DecisionQueueCounts,
   current: DecisionQueueFilter,
 ): readonly FilterEntry[] {
   const entries: FilterEntry[] = [
     { value: "pending", label: "Pending", count: counts.pending },
+  ];
+  if (counts.proposed > 0 || current === "proposed") {
+    entries.push({
+      value: "proposed",
+      label: "Proposed",
+      count: counts.proposed,
+    });
+  }
+  if (counts.handback > 0 || current === "handback") {
+    entries.push({
+      value: "handback",
+      label: "Handed back",
+      count: counts.handback,
+    });
+  }
+  entries.push(
     { value: "verified", label: "Verified", count: counts.verified },
     { value: "rejected", label: "Rejected", count: counts.rejected },
-  ];
+  );
   if (counts.newData > 0 || current === "new_data") {
     entries.push({
       value: "new_data",
@@ -78,7 +104,8 @@ export function decisionQueueFilters(
 
 /**
  * The pending queue is empty and nothing hides rows: every record has a
- * decision. Rows with new source data still wait for one.
+ * decision. Proposals and handbacks still wait for a human, and rows with new
+ * source data wait for one too.
  */
 export function isReviewComplete(
   counts: DecisionQueueCounts,
@@ -86,11 +113,17 @@ export function isReviewComplete(
   searchQuery: string,
 ): boolean {
   if (filter !== "pending" || searchQuery.trim() !== "") return false;
-  return counts.all > 0 && counts.pending === 0 && counts.newData === 0;
+  return (
+    counts.all > 0 &&
+    counts.pending === 0 &&
+    counts.proposed === 0 &&
+    counts.handback === 0 &&
+    counts.newData === 0
+  );
 }
 
 export type ReviewProgressPart =
-  "verified" | "rejected" | "new_data" | "pending";
+  "verified" | "rejected" | "proposed" | "handback" | "new_data" | "pending";
 
 export interface ReviewProgress {
   /** Rows with a decision that still holds: verified or rejected, without new data. */
@@ -117,6 +150,12 @@ export function reviewProgress(counts: DecisionQueueCounts): ReviewProgress {
   const parts: { part: ReviewProgressPart; count: number }[] = [];
   if (verified > 0) parts.push({ part: "verified", count: verified });
   if (rejected > 0) parts.push({ part: "rejected", count: rejected });
+  // Proposals and handbacks are not decided: a human still has to accept,
+  // correct, or reject them.
+  if (counts.proposed > 0)
+    parts.push({ part: "proposed", count: counts.proposed });
+  if (counts.handback > 0)
+    parts.push({ part: "handback", count: counts.handback });
   if (newData > 0) parts.push({ part: "new_data", count: newData });
   if (counts.pending > 0)
     parts.push({ part: "pending", count: counts.pending });
@@ -224,6 +263,8 @@ const s = stylex.create({
   },
   verified: { backgroundColor: tokens.colorSuccess },
   rejected: { backgroundColor: tokens.colorDanger, opacity: 0.8 },
+  proposed: { backgroundColor: tokens.colorInfo },
+  handback: { backgroundColor: tokens.colorWarning, opacity: 0.8 },
   new_data: { backgroundColor: tokens.colorWarning },
   pending: {
     backgroundColor: tokens.colorSurfaceSunken,
@@ -428,6 +469,84 @@ const s = stylex.create({
     fontSize: "10px",
     fontVariantNumeric: "tabular-nums",
   },
+  evidenceBadge: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: tokens.space1,
+    width: "fit-content",
+    paddingBlock: "2px",
+    paddingInline: tokens.space2,
+    borderRadius: "999px",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    color: tokens.colorInfo,
+    backgroundColor: tokens.colorInfoSoft,
+  },
+  evidenceBadgeHandback: {
+    color: tokens.colorWarning,
+    backgroundColor: tokens.colorWarningSoft,
+  },
+  evidenceSummary: {
+    margin: 0,
+    fontSize: tokens.fontSizeXs,
+    lineHeight: tokens.lineHeightBody,
+    color: tokens.colorText,
+  },
+  evidenceConfidence: {
+    fontSize: tokens.fontSizeXs,
+    fontVariantNumeric: "tabular-nums",
+    color: tokens.colorMuted,
+  },
+  evidenceSources: {
+    display: "grid",
+    gap: "4px",
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  evidenceSource: {
+    display: "grid",
+    gap: "2px",
+    padding: "6px 8px",
+    borderRadius: tokens.radiusMd,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.colorBorder,
+    backgroundColor: tokens.colorSurface,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorText,
+  },
+  evidenceSourceKind: {
+    fontWeight: 600,
+    color: tokens.colorTextEmphasis,
+    textTransform: "capitalize",
+  },
+  evidenceSourceMeta: {
+    display: "flex",
+    flexWrap: "wrap",
+    columnGap: tokens.space2,
+    color: tokens.colorMuted,
+    fontVariantNumeric: "tabular-nums",
+  },
+  evidenceQuote: {
+    margin: 0,
+    fontStyle: "italic",
+    color: tokens.colorMuted,
+  },
+  evidenceNote: {
+    margin: 0,
+    paddingTop: tokens.space1,
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: tokens.colorBorder,
+    fontSize: tokens.fontSizeXs,
+    color: tokens.colorMuted,
+  },
+  handbackForm: {
+    display: "grid",
+    gap: tokens.space2,
+    width: "240px",
+  },
   keyPrompt: {
     display: "grid",
     justifyItems: "center",
@@ -487,15 +606,21 @@ export interface TableReviewBarProps {
   readonly autoAdvance?: boolean;
   readonly onApprove: () => void;
   readonly onReject: () => void;
+  /** Hands the row in hand back to the agent with the given guidance. */
+  readonly onHandBack: (note: string) => void;
   readonly onSetNote: (note: string) => void;
   readonly onPickCandidate: (candidate: DecisionQueueCandidate) => void;
   readonly onRevert: () => void;
   readonly onDiscardDraft: () => void;
+  /** Reopens the decision's recorded inspection context (saved View) locally. */
+  readonly onReopenInspection?: (context: InspectionContext) => void;
 }
 
 const PART_NOUN: Record<ReviewProgressPart, string> = {
   verified: "verified",
   rejected: "rejected",
+  proposed: "proposed",
+  handback: "handed back",
   new_data: "new data",
   pending: "pending",
 };
@@ -553,25 +678,41 @@ function ReviewProgressMenu({
 
   const breakdown = (
     <>
-      {(["verified", "rejected", "pending", "new_data"] as const).map(
-        (part) => {
-          const count =
-            part === "verified"
-              ? counts.verified
-              : part === "rejected"
-                ? counts.rejected
-                : part === "pending"
-                  ? counts.pending
-                  : counts.newData;
-          if (part === "new_data" && count === 0) return null;
-          return (
-            <span key={part} {...stylex.props(s.breakdownRow)}>
-              <span {...stylex.props(s.swatch, s[part])} />
-              {`${count} ${PART_NOUN[part]}`}
-            </span>
-          );
-        },
-      )}
+      {(
+        [
+          "verified",
+          "rejected",
+          "proposed",
+          "handback",
+          "pending",
+          "new_data",
+        ] as const
+      ).map((part) => {
+        const count =
+          part === "verified"
+            ? counts.verified
+            : part === "rejected"
+              ? counts.rejected
+              : part === "proposed"
+                ? counts.proposed
+                : part === "handback"
+                  ? counts.handback
+                  : part === "pending"
+                    ? counts.pending
+                    : counts.newData;
+        if (
+          count === 0 &&
+          (part === "new_data" || part === "proposed" || part === "handback")
+        ) {
+          return null;
+        }
+        return (
+          <span key={part} {...stylex.props(s.breakdownRow)}>
+            <span {...stylex.props(s.swatch, s[part])} />
+            {`${count} ${PART_NOUN[part]}`}
+          </span>
+        );
+      })}
       <span {...stylex.props(s.breakdownHint)}>Click to filter rows</span>
     </>
   );
@@ -781,6 +922,236 @@ function ReviewSearch({ query, folded, onChange }: ReviewSearchProps) {
   return field;
 }
 
+/** One evidence source: its kind, label, and any page/region/quote detail. */
+function EvidenceSourceLine({
+  source,
+}: {
+  readonly source: ProposalEvidenceSource;
+}) {
+  const meta: string[] = [];
+  if (source.page != null) meta.push(`p. ${source.page}`);
+  if (source.region) {
+    meta.push(
+      `region ${source.region.x}, ${source.region.y} ${source.region.width}×${source.region.height}`,
+    );
+  }
+  if (source.candidate_id) meta.push(`candidate ${source.candidate_id}`);
+  if (source.row_index != null) meta.push(`row ${source.row_index}`);
+  if (source.artifact_id) meta.push(source.artifact_id);
+  if (source.url) meta.push(source.url);
+  return (
+    <li {...stylex.props(s.evidenceSource)}>
+      <span>
+        <span {...stylex.props(s.evidenceSourceKind)}>
+          {source.kind.replace(/_/g, " ")}
+        </span>
+        {` — ${source.label}`}
+      </span>
+      {meta.length > 0 ? (
+        <span {...stylex.props(s.evidenceSourceMeta)}>
+          {meta.map((entry) => (
+            <span key={entry}>{entry}</span>
+          ))}
+        </span>
+      ) : null}
+      {source.quote ? (
+        <p {...stylex.props(s.evidenceQuote)}>{source.quote}</p>
+      ) : null}
+    </li>
+  );
+}
+
+interface ProposalEvidenceControlProps {
+  readonly folded: boolean;
+  /** `proposed` or `handback` when the active decision carries agent state. */
+  readonly status: "proposed" | "handback" | null;
+  readonly evidence: ProposalEvidence | null;
+  readonly note: string | null;
+}
+
+/**
+ * The evidence control for an agent proposal or a handback: a badge with the
+ * status, the agent's summary and confidence, its sources, and the note on
+ * the record. Drawn like the Note popover, so the bar stays one row.
+ */
+function ProposalEvidenceControl({
+  folded,
+  status,
+  evidence,
+  note,
+}: ProposalEvidenceControlProps) {
+  const confidence =
+    evidence?.confidence != null
+      ? `${Math.round(evidence.confidence * 100)}% confidence`
+      : null;
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        render={
+          folded ? (
+            <IconButton
+              label={status === "handback" ? "Handed back" : "Agent proposal"}
+              size="xs"
+              data-proposal-evidence=""
+            />
+          ) : (
+            <Button variant="ghost" size="xs" data-proposal-evidence="" />
+          )
+        }
+      >
+        <Info size={13} aria-hidden="true" />
+        {folded
+          ? null
+          : status === "handback"
+            ? "Handed back"
+            : "Agent proposal"}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          {...stylex.props(s.popoverPositioner)}
+        >
+          <Popover.Popup {...stylex.props(overlay.popup, s.popoverPopup)}>
+            <p {...stylex.props(s.popoverTitle)}>
+              {status === "handback" ? "Handed back" : "Agent proposal"}
+            </p>
+            <span
+              data-proposal-status=""
+              {...stylex.props(
+                s.evidenceBadge,
+                status === "handback" && s.evidenceBadgeHandback,
+              )}
+            >
+              {status === "handback" ? "Handed back" : "Agent proposal"}
+              {confidence ? (
+                <span {...stylex.props(s.evidenceConfidence)}>
+                  {confidence}
+                </span>
+              ) : null}
+            </span>
+            {evidence?.summary ? (
+              <p data-proposal-summary="" {...stylex.props(s.evidenceSummary)}>
+                {evidence.summary}
+              </p>
+            ) : null}
+            {evidence?.sources && evidence.sources.length > 0 ? (
+              <ul data-proposal-sources="" {...stylex.props(s.evidenceSources)}>
+                {evidence.sources.map((source, index) => (
+                  <EvidenceSourceLine
+                    key={`${source.kind}:${source.label}:${index}`}
+                    source={source}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            {note ? (
+              <p data-proposal-note="" {...stylex.props(s.evidenceNote)}>
+                {note}
+              </p>
+            ) : null}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+interface HandBackControlProps {
+  readonly folded: boolean;
+  readonly disabled: boolean;
+  readonly onHandBack: (note: string) => void;
+}
+
+/**
+ * Hands the record in hand back to the agent: a popover with a guidance
+ * note and a `Hand back` submit, so the agent gets a direction, not just a
+ * refusal.
+ */
+function HandBackControl({
+  folded,
+  disabled,
+  onHandBack,
+}: HandBackControlProps) {
+  const [note, setNote] = React.useState("");
+  const [open, setOpen] = React.useState(false);
+  const submit = () => {
+    const trimmed = note.trim();
+    if (!trimmed) return;
+    onHandBack(trimmed);
+    setNote("");
+    setOpen(false);
+  };
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setNote("");
+      }}
+    >
+      <Popover.Trigger
+        render={
+          folded ? (
+            <IconButton
+              label="Hand back to agent"
+              size="xs"
+              disabled={disabled}
+              data-decision-handback=""
+            />
+          ) : (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={disabled}
+              data-decision-handback=""
+            />
+          )
+        }
+      >
+        <CornerUpLeft size={13} aria-hidden="true" />
+        {folded ? null : "Hand back"}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          {...stylex.props(s.popoverPositioner)}
+        >
+          <Popover.Popup {...stylex.props(overlay.popup, s.handbackForm)}>
+            <p {...stylex.props(s.popoverTitle)}>Hand back to the agent</p>
+            <TextArea
+              aria-label="Hand-back guidance for the agent"
+              placeholder="What should the agent re-check or fix?…"
+              rows={3}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
+            />
+            <Button
+              variant="secondary"
+              size="xs"
+              disabled={disabled || note.trim() === ""}
+              data-decision-handback-submit=""
+              onClick={submit}
+            >
+              Hand back
+            </Button>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 export function TableReviewBar({
   filter,
   counts,
@@ -800,10 +1171,12 @@ export function TableReviewBar({
   autoAdvance = true,
   onApprove,
   onReject,
+  onHandBack,
   onSetNote,
   onPickCandidate,
   onRevert,
   onDiscardDraft,
+  onReopenInspection,
 }: TableReviewBarProps) {
   const placement = usePaneSubHeaderPlacement();
   // Up in the pane header the bar shares one 36px row with the title and the
@@ -822,11 +1195,26 @@ export function TableReviewBar({
   // Nothing is left to decide: the per-row tools give way, and the meter says so.
   const reviewComplete = isReviewComplete(counts, filter, searchQuery);
   const activeNote = activeItem?.decision?.note ?? "";
+  const activeDecision = activeItem?.decision ?? null;
+  const proposalStatus =
+    activeDecision?.status === "proposed" ||
+    activeDecision?.status === "handback"
+      ? activeDecision.status
+      : null;
+  const proposalEvidence = activeDecision?.evidence ?? null;
+  const inspectionContext = activeDecision?.inspectionContext ?? null;
+  // An agent proposal, a handback, or any recorded evidence earns the evidence
+  // control, so the historian can read why the agent said this.
+  const showEvidence =
+    activeItem !== null &&
+    (proposalStatus !== null ||
+      proposalEvidence !== null ||
+      inspectionContext !== null);
   const showCandidates =
     activeItem !== null &&
     activeItem.mode === "candidate_groups" &&
     activeItem.candidates.length > 0;
-  const pickedCandidateId = activeItem?.decision?.pickedCandidate ?? null;
+  const pickedCandidateId = activeDecision?.pickedCandidate ?? null;
   const canRevert =
     canEdit && activeItem !== null && activeItem.decision !== null;
   // One word for both, so it never reads as dropping every unsaved decision;
@@ -922,6 +1310,39 @@ export function TableReviewBar({
       </div>
 
       <div {...stylex.props(s.actions, folded && s.actionsFolded)}>
+        {showEvidence && activeItem ? (
+          <ProposalEvidenceControl
+            folded={folded}
+            status={proposalStatus}
+            evidence={proposalEvidence}
+            note={activeDecision?.note ?? null}
+          />
+        ) : null}
+
+        {inspectionContext && onReopenInspection ? (
+          folded ? (
+            <IconButton
+              label="Inspect agent view"
+              size="xs"
+              tooltip="kit"
+              data-reopen-inspection=""
+              onClick={() => onReopenInspection(inspectionContext)}
+            >
+              <Eye size={13} aria-hidden="true" />
+            </IconButton>
+          ) : (
+            <Button
+              variant="ghost"
+              size="xs"
+              data-reopen-inspection=""
+              onClick={() => onReopenInspection(inspectionContext)}
+            >
+              <Eye size={13} aria-hidden="true" />
+              Inspect agent view
+            </Button>
+          )
+        ) : null}
+
         {showCandidates && activeItem ? (
           <Popover.Root>
             <Popover.Trigger
@@ -1081,6 +1502,14 @@ export function TableReviewBar({
           )
         ) : null}
 
+        {showDecisions && canEdit && hasActiveItem ? (
+          <HandBackControl
+            folded={folded}
+            disabled={!hasActiveItem}
+            onHandBack={onHandBack}
+          />
+        ) : null}
+
         {showDecisions ? (
           <>
             <Tooltip
@@ -1103,7 +1532,13 @@ export function TableReviewBar({
 
             <Tooltip
               label={
-                autoAdvance ? "Approve row and move to next" : "Approve row"
+                proposalStatus === "proposed"
+                  ? autoAdvance
+                    ? "Accept proposed decision and move to next"
+                    : "Accept proposed decision"
+                  : autoAdvance
+                    ? "Approve row and move to next"
+                    : "Approve row"
               }
               shortcut="X"
             >
@@ -1117,7 +1552,7 @@ export function TableReviewBar({
                 onClick={onApprove}
               >
                 <Check size={13} aria-hidden="true" />
-                Approve
+                {proposalStatus === "proposed" ? "Accept" : "Approve"}
               </Button>
             </Tooltip>
           </>
@@ -1264,6 +1699,10 @@ function theirDecision(status: DecisionStatus, key: string): string {
       return `edited ${key}`;
     case "rejected":
       return `rejected ${key}`;
+    case "proposed":
+      return `proposed a decision for ${key}`;
+    case "handback":
+      return `handed ${key} back to the agent`;
   }
 }
 

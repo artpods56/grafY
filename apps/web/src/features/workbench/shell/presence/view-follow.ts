@@ -19,7 +19,12 @@ export type ViewFollowAction =
   | { kind: "open"; pointer: ViewPointer; graphId: string; continuous: boolean }
   | { kind: "received"; snapshot: ViewSnapshot }
   | { kind: "takeover" }
-  | { kind: "leave" };
+  | { kind: "leave" }
+  /**
+   * Reopens a recorded inspection context: the snapshot is shown locally,
+   * never followed. Every pane displays the captured state as it was recorded.
+   */
+  | { kind: "restore"; snapshot: ViewSnapshot };
 
 export function reduceViewFollow(
   state: ViewFollowState,
@@ -59,6 +64,10 @@ export function reduceViewFollow(
       return state.kind === "following"
         ? { kind: "local", snapshot: state.snapshot }
         : state;
+    case "restore":
+      // A restored inspection context is local by definition: it is a
+      // recording, not a session to follow.
+      return { kind: "local", snapshot: action.snapshot };
     case "leave":
       return state.kind === "idle" ? state : { kind: "idle" };
   }

@@ -96,6 +96,22 @@ from .renders import (
     ViewRenderMeta,
     WorldBounds,
 )
+from .reviews import (
+    EvidenceSource,
+    EvidenceSourceRegion,
+    InspectionContext,
+    ProposalEvidence,
+    ProposeReviewDecisionsRequest,
+    ProposeReviewDecisionsResponse,
+    ReviewDecisionRecord,
+    ReviewDecisionStatus,
+    ReviewDecisionsResponse,
+    ReviewHandbackResponse,
+    ReviewProposalItem,
+    ReviewQueueCounts,
+    ReviewStatusFilter,
+    ReviewsClient,
+)
 from .view_sessions import (
     CandidatePatch,
     CandidateRow,
@@ -113,6 +129,20 @@ from .view_sessions import (
 )
 
 __all__ = [
+    "EvidenceSource",
+    "EvidenceSourceRegion",
+    "InspectionContext",
+    "ProposalEvidence",
+    "ProposeReviewDecisionsRequest",
+    "ProposeReviewDecisionsResponse",
+    "ReviewDecisionRecord",
+    "ReviewDecisionStatus",
+    "ReviewDecisionsResponse",
+    "ReviewHandbackResponse",
+    "ReviewProposalItem",
+    "ReviewQueueCounts",
+    "ReviewStatusFilter",
+    "ReviewsClient",
     "CanvasRender",
     "CanvasRenderMeta",
     "PaneRender",

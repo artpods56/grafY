@@ -62,7 +62,15 @@ function barProps(
 ): TableReviewBarProps {
   return {
     filter: "pending",
-    counts: { pending: 3, verified: 2, rejected: 1, newData: 0, all: 6 },
+    counts: {
+      pending: 3,
+      proposed: 0,
+      handback: 0,
+      verified: 2,
+      rejected: 1,
+      newData: 0,
+      all: 6,
+    },
     onFilterChange: vi.fn(),
     searchQuery: "",
     onSearchChange: vi.fn(),
@@ -77,6 +85,7 @@ function barProps(
     onSave: vi.fn(),
     onApprove: vi.fn(),
     onReject: vi.fn(),
+    onHandBack: vi.fn(),
     onSetNote: vi.fn(),
     onPickCandidate: vi.fn(),
     onRevert: vi.fn(),
@@ -89,14 +98,30 @@ describe("decisionQueueFilters", () => {
   it("hides New data until there is some or the user stands on it", () => {
     expect(
       decisionQueueFilters(
-        { pending: 2, verified: 1, rejected: 0, newData: 0, all: 3 },
+        {
+          pending: 2,
+          proposed: 0,
+          handback: 0,
+          verified: 1,
+          rejected: 0,
+          newData: 0,
+          all: 3,
+        },
         "pending",
       ).map((entry) => entry.value),
     ).toEqual(["pending", "verified", "rejected", "all"]);
 
     expect(
       decisionQueueFilters(
-        { pending: 2, verified: 1, rejected: 0, newData: 1, all: 3 },
+        {
+          pending: 2,
+          proposed: 0,
+          handback: 0,
+          verified: 1,
+          rejected: 0,
+          newData: 1,
+          all: 3,
+        },
         "pending",
       ).map((entry) => entry.value),
     ).toEqual(["pending", "verified", "rejected", "new_data", "all"]);
@@ -104,7 +129,15 @@ describe("decisionQueueFilters", () => {
 });
 
 describe("isReviewComplete", () => {
-  const done = { pending: 0, verified: 5, rejected: 1, newData: 0, all: 6 };
+  const done = {
+    pending: 0,
+    proposed: 0,
+    handback: 0,
+    verified: 5,
+    rejected: 1,
+    newData: 0,
+    all: 6,
+  };
 
   it("holds only on the pending queue with nothing left in it", () => {
     expect(isReviewComplete(done, "pending", "")).toBe(true);
@@ -121,7 +154,15 @@ describe("isReviewComplete", () => {
     );
     expect(
       isReviewComplete(
-        { pending: 0, verified: 0, rejected: 0, newData: 0, all: 0 },
+        {
+          pending: 0,
+          proposed: 0,
+          handback: 0,
+          verified: 0,
+          rejected: 0,
+          newData: 0,
+          all: 0,
+        },
         "pending",
         "",
       ),
@@ -133,6 +174,8 @@ describe("reviewProgress", () => {
   it("counts decided rows and draws a part per bucket, in order", () => {
     const progress = reviewProgress({
       pending: 112,
+      proposed: 0,
+      handback: 0,
       verified: 120,
       rejected: 4,
       newData: 0,
@@ -150,6 +193,8 @@ describe("reviewProgress", () => {
   it("draws rows with new data apart, out of the verified rows first, as not decided", () => {
     const progress = reviewProgress({
       pending: 1,
+      proposed: 0,
+      handback: 0,
       verified: 2,
       rejected: 3,
       newData: 4,
@@ -327,7 +372,15 @@ describe("TableReviewBar", () => {
   });
 
   it("swaps the per-row tools for a summary once every row is decided", () => {
-    const counts = { pending: 0, verified: 5, rejected: 1, newData: 0, all: 6 };
+    const counts = {
+      pending: 0,
+      proposed: 0,
+      handback: 0,
+      verified: 5,
+      rejected: 1,
+      newData: 0,
+      all: 6,
+    };
     const container = mount(
       <TableReviewBar
         {...barProps({
@@ -526,7 +579,15 @@ describe("TableReviewBar", () => {
   });
 
   it("shows the review-complete summary in the pane header too", () => {
-    const counts = { pending: 0, verified: 5, rejected: 1, newData: 0, all: 6 };
+    const counts = {
+      pending: 0,
+      proposed: 0,
+      handback: 0,
+      verified: 5,
+      rejected: 1,
+      newData: 0,
+      all: 6,
+    };
     const container = mount(
       <PaneSubHeaderPlacementContext.Provider value="header">
         <TableReviewBar
@@ -607,5 +668,287 @@ describe("TableReviewBar", () => {
     expect(container.textContent).toContain("Network offline");
     expect(container.textContent).toContain("OLD-1");
     expect(container.textContent).toContain("source row changed");
+  });
+});
+
+describe("agent proposals and handbacks in the review bar", () => {
+  const PROPOSAL_EVIDENCE = {
+    summary: "GeoNames match for the OCR reading",
+    confidence: 0.86,
+    sources: [
+      {
+        kind: "source_region",
+        label: "Scan p. 3",
+        page: 3,
+        region: { x: 1, y: 2, width: 30, height: 40 },
+        quote: "с. Городище",
+      },
+      { kind: "candidate", label: "GeoNames 12345", candidate_id: "geonames" },
+    ],
+  } as const;
+  const INSPECTION_CONTEXT = {
+    graph_id: "graph-1",
+    view_id: "view-1",
+    view_title: "Agent view",
+    active_pane_id: "pane-a",
+    panes: [
+      {
+        pane_id: "pane-a",
+        candidates: null,
+        filters: [],
+        selection: null,
+        viewport: null,
+      },
+    ],
+  } as const;
+
+  function proposedItem(
+    decision: Record<string, unknown> = {},
+  ): DecisionQueueItem {
+    return {
+      ...SAMPLE_ITEM,
+      decision: {
+        key: "G-17",
+        status: "proposed",
+        pickedCandidate: "geonames",
+        lon: 30.1,
+        lat: 54.2,
+        note: "agent note",
+        fieldOverrides: {},
+        basedOnHash: "h1",
+        evidence: PROPOSAL_EVIDENCE,
+        inspectionContext: INSPECTION_CONTEXT,
+        decidedBy: "agent",
+        decidedAt: "2026-12-01T00:00:00Z",
+        ...decision,
+      },
+    };
+  }
+
+  it("shows the Proposed and Handed back tabs only while there are some", () => {
+    const withBoth = {
+      pending: 1,
+      proposed: 2,
+      handback: 1,
+      verified: 3,
+      rejected: 0,
+      newData: 0,
+      all: 7,
+    };
+    expect(
+      decisionQueueFilters(withBoth, "pending").map((entry) => [
+        entry.value,
+        entry.label,
+      ]),
+    ).toEqual([
+      ["pending", "Pending"],
+      ["proposed", "Proposed"],
+      ["handback", "Handed back"],
+      ["verified", "Verified"],
+      ["rejected", "Rejected"],
+      ["all", "All"],
+    ]);
+    // Standing on a filter keeps its tab even when the count drops to zero.
+    expect(
+      decisionQueueFilters({ ...withBoth, proposed: 0 }, "proposed").map(
+        (entry) => entry.value,
+      ),
+    ).toContain("proposed");
+    // Zero counts hide the tabs.
+    expect(
+      decisionQueueFilters(
+        {
+          pending: 1,
+          proposed: 0,
+          handback: 0,
+          verified: 3,
+          rejected: 0,
+          newData: 0,
+          all: 4,
+        },
+        "pending",
+      ).map((entry) => entry.value),
+    ).toEqual(["pending", "verified", "rejected", "all"]);
+  });
+
+  it("is not complete while proposals or handbacks wait for a human", () => {
+    const base = {
+      pending: 0,
+      proposed: 0,
+      handback: 0,
+      verified: 5,
+      rejected: 1,
+      newData: 0,
+      all: 6,
+    };
+    expect(isReviewComplete(base, "pending", "")).toBe(true);
+    expect(isReviewComplete({ ...base, proposed: 1 }, "pending", "")).toBe(
+      false,
+    );
+    expect(isReviewComplete({ ...base, handback: 1 }, "pending", "")).toBe(
+      false,
+    );
+  });
+
+  it("draws proposals and handbacks as their own, undecided meter parts", () => {
+    const progress = reviewProgress({
+      pending: 2,
+      proposed: 3,
+      handback: 1,
+      verified: 4,
+      rejected: 1,
+      newData: 0,
+      all: 11,
+    });
+    expect(progress.decided).toBe(5);
+    expect(progress.parts).toEqual([
+      { part: "verified", count: 4 },
+      { part: "rejected", count: 1 },
+      { part: "proposed", count: 3 },
+      { part: "handback", count: 1 },
+      { part: "pending", count: 2 },
+    ]);
+  });
+
+  it("shows the evidence, handback, and reopen controls for a proposal", async () => {
+    const props = barProps({
+      counts: {
+        pending: 0,
+        proposed: 1,
+        handback: 0,
+        verified: 0,
+        rejected: 0,
+        newData: 0,
+        all: 1,
+      },
+      activeItem: proposedItem(),
+      onReopenInspection: vi.fn(),
+    });
+    const container = mount(<TableReviewBar {...props} />);
+
+    // Accept, not Approve, promotes a proposal.
+    expect(
+      container.querySelector("[data-decision-approve]")?.textContent,
+    ).toBe("Accept");
+    expect(container.querySelector("[data-proposal-evidence]")).not.toBeNull();
+    expect(container.querySelector("[data-decision-handback]")).not.toBeNull();
+    expect(
+      container.querySelector("[data-reopen-inspection]")?.textContent,
+    ).toContain("Inspect agent view");
+
+    // The evidence popover reads the proposal's badge, confidence, summary,
+    // sources, and note.
+    const evidenceTrigger = container.querySelector<HTMLElement>(
+      "[data-proposal-evidence]",
+    );
+    await React.act(async () => {
+      evidenceTrigger?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const popup = document.body.querySelector("[data-proposal-status]");
+    expect(popup?.textContent).toContain("Agent proposal");
+    expect(popup?.textContent).toContain("86% confidence");
+    expect(
+      document.body.querySelector("[data-proposal-summary]")?.textContent,
+    ).toBe("GeoNames match for the OCR reading");
+    const sources = document.body.querySelectorAll(
+      "[data-proposal-sources] li",
+    );
+    expect(sources).toHaveLength(2);
+    expect(sources[0]?.textContent).toContain("source region");
+    expect(sources[0]?.textContent).toContain("Scan p. 3");
+    expect(sources[0]?.textContent).toContain("p. 3");
+    expect(sources[0]?.textContent).toContain("с. Городище");
+    expect(sources[1]?.textContent).toContain("GeoNames 12345");
+    expect(sources[1]?.textContent).toContain("candidate geonames");
+    expect(
+      document.body.querySelector("[data-proposal-note]")?.textContent,
+    ).toBe("agent note");
+
+    // Reopen hands the recorded inspection context to the callback.
+    await React.act(async () => {
+      container.querySelector<HTMLElement>("[data-reopen-inspection]")?.click();
+    });
+    expect(props.onReopenInspection).toHaveBeenCalledWith(INSPECTION_CONTEXT);
+  });
+
+  it("hands the record back with the guidance note", async () => {
+    const props = barProps({ activeItem: proposedItem() });
+    const container = mount(<TableReviewBar {...props} />);
+    await React.act(async () => {
+      container.querySelector<HTMLElement>("[data-decision-handback]")?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const textarea = document.body.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Hand-back guidance for the agent']",
+    );
+    expect(textarea).not.toBeNull();
+    const submit = document.body.querySelector<HTMLButtonElement>(
+      "[data-decision-handback-submit]",
+    );
+    expect(submit?.disabled).toBe(true);
+    await React.act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLTextAreaElement.prototype,
+        "value",
+      )?.set;
+      setter?.call(textarea, "  re-check scan p. 4  ");
+      textarea?.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(submit?.disabled).toBe(false);
+    await React.act(async () => {
+      submit?.click();
+    });
+    expect(props.onHandBack).toHaveBeenCalledWith("re-check scan p. 4");
+  });
+
+  it("keeps the plain Approve label and hides the agent controls without a proposal", () => {
+    const container = mount(<TableReviewBar {...barProps()} />);
+    expect(
+      container.querySelector("[data-decision-approve]")?.textContent,
+    ).toBe("Approve");
+    expect(container.querySelector("[data-proposal-evidence]")).toBeNull();
+    expect(container.querySelector("[data-reopen-inspection]")).toBeNull();
+    // The handback control is there for any row in hand, but the evidence and
+    // reopen controls need agent state.
+    expect(container.querySelector("[data-decision-handback]")).not.toBeNull();
+  });
+
+  it("labels a handed-back record in the evidence popover", async () => {
+    const container = mount(
+      <TableReviewBar
+        {...barProps({
+          counts: {
+            pending: 0,
+            proposed: 0,
+            handback: 1,
+            verified: 0,
+            rejected: 0,
+            newData: 0,
+            all: 1,
+          },
+          activeItem: proposedItem({
+            status: "handback",
+            note: "fix the pin",
+            evidence: undefined,
+            inspectionContext: undefined,
+          }),
+        })}
+      />,
+    );
+    expect(
+      container.querySelector("[data-decision-approve]")?.textContent,
+    ).toBe("Approve");
+    await React.act(async () => {
+      container.querySelector<HTMLElement>("[data-proposal-evidence]")?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      document.body.querySelector("[data-proposal-status]")?.textContent,
+    ).toContain("Handed back");
+    expect(
+      document.body.querySelector("[data-proposal-note]")?.textContent,
+    ).toBe("fix the pin");
   });
 });

@@ -6,6 +6,11 @@
  * and runs the declared persist effect.
  */
 
+import type { components } from "@/lib/api/generated/grafy";
+
+/** One pane of a recorded View session, as `ViewSnapshot["panes"]` carries it. */
+export type ViewSessionPane = components["schemas"]["ViewSessionPane"];
+
 /** Column ids fixed by `table.apply_decisions@1`. */
 export const DECISION_KEY_COL = "record_key";
 export const DECISION_STATUS_COL = "decision_status";
@@ -17,6 +22,10 @@ export const DECISION_PATCH_COL = "field_overrides";
 export const DECISION_BASED_ON_COL = "based_on_hash";
 export const DECISION_BY_COL = "decided_by";
 export const DECISION_AT_COL = "decided_at";
+/** Optional JSON column carrying an agent proposal's evidence. */
+export const DECISION_EVIDENCE_COL = "evidence";
+/** Optional JSON column carrying the View session a proposal was made in. */
+export const DECISION_CONTEXT_COL = "inspection_context";
 
 const DECISION_COLUMNS = [
   { id: DECISION_KEY_COL, title: "Record key", value_type: "text" },
@@ -31,15 +40,85 @@ const DECISION_COLUMNS = [
   { id: DECISION_AT_COL, title: "Decided at", value_type: "text" },
 ] as const;
 
+/** The two optional JSON columns, added only when some row carries them. */
+const DECISION_EVIDENCE_COLUMN: DecisionTableColumn = {
+  id: DECISION_EVIDENCE_COL,
+  title: "Evidence",
+  value_type: "json",
+};
+const DECISION_CONTEXT_COLUMN: DecisionTableColumn = {
+  id: DECISION_CONTEXT_COL,
+  title: "Inspection context",
+  value_type: "json",
+};
+
 const DECISION_STATUSES = [
   "approved",
   "picked",
   "manual_pin",
   "edited",
   "rejected",
+  "proposed",
+  "handback",
 ] as const;
 
 export type DecisionStatus = (typeof DECISION_STATUSES)[number];
+
+/** Statuses a human has verified (gold). Agent hypotheses are not among them. */
+const VERIFIED_DECISION_STATUSES: ReadonlySet<string> = new Set([
+  "approved",
+  "picked",
+  "manual_pin",
+  "edited",
+]);
+
+export function isVerifiedDecisionStatus(
+  status: DecisionStatus | string,
+): boolean {
+  return VERIFIED_DECISION_STATUSES.has(status);
+}
+
+/** One piece of evidence an agent proposal points at. */
+export interface ProposalEvidenceSource {
+  readonly kind:
+    "source_region" | "candidate" | "table_row" | "artifact" | "external";
+  readonly label: string;
+  readonly artifact_id?: string | null;
+  readonly content_hash?: string | null;
+  readonly page?: number | null;
+  readonly region?: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  } | null;
+  readonly candidate_id?: string | null;
+  readonly row_index?: number | null;
+  readonly url?: string | null;
+  readonly quote?: string | null;
+}
+
+/** Why an agent proposed this decision, as the agent recorded it. */
+export interface ProposalEvidence {
+  readonly summary: string;
+  readonly confidence?: number | null;
+  readonly sources?: readonly ProposalEvidenceSource[];
+}
+
+/**
+ * The View session a proposal was made in: enough to reopen the exact
+ * panes, selection, filters, and viewports locally, without live tools.
+ */
+export interface InspectionContext {
+  readonly graph_id: string;
+  readonly view_id: string;
+  readonly view_version?: string | null;
+  readonly view_title?: string | null;
+  readonly active_pane_id?: string | null;
+  readonly captured_at?: string | null;
+  /** Exactly `ViewSnapshot["panes"]`, so a snapshot can be rebuilt as-is. */
+  readonly panes: readonly ViewSessionPane[];
+}
 
 export interface RecordDecision {
   readonly key: string;
@@ -50,6 +129,10 @@ export interface RecordDecision {
   readonly note: string | null;
   readonly fieldOverrides: Readonly<Record<string, unknown>>;
   readonly basedOnHash: string;
+  /** An agent proposal's evidence, when `status` is `proposed`/`handback`. */
+  readonly evidence?: ProposalEvidence | null;
+  /** The View session the decision was made in, when it was captured. */
+  readonly inspectionContext?: InspectionContext | null;
   readonly decidedBy: string | null;
   readonly decidedAt: string;
 }
@@ -63,6 +146,8 @@ export interface RecordDraft {
   readonly note: string | null;
   readonly fieldOverrides: Readonly<Record<string, unknown>>;
   readonly basedOnHash: string;
+  readonly evidence?: ProposalEvidence | null;
+  readonly inspectionContext?: InspectionContext | null;
   readonly dirty: boolean;
 }
 
@@ -124,6 +209,13 @@ export type SharedEditAction =
   | {
       readonly type: "reject";
       readonly key: string;
+      readonly basedOnHash: string;
+    }
+  | {
+      /** Hands the record back to the agent with guidance in `note`. */
+      readonly type: "hand_back";
+      readonly key: string;
+      readonly note: string;
       readonly basedOnHash: string;
     }
   | {
@@ -386,6 +478,8 @@ function toDecision(
     note: draft.note,
     fieldOverrides: draft.fieldOverrides,
     basedOnHash: draft.basedOnHash,
+    evidence: draft.evidence ?? null,
+    inspectionContext: draft.inspectionContext ?? null,
     decidedBy: previous?.decidedBy ?? null,
     decidedAt: previous?.decidedAt ?? "",
   };
@@ -435,6 +529,8 @@ function seedDraft(
       lat: committed.lat,
       note: committed.note,
       fieldOverrides: copyOverrides(committed.fieldOverrides),
+      evidence: committed.evidence ?? null,
+      inspectionContext: committed.inspectionContext ?? null,
       basedOnHash,
       dirty: true,
     };
@@ -447,6 +543,8 @@ function seedDraft(
     lat: null,
     note: null,
     fieldOverrides: {},
+    evidence: null,
+    inspectionContext: null,
     basedOnHash,
     dirty: true,
   };
@@ -601,12 +699,38 @@ function jsonOverrides(
   return Object.fromEntries(Object.entries(canonical));
 }
 
+/** A JSON column cell: the canonical plain object, or null. */
+function jsonCell(value: unknown): Record<string, unknown> | null {
+  const canonical = canonicalize(value);
+  if (
+    typeof canonical !== "object" ||
+    canonical === null ||
+    Array.isArray(canonical)
+  ) {
+    return null;
+  }
+  return Object.fromEntries(Object.entries(canonical));
+}
+
 export function decisionsToTablePayload(
   decisions: Readonly<Record<string, RecordDecision>>,
 ): DecisionTablePayload {
-  const rows = Object.values(decisions)
-    .sort((left, right) => compareText(left.key, right.key))
-    .map((decision) => ({
+  const list = Object.values(decisions).sort((left, right) =>
+    compareText(left.key, right.key),
+  );
+  // The two proposal columns exist only when some row carries them, so a
+  // purely human decisions table keeps its ten fixed columns.
+  const withEvidence = list.some((decision) => decision.evidence != null);
+  const withContext = list.some(
+    (decision) => decision.inspectionContext != null,
+  );
+  const columns: DecisionTableColumn[] = DECISION_COLUMNS.map((column) => ({
+    ...column,
+  }));
+  if (withEvidence) columns.push({ ...DECISION_EVIDENCE_COLUMN });
+  if (withContext) columns.push({ ...DECISION_CONTEXT_COLUMN });
+  const rows = list.map((decision) => {
+    const row: Record<string, unknown> = {
       [DECISION_KEY_COL]: decision.key,
       [DECISION_STATUS_COL]: decision.status,
       [DECISION_CANDIDATE_COL]: decision.pickedCandidate,
@@ -617,14 +741,153 @@ export function decisionsToTablePayload(
       [DECISION_BASED_ON_COL]: decision.basedOnHash,
       [DECISION_BY_COL]: decision.decidedBy,
       [DECISION_AT_COL]: decision.decidedAt,
-    }));
-  return { columns: DECISION_COLUMNS.map((column) => ({ ...column })), rows };
+    };
+    if (withEvidence) row[DECISION_EVIDENCE_COL] = jsonCell(decision.evidence);
+    if (withContext)
+      row[DECISION_CONTEXT_COL] = jsonCell(decision.inspectionContext);
+    return row;
+  });
+  return { columns, rows };
 }
 
 function unknownRecord(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return null;
   return Object.fromEntries(Object.entries(value));
+}
+
+/** A JSON column cell read from a string or an object. */
+function jsonRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value === "string") {
+    try {
+      return jsonRecord(JSON.parse(value) as unknown);
+    } catch {
+      return null;
+    }
+  }
+  return unknownRecord(value);
+}
+
+const EVIDENCE_SOURCE_KINDS: ReadonlySet<string> = new Set([
+  "source_region",
+  "candidate",
+  "table_row",
+  "artifact",
+  "external",
+]);
+
+function optionalText(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function optionalNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function evidenceRegionFrom(
+  value: unknown,
+): ProposalEvidenceSource["region"] | null {
+  const body = unknownRecord(value);
+  if (!body) return null;
+  const x = optionalNumber(body.x);
+  const y = optionalNumber(body.y);
+  const width = optionalNumber(body.width);
+  const height = optionalNumber(body.height);
+  if (x === null || y === null || width === null || height === null) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
+function evidenceSourceFrom(value: unknown): ProposalEvidenceSource | null {
+  const body = unknownRecord(value);
+  if (!body) return null;
+  const kind = body.kind;
+  if (typeof kind !== "string" || !EVIDENCE_SOURCE_KINDS.has(kind)) return null;
+  if (typeof body.label !== "string") return null;
+  // Absent optional fields stay absent, so a parsed source equals the one
+  // that was written.
+  const artifactId = optionalText(body.artifact_id);
+  const contentHash = optionalText(body.content_hash);
+  const page = optionalNumber(body.page);
+  const region = evidenceRegionFrom(body.region);
+  const candidateId = optionalText(body.candidate_id);
+  const rowIndex = optionalNumber(body.row_index);
+  const url = optionalText(body.url);
+  const quote = optionalText(body.quote);
+  return {
+    kind: kind as ProposalEvidenceSource["kind"],
+    label: body.label,
+    ...(artifactId !== null ? { artifact_id: artifactId } : {}),
+    ...(contentHash !== null ? { content_hash: contentHash } : {}),
+    ...(page !== null ? { page } : {}),
+    ...(region !== null ? { region } : {}),
+    ...(candidateId !== null ? { candidate_id: candidateId } : {}),
+    ...(rowIndex !== null ? { row_index: rowIndex } : {}),
+    ...(url !== null ? { url } : {}),
+    ...(quote !== null ? { quote } : {}),
+  };
+}
+
+/** Parse the optional `evidence` column; anything else is no evidence. */
+function proposalEvidenceFrom(value: unknown): ProposalEvidence | null {
+  const body = jsonRecord(value);
+  if (!body) return null;
+  if (typeof body.summary !== "string" || body.summary.trim() === "") {
+    return null;
+  }
+  let sources: ProposalEvidenceSource[] | undefined;
+  if (body.sources !== undefined && body.sources !== null) {
+    if (!Array.isArray(body.sources)) return null;
+    sources = [];
+    for (const raw of body.sources) {
+      const source = evidenceSourceFrom(raw);
+      if (!source) return null;
+      sources.push(source);
+    }
+  }
+  const confidence = optionalNumber(body.confidence);
+  return {
+    summary: body.summary,
+    ...(confidence !== null ? { confidence } : {}),
+    ...(sources !== undefined ? { sources } : {}),
+  };
+}
+
+/** Parse the optional `inspection_context` column safely. */
+function inspectionContextFrom(value: unknown): InspectionContext | null {
+  const body = jsonRecord(value);
+  if (!body) return null;
+  const graphId = body.graph_id;
+  const viewId = body.view_id;
+  if (
+    typeof graphId !== "string" ||
+    graphId === "" ||
+    typeof viewId !== "string" ||
+    viewId === ""
+  ) {
+    return null;
+  }
+  if (!Array.isArray(body.panes)) return null;
+  const panes: ViewSessionPane[] = [];
+  for (const raw of body.panes) {
+    // Each pane is kept as recorded; only its shape is checked here.
+    if (!unknownRecord(raw)) return null;
+    panes.push(raw as unknown as ViewSessionPane);
+  }
+  const viewVersion = optionalText(body.view_version);
+  const viewTitle = optionalText(body.view_title);
+  const activePaneId = optionalText(body.active_pane_id);
+  const capturedAt = optionalText(body.captured_at);
+  return {
+    graph_id: graphId,
+    view_id: viewId,
+    ...(viewVersion !== null ? { view_version: viewVersion } : {}),
+    ...(viewTitle !== null ? { view_title: viewTitle } : {}),
+    ...(activePaneId !== null ? { active_pane_id: activePaneId } : {}),
+    ...(capturedAt !== null ? { captured_at: capturedAt } : {}),
+    panes,
+  };
 }
 
 export function decisionsFromTablePayload(
@@ -653,6 +916,8 @@ export function decisionsFromTablePayload(
         typeof row[DECISION_BASED_ON_COL] === "string"
           ? row[DECISION_BASED_ON_COL]
           : "",
+      evidence: proposalEvidenceFrom(row[DECISION_EVIDENCE_COL]),
+      inspectionContext: inspectionContextFrom(row[DECISION_CONTEXT_COL]),
       decidedBy: textOrNull(row[DECISION_BY_COL]),
       decidedAt:
         typeof row[DECISION_AT_COL] === "string" ? row[DECISION_AT_COL] : "",
@@ -751,6 +1016,22 @@ export function reduceSharedEdit(
         basedOnHash: action.basedOnHash,
         dirty: true,
       });
+    case "hand_back": {
+      const seeded = seedDraft(
+        state,
+        action.key,
+        action.basedOnHash,
+        "handback",
+      );
+      const trimmed = action.note.trim();
+      return withDraft(state, {
+        ...seeded,
+        status: "handback",
+        note: trimmed !== "" ? trimmed : (seeded.note ?? null),
+        basedOnHash: action.basedOnHash,
+        dirty: true,
+      });
+    }
     case "approve_current":
       return withDraft(state, {
         ...seedDraft(state, action.key, action.basedOnHash, "approved"),
@@ -812,6 +1093,8 @@ export function reduceSharedEdit(
         lat: current.lat,
         note: current.note,
         fieldOverrides: copyOverrides(current.fieldOverrides),
+        evidence: current.evidence ?? null,
+        inspectionContext: current.inspectionContext ?? null,
         basedOnHash: action.basedOnHash,
         dirty: true,
       });

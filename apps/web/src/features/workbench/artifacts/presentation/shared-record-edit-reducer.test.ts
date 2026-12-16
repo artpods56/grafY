@@ -7,6 +7,8 @@ import {
   DECISION_BASED_ON_COL,
   DECISION_BY_COL,
   DECISION_CANDIDATE_COL,
+  DECISION_CONTEXT_COL,
+  DECISION_EVIDENCE_COL,
   DECISION_KEY_COL,
   DECISION_LAT_COL,
   DECISION_LON_COL,
@@ -19,8 +21,11 @@ import {
   decisionsToTablePayload,
   dirtyDecisionKeys,
   effectiveDecisionForKey,
+  isVerifiedDecisionStatus,
   reduceSharedEdit,
   sameDecision,
+  type InspectionContext,
+  type ProposalEvidence,
   type RecordDecision,
   type SharedEditAction,
   type SharedEditState,
@@ -37,11 +42,47 @@ function decision(
     note: null,
     fieldOverrides: {},
     basedOnHash: "hash-1",
+    evidence: null,
+    inspectionContext: null,
     decidedBy: "ada",
     decidedAt: "2026-01-01T00:00:00Z",
     ...overrides,
   };
 }
+
+const SAMPLE_EVIDENCE: ProposalEvidence = {
+  summary: "GeoNames match for the OCR reading",
+  confidence: 0.86,
+  sources: [
+    {
+      kind: "source_region",
+      label: "Scan p. 3",
+      page: 3,
+      region: { x: 10, y: 20, width: 100, height: 40 },
+      quote: "с. Городище",
+    },
+    { kind: "candidate", label: "GeoNames 12345", candidate_id: "geonames" },
+    { kind: "external", label: "OpenStreetMap", url: "https://osm.org/12345" },
+  ],
+};
+
+const SAMPLE_CONTEXT: InspectionContext = {
+  graph_id: "graph-1",
+  view_id: "view-1",
+  view_version: "3",
+  view_title: "Historical sources",
+  active_pane_id: "pane-a",
+  captured_at: "2026-12-01T00:00:00Z",
+  panes: [
+    {
+      pane_id: "pane-a",
+      candidates: null,
+      filters: [],
+      selection: null,
+      viewport: null,
+    },
+  ],
+};
 
 function apply(state: SharedEditState, action: SharedEditAction) {
   return runEffectReducer(reduceSharedEdit, state, action);
@@ -521,5 +562,273 @@ describe("reduceSharedEdit", () => {
     expect(failed.state.saving).toBe(false);
     expect(failed.state.saveError).toBe("The room rejected the save.");
     expect(failed.state.drafts["12"]?.dirty).toBe(true);
+  });
+});
+
+describe("isVerifiedDecisionStatus", () => {
+  it("holds only for the human-verified statuses", () => {
+    for (const status of [
+      "approved",
+      "picked",
+      "manual_pin",
+      "edited",
+    ] as const) {
+      expect(isVerifiedDecisionStatus(status)).toBe(true);
+    }
+    expect(isVerifiedDecisionStatus("rejected")).toBe(false);
+    expect(isVerifiedDecisionStatus("proposed")).toBe(false);
+    expect(isVerifiedDecisionStatus("handback")).toBe(false);
+  });
+});
+
+describe("proposal wire format", () => {
+  it("keeps the ten fixed columns when no row carries evidence or context", () => {
+    const payload = decisionsToTablePayload({
+      a: decision({ key: "a" }),
+      b: decision({ key: "b", status: "rejected" }),
+    });
+    expect(payload.columns.map((column) => column.id)).toEqual([
+      DECISION_KEY_COL,
+      DECISION_STATUS_COL,
+      DECISION_CANDIDATE_COL,
+      DECISION_LON_COL,
+      DECISION_LAT_COL,
+      DECISION_NOTE_COL,
+      DECISION_PATCH_COL,
+      DECISION_BASED_ON_COL,
+      DECISION_BY_COL,
+      DECISION_AT_COL,
+    ]);
+    for (const row of payload.rows) {
+      expect(row).not.toHaveProperty(DECISION_EVIDENCE_COL);
+      expect(row).not.toHaveProperty(DECISION_CONTEXT_COL);
+    }
+    expect(decisionsFromTablePayload(payload)).toEqual({
+      a: decision({ key: "a" }),
+      b: decision({ key: "b", status: "rejected" }),
+    });
+  });
+
+  it("round-trips the two optional JSON columns on a twelve-column table", () => {
+    const proposed = decision({
+      key: "a",
+      status: "proposed",
+      pickedCandidate: "geonames",
+      lon: 30.1,
+      lat: 54.2,
+      note: "agent note",
+      evidence: SAMPLE_EVIDENCE,
+      inspectionContext: SAMPLE_CONTEXT,
+      decidedBy: "agent",
+    });
+    const payload = decisionsToTablePayload({ a: proposed });
+    expect(payload.columns.map((column) => column.id)).toEqual([
+      DECISION_KEY_COL,
+      DECISION_STATUS_COL,
+      DECISION_CANDIDATE_COL,
+      DECISION_LON_COL,
+      DECISION_LAT_COL,
+      DECISION_NOTE_COL,
+      DECISION_PATCH_COL,
+      DECISION_BASED_ON_COL,
+      DECISION_BY_COL,
+      DECISION_AT_COL,
+      DECISION_EVIDENCE_COL,
+      DECISION_CONTEXT_COL,
+    ]);
+    expect(payload.columns[10]).toMatchObject({
+      id: "evidence",
+      value_type: "json",
+    });
+    expect(payload.columns[11]).toMatchObject({
+      id: "inspection_context",
+      value_type: "json",
+    });
+    const [row] = payload.rows;
+    expect(row?.[DECISION_STATUS_COL]).toBe("proposed");
+    expect(row?.[DECISION_EVIDENCE_COL]).toEqual(SAMPLE_EVIDENCE);
+    expect(row?.[DECISION_CONTEXT_COL]).toEqual(SAMPLE_CONTEXT);
+    expect(decisionsFromTablePayload(payload)).toEqual({ a: proposed });
+  });
+
+  it("reads the optional columns from JSON strings and ignores malformed ones", () => {
+    const parsed = decisionsFromTablePayload({
+      rows: [
+        {
+          [DECISION_KEY_COL]: "a",
+          [DECISION_STATUS_COL]: "handback",
+          [DECISION_EVIDENCE_COL]: JSON.stringify(SAMPLE_EVIDENCE),
+          [DECISION_CONTEXT_COL]: JSON.stringify(SAMPLE_CONTEXT),
+        },
+        {
+          [DECISION_KEY_COL]: "b",
+          [DECISION_STATUS_COL]: "proposed",
+          [DECISION_EVIDENCE_COL]: "{not json",
+          [DECISION_CONTEXT_COL]: { graph_id: "g" },
+        },
+        {
+          [DECISION_KEY_COL]: "c",
+          [DECISION_STATUS_COL]: "proposed",
+          [DECISION_EVIDENCE_COL]: { summary: "  " },
+        },
+      ],
+    });
+    expect(parsed.a).toMatchObject({
+      status: "handback",
+      evidence: SAMPLE_EVIDENCE,
+      inspectionContext: SAMPLE_CONTEXT,
+    });
+    // Malformed evidence/context read as null, and the row still parses.
+    expect(parsed.b?.status).toBe("proposed");
+    expect(parsed.b?.evidence).toBeNull();
+    expect(parsed.b?.inspectionContext).toBeNull();
+    expect(parsed.c?.evidence).toBeNull();
+  });
+});
+
+describe("proposed and handback decisions", () => {
+  function proposedState(): SharedEditState {
+    return {
+      ...INITIAL_SHARED_EDIT_STATE,
+      committed: {
+        "12": decision({
+          key: "12",
+          status: "proposed",
+          pickedCandidate: "geonames",
+          lon: 30.1,
+          lat: 54.2,
+          note: "agent note",
+          evidence: SAMPLE_EVIDENCE,
+          inspectionContext: SAMPLE_CONTEXT,
+          decidedBy: "agent",
+        }),
+      },
+    };
+  }
+
+  it("approve_current promotes a proposal to approved and preserves evidence and context", () => {
+    const state = apply(proposedState(), {
+      type: "approve_current",
+      key: "12",
+      basedOnHash: HASH,
+    }).state;
+    expect(effectiveDecisionForKey(state, "12")).toMatchObject({
+      status: "approved",
+      pickedCandidate: "geonames",
+      evidence: SAMPLE_EVIDENCE,
+      inspectionContext: SAMPLE_CONTEXT,
+    });
+  });
+
+  it("correcting a proposal with edit_field, set_pin or pick_candidate keeps its evidence", () => {
+    for (const action of [
+      {
+        type: "edit_field",
+        key: "12",
+        columnId: "name",
+        value: "Mohylew",
+        basedOnHash: HASH,
+      },
+      { type: "set_pin", key: "12", lon: 31, lat: 55, basedOnHash: HASH },
+      {
+        type: "pick_candidate",
+        key: "12",
+        candidateId: "osm",
+        lon: 32,
+        lat: 56,
+        basedOnHash: HASH,
+      },
+      { type: "set_note", key: "12", note: "human note", basedOnHash: HASH },
+      { type: "reject", key: "12", basedOnHash: HASH },
+    ] as const) {
+      const state = apply(proposedState(), action).state;
+      const next = effectiveDecisionForKey(state, "12");
+      expect(next?.evidence).toEqual(SAMPLE_EVIDENCE);
+      expect(next?.inspectionContext).toEqual(SAMPLE_CONTEXT);
+    }
+    const edited = apply(proposedState(), {
+      type: "edit_field",
+      key: "12",
+      columnId: "name",
+      value: "Mohylew",
+      basedOnHash: HASH,
+    }).state;
+    expect(effectiveDecisionForKey(edited, "12")).toMatchObject({
+      status: "edited",
+      fieldOverrides: { name: "Mohylew" },
+    });
+    const rejected = apply(proposedState(), {
+      type: "reject",
+      key: "12",
+      basedOnHash: HASH,
+    }).state;
+    expect(effectiveDecisionForKey(rejected, "12")?.status).toBe("rejected");
+  });
+
+  it("hand_back transitions to handback with the trimmed guidance note", () => {
+    const state = apply(proposedState(), {
+      type: "hand_back",
+      key: "12",
+      note: "  re-check the scan, p. 4  ",
+      basedOnHash: HASH,
+    }).state;
+    const next = effectiveDecisionForKey(state, "12");
+    expect(next).toMatchObject({
+      status: "handback",
+      note: "re-check the scan, p. 4",
+      evidence: SAMPLE_EVIDENCE,
+      inspectionContext: SAMPLE_CONTEXT,
+    });
+    expect(dirtyDecisionKeys(state)).toEqual(["12"]);
+  });
+
+  it("hand_back with a blank note keeps the record's existing note", () => {
+    const state = apply(proposedState(), {
+      type: "hand_back",
+      key: "12",
+      note: "   ",
+      basedOnHash: HASH,
+    }).state;
+    expect(effectiveDecisionForKey(state, "12")).toMatchObject({
+      status: "handback",
+      note: "agent note",
+    });
+  });
+
+  it("hand_back from no decision seeds a fresh handback draft", () => {
+    const state = apply(INITIAL_SHARED_EDIT_STATE, {
+      type: "hand_back",
+      key: "9",
+      note: "try again",
+      basedOnHash: HASH,
+    }).state;
+    expect(effectiveDecisionForKey(state, "9")).toMatchObject({
+      status: "handback",
+      note: "try again",
+      evidence: null,
+      inspectionContext: null,
+    });
+  });
+
+  it("a persisted proposal round-trips through the twelve-column payload", () => {
+    const state = apply(proposedState(), {
+      type: "hand_back",
+      key: "12",
+      note: "fix",
+      basedOnHash: HASH,
+    }).state;
+    const requested = apply(state, { type: "commit_requested" });
+    const decisions = requested.effects[0]?.decisions;
+    expect(decisions?.["12"]).toMatchObject({
+      status: "handback",
+      note: "fix",
+      evidence: SAMPLE_EVIDENCE,
+      inspectionContext: SAMPLE_CONTEXT,
+    });
+    const payload = decisionsToTablePayload(
+      requested.effects[0]?.decisions ?? {},
+    );
+    expect(payload.columns).toHaveLength(12);
+    expect(decisionsFromTablePayload(payload)["12"]).toEqual(decisions?.["12"]);
   });
 });

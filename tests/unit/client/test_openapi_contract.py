@@ -11,6 +11,7 @@ from grafy_client import (
     AgentConversationEvents,
     AgentModel,
     AgentTurn,
+    ProposeReviewDecisionsResponse,
     CatalogConversion,
     CatalogConversionKey,
     CatalogNode,
@@ -27,6 +28,9 @@ from grafy_client import (
     GeoFeatureMatch,
     GeoRender,
     ImageInfo,
+    ReviewDecisionsResponse,
+    ReviewHandbackResponse,
+    ReviewProposalItem,
     SourceInfo,
     ViewSession,
     InstanceKey,
@@ -160,6 +164,7 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
     sessions = base + "/{project_id}/view-sessions"
     session = sessions + "/{session_id}"
     artifacts = "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}"
+    reviews = base + "/{project_id}/graphs/{graph_id}/reviews/{node_id}"
     secrets_base = (
         base + "/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}"
     )
@@ -266,6 +271,27 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
             "ViewSessionResponse",
         ),
         (session, "delete", None, "204", None),
+        (
+            reviews + "/decisions",
+            "get",
+            None,
+            "200",
+            "ReviewDecisionsResponse",
+        ),
+        (
+            reviews + "/proposals",
+            "post",
+            ("application/json", "ProposeReviewDecisionsRequest"),
+            "200",
+            "ProposeReviewDecisionsResponse",
+        ),
+        (
+            reviews + "/decisions/handback",
+            "post",
+            ("application/json", "ReviewHandbackRequest"),
+            "200",
+            "ReviewHandbackResponse",
+        ),
         (artifacts + "/source/info", "get", None, "200", "SourceInfoResponse"),
         (artifacts + "/geo/render", "get", None, "200", "GeoRenderResponse"),
         (
@@ -619,6 +645,14 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         (TableCellValue, "TableCellResponse", frozenset()),
         (ImageInfo, "ImageInfoResponse", frozenset({"bounds_wgs84"})),
         (ViewSession, "ViewSessionResponse", frozenset()),
+        (ReviewDecisionsResponse, "ReviewDecisionsResponse", frozenset()),
+        (ReviewProposalItem, "ReviewProposalItem", frozenset()),
+        (
+            ProposeReviewDecisionsResponse,
+            "ProposeReviewDecisionsResponse",
+            frozenset(),
+        ),
+        (ReviewHandbackResponse, "ReviewHandbackResponse", frozenset()),
         (SourceInfo, "SourceInfoResponse", frozenset({"bounds_wgs84"})),
         (AgentConversation, "AgentConversationResponse", frozenset()),
         (AgentConversationEvent, "AgentConversationEventResponse", frozenset()),
@@ -723,9 +757,7 @@ def test_render_routes_answer_a_png_the_bearer_may_look_at() -> None:
         json.loads((repo_root / "apps/web/openapi/grafy.json").read_text()),
     )
     paths = cast(dict[str, dict[str, object]], schema["paths"])
-    graph_base = (
-        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}"
-    )
+    graph_base = "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}"
     for path in (
         graph_base + "/render",
         graph_base + "/views/{view_id}/render",

@@ -9,6 +9,7 @@ from grafy_core.application.projects import ProjectService
 from grafy_api.app_state import get_resources
 from grafy_api.realtime.hub import ProjectRoomHub
 from grafy_api.renders.service import HeadlessRenderService
+from grafy_api.reviews.service import ReviewService
 
 
 def project_service(request: Request) -> ProjectService:
@@ -31,6 +32,10 @@ def render_service(request: Request) -> HeadlessRenderService:
     return get_resources(request.app).workbench.renders
 
 
+def review_service(request: Request) -> ReviewService:
+    return get_resources(request.app).workbench.reviews
+
+
 ProjectDependency = Annotated[ProjectService, Depends(project_service)]
 
 CollaborationDependency = Annotated[
@@ -44,6 +49,8 @@ ProjectRoomHubDependency = Annotated[ProjectRoomHub, Depends(project_room_hub)]
 
 RenderServiceDependency = Annotated[HeadlessRenderService, Depends(render_service)]
 
+ReviewServiceDependency = Annotated[ReviewService, Depends(review_service)]
+
 
 __all__ = [
     "CollaborationDependency",
@@ -51,9 +58,11 @@ __all__ = [
     "ProjectDependency",
     "ProjectRoomHubDependency",
     "RenderServiceDependency",
+    "ReviewServiceDependency",
     "collaboration_service",
     "output_check_service",
     "project_room_hub",
     "project_service",
     "render_service",
+    "review_service",
 ]
