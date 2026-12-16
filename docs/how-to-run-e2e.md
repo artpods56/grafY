@@ -17,6 +17,10 @@ configures a model, a provider login, an API key, or an agent step:
 
 | File | What it covers |
 | --- | --- |
+| `mcp-presence.e2e.ts` | Observe a token-backed edit and follow the agent on the canvas. |
+| `mcp-views.e2e.ts` | Follow selection changes, take over locally and close the session. |
+| `mcp-renders.e2e.ts` | Compare server-rendered images with Workbench state. |
+| `mcp-reviews.e2e.ts` | Read 50 distinct crops from a synthetic sheet, file proposals, reopen a crop after session close, then accept, correct, reject and hand back records. |
 | `core-flow.e2e.ts` | Sign in through the SSO button, create and save a Project, add a Text input, run after a live edit, open Review of the output. |
 | `projects-lifecycle.e2e.ts` | Rename, file into a folder, star, duplicate, archive and restore, and delete a Project on the Projects page. |
 | `team-members.e2e.ts` | Create a Team, invite a second person, cancel, invite again, accept as viewer, promote to editor, remove; the server's answer is checked after each state. |
@@ -120,3 +124,14 @@ Scans run axe with the WCAG 2.0/2.1 A and AA tags. A violation fails the test
 unless `tests/fixtures/a11y-exceptions.ts` lists it with a rule, a selector and a
 reason. Keep that list short and dated by cause: delete an entry when its cause
 is fixed. A TIFF scan needs the tiler and MinIO, which this stack does not start.
+
+
+## Run the historian workflow
+
+```sh
+bun run --cwd apps/web test:e2e tests/mcp-presence.e2e.ts tests/mcp-views.e2e.ts tests/mcp-renders.e2e.ts tests/mcp-reviews.e2e.ts
+```
+
+The client uses a disposable token. The known labels and coordinates test
+image transport, provenance and human review. They do not measure OCR accuracy
+or the quality of a model's historical identifications.

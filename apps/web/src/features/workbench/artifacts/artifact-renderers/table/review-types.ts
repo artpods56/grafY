@@ -3,7 +3,8 @@ import type * as React from "react";
 import type { PaneMenuItem } from "../../presentation/chrome-types";
 import type { ReviewColumnContext } from "./column-order";
 
-export type TableReviewRowStatus = "pending" | "verified" | "rejected" | "auto";
+export type TableReviewRowStatus =
+  "pending" | "proposed" | "handback" | "verified" | "rejected" | "auto";
 
 export interface TableReviewRowOverlay {
   readonly key: string;

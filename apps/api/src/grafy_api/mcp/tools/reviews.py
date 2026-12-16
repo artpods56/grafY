@@ -48,8 +48,10 @@ async def propose_review_decisions(
     confidence 0..1, sources pointing at page regions, candidates, table rows or
     URLs) and the inspection context (your view session's panes) so the human can
     reproduce what you saw. Proposals stay status proposed until a person
-    verifies them; pass the based_on_hash you read to fail instead of overwriting
-    a newer decision. With session_id the proposals also ride that view session."""
+    verifies them. Human decisions block new proposals until handed back.
+    Omit based_on_hash to capture the current source rows for drift detection.
+    With session_id, proposals without their own inspection_context use the
+    session's current panes."""
     async with grafy() as (client, workspace_id):
         return dump(
             await client.reviews.propose(

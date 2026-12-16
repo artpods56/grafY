@@ -297,6 +297,7 @@ export const shell = {
     other: "{count} others in this project: {names}",
   },
   "project.presence.list.title": "In this project",
+  "project.presence.clearInspection": "Clear inspection",
   "project.presence.takeover": "Take over",
   "project.presence.view": "Viewing {title}",
   "project.presence.inspecting": "Inspecting a view",

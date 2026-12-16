@@ -135,6 +135,9 @@ test("a historian can open an agent's research View without losing the canvas", 
     await agent.call("close_view_session", address);
     await expect(selected).toContainText("Krakowiec");
     await app.screenshot("agent-takeover");
+    const clear = screen.getByRole("button", { name: "Clear inspection" });
+    await clear.click();
+    await expect(clear).toHaveCount(0);
     await browser.locator("[data-view-canvas]").click();
     await agent.call("delete_view", {
       ...graph,

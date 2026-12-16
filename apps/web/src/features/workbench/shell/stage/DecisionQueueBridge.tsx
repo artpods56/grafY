@@ -668,13 +668,11 @@ function foundCandidate(row: PlaceCandidateRow): FoundCandidate | null {
 
 function reviewRowStatus(item: DecisionQueueItem): TableReviewRowStatus {
   if (item.decision?.status === "rejected") return "rejected";
-  // A proposal or a handback still waits for a human, so the row reads as
-  // undecided even though the agent stated a hypothesis.
   if (
     item.decision?.status === "proposed" ||
     item.decision?.status === "handback"
   ) {
-    return "pending";
+    return item.decision.status;
   }
   if (item.decision) return "verified";
   if (item.autoResolved) return "auto";

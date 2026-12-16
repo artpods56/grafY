@@ -32,6 +32,7 @@ from grafy_core.domain.graph_documents import (
     GraphPresentationBindingMapping,
     GraphPresentationDocument,
     GraphPresentationLink,
+    GraphPresentationView,
     GraphPresentationViewer,
     GraphProjection,
 )
@@ -154,6 +155,7 @@ class GraphBuilder:
         # pack), canvas annotations and Agents.
         self._opaque_nodes: dict[str, GraphNode] = {}
         self._node_order: list[str] = []
+        self._views: tuple[GraphPresentationView, ...] = ()
         self._annotations: list[GraphPresentationAnnotation] = []
         self._agents: list[GraphAgent] = []
 
@@ -204,6 +206,7 @@ class GraphBuilder:
         builder._cards = list(document.presentation.viewers)
         builder._card_links = list(document.presentation.links)
         builder._card_bindings = list(document.presentation.bindings)
+        builder._views = document.presentation.views
         builder._annotations = list(document.presentation.annotations)
         builder._agents = list(document.agents)
         return builder
@@ -1011,6 +1014,7 @@ class GraphBuilder:
                     links=tuple(self._card_links),
                     bindings=tuple(self._card_bindings),
                     annotations=tuple(self._annotations),
+                    views=self._views,
                 ),
             )
         except ValidationError as exc:

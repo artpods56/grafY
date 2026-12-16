@@ -158,6 +158,23 @@ def _presentation(stage: Stage, project_id: str, token: str) -> dict[str, Any]:
     return cast(dict[str, Any], graph["document"]["presentation"])
 
 
+def test_adding_a_card_preserves_existing_views(tmp_path: Path) -> None:
+    with stage_for(tmp_path, "mcp-view-card.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        address = {"project_id": project_id, "graph_id": "main"}
+        card_id = _card_id(stage, project_id, token)
+        stage.ok("save_view", {**address, "view": _spec(card_id)}, token=token)
+        before = _presentation(stage, project_id, token)["views"]
+        assert len(before) == 1
+        stage.ok(
+            "add_card",
+            {**address, "follows": {"node": "two", "port": "value"}},
+            token=token,
+        )
+        assert _presentation(stage, project_id, token)["views"] == before
+
+
 def test_an_agent_builds_a_view_calls_its_tool_reads_candidates_and_removes_it(
     tmp_path: Path,
 ) -> None:

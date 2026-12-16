@@ -423,6 +423,10 @@ export const s = stylex.create({
     backgroundColor: tokens.colorSurfaceRaised,
     color: tokens.colorMuted,
   },
+  tableStatusHandback: {
+    backgroundColor: tokens.colorWarningSoft,
+    color: tokens.colorWarning,
+  },
   tableStatusVerified: {
     backgroundColor: tokens.colorSuccessSoft,
     color: tokens.colorSuccess,

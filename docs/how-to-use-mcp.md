@@ -89,6 +89,8 @@ Workbench never authorizes MCP.
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
 | library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
 | artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `get_geo_render`, `get_image_info` |
+| independent inspections | `open_view_session`, `get_view_session`, `update_view_session`, `close_view_session` |
+| rendered layouts | `render_canvas`, `render_view`, `render_pane` |
 | source images | `get_source_info`, `view_source_image`, `view_source_region` |
 | review | `list_review_decisions`, `propose_review_decisions`, `handback_review_decision` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
@@ -151,6 +153,53 @@ and keeps the rest, as in the Workbench.
 The canvas tools cannot create `graph.input` or `graph.output` boundary nodes, which
 are not catalog nodes. To give a sibling Graph a public interface, add the Graph with
 its document through `apply_project_commands` (`add_graph` with a `document`).
+
+## Follow an inspection or work without a browser
+
+After a server upgrade, reconnect the client and refresh `tools/list`. Look for
+`open_view_session`, `render_pane` and `propose_review_decisions`. If a host
+caches tools for the lifetime of a conversation, start a fresh conversation in
+that host. Grafy itself does not require a new conversation. Use a client that
+passes MCP image blocks to a vision-capable model.
+
+1. With `view_project` and `view_artifacts`, use `list_views` and `describe_view`
+   to find the Graph, View and pane ids. To build or change a layout, also grant
+   `edit_project`. Open the saved layout with `open_view_session(project_id,
+   graph_id, view_id)`. Keep the returned session id and revision.
+2. Call `update_view_session` with that revision. This example frames the top
+   left fifth of the first page horizontally and its top tenth vertically.
+   Substitute your ids and the latest revision.
+
+   ```json
+   {
+     "project_id": "<project UUID>",
+     "session_id": "<session UUID>",
+     "expected_revision": 1,
+     "active_pane_id": "scan",
+     "panes": [{
+       "pane_id": "scan",
+       "viewport": {"kind":"image","page":0,"x":0,"y":0,"width":0.2,"height":0.1}
+     }]
+   }
+   ```
+
+3. Use fractions of the upright page for image viewports, longitude then
+   latitude for map centers, and zero-based indices for rows. To clear a
+   selection or viewport send `null`. Clear filters with `[]`. On conflict,
+   read `get_view_session` before deciding whether to repeat the edit.
+4. Use `render_view` or `render_pane` with the session id and compare the
+   returned `session_revision` with the update. Omit the id for the saved
+   layout. `render_canvas` returns the Graph overview with world bounds.
+   These PNGs are drawn on the server and can include placeholders. Use
+   `view_source_region` for the actual source pixels.
+5. In the Workbench, open the avatars and choose **Follow** on the agent.
+   **Take over** keeps a local copy. Use **Clear inspection** to release its
+   shared filters and candidate list. Following alone never invokes a lookup.
+   To publish candidates deliberately, pass `session_id` and
+   `expected_revision` together to `call_view_tool`. This requires
+   `start_run` and may send data outside Grafy. Check `has_http_egress` first.
+6. Close with `close_view_session`. The session expires after five minutes
+   without an update. Reading it does not extend its lifetime.
 
 ## Look at scans, images and PDFs
 
@@ -221,6 +270,15 @@ and slashes. The key goes in the request body, so a slash stays one record.
 queue (`pending`, `proposed`, `handback`, `verified`, `rejected`, `total`).
 `verified` means `approved`, `picked`, `manual_pin` and `edited`. Narrow with
 `status` or `record_key`. Design notes: `docs/design/research-review-proposals.md`.
+
+For a batch of map labels, store each crop as a `source_region` with its
+`artifact_id`, `content_hash`, `label`, zero-based `page` and pixel `region`
+(`x`, `y`, `width`, `height`). Capture the corresponding `inspection_context`
+for **each record** before moving on. Include the Graph and View ids, active
+pane id and the session's returned `panes`. Passing only a batch-level
+`session_id` gives every proposal without its own context the same current
+inspection. Keep the saved View available so a reviewer can reopen the
+recorded location even after the session closes.
 
 ## Troubleshooting
 

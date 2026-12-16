@@ -206,6 +206,7 @@ function FocusedImageViewport({
   const activeImageUrl = activePage?.imageUrl ?? imageUrl;
   const activeAlt = activePage?.label ?? alt;
   const viewportRef = React.useRef<HTMLDivElement | null>(null);
+  const [loadedUrl, setLoadedUrl] = React.useState<string | null>(null);
   const naturalSizeRef = React.useRef<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -257,7 +258,7 @@ function FocusedImageViewport({
   }
   const appliedSessionKeyRef = React.useRef("");
   React.useEffect(() => {
-    if (!sessionViewport || !sessionKey) return;
+    if (!sessionViewport || !sessionKey || loadedUrl !== activeImageUrl) return;
     if (appliedSessionKeyRef.current === sessionKey) return;
     const region = normalizeSessionImageRegion(sessionViewport);
     if (region === null) {
@@ -273,6 +274,8 @@ function FocusedImageViewport({
     dispatch({ type: "session_apply", state });
   }, [
     sessionKey,
+    activeImageUrl,
+    loadedUrl,
     sessionViewport,
     wantedSessionPage,
     shownPageIndex,
@@ -325,6 +328,7 @@ function FocusedImageViewport({
         width: img.naturalWidth,
         height: img.naturalHeight,
       };
+      setLoadedUrl(activeImageUrl);
       reportImageSize(img, activeImageUrl, onImageLoad);
     },
     [activeImageUrl, onImageLoad],

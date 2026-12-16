@@ -211,6 +211,7 @@ const EMPTY_ROWS: DecisionQueueRows = {
 };
 
 interface QueueUi {
+  readonly filterChosen: boolean;
   readonly scope: string;
   readonly filter: DecisionQueueFilter;
   readonly searchQuery: string;
@@ -247,6 +248,7 @@ function loadDecisionArtifact([, workspaceId, artifactId]: ArtifactKey) {
 function initialUi(scope: string): QueueUi {
   return {
     scope,
+    filterChosen: false,
     filter: "pending",
     searchQuery: "",
     toolMode: "select",
@@ -447,8 +449,7 @@ export function useDecisionQueueSession(
   const [ui, setUi] = React.useState<QueueUi>(() => initialUi(scope));
   const projected = applyRemote(session, scope, remote);
   if (projected !== session) setSession(projected);
-  const shownUi = ui.scope === scope ? ui : initialUi(scope);
-  if (shownUi !== ui) setUi(shownUi);
+  const scopedUi = ui.scope === scope ? ui : initialUi(scope);
 
   // Choosing a record cannot change what the queue holds, so the rows are read
   // from the session as it stands and the selection is settled from them.
@@ -464,6 +465,15 @@ export function useDecisionQueueSession(
     relatedIndex && loadedTable && config
       ? projectRelatedPins(model.items, relatedIndex, loadedTable, config)
       : model.items;
+  // A fully proposed batch still needs human review. Keep an explicit filter.
+  const shownUi =
+    !scopedUi.filterChosen &&
+    scopedUi.filter === "pending" &&
+    model.counts.pending === 0 &&
+    (model.counts.proposed > 0 || model.counts.handback > 0)
+      ? { ...scopedUi, filter: "all" as const }
+      : scopedUi;
+  if (shownUi !== ui) setUi(shownUi);
   const visibleItems = filterItems(items, shownUi.filter, shownUi.searchQuery);
   // The queue is never left without a record while it has one to show, so a
   // decision that moves a row out of the filter hands it to the next row. The
@@ -802,7 +812,7 @@ export function useDecisionQueueSession(
   );
 
   const setFilter = React.useCallback((filter: DecisionQueueFilter) => {
-    const next = { ...uiRef.current, filter };
+    const next = { ...uiRef.current, filter, filterChosen: true };
     uiRef.current = next;
     setUi(next);
   }, []);
