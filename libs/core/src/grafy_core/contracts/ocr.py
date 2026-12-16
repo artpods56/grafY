@@ -91,6 +91,10 @@ class TiffWindowReader(Protocol):
     ) -> bytes: ...
 
 
+class TiffThumbnailReader(Protocol):
+    async def __call__(self, *, edge: int) -> bytes: ...
+
+
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 type PixelAffine = tuple[float, float, float, float, float, float]
@@ -108,6 +112,7 @@ class TiffPage:
     # Both are set for a georeferenced page and both are None otherwise.
     affine: PixelAffine | None = None
     crs: str | None = None
+    read_thumbnail: TiffThumbnailReader | None = None
 
     def __post_init__(self) -> None:
         if _SHA256.fullmatch(self.source_sha256) is None:

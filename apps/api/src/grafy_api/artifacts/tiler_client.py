@@ -23,6 +23,10 @@ from grafy_api.artifacts.images import (
 from grafy_api.artifacts.models import ImageInfoResponse
 
 IMAGE_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
+# Keep batch OCR window reads well below the tiler's default queue depth (32)
+# so concurrent MAP scans saturate the render pool without tripping 503s or
+# starving interactive map tiles.
+_MAX_IN_FLIGHT_WINDOWS = 8
 
 
 class _WindowRequest(WindowCoordinates):
@@ -32,9 +36,14 @@ class _WindowRequest(WindowCoordinates):
 
 class HttpTiler(TilerPort):
     def __init__(
-        self, config: TilerConfig, *, client: httpx.AsyncClient | None = None
+        self,
+        config: TilerConfig,
+        *,
+        client: httpx.AsyncClient | None = None,
+        max_in_flight_windows: int = _MAX_IN_FLIGHT_WINDOWS,
     ) -> None:
         self._config = config
+        self._window_slots = asyncio.Semaphore(max_in_flight_windows)
         self._client = (
             client
             if client is not None
@@ -121,14 +130,15 @@ class HttpTiler(TilerPort):
         except ValidationError as exc:
             raise ImageProxyError(422, "Invalid TIFF pixel window or page") from exc
         params = request.model_dump()
-        image, headers = await self._get(
-            source,
-            "window",
-            params=params,
-            content_type="image/png",
-            display=False,
-            attempts=2,
-        )
+        async with self._window_slots:
+            image, headers = await self._get(
+                source,
+                "window",
+                params=params,
+                content_type="image/png",
+                display=False,
+                attempts=2,
+            )
         try:
             placement = WindowPlacement.model_validate_json(
                 headers.get("X-Grafy-Window", "")

@@ -139,6 +139,7 @@ TASKS = (
         "Detect where the labels are on large TIFF map sheets.",
         "maps",
         operators=(
+            "ocr.split_tiff_windows",
             "ocr.detect_tiff_text",
             "ocr.detect_tiff_text_in_windows",
             "ocr.prepare_tiff_labels",

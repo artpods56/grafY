@@ -1,5 +1,6 @@
-import time
+import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -806,3 +807,124 @@ async def test_mosaic_tile_checks_the_renderer_version(proxy: Harness) -> None:
     finally:
         await tiler.close()
     assert raised.value.status == 502
+
+
+async def test_open_run_tiff_page_exposes_overview_thumbnail_reader(
+    proxy: Harness,
+) -> None:
+    requested: list[str] = []
+
+    info = {
+        "width": 640,
+        "height": 480,
+        "page_count": 1,
+        "has_alpha": True,
+        "tile_size": 512,
+        "min_level": 1,
+        "max_level": 10,
+        "tile_format": "png",
+    }
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        requested.append(f"{request.url.path}?{request.url.query.decode()}")
+        if request.url.path == "/info":
+            return httpx.Response(200, json=info)
+        if request.url.path == "/thumbnail":
+            return httpx.Response(
+                200,
+                content=b"thumb-png",
+                headers={"Content-Type": "image/png", "X-Grafy-Renderer": "1"},
+            )
+        placement = {
+            "col": 0,
+            "row": 0,
+            "width": 1,
+            "height": 1,
+            "affine": None,
+            "crs": None,
+        }
+        return httpx.Response(
+            200,
+            content=b"one pixel",
+            headers={
+                "Content-Type": "image/png",
+                "X-Grafy-Window": json.dumps(placement),
+            },
+        )
+
+    service = ArtifactImageService(
+        proxy.uow,
+        proxy.config,
+        HttpTiler(
+            proxy.config,
+            client=httpx.AsyncClient(transport=httpx.MockTransport(upstream)),
+        ),
+    )
+    try:
+        page = await service.open_run_tiff_page(WS, proxy.artifact.id, page=0)
+        assert page.read_thumbnail is not None
+        thumb = await page.read_thumbnail(edge=1024)
+    finally:
+        await service.close()
+
+    assert thumb == b"thumb-png"
+    assert "/thumbnail?edge=1024" in requested
+
+
+async def test_http_tiler_bounds_concurrent_window_reads(proxy: Harness) -> None:
+    from grafy_api.artifacts.images import TiffSource
+
+    active = 0
+    peak = 0
+    reached_limit = asyncio.Event()
+    release = asyncio.Event()
+
+    async def upstream(request: httpx.Request) -> httpx.Response:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        if active == 2:
+            reached_limit.set()
+        await release.wait()
+        active -= 1
+        placement = {
+            "col": int(request.url.params["col"]),
+            "row": 0,
+            "width": 1,
+            "height": 1,
+            "affine": None,
+            "crs": None,
+        }
+        return httpx.Response(
+            200,
+            content=b"px",
+            headers={
+                "Content-Type": "image/png",
+                "X-Grafy-Window": json.dumps(placement),
+            },
+        )
+
+    tiler = HttpTiler(
+        proxy.config,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(upstream)),
+        max_in_flight_windows=2,
+    )
+    source = TiffSource("bucket", "a.tif", "a" * 64, 100, 0)
+    try:
+        tasks = [
+            asyncio.create_task(
+                tiler.read_window(source, col=index, row=0, width=1, height=1)
+            )
+            for index in range(5)
+        ]
+        await reached_limit.wait()
+        # Let any waiting tasks attempt to acquire the semaphore before release.
+        await asyncio.sleep(0)
+        assert active == 2
+        release.set()
+        windows = await asyncio.gather(*tasks)
+    finally:
+        await tiler.close()
+
+    assert peak == 2
+    assert len(windows) == 5
