@@ -40,7 +40,9 @@ def _places(count: int) -> dict[str, Any]:
     }
 
 
-def _wire_review(stage: Stage, project_id: str, table: dict[str, Any], token: str) -> None:
+def _wire_review(
+    stage: Stage, project_id: str, table: dict[str, Any], token: str
+) -> None:
     graph = {"project_id": project_id, "graph_id": "main"}
     stage.ok(
         "add_nodes",
@@ -145,6 +147,23 @@ def test_mcp_review_proposals_list_and_handback(tmp_path: Path) -> None:
             {
                 "record_key": "osada/50",
                 "note": "slash key",
+                "inspection_context": {
+                    "graph_id": "main",
+                    "view_id": "source",
+                    "panes": [
+                        {
+                            "pane_id": "scan",
+                            "viewport": {
+                                "kind": "image",
+                                "page": 0,
+                                "x": 0,
+                                "y": 0,
+                                "width": 0.2,
+                                "height": 0.1,
+                            },
+                        }
+                    ],
+                },
                 "evidence": {
                     "summary": "OCR reads Osada 50",
                     "confidence": 0.4,
@@ -173,6 +192,13 @@ def test_mcp_review_proposals_list_and_handback(tmp_path: Path) -> None:
         assert first["evidence"]["summary"] == "OCR reads Settlement 01"
         assert first["evidence"]["confidence"] == 0.86
         assert first["based_on_hash"]
+
+        snapshot = stage.ok(
+            "list_review_decisions",
+            {**address, "record_key": "osada/50"},
+            token=stage.reader_token,
+        )["decisions"][0]["inspection_context"]
+        assert snapshot["panes"][0]["viewport"]["width"] == 0.2
 
         handed = stage.ok(
             "handback_review_decision",

@@ -319,6 +319,9 @@ def draw_canvas(spec: CanvasSpec, width: int, height: int, fonts: Fonts | None =
             int((card.y + card.height) * scale + offset_y),
         )
         _rounded(draw, box, SURFACE, outline=BORDER, width=1, radius=8)
+        # At overview scale even the header and padding may exceed the card.
+        if box[2] - box[0] <= 12 or box[3] - box[1] <= 32:
+            continue
         header_h = 22
         draw.rounded_rectangle((box[0], box[1], box[2], box[1] + header_h), radius=8, fill="#F1F5F9")
         draw.rectangle((box[0], box[1] + header_h - 8, box[2], box[1] + header_h), fill="#F1F5F9")

@@ -266,7 +266,8 @@ class ReviewsClient:
             path=_reviews_path(
                 workspace_id, project_id, graph_id, node_id, "/proposals"
             ),
-            json_payload=request.model_dump(mode="json", exclude_none=True),
+            # Session snapshots require explicit nulls for inactive pane fields.
+            json_payload=request.model_dump(mode="json"),
         )
         return ProposeReviewDecisionsResponse.model_validate(payload)
 
