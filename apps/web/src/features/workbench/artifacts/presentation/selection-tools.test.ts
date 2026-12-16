@@ -406,6 +406,145 @@ describe("tiff-window", () => {
   });
 });
 
+describe("ocr.preview_tiff_window and the optional preprocessor input", () => {
+  const PIPELINE = "ocr.window_preprocess_pipeline";
+
+  function previewSpec(extra: Partial<NodeSpec> = {}): NodeSpec {
+    return nodeSpecFixture({
+      operator_id: "ocr.preview_tiff_window",
+      title: "Preview TIFF window",
+      has_http_egress: false,
+      inputs: [
+        artifactInput("tiff", "file.tiff"),
+        artifactInput("preprocessor", PIPELINE, 1, { required: false }),
+      ],
+      outputs: [
+        artifactOutput("processed", "image.raster"),
+        artifactOutput("original", "image.raster"),
+      ],
+      config_schema: { type: "object", properties: WINDOW_FIELDS },
+      ...extra,
+    });
+  }
+
+  const preview = operator("preview", previewSpec());
+
+  const preprocessor = operator(
+    "preprocess",
+    nodeSpecFixture({
+      operator_id: "ocr.window_preprocessor",
+      title: "Preprocess map window",
+      has_http_egress: false,
+      inputs: [artifactInput("previous", PIPELINE, 1, { required: false })],
+      outputs: [artifactOutput("pipeline", PIPELINE)],
+      config_schema: {
+        type: "object",
+        properties: { preset: { type: "string" } },
+      },
+    }),
+  );
+
+  it("matches a tiff-window with the preprocessor unwired, omits scope, and takes processed as primary", () => {
+    const [match] = matchingGraphNodesForSelection(
+      windowSelection(),
+      [preview],
+      [],
+      registry(),
+    );
+    expect(match?.operatorId).toBe("ocr.preview_tiff_window");
+    expect(match?.title).toBe("Preview TIFF window");
+    expect(match?.binding.artifactArgs).toEqual([
+      { toPort: "tiff", ref: TIFF_REF },
+    ]);
+    expect(match?.binding.configOverrides).toEqual({
+      page: 2,
+      col: 10,
+      row: 20,
+      width: 100,
+      height: 50,
+    });
+    expect(Object.keys(match?.binding.configOverrides ?? {})).toEqual([
+      "page",
+      "col",
+      "row",
+      "width",
+      "height",
+    ]);
+    expect(match?.binding.primaryOutputPort).toBe("processed");
+    expect(match?.binding.primaryOutputTypeKey).toBe("image.raster@1");
+  });
+
+  it("still matches with the preprocessor wired; the preprocessor node itself does not match a window", () => {
+    const matches = matchingGraphNodesForSelection(
+      windowSelection(),
+      [preprocessor, preview],
+      [enabledEdge("preprocess", "preview", "preprocessor")],
+      registry(),
+    );
+    expect(matches.map((match) => match.nodeId)).toEqual(["preview"]);
+    expect(matches[0]?.binding.artifactArgs).toEqual([
+      { toPort: "tiff", ref: TIFF_REF },
+    ]);
+    expect(matches[0]?.binding.configOverrides).toEqual({
+      page: 2,
+      col: 10,
+      row: 20,
+      width: 100,
+      height: 50,
+    });
+    expect(matches[0]?.binding.primaryOutputTypeKey).toBe("image.raster@1");
+  });
+
+  it("keeps automatic: true for a preview call with no service input or egress", () => {
+    const [tool] = matchingProjectToolsForSelection(
+      windowSelection(),
+      { graphId: "open", nodes: [preview], edges: [] },
+      [],
+      registry(),
+    );
+    expect(tool?.operatorId).toBe("ocr.preview_tiff_window");
+    expect(tool?.automatic).toBe(true);
+    expect(tool?.credentialStatus).toBe("ready");
+  });
+
+  it("keeps matching detect_tiff_text with an optional preprocessor wired, and names the detector engine", () => {
+    const detectWithPre = operator(
+      "detect-pre",
+      detectSpec({
+        inputs: [
+          artifactInput("tiff", "file.tiff"),
+          serviceInput("detector"),
+          artifactInput("preprocessor", PIPELINE, 1, { required: false }),
+        ],
+      }),
+    );
+    const [match] = matchingGraphNodesForSelection(
+      windowSelection(),
+      [yolo, preprocessor, detectWithPre],
+      [
+        enabledEdge("yolo", "detect-pre", "detector"),
+        enabledEdge("preprocess", "detect-pre", "preprocessor"),
+      ],
+      registry(),
+    );
+    expect(match?.operatorId).toBe("ocr.detect_tiff_text");
+    expect(match?.engineLabel).toBe("YOLO26");
+    expect(match?.binding.artifactArgs).toEqual([
+      { toPort: "tiff", ref: TIFF_REF },
+    ]);
+    expect(match?.binding.configOverrides).toEqual({
+      scope: "Selected area",
+      page: 2,
+      col: 10,
+      row: 20,
+      width: 100,
+      height: 50,
+    });
+    expect(match?.binding.primaryOutputPort).toBe("regions");
+    expect(match?.binding.primaryOutputTypeKey).toBe("ocr.tiff_text_regions@1");
+  });
+});
+
 describe("tiff-regions-subset", () => {
   const regionsPayload = REGIONS_PAYLOAD;
   const selection: PaneSelection = {

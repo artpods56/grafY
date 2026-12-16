@@ -140,6 +140,8 @@ TASKS = (
         "maps",
         operators=(
             "ocr.split_tiff_windows",
+            "ocr.window_preprocessor",
+            "ocr.preview_tiff_window",
             "ocr.detect_tiff_text",
             "ocr.detect_tiff_text_in_windows",
             "ocr.prepare_tiff_labels",
