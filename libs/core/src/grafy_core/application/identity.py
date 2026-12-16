@@ -15,6 +15,7 @@ from grafy_core.domain.errors import (
 )
 from grafy_core.domain.identity import (
     PAT_ALLOWED_CAPABILITIES,
+    PAT_CREDENTIAL_PREFIX,
     ActorContext,
     IdentityProvisioningResult,
     OidcDomainWorkspaceGrant,
@@ -150,7 +151,7 @@ class IdentityService:
             principal = WorkspacePatPrincipal(
                 actor=ActorContext(
                     user_id=token.user_id,
-                    credential_reference=f"pat:{token.id}",
+                    credential_reference=f"{PAT_CREDENTIAL_PREFIX}{token.id}",
                     credential_workspace_id=token.workspace_id,
                 ),
                 workspace_id=token.workspace_id,

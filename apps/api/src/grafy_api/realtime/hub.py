@@ -5,7 +5,7 @@ import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import WebSocket
 from grafy_core.domain.collaboration import ProjectHead
@@ -23,6 +23,7 @@ from grafy_api.realtime.protocol import (
     ProjectCheckpointedMessage,
     ProjectCommandAcceptedMessage,
     ProjectCommandReceiptMessage,
+    PresenceActivityKind,
     PresenceJoinMessage,
     PresenceLeaveMessage,
     PresenceParticipant,
@@ -54,6 +55,14 @@ CLOSE_PROJECT_DELETED = (4010, "project_deleted")
 
 DEFAULT_PRESENCE_TTL_SECONDS = 5.0
 DEFAULT_PRESENCE_MAX_UPDATES_PER_SECOND = 20.0
+DEFAULT_AGENT_FOCUS_SECONDS = 10.0
+DEFAULT_AGENT_PRESENCE_SECONDS = 30.0
+
+#: Agents shown at once in one Project. A token holder can mint tokens freely, so the
+#: room, and every ``room.ready`` that lists it, is bounded here instead.
+MAX_AGENT_PRESENCE_PER_PROJECT = 16
+_AGENT_TIMER_TOLERANCE_SECONDS = 0.001
+_AGENT_SESSION_NAMESPACE = UUID("8f0c7a52-3b7e-4c1d-9d2e-5a6b1f4e7c90")
 
 # InstanceStateName is fresh, stale, queued, running, or failed. A card shows
 # "working" while the instance is queued or running; those two are the active
@@ -194,6 +203,57 @@ class _PresenceEntry:
     last_accept_at: float
 
 
+@dataclass(frozen=True, slots=True)
+class AgentActivity:
+    """Where a PAT client just worked: what its accepted batch touched."""
+
+    graph_id: str | None = None
+    node_ids: tuple[str, ...] = ()
+    edge_ids: tuple[str, ...] = ()
+    activity: PresenceActivityKind | None = None
+
+
+@dataclass(slots=True)
+class _AgentPresence:
+    """A PAT client in a room: a participant with no socket and a timer instead.
+
+    ``credential_reference`` and ``user_id`` stay here, never in the participant, so a
+    revoked token or a removed member can take its agent out of the room without the
+    wire ever naming a credential.
+    """
+
+    participant: PresenceParticipant
+    user_id: UUID
+    credential_reference: str
+    focus_until: float
+    expires_at: float
+    timer: asyncio.TimerHandle | None = None
+
+    def timer_cancel(self) -> None:
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+
+
+def agent_session_id(project_id: UUID, credential_reference: str) -> UUID:
+    """The opaque id a PAT client shows under: stable per token and Project, not a socket's.
+
+    A hash, so the id reveals nothing about the token and the same token is a different
+    participant in every Project.
+    """
+
+    return uuid5(_AGENT_SESSION_NAMESPACE, f"{project_id}:{credential_reference}")
+
+
+def _has_focus(participant: PresenceParticipant) -> bool:
+    return bool(
+        participant.selected_node_ids
+        or participant.selected_edge_ids
+        or participant.activity is not None
+        or participant.activity_target_ids
+    )
+
+
 @dataclass(slots=True)
 class _RoomMember:
     """A registered room participant co-located with its ephemeral presence.
@@ -215,8 +275,13 @@ class ProjectRoomHub:
         presence_ttl_seconds: float = DEFAULT_PRESENCE_TTL_SECONDS,
         presence_max_updates_per_second: float = DEFAULT_PRESENCE_MAX_UPDATES_PER_SECOND,
         heartbeat_seconds: float = 0.0,
+        agent_focus_seconds: float = DEFAULT_AGENT_FOCUS_SECONDS,
+        agent_presence_seconds: float = DEFAULT_AGENT_PRESENCE_SECONDS,
     ) -> None:
         self._rooms: dict[tuple[UUID, UUID], dict[UUID, _RoomMember]] = {}
+        self._agents: dict[_RoomKey, dict[UUID, _AgentPresence]] = {}
+        self._agent_focus_seconds = agent_focus_seconds
+        self._agent_presence_seconds = agent_presence_seconds
         self._lock = asyncio.Lock()
         self._presence_ttl_seconds = presence_ttl_seconds
         self._presence_min_interval = (
@@ -238,6 +303,8 @@ class ProjectRoomHub:
                 cfg.graph_room_presence_max_updates_per_second
             ),
             heartbeat_seconds=cfg.graph_room_heartbeat_seconds,
+            agent_focus_seconds=cfg.graph_room_agent_focus_seconds,
+            agent_presence_seconds=cfg.graph_room_agent_presence_seconds,
         )
 
     @property
@@ -354,12 +421,17 @@ class ProjectRoomHub:
         key = (workspace_id, project_id)
         async with self._lock:
             removed, cleared = self._expire_locked(key, now)
+            self._sweep_agents(key, now)
             room = self._rooms.get(key, {})
             participants = [
                 member.presence.participant
                 for member in room.values()
                 if member.presence is not None
             ]
+            participants.extend(
+                self._agent_snapshot(agent, now)
+                for agent in self._agents.get(key, {}).values()
+            )
         await self._fanout_expiry(
             workspace_id=workspace_id,
             project_id=project_id,
@@ -453,6 +525,100 @@ class ProjectRoomHub:
         for peer in recipients:
             await self._enqueue_presence(peer, update_message)
         return participant
+
+    async def apply_agent_activity(
+        self,
+        *,
+        workspace_id: UUID,
+        project_id: UUID,
+        actor: ActorPresentation,
+        user_id: UUID,
+        credential_reference: str,
+        activity: AgentActivity,
+    ) -> PresenceParticipant:
+        """Show a PAT client in the room where its accepted batch landed.
+
+        The caller has already had the batch accepted under the token's authority; this
+        only tells the room. The first activity announces the agent (``presence.join``),
+        every one after it moves its focus and restarts its lifetime, and a timer, not a
+        socket, takes both away again.
+        """
+
+        now = time.monotonic()
+        key = (workspace_id, project_id)
+        session_id = agent_session_id(project_id, credential_reference)
+        async with self._lock:
+            self._sweep_agents(key, now)
+            agents = self._agents.setdefault(key, {})
+            previous = agents.get(session_id)
+            if previous is None:
+                while len(agents) >= MAX_AGENT_PRESENCE_PER_PROJECT:
+                    oldest = min(agents, key=lambda item: agents[item].expires_at)
+                    self._remove_agent(key, oldest)
+                joined = PresenceParticipant(
+                    project_room_session_id=session_id,
+                    source="agent",
+                    expires_in_seconds=self._agent_presence_seconds,
+                    actor=actor,
+                    presence_sequence=0,
+                )
+                self._offer_room(key, PresenceJoinMessage(participant=joined))
+                sequence = 1
+            else:
+                previous.timer_cancel()
+                sequence = previous.participant.presence_sequence + 1
+            participant = PresenceParticipant(
+                project_room_session_id=session_id,
+                source="agent",
+                expires_in_seconds=self._agent_presence_seconds,
+                actor=actor,
+                graph_id=activity.graph_id,
+                presence_sequence=sequence,
+                selected_node_ids=activity.node_ids,
+                selected_edge_ids=activity.edge_ids,
+                activity=activity.activity,
+                activity_target_ids=activity.node_ids if activity.activity else (),
+            )
+            entry = _AgentPresence(
+                participant=participant,
+                user_id=user_id,
+                credential_reference=credential_reference,
+                focus_until=now + self._agent_focus_seconds,
+                expires_at=now + self._agent_presence_seconds,
+            )
+            agents[session_id] = entry
+            self._arm_agent_timer(key, session_id, entry)
+            self._offer_room(key, PresenceUpdateMessage(participant=participant))
+        return participant
+
+    async def drop_agent_presence(
+        self,
+        *,
+        workspace_id: UUID,
+        credential_reference: str | None = None,
+        user_id: UUID | None = None,
+    ) -> None:
+        """Take PAT clients out of every room of a Workspace.
+
+        For a token that was revoked, or a member whose access ended: either filter, or
+        both, narrows which agents go. With neither nothing is dropped.
+        """
+
+        if credential_reference is None and user_id is None:
+            return
+        async with self._lock:
+            for key, agents in list(self._agents.items()):
+                if key[0] != workspace_id:
+                    continue
+                for session_id, entry in list(agents.items()):
+                    if (
+                        credential_reference is not None
+                        and entry.credential_reference != credential_reference
+                    ):
+                        continue
+                    if user_id is not None and entry.user_id != user_id:
+                        continue
+                    self._remove_agent(key, session_id)
 
     async def publish_accepted(
         self,
@@ -631,6 +797,7 @@ class ProjectRoomHub:
     ) -> None:
         async with self._lock:
             self._progress.pop((workspace_id, project_id), None)
+            self._discard_agents((workspace_id, project_id))
         for session in await self._sessions_for(workspace_id, project_id):
             await self._close_session(session, code=code, reason=reason)
 
@@ -642,6 +809,7 @@ class ProjectRoomHub:
         code: int,
         reason: str,
     ) -> None:
+        await self.drop_agent_presence(workspace_id=workspace_id, user_id=user_id)
         sessions = await self._sessions_for_workspace_user(workspace_id, user_id)
         for session in sessions:
             await self._close_session(session, code=code, reason=reason)
@@ -662,6 +830,8 @@ class ProjectRoomHub:
             ]
             self._rooms.clear()
             self._progress.clear()
+            for key in list(self._agents):
+                self._discard_agents(key)
         for session in sessions:
             await self._close_session(session, code=1001, reason="shutdown")
 
@@ -688,6 +858,84 @@ class ProjectRoomHub:
                     if member.session.actor_user_id == user_id:
                         matched.append(member.session)
             return matched
+
+    def _offer_room(self, key: _RoomKey, message: BaseModel) -> None:
+        """Offer a frame to every open session of a room; await-free, so any timer may call it."""
+
+        for member in self._rooms.get(key, {}).values():
+            self._offer(member.session, message)
+
+    @staticmethod
+    def _agent_snapshot(entry: _AgentPresence, now: float) -> PresenceParticipant:
+        return entry.participant.model_copy(
+            update={"expires_in_seconds": max(0.0, entry.expires_at - now)}
+        )
+
+    def _remove_agent(self, key: _RoomKey, session_id: UUID) -> None:
+        agents = self._agents.get(key)
+        entry = agents.pop(session_id, None) if agents is not None else None
+        if agents is not None and not agents:
+            self._agents.pop(key, None)
+        if entry is None:
+            return
+        entry.timer_cancel()
+        self._offer_room(key, PresenceLeaveMessage(project_room_session_id=session_id))
+
+    def _discard_agents(self, key: _RoomKey) -> None:
+        """Forget a room's agents without announcing: its sessions are going too."""
+
+        for entry in self._agents.pop(key, {}).values():
+            entry.timer_cancel()
+
+    def _sweep_agents(self, key: _RoomKey, now: float) -> None:
+        """Clear the focus of agents past it and remove agents past their lifetime."""
+
+        agents = self._agents.get(key)
+        if not agents:
+            return
+        slack = _AGENT_TIMER_TOLERANCE_SECONDS
+        for session_id, entry in list(agents.items()):
+            if now + slack >= entry.expires_at:
+                self._remove_agent(key, session_id)
+                continue
+            if _has_focus(entry.participant) and now + slack >= entry.focus_until:
+                entry.participant = entry.participant.model_copy(
+                    update={
+                        "presence_sequence": entry.participant.presence_sequence + 1,
+                        "selected_node_ids": (),
+                        "selected_edge_ids": (),
+                        "activity": None,
+                        "activity_target_ids": (),
+                        "expires_in_seconds": max(0.0, entry.expires_at - now),
+                    }
+                )
+                self._offer_room(
+                    key, PresenceUpdateMessage(participant=entry.participant)
+                )
+
+    def _arm_agent_timer(
+        self, key: _RoomKey, session_id: UUID, entry: _AgentPresence
+    ) -> None:
+        """Wake at the next moment this agent's focus or lifetime runs out."""
+
+        entry.timer_cancel()
+        deadline = entry.expires_at
+        if _has_focus(entry.participant):
+            deadline = min(deadline, entry.focus_until)
+        delay = max(0.0, deadline - time.monotonic())
+        entry.timer = asyncio.get_running_loop().call_later(
+            delay, self._agent_tick, key, session_id
+        )
+
+    def _agent_tick(self, key: _RoomKey, session_id: UUID) -> None:
+        entry = self._agents.get(key, {}).get(session_id)
+        if entry is None:
+            return
+        entry.timer = None
+        self._sweep_agents(key, time.monotonic())
+        entry = self._agents.get(key, {}).get(session_id)
+        if entry is not None:
+            self._arm_agent_timer(key, session_id, entry)
 
     def _expire_locked(
         self,

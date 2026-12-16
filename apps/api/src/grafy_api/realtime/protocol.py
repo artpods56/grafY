@@ -88,9 +88,19 @@ def _normalize_presence_ids(value: tuple[str, ...] | list[str]) -> tuple[str, ..
 
 
 class PresenceParticipant(RoomProtocolModel):
-    """Ephemeral collaborator state keyed by graph-room session id."""
+    """Ephemeral collaborator state keyed by graph-room session id.
+
+    ``source`` says what is behind the participant. A ``"browser"`` is a room socket. An
+    ``"agent"`` is a personal-access-token client (the MCP adapter, ADR 0023) that has no
+    socket: it exists because one of its command batches was accepted, shows the owner's
+    ``actor`` and is told apart from the owner's browser sessions by ``source`` and its own
+    ``project_room_session_id``. Its ``expires_in_seconds`` is what is left of its lifetime
+    at emission; the server sends ``presence.leave`` when it runs out.
+    """
 
     project_room_session_id: UUID
+    source: Literal["browser", "agent"] = "browser"
+    expires_in_seconds: float | None = Field(default=None, ge=0)
     actor: ActorPresentation
     graph_id: str | None = Field(default=None, min_length=1, max_length=255)
     presence_sequence: int = Field(ge=0)

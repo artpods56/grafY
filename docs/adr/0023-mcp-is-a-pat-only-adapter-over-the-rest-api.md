@@ -72,6 +72,17 @@ artifact on the canvas, pass its hash and versioned type to `author_graph` as a
 standalone card. The graph spec can also bind the card to node inputs and other
 cards, or define a card that follows a node output.
 
+**An agent is visible in the Project room.** The adapter holds no WebSocket, so peers
+saw its edits arrive but not who made them. The commands route, after it accepts a batch
+from a personal-access-token actor, shows that token in the room as a presence
+participant with `source: "agent"` (owner's name and colour, an opaque id hashed from
+Project and token, never a credential), focused on the nodes the batch left standing.
+Presence is derived from the accepted batch under the token's own capabilities, so REST
+stays the only authority and a read or a refused edit shows nothing. It is ephemeral:
+the hub expires focus and then the participant by timer, a revoked token or removed
+member ends it at once, and it is never part of a checkpoint. Browser sessions are never
+shown this way.
+
 **Workspace listing accepts a PAT.** `GET /v1/workspaces` answers a token with its one
 Workspace and the capabilities it holds there (scopes ∩ role). Identity, credential and
 `/me` routes stay cookie-only.
