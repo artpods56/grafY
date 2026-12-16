@@ -9,7 +9,7 @@ from grafy_core.domain.collaboration import (
     ProjectCommand,
     ProjectCommandReceipt,
 )
-from grafy_core.domain.identity import ActorContext
+from grafy_core.domain.identity import PAT_CREDENTIAL_PREFIX, ActorContext
 from grafy_core.ports.identity import IdentityUnitOfWorkPort
 
 from grafy_api.project_contracts import ProjectHeadResponse
@@ -92,7 +92,9 @@ async def publish_accepted_command(
     receipt: ProjectCommandReceipt,
     project_room_session_id: UUID | None = None,
     uow_factory: Callable[[], IdentityUnitOfWorkPort],
-) -> None:
+) -> ActorPresentation:
+    """Fan an accepted batch out to the room, and say who the room was told made it."""
+
     presentation = await actor_presentation_for(uow_factory, actor)
     await hub.publish_accepted(
         workspace_id=workspace_id,
@@ -106,6 +108,7 @@ async def publish_accepted_command(
             commands=commands,
         ),
     )
+    return presentation
 
 
 async def publish_epoch_reset(
@@ -135,6 +138,20 @@ async def close_project_room(
         project_id=project_id,
         code=CLOSE_PROJECT_DELETED[0],
         reason=CLOSE_PROJECT_DELETED[1],
+    )
+
+
+async def drop_token_presence(
+    hub: ProjectRoomHub,
+    *,
+    workspace_id: UUID,
+    token_id: UUID,
+) -> None:
+    """A revoked token's agent leaves every room of its Workspace now, not at its expiry."""
+
+    await hub.drop_agent_presence(
+        workspace_id=workspace_id,
+        credential_reference=f"{PAT_CREDENTIAL_PREFIX}{token_id}",
     )
 
 

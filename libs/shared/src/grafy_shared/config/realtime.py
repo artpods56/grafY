@@ -25,6 +25,11 @@ class RealtimeConfig(BaseSettings):
         ge=1.0,
         le=60.0,
     )
+    # Ephemeral presence of PAT clients (MCP agents), which hold no socket and so
+    # expire on a timer: their focus clears after the first, the avatar leaves
+    # after the second, each counted from the last accepted edit.
+    graph_room_agent_focus_seconds: float = Field(default=10.0, ge=0.5, le=300.0)
+    graph_room_agent_presence_seconds: float = Field(default=30.0, ge=1.0, le=600.0)
     graph_room_auto_checkpoint_idle_seconds: float = Field(
         default=30.0, ge=0.0, le=3600.0
     )

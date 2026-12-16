@@ -88,6 +88,7 @@ from grafy_api.project_contracts import (
     SubmitProjectCommandResponse,
     UserProjectStateResponse,
 )
+from grafy_api.realtime.agent_presence import publish_agent_presence
 from grafy_api.realtime.publish import (
     close_project_room,
     publish_accepted_command,
@@ -624,7 +625,7 @@ async def submit_project_commands(
     # rebroadcast a batch that peers already applied.
     if submission.receipt.outcome is not CommandReceiptOutcome.IDEMPOTENT_REPLAY:
         resources.auto_checkpointer.note_head_advanced(submission.head)
-        await publish_accepted_command(
+        presentation = await publish_accepted_command(
             resources.project_room_hub,
             actor=access.actor,
             workspace_id=access.workspace_id,
@@ -632,6 +633,15 @@ async def submit_project_commands(
             commands=request.commands,
             receipt=submission.receipt,
             uow_factory=uow_factory,
+        )
+        # A token client holds no socket, so this is the one way peers learn it is here.
+        await publish_agent_presence(
+            resources.project_room_hub,
+            actor=access.actor,
+            presentation=presentation,
+            workspace_id=access.workspace_id,
+            project_id=project_id,
+            commands=request.commands,
         )
         # The document moved, so every instance of this Project reads against new
         # fingerprints. What is in flight keeps running; this only re-derives state.

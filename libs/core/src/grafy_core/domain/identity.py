@@ -76,6 +76,7 @@ _ROLE_CAPABILITIES: dict[WorkspaceRole, frozenset[WorkspaceCapability]] = {
     ),
     WorkspaceRole.OWNER: frozenset(WorkspaceCapability),
 }
+PAT_CREDENTIAL_PREFIX = "pat:"
 PAT_ALLOWED_CAPABILITIES = frozenset(
     {
         WorkspaceCapability.VIEW_PROJECT,
@@ -551,6 +552,18 @@ class ActorContext:
     user_id: UUID
     credential_reference: str | None = None
     credential_workspace_id: UUID | None = None
+
+    @property
+    def personal_access_token_id(self) -> UUID | None:
+        """The token this actor authenticated with, or ``None`` for any other credential."""
+
+        reference = self.credential_reference
+        if reference is None or not reference.startswith(PAT_CREDENTIAL_PREFIX):
+            return None
+        try:
+            return UUID(reference.removeprefix(PAT_CREDENTIAL_PREFIX))
+        except ValueError:
+            return None
 
 
 @dataclass(frozen=True, slots=True)

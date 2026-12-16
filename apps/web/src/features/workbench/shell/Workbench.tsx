@@ -163,7 +163,7 @@ import {
   CanvasLabProvider,
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
-import { PresenceOverlay, toRoomRenameProjectCommand } from "../collaboration";
+import { toRoomRenameProjectCommand } from "../collaboration";
 import { cardArtifactRefs } from "../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
 import {
@@ -202,6 +202,8 @@ import {
   useOptionalAuthSession,
 } from "@/features/auth/AuthSessionBoundary";
 import { CanvasZoomControls } from "./canvas-host/CanvasZoomControls";
+import { PresenceCorner } from "./presence/PresenceCorner";
+import { usePresenceFollow } from "./presence/usePresenceFollow";
 import {
   fitObstacles,
   revealShift,
@@ -1202,6 +1204,17 @@ function WorkbenchBody({
     uploadFilesOntoCanvas,
     addFilesFrom,
   } = canvas;
+
+  const presenceCards = cellScene?.graph.cards ?? NO_CARDS;
+  const presence = usePresenceFollow({
+    store: projectRoom.presenceStore,
+    openGraphId,
+    camera: cellCanvasHandle,
+    canvasRef: canvasSectionRef,
+    cards: presenceCards,
+    openGraph: graphMenu.switchTo,
+    visible: !stageOpen,
+  });
 
   rememberCanvasCards(
     cellScene
@@ -2312,11 +2325,19 @@ function WorkbenchBody({
           onResetZoom={() => cellCanvasHandle?.resetZoom()}
           onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
         />
+        <PresenceCorner
+          presence={presence}
+          openGraphId={openGraphId}
+          graphName={(graphId) =>
+            graphMenu.graphs.find((graph) => graph.id === graphId)?.name ?? null
+          }
+          nodeName={(nodeId) =>
+            presenceCards.find((card) => card.id === nodeId)?.title ?? null
+          }
+          switchBlocked={graphMenu.blockedReason}
+          compact={compact}
+        />
       </CanvasHost>
-      <PresenceOverlay
-        store={projectRoom.presenceStore}
-        graphId={openGraphId}
-      />
     </section>
   );
 
@@ -3577,7 +3598,10 @@ function WorkbenchBody({
       projectActions={projectActions}
       graphMenu={graphMenu}
       sync={projectSyncStatus}
-      presenceStore={projectId === null ? null : projectRoom.presenceStore}
+      // On the canvas its own corner shows who is here; Review covers that.
+      presenceStore={
+        projectId !== null && stageOpen ? projectRoom.presenceStore : null
+      }
       onNavigate={navigateAway}
       compact={compact}
       projectSheetOpen={projectSheetOpen}

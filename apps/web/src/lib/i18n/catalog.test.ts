@@ -85,6 +85,11 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   "nodes.search.field": ["node"],
   "nodes.loading": ["node"],
   "nodes.empty": ["node"],
+  // A client on a person's access token, told apart from that person in the
+  // list of who is here (issue #503).
+  "project.presence.agent": ["agent"],
+  "project.presence.agent.own": ["agent"],
+  "project.presence.agent.ownInline": ["agent"],
 };
 
 const PLACEHOLDER_NAME = /^[a-z][A-Za-z0-9]*$/;

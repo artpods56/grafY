@@ -2737,6 +2737,7 @@ export function CellCanvas({
           <CellRemotePresenceLayer
             peers={remotePeers}
             cards={foregroundCards}
+            zoom={viewport.zoom}
           />
           <CellMarqueeOverlay marquee={marquee} />
         </CellViewportLayer>

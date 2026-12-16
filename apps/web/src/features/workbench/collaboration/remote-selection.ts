@@ -1,14 +1,15 @@
 import type { PresenceParticipant } from "./protocol";
 
+/** Each is at least 4.5:1 under the white initials and names drawn on it. */
 const ACTOR_COLOR: Record<string, string> = {
   indigo: "#4f46e5",
-  emerald: "#059669",
-  amber: "#d97706",
+  emerald: "#047857",
+  amber: "#b45309",
   rose: "#e11d48",
-  sky: "#0284c7",
+  sky: "#0369a1",
   violet: "#7c3aed",
-  teal: "#0d9488",
-  orange: "#ea580c",
+  teal: "#0f766e",
+  orange: "#c2410c",
 };
 
 export function actorColor(color: string): string {

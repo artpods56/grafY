@@ -6,6 +6,7 @@ import type { SpikeId } from "./catalog";
 import { CellCanvasSpike } from "./spikes/cell-canvas/CellCanvasSpike";
 import { CredentialsSpike } from "./spikes/credentials/CredentialsSpike";
 import { PortTypesSpike } from "./spikes/port-types/PortTypesSpike";
+import { PresenceSpike } from "./spikes/presence/PresenceSpike";
 import { ReviewSpike } from "./spikes/review/ReviewSpike";
 import { SheetsSpike } from "./spikes/sheets/SheetsSpike";
 import { StudioThemeSpike } from "./spikes/studio-theme/StudioThemeSpike";
@@ -18,6 +19,7 @@ const HOSTS: Record<SpikeId, () => ReactElement> = {
   "studio-theme": StudioThemeSpike,
   credentials: CredentialsSpike,
   sheets: SheetsSpike,
+  presence: PresenceSpike,
   review: ReviewSpike,
 };
 

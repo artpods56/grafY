@@ -498,6 +498,20 @@ Presence explains collaborators without becoming a second document.
   winner and the preview simply disappears.
 - Only the local session's own cursor is suppressed; another tab of the same actor stays
   a distinct remote session.
+- **Agents are presence without a socket.** A personal-access-token client (the MCP
+  adapter, ADR 0023) appears as a participant with `source: "agent"` only because one of
+  its command batches was accepted: the commands route publishes it after the batch, so
+  it needs no `publish_presence` scope (a token cannot hold one) and a refused batch or a
+  read shows nobody. Browser sessions are never agents; the credential decides, not the
+  client. The participant shows the owner's name and colour and its own opaque
+  `project_room_session_id` (a hash of Project and token, stable across edits), so a UI
+  must group by `source`, not by actor id. Its focus is the nodes the batch left standing
+  in the last Graph it touched, bounded like any presence list. A timer, not a socket,
+  ends it: focus clears after `graph_room_agent_focus_seconds` (10 s), the participant
+  leaves after `graph_room_agent_presence_seconds` (30 s) from the last edit, each edit
+  restarts both, and a revoked token, a member who lost access, a closed Project or at
+  most 16 agents per Project end it sooner. It lives only in the hub's memory: never in a
+  checkpoint, and no token id, prefix or label crosses the wire.
 
 ## Where it lives in the web client
 

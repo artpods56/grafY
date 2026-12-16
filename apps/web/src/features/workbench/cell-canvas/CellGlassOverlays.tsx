@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
-import { Layers, X } from "lucide-react";
+import { Bot, Layers, X } from "lucide-react";
 
 import { Button, IconButton } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
@@ -263,6 +263,45 @@ const s = stylex.create({
       "@media (prefers-reduced-motion: reduce)": "0ms",
     },
   },
+  focus: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    boxSizing: "border-box",
+    borderWidth: "2px",
+    borderStyle: "solid",
+    borderRadius: "12px",
+    animationName: outlineFadeIn,
+    animationDuration: {
+      default: `${OUTLINE_FADE_MS}ms`,
+      "@media (prefers-reduced-motion: reduce)": "0ms",
+    },
+  },
+  focusNames: {
+    position: "absolute",
+    bottom: "calc(100% + 3px)",
+    left: 0,
+    display: "flex",
+    gap: "3px",
+    transformOrigin: "0 100%",
+  },
+  focusName: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    minWidth: 0,
+    height: "20px",
+    boxSizing: "border-box",
+    paddingInline: "6px",
+    borderRadius: tokens.radiusSm,
+    color: "white",
+    fontSize: tokens.fontSizeXs,
+    fontWeight: 600,
+    lineHeight: 1,
+    whiteSpace: "nowrap",
+  },
+  focusIcon: { flexShrink: 0 },
+  focusText: { overflow: "hidden", textOverflow: "ellipsis" },
   pointer: {
     display: "block",
     width: "16px",
@@ -734,16 +773,104 @@ function CellLandingOutline({
 
 // --- Remote presence -------------------------------------------------------
 
+/** Names drawn on one card before the rest are counted. */
+const FOCUS_NAMES = 2;
+/** Below this zoom a name stops growing to make up for it, and shrinks. */
+const FOCUS_NAME_MIN_ZOOM = 0.35;
+
+/** The cards other participants are on, each with the ones who are on it. */
+function focusedCards(
+  peers: readonly CellRemotePeerState[],
+  cardById: ReadonlyMap<string, CellCardModel>,
+) {
+  const focus = new Map<
+    string,
+    { card: CellCardModel; peers: CellRemotePeerState[] }
+  >();
+  for (const peer of peers) {
+    for (const cardId of new Set(peer.focusedCardIds)) {
+      const card = cardById.get(cardId);
+      // A card in the air already has its landing frame in the peer's colour.
+      if (!card || cardId in peer.draggingCards) continue;
+      const entry = focus.get(cardId);
+      if (entry) entry.peers.push(peer);
+      else focus.set(cardId, { card, peers: [peer] });
+    }
+  }
+  return [...focus.values()];
+}
+
+/** A frame around the card other participants are on, named at its top edge. */
+function CellRemoteFocus({
+  card,
+  peers,
+  zoom,
+}: {
+  card: CellCardModel;
+  peers: readonly CellRemotePeerState[];
+  zoom: number;
+}) {
+  const color = peers[0]?.color;
+  const nameScale = 1 / Math.max(zoom, FOCUS_NAME_MIN_ZOOM);
+  const width = card.widthCells * CELL_SIZE + 2 * LANDING_OUTLINE_OUTSET;
+  const extra = peers.length - FOCUS_NAMES;
+  return (
+    <div
+      data-remote-focus={card.id}
+      {...placed(
+        {
+          transform: `translate3d(${card.col * CELL_SIZE - LANDING_OUTLINE_OUTSET}px, ${card.row * CELL_SIZE - LANDING_OUTLINE_OUTSET}px, 0)`,
+          width,
+          height: card.heightCells * CELL_SIZE + 2 * LANDING_OUTLINE_OUTSET,
+          borderColor: color,
+        },
+        s.focus,
+      )}
+    >
+      <div
+        {...placed(
+          {
+            transform: `scale(${nameScale})`,
+            maxWidth: width / nameScale,
+          },
+          s.focusNames,
+        )}
+      >
+        {peers.slice(0, FOCUS_NAMES).map((peer) => (
+          <span
+            key={peer.sessionId ?? peer.actorId}
+            {...placed({ backgroundColor: peer.color }, s.focusName)}
+          >
+            {peer.agent ? (
+              <Bot size={12} {...stylex.props(s.focusIcon)} />
+            ) : null}
+            <span {...stylex.props(s.focusText)}>{peer.displayName}</span>
+          </span>
+        ))}
+        {extra > 0 ? (
+          <span {...placed({ backgroundColor: color }, s.focusName)}>
+            {`+${extra}`}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /**
- * Other people on the canvas: a dashed frame where each card they drag will
- * land, and their pointer with their name.
+ * Other participants on the canvas: a frame around each card they are on, a
+ * dashed one where each card they drag will land, and their pointer with their
+ * name.
  */
 export function CellRemotePresenceLayer({
   peers,
   cards,
+  zoom = 1,
 }: {
   peers: readonly CellRemotePeerState[];
   cards?: readonly CellCardModel[];
+  /** The canvas zoom, which the names on focused cards make up for. */
+  zoom?: number;
 }) {
   const cardById = React.useMemo(
     () => new Map((cards ?? []).map((card) => [card.id, card])),
@@ -770,6 +897,9 @@ export function CellRemotePresenceLayer({
       {...stylex.props(s.plane)}
     >
       <CellLandingOutlines outlines={outlines} />
+      {focusedCards(peers, cardById).map(({ card, peers: onCard }) => (
+        <CellRemoteFocus key={card.id} card={card} peers={onCard} zoom={zoom} />
+      ))}
       {peers.map((peer) => (
         <React.Fragment key={peer.sessionId ?? peer.actorId}>
           {peer.cursor !== null ? (

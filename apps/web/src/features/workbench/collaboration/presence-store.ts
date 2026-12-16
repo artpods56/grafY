@@ -1,26 +1,22 @@
+import {
+  presencePeople,
+  samePresencePeople,
+  type PresencePerson,
+} from "./presence-people";
 import { actorColor } from "./remote-selection";
 import type {
-  PresenceActivityKind,
   PresenceParticipant,
   PresencePoint,
   TransientNodePosition,
 } from "./protocol";
 
 const EMPTY_PARTICIPANTS: readonly PresenceParticipant[] = [];
-const EMPTY_COLLABORATORS: readonly PresenceCollaborator[] = [];
+/** A leave frame can be dropped under load, so an expiry is also kept here. */
+const EXPIRY_GRACE_MS = 2_000;
 const EMPTY_CURSOR_SAMPLES: readonly PresenceCursorSample[] = [];
 const EMPTY_SELECTION_COLORS: ReadonlyMap<string, string> = new Map();
 const EMPTY_DRAG_TARGETS: ReadonlyMap<string, TransientNodePosition> =
   new Map();
-
-export interface PresenceCollaborator {
-  readonly sessionId: string;
-  readonly actorId: string;
-  readonly displayName: string;
-  readonly color: string;
-  readonly activity: PresenceActivityKind | null;
-  readonly activityTargetIds: readonly string[];
-}
 
 export interface PresenceCursorSample {
   readonly sessionId: string;
@@ -57,9 +53,13 @@ export class ProjectRoomPresenceStore {
   private cursorSampleRevision = 0;
   private readonly cursorRevisions = new Map<string, number>();
   private readonly listeners = new Set<PresenceStoreListener>();
-  private readonly collaboratorCache = new Map<
+  private readonly expiryTimers = new Map<
     string,
-    ProjectionCache<readonly PresenceCollaborator[]>
+    ReturnType<typeof setTimeout>
+  >();
+  private readonly peopleCache = new Map<
+    string | null,
+    ProjectionCache<readonly PresencePerson[]>
   >();
   private readonly cursorCache = new Map<
     string,
@@ -101,8 +101,10 @@ export class ProjectRoomPresenceStore {
     );
     this.localSessionId = localSessionId;
     this.cursorRevisions.clear();
+    this.clearExpiryTimers();
     for (const participant of participants) {
       this.recordCursorArrival(participant);
+      this.scheduleExpiry(participant);
     }
     this.publishChange();
   }
@@ -110,12 +112,14 @@ export class ProjectRoomPresenceStore {
   upsertParticipant(participant: PresenceParticipant): void {
     this.participants.set(participant.project_room_session_id, participant);
     this.recordCursorArrival(participant);
+    this.scheduleExpiry(participant);
     this.publishChange();
   }
 
   removeParticipant(sessionId: string): boolean {
     if (!this.participants.delete(sessionId)) return false;
     this.cursorRevisions.delete(sessionId);
+    this.cancelExpiry(sessionId);
     this.publishChange();
     return true;
   }
@@ -125,36 +129,34 @@ export class ProjectRoomPresenceStore {
       return false;
     }
     this.participants.clear();
+    this.clearExpiryTimers();
     this.cursorRevisions.clear();
     this.localSessionId = null;
     this.publishChange();
     return true;
   }
 
-  getCollaborators(graphId: string | null): readonly PresenceCollaborator[] {
-    if (graphId === null) return EMPTY_COLLABORATORS;
-    const cached = this.collaboratorCache.get(graphId);
-    if (cached?.revision === this.revision) return cached.snapshot;
+  getParticipant(sessionId: string): PresenceParticipant | null {
+    return this.participants.get(sessionId) ?? null;
+  }
 
-    const next: PresenceCollaborator[] = [];
-    for (const participant of this.remoteParticipantsOnGraph(graphId)) {
-      next.push({
-        sessionId: participant.project_room_session_id,
-        actorId: participant.actor.actor_id,
-        displayName: participant.actor.display_name,
-        color: actorColor(participant.actor.color),
-        activity: participant.activity,
-        activityTargetIds: participant.activity_target_ids,
-      });
-    }
+  /**
+   * Everyone else in the Project, those on `openGraphId` first. A moving cursor
+   * does not change the snapshot, so a list of people does not re-render on it.
+   */
+  getPeople(openGraphId: string | null): readonly PresencePerson[] {
+    const cached = this.peopleCache.get(openGraphId);
+    if (cached?.revision === this.revision) return cached.snapshot;
+    const next = presencePeople(
+      this.visualParticipants,
+      this.localSessionId,
+      openGraphId,
+    );
     const snapshot =
-      cached && sameCollaborators(cached.snapshot, next)
+      cached && samePresencePeople(cached.snapshot, next)
         ? cached.snapshot
         : next;
-    this.collaboratorCache.set(graphId, {
-      revision: this.revision,
-      snapshot,
-    });
+    this.peopleCache.set(openGraphId, { revision: this.revision, snapshot });
     return snapshot;
   }
 
@@ -233,6 +235,30 @@ export class ProjectRoomPresenceStore {
     return snapshot;
   }
 
+  private scheduleExpiry(participant: PresenceParticipant): void {
+    const sessionId = participant.project_room_session_id;
+    this.cancelExpiry(sessionId);
+    const seconds = participant.expires_in_seconds;
+    if (seconds === null || seconds === undefined) return;
+    this.expiryTimers.set(
+      sessionId,
+      setTimeout(
+        () => this.removeParticipant(sessionId),
+        seconds * 1_000 + EXPIRY_GRACE_MS,
+      ),
+    );
+  }
+
+  private cancelExpiry(sessionId: string): void {
+    clearTimeout(this.expiryTimers.get(sessionId));
+    this.expiryTimers.delete(sessionId);
+  }
+
+  private clearExpiryTimers(): void {
+    for (const timer of this.expiryTimers.values()) clearTimeout(timer);
+    this.expiryTimers.clear();
+  }
+
   private recordCursorArrival(participant: PresenceParticipant): void {
     if (participant.cursor === null) return;
     this.cursorSampleRevision += 1;
@@ -284,6 +310,7 @@ function sameVisualParticipant(
     left.actor.actor_id === right.actor.actor_id &&
     left.actor.display_name === right.actor.display_name &&
     left.actor.color === right.actor.color &&
+    (left.source ?? "browser") === (right.source ?? "browser") &&
     left.graph_id === right.graph_id &&
     samePoint(left.cursor, right.cursor) &&
     sameStrings(left.selected_node_ids, right.selected_node_ids) &&
@@ -325,25 +352,6 @@ function sameTransientPositions(
       );
     })
   );
-}
-
-function sameCollaborators(
-  left: readonly PresenceCollaborator[],
-  right: readonly PresenceCollaborator[],
-): boolean {
-  if (left.length !== right.length) return false;
-  return left.every((collaborator, index) => {
-    const candidate = right[index];
-    return (
-      candidate !== undefined &&
-      collaborator.sessionId === candidate.sessionId &&
-      collaborator.actorId === candidate.actorId &&
-      collaborator.displayName === candidate.displayName &&
-      collaborator.color === candidate.color &&
-      collaborator.activity === candidate.activity &&
-      sameStrings(collaborator.activityTargetIds, candidate.activityTargetIds)
-    );
-  });
 }
 
 function sameCursorSamples(

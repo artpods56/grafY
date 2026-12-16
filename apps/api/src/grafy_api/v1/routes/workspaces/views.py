@@ -18,6 +18,7 @@ from pydantic import SecretStr
 from grafy_api.app_state import get_resources
 from grafy_api.realtime.publish import (
     close_user_rooms_for_permission_change,
+    drop_token_presence,
 )
 from grafy_api.v1.routes.auth.dependencies import (
     AuthServiceDependency,
@@ -393,11 +394,17 @@ async def create_personal_access_token(
 async def revoke_personal_access_token(
     workspace_id: UUID,
     token_id: UUID,
+    http_request: Request,
     actor: Annotated[ActorContext, Depends(browser_actor)],
     identity: IdentityServiceDependency,
 ) -> Response:
     await identity.revoke_personal_access_token(
         actor=actor,
+        workspace_id=workspace_id,
+        token_id=token_id,
+    )
+    await drop_token_presence(
+        get_resources(http_request.app).project_room_hub,
         workspace_id=workspace_id,
         token_id=token_id,
     )

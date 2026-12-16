@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectRoomPresenceStore } from "../../collaboration";
 import type { PresenceParticipant } from "../../collaboration";
 import { cleanup, click, render } from "../dialogs/test-render";
-import { presencePeople } from "./PresenceAvatars";
 import { ProjectBar, type ProjectBarProps } from "./ProjectBar";
 import { syncStatus } from "./sync-status-model";
 
@@ -171,11 +170,6 @@ describe("ProjectBar", () => {
       activity_target_ids: [],
       transient_node_positions: [],
     });
-    expect(
-      presencePeople([participant(1), participant(2, "a1")]).map(
-        (person) => person.id,
-      ),
-    ).toEqual(["a1"]);
     store.replaceParticipants(
       [1, 2, 3, 4, 5].map((n) => participant(n)),
       "local",

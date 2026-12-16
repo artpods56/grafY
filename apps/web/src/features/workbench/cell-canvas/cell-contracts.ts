@@ -93,6 +93,10 @@ export interface CellRemotePeerState {
   cursor: WorldPoint | null;
   activity?: "idle" | "moving_nodes" | "editing_node" | "connecting";
   selectedCardIds: readonly string[];
+  /** What the peer is acting on, else its selection: the cards framed for it. */
+  focusedCardIds?: readonly string[];
+  /** A token client rather than a person's browser. */
+  agent?: boolean;
   /** Live snapped cell positions for cards currently dragged by this peer. */
   draggingCards: Readonly<Record<string, CellCoord>>;
 }

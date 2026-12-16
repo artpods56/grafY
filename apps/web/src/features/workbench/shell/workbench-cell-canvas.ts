@@ -103,6 +103,11 @@ import {
   type PresenceParticipant,
   type RoomInstanceState,
 } from "../collaboration/protocol";
+import { presenceLabel } from "../collaboration/presence-label";
+import {
+  isAgentParticipant,
+  participantFocusNodeIds,
+} from "../collaboration/presence-people";
 import { actorColor } from "../collaboration/remote-selection";
 import type { FailureContext } from "./run/failure-copy";
 import { itemsProgressOfFrame } from "./run/item-progress";
@@ -1246,6 +1251,9 @@ export function cellRemotePeersFromParticipants(
   openGraphId: string | null,
 ): CellRemotePeerState[] {
   if (openGraphId === null) return [];
+  const localActorId = participants.find(
+    (peer) => peer.project_room_session_id === localSessionId,
+  )?.actor.actor_id;
   return participants
     .filter(
       (peer) =>
@@ -1255,11 +1263,19 @@ export function cellRemotePeersFromParticipants(
     .map((peer) => ({
       actorId: peer.actor.actor_id,
       sessionId: peer.project_room_session_id,
-      displayName: peer.actor.display_name,
+      displayName: isAgentParticipant(peer)
+        ? presenceLabel({
+            kind: "agent",
+            name: peer.actor.display_name,
+            own: peer.actor.actor_id === localActorId,
+          })
+        : peer.actor.display_name,
       color: actorColor(peer.actor.color),
       cursor: peer.cursor,
       activity: peer.activity ?? "idle",
       selectedCardIds: peer.selected_node_ids,
+      focusedCardIds: participantFocusNodeIds(peer),
+      agent: isAgentParticipant(peer),
       draggingCards: Object.fromEntries(
         peer.transient_node_positions.map((position) => [
           position.node_id,
