@@ -88,6 +88,11 @@ the session and focused pane. Reading its contents requires a separate authorize
 request. The PAT that opened a session owns it, even when two tokens share an
 owner. A browser can follow an inspection without becoming its writer (ADR 0032).
 
+**Headless renders let an agent see.** `render_canvas`, `render_view` and
+`render_pane` are read-only tools over the three `/render` routes, returning a PNG
+with its `X-Grafy-Render` description of the same state the Workbench draws
+(`docs/design/headless-renders.md`).
+
 **Named views are presentation edits, and a live call is a REST call.** `save_view`,
 `revise_view` and `delete_view` replace one Graph's presentation with `replace_presentation`
 at the head sequence they read, so a concurrent edit is refused rather than overwritten.

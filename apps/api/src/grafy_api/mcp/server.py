@@ -30,6 +30,7 @@ from grafy_api.mcp.tools import (
     discovery,
     library,
     projects,
+    renders,
     runs,
     secrets,
     view_sessions,
@@ -58,6 +59,9 @@ and close_view_session. Collaborators can follow your inspection. Include sessio
 and expected_revision in call_view_tool to share temporary candidates in that pane.
 See an image, scan or PDF page: get_source_info, view_source_image (whole page), then
 view_source_region (an exact pixel rectangle) for detail.
+Look without a connected person: render_canvas (the whole Graph), render_view (a saved
+layout, panes described per rectangle) and render_pane (one pane full-size) each return
+a PNG plus its description; pass session_id to render what a view session shows now.
 Undo: checkpoint_project records a restore point; restore_checkpoint goes back.
 Artifacts are referenced by id plus type `id@version` (for example `file.csv@1`).
 Canvas coordinates grow right and down; a node is about 300 x 200.
@@ -75,6 +79,7 @@ TOOL_MODULES: Final = (
     agents,
     views,
     view_sessions,
+    renders,
 )
 
 

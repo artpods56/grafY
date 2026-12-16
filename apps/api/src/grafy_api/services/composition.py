@@ -44,6 +44,7 @@ from grafy_api.artifacts.tables import ArtifactTableService
 from grafy_api.artifacts.wms import WmsTileClient
 from grafy_api.library.folders import LibraryFoldersService
 from grafy_api.library.service import LibraryService
+from grafy_api.renders.service import HeadlessRenderService
 
 _WORKBENCH_BUCKET = "workbench-artifacts"
 
@@ -67,6 +68,7 @@ class WorkbenchComponents:
     wms: WmsTileClient
     library: LibraryService
     library_folders: LibraryFoldersService
+    renders: HeadlessRenderService
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +198,10 @@ def build_workbench_components(
         tiler_config=resolved_tiler_config,
     )
     artifact_lineage = ArtifactLineageService(uow, resolved_storage)
+    artifact_source_views = ArtifactSourceViewService(uow, resolved_storage, artifact_images)
+    artifact_thumbnails = ArtifactThumbnailService(
+        uow, resolved_storage, artifact_images
+    )
     library = LibraryService(
         uow,
         artifact_content,
@@ -234,12 +240,8 @@ def build_workbench_components(
         ),
         artifact_images=artifact_images,
         artifact_pdfs=ArtifactPdfService(uow, resolved_storage),
-        artifact_thumbnails=ArtifactThumbnailService(
-            uow, resolved_storage, artifact_images
-        ),
-        artifact_source_views=ArtifactSourceViewService(
-            uow, resolved_storage, artifact_images
-        ),
+        artifact_thumbnails=artifact_thumbnails,
+        artifact_source_views=artifact_source_views,
         artifact_tables=artifact_tables,
         artifact_geo=artifact_geo,
         artifact_geo_tiles=artifact_geo_tiles,
@@ -247,6 +249,14 @@ def build_workbench_components(
         wms=wms,
         library=library,
         library_folders=library_folders,
+        renders=HeadlessRenderService(
+            content=artifact_content,
+            tables=artifact_tables,
+            geo=artifact_geo,
+            geo_tiles=artifact_geo_tiles,
+            source_views=artifact_source_views,
+            thumbnails=artifact_thumbnails,
+        ),
     )
 
 

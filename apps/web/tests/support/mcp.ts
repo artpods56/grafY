@@ -20,34 +20,62 @@ export async function researchClient(
   );
   expect(issued.status).toBe(201);
   let requestId = 0;
+  async function invoke(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<{
+    content: Array<{
+      type: string;
+      text?: string;
+      data?: string;
+      mimeType?: string;
+    }>;
+    structuredContent: Record<string, unknown>;
+  }> {
+    const response = await fetch(`${origin}/api/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${issued.body.token}`,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: ++requestId,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
+    });
+    expect(response.status).toBe(200);
+    const reply = await response.json();
+    if (!reply.result || reply.result.isError) {
+      throw new Error(
+        reply.error?.message ?? reply.result?.content?.[0]?.text ?? name,
+      );
+    }
+    return reply.result;
+  }
   return {
     async call<T = unknown>(
       name: string,
       args: Record<string, unknown>,
     ): Promise<T> {
-      const response = await fetch(`${origin}/api/mcp`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${issued.body.token}`,
-          accept: "application/json, text/event-stream",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: ++requestId,
-          method: "tools/call",
-          params: { name, arguments: args },
-        }),
-      });
-      expect(response.status).toBe(200);
-      const reply = await response.json();
-      if (!reply.result || reply.result.isError) {
-        throw new Error(
-          reply.error?.message ?? reply.result?.content?.[0]?.text ?? name,
-        );
-      }
-      const content = reply.result.structuredContent;
-      return content.result ?? content;
+      const result = await invoke(name, args);
+      const content = result.structuredContent;
+      return (content.result ?? content) as T;
+    },
+    async callImage<T = unknown>(
+      name: string,
+      args: Record<string, unknown>,
+    ): Promise<{ png: Buffer; meta: T }> {
+      const result = await invoke(name, args);
+      const image = result.content.find((item) => item.type === "image");
+      expect(image?.mimeType).toBe("image/png");
+      expect(typeof image?.data).toBe("string");
+      return {
+        png: Buffer.from(image!.data!, "base64"),
+        meta: result.structuredContent as T,
+      };
     },
     async revoke() {
       const removed = await owner.send("DELETE", `${tokens}/${issued.body.id}`);

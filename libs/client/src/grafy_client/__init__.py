@@ -83,6 +83,19 @@ from .models import (
     Workspace,
 )
 
+from .renders import (
+    CanvasRender,
+    CanvasRenderMeta,
+    PaneRender,
+    PaneRenderMeta,
+    RenderedImage,
+    RenderedPaneSummary,
+    RenderRect,
+    RendersClient,
+    ViewRender,
+    ViewRenderMeta,
+    WorldBounds,
+)
 from .view_sessions import (
     CandidatePatch,
     CandidateRow,
@@ -100,6 +113,17 @@ from .view_sessions import (
 )
 
 __all__ = [
+    "CanvasRender",
+    "CanvasRenderMeta",
+    "PaneRender",
+    "PaneRenderMeta",
+    "RenderedImage",
+    "RenderedPaneSummary",
+    "RenderRect",
+    "RendersClient",
+    "ViewRender",
+    "ViewRenderMeta",
+    "WorldBounds",
     "CandidatePatch",
     "CandidateRow",
     "ImageViewport",

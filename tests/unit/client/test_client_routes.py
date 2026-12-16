@@ -155,6 +155,72 @@ def _turn_payload(status: str = "running") -> dict[str, Any]:
     }
 
 
+CANVAS_RENDER = {
+    "kind": "canvas",
+    "project_id": str(PROJECT_ID),
+    "graph_id": "main",
+    "width": 640,
+    "height": 400,
+    "world_bounds": {"min_x": -100.0, "min_y": -50.0, "max_x": 900.0, "max_y": 750.0},
+    "node_count": 2,
+    "card_count": 1,
+    "edge_count": 1,
+    "annotation_count": 0,
+    "visible_node_ids": ["n1", "n2"],
+    "visible_card_ids": ["c1"],
+    "truncated": False,
+}
+
+VIEW_RENDER = {
+    "kind": "view",
+    "project_id": str(PROJECT_ID),
+    "graph_id": "main",
+    "view_id": "v1",
+    "view_title": "Places",
+    "width": 640,
+    "height": 400,
+    "session_id": str(ROOM_EPOCH),
+    "session_revision": 3,
+    "active_pane_id": "p1",
+    "panes": [
+        {
+            "pane_id": "p1",
+            "title": "Table",
+            "source_kind": "node_output",
+            "content_kind": "table",
+            "rect": {"x": 0, "y": 0, "width": 320, "height": 400},
+            "active": True,
+            "selected_count": 2,
+            "filter_count": 1,
+            "candidate_count": 0,
+            "summary": "12 rows",
+        }
+    ],
+    "truncated": False,
+}
+
+PANE_RENDER = {
+    "kind": "pane",
+    "project_id": str(PROJECT_ID),
+    "graph_id": "main",
+    "view_id": "v1",
+    "view_title": "Places",
+    "pane_id": "p1",
+    "title": "Table",
+    "source_kind": "node_output",
+    "content_kind": "table",
+    "width": 1024,
+    "height": 768,
+    "session_id": str(ROOM_EPOCH),
+    "session_revision": 3,
+    "selected_count": 2,
+    "filter_count": 1,
+    "candidate_count": 0,
+    "truncated": False,
+    "summary": "12 rows",
+}
+
+
 @dataclass(frozen=True)
 class RouteCase:
     name: str
@@ -167,6 +233,7 @@ class RouteCase:
     response_status: int = 200
     response_json: Any = None
     response_content: bytes | None = None
+    response_headers: dict[str, str] | None = None
     assert_result: Callable[[Any], Any] | None = None
 
 
@@ -765,6 +832,86 @@ ROUTE_CASES: tuple[RouteCase, ...] = (
             assert_eq(r.key_configured, True),
         ),
     ),
+    # Headless renders (X-Grafy-Render description header over image/png)
+    RouteCase(
+        name="renders.canvas",
+        call=lambda c: c.renders.canvas(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            "main",
+            width=640,
+            height=400,
+            node_ids=["n1", "n2"],
+        ),
+        expected_method="GET",
+        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/render",
+        expected_query={"width": ["640"], "height": ["400"], "node_ids": ["n1", "n2"]},
+        response_content=b"\x89PNG-canvas",
+        response_headers={
+            "Content-Type": "image/png",
+            "X-Grafy-Render": json.dumps(CANVAS_RENDER),
+        },
+        assert_result=lambda r: (
+            assert_eq(r.png, b"\x89PNG-canvas"),
+            assert_eq(r.meta.width, 640),
+            assert_eq(r.meta.world_bounds.max_x, 900.0),
+            assert_eq(r.meta.visible_node_ids, ("n1", "n2")),
+        ),
+    ),
+    RouteCase(
+        name="renders.view",
+        call=lambda c: c.renders.view(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            "main",
+            "v1",
+            width=640,
+            height=400,
+            session_id=ROOM_EPOCH,
+        ),
+        expected_method="GET",
+        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/views/v1/render",
+        expected_query={
+            "width": ["640"],
+            "height": ["400"],
+            "session_id": [str(ROOM_EPOCH)],
+        },
+        response_content=b"\x89PNG-view",
+        response_headers={
+            "Content-Type": "image/png",
+            "X-Grafy-Render": json.dumps(VIEW_RENDER),
+        },
+        assert_result=lambda r: (
+            assert_eq(r.meta.session_id, ROOM_EPOCH),
+            assert_eq(r.meta.session_revision, 3),
+            assert_eq(r.meta.panes[0].pane_id, "p1"),
+            assert_eq(r.meta.panes[0].rect.width, 320),
+        ),
+    ),
+    RouteCase(
+        name="renders.pane",
+        call=lambda c: c.renders.pane(
+            WORKSPACE_ID, PROJECT_ID, "main", "v1", "p1", session_id=ROOM_EPOCH
+        ),
+        expected_method="GET",
+        expected_path=f"{PROJECTS}/{PROJECT_ID}/graphs/main/views/v1/panes/p1/render",
+        expected_query={
+            "width": ["1024"],
+            "height": ["768"],
+            "session_id": [str(ROOM_EPOCH)],
+        },
+        response_content=b"\x89PNG-pane",
+        response_headers={
+            "Content-Type": "image/png",
+            "X-Grafy-Render": json.dumps(PANE_RENDER),
+        },
+        assert_result=lambda r: (
+            assert_eq(r.meta.pane_id, "p1"),
+            assert_eq(r.meta.title, "Table"),
+            assert_eq(r.meta.session_id, ROOM_EPOCH),
+            assert_eq(r.meta.summary, "12 rows"),
+        ),
+    ),
 )
 
 
@@ -791,7 +938,8 @@ async def test_client_route_contracts(case: RouteCase) -> None:
             return httpx.Response(
                 case.response_status,
                 content=case.response_content,
-                headers={"content-type": "application/json"},
+                headers=case.response_headers
+                or {"content-type": "application/json"},
             )
         return httpx.Response(case.response_status, json=case.response_json)
 
@@ -1010,6 +1158,43 @@ async def test_source_picture_without_a_valid_description_is_an_error() -> None:
     ) as client:
         with pytest.raises(GrafyClientError, match="without a valid description"):
             await client.artifacts.source_view(WORKSPACE_ID, ARTIFACT_ID)
+
+
+@pytest.mark.asyncio
+async def test_render_without_a_valid_description_is_an_error() -> None:
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b"png", headers={"Content-Type": "image/png"}
+        )
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        with pytest.raises(GrafyClientError, match="without a valid description"):
+            await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
+
+
+@pytest.mark.asyncio
+async def test_render_that_is_not_a_png_is_an_error() -> None:
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"not a picture",
+            headers={
+                "Content-Type": "image/jpeg",
+                "X-Grafy-Render": json.dumps(CANVAS_RENDER),
+            },
+        )
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        with pytest.raises(GrafyClientError, match="not a PNG"):
+            await client.renders.canvas(WORKSPACE_ID, PROJECT_ID, "main")
 
 
 @pytest.mark.asyncio
