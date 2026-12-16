@@ -387,6 +387,18 @@ describe("ImageCardPreview", () => {
       };
     }
 
+    function loadScan(host: HTMLElement) {
+      const img = host.querySelector("img");
+      if (!img) throw new Error("Missing scan");
+      Object.defineProperties(img, {
+        naturalWidth: { value: 800 },
+        naturalHeight: { value: 500 },
+      });
+      act(() => {
+        img.dispatchEvent(new Event("load"));
+      });
+    }
+
     function mountFollow(
       initialPane: React.ComponentProps<
         typeof ViewSessionPaneProvider
@@ -434,6 +446,8 @@ describe("ImageCardPreview", () => {
       render(
         sessionPane(1, imageViewport({ x: 0, y: 0, width: 0.5, height: 0.5 })),
       );
+      expect(viewport.dataset.imageZoom).toBe("1.00");
+      loadScan(host);
       expect(img.style.transform).toBe("translate3d(400px, 250px, 0) scale(2)");
 
       // The person pans: the pane holds their camera.
@@ -499,6 +513,7 @@ describe("ImageCardPreview", () => {
         ),
         pages,
       );
+      loadScan(host);
       expect(host.querySelector("img")?.getAttribute("src")).toBe(
         "/pdf/pages/2",
       );

@@ -44,6 +44,8 @@ export interface PresenceCornerProps {
    * instead of floating on the canvas: no frame, no canvas clearance.
    */
   readonly variant?: "corner" | "bar";
+  /** Releases a local copy of shared filters and temporary results. */
+  readonly onClearInspection?: (() => void) | null;
   /**
    * Takes over a followed View session. When set and the chip's person is the
    * followed one, the chip carries a "Take over" button beside the stop.
@@ -286,11 +288,17 @@ export function PresenceCorner({
   switchBlocked,
   compact = false,
   variant = "corner",
+  onClearInspection = null,
   onTakeOver = null,
 }: PresenceCornerProps) {
   const { people, following, jumpTo, follow, stop } = presence;
   const [open, setOpen] = React.useState(false);
-  if (people.length === 0) return null;
+  const clearInspection = onClearInspection ? (
+    <Button type="button" size="sm" variant="soft" onClick={onClearInspection}>
+      {t("project.presence.clearInspection")}
+    </Button>
+  ) : null;
+  if (people.length === 0) return clearInspection;
 
   const places = { openGraphId, graphName, nodeName, viewTitle };
   const shown = compact ? SHOWN_COMPACT : SHOWN;
@@ -320,6 +328,7 @@ export function PresenceCorner({
         {...(variant === "corner" ? fitClearanceProps : {})}
         {...stylex.props(variant === "bar" ? s.bar : s.corner)}
       >
+        {clearInspection}
         {following ? (
           <FollowingChip
             person={following}

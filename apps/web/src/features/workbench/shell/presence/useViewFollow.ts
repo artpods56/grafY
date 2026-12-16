@@ -227,29 +227,56 @@ export function useViewFollow({
    * the captured selection, filters, viewports, and candidates locally. No
    * follow is started, the Project is not mutated, and no live tool runs.
    */
-  function restoreContext(context: InspectionContext) {
-    const saved = views.find((view) => view.id === context.view_id);
-    const snapshot: ViewSnapshot = {
-      session_id: "inspection-context",
-      view_id: context.view_id,
-      graph_id: context.graph_id,
-      revision: 1,
-      active_pane_id: context.active_pane_id ?? null,
-      view_title: context.view_title ?? saved?.title ?? "",
-      expires_at: "",
-      panes: context.panes,
-    };
-    guard(() => {
-      canvas.stop();
-      if (context.graph_id !== graphId) switchGraph(context.graph_id);
-      if (saved) {
-        closeEmpty();
-        pendingOpenRef.current = saved.id;
-        stage.openSavedView(saved);
-      }
-      if (context.active_pane_id) stage.activatePane(context.active_pane_id);
-      dispatch({ kind: "restore", snapshot });
+  const restoreRevision = React.useRef(0);
+  const pendingInspection = React.useRef<InspectionContext | null>(null);
+  function openInspection(context: InspectionContext) {
+    const target = views.find((view) => view.id === context.view_id);
+    if (!target) {
+      notify({ title: t("project.presence.unavailable"), type: "info" });
+      return;
+    }
+    if (stage.view?.id !== target.id) {
+      closeEmpty();
+      pendingOpenRef.current = target.id;
+      stage.openSavedView(target);
+    }
+    if (context.active_pane_id) stage.activatePane(context.active_pane_id);
+    dispatch({
+      kind: "restore",
+      snapshot: {
+        session_id: "inspection-context",
+        view_id: target.id,
+        graph_id: context.graph_id,
+        revision: ++restoreRevision.current,
+        active_pane_id: context.active_pane_id ?? null,
+        view_title: context.view_title ?? target.title,
+        expires_at: "",
+        panes: context.panes,
+      },
     });
+  }
+  const finishSwitch = React.useEffectEvent(openInspection);
+  React.useEffect(() => {
+    const context = pendingInspection.current;
+    if (!context || !graphReady || context.graph_id !== graphId) return;
+    pendingInspection.current = null;
+    finishSwitch(context);
+  }, [graphId, graphReady]);
+
+  function restoreContext(context: InspectionContext) {
+    const sameGraph = context.graph_id === graphId;
+    if (sameGraph && !views.some((view) => view.id === context.view_id)) {
+      notify({ title: t("project.presence.unavailable"), type: "info" });
+      return;
+    }
+    const restore = () => {
+      canvas.stop();
+      pendingInspection.current = sameGraph ? null : context;
+      if (sameGraph) openInspection(context);
+      else switchGraph(context.graph_id);
+    };
+    if (sameGraph && stage.view?.id === context.view_id) restore();
+    else guard(restore);
   }
   const observation = React.useMemo(
     () =>
@@ -269,5 +296,10 @@ export function useViewFollow({
     jumpTo: (person) => visit(person, false),
     stop: watching ? takeOver : canvas.stop,
   };
-  return { observation, presence, restoreContext };
+  return {
+    observation,
+    presence,
+    restoreContext,
+    clearInspection: () => dispatch({ kind: "leave" }),
+  };
 }

@@ -153,8 +153,8 @@ class ReviewDecisionsResponse(ReviewModel):
 class ReviewProposalItem(ReviewModel):
     """One agent proposal for one record, with its evidence and context.
 
-    ``based_on_hash`` is the artifact hash the proposal was read from; a stale
-    hash is the server's conflict, never a silent overwrite.
+    ``based_on_hash`` records the source rows used for later change detection.
+    Omit it to let the server compute the current row hash.
     """
 
     record_key: str

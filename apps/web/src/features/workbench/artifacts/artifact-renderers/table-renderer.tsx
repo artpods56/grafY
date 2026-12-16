@@ -246,6 +246,8 @@ function parseReviewCellDraft(
 
 const REVIEW_STATUS_LABEL: Record<TableReviewRowStatus, string> = {
   pending: "Pending",
+  proposed: "Proposed",
+  handback: "Handed back",
   verified: "Verified",
   rejected: "Rejected",
   auto: "Auto",
@@ -1779,9 +1781,12 @@ function TableArtifactRendererState({
                                     ? s.tableStatusVerified
                                     : reviewRow.status === "rejected"
                                       ? s.tableStatusRejected
-                                      : reviewRow.status === "auto"
-                                        ? s.tableStatusAuto
-                                        : s.tableStatusPending,
+                                      : reviewRow.status === "handback"
+                                        ? s.tableStatusHandback
+                                        : reviewRow.status === "auto" ||
+                                            reviewRow.status === "proposed"
+                                          ? s.tableStatusAuto
+                                          : s.tableStatusPending,
                                 )}
                               >
                                 {REVIEW_STATUS_LABEL[reviewRow.status]}

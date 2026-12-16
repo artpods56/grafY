@@ -3641,6 +3641,10 @@ function WorkbenchBody({
               viewTitle: (viewId) =>
                 savedViews.find((view) => view.id === viewId)?.title ?? null,
               switchBlocked: graphMenu.blockedReason,
+              onClearInspection:
+                viewFollow.observation && !viewFollow.observation.following
+                  ? viewFollow.clearInspection
+                  : null,
               onTakeOver: viewFollow.observation?.following
                 ? presence.stop
                 : null,
