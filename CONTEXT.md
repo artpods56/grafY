@@ -961,8 +961,11 @@ shared by every participant. A pane shows a Node output, artifact card, Node,
 decision queue, review slot, live tool or interactive data-flow tile (`flow`).
 A recursive split tree places the panes. A view may name a decision-queue or
 sequence-review coordinator. A live tool can bind a local Node, a sibling
-Graph's Node or that Graph's public interface in the same Project. Stage owns
-the current selection, requests, previews, hover and temporary map overlays.
+Graph's Node or that Graph's public interface in the same Project. Stage keeps
+a person's current selection, requests, previews, hover and map overlays local.
+An external agent can open a temporary View session against a particular saved
+layout. A participant can follow its inspection or take over a local copy.
+Neither action changes the agent's selection or the shared layout.
 Only explicit promotion carries a result into shared work.
 
 An MCP client authors the same views with `save_view`, `revise_view` and

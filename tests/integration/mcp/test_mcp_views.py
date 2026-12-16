@@ -9,8 +9,14 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from grafy_client import GrafyClientError
+from grafy_client import (
+    GrafyClientError,
+    PanePatch,
+    PaneSelection,
+    SelectionItem,
+)
 from grafy_client.client import ProjectClient
+from grafy_client.view_sessions import ViewSessionClient
 
 from grafy_core.domain.collaboration import AddGraphCommand
 from grafy_core.domain.graph_documents import (
@@ -735,3 +741,218 @@ def test_view_tools_follow_the_tokens_capabilities(tmp_path: Path) -> None:
         )
         assert "404" in _error(missing)
         assert stage.ok("list_views", {"project_id": project_id}, token=editor)["views"]
+
+
+def test_inspection_is_independent_and_explicit_calls_publish_candidates(
+    tmp_path: Path,
+) -> None:
+    with stage_for(tmp_path, "inspect.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        graph = {"project_id": project_id, "graph_id": "main"}
+        view = stage.ok(
+            "save_view",
+            {**graph, "view": _spec(_card_id(stage, project_id, token))},
+            token=token,
+        )["view"]
+        before = _presentation(stage, project_id, token)
+        target = {**graph, "view_id": view["id"]}
+        opened = stage.ok(
+            "open_view_session", {**target, "active_pane_id": "map"}, token=token
+        )
+        second = stage.ok("open_view_session", target, token=token)
+        assert opened["session_id"] != second["session_id"]
+        address = {"project_id": project_id, "session_id": opened["session_id"]}
+        assert "403" in _error(
+            stage.tool("open_view_session", target, token=stage.blind_token)
+        )
+        assert "404" in _error(
+            stage.tool("get_view_session", address, token=stage.reader_token)
+        )
+        table = stage.ok(
+            "create_artifact",
+            {"artifact_type": "table.data", "payload": PLACES},
+            token=token,
+        )
+        selection = {
+            "artifact_id": table["artifact_id"],
+            "items": [{"kind": "row", "index": 0}],
+        }
+        filters = [{"column": "label", "op": "contains", "value": "Krak"}]
+        viewport = {"kind": "map", "center": [19.94, 50.06], "zoom": 9}
+        updated = stage.ok(
+            "update_view_session",
+            {
+                **address,
+                "expected_revision": opened["revision"],
+                "panes": [
+                    {
+                        "pane_id": "map",
+                        "selection": selection,
+                        "filters": filters,
+                        "viewport": viewport,
+                    }
+                ],
+            },
+            token=token,
+        )
+        assert updated["revision"] == opened["revision"] + 1
+        assert updated["panes"][0]["filters"] == filters
+        assert updated["panes"][0]["selection"]["items"][0]["index"] == 0
+        assert updated["panes"][0]["viewport"]["center"] == viewport["center"]
+        call = {
+            **address,
+            **target,
+            "pane_id": "lookup",
+            "arguments": [
+                {
+                    "port": "places",
+                    "artifact": {
+                        "artifact_id": table["artifact_id"],
+                        "artifact_type": "table.data@1",
+                        "content_hash": table["content_hash"],
+                    },
+                }
+            ],
+        }
+        assert "together" in _error(stage.tool("call_view_tool", call, token=token))
+        # A stale expected_revision is the route's own 409, like on PATCH.
+        assert "409" in _error(
+            stage.tool(
+                "call_view_tool",
+                {**call, "expected_revision": opened["revision"]},
+                token=token,
+            )
+        )
+        result = stage.ok(
+            "call_view_tool",
+            {**call, "expected_revision": updated["revision"]},
+            token=token,
+        )
+        state = result["session"]
+        assert state["active_pane_id"] == "lookup"
+        candidates = state["panes"][1]["candidates"]
+        assert candidates["artifact_id"] == result["candidates"]["artifact_id"]
+        assert candidates["revision"] == state["revision"]
+        assert candidates["output_port"] == "candidates"
+        assert candidates["fingerprint"]
+        assert [
+            (row["id"], row["label"], row["lon"], row["lat"])
+            for row in candidates["rows"]
+        ] == [("a", "Kraków", 19.94, 50.06), ("b", "Krakowiec", 20.1, 50.2)]
+        other = stage.ok(
+            "get_view_session",
+            {**address, "session_id": second["session_id"]},
+            token=token,
+        )
+        assert other["panes"][0]["selection"] is None
+        assert other["panes"][1]["candidates"] is None
+        clear = {
+            **address,
+            "expected_revision": state["revision"],
+            "panes": [{"pane_id": "map", "selection": None}],
+        }
+        cleared = stage.ok("update_view_session", clear, token=token)
+        assert cleared["panes"][0]["selection"] is None
+        assert cleared["panes"][0]["filters"] == filters
+        assert cleared["panes"][1]["candidates"] is None
+        assert "409" in _error(stage.tool("update_view_session", clear, token=token))
+        assert stage.ok("close_view_session", address, token=token)["closed"] is True
+        assert "404" in _error(stage.tool("get_view_session", address, token=token))
+        assert _presentation(stage, project_id, token) == before
+
+
+def test_a_result_landing_after_the_session_moved_on_is_a_409_and_never_attaches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live call is slow; another writer moves the session on mid-call.
+
+    The late PATCH must come back as the route's own 409 and must not attach its
+    rows: the pane the session now points at keeps no stale candidates.
+    """
+    with stage_for(tmp_path, "mcp-views-late.sqlite3") as stage:
+        token = stage.editor_token
+        project_id = _build_project(stage, token)
+        graph = {"project_id": project_id, "graph_id": "main"}
+        view = stage.ok(
+            "save_view",
+            {**graph, "view": _spec(_card_id(stage, project_id, token))},
+            token=token,
+        )["view"]
+        target = {**graph, "view_id": view["id"]}
+        opened = stage.ok("open_view_session", target, token=token)
+        address = {"project_id": project_id, "session_id": opened["session_id"]}
+        table = stage.ok(
+            "create_artifact",
+            {"artifact_type": "table.data", "payload": PLACES},
+            token=token,
+        )
+        call = {
+            **address,
+            **target,
+            "pane_id": "lookup",
+            "arguments": [
+                {
+                    "port": "places",
+                    "artifact": {
+                        "artifact_id": table["artifact_id"],
+                        "artifact_type": "table.data@1",
+                        "content_hash": table["content_hash"],
+                    },
+                }
+            ],
+        }
+
+        # While the call runs, a second writer moves the session on once.
+        original_update = ViewSessionClient.update
+        bumped = False
+
+        async def racing_update(
+            self: ViewSessionClient,
+            workspace_id: Any,
+            project_id: Any,
+            session_id: Any,
+            *,
+            expected_revision: int,
+            active_pane_id: str | None = None,
+            panes: Any = (),
+        ) -> Any:
+            nonlocal bumped
+            if not bumped:
+                bumped = True
+                _ = await original_update(
+                    self,
+                    workspace_id,
+                    project_id,
+                    session_id,
+                    expected_revision=expected_revision,
+                    panes=[
+                        PanePatch(
+                            pane_id="map",
+                            selection=PaneSelection(
+                                items=(SelectionItem(kind="row", index=0),)
+                            ),
+                        )
+                    ],
+                )
+            return await original_update(
+                self,
+                workspace_id,
+                project_id,
+                session_id,
+                expected_revision=expected_revision,
+                active_pane_id=active_pane_id,
+                panes=panes,
+            )
+
+        monkeypatch.setattr(ViewSessionClient, "update", racing_update)
+        late = stage.tool(
+            "call_view_tool",
+            {**call, "expected_revision": opened["revision"]},
+            token=token,
+        )
+        assert "409" in _error(late)
+        state = stage.ok("get_view_session", address, token=token)
+        assert state["revision"] == opened["revision"] + 1
+        assert state["panes"][0]["selection"]["items"][0]["index"] == 0
+        assert all(pane["candidates"] is None for pane in state["panes"])

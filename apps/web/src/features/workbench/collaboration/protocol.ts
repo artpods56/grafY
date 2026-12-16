@@ -79,7 +79,15 @@ export interface TransientNodePosition {
   readonly y: number;
 }
 
+export interface ViewSessionPointer {
+  readonly session_id: string;
+  readonly view_id: string;
+  readonly pane_id: string | null;
+  readonly revision: number;
+}
+
 export interface PresenceParticipant {
+  readonly view_session?: ViewSessionPointer | null;
   readonly project_room_session_id: string;
   readonly actor: ActorPresentation;
   /** Which Graph of the Project this participant is looking at, if any. */
@@ -417,6 +425,24 @@ function parseParticipant(value: unknown): PresenceParticipant | null {
   if (!isRecord(value)) return null;
   const actor = parseActor(value.actor);
   if (!actor || !isString(value.project_room_session_id)) return null;
+  let viewSession: ViewSessionPointer | null = null;
+  const pointer = value.view_session;
+  if (pointer != null && value.source === "agent") {
+    if (
+      !isRecord(pointer) ||
+      !isString(pointer.session_id) ||
+      !isString(pointer.view_id) ||
+      !isNonNegativeInt(pointer.revision) ||
+      !(pointer.pane_id == null || isString(pointer.pane_id))
+    )
+      return null;
+    viewSession = {
+      session_id: pointer.session_id,
+      view_id: pointer.view_id,
+      revision: pointer.revision,
+      pane_id: pointer.pane_id ?? null,
+    };
+  }
   if (!isNonNegativeInt(value.presence_sequence)) return null;
   const graphId = optionalString(value.graph_id);
   if (
@@ -471,6 +497,7 @@ function parseParticipant(value: unknown): PresenceParticipant | null {
     transient_node_positions: transient,
     // An unknown source is still a participant; it is not drawn as an agent.
     source: value.source === "agent" ? "agent" : "browser",
+    ...(viewSession ? { view_session: viewSession } : {}),
     expires_in_seconds:
       isFiniteNumber(value.expires_in_seconds) && value.expires_in_seconds > 0
         ? value.expires_in_seconds

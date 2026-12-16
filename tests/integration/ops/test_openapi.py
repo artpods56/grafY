@@ -123,6 +123,8 @@ def test_openapi_contains_exact_public_routes(settings: Settings) -> None:
         "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/preview-stream",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/shared-binding",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}/verify",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/view-sessions",
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/view-sessions/{session_id}",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/head",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/instance-history",
         "/v1/workspaces/{workspace_id}/projects/{project_id}/instance-result",

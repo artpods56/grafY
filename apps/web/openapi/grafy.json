@@ -1223,6 +1223,55 @@
         "title": "ArtifactTypeSpecResponse",
         "type": "object"
       },
+      "ArtifactValueFilter": {
+        "additionalProperties": false,
+        "description": "One typed comparison on a stored column or feature property.",
+        "properties": {
+          "column": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "eq",
+              "ne",
+              "contains",
+              "lt",
+              "lte",
+              "gt",
+              "gte",
+              "in"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterScalar"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FilterScalar"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "column",
+          "op",
+          "value"
+        ],
+        "title": "ArtifactValueFilter",
+        "type": "object"
+      },
       "AssignProjectFolderRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3013,6 +3062,23 @@
         ],
         "title": "FieldProjectionResponse",
         "type": "object"
+      },
+      "FilterScalar": {
+        "anyOf": [
+          {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
       },
       "ForkAgentConversationRequest": {
         "additionalProperties": false,
@@ -5478,6 +5544,11 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Identifier": {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
+      },
       "ImageInfoResponse": {
         "properties": {
           "bounds_wgs84": {
@@ -6151,6 +6222,10 @@
         "type": "object"
       },
       "JsonValue": {},
+      "Label": {
+        "maxLength": 1024,
+        "type": "string"
+      },
       "LibraryFolderListResponse": {
         "properties": {
           "folders": {
@@ -10381,6 +10456,19 @@
             ],
             "title": "Filter Row Indices"
           },
+          "focus_row_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open the page containing this original row if it survives filtering.",
+            "title": "Focus Row Index"
+          },
           "highlight_groups": {
             "items": {
               "$ref": "#/components/schemas/TableExactMatchGroup"
@@ -10424,6 +10512,14 @@
             "minimum": 0.0,
             "title": "Offset",
             "type": "integer"
+          },
+          "value_filters": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactValueFilter"
+            },
+            "maxItems": 8,
+            "title": "Value Filters",
+            "type": "array"
           }
         },
         "title": "TableQueryRequest",
@@ -11166,6 +11262,644 @@
         },
         "title": "VerifySavedCredentialRequest",
         "type": "object"
+      },
+      "ViewSessionCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "label": {
+            "$ref": "#/components/schemas/Label"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ViewSessionCandidate",
+        "type": "object"
+      },
+      "ViewSessionCandidates": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_port": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rows": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ViewSessionCandidate"
+            },
+            "maxItems": 100,
+            "title": "Rows",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "revision"
+        ],
+        "title": "ViewSessionCandidates",
+        "type": "object"
+      },
+      "ViewSessionCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "active_pane_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "graph_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "view_id": {
+            "$ref": "#/components/schemas/Identifier"
+          }
+        },
+        "required": [
+          "graph_id",
+          "view_id"
+        ],
+        "title": "ViewSessionCreateRequest",
+        "type": "object"
+      },
+      "ViewSessionImageViewport": {
+        "additionalProperties": false,
+        "description": "Fraction of the image from its upper-left corner.",
+        "properties": {
+          "height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Height",
+            "type": "number"
+          },
+          "kind": {
+            "const": "image",
+            "title": "Kind",
+            "type": "string"
+          },
+          "page": {
+            "default": 0,
+            "maximum": 1023.0,
+            "minimum": 0.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Width",
+            "type": "number"
+          },
+          "x": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "ViewSessionImageViewport",
+        "type": "object"
+      },
+      "ViewSessionItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zero-based source index",
+            "title": "Index"
+          },
+          "kind": {
+            "enum": [
+              "row",
+              "feature",
+              "region",
+              "page",
+              "item"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Label"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ViewSessionItem",
+        "type": "object"
+      },
+      "ViewSessionMapViewport": {
+        "additionalProperties": false,
+        "properties": {
+          "bearing": {
+            "default": 0,
+            "maximum": 360.0,
+            "minimum": -360.0,
+            "title": "Bearing",
+            "type": "number"
+          },
+          "center": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              }
+            ],
+            "title": "Center",
+            "type": "array"
+          },
+          "kind": {
+            "const": "map",
+            "title": "Kind",
+            "type": "string"
+          },
+          "zoom": {
+            "maximum": 24.0,
+            "minimum": 0.0,
+            "title": "Zoom",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "center",
+          "zoom"
+        ],
+        "title": "ViewSessionMapViewport",
+        "type": "object"
+      },
+      "ViewSessionPane": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewSessionCandidates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactValueFilter"
+            },
+            "title": "Filters",
+            "type": "array"
+          },
+          "pane_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewSessionSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Viewport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "pane_id",
+          "selection",
+          "filters",
+          "viewport",
+          "candidates"
+        ],
+        "title": "ViewSessionPane",
+        "type": "object"
+      },
+      "ViewSessionPanePatch": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewSessionResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filters": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ArtifactValueFilter"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filters"
+          },
+          "pane_id": {
+            "$ref": "#/components/schemas/Identifier"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewSessionSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Viewport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "pane_id"
+        ],
+        "title": "ViewSessionPanePatch",
+        "type": "object"
+      },
+      "ViewSessionPatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "active_pane_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_revision": {
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "panes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ViewSessionPanePatch"
+            },
+            "maxItems": 8,
+            "title": "Panes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ViewSessionPatchRequest",
+        "type": "object"
+      },
+      "ViewSessionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "active_pane_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Pane Id"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "graph_id": {
+            "title": "Graph Id",
+            "type": "string"
+          },
+          "panes": {
+            "items": {
+              "$ref": "#/components/schemas/ViewSessionPane"
+            },
+            "title": "Panes",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "view_id": {
+            "title": "View Id",
+            "type": "string"
+          },
+          "view_title": {
+            "title": "View Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "graph_id",
+          "view_id",
+          "view_title",
+          "revision",
+          "active_pane_id",
+          "expires_at",
+          "panes"
+        ],
+        "title": "ViewSessionResponse",
+        "type": "object"
+      },
+      "ViewSessionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_port": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Identifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ViewSessionCandidate"
+            },
+            "maxItems": 100,
+            "title": "Rows",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ViewSessionResult",
+        "type": "object"
+      },
+      "ViewSessionSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ViewSessionItem"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ViewSessionSelection",
+        "type": "object"
+      },
+      "Viewport": {
+        "discriminator": {
+          "mapping": {
+            "image": "#/components/schemas/ViewSessionImageViewport",
+            "map": "#/components/schemas/ViewSessionMapViewport"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ViewSessionMapViewport"
+          },
+          {
+            "$ref": "#/components/schemas/ViewSessionImageViewport"
+          }
+        ]
       },
       "WorkbenchErrorResponse": {
         "properties": {
@@ -21190,6 +21924,291 @@
           }
         ],
         "summary": "Star Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/view-sessions": {
+      "post": {
+        "operationId": "open_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewSessionCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewSessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Open View Session",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/view-sessions/{session_id}": {
+      "delete": {
+        "description": "Closing is still possible after someone edits or removes the saved View.",
+        "operationId": "close_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Close View Session",
+        "tags": [
+          "projects"
+        ]
+      },
+      "get": {
+        "description": "Read the session as its owner or as an authorized browser following it.",
+        "operationId": "get_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewSessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get View Session",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "operationId": "update_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewSessionPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewSessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update View Session",
         "tags": [
           "projects"
         ]

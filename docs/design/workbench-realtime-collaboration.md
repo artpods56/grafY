@@ -499,8 +499,8 @@ Presence explains collaborators without becoming a second document.
 - Only the local session's own cursor is suppressed; another tab of the same actor stays
   a distinct remote session.
 - **Agents are presence without a socket.** A personal-access-token client (the MCP
-  adapter, ADR 0023) appears as a participant with `source: "agent"` only because one of
-  its command batches was accepted: the commands route publishes it after the batch, so
+  adapter, ADR 0023) appears as a participant with `source: "agent"` after an accepted
+  canvas edit or when opening a View session. The commands route publishes edits after acceptance, so
   it needs no `publish_presence` scope (a token cannot hold one) and a refused batch or a
   read shows nobody. Browser sessions are never agents; the credential decides, not the
   client. The participant shows the owner's name and colour and its own opaque
@@ -512,6 +512,16 @@ Presence explains collaborators without becoming a second document.
   restarts both, and a revoked token, a member who lost access, a closed Project or at
   most 16 agents per Project end it sooner. It lives only in the hub's memory: never in a
   checkpoint, and no token id, prefix or label crosses the wire.
+
+- **View sessions have their own lifetime.** Each open inspection has its own
+  participant id, including simultaneous inspections by one token. The room sends
+  `view_session` with the session id, view id, revision and focused pane. Rows,
+  filters and candidates stay off the presence channel. Only the owning PAT can
+  update the session. A browser following it needs both `view_project` and
+  `view_artifacts` to read details. Reading never renews the session. A successful
+  update renews its five-minute lifetime. The hub drops the session on close,
+  expiry, revocation or eviction. A reconnecting browser can resume from the
+  current pointer in `room.ready` while the inspection is still live.
 
 ## Where it lives in the web client
 

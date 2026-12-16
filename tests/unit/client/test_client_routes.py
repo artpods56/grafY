@@ -17,6 +17,7 @@ from grafy_client import (
     GrafyClient,
     GrafyClientError,
     InlineToolArgument,
+    PanePatch,
     ProjectHead,
     ToolCallArgument,
 )
@@ -1080,3 +1081,66 @@ async def test_live_calls_post_to_the_node_and_graph_routes() -> None:
 def test_a_call_argument_takes_exactly_one_source() -> None:
     with pytest.raises(ValueError, match="exactly one of value or inline"):
         _ = ToolCallArgument(to_port="name")
+
+
+@pytest.mark.asyncio
+async def test_view_sessions_patch_only_the_supplied_fields() -> None:
+    base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}/view-sessions"
+    session = f"{base}/{ROOM_EPOCH}"
+    seen: list[tuple[str, str, object]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(
+            201 if request.method == "POST" else 200,
+            json={
+                "session_id": str(ROOM_EPOCH),
+                "graph_id": "g",
+                "view_id": "v",
+                "view_title": "Places",
+                "revision": 1,
+                "active_pane_id": "p",
+                "expires_at": STAMP,
+                "panes": [
+                    {
+                        "pane_id": "p",
+                        "filters": [],
+                        "selection": None,
+                        "viewport": None,
+                        "candidates": None,
+                    }
+                ],
+            },
+        )
+
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        sessions = client.view_sessions
+        opened = await sessions.open(
+            WORKSPACE_ID, PROJECT_ID, graph_id="g", view_id="v", active_pane_id="p"
+        )
+        assert opened == await sessions.get(WORKSPACE_ID, PROJECT_ID, opened.session_id)
+        _ = await sessions.update(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            opened.session_id,
+            expected_revision=opened.revision,
+            panes=[PanePatch(pane_id="p", selection=None)],
+        )
+        await sessions.close(WORKSPACE_ID, PROJECT_ID, opened.session_id)
+    assert seen == [
+        ("POST", base, {"graph_id": "g", "view_id": "v", "active_pane_id": "p"}),
+        ("GET", session, None),
+        (
+            "PATCH",
+            session,
+            {"expected_revision": 1, "panes": [{"pane_id": "p", "selection": None}]},
+        ),
+        ("DELETE", session, None),
+    ]

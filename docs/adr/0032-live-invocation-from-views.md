@@ -79,10 +79,10 @@ bytes. Concurrent identical writes share one Artifact. On a visit from A to B
 and back to A, the same arguments and unchanged computation reuse A's
 `EXACT` result.
 
-### Stage owns the interaction
+### Each participant owns their interaction
 
-The Stage session owns selection, requests, previews, hover and temporary
-map overlays. Moving on withdraws demand and discards late answers. The
+In the Workbench, the Stage session owns selection, requests, previews, hover and
+temporary map overlays. Moving on withdraws demand and discards late answers. The
 Named view can save a paused binding. Resuming it still respects execution
 policy. Automatic refresh requires a known safe computation. The catalog
 reports declared `http_egress` as `has_http_egress`. A tool that can contact
@@ -98,3 +98,23 @@ Only an explicit promotion such as **Choose candidate**, **Save evidence** or
 **Use as layer** carries a result into shared work. Where a choice edits a
 draft, the ordinary Save commits it. Closing a pane or clearing a selection
 can discard the rest without undoing a Graph edit.
+
+### Following an external inspection
+
+A PAT client has no mounted Stage. It can open a temporary View session on the
+owning API process. The saved layout identifies the panes and their bindings.
+The session carries the active pane, record selection, filters, map or image
+viewport and temporary results. A change to the saved layout requires opening a
+fresh session. The inspection never enters a checkpoint.
+
+A collaborator opts into following a session. The room carries a pointer and a
+revision. The browser reads the inspection separately with Project and artifact
+access. Following an agent grants no consent to run the pane's tool. The browser
+shows the returned candidates and never repeats the external query on the
+agent's behalf. Taking over keeps a local copy and stops applying later updates.
+The agent retains its own session.
+
+A live call can finish after the agent selects another row. Every update must
+match the current revision, including the publication of a result. Changing a
+selection or filter clears the old candidates. A late reply cannot attach the
+previous row's evidence to the next one.

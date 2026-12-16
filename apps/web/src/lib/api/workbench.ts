@@ -27,6 +27,8 @@ export interface TableExactMatchGroupInput {
 }
 
 export interface TableQueryInput {
+  value_filters?: readonly components["schemas"]["ArtifactValueFilter"][];
+  focus_row_index?: number;
   filter_groups: TableExactMatchGroupInput[];
   highlight_groups: TableExactMatchGroupInput[];
   filter_row_indices?: number[];

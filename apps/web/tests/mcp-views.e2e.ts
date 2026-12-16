@@ -80,7 +80,36 @@ test("a historian can open an agent's research View without losing the canvas", 
     await expect(
       browser.locator('[data-view-canvas][aria-pressed="true"]'),
     ).toBeVisible();
-    await tab.click();
+    const session = await agent.call<{ session_id: string; revision: number }>(
+      "open_view_session",
+      {
+        ...graph,
+        view_id: view.id,
+        active_pane_id: "places",
+      },
+    );
+    const address = { project_id: projectId, session_id: session.session_id };
+    const select = (expected_revision: number, index: number) =>
+      agent.call<{ revision: number }>("update_view_session", {
+        ...address,
+        expected_revision,
+        panes: [
+          {
+            pane_id: "places",
+            selection: {
+              artifact_id: table.artifact_id,
+              items: [{ kind: "row", index }],
+            },
+          },
+        ],
+      });
+    const first = await select(session.revision, 0);
+    const roster = screen.getByRole("button", {
+      name: /others? in this project:.*your agent/i,
+    });
+    await roster.click();
+    const dialog = screen.getByRole("dialog", { name: "In this project" });
+    await dialog.getByRole("button", { name: /^follow your agent$/i }).click();
     await expect(
       browser.locator('[data-view-tab][aria-pressed="true"]'),
     ).toBeVisible();
@@ -89,7 +118,23 @@ test("a historian can open an agent's research View without losing the canvas", 
         .getByRole("region", { name: "Historical sources" })
         .getByRole("cell", { name: "Krakowiec", exact: true }),
     ).toBeVisible();
-    await app.screenshot("agent-created-view");
+    const selected = browser.locator(
+      '[data-stage-pane-id="places"] tr[aria-selected="true"]',
+    );
+    await expect(selected).toContainText("Kraków");
+    const second = await select(first.revision, 1);
+    await expect(selected).toContainText("Krakowiec");
+    await app.screenshot("agent-follow");
+    const takeover = screen.getByRole("button", {
+      name: "Take over",
+      exact: true,
+    });
+    await takeover.click();
+    await expect(takeover).toHaveCount(0);
+    await select(second.revision, 0);
+    await agent.call("close_view_session", address);
+    await expect(selected).toContainText("Krakowiec");
+    await app.screenshot("agent-takeover");
     await browser.locator("[data-view-canvas]").click();
     await agent.call("delete_view", {
       ...graph,

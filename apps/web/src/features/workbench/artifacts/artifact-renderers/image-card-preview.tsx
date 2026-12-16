@@ -16,13 +16,16 @@ import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
+import { useViewSessionPane } from "../presentation/view-session-context";
 
 import {
   INITIAL_IMAGE_VIEWPORT,
   MAX_IMAGE_ZOOM,
   MIN_IMAGE_ZOOM,
   imageViewportReducer,
+  imageViewportStateForRegion,
   isImageViewportDefault,
+  normalizeSessionImageRegion,
   wheelZoomFactor,
   type ImageViewportDimensions,
 } from "./image-viewer-viewport";
@@ -225,6 +228,56 @@ function FocusedImageViewport({
       naturalHeight: naturalSizeRef.current.height,
     };
   }, []);
+
+  // An external View Session aims this pane at a region. Each
+  // `(session_id, revision)` is applied exactly once, so after the person
+  // takes over with their own pan or zoom the camera is never pulled back.
+  const session = useViewSessionPane();
+  const sessionViewport =
+    session?.viewport?.kind === "image" ? session.viewport : null;
+  const sessionKey =
+    session !== null && sessionViewport !== null
+      ? `${session.session_id}\u0002${session.revision}`
+      : "";
+  const wantedSessionPage =
+    sessionKey !== "" && pageCount > 0 && sessionViewport?.page != null
+      ? Math.max(0, Math.min(pageCount - 1, sessionViewport.page))
+      : null;
+  // The page step is pure, so it adjusts during render — the same follow
+  // pattern the table renderer uses — and the effect below only ever sees
+  // the named page already shown.
+  const [pageFollowKey, setPageFollowKey] = React.useState("");
+  if (
+    wantedSessionPage !== null &&
+    pageFollowKey !== sessionKey &&
+    wantedSessionPage !== shownPageIndex
+  ) {
+    setPageFollowKey(sessionKey);
+    setPageIndex(wantedSessionPage);
+  }
+  const appliedSessionKeyRef = React.useRef("");
+  React.useEffect(() => {
+    if (!sessionViewport || !sessionKey) return;
+    if (appliedSessionKeyRef.current === sessionKey) return;
+    const region = normalizeSessionImageRegion(sessionViewport);
+    if (region === null) {
+      appliedSessionKeyRef.current = sessionKey;
+      return;
+    }
+    if (wantedSessionPage !== null && wantedSessionPage !== shownPageIndex) {
+      return; // The render-phase page turn has not landed yet.
+    }
+    const state = imageViewportStateForRegion(region, readDims());
+    if (state === null) return; // Frame not laid out yet; retry on the next revision.
+    appliedSessionKeyRef.current = sessionKey;
+    dispatch({ type: "session_apply", state });
+  }, [
+    sessionKey,
+    sessionViewport,
+    wantedSessionPage,
+    shownPageIndex,
+    readDims,
+  ]);
 
   React.useEffect(() => {
     const el = viewportRef.current;

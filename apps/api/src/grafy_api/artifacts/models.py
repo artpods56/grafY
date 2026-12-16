@@ -266,9 +266,41 @@ class TableExactMatchGroup(BaseModel):
     rows: list[ArtifactExactMatchRow] = Field(min_length=1, max_length=50)
 
 
+type FilterScalar = (
+    Annotated[StrictStr, Field(max_length=1024)] | StrictInt | StrictFloat | StrictBool
+)
+
+
+class ArtifactValueFilter(BaseModel):
+    """One typed comparison on a stored column or feature property."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    column: StrictStr = Field(min_length=1, max_length=255)
+    op: Literal["eq", "ne", "contains", "lt", "lte", "gt", "gte", "in"]
+    value: (
+        FilterScalar | Annotated[list[FilterScalar], Field(min_length=1, max_length=64)]
+    )
+
+    @model_validator(mode="after")
+    def check_operand(self) -> Self:
+        if (self.op == "in") != isinstance(self.value, list):
+            raise ValueError("Only 'in' takes a list of values")
+        if self.op == "contains" and not isinstance(self.value, str):
+            raise ValueError("'contains' needs a string")
+        if self.op in {"lt", "lte", "gt", "gte"} and isinstance(self.value, bool):
+            raise ValueError("Ordering needs a number or a string")
+        return self
+
+
 class TableQueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    value_filters: list[ArtifactValueFilter] = Field(default_factory=list, max_length=8)
+    focus_row_index: StrictInt | None = Field(
+        default=None,
+        ge=0,
+        description="Open the page containing this original row if it survives filtering.",
+    )
     filter_groups: list[TableExactMatchGroup] = Field(
         default_factory=list,
         max_length=8,
@@ -719,6 +751,7 @@ __all__ = [
     "TableColumnResponse",
     "TableExactMatchGroup",
     "TablePageResponse",
+    "ArtifactValueFilter",
     "TableQueryRequest",
     "TableSchemaResponse",
     "WorkbenchErrorResponse",

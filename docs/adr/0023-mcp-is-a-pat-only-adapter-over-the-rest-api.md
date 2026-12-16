@@ -83,6 +83,11 @@ the hub expires focus and then the participant by timer, a revoked token or remo
 member ends it at once, and it is never part of a checkpoint. Browser sessions are never
 shown this way.
 
+Opening an interactive View session also advertises an agent. The room identifies
+the session and focused pane. Reading its contents requires a separate authorized
+request. The PAT that opened a session owns it, even when two tokens share an
+owner. A browser can follow an inspection without becoming its writer (ADR 0032).
+
 **Named views are presentation edits, and a live call is a REST call.** `save_view`,
 `revise_view` and `delete_view` replace one Graph's presentation with `replace_presentation`
 at the head sequence they read, so a concurrent edit is refused rather than overwritten.

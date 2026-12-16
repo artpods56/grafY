@@ -25,6 +25,10 @@ import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
 import type { RoomInstanceState } from "../../collaboration/protocol";
 
 import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
+import {
+  ViewSessionPaneProvider,
+  type ViewSessionPane,
+} from "../../artifacts/presentation/view-session-context";
 import { liveToolSourceKey } from "./stage-types";
 import type { LiveToolPaneModel } from "./LiveToolCandidatesPane";
 import type { PaneSourceOption } from "./PaneSourcePicker";
@@ -1562,5 +1566,139 @@ describe("StagePaneHost chooser pane", () => {
       "ocr_text",
       "settlement",
     ]);
+  });
+});
+
+function sessionPane(
+  candidates: ViewSessionPane["candidates"],
+): ViewSessionPane {
+  return {
+    pane_id: "pane-a",
+    selection: null,
+    filters: [],
+    viewport: null,
+    candidates,
+    session_id: "sess-1",
+    revision: 4,
+  };
+}
+
+function renderSharedLiveTool(candidates: ViewSessionPane["candidates"]) {
+  return mount(
+    <StagePaneProvider value={data()}>
+      <ViewSessionPaneProvider value={sessionPane(candidates)}>
+        <StagePaneHost
+          pane={hostPane({ kind: "live-tool", nodeId: "step-1" })}
+          meta={meta()}
+          options={[outputOption]}
+          openSources={[]}
+          liveToolPane={liveToolModel("step-1")}
+          onSplit={vi.fn()}
+          onClosePane={vi.fn()}
+          onToggleMaximize={vi.fn()}
+          onSetSource={vi.fn()}
+        />
+      </ViewSessionPaneProvider>
+    </StagePaneProvider>,
+  );
+}
+
+describe("StagePaneHost shared view-session candidates", () => {
+  it("draws a ready shared answer read-only: rows, no Choose, shared status", () => {
+    const container = renderSharedLiveTool({
+      status: "ready",
+      revision: 4,
+      rows: [
+        {
+          id: "geonames:1",
+          label: "Kraków",
+          lon: 19.9,
+          lat: 50.06,
+          score: 0.9,
+        },
+        { id: "geonames:2", label: "Krakowiec", lon: null, lat: null },
+      ],
+    });
+    expect(
+      container.querySelector("[data-live-tool-pane='ready']"),
+    ).not.toBeNull();
+    const rows = [...container.querySelectorAll("[data-candidate-row]")];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("Kraków");
+    // Read-only: no Choose action anywhere, and the pin numbers skip the unlocated row.
+    expect(container.querySelector("[data-candidate-choose]")).toBeNull();
+    expect(rows[0]?.getAttribute("data-candidate-number")).toBe("1");
+    expect(rows[1]?.getAttribute("data-candidate-number")).toBeNull();
+    expect(
+      container.querySelector("[data-live-tool-status]")?.textContent,
+    ).toBe("Shared candidates");
+  });
+
+  it("shows the session's pending lookup as loading", () => {
+    const container = renderSharedLiveTool({
+      status: "pending",
+      revision: 4,
+      rows: [],
+    });
+    expect(
+      container.querySelector("[data-live-tool-pane='loading']"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector("[data-live-tool-status]")?.textContent,
+    ).toBe("Looking up places…");
+  });
+
+  it("shows the session's failure with its error, or the fallback", () => {
+    const withError = renderSharedLiveTool({
+      status: "failed",
+      revision: 4,
+      rows: [],
+      error: "GeoNames said no",
+    });
+    expect(
+      withError.querySelector("[data-live-tool-pane='error']"),
+    ).not.toBeNull();
+    expect(
+      withError.querySelector("[data-live-tool-detail]")?.textContent,
+    ).toContain("GeoNames said no");
+    const without = renderSharedLiveTool({
+      status: "failed",
+      revision: 4,
+      rows: [],
+    });
+    expect(
+      without.querySelector("[data-live-tool-detail]")?.textContent,
+    ).toContain("Lookup failed.");
+  });
+
+  it("says when the shared answer has no matches", () => {
+    const container = renderSharedLiveTool({
+      status: "ready",
+      revision: 4,
+      rows: [],
+    });
+    expect(
+      container.querySelector("[data-live-tool-pane='empty']"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector("[data-live-tool-status]")?.textContent,
+    ).toBe("No matches found.");
+  });
+
+  it("ignores the local live answer while the session shares candidates", () => {
+    // The local model is ready with a row; the shared one is pending: the
+    // shared session wins and the tool is never invoked from following.
+    const container = renderSharedLiveTool({
+      status: "pending",
+      revision: 4,
+      rows: [],
+    });
+    expect(
+      container.querySelector(
+        "[data-live-tool-pane='pending'], [data-live-tool-pane='loading']",
+      ),
+    ).not.toBeNull();
+    expect(container.querySelectorAll("[data-candidate-row]")).toHaveLength(0);
+    expect(api.callNodeTool).not.toHaveBeenCalled();
   });
 });

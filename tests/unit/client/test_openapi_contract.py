@@ -22,6 +22,7 @@ from grafy_client import (
     GeoRender,
     ImageInfo,
     SourceInfo,
+    ViewSession,
     InstanceKey,
     InstanceHistory,
     InstanceHistoryEntry,
@@ -150,6 +151,8 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
 
     base = "/v1/workspaces/{workspace_id}/projects"
     run_base = base + "/{project_id}/runs"
+    sessions = base + "/{project_id}/view-sessions"
+    session = sessions + "/{session_id}"
     artifacts = "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}"
     secrets_base = (
         base + "/{project_id}/graphs/{graph_id}/nodes/{node_id}/secrets/{name}"
@@ -241,6 +244,22 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         ),
         (artifacts + "/table/cell", "get", None, "200", "TableCellResponse"),
         (artifacts + "/image/info", "get", None, "200", "ImageInfoResponse"),
+        (
+            sessions,
+            "post",
+            ("application/json", "ViewSessionCreateRequest"),
+            "201",
+            "ViewSessionResponse",
+        ),
+        (session, "get", None, "200", "ViewSessionResponse"),
+        (
+            session,
+            "patch",
+            ("application/json", "ViewSessionPatchRequest"),
+            "200",
+            "ViewSessionResponse",
+        ),
+        (session, "delete", None, "204", None),
         (artifacts + "/source/info", "get", None, "200", "SourceInfoResponse"),
         (artifacts + "/geo/render", "get", None, "200", "GeoRenderResponse"),
         (
@@ -593,6 +612,7 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         (LibraryFolder, "LibraryFolderResponse", frozenset()),
         (TableCellValue, "TableCellResponse", frozenset()),
         (ImageInfo, "ImageInfoResponse", frozenset({"bounds_wgs84"})),
+        (ViewSession, "ViewSessionResponse", frozenset()),
         (SourceInfo, "SourceInfoResponse", frozenset({"bounds_wgs84"})),
         (AgentConversation, "AgentConversationResponse", frozenset()),
         (AgentConversationEvent, "AgentConversationEventResponse", frozenset()),

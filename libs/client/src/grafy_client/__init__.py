@@ -83,8 +83,36 @@ from .models import (
     Workspace,
 )
 
+from .view_sessions import (
+    CandidatePatch,
+    CandidateRow,
+    ImageViewport,
+    MapViewport,
+    PaneCandidates,
+    PaneFilter,
+    PanePatch,
+    PaneSelection,
+    SelectionItem,
+    SessionCandidates,
+    SessionPane,
+    ViewSession,
+    ViewSessionClient,
+)
 
 __all__ = [
+    "CandidatePatch",
+    "CandidateRow",
+    "ImageViewport",
+    "MapViewport",
+    "PaneCandidates",
+    "PaneFilter",
+    "PanePatch",
+    "PaneSelection",
+    "SelectionItem",
+    "SessionCandidates",
+    "SessionPane",
+    "ViewSession",
+    "ViewSessionClient",
     "SourceImage",
     "SourceInfo",
     "SourcePlacement",

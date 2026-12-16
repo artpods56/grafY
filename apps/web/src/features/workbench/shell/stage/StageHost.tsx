@@ -7,9 +7,11 @@ import { ArrowLeft } from "lucide-react";
 import { IconButton } from "@/components/ui/button";
 import { phoneTouch } from "@/components/ui/touch-target";
 import { t } from "@/lib/i18n";
+import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import { isShortcutTarget } from "../commands/keymap";
+import { StageObservation } from "../presence/view-session-context";
 import {
   SplitTreeRenderer,
   type SplitPaneRenderMeta,
@@ -146,6 +148,19 @@ const s = stylex.create({
     flexShrink: 0,
     marginLeft: "auto",
   },
+  // While a shared View session is followed, the Stage's edge wears the
+  // followed participant's colour; the project bar's chip says who and
+  // offers Take over.
+  framed: { position: "relative" },
+  followFrame: {
+    position: "absolute",
+    inset: 0,
+    zIndex: layers.frame,
+    boxSizing: "border-box",
+    borderWidth: 2,
+    borderStyle: "solid",
+    pointerEvents: "none",
+  },
 });
 
 /**
@@ -180,6 +195,9 @@ export function StageHost({
 }: StageHostProps) {
   const paneCount = listLeafPaneIds(view.root).length;
   const maximizedPaneId = view.maximizedPaneId;
+  const observation = React.useContext(StageObservation);
+  const followingColor =
+    observation?.following === true ? (observation.color ?? null) : null;
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -209,8 +227,17 @@ export function StageHost({
       aria-label={label ?? title}
       data-stage-host="true"
       data-compact={compact ? "" : undefined}
-      {...stylex.props(s.host)}
+      data-view-session-following={followingColor !== null ? "true" : undefined}
+      {...stylex.props(s.host, followingColor !== null && s.framed)}
     >
+      {followingColor !== null ? (
+        <div
+          aria-hidden="true"
+          data-stage-follow-frame=""
+          {...stylex.props(s.followFrame)}
+          style={{ borderColor: followingColor }}
+        />
+      ) : null}
       {header != null ? (
         <div data-stage-header="" {...stylex.props(s.headerRow)}>
           {header}
