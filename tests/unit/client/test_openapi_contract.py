@@ -18,6 +18,12 @@ from grafy_client import (
     CatalogPort,
     CommandReceipt,
     CredentialVerification,
+    CanvasRenderMeta,
+    PaneRenderMeta,
+    RenderedPaneSummary,
+    RenderRect,
+    ViewRenderMeta,
+    WorldBounds,
     GeoFeatureMatch,
     GeoRender,
     ImageInfo,
@@ -701,6 +707,70 @@ def test_source_view_header_model_matches_the_api_model() -> None:
         (SourceRegion, SourceRegionResponse),
         (SourcePlacement, SourcePlacementResponse),
     ):
+        client_schema = client_model.model_json_schema()
+        api_schema = api_model.model_json_schema()
+        assert set(client_schema["properties"]) == set(api_schema["properties"])
+        assert set(client_schema.get("required", [])) == set(
+            api_schema.get("required", [])
+        )
+
+
+def test_render_routes_answer_a_png_the_bearer_may_look_at() -> None:
+    """Headless renders ride three GET routes; their description rides in a header."""
+    repo_root = Path(__file__).resolve().parents[3]
+    schema = cast(
+        dict[str, object],
+        json.loads((repo_root / "apps/web/openapi/grafy.json").read_text()),
+    )
+    paths = cast(dict[str, dict[str, object]], schema["paths"])
+    graph_base = (
+        "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}"
+    )
+    for path in (
+        graph_base + "/render",
+        graph_base + "/views/{view_id}/render",
+        graph_base + "/views/{view_id}/panes/{pane_id}/render",
+    ):
+        assert path in paths, path
+        operation = cast(dict[str, object], paths[path]["get"])
+        security = cast(list[dict[str, object]], operation["security"])
+        assert {"HTTPBearer": []} in security
+        responses = cast(dict[str, object], operation["responses"])
+        response = cast(dict[str, object], responses["200"])
+        content = cast(dict[str, object], response["content"])
+        assert "image/png" in content, path
+
+
+def test_render_header_models_match_the_api_models() -> None:
+    """Like the source view, the render description has no OpenAPI component.
+
+    The API-side models arrive with the render routes of the same issue, so they
+    are imported by name: before they land this test fails, after they land it
+    pins the two schemas together.
+    """
+    from importlib import import_module
+
+    renders_models = import_module("grafy_api.renders.models")
+    client_models: tuple[type[BaseModel], ...] = (
+        CanvasRenderMeta,
+        ViewRenderMeta,
+        PaneRenderMeta,
+        RenderedPaneSummary,
+        RenderRect,
+        WorldBounds,
+    )
+    api_model_names: tuple[str, ...] = (
+        "CanvasRenderMeta",
+        "ViewRenderMeta",
+        "PaneRenderMeta",
+        "RenderedPaneSummary",
+        "RenderRect",
+        "WorldBoundsResponse",
+    )
+    for client_model, api_model_name in zip(
+        client_models, api_model_names, strict=True
+    ):
+        api_model = getattr(renders_models, api_model_name)
         client_schema = client_model.model_json_schema()
         api_schema = api_model.model_json_schema()
         assert set(client_schema["properties"]) == set(api_schema["properties"])

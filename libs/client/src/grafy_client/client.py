@@ -62,6 +62,7 @@ from .models import (
     UserProjectState,
     Workspace,
 )
+from .renders import RendersClient
 from .transport import HttpTransport
 from .view_sessions import ViewSessionClient
 
@@ -1211,6 +1212,7 @@ class GrafyClient:
         self.catalog = CatalogClient(self._transport)
         self.projects = ProjectClient(self._transport)
         self.view_sessions = ViewSessionClient(self._transport)
+        self.renders = RendersClient(self._transport)
         self.runs = RunClient(self._transport)
         self.uploads = UploadClient(self._transport)
         self.library = LibraryClient(self._transport)

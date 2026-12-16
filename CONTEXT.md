@@ -969,7 +969,8 @@ Neither action changes the agent's selection or the shared layout.
 Only explicit promotion carries a result into shared work.
 
 An MCP client authors the same views with `save_view`, `revise_view` and
-`delete_view`, and computes a bound live tool with `call_view_tool`. Each write
+`delete_view`, computes a bound live tool with `call_view_tool`, and sees a saved
+layout through `render_view` or `render_pane` with no connected person. Each write
 replaces the Graph's presentation at the head sequence it read, changing only
 `views`, and replacing or deleting a view needs the `version` the client read.
 

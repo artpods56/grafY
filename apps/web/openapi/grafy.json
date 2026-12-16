@@ -20927,6 +20927,426 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/render": {
+      "get": {
+        "description": "The canvas as one PNG; ``node_ids`` focuses the named nodes and their cards.",
+        "operationId": "render_canvas_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__render_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "width",
+            "required": false,
+            "schema": {
+              "default": 1280,
+              "maximum": 1600,
+              "minimum": 256,
+              "title": "Width",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "default": 800,
+              "maximum": 1600,
+              "minimum": 256,
+              "title": "Height",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 64,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Node Ids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "A PNG; the header describes the pixels it shows",
+            "headers": {
+              "X-Grafy-Render": {
+                "description": "JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "View project and view artifacts capabilities required"
+          },
+          "404": {
+            "description": "Project, graph, view, pane or session not found"
+          },
+          "409": {
+            "description": "The session's saved View changed or was removed"
+          },
+          "413": {
+            "description": "Render pixel budget exceeded"
+          },
+          "422": {
+            "description": "Invalid query parameters"
+          },
+          "503": {
+            "description": "Render busy; retry later"
+          },
+          "504": {
+            "description": "Render timed out"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Render Canvas",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/views/{view_id}/panes/{pane_id}/render": {
+      "get": {
+        "description": "One pane of a saved View as one PNG, session state included.",
+        "operationId": "render_pane_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__panes__pane_id__render_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "title": "View Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pane_id",
+            "required": true,
+            "schema": {
+              "title": "Pane Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "width",
+            "required": false,
+            "schema": {
+              "default": 1024,
+              "maximum": 1600,
+              "minimum": 256,
+              "title": "Width",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "default": 768,
+              "maximum": 1600,
+              "minimum": 256,
+              "title": "Height",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "A PNG; the header describes the pixels it shows",
+            "headers": {
+              "X-Grafy-Render": {
+                "description": "JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "View project and view artifacts capabilities required"
+          },
+          "404": {
+            "description": "Project, graph, view, pane or session not found"
+          },
+          "409": {
+            "description": "The session's saved View changed or was removed"
+          },
+          "413": {
+            "description": "Render pixel budget exceeded"
+          },
+          "422": {
+            "description": "Invalid query parameters"
+          },
+          "503": {
+            "description": "Render busy; retry later"
+          },
+          "504": {
+            "description": "Render timed out"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Render Pane",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/views/{view_id}/render": {
+      "get": {
+        "description": "A saved View's split layout as one PNG, optionally with a session's state.",
+        "operationId": "render_view_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__views__view_id__render_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "title": "View Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "width",
+            "required": false,
+            "schema": {
+              "default": 1280,
+              "maximum": 1600,
+              "minimum": 256,
+              "title": "Width",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "height",
+            "required": false,
+            "schema": {
+              "default": 800,
+              "maximum": 1600,
+              "minimum": 256,
+              "title": "Height",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "A PNG; the header describes the pixels it shows",
+            "headers": {
+              "X-Grafy-Render": {
+                "description": "JSON: the CanvasRenderMeta, ViewRenderMeta or PaneRenderMeta of what the PNG shows",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "View project and view artifacts capabilities required"
+          },
+          "404": {
+            "description": "Project, graph, view, pane or session not found"
+          },
+          "409": {
+            "description": "The session's saved View changed or was removed"
+          },
+          "413": {
+            "description": "Render pixel budget exceeded"
+          },
+          "422": {
+            "description": "Invalid query parameters"
+          },
+          "503": {
+            "description": "Render busy; retry later"
+          },
+          "504": {
+            "description": "Render timed out"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Render View",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/projects/{project_id}/head": {
       "get": {
         "operationId": "get_project_head_v1_workspaces__workspace_id__projects__project_id__head_get",
