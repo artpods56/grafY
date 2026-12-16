@@ -28,7 +28,7 @@ function participant(
 
 describe("remote selection helpers", () => {
   it("maps actor palette keys and falls back for unknown colors", () => {
-    expect(actorColor("sky")).toBe("#0284c7");
+    expect(actorColor("sky")).toBe("#0369a1");
     expect(actorColor("not-a-color")).toBe("#4f46e5");
   });
 
@@ -39,7 +39,7 @@ describe("remote selection helpers", () => {
       participant("remote-b", ["n1"], "orange"),
     ];
 
-    expect(remoteSelectionColor(participants, "local", "n1")).toBe("#0d9488");
+    expect(remoteSelectionColor(participants, "local", "n1")).toBe("#0f766e");
     expect(remoteSelectionColor(participants, "local", "missing")).toBeNull();
   });
 });

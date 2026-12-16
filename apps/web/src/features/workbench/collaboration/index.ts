@@ -34,12 +34,16 @@ export {
   type RoomGraphCommand,
   type RoomProjectCommand,
 } from "./room-command-bridge";
-export { PresenceOverlay } from "./PresenceOverlay";
+export { presenceInlineLabel, presenceLabel } from "./presence-label";
+export {
+  isAgentParticipant,
+  participantFocusNodeIds,
+  type PresencePerson,
+} from "./presence-people";
 export { remoteSelectionColor } from "./remote-selection";
 export {
   ProjectRoomPresenceStore,
   sameVisualParticipants,
-  type PresenceCollaborator,
   type PresenceCursorSample,
 } from "./presence-store";
 export {
@@ -47,7 +51,7 @@ export {
   type ProjectRoomSubmitResult,
   type UseProjectRoomSessionResult,
 } from "./useProjectRoomSession";
-export { usePresenceCollaborators } from "./usePresenceStore";
+export { usePresencePeople } from "./usePresenceStore";
 export {
   graphReadiness,
   type GraphReadiness,

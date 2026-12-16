@@ -4,6 +4,7 @@ import * as React from "react";
 import * as stylex from "@stylexjs/stylex";
 import {
   Archive,
+  Bot,
   Building2,
   Copy,
   Download,
@@ -29,9 +30,12 @@ import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import type { HelpMenuExtraItem } from "@/features/workspaces/HelpMenu";
 import { t } from "@/lib/i18n";
 
-import type { ProjectRoomPresenceStore } from "../../collaboration";
+import {
+  presenceLabel,
+  usePresencePeople,
+  type ProjectRoomPresenceStore,
+} from "../../collaboration";
 import { RenameDialog } from "../dialogs/RenameDialog";
-import { usePresencePeople } from "../project-bar/PresenceAvatars";
 import type { OpenProjectActions } from "../project-bar/ProjectActionItems";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import {
@@ -271,7 +275,7 @@ export function ProjectSheet({
             <>
               <SheetSeparator />
               <SheetGroupLabel>{t("project.sheet.people")}</SheetGroupLabel>
-              <People store={presenceStore} />
+              <People store={presenceStore} openGraphId={openGraphId} />
             </>
           ) : null}
 
@@ -334,17 +338,27 @@ export function ProjectSheet({
   );
 }
 
-function People({ store }: { store: ProjectRoomPresenceStore }) {
-  const people = usePresencePeople(store);
+function People({
+  store,
+  openGraphId,
+}: {
+  store: ProjectRoomPresenceStore;
+  openGraphId: string | null;
+}) {
+  const people = usePresencePeople(store, openGraphId);
   if (people.length === 0) {
     return <p {...stylex.props(s.note)}>{t("project.sheet.alone")}</p>;
   }
   return (
     <>
       {people.map((person) => (
-        <p key={person.id} {...stylex.props(s.note)}>
-          <User size={14} aria-hidden="true" color={person.color} />{" "}
-          {person.name}
+        <p key={person.key} {...stylex.props(s.note)}>
+          {person.kind === "agent" ? (
+            <Bot size={14} aria-hidden="true" color={person.color} />
+          ) : (
+            <User size={14} aria-hidden="true" color={person.color} />
+          )}{" "}
+          {presenceLabel(person)}
         </p>
       ))}
     </>

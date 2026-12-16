@@ -66,6 +66,8 @@ export interface CapabilitySnapshot {
 export type PresenceActivityKind =
   "moving_nodes" | "editing_node" | "connecting";
 
+export type PresenceSource = "browser" | "agent";
+
 export interface PresencePoint {
   readonly x: number;
   readonly y: number;
@@ -89,6 +91,10 @@ export interface PresenceParticipant {
   readonly activity: PresenceActivityKind | null;
   readonly activity_target_ids: readonly string[];
   readonly transient_node_positions: readonly TransientNodePosition[];
+  /** What is taking part: a person's browser (the default) or a token client. */
+  readonly source?: PresenceSource;
+  /** Drop the participant this long after the frame unless another arrives. */
+  readonly expires_in_seconds?: number | null;
 }
 
 export interface PresenceJoinMessage {
@@ -463,6 +469,12 @@ function parseParticipant(value: unknown): PresenceParticipant | null {
     activity,
     activity_target_ids: activityTargets,
     transient_node_positions: transient,
+    // An unknown source is still a participant; it is not drawn as an agent.
+    source: value.source === "agent" ? "agent" : "browser",
+    expires_in_seconds:
+      isFiniteNumber(value.expires_in_seconds) && value.expires_in_seconds > 0
+        ? value.expires_in_seconds
+        : null,
   };
 }
 

@@ -32,6 +32,12 @@ export const SPIKES = [
       "Does a non-modal sheet's drag stay apart from the canvas pan and the page pinch on a phone?",
   },
   {
+    id: "presence",
+    title: "Who is here",
+    question:
+      "Can a person see who is on the canvas, go to them and follow them without losing the camera?",
+  },
+  {
     id: "review",
     title: "Review reader",
     question:

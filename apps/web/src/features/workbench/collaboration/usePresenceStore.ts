@@ -2,18 +2,17 @@
 
 import * as React from "react";
 
-import type {
-  PresenceCollaborator,
-  ProjectRoomPresenceStore,
-} from "./presence-store";
+import type { PresencePerson } from "./presence-people";
+import type { ProjectRoomPresenceStore } from "./presence-store";
 
-export function usePresenceCollaborators(
+/** Everyone else in the Project, kept current from the presence store. */
+export function usePresencePeople(
   store: ProjectRoomPresenceStore,
-  graphId: string | null,
-): readonly PresenceCollaborator[] {
+  openGraphId: string | null,
+): readonly PresencePerson[] {
   const getSnapshot = React.useCallback(
-    () => store.getCollaborators(graphId),
-    [graphId, store],
+    () => store.getPeople(openGraphId),
+    [openGraphId, store],
   );
   return React.useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }

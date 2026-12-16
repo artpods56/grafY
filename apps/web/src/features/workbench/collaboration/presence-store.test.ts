@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PresenceParticipant } from "./protocol";
 import {
@@ -44,6 +44,7 @@ describe("ProjectRoomPresenceStore", () => {
       { ...base, actor: { ...base.actor, actor_id: "other-actor" } },
       { ...base, actor: { ...base.actor, display_name: "Other editor" } },
       { ...base, actor: { ...base.actor, color: "rose" } },
+      { ...base, source: "agent" },
       { ...base, graph_id: OTHER_GRAPH_ID },
       { ...base, cursor: null },
       { ...base, cursor: { x: 11, y: 20 } },
@@ -93,16 +94,13 @@ describe("ProjectRoomPresenceStore", () => {
     });
     store.replaceParticipants([local, first, last], LOCAL_SESSION_ID);
 
-    const collaborators = store.getCollaborators(GRAPH_ID);
+    const people = store.getPeople(GRAPH_ID);
     const cursors = store.getCursorSamples(GRAPH_ID);
     const selections = store.getRemoteSelectionColors(GRAPH_ID);
     const drags = store.getRemoteDragTargets(GRAPH_ID);
 
-    expect(collaborators.map((item) => item.displayName)).toEqual([
-      "First",
-      "Last",
-    ]);
-    expect(selections.get("selected-node")).toBe("#0d9488");
+    expect(people.map((item) => item.name)).toEqual(["First", "Last"]);
+    expect(selections.get("selected-node")).toBe("#0f766e");
     expect(drags.get("dragged-node")).toEqual({
       node_id: "dragged-node",
       x: 50,
@@ -111,7 +109,7 @@ describe("ProjectRoomPresenceStore", () => {
 
     store.upsertParticipant({ ...first, presence_sequence: 2 });
 
-    expect(store.getCollaborators(GRAPH_ID)).toBe(collaborators);
+    expect(store.getPeople(GRAPH_ID)).toBe(people);
     expect(store.getRemoteSelectionColors(GRAPH_ID)).toBe(selections);
     expect(store.getRemoteDragTargets(GRAPH_ID)).toBe(drags);
     const nextCursors = store.getCursorSamples(GRAPH_ID);
@@ -134,7 +132,12 @@ describe("ProjectRoomPresenceStore", () => {
       LOCAL_SESSION_ID,
     );
 
-    expect(store.getCollaborators(GRAPH_ID)).toHaveLength(1);
+    expect(
+      store.getPeople(GRAPH_ID).map((item) => [item.sessionId, item.graphId]),
+    ).toEqual([
+      ["current", GRAPH_ID],
+      ["other", OTHER_GRAPH_ID],
+    ]);
     expect(store.getCursorSamples(GRAPH_ID)).toHaveLength(1);
     expect(
       store.getRemoteSelectionColors(GRAPH_ID).has("foreign-selection"),
@@ -157,9 +160,38 @@ describe("ProjectRoomPresenceStore", () => {
     expect(releasedTargets.has("dragged-node")).toBe(false);
 
     store.removeParticipant("current");
-    expect(store.getCollaborators(GRAPH_ID)).toEqual([]);
+    expect(store.getPeople(GRAPH_ID)).toHaveLength(1);
     expect(store.getCursorSamples(GRAPH_ID)).toEqual([]);
     expect(store.getRemoteSelectionColors(GRAPH_ID).size).toBe(0);
     expect(store.getRemoteDragTargets(GRAPH_ID).size).toBe(0);
+  });
+
+  describe("expiry", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("drops a participant whose leave frame never came", () => {
+      vi.useFakeTimers();
+      const store = new ProjectRoomPresenceStore();
+      const agent = participant("agent", {
+        source: "agent",
+        expires_in_seconds: 30,
+      });
+      store.replaceParticipants([agent, participant("tab")], "local");
+      vi.advanceTimersByTime(25_000);
+      store.upsertParticipant({ ...agent, presence_sequence: 2 });
+      vi.advanceTimersByTime(30_000);
+      expect(store.getParticipant("agent")).not.toBeNull();
+      vi.advanceTimersByTime(3_000);
+      expect(store.getParticipant("agent")).toBeNull();
+      expect(store.getParticipant("tab")).not.toBeNull();
+    });
+
+    it("leaves no timer behind once the room is cleared", () => {
+      vi.useFakeTimers();
+      const store = new ProjectRoomPresenceStore();
+      store.upsertParticipant(participant("agent", { expires_in_seconds: 30 }));
+      store.clear();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

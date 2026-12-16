@@ -269,25 +269,9 @@ export const projectBarStyles = stylex.create({
     flexShrink: 0,
     paddingInlineStart: tokens.space2,
   },
-  avatar: {
+  avatarSlot: {
     display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "24px",
-    height: "24px",
-    marginInlineStart: "-4px",
-    borderRadius: "50%",
-    borderWidth: 2,
-    borderStyle: "solid",
-    borderColor: tokens.colorSurface,
-    color: "white",
-    fontSize: "10px",
-    fontWeight: 600,
-    lineHeight: 1,
-  },
-  avatarMore: {
-    backgroundColor: tokens.colorSurfaceMuted,
-    color: tokens.colorText,
+    marginInlineStart: { default: "-6px", ":first-child": 0 },
   },
   menuNote: {
     paddingInline: tokens.space3,
