@@ -511,6 +511,57 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/source/info": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Source Info */
+        readonly get: operations["source_info_v1_workspaces__workspace_id__artifacts__artifact_id__source_info_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/source/region": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Source Region */
+        readonly get: operations["source_region_v1_workspaces__workspace_id__artifacts__artifact_id__source_region_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/source/view": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Source View */
+        readonly get: operations["source_view_v1_workspaces__workspace_id__artifacts__artifact_id__source_view_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/artifacts/{artifact_id}/table/cell": {
         readonly parameters: {
             readonly query?: never;
@@ -5837,6 +5888,39 @@ export interface components {
             /** Mode */
             readonly mode: components["schemas"]["SharedCredentialBindingMode"] | "none";
         };
+        /**
+         * SourceInfoResponse
+         * @description The pixel space of one page of a stored image or PDF.
+         *
+         *     Pixels are zero-based from the top-left corner. A raster image is measured
+         *     upright (EXIF orientation applied); a PDF page is measured in the pixels of
+         *     its page preview.
+         */
+        readonly SourceInfoResponse: {
+            readonly bounds_wgs84?: components["schemas"]["GeoBounds"] | null;
+            /**
+             * Georeferenced
+             * @default false
+             */
+            readonly georeferenced: boolean;
+            /** Height */
+            readonly height: number;
+            /** Max Output Edge */
+            readonly max_output_edge: number;
+            /** Max Region Pixels */
+            readonly max_region_pixels: number;
+            /** Media Type */
+            readonly media_type: string;
+            /** Page */
+            readonly page: number;
+            /** Page Count */
+            readonly page_count: number;
+            readonly source_kind: components["schemas"]["SourceKind"];
+            /** Width */
+            readonly width: number;
+        };
+        /** @enum {string} */
+        readonly SourceKind: "tiff" | "raster" | "pdf";
         /** StartAgentConversationRequest */
         readonly StartAgentConversationRequest: {
             /**
@@ -7858,6 +7942,303 @@ export interface operations {
             };
             /** @description Unreadable PDF or no stored source */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly source_info_v1_workspaces__workspace_id__artifacts__artifact_id__source_info_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly page?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SourceInfoResponse"];
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stored source does not match the artifact */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source or region exceeds source view limits */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact is not a supported image or PDF */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameters, region outside the page, unreadable source or no stored source */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TIFF rendering is disabled */
+            readonly 501: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid response from the tiler */
+            readonly 502: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tiler unavailable or busy; retry later */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly source_region_v1_workspaces__workspace_id__artifacts__artifact_id__source_region_get: {
+        readonly parameters: {
+            readonly query: {
+                readonly height: number;
+                /** @description Longest side of the returned picture; it is never enlarged */
+                readonly max_edge?: number;
+                readonly page?: number;
+                readonly width: number;
+                readonly x: number;
+                readonly y: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description A PNG; the header describes the pixels it shows */
+            readonly 200: {
+                headers: {
+                    /** @description JSON: the page's pixel space, the source region, the output size and scale, and any TIFF georeference */
+                    readonly "X-Grafy-Source-View"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "image/png": unknown;
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stored source does not match the artifact */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source or region exceeds source view limits */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact is not a supported image or PDF */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameters, region outside the page, unreadable source or no stored source */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TIFF rendering is disabled */
+            readonly 501: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid response from the tiler */
+            readonly 502: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tiler unavailable or busy; retry later */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly source_view_v1_workspaces__workspace_id__artifacts__artifact_id__source_view_get: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Longest side of the returned picture; it is never enlarged */
+                readonly max_edge?: number;
+                readonly page?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly artifact_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description A PNG; the header describes the pixels it shows */
+            readonly 200: {
+                headers: {
+                    /** @description JSON: the page's pixel space, the source region, the output size and scale, and any TIFF georeference */
+                    readonly "X-Grafy-Source-View"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "image/png": unknown;
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description View artifacts capability required */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact or page not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stored source does not match the artifact */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Source or region exceeds source view limits */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Artifact is not a supported image or PDF */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid parameters, region outside the page, unreadable source or no stored source */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description TIFF rendering is disabled */
+            readonly 501: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid response from the tiler */
+            readonly 502: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Tiler unavailable or busy; retry later */
+            readonly 503: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

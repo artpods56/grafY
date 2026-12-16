@@ -43,6 +43,7 @@ READER_SCOPES = (
     WorkspaceCapability.VIEW_PROJECT,
     WorkspaceCapability.VIEW_ARTIFACTS,
 )
+BLIND_SCOPES = (WorkspaceCapability.VIEW_PROJECT,)
 ACCEPT = "application/json, text/event-stream"
 
 
@@ -53,6 +54,7 @@ class Stage:
     other_workspace: Workspace
     editor_token: str
     reader_token: str
+    blind_token: str
     session_cookie: str
     csrf_value: str
 
@@ -125,7 +127,7 @@ def stage_for(tmp_path: Path, name: str) -> Generator[Stage]:
         workspace=tmp_path / "workbench",
     )
 
-    async def prepare() -> tuple[Workspace, Workspace, str, str, str, str]:
+    async def prepare() -> tuple[Workspace, Workspace, str, str, str, str, str]:
         async with db(database_url) as database:
             seeder = IdentitySeeder(lambda: SqlAlchemyUnitOfWork(database.sessions))
             owner = await seeder.user(email="owner@example.test", display_name="Owner")
@@ -142,7 +144,11 @@ def stage_for(tmp_path: Path, name: str) -> Generator[Stage]:
             auth = _auth_service(settings, database)
             identity = IdentityService(lambda: SqlAlchemyUnitOfWork(database.sessions))
             raw_tokens: list[str] = []
-            for label, scopes in (("editor", EDITOR_SCOPES), ("reader", READER_SCOPES)):
+            for label, scopes in (
+                ("editor", EDITOR_SCOPES),
+                ("reader", READER_SCOPES),
+                ("blind", BLIND_SCOPES),
+            ):
                 token, raw = auth.issue_personal_access_token(
                     user_id=owner.id,
                     workspace_id=workspace.id,
@@ -160,11 +166,12 @@ def stage_for(tmp_path: Path, name: str) -> Generator[Stage]:
                 other,
                 raw_tokens[0],
                 raw_tokens[1],
+                raw_tokens[2],
                 session.cookie_value,
                 session.csrf_value,
             )
 
-    workspace, other, editor, reader, cookie, csrf_value = asyncio.run(prepare())
+    workspace, other, editor, reader, blind, cookie, csrf_value = asyncio.run(prepare())
     with client_with_overrides(settings=settings) as client:
         yield Stage(
             client=client,
@@ -172,6 +179,7 @@ def stage_for(tmp_path: Path, name: str) -> Generator[Stage]:
             other_workspace=other,
             editor_token=editor,
             reader_token=reader,
+            blind_token=blind,
             session_cookie=cookie,
             csrf_value=csrf_value,
         )

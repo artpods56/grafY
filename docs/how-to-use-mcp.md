@@ -88,6 +88,7 @@ Workbench never authorizes MCP.
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
 | library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
 | artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `get_geo_render`, `get_image_info` |
+| source images | `get_source_info`, `view_source_image`, `view_source_region` |
 | secrets | `get_node_secrets`, `bind_node_secret`, `verify_node_secret` |
 | agents | `list_agent_conversations`, `send_agent_message`, `read_agent_events`, `cancel_agent_turn` |
 
@@ -95,6 +96,49 @@ The server also offers a `build-graph` prompt that plans a Graph for a goal, and
 resources: `grafy://catalog` (every node the Workspace can use, with its ports) and
 `grafy://projects/{project_id}/graphs/{graph_id}/canvas`. Artifacts are referenced as
 `id@version`, for example `file.csv@1`.
+
+## Look at scans, images and PDFs
+
+Three read-only tools show an agent what a person sees on the canvas. They work for
+TIFF/COG scans (including large tiled ones), PNG/JPEG/WebP/GIF/BMP images and PDFs,
+and need the `view_artifacts` scope on the token; an artifact in another Workspace
+is a 404 whatever the token.
+
+- `get_source_info(artifact_id, page=0)` returns the page's pixel size, the page
+  count, the georeference of a TIFF and the limits, without a picture.
+- `view_source_image(artifact_id, page=0, max_edge=1024)` returns the whole page as
+  a PNG at most `max_edge` (64 to 1024) pixels on its longer side.
+- `view_source_region(artifact_id, x, y, width, height, page=0, max_edge=1024)`
+  returns exactly that pixel rectangle at native resolution.
+
+Each picture is an MCP image content block (`image/png`) followed by a text block,
+and the same description as structured content:
+
+```json
+{
+  "artifact_id": "…", "source_kind": "tiff", "media_type": "image/tiff",
+  "page": 0, "page_count": 3, "source_width": 40000, "source_height": 30000,
+  "region": {"x": 12000, "y": 8000, "width": 800, "height": 600},
+  "output_width": 800, "output_height": 600, "scale": 1.0,
+  "georeferenced": true, "bounds_wgs84": [14.0, 49.0, 24.0, 55.0],
+  "placement": {"affine": [2.0, 0.0, 500000.0, 0.0, -2.0, 6000000.0], "crs": "EPSG:2180"}
+}
+```
+
+Pixels are zero-based from the top-left, x right and y down, and a rectangle is
+half-open (`[x, x + width)`). `region` is the source rectangle shown; `scale` is
+picture pixels per source pixel (at most 1; a picture is never enlarged), so picture
+pixel `(u, v)` is source pixel `(region.x + u / scale, region.y + v / scale)`. A
+raster image is measured upright (EXIF orientation applied) and a PDF page at the
+resolution of its page preview. For a georeferenced TIFF, `placement.affine` maps
+crop-local pixel corners at native resolution to `crs`.
+
+Limits: a region holds at most 1,000,000 source pixels (for example 1000 × 1000) and
+must lie inside the page. It is refused, never clipped. To scan a bigger area, look at
+the overview first and then at several regions. The API never decodes a TIFF whole:
+the overview is the tiler's thumbnail and a region is a native window, so a TIFF
+needs the tiler (a deployment without one answers 501) and only 8-bit gray or RGB
+pages. Design notes: `docs/design/mcp-source-views.md`.
 
 ## Troubleshooting
 
@@ -105,6 +149,11 @@ resources: `grafy://catalog` (every node the Workspace can use, with its ports) 
 - **A 409 on a canvas edit.** The Graph changed since you read it. Call `get_canvas`
   again and retry against the new head; a stale edit is refused rather than
   overwriting someone else's change.
+- **A 413 on a source view.** The region holds more than 1,000,000 pixels, or the
+  source is over the decode limits (64 MiB, 89 million pixels). Ask for a smaller
+  rectangle.
+- **A 422 on a source view.** The rectangle is not inside the page, or the file is
+  unreadable; `get_source_info` gives the page size.
 - **A 413.** The request body is over the 4 MiB the gate reads. Large files go through
   the staged upload API instead — `upload_file` is inline only and refuses anything
   over 2 MiB.

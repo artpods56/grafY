@@ -21,6 +21,7 @@ from grafy_client import (
     GeoFeatureMatch,
     GeoRender,
     ImageInfo,
+    SourceInfo,
     InstanceKey,
     InstanceHistory,
     InstanceHistoryEntry,
@@ -240,6 +241,7 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         ),
         (artifacts + "/table/cell", "get", None, "200", "TableCellResponse"),
         (artifacts + "/image/info", "get", None, "200", "ImageInfoResponse"),
+        (artifacts + "/source/info", "get", None, "200", "SourceInfoResponse"),
         (artifacts + "/geo/render", "get", None, "200", "GeoRenderResponse"),
         (
             artifacts + "/geo/query",
@@ -591,6 +593,7 @@ def test_python_client_operations_match_checked_in_openapi() -> None:
         (LibraryFolder, "LibraryFolderResponse", frozenset()),
         (TableCellValue, "TableCellResponse", frozenset()),
         (ImageInfo, "ImageInfoResponse", frozenset({"bounds_wgs84"})),
+        (SourceInfo, "SourceInfoResponse", frozenset({"bounds_wgs84"})),
         (AgentConversation, "AgentConversationResponse", frozenset()),
         (AgentConversationEvent, "AgentConversationEventResponse", frozenset()),
         (AgentConversationEvents, "AgentConversationEventListResponse", frozenset()),
@@ -662,3 +665,25 @@ def test_client_decodes_the_catalogs_ocr_feature_contracts() -> None:
     (declaration,) = output.service_features
     assert declaration.contract == contract
     assert declaration.features == ("blocks",)
+
+
+def test_source_view_header_model_matches_the_api_model() -> None:
+    """The description rides in a header, so no OpenAPI component pins it."""
+    from grafy_api.artifacts.models import (
+        SourcePlacementResponse,
+        SourceRegionResponse,
+        SourceViewResponse,
+    )
+    from grafy_client import SourcePlacement, SourceRegion, SourceViewMeta
+
+    for client_model, api_model in (
+        (SourceViewMeta, SourceViewResponse),
+        (SourceRegion, SourceRegionResponse),
+        (SourcePlacement, SourcePlacementResponse),
+    ):
+        client_schema = client_model.model_json_schema()
+        api_schema = api_model.model_json_schema()
+        assert set(client_schema["properties"]) == set(api_schema["properties"])
+        assert set(client_schema.get("required", [])) == set(
+            api_schema.get("required", [])
+        )

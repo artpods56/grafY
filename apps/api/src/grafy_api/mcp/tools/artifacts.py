@@ -3,11 +3,24 @@
 from typing import Annotated, Any, Final
 from uuid import UUID
 
+import json
+
+from fastmcp.tools import ToolResult
+from grafy_client import SourceImage
+from fastmcp.utilities.types import Image
+from mcp.types import TextContent
 from pydantic import Field
 
 from grafy_api.mcp.context import EDIT, READ, dump, grafy, tool
 
 _MAX_TEXT_BYTES: Final = 256 * 1024
+_MAX_EDGE_DESCRIPTION: Final = (
+    "Longest side of the returned picture in pixels; it is shrunk to fit and "
+    "never enlarged"
+)
+
+type MaxEdge = Annotated[int, Field(ge=64, le=1024, description=_MAX_EDGE_DESCRIPTION)]
+type PageIndex = Annotated[int, Field(ge=0, le=1023, description="Zero-based page")]
 
 type MatchRows = Annotated[
     list[dict[str, str | int | float | bool]],
@@ -146,11 +159,88 @@ async def read_table_cell(
 async def get_image_info(
     artifact_id: UUID, page: Annotated[int, Field(ge=0)] = 0
 ) -> dict[str, Any]:
-    """An image artifact's size, pages and format."""
+    """A TIFF's tile pyramid, size, pages and format (get_source_info: any image)."""
     async with grafy() as (client, workspace_id):
         return dump(
             await client.artifacts.image_info(workspace_id, artifact_id, page=page)
         )
+
+
+async def get_source_info(artifact_id: UUID, page: PageIndex = 0) -> dict[str, Any]:
+    """Pixel size, page count and limits of an image or PDF artifact, no picture.
+
+    Works for TIFF/COG scans, PNG/JPEG/WebP/GIF/BMP images and PDFs. `width` and
+    `height` are the page's pixel space for view_source_image and
+    view_source_region (a PDF page is measured at its preview resolution).
+    """
+    async with grafy() as (client, workspace_id):
+        return dump(
+            await client.artifacts.source_info(workspace_id, artifact_id, page=page)
+        )
+
+
+def _picture(image: SourceImage) -> ToolResult:
+    meta = dump(image.view)
+    return ToolResult(
+        content=[
+            Image(data=image.png, format="png").to_image_content(),
+            TextContent(type="text", text=json.dumps(meta)),
+        ],
+        structured_content=meta,
+    )
+
+
+async def view_source_image(
+    artifact_id: UUID, page: PageIndex = 0, max_edge: MaxEdge = 1024
+) -> ToolResult:
+    """See a whole page of a scan, image or PDF as a bounded picture.
+
+    Returns the picture and its description. Pixel space: zero-based, origin at
+    the top-left, x right, y down, rectangles half-open. `source_width` and
+    `source_height` are the page's size in that space; `scale` is picture pixels
+    per source pixel (at most 1), so picture pixel (u, v) is source pixel
+    (u / scale, v / scale). Use it to find what to inspect, then call
+    view_source_region for exact pixels. Large tiled TIFFs and COGs are read
+    through their overview, never decoded whole.
+    """
+    async with grafy() as (client, workspace_id):
+        image = await client.artifacts.source_view(
+            workspace_id, artifact_id, page=page, max_edge=max_edge
+        )
+    return _picture(image)
+
+
+async def view_source_region(
+    artifact_id: UUID,
+    x: Annotated[int, Field(ge=0, description="Left edge, source pixels")],
+    y: Annotated[int, Field(ge=0, description="Top edge, source pixels")],
+    width: Annotated[int, Field(ge=1, description="Width, source pixels")],
+    height: Annotated[int, Field(ge=1, description="Height, source pixels")],
+    page: PageIndex = 0,
+    max_edge: MaxEdge = 1024,
+) -> ToolResult:
+    """Inspect an exact pixel rectangle of a page, at native resolution.
+
+    The rectangle is [x, x + width) by [y, y + height) in the page's pixel space
+    from get_source_info or view_source_image. It holds at most 1,000,000 source
+    pixels (for example 1000 x 1000) and must lie inside the page; it is refused,
+    never clipped. The picture is at native size unless the longer side exceeds
+    `max_edge`, in which case it is shrunk and `scale` says by how much. A
+    georeferenced TIFF also returns `placement`: an affine from crop-local pixel
+    corners to a CRS.
+    """
+    async with grafy() as (client, workspace_id):
+        image = await client.artifacts.source_region(
+            workspace_id,
+            artifact_id,
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            page=page,
+            max_edge=max_edge,
+        )
+    return _picture(image)
 
 
 TOOLS: Final = (
@@ -164,4 +254,7 @@ TOOLS: Final = (
     tool(query_geo_features, READ, tags={"artifacts", "geo"}),
     tool(read_table_cell, READ, tags={"artifacts", "tables"}),
     tool(get_image_info, READ, tags={"artifacts", "images"}),
+    tool(get_source_info, READ, tags={"artifacts", "images"}),
+    tool(view_source_image, READ, tags={"artifacts", "images"}),
+    tool(view_source_region, READ, tags={"artifacts", "images"}),
 )

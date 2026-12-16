@@ -20,6 +20,11 @@ from .graph_builder import (
     OutputHandle,
 )
 from .models import (
+    SourceImage,
+    SourceInfo,
+    SourcePlacement,
+    SourceRegion,
+    SourceViewMeta,
     ActiveAgentTurn,
     AgentConversation,
     AgentConversationEvent,
@@ -77,6 +82,11 @@ from .models import (
 
 
 __all__ = [
+    "SourceImage",
+    "SourceInfo",
+    "SourcePlacement",
+    "SourceRegion",
+    "SourceViewMeta",
     "graph_commands",
     "ActiveAgentTurn",
     "AgentClient",
