@@ -10,6 +10,7 @@ import {
   PRESENCE_CONTROLS_ATTR,
   type PresenceFollow,
 } from "./usePresenceFollow";
+import type { InspectionContext } from "../../artifacts/presentation/shared-record-edit-reducer";
 import { reduceViewFollow, type ViewSnapshot } from "./view-follow";
 
 interface ViewFollowOptions {
@@ -219,6 +220,37 @@ export function useViewFollow({
       dispatch({ kind: "open", pointer: view, graphId: target, continuous });
     });
   }
+
+  /**
+   * Reopens a decision's recorded inspection context: the saved View it names
+   * opens on this Graph (switching Graphs when needed) and every pane shows
+   * the captured selection, filters, viewports, and candidates locally. No
+   * follow is started, the Project is not mutated, and no live tool runs.
+   */
+  function restoreContext(context: InspectionContext) {
+    const saved = views.find((view) => view.id === context.view_id);
+    const snapshot: ViewSnapshot = {
+      session_id: "inspection-context",
+      view_id: context.view_id,
+      graph_id: context.graph_id,
+      revision: 1,
+      active_pane_id: context.active_pane_id ?? null,
+      view_title: context.view_title ?? saved?.title ?? "",
+      expires_at: "",
+      panes: context.panes,
+    };
+    guard(() => {
+      canvas.stop();
+      if (context.graph_id !== graphId) switchGraph(context.graph_id);
+      if (saved) {
+        closeEmpty();
+        pendingOpenRef.current = saved.id;
+        stage.openSavedView(saved);
+      }
+      if (context.active_pane_id) stage.activatePane(context.active_pane_id);
+      dispatch({ kind: "restore", snapshot });
+    });
+  }
   const observation = React.useMemo(
     () =>
       showing
@@ -237,5 +269,5 @@ export function useViewFollow({
     jumpTo: (person) => visit(person, false),
     stop: watching ? takeOver : canvas.stop,
   };
-  return { observation, presence };
+  return { observation, presence, restoreContext };
 }

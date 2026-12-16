@@ -15,6 +15,7 @@ import type { GraphCommand } from "../../authoring/graph-document";
 import { createWorkflowNodeData } from "../../authoring/types";
 import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
 import { editOverlayFocusKey } from "../../artifacts/geo-map/edit-overlay";
+import { decisionsToTablePayload } from "../../artifacts/presentation/shared-record-edit-reducer";
 import { lookupGraph } from "../../artifacts/presentation/live-tool-fixtures";
 import { reduceStage } from "./stage-layout-reducer";
 import type {
@@ -251,6 +252,7 @@ interface MountOptions {
     id: string;
     artifactRef: ArtifactRef | null;
   } | null;
+  readonly onReopenInspection?: import("./DecisionQueueBridge").DecisionQueueBridgeProps["onReopenInspection"];
   readonly canEdit?: boolean;
   readonly liveGraph?: PaneLiveToolGraph;
   readonly companionMapSource?: import("./stage-types").PaneSource | null;
@@ -325,6 +327,7 @@ function mount(options: MountOptions = {}) {
           }
           candidatesArtifactRef={merged.candidatesArtifactRef ?? null}
           decisionsOrigin={merged.decisionsOrigin ?? null}
+          onReopenInspection={merged.onReopenInspection}
           canEdit={merged.canEdit ?? true}
           actorName="Ada"
           commitCommands={commitCommands}
@@ -741,6 +744,96 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     const commands = committed(commitCommands);
     expect(commands.map((command) => command.kind)).toEqual(["add_origin"]);
     expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers evidence, handback, and reopen-inspection for an agent proposal", async () => {
+    mockArtifacts();
+    const evidence = {
+      summary: "GeoNames match for the OCR reading",
+      confidence: 0.86,
+      sources: [{ kind: "candidate", label: "GeoNames 12345" }],
+    } as const;
+    const context = {
+      graph_id: "graph-1",
+      view_id: "view-1",
+      view_title: "Agent view",
+      active_pane_id: "p0",
+      panes: [
+        {
+          pane_id: "p0",
+          candidates: null,
+          filters: [],
+          selection: null,
+          viewport: null,
+        },
+      ],
+    };
+    const table = decisionsToTablePayload({
+      a: {
+        key: "a",
+        status: "proposed",
+        pickedCandidate: "geonames",
+        lon: 11,
+        lat: 12,
+        note: "agent note",
+        fieldOverrides: {},
+        basedOnHash: "hash",
+        evidence,
+        inspectionContext: context,
+        decidedBy: "agent",
+        decidedAt: "2026-12-01T00:00:00Z",
+      },
+    });
+    api.fetchArtifactJsonPayload.mockImplementation(
+      async (_workspace: string, id: string) => {
+        if (id === "items-1") return itemsPayload;
+        if (id === "dec-1") {
+          return {
+            columns: table.columns.map((column) => ({ ...column })),
+            rows: table.rows.map((row) => ({ ...row })),
+          };
+        }
+        return { columns: [], rows: [] };
+      },
+    );
+    const onReopenInspection = vi.fn();
+    const { container } = mount({
+      decisionsOrigin: { id: "origin-1", artifactRef: artifact("dec-1") },
+      onReopenInspection,
+    });
+    await settle(() => tableRows(container).length === 1);
+
+    // Move to the Proposed filter so the proposal is the record in hand.
+    await React.act(async () => {
+      container
+        .querySelector<HTMLElement>("[data-decision-filter-menu]")
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await React.act(async () => {
+      document.body
+        .querySelector<HTMLElement>("[data-decision-filter='proposed']")
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await settle(
+      () => container.querySelector("[data-proposal-evidence]") !== null,
+    );
+
+    expect(
+      container.querySelector("[data-decision-approve]")?.textContent,
+    ).toContain("Accept");
+    expect(container.querySelector("[data-decision-handback]")).not.toBeNull();
+    expect(
+      container.querySelector("[data-reopen-inspection]")?.textContent,
+    ).toContain("Inspect agent view");
+
+    await React.act(async () => {
+      container.querySelector<HTMLElement>("[data-reopen-inspection]")?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onReopenInspection).toHaveBeenCalledTimes(1);
+    expect(onReopenInspection).toHaveBeenCalledWith(context);
   });
 
   it("retargets an existing decisions origin instead of adding a second", async () => {

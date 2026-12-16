@@ -15,12 +15,16 @@ from grafy_core.table_contracts import (
 from grafy_workbench.table import TABLES
 from grafy_workbench.table.decisions import (
     DECISION_CANDIDATE_COL,
+    DECISION_CONTEXT_COL,
+    DECISION_EVIDENCE_COL,
     DECISION_KEY_COL,
     DECISION_LAT_COL,
     DECISION_LON_COL,
     DECISION_NOTE_COL,
     DECISION_PATCH_COL,
     DECISION_STATUS_COL,
+    UNVERIFIED_PROPOSAL_STATUSES,
+    VERIFIED_DECISION_STATUSES,
     ApplyTableDecisionsConfig,
     ApplyTableDecisionsInput,
     ApplyTableDecisionsNode,
@@ -54,7 +58,11 @@ def _items(
     return Table(columns=columns, rows=normalized)
 
 
-def _decisions(rows: list[dict[str, TableValue]]) -> Table:
+def _decisions(
+    rows: list[dict[str, TableValue]],
+    *,
+    extra: list[TableColumn] | None = None,
+) -> Table:
     columns = [
         _column(DECISION_KEY_COL, "Record key", TableValueType.TEXT),
         _column(DECISION_STATUS_COL, "Status", TableValueType.TEXT),
@@ -64,12 +72,20 @@ def _decisions(rows: list[dict[str, TableValue]]) -> Table:
         _column(DECISION_NOTE_COL, "Note", TableValueType.TEXT),
         _column(DECISION_PATCH_COL, "Overrides", TableValueType.JSON),
     ]
+    if extra is not None:
+        columns.extend(extra)
     normalized: list[dict[str, TableValue]] = []
     for row in rows:
         full: dict[str, TableValue] = {column.id: None for column in columns}
         full.update(row)
         normalized.append(full)
     return Table(columns=columns, rows=normalized)
+
+
+_EVIDENCE_COLUMNS = [
+    _column(DECISION_EVIDENCE_COL, "Evidence", TableValueType.JSON),
+    _column(DECISION_CONTEXT_COL, "Inspection context", TableValueType.JSON),
+]
 
 
 def _config(**overrides: object) -> ApplyTableDecisionsConfig:
@@ -688,3 +704,317 @@ async def test_invalid_related_choice_cannot_silently_verify_another_row(
                 ),
             ),
         )
+
+
+# --- unverified agent proposals (proposed / handback) -------------------------
+
+
+def test_status_allowlists_are_explicit() -> None:
+    assert VERIFIED_DECISION_STATUSES == frozenset(
+        {"approved", "picked", "manual_pin", "edited"}
+    )
+    assert UNVERIFIED_PROPOSAL_STATUSES == frozenset({"proposed", "handback"})
+    assert not VERIFIED_DECISION_STATUSES & UNVERIFIED_PROPOSAL_STATUSES
+
+
+@pytest.mark.parametrize("status", sorted(UNVERIFIED_PROPOSAL_STATUSES))
+async def test_unverified_proposals_never_enter_gold_and_never_mutate_source(
+    status: str,
+) -> None:
+    items = _items(
+        [
+            {"seat_id": "a", "name": "Alpha", "longitude": 1.0, "latitude": 2.0},
+            {"seat_id": "b", "name": "Beta", "longitude": 3.0, "latitude": 4.0},
+        ]
+    )
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: status,
+                DECISION_CANDIDATE_COL: "geonames",
+                DECISION_LON_COL: 11.0,
+                DECISION_LAT_COL: 12.0,
+                DECISION_NOTE_COL: "agent thinks so",
+                DECISION_PATCH_COL: {"name": "Agent override", "longitude": 99.0},
+                DECISION_EVIDENCE_COL: {"summary": "ocr page 3", "confidence": 0.9},
+                DECISION_CONTEXT_COL: {"graph_id": "main", "view_id": "view-1"},
+            },
+            {
+                DECISION_KEY_COL: "b",
+                DECISION_STATUS_COL: status,
+                DECISION_NOTE_COL: None,
+            },
+        ],
+        extra=_EVIDENCE_COLUMNS,
+    )
+
+    result = await _apply(
+        items,
+        decisions,
+        lon_column="longitude",
+        lat_column="latitude",
+    )
+
+    resolved = _by_key(result.resolved)
+    # The source row's own values stay intact; only status and note are set.
+    assert resolved["a"]["name"] == "Alpha"
+    assert resolved["a"]["longitude"] == 1.0
+    assert resolved["a"]["latitude"] == 2.0
+    assert resolved["a"][DECISION_STATUS_COL] == status
+    assert resolved["a"][DECISION_NOTE_COL] == "agent thinks so"
+    assert resolved["b"]["name"] == "Beta"
+    assert resolved["b"]["longitude"] == 3.0
+    assert resolved["b"][DECISION_STATUS_COL] == status
+    assert resolved["b"][DECISION_NOTE_COL] is None
+    # Evidence and inspection context never leak onto the resolved row.
+    assert DECISION_EVIDENCE_COL not in resolved["a"]
+    assert DECISION_CONTEXT_COL not in resolved["a"]
+    # Verified gold stays empty: no unverified proposal is a decision.
+    assert result.decisions.rows == []
+
+
+@pytest.mark.parametrize("status", sorted(UNVERIFIED_PROPOSAL_STATUSES))
+async def test_unverified_candidate_group_proposal_does_not_switch_base_row(
+    status: str,
+) -> None:
+    items = _items(
+        [
+            {
+                "seat_id": "a",
+                "name": "OCR name",
+                "source": "ocr",
+                "longitude": 1.0,
+                "latitude": 2.0,
+            },
+            {
+                "seat_id": "a",
+                "name": "Geo name",
+                "source": "geonames",
+                "longitude": 3.0,
+                "latitude": 4.0,
+            },
+        ]
+    )
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: status,
+                DECISION_CANDIDATE_COL: "geonames",
+                DECISION_LON_COL: 9.0,
+                DECISION_LAT_COL: 8.0,
+            }
+        ]
+    )
+
+    result = await _apply(
+        items,
+        decisions,
+        mode="candidate_groups",
+        candidate_source_column="source",
+        lon_column="longitude",
+        lat_column="latitude",
+    )
+
+    [row] = result.resolved.rows
+    assert row["name"] == "OCR name"
+    assert row["source"] == "ocr"
+    assert row["longitude"] == 1.0
+    assert row["latitude"] == 2.0
+    assert row[DECISION_STATUS_COL] == status
+    assert result.decisions.rows == []
+
+
+async def test_unverified_related_choice_is_not_applied_and_not_an_error() -> None:
+    items = _items([{"seat_id": "a", "name": "A", "longitude": 1.0, "latitude": 2.0}])
+    candidates = Table(
+        columns=[TableColumn(id=k, title=k) for k in ("seat_id", "candidate_id", "name")],
+        rows=[{"seat_id": "a", "candidate_id": "c1", "name": "Candidate A"}],
+    )
+    # The picked related candidate is missing from the table: a verified row
+    # would fail loudly, a proposal just stays unapplied.
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "proposed",
+                DECISION_CANDIDATE_COL: "related:gone",
+                DECISION_PATCH_COL: {"name": "From candidate"},
+            }
+        ]
+    )
+
+    result = await ApplyTableDecisionsNode().run(
+        NodeExecutionContext(workspace_id=uuid4()),
+        _config(
+            candidate_key_column="seat_id",
+            candidate_id_column="candidate_id",
+            lon_column="longitude",
+            lat_column="latitude",
+        ),
+        ApplyTableDecisionsInput(
+            items=items, candidates=candidates, decisions=decisions
+        ),
+    )
+
+    [row] = result.resolved.rows
+    assert row["name"] == "A"
+    assert row["longitude"] == 1.0
+    assert row[DECISION_STATUS_COL] == "proposed"
+    assert result.decisions.rows == []
+
+
+async def test_mixed_queue_gold_holds_only_verified_rows() -> None:
+    items = _items(
+        [
+            {"seat_id": "p", "name": "Proposed", "longitude": 1.0, "latitude": 2.0},
+            {"seat_id": "h", "name": "Handback", "longitude": 3.0, "latitude": 4.0},
+            {"seat_id": "v", "name": "Verified", "longitude": 5.0, "latitude": 6.0},
+            {"seat_id": "r", "name": "Rejected", "longitude": 7.0, "latitude": 8.0},
+            {"seat_id": "w", "name": "Waiting", "longitude": 9.0, "latitude": 10.0},
+        ]
+    )
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "p",
+                DECISION_STATUS_COL: "proposed",
+                DECISION_NOTE_COL: "agent proposal",
+                DECISION_LON_COL: 91.0,
+                DECISION_LAT_COL: 92.0,
+                DECISION_PATCH_COL: {"name": "agent edit"},
+            },
+            {
+                DECISION_KEY_COL: "h",
+                DECISION_STATUS_COL: "handback",
+                DECISION_NOTE_COL: "handed back",
+                DECISION_LON_COL: 93.0,
+                DECISION_PATCH_COL: {"name": "stale"},
+            },
+            {
+                DECISION_KEY_COL: "v",
+                DECISION_STATUS_COL: "approved",
+                DECISION_NOTE_COL: "human",
+                DECISION_LON_COL: 51.0,
+                DECISION_LAT_COL: 52.0,
+                DECISION_PATCH_COL: {"name": "human edit"},
+            },
+            {DECISION_KEY_COL: "r", DECISION_STATUS_COL: "rejected"},
+        ]
+    )
+
+    result = await _apply(
+        items, decisions, lon_column="longitude", lat_column="latitude"
+    )
+
+    resolved = _by_key(result.resolved)
+    assert list(_by_key(result.decisions)) == ["v"]
+    assert resolved["p"]["name"] == "Proposed"
+    assert resolved["p"]["longitude"] == 1.0
+    assert resolved["p"][DECISION_STATUS_COL] == "proposed"
+    assert resolved["p"][DECISION_NOTE_COL] == "agent proposal"
+    assert resolved["h"]["name"] == "Handback"
+    assert resolved["h"]["longitude"] == 3.0
+    assert resolved["h"][DECISION_STATUS_COL] == "handback"
+    assert resolved["v"]["name"] == "human edit"
+    assert resolved["v"]["longitude"] == 51.0
+    assert resolved["v"]["latitude"] == 52.0
+    assert resolved["r"][DECISION_STATUS_COL] == "rejected"
+    assert resolved["w"][DECISION_STATUS_COL] == "pending"
+    assert result.decisions.rows[0]["name"] == "human edit"
+
+
+@pytest.mark.parametrize(
+    "status", [*sorted(VERIFIED_DECISION_STATUSES), "rejected", "pending"]
+)
+async def test_promoted_and_human_statuses_apply_exactly_as_before(
+    status: str,
+) -> None:
+    items = _items(
+        [{"seat_id": "a", "name": "Alpha", "longitude": 1.0, "latitude": 2.0}]
+    )
+    decisions = _decisions(
+        [
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: status,
+                DECISION_NOTE_COL: "note",
+                DECISION_LON_COL: 11.0,
+                DECISION_LAT_COL: 12.0,
+                DECISION_PATCH_COL: {"name": "edited"},
+            }
+        ]
+    )
+
+    result = await _apply(
+        items, decisions, lon_column="longitude", lat_column="latitude"
+    )
+
+    [row] = result.resolved.rows
+    assert row["name"] == "edited"
+    assert row["longitude"] == 11.0
+    assert row["latitude"] == 12.0
+    assert row[DECISION_STATUS_COL] == status
+    if status in VERIFIED_DECISION_STATUSES:
+        assert [r["seat_id"] for r in result.decisions.rows] == ["a"]
+    else:
+        assert result.decisions.rows == []
+
+
+async def test_unverified_proposal_note_is_still_validated() -> None:
+    items = _items([{"seat_id": "a", "name": "Alpha"}])
+    # The note column is untyped here so the raw non-text value reaches the node.
+    decisions = Table(
+        columns=[
+            _column(DECISION_KEY_COL, "Record key", TableValueType.TEXT),
+            _column(DECISION_STATUS_COL, "Status", TableValueType.TEXT),
+            _column(DECISION_NOTE_COL, "Note", TableValueType.UNKNOWN),
+        ],
+        rows=[
+            {
+                DECISION_KEY_COL: "a",
+                DECISION_STATUS_COL: "handback",
+                DECISION_NOTE_COL: 42,
+            }
+        ],
+    )
+
+    with pytest.raises(UserFacingNodeError, match="note must be text"):
+        await _apply(items, decisions)
+
+
+async def test_promoted_proposal_applies_cleanly_after_handback() -> None:
+    """proposed -> handback -> approved: the last, human status wins."""
+    items = _items(
+        [{"seat_id": "a", "name": "Alpha", "longitude": 1.0, "latitude": 2.0}]
+    )
+    for status, name, lon in (
+        ("proposed", "Alpha", 1.0),
+        ("handback", "Alpha", 1.0),
+        ("approved", "Human pick", 31.0),
+    ):
+        decisions = _decisions(
+            [
+                {
+                    DECISION_KEY_COL: "a",
+                    DECISION_STATUS_COL: status,
+                    DECISION_NOTE_COL: f"via {status}",
+                    DECISION_LON_COL: 31.0,
+                    DECISION_PATCH_COL: {"name": "Human pick"},
+                }
+            ]
+        )
+        result = await _apply(
+            items, decisions, lon_column="longitude", lat_column="latitude"
+        )
+        [row] = result.resolved.rows
+        assert row[DECISION_STATUS_COL] == status
+        if status == "approved":
+            assert row["name"] == "Human pick"
+            assert row["longitude"] == 31.0
+            assert [r["seat_id"] for r in result.decisions.rows] == ["a"]
+        else:
+            assert row["name"] == name
+            assert row["longitude"] == lon
+            assert result.decisions.rows == []

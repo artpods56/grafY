@@ -175,6 +175,11 @@ export interface UseDecisionQueueSessionResult {
   readonly approve: () => void;
   /** Rejects the row in hand, then moves on while `autoAdvance` holds. */
   readonly reject: () => void;
+  /**
+   * Hands the row in hand back to the agent with `note` as guidance, so the
+   * record's status becomes `handback`. Stays on the row.
+   */
+  readonly handBack: (note: string) => void;
   readonly revertDecision: () => void;
   readonly discardDraft: () => void;
   readonly pruneOrphans: () => void;
@@ -194,7 +199,15 @@ const NO_TABLE: TablePayload = { columns: [], rows: [] };
 const EMPTY_ROWS: DecisionQueueRows = {
   items: [],
   orphanKeys: [],
-  counts: { pending: 0, verified: 0, rejected: 0, newData: 0, all: 0 },
+  counts: {
+    pending: 0,
+    proposed: 0,
+    handback: 0,
+    verified: 0,
+    rejected: 0,
+    newData: 0,
+    all: 0,
+  },
 };
 
 interface QueueUi {
@@ -733,6 +746,20 @@ export function useDecisionQueueSession(
   const approve = React.useCallback(() => decide("approve_current"), [decide]);
   const reject = React.useCallback(() => decide("reject"), [decide]);
 
+  const handBack = React.useCallback(
+    (note: string) => {
+      const item = activeFromRef();
+      if (!item) return;
+      void dispatch({
+        type: "hand_back",
+        key: item.key,
+        note,
+        basedOnHash: item.currentHash,
+      });
+    },
+    [activeFromRef, dispatch],
+  );
+
   const revertDecision = React.useCallback(() => {
     const key = sessionRef.current.edit.activeKey;
     if (!key) return;
@@ -895,6 +922,7 @@ export function useDecisionQueueSession(
     setAutoAdvance,
     approve,
     reject,
+    handBack,
     revertDecision,
     discardDraft,
     pruneOrphans,

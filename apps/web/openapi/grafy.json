@@ -2461,6 +2461,18 @@
         "title": "CustomAgentModel",
         "type": "object"
       },
+      "DecisionStatus": {
+        "enum": [
+          "approved",
+          "picked",
+          "manual_pin",
+          "edited",
+          "rejected",
+          "proposed",
+          "handback"
+        ],
+        "type": "string"
+      },
       "DeploymentAgentModel": {
         "additionalProperties": false,
         "properties": {
@@ -2496,6 +2508,163 @@
           "node"
         ],
         "title": "DuplicateNodeCommand",
+        "type": "object"
+      },
+      "EvidenceSource": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "kind": {
+            "enum": [
+              "source_region",
+              "candidate",
+              "table_row",
+              "artifact",
+              "external"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "maximum": 1023.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceSourceRegion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "row_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Index"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "EvidenceSource",
+        "type": "object"
+      },
+      "EvidenceSourceRegion": {
+        "additionalProperties": false,
+        "description": "An exact rectangle of a source page or image, in pixels.",
+        "properties": {
+          "height": {
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          },
+          "x": {
+            "minimum": 0.0,
+            "title": "X",
+            "type": "integer"
+          },
+          "y": {
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "EvidenceSourceRegion",
         "type": "object"
       },
       "FailureCode": {
@@ -5916,6 +6085,87 @@
         "title": "InlineToolArgument",
         "type": "object"
       },
+      "InspectionContext": {
+        "additionalProperties": false,
+        "description": "A reproducible snapshot of the View session the proposal was made in.\n\nThe shape matches ``ViewSessionPane`` so the Review UI can reopen the\nexact panes, selection, filters, viewports and candidates locally.",
+        "properties": {
+          "active_pane_id": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Pane Id"
+          },
+          "captured_at": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
+          "graph_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Graph Id",
+            "type": "string"
+          },
+          "panes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ViewSessionPane"
+            },
+            "maxItems": 8,
+            "title": "Panes",
+            "type": "array"
+          },
+          "view_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "View Id",
+            "type": "string"
+          },
+          "view_title": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View Title"
+          },
+          "view_version": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View Version"
+          }
+        },
+        "required": [
+          "graph_id",
+          "view_id"
+        ],
+        "title": "InspectionContext",
+        "type": "object"
+      },
       "InstanceHistoryEntryResponse": {
         "additionalProperties": false,
         "description": "One output an instance had, what produced it, and whether it shows now.",
@@ -8641,6 +8891,107 @@
         "title": "ProjectSummaryResponse",
         "type": "object"
       },
+      "ProposalEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EvidenceSource"
+            },
+            "maxItems": 16,
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary"
+        ],
+        "title": "ProposalEvidence",
+        "type": "object"
+      },
+      "ProposeReviewDecisionsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewProposalItem"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Proposals",
+            "type": "array"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "required": [
+          "proposals"
+        ],
+        "title": "ProposeReviewDecisionsRequest",
+        "type": "object"
+      },
+      "ProposeReviewDecisionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ReviewQueueCountsResponse"
+          },
+          "decisions_artifact_id": {
+            "format": "uuid",
+            "title": "Decisions Artifact Id",
+            "type": "string"
+          },
+          "proposed_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposed Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decisions_artifact_id",
+          "content_hash",
+          "proposed_keys",
+          "counts"
+        ],
+        "title": "ProposeReviewDecisionsResponse",
+        "type": "object"
+      },
       "PutOutputChecksRequest": {
         "additionalProperties": false,
         "description": "Mark or unmark items of one output, all at once or not at all.",
@@ -9285,6 +9636,355 @@
           "relationship"
         ],
         "title": "ResolvedLineageTargetResponse",
+        "type": "object"
+      },
+      "ReviewDecisionRecord": {
+        "additionalProperties": false,
+        "description": "One row of the wired ``decisions`` table, as the API reads it back.",
+        "properties": {
+          "based_on_hash": {
+            "default": "",
+            "title": "Based On Hash",
+            "type": "string"
+          },
+          "decided_at": {
+            "default": "",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "decision_lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Lat"
+          },
+          "decision_lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Lon"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "decision_status": {
+            "$ref": "#/components/schemas/DecisionStatus"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "field_overrides": {
+            "additionalProperties": true,
+            "title": "Field Overrides",
+            "type": "object"
+          },
+          "inspection_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InspectionContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "picked_candidate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate"
+          },
+          "record_key": {
+            "title": "Record Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "decision_status"
+        ],
+        "title": "ReviewDecisionRecord",
+        "type": "object"
+      },
+      "ReviewDecisionsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ReviewQueueCountsResponse"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDecisionRecord"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "decisions_artifact_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Artifact Id"
+          },
+          "graph_id": {
+            "title": "Graph Id",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "graph_id",
+          "node_id",
+          "decisions_artifact_id",
+          "counts",
+          "decisions"
+        ],
+        "title": "ReviewDecisionsResponse",
+        "type": "object"
+      },
+      "ReviewHandbackRequest": {
+        "additionalProperties": false,
+        "description": "Hand one record back. The key is a body field so a slash stays one record.",
+        "properties": {
+          "note": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "record_key": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Record Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "note"
+        ],
+        "title": "ReviewHandbackRequest",
+        "type": "object"
+      },
+      "ReviewHandbackResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ReviewDecisionRecord"
+          },
+          "decisions_artifact_id": {
+            "format": "uuid",
+            "title": "Decisions Artifact Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decisions_artifact_id",
+          "content_hash",
+          "decision"
+        ],
+        "title": "ReviewHandbackResponse",
+        "type": "object"
+      },
+      "ReviewProposalItem": {
+        "additionalProperties": false,
+        "properties": {
+          "based_on_hash": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Based On Hash"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "field_overrides": {
+            "additionalProperties": true,
+            "title": "Field Overrides",
+            "type": "object"
+          },
+          "inspection_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InspectionContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "picked_candidate": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked Candidate"
+          },
+          "record_key": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Record Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key"
+        ],
+        "title": "ReviewProposalItem",
+        "type": "object"
+      },
+      "ReviewQueueCountsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "handback": {
+            "title": "Handback",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pending",
+          "proposed",
+          "handback",
+          "verified",
+          "rejected",
+          "total"
+        ],
+        "title": "ReviewQueueCountsResponse",
         "type": "object"
       },
       "RunListResponse": {
@@ -10058,6 +10758,20 @@
         ],
         "title": "StartRunRequest",
         "type": "object"
+      },
+      "StatusFilter": {
+        "enum": [
+          "pending",
+          "proposed",
+          "handback",
+          "verified",
+          "rejected",
+          "approved",
+          "picked",
+          "manual_pin",
+          "edited"
+        ],
+        "type": "string"
       },
       "StorageUploadTargetResponse": {
         "description": "Signed object-storage target; send only the required signed headers.",
@@ -21055,6 +21769,300 @@
           }
         ],
         "summary": "Render Canvas",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions": {
+      "get": {
+        "description": "The wired decisions table and the queue counts, optionally filtered.\n\n``counts`` always describes the full queue (the wired ``items`` table when\nit is materialized, else the decisions rows); ``decisions`` holds the\nrecorded rows matching ``status`` (``verified`` matches approved, picked,\nmanual_pin and edited) and ``record_key``.",
+        "operationId": "list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/StatusFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "record_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Record Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewDecisionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Review Decisions",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions/handback": {
+      "post": {
+        "description": "Set the record to ``handback`` with the caller's note.\n\nAn agent uses this when it cannot decide. A person uses it to send the\nrecord back for another pass, which also clears a human decision so a new\nproposal is allowed. The picked candidate, coordinates, overrides, hash,\nevidence and inspection context stay on the row.",
+        "operationId": "handback_review_decision_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_handback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewHandbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewHandbackResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Handback Review Decision",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/proposals": {
+      "post": {
+        "description": "Propose up to 50 evidence-backed decisions as ``proposed`` rows.\n\nA record key that already carries a human decision is refused with 409\nuntil it is handed back. When ``session_id`` names the caller's active View\nsession, proposals without their own ``inspection_context`` capture that\nsession's snapshot server-side.",
+        "operationId": "propose_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "graph_id",
+            "required": true,
+            "schema": {
+              "title": "Graph Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeReviewDecisionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposeReviewDecisionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Review Decisions",
         "tags": [
           "projects"
         ]

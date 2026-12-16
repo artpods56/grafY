@@ -31,6 +31,7 @@ from grafy_api.mcp.tools import (
     library,
     projects,
     renders,
+    reviews,
     runs,
     secrets,
     view_sessions,
@@ -63,6 +64,9 @@ Look without a connected person: render_canvas (the whole Graph), render_view (a
 layout, panes described per rectangle) and render_pane (one pane full-size) each return
 a PNG plus its description; pass session_id to render what a view session shows now.
 Undo: checkpoint_project records a restore point; restore_checkpoint goes back.
+Work a review node's decision queue: list_review_decisions reads it, propose_review_decisions
+files evidence-backed proposals (never gold decisions), handback_review_decision returns a
+record to the human with the reason.
 Artifacts are referenced by id plus type `id@version` (for example `file.csv@1`).
 Canvas coordinates grow right and down; a node is about 300 x 200.
 """
@@ -80,6 +84,7 @@ TOOL_MODULES: Final = (
     views,
     view_sessions,
     renders,
+    reviews,
 )
 
 

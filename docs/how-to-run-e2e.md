@@ -23,6 +23,7 @@ configures a model, a provider login, an API key, or an agent step:
 | `table-pipeline.e2e.ts` | Upload a CSV, read it as a table, run, read the Table in Review, download it as CSV. |
 | `version-history.e2e.ts` | Cut two versions, open Version history, download one, restore the oldest, and check history only grew. |
 | `core-flow-phone.e2e.ts` | The core flow at 390×844 (`test:e2e:phone`, its own config). |
+| `mcp-reviews.e2e.ts` | An MCP client proposes on 50 records of a Review decisions step. The person accepts, corrects, rejects and hands one record back. |
 
 Each flow signs in as its own dev-login user (`/api/v1/auth/oidc/login?as=<name>`),
 so flows share a stack without sharing data and run in any order.

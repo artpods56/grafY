@@ -42,6 +42,7 @@ import {
   type PlaceCandidateRow,
 } from "../../artifacts/presentation/place-candidates-model";
 import type { PinnedToolRecord } from "../../artifacts/presentation/pinned-live-tool-reducer";
+import type { InspectionContext } from "../../artifacts/presentation/shared-record-edit-reducer";
 import {
   usePinnedLiveTool,
   type UsePinnedLiveToolResult,
@@ -322,6 +323,12 @@ export interface DecisionQueueBridgeProps {
   readonly onOpenGraphInCanvas?: (graphId: string) => void;
   /** Opens Workspace Settings where accounts and keys are added. */
   readonly onOpenCredentialSettings?: () => void;
+  /**
+   * Reopens a decision's recorded inspection context (its saved View and
+   * panes) locally in the Stage, without following anyone or mutating the
+   * Project.
+   */
+  readonly onReopenInspection?: (context: InspectionContext) => void;
 }
 
 /** A new GeoNames lookup Graph, with the API key it binds. */
@@ -661,6 +668,14 @@ function foundCandidate(row: PlaceCandidateRow): FoundCandidate | null {
 
 function reviewRowStatus(item: DecisionQueueItem): TableReviewRowStatus {
   if (item.decision?.status === "rejected") return "rejected";
+  // A proposal or a handback still waits for a human, so the row reads as
+  // undecided even though the agent stated a hypothesis.
+  if (
+    item.decision?.status === "proposed" ||
+    item.decision?.status === "handback"
+  ) {
+    return "pending";
+  }
   if (item.decision) return "verified";
   if (item.autoResolved) return "auto";
   return "pending";
@@ -732,6 +747,10 @@ function emptyFilterMessage(filter: string, searchQuery: string): string {
   switch (filter) {
     case "pending":
       return "All rows have been reviewed.";
+    case "proposed":
+      return "No agent proposals to review.";
+    case "handback":
+      return "Nothing handed back to the agent.";
     case "verified":
       return "No verified rows yet.";
     case "rejected":
@@ -898,6 +917,7 @@ export function DecisionQueueBridge({
   onProvisionPlaceLookupGraph,
   onOpenGraphInCanvas,
   onOpenCredentialSettings,
+  onReopenInspection,
 }: DecisionQueueBridgeProps) {
   const session = useDecisionQueueSession({
     workspaceId,
@@ -1941,12 +1961,14 @@ export function DecisionQueueBridge({
       autoAdvance={autoAdvance}
       onApprove={approve}
       onReject={reject}
+      onHandBack={session.handBack}
       onSetNote={session.setNote}
       onPickCandidate={(candidate: DecisionQueueCandidate) =>
         session.pickCandidate(candidate.id)
       }
       onRevert={session.revertDecision}
       onDiscardDraft={session.discardDraft}
+      onReopenInspection={onReopenInspection}
     />
   );
 

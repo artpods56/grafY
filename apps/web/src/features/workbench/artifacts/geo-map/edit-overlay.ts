@@ -35,7 +35,13 @@ export interface GeoMapLookupPin extends GeoMapCandidatePin {
 
 /** How a pin that already carries a decision got it. */
 export type GeoMapDecidedPinStatus =
-  "approved" | "picked" | "manual_pin" | "edited" | "rejected";
+  | "approved"
+  | "picked"
+  | "manual_pin"
+  | "edited"
+  | "rejected"
+  | "proposed"
+  | "handback";
 
 /**
  * A row whose pin is settled. It sits under the candidates so the person sees

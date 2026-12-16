@@ -3,10 +3,13 @@
 The decisions table uses fixed column ids: ``record_key``,
 ``decision_status``, ``picked_candidate``, ``decision_lon``,
 ``decision_lat``, ``decision_note``, ``field_overrides``,
-``based_on_hash``, ``decided_by``, and ``decided_at``. This node reads
-the key, status, picked candidate, coordinates, note, and field
-overrides. Status values written by Review are ``approved``, ``picked``,
-``manual_pin``, ``edited``, and ``rejected``.
+``based_on_hash``, ``decided_by``, ``decided_at``, plus the optional
+``evidence`` and ``inspection_context`` JSON columns an agent proposal
+carries. This node reads the key, status, picked candidate, coordinates,
+note, and field overrides. Status values written by Review are
+``approved``, ``picked``, ``manual_pin``, ``edited``, and ``rejected``;
+an agent writes ``proposed`` and ``handback``, which are never verified
+and never applied to the source row.
 """
 
 import math
@@ -48,8 +51,15 @@ DECISION_PATCH_COL = "field_overrides"
 DECISION_BASED_ON_COL = "based_on_hash"
 DECISION_BY_COL = "decided_by"
 DECISION_AT_COL = "decided_at"
+DECISION_EVIDENCE_COL = "evidence"
+DECISION_CONTEXT_COL = "inspection_context"
 
-_GOLD_EXCLUDED_STATUSES = frozenset({"rejected", "pending"})
+#: Statuses a human verified; only these enter the ``decisions`` (Verified
+#: gold) output table.
+VERIFIED_DECISION_STATUSES = frozenset({"approved", "picked", "manual_pin", "edited"})
+#: Statuses an agent writes. They are proposals, not decisions: they never
+#: enter the gold table and never mutate the source row on ``resolved``.
+UNVERIFIED_PROPOSAL_STATUSES = frozenset({"proposed", "handback"})
 _ADDED_DECISION_COLUMNS = (DECISION_STATUS_COL, DECISION_NOTE_COL)
 
 
@@ -172,7 +182,11 @@ class ApplyTableDecisionsOutput(NodeOutput):
     )
     decisions: Table = Field(
         title="Verified decisions",
-        description="Rows a person resolved, excluding rejected and pending, ready as gold data.",
+        description=(
+            "Rows a person verified (approved, picked, manual_pin, edited), ready "
+            "as gold data. Rejected, pending and unverified agent proposals "
+            "(proposed, handback) stay out."
+        ),
     )
 
 
@@ -400,6 +414,27 @@ def _apply_decision_to_row(
     return row
 
 
+def _unverified_proposal_row(
+    base_row: dict[str, TableValue],
+    decision: dict[str, TableValue],
+    status: str,
+) -> dict[str, TableValue]:
+    """A ``proposed`` or ``handback`` row onto the untouched source row.
+
+    An agent proposal is not a human decision, so its picked candidate,
+    coordinates and field overrides never land on the row: only the status
+    and the note are set, and the source row's own values stay intact.
+    """
+
+    row = dict(base_row)
+    note = decision.get(DECISION_NOTE_COL)
+    if note is not None and not isinstance(note, str):
+        raise UserFacingNodeError("Decision note must be text.")
+    row[DECISION_STATUS_COL] = status
+    row[DECISION_NOTE_COL] = note
+    return row
+
+
 def _value_type(value: TableValue) -> TableValueType:
     if value is None:
         return TableValueType.UNKNOWN
@@ -514,7 +549,11 @@ class ApplyTableDecisionsNode(
     Rows with no decision are marked pending, and a group uses its first row.
     When that row's auto-status column equals the configured auto-resolved
     value, the row keeps that status and the source column is left unchanged.
-    Verified decisions omit pending and rejected rows.
+    Verified decisions are the rows whose status is in
+    ``VERIFIED_DECISION_STATUSES``; pending, rejected and the unverified agent
+    proposals (``proposed``, ``handback``) stay out of the gold table, and a
+    proposal's picked candidate, overrides and coordinates never touch the
+    source row on ``resolved`` either.
     """
 
     @override
@@ -563,9 +602,11 @@ class ApplyTableDecisionsNode(
         for key, group_rows in groups.items():
             decision = decisions_by_key.get(key)
             dec_idx = decision_indices.get(key)
+            status = _decision_status(decision) if decision is not None else ""
+            unverified = status in UNVERIFIED_PROPOSAL_STATUSES
             base = _select_base(
                 group_rows,
-                decision,
+                None if unverified else decision,
                 mode=config.mode,
                 candidate_column=candidate_column,
             )
@@ -584,7 +625,11 @@ class ApplyTableDecisionsNode(
 
             picked = decision.get(DECISION_CANDIDATE_COL)
             related_idx = None
-            if isinstance(picked, str) and picked.startswith("related:"):
+            if (
+                not unverified
+                and isinstance(picked, str)
+                and picked.startswith("related:")
+            ):
                 selection = related.get(key)
                 if selection is None:
                     raise UserFacingNodeError(
@@ -592,12 +637,14 @@ class ApplyTableDecisionsNode(
                     )
                 related_idx, fields = selection
                 base = {**base, **fields}
-            status = _decision_status(decision)
-            row_out = _apply_decision_to_row(
-                base, decision, status, lon_column, lat_column
-            )
+            if unverified:
+                row_out = _unverified_proposal_row(base, decision, status)
+            else:
+                row_out = _apply_decision_to_row(
+                    base, decision, status, lon_column, lat_column
+                )
             keep_resolved = not (status == "rejected" and config.drop_rejected)
-            keep_verified = status not in _GOLD_EXCLUDED_STATUSES
+            keep_verified = status in VERIFIED_DECISION_STATUSES
             if keep_resolved:
                 out_idx = len(resolved_rows)
                 resolved_rows.append(row_out)

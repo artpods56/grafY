@@ -6,10 +6,14 @@ import { haversineKm } from "../../artifacts/geo-map/edit-overlay";
 import {
   computeRowSnapshotHash,
   INITIAL_SHARED_EDIT_STATE,
+  reduceSharedEdit,
+  type InspectionContext,
+  type ProposalEvidence,
   type RecordDecision,
   type RecordDraft,
   type SharedEditState,
 } from "../../artifacts/presentation/shared-record-edit-reducer";
+import { runEffectReducer } from "@/lib/state/effect-reducer";
 import {
   buildDecidedPinsForOverlay,
   buildDecisionOriginCommands,
@@ -17,8 +21,10 @@ import {
   buildInlineDecisionInsertCommands,
   buildMapEditOverlayForItem,
   cheapDownstreamTargets,
+  decisionBucket,
   filterItems,
   findSafeKeyColumn,
+  lookupCell,
   parseDecisionQueueConfig,
   resolveColumnId,
   suggestDecisionColumns,
@@ -227,6 +233,8 @@ describe("buildDecisionQueueRows", () => {
     expect(alpha?.baseRow.name).toBe("Alpha");
     expect(queue.counts).toEqual({
       pending: 1,
+      proposed: 0,
+      handback: 0,
       verified: 1,
       rejected: 0,
       newData: 0,
@@ -391,6 +399,8 @@ describe("buildDecisionQueueRows", () => {
     // stays where the person can keep reviewing it.
     expect(queue.counts).toEqual({
       pending: 3,
+      proposed: 0,
+      handback: 0,
       verified: 2,
       rejected: 1,
       newData: 0,
@@ -438,6 +448,8 @@ describe("buildDecisionQueueRows", () => {
     expect(queue.orphanKeys).toEqual(["gone", "ghost"]);
     expect(queue.counts).toEqual({
       pending: 0,
+      proposed: 0,
+      handback: 0,
       verified: 1,
       rejected: 0,
       newData: 1,
@@ -951,6 +963,268 @@ describe("cheapDownstreamTargets", () => {
       closureIds: ["decide", "extract"],
       allCheap: false,
       hasDownstream: true,
+    });
+  });
+});
+
+describe("proposed and handback buckets", () => {
+  const PROPOSAL_EVIDENCE: ProposalEvidence = {
+    summary: "GeoNames match for the OCR reading",
+    confidence: 0.86,
+    sources: [{ kind: "candidate", label: "GeoNames 12345" }],
+  };
+  const CONTEXT: InspectionContext = {
+    graph_id: "graph-1",
+    view_id: "view-1",
+    view_title: "Historical sources",
+    active_pane_id: "pane-a",
+    panes: [
+      {
+        pane_id: "pane-a",
+        candidates: null,
+        filters: [],
+        selection: null,
+        viewport: null,
+      },
+    ],
+  };
+
+  const rows = [
+    {
+      seat_id: "prop",
+      name: "Proposed",
+      source: "ocr",
+      longitude: 1,
+      latitude: 2,
+    },
+    {
+      seat_id: "prop",
+      name: "Proposed alt",
+      source: "geonames",
+      longitude: 9,
+      latitude: 9,
+    },
+    { seat_id: "back", name: "Handed back", longitude: 3, latitude: 4 },
+    { seat_id: "gold", name: "Gold", longitude: 5, latitude: 6 },
+    { seat_id: "open", name: "Open", longitude: 7, latitude: 8 },
+  ];
+
+  function queueWith(
+    committed: Record<string, RecordDecision>,
+    drafts: Record<string, RecordDraft> = {},
+  ) {
+    return buildDecisionQueueRows(
+      table(rows),
+      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
+      state({ committed, drafts }),
+    );
+  }
+
+  it("counts proposed and handback separately from verified and pending", () => {
+    const hashOf = (...keys: string[]) =>
+      computeRowSnapshotHash(
+        rows.filter((row) => keys.includes(String(row.seat_id))),
+      );
+    const queue = queueWith({
+      prop: decision("prop", {
+        status: "proposed",
+        pickedCandidate: "geonames",
+        lon: 9,
+        lat: 9,
+        evidence: PROPOSAL_EVIDENCE,
+        inspectionContext: CONTEXT,
+        decidedBy: "agent",
+        basedOnHash: hashOf("prop"),
+      }),
+      back: decision("back", {
+        status: "handback",
+        note: "check p. 4",
+        basedOnHash: hashOf("back"),
+      }),
+      gold: decision("gold", {
+        status: "approved",
+        basedOnHash: hashOf("gold"),
+      }),
+    });
+    expect(queue.counts).toEqual({
+      pending: 1,
+      proposed: 1,
+      handback: 1,
+      verified: 1,
+      rejected: 0,
+      newData: 0,
+      all: 4,
+    });
+    expect(queue.items.map((item) => [item.key, decisionBucket(item)])).toEqual(
+      [
+        ["prop", "proposed"],
+        ["back", "handback"],
+        ["gold", "verified"],
+        ["open", "pending"],
+      ],
+    );
+    expect(filterItems(queue.items, "proposed", "").map((i) => i.key)).toEqual([
+      "prop",
+    ]);
+    expect(filterItems(queue.items, "handback", "").map((i) => i.key)).toEqual([
+      "back",
+    ]);
+    // Never verified, never plain pending.
+    expect(filterItems(queue.items, "verified", "").map((i) => i.key)).toEqual([
+      "gold",
+    ]);
+    expect(filterItems(queue.items, "pending", "").map((i) => i.key)).toEqual([
+      "open",
+    ]);
+  });
+
+  it("previews the proposed pin, candidate, and field overrides in Review", () => {
+    const queue = queueWith({
+      prop: decision("prop", {
+        status: "proposed",
+        pickedCandidate: "geonames",
+        lon: 9,
+        lat: 9,
+        fieldOverrides: { name: "Geo name corrected" },
+        evidence: PROPOSAL_EVIDENCE,
+        inspectionContext: CONTEXT,
+      }),
+    });
+    const item = queue.items.find((entry) => entry.key === "prop");
+    expect(item?.effectivePin).toEqual({ lon: 9, lat: 9 });
+    expect(item?.effectiveLon).toBe(9);
+    expect(item?.effectiveLat).toBe(9);
+    // The proposed candidate's row is the base row, so its cells preview.
+    expect(item?.baseRow).toMatchObject({
+      name: "Proposed alt",
+      source: "geonames",
+    });
+    expect(item?.decision?.pickedCandidate).toBe("geonames");
+    expect(lookupCell(item?.baseRow, item?.decision, "name")).toBe(
+      "Geo name corrected",
+    );
+    expect(item?.decision?.evidence).toEqual(PROPOSAL_EVIDENCE);
+    expect(item?.decision?.inspectionContext).toEqual(CONTEXT);
+    // The proposed pin also shows on the map overlay as the active pin and
+    // the picked candidate among the pins.
+    const overlay = buildMapEditOverlayForItem(item!, "select", null, {
+      onToolModeChange: () => {},
+      onMoveOrDropPin: () => {},
+    });
+    expect(overlay.activePin).toEqual({ lon: 9, lat: 9 });
+    expect(overlay.candidates).toEqual([
+      expect.objectContaining({ id: "ocr", selected: false }),
+      expect.objectContaining({ id: "geonames", selected: true }),
+    ]);
+    // ...and as a decided pin once another record is in hand; rejected stays off.
+    const pins = buildDecidedPinsForOverlay(queue.items, "gold");
+    expect(pins).toEqual([
+      {
+        key: "prop",
+        lon: 9,
+        lat: 9,
+        status: "proposed",
+        label: "Geo name corrected",
+      },
+    ]);
+  });
+
+  it("a handback shows its note and state, and keeps its pin", () => {
+    const queue = queueWith({
+      back: decision("back", {
+        status: "handback",
+        note: "check p. 4",
+        lon: 3,
+        lat: 4,
+      }),
+    });
+    const item = queue.items.find((entry) => entry.key === "back");
+    expect(decisionBucket(item!)).toBe("handback");
+    expect(item?.decision).toMatchObject({
+      status: "handback",
+      note: "check p. 4",
+    });
+    expect(item?.effectivePin).toEqual({ lon: 3, lat: 4 });
+  });
+
+  it("transitions cleanly when a proposal is accepted, corrected, rejected, or handed back", () => {
+    const edit = state({
+      committed: {
+        prop: decision("prop", {
+          status: "proposed",
+          pickedCandidate: "geonames",
+          lon: 9,
+          lat: 9,
+          evidence: PROPOSAL_EVIDENCE,
+          inspectionContext: CONTEXT,
+        }),
+      },
+    });
+
+    const apply = (action: Parameters<typeof reduceSharedEdit>[1]) =>
+      runEffectReducer(reduceSharedEdit, edit, action).state;
+
+    // Accepted: proposed -> approved, evidence and context preserved.
+    const accepted = buildDecisionQueueRows(
+      table(rows),
+      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
+      apply({ type: "approve_current", key: "prop", basedOnHash: "hash" }),
+    );
+    expect(decisionBucket(accepted.items[0]!)).toBe("verified");
+    expect(accepted.items[0]?.decision).toMatchObject({
+      status: "approved",
+      evidence: PROPOSAL_EVIDENCE,
+      inspectionContext: CONTEXT,
+    });
+
+    // Corrected: proposed -> edited with the field override kept.
+    const corrected = buildDecisionQueueRows(
+      table(rows),
+      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
+      apply({
+        type: "edit_field",
+        key: "prop",
+        columnId: "name",
+        value: "Human name",
+        basedOnHash: "hash",
+      }),
+    );
+    const correctedItem = corrected.items[0]!;
+    expect(correctedItem.decision?.status).toBe("edited");
+    expect(correctedItem.decision?.evidence).toEqual(PROPOSAL_EVIDENCE);
+    expect(correctedItem.isDirty).toBe(true);
+    // A correction of a saved proposal is work in hand on a decided record:
+    // it stays in the verified bucket (like any saved decision with a draft)
+    // and carries the dirty mark until saved.
+    expect(decisionBucket(correctedItem)).toBe("verified");
+
+    // Rejected: proposed -> rejected, and off the map pins.
+    const rejected = buildDecisionQueueRows(
+      table(rows),
+      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
+      apply({ type: "reject", key: "prop", basedOnHash: "hash" }),
+    );
+    expect(decisionBucket(rejected.items[0]!)).toBe("rejected");
+    expect(
+      buildDecidedPinsForOverlay(rejected.items, "gold").map((pin) => pin.key),
+    ).toEqual([]);
+
+    // Handed back: proposed -> handback with the guidance note.
+    const handed = buildDecisionQueueRows(
+      table(rows),
+      config({ mode: "candidate_groups", candidateSourceColumn: "source" }),
+      apply({
+        type: "hand_back",
+        key: "prop",
+        note: "verify against the register",
+        basedOnHash: "hash",
+      }),
+    );
+    expect(decisionBucket(handed.items[0]!)).toBe("handback");
+    expect(handed.items[0]?.decision).toMatchObject({
+      status: "handback",
+      note: "verify against the register",
+      evidence: PROPOSAL_EVIDENCE,
     });
   });
 });

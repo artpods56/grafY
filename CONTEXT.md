@@ -981,6 +981,25 @@ omits views keeps them. Portable transfer keeps step references and drops
 panes pointing at Workspace-local artifact-ref cards.
 _Avoid_: per-user saved views, dangling panes, wiping views on canvas edits
 
+### Review decision
+
+One record's answer in a review node's decision queue, keyed by record key within
+the node's single digest-addressed decisions artifact. A **proposal** (status
+`proposed`) is a draft decision an agent or person files with evidence (a summary,
+an optional 0..1 confidence, and sources naming the page region, candidate, table
+row, artifact or URL behind the claim) and a reproducible inspection context (the
+View session's panes as seen at capture). Only a person turns a proposal into a
+gold decision (`approved`, `picked`, `manual_pin` or `edited`, together `verified`
+for queue counts) or a rejection (`rejected`). A **handback** (`handback`) stays
+out of that gold table. An agent writes one, with a note, when it cannot decide.
+A person writes one from Review to send the record back for another pass, and
+that write also clears a human decision so the agent may propose again. `pending`
+names records with no decision yet. Each proposal stores `based_on_hash`: the
+items-row digest it was read from, or the digest the caller supplied. A proposal
+on a record that already has a human decision is refused until that record is
+handed back.
+_Avoid_: auto-approve, agent gold row, silent overwrite
+
 ### Workbench
 
 The user-facing graph editor and its execution interface. Ordinary node

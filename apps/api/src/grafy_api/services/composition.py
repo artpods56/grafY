@@ -45,6 +45,7 @@ from grafy_api.artifacts.wms import WmsTileClient
 from grafy_api.library.folders import LibraryFoldersService
 from grafy_api.library.service import LibraryService
 from grafy_api.renders.service import HeadlessRenderService
+from grafy_api.reviews.service import ReviewService
 
 _WORKBENCH_BUCKET = "workbench-artifacts"
 
@@ -69,6 +70,7 @@ class WorkbenchComponents:
     library: LibraryService
     library_folders: LibraryFoldersService
     renders: HeadlessRenderService
+    reviews: ReviewService
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,20 +226,21 @@ def build_workbench_components(
         progress_reporter_factory=progress_reporter_factory,
         preview_reporter_factory=preview_reporter_factory,
     )
+    artifact_authoring = ArtifactAuthoringService(
+        uow,
+        resolved_storage,
+        artifact_types,
+        values,
+        bucket=bucket,
+        storage_backend=storage_backend,
+    )
     return WorkbenchComponents(
         plugin_registry=plugin_registry,
         upload_config=resolved_upload_config,
         uploads=uploads,
         runner_factory=runners,
         artifact_content=artifact_content,
-        artifact_authoring=ArtifactAuthoringService(
-            uow,
-            resolved_storage,
-            artifact_types,
-            values,
-            bucket=bucket,
-            storage_backend=storage_backend,
-        ),
+        artifact_authoring=artifact_authoring,
         artifact_images=artifact_images,
         artifact_pdfs=ArtifactPdfService(uow, resolved_storage),
         artifact_thumbnails=artifact_thumbnails,
@@ -256,6 +259,11 @@ def build_workbench_components(
             geo_tiles=artifact_geo_tiles,
             source_views=artifact_source_views,
             thumbnails=artifact_thumbnails,
+        ),
+        reviews=ReviewService(
+            storage=resolved_storage,
+            authoring=artifact_authoring,
+            tables=artifact_tables,
         ),
     )
 

@@ -1850,6 +1850,81 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * List Review Decisions
+         * @description The wired decisions table and the queue counts, optionally filtered.
+         *
+         *     ``counts`` always describes the full queue (the wired ``items`` table when
+         *     it is materialized, else the decisions rows); ``decisions`` holds the
+         *     recorded rows matching ``status`` (``verified`` matches approved, picked,
+         *     manual_pin and edited) and ``record_key``.
+         */
+        readonly get: operations["list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/decisions/handback": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Handback Review Decision
+         * @description Set the record to ``handback`` with the caller's note.
+         *
+         *     An agent uses this when it cannot decide. A person uses it to send the
+         *     record back for another pass, which also clears a human decision so a new
+         *     proposal is allowed. The picked candidate, coordinates, overrides, hash,
+         *     evidence and inspection context stay on the row.
+         */
+        readonly post: operations["handback_review_decision_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_handback_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/reviews/{node_id}/proposals": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Propose Review Decisions
+         * @description Propose up to 50 evidence-backed decisions as ``proposed`` rows.
+         *
+         *     A record key that already carries a human decision is refused with 409
+         *     until it is handed back. When ``session_id`` names the caller's active View
+         *     session, proposals without their own ``inspection_context`` capture that
+         *     session's snapshot server-side.
+         */
+        readonly post: operations["propose_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__proposals_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/graphs/{graph_id}/views/{view_id}/panes/{pane_id}/render": {
         readonly parameters: {
             readonly query?: never;
@@ -3252,6 +3327,8 @@ export interface components {
             /** Model */
             readonly model: string;
         };
+        /** @enum {string} */
+        readonly DecisionStatus: "approved" | "picked" | "manual_pin" | "edited" | "rejected" | "proposed" | "handback";
         /** DeploymentAgentModel */
         readonly DeploymentAgentModel: {
             /**
@@ -3270,6 +3347,45 @@ export interface components {
             readonly node: components["schemas"]["GraphNode"];
             /** Source Node Id */
             readonly source_node_id: string;
+        };
+        /** EvidenceSource */
+        readonly EvidenceSource: {
+            /** Artifact Id */
+            readonly artifact_id?: string | null;
+            /** Candidate Id */
+            readonly candidate_id?: string | null;
+            /** Content Hash */
+            readonly content_hash?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "source_region" | "candidate" | "table_row" | "artifact" | "external";
+            /** Label */
+            readonly label: string;
+            /** Page */
+            readonly page?: number | null;
+            /** Quote */
+            readonly quote?: string | null;
+            readonly region?: components["schemas"]["EvidenceSourceRegion"] | null;
+            /** Row Index */
+            readonly row_index?: number | null;
+            /** Url */
+            readonly url?: string | null;
+        };
+        /**
+         * EvidenceSourceRegion
+         * @description An exact rectangle of a source page or image, in pixels.
+         */
+        readonly EvidenceSourceRegion: {
+            /** Height */
+            readonly height: number;
+            /** Width */
+            readonly width: number;
+            /** X */
+            readonly x: number;
+            /** Y */
+            readonly y: number;
         };
         /** @enum {string} */
         readonly FailureCode: "missing_key" | "key_rejected" | "missing_engine" | "missing_input" | "items_failed" | "provider_unavailable" | "invalid_setting" | "conversion_failed" | "step_reported" | "interrupted" | "internal";
@@ -4402,6 +4518,32 @@ export interface components {
             readonly schema_version: number;
         };
         /**
+         * InspectionContext
+         * @description A reproducible snapshot of the View session the proposal was made in.
+         *
+         *     The shape matches ``ViewSessionPane`` so the Review UI can reopen the
+         *     exact panes, selection, filters, viewports and candidates locally.
+         */
+        readonly InspectionContext: {
+            /** Active Pane Id */
+            readonly active_pane_id?: string | null;
+            /** Captured At */
+            readonly captured_at?: string | null;
+            /** Graph Id */
+            readonly graph_id: string;
+            /**
+             * Panes
+             * @default []
+             */
+            readonly panes: readonly components["schemas"]["ViewSessionPane"][];
+            /** View Id */
+            readonly view_id: string;
+            /** View Title */
+            readonly view_title?: string | null;
+            /** View Version */
+            readonly view_version?: string | null;
+        };
+        /**
          * InstanceHistoryEntryResponse
          * @description One output an instance had, what produced it, and whether it shows now.
          */
@@ -5480,6 +5622,38 @@ export interface components {
              */
             readonly updated_at: string;
         };
+        /** ProposalEvidence */
+        readonly ProposalEvidence: {
+            /** Confidence */
+            readonly confidence?: number | null;
+            /**
+             * Sources
+             * @default []
+             */
+            readonly sources: readonly components["schemas"]["EvidenceSource"][];
+            /** Summary */
+            readonly summary: string;
+        };
+        /** ProposeReviewDecisionsRequest */
+        readonly ProposeReviewDecisionsRequest: {
+            /** Proposals */
+            readonly proposals: readonly components["schemas"]["ReviewProposalItem"][];
+            /** Session Id */
+            readonly session_id?: string | null;
+        };
+        /** ProposeReviewDecisionsResponse */
+        readonly ProposeReviewDecisionsResponse: {
+            /** Content Hash */
+            readonly content_hash: string;
+            readonly counts: components["schemas"]["ReviewQueueCountsResponse"];
+            /**
+             * Decisions Artifact Id
+             * Format: uuid
+             */
+            readonly decisions_artifact_id: string;
+            /** Proposed Keys */
+            readonly proposed_keys: readonly string[];
+        };
         /**
          * PutOutputChecksRequest
          * @description Mark or unmark items of one output, all at once or not at all.
@@ -5751,6 +5925,115 @@ export interface components {
             readonly targets: {
                 readonly [key: string]: components["schemas"]["ResolvedLineageTargetResponse"];
             };
+        };
+        /**
+         * ReviewDecisionRecord
+         * @description One row of the wired ``decisions`` table, as the API reads it back.
+         */
+        readonly ReviewDecisionRecord: {
+            /**
+             * Based On Hash
+             * @default
+             */
+            readonly based_on_hash: string;
+            /**
+             * Decided At
+             * @default
+             */
+            readonly decided_at: string;
+            /** Decided By */
+            readonly decided_by?: string | null;
+            /** Decision Lat */
+            readonly decision_lat?: number | null;
+            /** Decision Lon */
+            readonly decision_lon?: number | null;
+            /** Decision Note */
+            readonly decision_note?: string | null;
+            readonly decision_status: components["schemas"]["DecisionStatus"];
+            readonly evidence?: components["schemas"]["ProposalEvidence"] | null;
+            /** Field Overrides */
+            readonly field_overrides?: {
+                readonly [key: string]: unknown;
+            };
+            readonly inspection_context?: components["schemas"]["InspectionContext"] | null;
+            /** Picked Candidate */
+            readonly picked_candidate?: string | null;
+            /** Record Key */
+            readonly record_key: string;
+        };
+        /** ReviewDecisionsResponse */
+        readonly ReviewDecisionsResponse: {
+            readonly counts: components["schemas"]["ReviewQueueCountsResponse"];
+            /** Decisions */
+            readonly decisions: readonly components["schemas"]["ReviewDecisionRecord"][];
+            /** Decisions Artifact Id */
+            readonly decisions_artifact_id: string | null;
+            /** Graph Id */
+            readonly graph_id: string;
+            /** Node Id */
+            readonly node_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            readonly project_id: string;
+        };
+        /**
+         * ReviewHandbackRequest
+         * @description Hand one record back. The key is a body field so a slash stays one record.
+         */
+        readonly ReviewHandbackRequest: {
+            /** Note */
+            readonly note: string;
+            /** Record Key */
+            readonly record_key: string;
+        };
+        /** ReviewHandbackResponse */
+        readonly ReviewHandbackResponse: {
+            /** Content Hash */
+            readonly content_hash: string;
+            readonly decision: components["schemas"]["ReviewDecisionRecord"];
+            /**
+             * Decisions Artifact Id
+             * Format: uuid
+             */
+            readonly decisions_artifact_id: string;
+        };
+        /** ReviewProposalItem */
+        readonly ReviewProposalItem: {
+            /** Based On Hash */
+            readonly based_on_hash?: string | null;
+            readonly evidence?: components["schemas"]["ProposalEvidence"] | null;
+            /** Field Overrides */
+            readonly field_overrides?: {
+                readonly [key: string]: unknown;
+            };
+            readonly inspection_context?: components["schemas"]["InspectionContext"] | null;
+            /** Lat */
+            readonly lat?: number | null;
+            /** Lon */
+            readonly lon?: number | null;
+            /** Note */
+            readonly note?: string | null;
+            /** Picked Candidate */
+            readonly picked_candidate?: string | null;
+            /** Record Key */
+            readonly record_key: string;
+        };
+        /** ReviewQueueCountsResponse */
+        readonly ReviewQueueCountsResponse: {
+            /** Handback */
+            readonly handback: number;
+            /** Pending */
+            readonly pending: number;
+            /** Proposed */
+            readonly proposed: number;
+            /** Rejected */
+            readonly rejected: number;
+            /** Total */
+            readonly total: number;
+            /** Verified */
+            readonly verified: number;
         };
         /**
          * RunListResponse
@@ -6059,6 +6342,8 @@ export interface components {
              */
             readonly targets: readonly components["schemas"]["RunTargetRequest"][];
         };
+        /** @enum {string} */
+        readonly StatusFilter: "pending" | "proposed" | "handback" | "verified" | "rejected" | "approved" | "picked" | "manual_pin" | "edited";
         /**
          * StorageUploadTargetResponse
          * @description Signed object-storage target; send only the required signed headers.
@@ -11824,6 +12109,119 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    readonly list_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly record_key?: string | null;
+                readonly status?: components["schemas"]["StatusFilter"] | null;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly graph_id: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ReviewDecisionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly handback_review_decision_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__decisions_handback_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly graph_id: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ReviewHandbackRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ReviewHandbackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly propose_review_decisions_v1_workspaces__workspace_id__projects__project_id__graphs__graph_id__reviews__node_id__proposals_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly graph_id: string;
+                readonly node_id: string;
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ProposeReviewDecisionsRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ProposeReviewDecisionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

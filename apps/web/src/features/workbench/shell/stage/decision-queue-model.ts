@@ -19,6 +19,7 @@ import {
 import {
   computeRowSnapshotHash,
   effectiveDecisionForKey,
+  isVerifiedDecisionStatus,
   type DecisionStatus,
   type RecordDecision,
   type RecordDraft,
@@ -55,10 +56,20 @@ export interface TablePayload {
 }
 
 export type DecisionQueueFilter =
-  "pending" | "verified" | "rejected" | "new_data" | "all";
+  | "pending"
+  | "proposed"
+  | "handback"
+  | "verified"
+  | "rejected"
+  | "new_data"
+  | "all";
 
 export interface DecisionQueueCounts {
   readonly pending: number;
+  /** Agent hypotheses awaiting human review. */
+  readonly proposed: number;
+  /** Records handed back to the agent with guidance. */
+  readonly handback: number;
   readonly verified: number;
   readonly rejected: number;
   readonly newData: number;
@@ -129,6 +140,8 @@ const AUTO_RESOLVED_DEFAULT = "auto_agreed";
 
 const EMPTY_COUNTS: DecisionQueueCounts = {
   pending: 0,
+  proposed: 0,
+  handback: 0,
   verified: 0,
   rejected: 0,
   newData: 0,
@@ -307,6 +320,9 @@ function selectBaseRow(
   return first;
 }
 
+export type DecisionBucket =
+  "pending" | "proposed" | "handback" | "verified" | "rejected";
+
 /**
  * An unsaved adjustment — a candidate picked, a field edited, a pin moved, a
  * note written — is work in hand on a record nobody has settled yet. It keeps
@@ -314,16 +330,22 @@ function selectBaseRow(
  * only a settled record (approved, rejected) or a saved one leaves. A saved
  * decision is presented merged (`RecordDecision`), a never-saved draft as
  * itself (`RecordDraft`), which is how the two are told apart here.
+ *
+ * An agent's `proposed` hypothesis and a `handback` are never verified: they
+ * wait for a human to accept, correct, or reject them, so they get their own
+ * buckets instead of joining `verified`.
  */
-function bucketOf(
-  item: DecisionQueueItem,
-): "pending" | "verified" | "rejected" {
+export function decisionBucket(item: DecisionQueueItem): DecisionBucket {
   const decision = item.decision;
-  if (decision?.status === "rejected") return "rejected";
+  const status = decision?.status;
+  if (status === "proposed") return "proposed";
+  if (status === "handback") return "handback";
+  if (status === "rejected") return "rejected";
   if (decision && "dirty" in decision && decision.status !== "approved") {
     return "pending";
   }
-  if (decision || item.autoResolved) return "verified";
+  if (decision && isVerifiedDecisionStatus(status ?? "")) return "verified";
+  if (item.autoResolved) return "verified";
   return "pending";
 }
 
@@ -337,9 +359,11 @@ function matchesFilter(
     case "new_data":
       return item.hasNewData;
     case "pending":
+    case "proposed":
+    case "handback":
     case "verified":
     case "rejected":
-      return bucketOf(item) === filter;
+      return decisionBucket(item) === filter;
     default: {
       const unreachable: never = filter;
       return unreachable;
@@ -374,17 +398,29 @@ export function filterItems(
 
 function countItems(items: readonly DecisionQueueItem[]): DecisionQueueCounts {
   let pending = 0;
+  let proposed = 0;
+  let handback = 0;
   let verified = 0;
   let rejected = 0;
   let newData = 0;
   for (const item of items) {
-    const bucket = bucketOf(item);
+    const bucket = decisionBucket(item);
     if (bucket === "pending") pending += 1;
+    else if (bucket === "proposed") proposed += 1;
+    else if (bucket === "handback") handback += 1;
     else if (bucket === "verified") verified += 1;
     else rejected += 1;
     if (item.hasNewData) newData += 1;
   }
-  return { pending, verified, rejected, newData, all: items.length };
+  return {
+    pending,
+    proposed,
+    handback,
+    verified,
+    rejected,
+    newData,
+    all: items.length,
+  };
 }
 
 /**
