@@ -194,6 +194,15 @@ class ArtifactImageService:
                 ) from exc
             return window.body
 
+        async def read_thumbnail(*, edge: int) -> bytes:
+            try:
+                thumb = await self._tiler.thumbnail(source, edge=edge)
+            except ImageProxyError as exc:
+                raise UserFacingNodeError(
+                    f"Could not read the TIFF overview thumbnail: {exc}"
+                ) from exc
+            return thumb.body
+
         return TiffPage(
             info.width,
             info.height,
@@ -202,6 +211,7 @@ class ArtifactImageService:
             page=page,
             affine=origin.placement.affine,
             crs=origin.placement.crs,
+            read_thumbnail=read_thumbnail,
         )
 
     async def _window_source(

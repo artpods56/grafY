@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass
+from io import BytesIO
 from math import ceil, floor
 from typing import cast
 
@@ -14,6 +15,7 @@ from grafy_core.contracts.ocr import (
 )
 from grafy_core.node_context import NodeExecutionContext, UserFacingNodeError
 from grafy_core.provider_cache import CacheSpec, ProviderCache
+from PIL import Image
 from pydantic import JsonValue, TypeAdapter
 from shapely import (
     Polygon,
@@ -28,6 +30,9 @@ _READ_EDGE = 1000
 _CONTEXT = 200
 _CORE_EDGE = _READ_EDGE - 2 * _CONTEXT
 _MAX_READS = 1152
+CORE_EDGE = _CORE_EDGE
+MAX_READS = _MAX_READS
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MAX_REPAIRS = 32
 _PARALLEL_READS = 16
 _EDGE_TOLERANCE = 4
@@ -126,6 +131,21 @@ def _detector_request(
     )
 
 
+def _is_fully_transparent(png: bytes) -> bool:
+    """True when a valid PNG carries an alpha channel whose pixels are all zero."""
+    if not png.startswith(_PNG_SIGNATURE):
+        return False
+    try:
+        with Image.open(BytesIO(png)) as image:
+            if "A" not in image.getbands():
+                return False
+            extrema = image.getchannel("A").getextrema()
+            _, maximum = cast(tuple[int, int], extrema)
+            return maximum == 0
+    except OSError:
+        return False
+
+
 async def _detect(
     context: NodeExecutionContext,
     page: TiffPage,
@@ -140,6 +160,8 @@ async def _detect(
         png = await page.read(
             col=window.col, row=window.row, width=window.width, height=window.height
         )
+        if _is_fully_transparent(png):
+            return []
         try:
             return await detector.detect(png, width=window.width, height=window.height)
         except UserFacingNodeError as exc:
