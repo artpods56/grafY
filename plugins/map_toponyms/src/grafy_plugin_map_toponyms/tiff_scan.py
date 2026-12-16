@@ -25,6 +25,10 @@ from shapely import (
 from shapely.geometry.base import BaseGeometry
 
 from grafy_plugin_map_toponyms.progress import cached_progress
+from grafy_plugin_map_toponyms.window_preprocess import (
+    WindowPreprocessPipeline,
+    apply_window_preprocess,
+)
 
 _READ_EDGE = 1000
 _CONTEXT = 200
@@ -116,19 +120,26 @@ def _detector_spec(
 
 
 def _detector_request(
-    page: TiffPage, window: Window, identity: ServiceCacheIdentity
+    page: TiffPage,
+    window: Window,
+    identity: ServiceCacheIdentity,
+    *,
+    preprocessor: WindowPreprocessPipeline | None = None,
 ) -> JsonValue:
-    return cast(
-        JsonValue,
-        {
-            "source_sha256": page.source_sha256,
-            "page": page.page,
-            "window": [window.col, window.row, window.width, window.height],
-            "png": _PNG_VERSION,
-            "detect": {"core_edge": _CORE_EDGE, "context": _CONTEXT},
-            "options": identity.options_payload(),
-        },
+    payload: dict[str, JsonValue] = {
+        "source_sha256": page.source_sha256,
+        "page": page.page,
+        "window": [window.col, window.row, window.width, window.height],
+        "png": _PNG_VERSION,
+        "detect": {"core_edge": _CORE_EDGE, "context": _CONTEXT},
+        "options": identity.options_payload(),
+    }
+    preprocess_payload = (
+        preprocessor.cache_payload() if preprocessor is not None else None
     )
+    if preprocess_payload is not None:
+        payload["preprocess"] = preprocess_payload
+    return cast(JsonValue, payload)
 
 
 def _is_fully_transparent(png: bytes) -> bool:
@@ -152,6 +163,7 @@ async def _detect(
     detector: TextBoxDetector,
     window: Window,
     *,
+    preprocessor: WindowPreprocessPipeline | None,
     cache: ProviderCache | None,
     cache_ttl_seconds: int,
     hits: list[bool],
@@ -162,6 +174,14 @@ async def _detect(
         )
         if _is_fully_transparent(png):
             return []
+        if preprocessor is not None and preprocessor.steps:
+            png = await asyncio.to_thread(
+                apply_window_preprocess,
+                png,
+                preprocessor,
+                width=window.width,
+                height=window.height,
+            )
         try:
             return await detector.detect(png, width=window.width, height=window.height)
         except UserFacingNodeError as exc:
@@ -176,7 +196,7 @@ async def _detect(
         local_regions, hit = await cache.get_or_compute(
             context.workspace_id,
             _detector_spec(cache_ttl_seconds, identity.deployment, identity.revision),
-            _detector_request(page, window, identity),
+            _detector_request(page, window, identity, preprocessor=preprocessor),
             compute,
         )
         hits.append(hit)
@@ -204,6 +224,7 @@ async def _detect_many(
     windows: Sequence[Window],
     message: str,
     *,
+    preprocessor: WindowPreprocessPipeline | None,
     cache: ProviderCache | None,
     cache_ttl_seconds: int,
     hits: list[bool],
@@ -221,6 +242,7 @@ async def _detect_many(
                 page,
                 detector,
                 window,
+                preprocessor=preprocessor,
                 cache=cache,
                 cache_ttl_seconds=cache_ttl_seconds,
                 hits=hits,
@@ -353,6 +375,7 @@ async def detect_area(
     area: Window,
     *,
     single: bool,
+    preprocessor: WindowPreprocessPipeline | None = None,
     cache: ProviderCache | None = None,
     cache_ttl_seconds: int = _CACHE_TTL_SECONDS,
 ) -> list[TextRegion]:
@@ -364,6 +387,7 @@ async def detect_area(
         detector,
         windows,
         "Detecting text in TIFF windows",
+        preprocessor=preprocessor,
         cache=cache,
         cache_ttl_seconds=cache_ttl_seconds,
         hits=hits,
@@ -383,6 +407,7 @@ async def detect_area(
             detector,
             repairs,
             "Checking labels at window edges",
+            preprocessor=preprocessor,
             cache=cache,
             cache_ttl_seconds=cache_ttl_seconds,
             hits=hits,

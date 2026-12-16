@@ -1,5 +1,6 @@
 """Detect text in a selected area or page of a TIFF and place it on the source page."""
 
+import asyncio
 from io import BytesIO
 from math import ceil, floor
 from typing import Literal, Self, cast, final, override
@@ -16,7 +17,7 @@ from grafy_core.artifacts import (
 )
 from grafy_core.config_ui import field_ui, when_field_eq
 from grafy_core.contracts.ocr import TextBoxDetector, TextRegion, TiffPageOpener
-from grafy_core.documents import TiffFile
+from grafy_core.documents import RasterImage, TiffFile
 from grafy_core.file_contracts import TIFF_FILE
 from grafy_core.node_context import UserFacingNodeError
 from grafy_core.node_ports import Ref
@@ -32,6 +33,10 @@ from grafy_plugin_map_toponyms.tiff_scan import (
     MAX_READS,
     Window,
     detect_area,
+)
+from grafy_plugin_map_toponyms.window_preprocess import (
+    WindowPreprocessPipeline,
+    apply_window_preprocess,
 )
 
 
@@ -117,6 +122,14 @@ MAP_TOPONYMS.register(
 class DetectTextInput(NodeInput):
     tiff: Ref[TiffFile] = Field(title="TIFF")
     detector: TextBoxDetector = Field(title="Detector")
+    preprocessor: WindowPreprocessPipeline | None = Field(
+        default=None,
+        title="Preprocessor",
+        description=(
+            "Optional window preprocessing pipeline applied lazily to each "
+            "window before detection."
+        ),
+    )
 
 
 class DetectTextOutput(NodeOutput):
@@ -172,6 +185,7 @@ class DetectTiffTextNode(Node[DetectTextConfig, DetectTextInput, DetectTextOutpu
             inputs.detector,
             area,
             single=config.strategy == "Single crop",
+            preprocessor=inputs.preprocessor,
             cache=self._cache,
             cache_ttl_seconds=self._cache_ttl_seconds,
         )
@@ -204,6 +218,14 @@ class DetectInWindowsInput(NodeInput):
         description="Provides the source TIFF and pixel window to scan.",
     )
     detector: TextBoxDetector = Field(title="Detector")
+    preprocessor: WindowPreprocessPipeline | None = Field(
+        default=None,
+        title="Preprocessor",
+        description=(
+            "Optional window preprocessing pipeline applied lazily to each "
+            "window before detection."
+        ),
+    )
 
 
 class DetectInWindowsOutput(NodeOutput):
@@ -257,6 +279,7 @@ class DetectTiffTextInWindowsNode(
             inputs.detector,
             Window(w.col, w.row, w.width, w.height),
             single=config.strategy == "Single crop",
+            preprocessor=inputs.preprocessor,
             cache=self._cache,
             cache_ttl_seconds=self._cache_ttl_seconds,
         )
@@ -496,3 +519,117 @@ class SplitTiffWindowsNode(
         context.output_metadata["kept_windows"] = len(windows)
         context.output_metadata["skipped_empty_windows"] = skipped_empty
         return SplitTiffWindowsOutput(windows=windows)
+
+
+_PREVIEW_MAX_PIXELS = 1_000_000
+
+
+class PreviewTiffWindowConfig(TiffPixelWindow, NodeConfig):
+    width: int = Field(default=1000, gt=0, title="Width in pixels")
+    height: int = Field(default=1000, gt=0, title="Height in pixels")
+
+    @model_validator(mode="after")
+    def _within_pixel_limit(self) -> Self:
+        if self.width * self.height > _PREVIEW_MAX_PIXELS:
+            raise ValueError(
+                "Preview window supports at most 1,000,000 pixels (for example "
+                "1000×1000). Select a smaller area."
+            )
+        return self
+
+
+class PreviewTiffWindowInput(NodeInput):
+    tiff: Ref[TiffFile] = Field(title="TIFF")
+    preprocessor: WindowPreprocessPipeline | None = Field(
+        default=None,
+        title="Preprocessor",
+        description=(
+            "Optional window preprocessing pipeline to apply to the extracted crop."
+        ),
+    )
+
+
+class PreviewTiffWindowOutput(NodeOutput):
+    processed: RasterImage = Field(
+        title="Processed window",
+        description=(
+            "TIFF crop after applying the preprocessing pipeline (or the raw "
+            "crop when no preprocessor is connected)."
+        ),
+    )
+    original: RasterImage = Field(
+        title="Original window",
+        description="Raw TIFF crop before preprocessing.",
+    )
+
+
+@MAP_TOPONYMS.node(
+    operator_id="ocr.preview_tiff_window",
+    version=1,
+    title="Preview TIFF window",
+    factory=lambda context: PreviewTiffWindowNode(context.open_tiff_page),
+)
+@final
+class PreviewTiffWindowNode(
+    Node[PreviewTiffWindowConfig, PreviewTiffWindowInput, PreviewTiffWindowOutput]
+):
+    """Extracts one bounded TIFF window and previews it before and after preprocessing."""
+
+    def __init__(self, open_page: TiffPageOpener | None) -> None:
+        self._open_page = open_page
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: PreviewTiffWindowConfig,
+        inputs: PreviewTiffWindowInput,
+        /,
+    ) -> PreviewTiffWindowOutput:
+        if self._open_page is None:
+            raise UserFacingNodeError("TIFF window reading is unavailable")
+        page = await self._open_page(
+            context.workspace_id, inputs.tiff.artifact_id, page=config.page
+        )
+        if config.col + config.width > page.width or (
+            config.row + config.height > page.height
+        ):
+            raise UserFacingNodeError("The selection extends beyond the TIFF page")
+        raw_png = await page.read(
+            col=config.col,
+            row=config.row,
+            width=config.width,
+            height=config.height,
+        )
+        has_steps = inputs.preprocessor is not None and bool(inputs.preprocessor.steps)
+        if has_steps:
+            processed_png = await asyncio.to_thread(
+                apply_window_preprocess,
+                raw_png,
+                inputs.preprocessor,
+                width=config.width,
+                height=config.height,
+            )
+        else:
+            processed_png = raw_png
+        stem = f"window-p{config.page}-{config.col}-{config.row}"
+        context.output_metadata["window"] = {
+            "page": config.page,
+            "col": config.col,
+            "row": config.row,
+            "width": config.width,
+            "height": config.height,
+        }
+        context.output_metadata["preprocessed"] = has_steps
+        return PreviewTiffWindowOutput(
+            processed=RasterImage.from_content(
+                processed_png,
+                content_type="image/png",
+                filename=f"{stem}-processed.png",
+            ),
+            original=RasterImage.from_content(
+                raw_png,
+                content_type="image/png",
+                filename=f"{stem}-original.png",
+            ),
+        )

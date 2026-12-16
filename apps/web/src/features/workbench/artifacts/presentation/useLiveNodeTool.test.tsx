@@ -22,9 +22,17 @@ import {
   type WorkflowEdge,
   type WorkflowNode,
 } from "../../authoring/types";
-import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import {
+  artifactPortFixture,
+  nodeSpecFixture,
+  servicePortFixture,
+} from "../../test-fixtures";
 import { isRateLimitError } from "./place-candidates-model";
 import type { MatchedGraphTool, PaneSelection } from "./selection-tools";
+import {
+  useTiffLiveToolOutput,
+  type TiffLiveToolOutput,
+} from "./tiff-live-tools";
 import {
   callMatchedTool,
   failureCode,
@@ -41,6 +49,7 @@ const api = vi.hoisted(() => ({
   createArtifact: vi.fn(),
   callGraphTool: vi.fn(),
   callNodeTool: vi.fn(),
+  fetchArtifactJsonPayload: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -50,6 +59,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     createArtifact: api.createArtifact,
     callGraphTool: api.callGraphTool,
     callNodeTool: api.callNodeTool,
+    fetchArtifactJsonPayload: api.fetchArtifactJsonPayload,
   };
 });
 
@@ -83,17 +93,24 @@ const REGIONS_PAYLOAD: Record<string, unknown> = {
   ],
 };
 
+const WINDOW_FIELDS = {
+  page: { type: "integer" },
+  col: { type: "integer" },
+  row: { type: "integer" },
+  width: { type: "integer" },
+  height: { type: "integer" },
+};
+
 const WINDOW_SCHEMA = {
   type: "object",
   properties: {
-    page: { type: "integer" },
-    col: { type: "integer" },
-    row: { type: "integer" },
-    width: { type: "integer" },
-    height: { type: "integer" },
+    ...WINDOW_FIELDS,
     scope: { type: "string", enum: ["Selected area", "Whole TIFF page"] },
   },
 };
+
+/** `ocr.preview_tiff_window@1` has the window fields and no `scope`. */
+const PREVIEW_SCHEMA = { type: "object", properties: WINDOW_FIELDS };
 
 const GEO_SCHEMA = {
   type: "object",
@@ -173,6 +190,107 @@ function lookupNode(id: string, title: string): WorkflowNode {
 
 const lookup = lookupNode("lookup", "Find places");
 const alternate = lookupNode("alternate", "Find nearby places");
+
+const DETECTOR_CONTRACT = { id: "ocr.text_box_detector", version: 1 };
+
+function serviceInput(name: string, required = true): Port {
+  return servicePortFixture({
+    name,
+    direction: "input",
+    required,
+    service_contracts: [DETECTOR_CONTRACT],
+  });
+}
+
+function optionalPipelineInput(name: string): Port {
+  return artifactPortFixture({
+    name,
+    direction: "input",
+    required: false,
+    artifact_type: typeKey("ocr.window_preprocess_pipeline"),
+  });
+}
+
+const yolo = operator(
+  "yolo",
+  nodeSpecFixture({
+    operator_id: "ocr.yolo26",
+    title: "YOLO26",
+    inputs: [],
+    outputs: [
+      servicePortFixture({
+        name: "detector",
+        direction: "output",
+        required: true,
+        service_contracts: [DETECTOR_CONTRACT],
+      }),
+    ],
+  }),
+);
+
+/** `ocr.detect_tiff_text@1` with the optional preprocessor artifact input. */
+const detectWithPreprocessor = operator(
+  "detect-pre",
+  nodeSpecFixture({
+    operator_id: "ocr.detect_tiff_text",
+    title: "Detect text",
+    inputs: [
+      artifactInput("tiff", "file.tiff"),
+      serviceInput("detector"),
+      optionalPipelineInput("preprocessor"),
+    ],
+    outputs: [artifactOutput("regions", "ocr.tiff_text_regions")],
+    config_schema: WINDOW_SCHEMA,
+  }),
+);
+
+/** `ocr.preview_tiff_window@1`: tiff plus optional preprocessor, `processed` first. */
+const previewWindow = operator(
+  "preview",
+  nodeSpecFixture({
+    operator_id: "ocr.preview_tiff_window",
+    title: "Preview TIFF window",
+    has_http_egress: false,
+    inputs: [
+      artifactInput("tiff", "file.tiff"),
+      optionalPipelineInput("preprocessor"),
+    ],
+    outputs: [
+      artifactOutput("processed", "image.raster"),
+      artifactOutput("original", "image.raster"),
+    ],
+    config_schema: PREVIEW_SCHEMA,
+  }),
+);
+
+const preprocessor = operator(
+  "preprocess",
+  nodeSpecFixture({
+    operator_id: "ocr.window_preprocessor",
+    title: "Preprocess map window",
+    has_http_egress: false,
+    inputs: [optionalPipelineInput("previous")],
+    outputs: [artifactOutput("pipeline", "ocr.window_preprocess_pipeline")],
+    config_schema: {
+      type: "object",
+      properties: { preset: { type: "string" } },
+    },
+  }),
+);
+
+function enabledEdge(
+  source: string,
+  target: string,
+  targetPort: string,
+): WorkflowEdge {
+  return {
+    id: `${source}-${target}-${targetPort}`,
+    source,
+    sourcePort: "out",
+    target,
+    targetPort,
+  };
+}
 
 const NODES = [detect, recognize, lookup, alternate];
 
@@ -306,6 +424,45 @@ function start(view: View, tool: MatchedGraphTool) {
   });
 }
 
+/** Mounts the hook the way a TIFF pane does, and also captures `useTiffLiveToolOutput`. */
+function mountTiffPane(toolInput: UseLiveNodeToolInput) {
+  let latest: ReturnType<typeof useLiveNodeTool> | null = null;
+  let tiffOutput: TiffLiveToolOutput | null | undefined;
+
+  function Harness(props: UseLiveNodeToolInput) {
+    latest = useLiveNodeTool(props);
+    tiffOutput = useTiffLiveToolOutput("ws-1", latest.result, null);
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  roots.push(root);
+  act(() => {
+    root.render(<Harness {...toolInput} />);
+  });
+
+  return {
+    get current(): ReturnType<typeof useLiveNodeTool> {
+      if (!latest) throw new Error("the harness never rendered");
+      return latest;
+    },
+    get tiffOutput(): TiffLiveToolOutput | null | undefined {
+      return tiffOutput;
+    },
+    rerender(next: UseLiveNodeToolInput) {
+      act(() => {
+        root.render(<Harness {...next} />);
+      });
+    },
+    unmount() {
+      roots.splice(roots.indexOf(root), 1);
+      act(() => {
+        root.unmount();
+      });
+    },
+  };
+}
+
 /** Lets every continuation the settled promises queued run its course. */
 async function flush() {
   await act(async () => {
@@ -333,6 +490,7 @@ beforeEach(() => {
   api.createArtifact.mockReset();
   api.callNodeTool.mockReset();
   api.callGraphTool.mockReset();
+  api.fetchArtifactJsonPayload.mockReset();
 });
 
 afterEach(() => {
@@ -1090,5 +1248,143 @@ describe("useLiveNodeTool", () => {
     });
     expect(api.callNodeTool).toHaveBeenCalledTimes(2);
     expect(view.current.result?.primaryRef).toEqual(ref("shown"));
+  });
+});
+
+describe("tiff-window operators with an optional preprocessor input", () => {
+  it("matches ocr.preview_tiff_window on a tiff-window and sends only the TIFF, with no scope override", async () => {
+    api.callNodeTool.mockResolvedValue(
+      response({
+        processed: ref("proc-1", "image.raster"),
+        original: ref("orig-1", "image.raster"),
+      }),
+    );
+    const view = mount(
+      input({
+        nodes: [preprocessor, previewWindow],
+        selection: windowSelection(),
+      }),
+    );
+    const tool = toolAt(view, 0);
+    expect(tool.operatorId).toBe("ocr.preview_tiff_window");
+    expect(tool.title).toBe("Preview TIFF window");
+    expect(tool.binding.primaryOutputPort).toBe("processed");
+    expect(tool.binding.primaryOutputTypeKey).toBe("image.raster@1");
+
+    start(view, tool);
+    await flush();
+
+    expect(bodyOf(api.callNodeTool.mock.calls[0])).toEqual({
+      arguments: [{ to_port: "tiff", value: TIFF_REF, conversion_path: [] }],
+      call_path: [],
+      config_overrides: { page: 2, col: 10, row: 20, width: 100, height: 50 },
+    });
+    // The first output port (processed) is the result, not `original`.
+    expect(view.current.result?.primaryRef).toEqual(
+      ref("proc-1", "image.raster"),
+    );
+  });
+
+  it("matches preview_tiff_window with the preprocessor wired and sends the same plan", async () => {
+    api.callNodeTool.mockResolvedValue(
+      response({
+        processed: ref("proc-2", "image.raster"),
+        original: ref("orig-2", "image.raster"),
+      }),
+    );
+    const view = mount(
+      input({
+        nodes: [preprocessor, previewWindow],
+        edges: [enabledEdge("preprocess", "preview", "preprocessor")],
+        selection: windowSelection(),
+      }),
+    );
+    expect(view.current.tools.map((tool) => tool.nodeId)).toEqual(["preview"]);
+    const tool = toolAt(view, 0);
+
+    start(view, tool);
+    await flush();
+
+    expect(bodyOf(api.callNodeTool.mock.calls[0])).toEqual({
+      arguments: [{ to_port: "tiff", value: TIFF_REF, conversion_path: [] }],
+      call_path: [],
+      config_overrides: { page: 2, col: 10, row: 20, width: 100, height: 50 },
+    });
+    expect(view.current.result?.primaryRef).toEqual(
+      ref("proc-2", "image.raster"),
+    );
+  });
+
+  it("keeps ocr.detect_tiff_text matching with the preprocessor wired and keeps the detector engineLabel", () => {
+    const view = mount(
+      input({
+        nodes: [yolo, preprocessor, detectWithPreprocessor],
+        edges: [
+          enabledEdge("yolo", "detect-pre", "detector"),
+          enabledEdge("preprocess", "detect-pre", "preprocessor"),
+        ],
+        selection: windowSelection(),
+      }),
+    );
+    const [tool] = view.current.tools;
+    expect(tool?.operatorId).toBe("ocr.detect_tiff_text");
+    expect(tool?.engineLabel).toBe("YOLO26");
+    expect(tool?.binding.artifactArgs).toEqual([
+      { toPort: "tiff", ref: TIFF_REF },
+    ]);
+    expect(tool?.binding.configOverrides).toEqual({
+      scope: "Selected area",
+      page: 2,
+      col: 10,
+      row: 20,
+      width: 100,
+      height: 50,
+    });
+    expect(tool?.binding.primaryOutputTypeKey).toBe("ocr.tiff_text_regions@1");
+  });
+
+  it("reads a primary image.raster@1 result as an artifact to open, not as TIFF regions", async () => {
+    api.callNodeTool.mockResolvedValue(
+      response({
+        processed: ref("proc-3", "image.raster"),
+        original: ref("orig-3", "image.raster"),
+      }),
+    );
+    const view = mountTiffPane(
+      input({ nodes: [previewWindow], selection: windowSelection() }),
+    );
+
+    start(view, toolAt(view, 0));
+    await flush();
+
+    expect(view.current.result?.primaryRef).toEqual(
+      ref("proc-3", "image.raster"),
+    );
+    expect(api.fetchArtifactJsonPayload).not.toHaveBeenCalled();
+    expect(view.tiffOutput).toEqual({
+      kind: "artifact",
+      ref: ref("proc-3", "image.raster"),
+    });
+  });
+
+  it("still parses a primary ocr.tiff_text_regions result as regions", async () => {
+    api.fetchArtifactJsonPayload.mockResolvedValue(REGIONS_PAYLOAD);
+    api.callNodeTool.mockResolvedValue(
+      response({ regions: ref("regions-1", "ocr.tiff_text_regions") }),
+    );
+    const view = mountTiffPane(
+      input({ nodes: [detect], selection: windowSelection() }),
+    );
+
+    start(view, toolAt(view, 0));
+    await flush();
+
+    expect(view.current.result?.primaryRef).toEqual(
+      ref("regions-1", "ocr.tiff_text_regions"),
+    );
+    expect(view.tiffOutput?.kind).toBe("regions");
+    if (view.tiffOutput?.kind === "regions") {
+      expect(view.tiffOutput.regions).toHaveLength(1);
+    }
   });
 });
