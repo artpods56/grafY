@@ -1,3 +1,4 @@
+import { researchClient } from "./support/mcp";
 import { expect, test } from "./support/stack";
 import {
   addStep,
@@ -27,50 +28,22 @@ test("the owner's MCP client edits the live canvas as a separate participant", a
     new URL(window.location.href).searchParams.get("graph"),
   );
   const owner = await apiAs(person);
-  const tokens = `/v1/workspaces/${workspaceId}/personal-access-tokens`;
-  const issued = await owner.send<{ id: string; token: string }>(
-    "POST",
-    tokens,
-    {
-      label: "Research assistant",
-      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
-      scopes: ["view_project", "edit_project"],
-    },
-  );
-  expect(issued.status).toBe(201);
+  const agent = await researchClient(app.baseUrl, owner, workspaceId, [
+    "view_project",
+    "edit_project",
+  ]);
   try {
-    const response = await fetch(`${app.baseUrl}/api/mcp`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${issued.body.token}`,
-        accept: "application/json, text/event-stream",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "add_nodes",
-          arguments: {
-            project_id: projectId,
-            graph_id: graphId,
-            nodes: [
-              {
-                id: "research-count",
-                operator_id: "value.integer",
-                config: { value: 50 },
-              },
-            ],
-          },
+    await agent.call("add_nodes", {
+      project_id: projectId,
+      graph_id: graphId,
+      nodes: [
+        {
+          id: "research-count",
+          operator_id: "value.integer",
+          config: { value: 50 },
         },
-      }),
+      ],
     });
-    expect(response.status).toBe(200);
-    const reply = await response.json();
-    if (!reply.result || reply.result.isError) {
-      throw new Error(reply.error?.message ?? reply.result?.content?.[0]?.text);
-    }
     await expect(browser.locator('[data-cell-card="true"]')).toHaveCount(2);
     const roster = screen.getByRole("button", {
       name: /other in this project: your agent/i,
@@ -92,7 +65,7 @@ test("the owner's MCP client edits the live canvas as a separate participant", a
       .click();
     await expect(following).toHaveCount(0);
   } finally {
-    await owner.send("DELETE", `${tokens}/${issued.body.id}`);
+    await agent.revoke();
   }
   await expect(browser.locator('[data-participant-kind="agent"]')).toHaveCount(
     0,
