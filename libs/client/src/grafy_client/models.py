@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import ClassVar, Literal, Self
 from uuid import UUID
 
-from grafy_core.artifacts import ArtifactRef, ArtifactTypeKey
+from grafy_core.artifacts import ArtifactRef, ArtifactRefSequence, ArtifactTypeKey
 from grafy_core.domain.agent_conversations import AgentConversationEventPayload
 from grafy_core.domain.agent_turns import AgentTurnStatus
 from grafy_core.domain.credentials import (
@@ -428,6 +428,37 @@ class InstanceResult(ClientModel):
     result_fingerprint: str | None
     outputs: dict[str, object] | None
     created_at: datetime | None
+
+
+class InlineToolArgument(ClientModel):
+    """One typed JSON value; the server derives its artifact id from the content."""
+
+    artifact_type: str
+    schema_version: int = 1
+    payload: dict[str, object]
+
+
+class ToolCallArgument(ClientModel):
+    """One live-call input: an existing artifact reference, or an inline value."""
+
+    to_port: str
+    to_plug: str | None = None
+    value: ArtifactRef | ArtifactRefSequence | None = None
+    inline: InlineToolArgument | None = None
+
+    @model_validator(mode="after")
+    def validate_source(self) -> Self:
+        if (self.value is None) == (self.inline is None):
+            raise ValueError("Provide exactly one of value or inline")
+        return self
+
+
+class ToolCallResult(ClientModel):
+    """What a live call computed. It records no Run and moves no instance pointer."""
+
+    fingerprint: str
+    outputs: dict[str, ArtifactRef | ArtifactRefSequence]
+    output_fingerprints: dict[str, str] | None = None
 
 
 class InstanceHistoryEntry(ClientModel):

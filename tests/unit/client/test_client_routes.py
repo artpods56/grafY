@@ -16,7 +16,9 @@ from grafy_core.domain.credentials import (
 from grafy_client import (
     GrafyClient,
     GrafyClientError,
+    InlineToolArgument,
     ProjectHead,
+    ToolCallArgument,
 )
 
 WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -1007,3 +1009,74 @@ async def test_source_picture_without_a_valid_description_is_an_error() -> None:
     ) as client:
         with pytest.raises(GrafyClientError, match="without a valid description"):
             await client.artifacts.source_view(WORKSPACE_ID, ARTIFACT_ID)
+
+
+@pytest.mark.asyncio
+async def test_live_calls_post_to_the_node_and_graph_routes() -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+    output = {
+        "artifact_id": str(ARTIFACT_ID),
+        "artifact_type": "table.data",
+        "schema_version": 1,
+        "content_hash": None,
+    }
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(
+            200,
+            json={
+                "fingerprint": "f" * 64,
+                "outputs": {"candidates": output},
+                "output_fingerprints": None,
+            },
+        )
+
+    base = f"/v1/workspaces/{WORKSPACE_ID}/projects/{PROJECT_ID}"
+    inline = ToolCallArgument(
+        to_port="name",
+        inline=InlineToolArgument(artifact_type="scalar.text", payload={"value": "x"}),
+    )
+    async with GrafyClient(
+        base_url="https://grafy.test",
+        token=SecretStr("nrt_live_secret"),
+        transport=httpx.MockTransport(respond),
+    ) as client:
+        node = await client.runs.call_node(
+            WORKSPACE_ID,
+            PROJECT_ID,
+            graph_id="lookup",
+            node_id="geonames",
+            arguments=[inline],
+            config_overrides={"limit": 3},
+        )
+        graph = await client.runs.call_graph(
+            WORKSPACE_ID, PROJECT_ID, graph_id="lookup", arguments=[inline]
+        )
+
+    assert seen == [
+        (
+            f"{base}/graphs/lookup/nodes/geonames/call",
+            {
+                "call_path": [],
+                "arguments": [
+                    {
+                        "to_port": "name",
+                        "inline": {
+                            "artifact_type": "scalar.text",
+                            "schema_version": 1,
+                            "payload": {"value": "x"},
+                        },
+                    }
+                ],
+                "config_overrides": {"limit": 3},
+            },
+        ),
+        (f"{base}/graphs/lookup/call", {"arguments": seen[1][1]["arguments"]}),
+    ]
+    assert node.outputs["candidates"] == graph.outputs["candidates"]
+
+
+def test_a_call_argument_takes_exactly_one_source() -> None:
+    with pytest.raises(ValueError, match="exactly one of value or inline"):
+        _ = ToolCallArgument(to_port="name")

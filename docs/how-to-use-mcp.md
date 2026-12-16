@@ -85,6 +85,7 @@ Workbench never authorizes MCP.
 | projects | `list_projects`, `create_project`, `add_graph`, `archive_project`, `restore_checkpoint` |
 | authoring | `author_graph`, `apply_project_commands`, `checkpoint_project` |
 | canvas | `get_canvas`, `add_nodes`, `connect`, `configure_node`, `move_items`, `arrange_graph` |
+| views | `list_views`, `describe_view`, `save_view`, `revise_view`, `delete_view`, `call_view_tool` |
 | runs | `start_run`, `wait_for_run`, `list_instances`, `get_instance_result`, `cancel_run` |
 | library | `list_library`, `upload_file`, `save_result_to_library`, `create_library_folder` |
 | artifacts | `list_authorable_artifact_types`, `create_artifact`, `read_artifact_text`, `read_table_page`, `query_table`, `get_geo_render`, `get_image_info` |
@@ -96,6 +97,59 @@ The server also offers a `build-graph` prompt that plans a Graph for a goal, and
 resources: `grafy://catalog` (every node the Workspace can use, with its ports) and
 `grafy://projects/{project_id}/graphs/{graph_id}/canvas`. Artifacts are referenced as
 `id@version`, for example `file.csv@1`.
+
+## Build a Named view and call its tool
+
+A Named view is a saved split layout shared by everyone in the Project (ADR 0030).
+Its `live-tool` pane binds a Node or a sibling Graph, and `call_view_tool` computes
+that binding on temporary arguments: no Run, no edit, and no call node in the Graph
+under review (ADR 0032). Reading views needs `view_project`; saving, revising and
+deleting need `edit_project`; calling needs `view_project` and `start_run`, and
+reading a table result also needs `view_artifacts`.
+
+1. `list_views(project_id)` lists each view's `id`, `version`, panes and bound tools.
+   Pass the `view` field from `describe_view` directly to `save_view` with its
+   sibling `version` as `expected_version`. The separate `tools` map describes
+   each live pane by id, including inputs, outputs and binding problems.
+2. `save_view(project_id, graph_id, view)` creates a view (omit `view.id`) or
+   replaces one. `layout` nests splits around pane ids:
+   `{"axis": "row", "ratio": 0.6, "first": "map", "second": "lookup"}`; omit it
+   for equal columns. `row` puts `first` left of `second`, `col` puts it above.
+   A pane's `source` is one of `output`, `card`, `node`, `decision-queue`,
+   `review-slot`, `live-tool` or `flow`:
+   - `{"kind": "live-tool", "node_id": "n"}`: a Node of this Graph.
+   - `{"kind": "live-tool", "graph_id": "g", "node_id": "n"}`: a Node of a sibling
+     Graph.
+   - `{"kind": "live-tool", "graph_id": "g"}`: a sibling Graph's public interface
+     (its `graph.input` / `graph.output` boundary nodes). Set `output_port`, and
+     `output_id_column`, `output_label_column`, `output_lon_column` and
+     `output_lat_column` when its table does not use `id`, `label`, `lon`, `lat`.
+     `target_map_pane_ids` names the map panes that get overlays; `[]` means
+     results only.
+3. `revise_view(..., expected_version, operations)` changes part of a view and keeps
+   the rest: `add_pane`, `update_pane` (including a `tool` patch of the binding),
+   `remove_pane`, `set_layout`, `set_split`, `set_coordinator`, `set_title`.
+4. `call_view_tool(project_id, graph_id, view_id, pane_id, arguments)` computes the
+   pane's tool. An argument is `{"port": "...", "artifact": {...}}`, a `sequence`
+   of artifacts, or an `inline` JSON value. A table output comes back as
+   `candidates` rows (`preview_rows`, at most 100); `read_table_page` on the output's
+   artifact id reads further. Unchanged computations can reuse cached results.
+   Calling a tool explicitly authorizes that invocation. `has_http_egress` describes
+   the direct operator only. A null value means unknown. A nested Graph or provider
+   may still contact a network service.
+5. `delete_view(..., expected_version)` removes it. Nodes, cards and results stay, and
+   `restore_checkpoint` brings the view back.
+
+Replacing, revising and deleting need the view's current `version`. If someone else
+changed the view, the tool answers with a conflict and writes nothing; `describe_view`
+again and re-apply your change. An edit elsewhere in the Graph does not conflict: the
+write is retried against the new head, and cards, links, bindings and annotations are
+never touched. A view with a bound Graph or Node that is later removed loses that pane
+and keeps the rest, as in the Workbench.
+
+The canvas tools cannot create `graph.input` or `graph.output` boundary nodes, which
+are not catalog nodes. To give a sibling Graph a public interface, add the Graph with
+its document through `apply_project_commands` (`add_graph` with a `document`).
 
 ## Look at scans, images and PDFs
 

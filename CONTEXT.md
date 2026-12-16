@@ -965,6 +965,11 @@ Graph's Node or that Graph's public interface in the same Project. Stage owns
 the current selection, requests, previews, hover and temporary map overlays.
 Only explicit promotion carries a result into shared work.
 
+An MCP client authors the same views with `save_view`, `revise_view` and
+`delete_view`, and computes a bound live tool with `call_view_tool`. Each write
+replaces the Graph's presentation at the head sequence it read, changing only
+`views`, and replacing or deleting a view needs the `version` the client read.
+
 Removing a Node, card or referenced Graph drops its panes and collapses their
 splits. Removed map targets leave the remaining list explicit, even when empty.
 A view goes with its coordinator or last pane. A presentation replacement that
