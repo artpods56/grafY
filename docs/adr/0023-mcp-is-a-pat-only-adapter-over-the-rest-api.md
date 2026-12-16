@@ -83,6 +83,19 @@ the hub expires focus and then the participant by timer, a revoked token or remo
 member ends it at once, and it is never part of a checkpoint. Browser sessions are never
 shown this way.
 
+**Named views are presentation edits, and a live call is a REST call.** `save_view`,
+`revise_view` and `delete_view` replace one Graph's presentation with `replace_presentation`
+at the head sequence they read, so a concurrent edit is refused rather than overwritten.
+The new presentation is the head's own with only `views` changed. A write that loses
+the race to an unrelated edit is retried against the new head. Replacing or removing
+a view also needs the view's `version` (a digest of its stored form), checked against
+what is live on every attempt, so a view changed by someone else is a conflict. A
+dedicated per-view command would avoid retrying whole-presentation writes, but it
+would change every client that applies commands. `call_view_tool` resolves the pane's
+binding and calls `POST /call` or `POST /nodes/{node_id}/call` through `grafy_client`
+(ADR 0032): it needs `view_project` and `start_run`, records no Run, and edits
+nothing.
+
 **Workspace listing accepts a PAT.** `GET /v1/workspaces` answers a token with its one
 Workspace and the capabilities it holds there (scopes ∩ role). Identity, credential and
 `/me` routes stay cookie-only.

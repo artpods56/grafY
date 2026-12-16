@@ -32,6 +32,7 @@ from grafy_api.mcp.tools import (
     projects,
     runs,
     secrets,
+    views,
 )
 
 INSTRUCTIONS: Final = """\
@@ -48,6 +49,9 @@ add_annotation. Every edit is validated and applied as the Workbench's own
 commands, live for anyone watching the canvas.
 Run and read: start_run -> wait_for_run -> get_instance_result -> read_table_page /
 get_geo_render / read_artifact_text. Files: upload_file, list_library.
+Saved split layouts (Named views): list_views, describe_view, then save_view or
+revise_view to build one, delete_view to remove it; call_view_tool computes a view's
+bound live tool (a node or sibling Graph) on temporary arguments, with no Run.
 See an image, scan or PDF page: get_source_info, view_source_image (whole page), then
 view_source_region (an exact pixel rectangle) for detail.
 Undo: checkpoint_project records a restore point; restore_checkpoint goes back.
@@ -65,6 +69,7 @@ TOOL_MODULES: Final = (
     artifacts,
     secrets,
     agents,
+    views,
 )
 
 

@@ -55,6 +55,8 @@ from .models import (
     TableCellValue,
     TablePage,
     TableSchema,
+    ToolCallArgument,
+    ToolCallResult,
     UploadItem,
     UploadTarget,
     UserProjectState,
@@ -728,6 +730,53 @@ class RunClient:
             for item in _items(_mapping(payload)["instances"])
         ]
 
+    async def call_node(
+        self,
+        workspace_id: UUID,
+        project_id: UUID,
+        *,
+        graph_id: str,
+        node_id: str,
+        arguments: Sequence[ToolCallArgument] = (),
+        config_overrides: Mapping[str, object] | None = None,
+        call_path: Sequence[str] = (),
+    ) -> ToolCallResult:
+        """Compute one configured node on temporary arguments (ADR 0032).
+
+        Needs ``view_project`` and ``start_run``; edits nothing, records no Run
+        and leaves the node's instance pointer where it is.
+        """
+        payload = await self._transport.request_json(
+            operation="call node",
+            method="POST",
+            path=self._path(
+                workspace_id, project_id, f"/graphs/{graph_id}/nodes/{node_id}/call"
+            ),
+            json_payload={
+                "call_path": list(call_path),
+                "arguments": _call_arguments(arguments),
+                "config_overrides": dict(config_overrides or {}),
+            },
+        )
+        return ToolCallResult.model_validate(payload)
+
+    async def call_graph(
+        self,
+        workspace_id: UUID,
+        project_id: UUID,
+        *,
+        graph_id: str,
+        arguments: Sequence[ToolCallArgument] = (),
+    ) -> ToolCallResult:
+        """Compute a Graph's public outputs from public inputs, with no call node."""
+        payload = await self._transport.request_json(
+            operation="call graph",
+            method="POST",
+            path=self._path(workspace_id, project_id, f"/graphs/{graph_id}/call"),
+            json_payload={"arguments": _call_arguments(arguments)},
+        )
+        return ToolCallResult.model_validate(payload)
+
     async def instance_result(
         self,
         workspace_id: UUID,
@@ -771,6 +820,12 @@ class RunClient:
             },
         )
         return InstanceHistory.model_validate(payload)
+
+
+def _call_arguments(arguments: Sequence[ToolCallArgument]) -> list[object]:
+    return [
+        argument.model_dump(mode="json", exclude_none=True) for argument in arguments
+    ]
 
 
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
