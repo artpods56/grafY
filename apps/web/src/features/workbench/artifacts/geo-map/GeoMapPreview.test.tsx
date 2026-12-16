@@ -7,11 +7,16 @@ import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GeoRenderDescriptor } from "@/lib/api";
+import type { components } from "@/lib/api/generated/grafy";
 
 import type {
   ArtifactLineageIncoming,
   ArtifactViewerInteractionContext,
 } from "../artifact-interactions";
+import {
+  ViewSessionPaneProvider,
+  type ViewSessionPane,
+} from "../presentation/view-session-context";
 
 import { GeoMapArtifactRenderer } from "../geo-map-artifact-renderer";
 import { PaneShell } from "../presentation/PaneShell";
@@ -21,6 +26,10 @@ import {
   type GeoMapEditOverlay,
 } from "./edit-overlay";
 import { GeoMapPreview } from "./GeoMapPreview";
+import {
+  viewSessionMapCamera,
+  type ViewSessionMapViewport,
+} from "./GeoMapPreview";
 import { DEFAULT_LABEL_STYLE as DEFAULT_LABEL } from "./style-constants";
 
 const map = vi.hoisted(() => {
@@ -32,6 +41,7 @@ const map = vi.hoisted(() => {
     addControl: vi.fn(),
     fitBounds: vi.fn(),
     easeTo: vi.fn(),
+    jumpTo: vi.fn(),
     getZoom: vi.fn(() => 14),
     remove: vi.fn(),
     resize: vi.fn(),
@@ -71,6 +81,7 @@ vi.mock("maplibre-gl", () => ({
       addControl = map.addControl;
       fitBounds = map.fitBounds;
       easeTo = map.easeTo;
+      jumpTo = map.jumpTo;
       getZoom = map.getZoom;
       remove = map.remove;
       resize = map.resize;
@@ -1551,5 +1562,192 @@ describe("GeoMapPreview record lineage", () => {
     );
     expect(map.easeTo).not.toHaveBeenCalled();
     expect(map.fitBounds).not.toHaveBeenCalled();
+  });
+});
+
+describe("GeoMapPreview View Session follow", () => {
+  const [scan] = DESCRIPTOR.layers;
+  if (!scan) throw new Error("fixture has a scan layer");
+  const SESSION_DESCRIPTOR: GeoRenderDescriptor = {
+    ...DESCRIPTOR,
+    layers: [
+      {
+        ...scan,
+        id: "points",
+        title: "Volost centres",
+        source: {
+          kind: "geojson",
+          artifact_id: "points-artifact",
+          data_url:
+            "/v1/workspaces/workspace-1/artifacts/points-artifact/geo/features.geojson",
+          bounds: [30, 54, 31, 55],
+          feature_count: 3,
+          fields: [{ id: "name", title: "Name", value_type: "text" }],
+        },
+        style: {
+          kind: "vector",
+          fill: { enabled: true, color: "#2563eb", opacity: 0.4 },
+          line: { enabled: true, color: "#2563eb", opacity: 1, width: 2 },
+          outline: { enabled: true, color: "#111827", opacity: 1, width: 1 },
+          point: {
+            enabled: true,
+            color: "#dc2626",
+            opacity: 1,
+            radius: 6,
+            stroke_color: "#ffffff",
+            stroke_width: 1,
+          },
+          label: { ...DEFAULT_LABEL, property: "name" },
+        },
+      },
+    ],
+  };
+
+  function pane(
+    revision: number,
+    viewport: components["schemas"]["ViewSessionMapViewport"] | null,
+    selection?: components["schemas"]["ViewSessionSelection"] | null,
+  ): ViewSessionPane {
+    return {
+      session_id: "session-1",
+      revision,
+      pane_id: "pane-map",
+      selection: selection ?? null,
+      filters: [],
+      candidates: null,
+      viewport,
+    };
+  }
+
+  it("converts a session map viewport into camera parameters", () => {
+    expect(
+      viewSessionMapCamera({
+        kind: "map",
+        center: [30.5, 54.5],
+        zoom: 12,
+        bearing: 90,
+      }),
+    ).toEqual({ center: [30.5, 54.5], zoom: 12, bearing: 90 });
+    expect(
+      viewSessionMapCamera({
+        kind: "map",
+        center: [1, 2],
+        zoom: 3,
+      } as unknown as ViewSessionMapViewport),
+    ).toEqual({ center: [1, 2], zoom: 3, bearing: 0 });
+    expect(
+      viewSessionMapCamera({
+        kind: "map",
+        center: [Number.NaN, 2],
+        zoom: 3,
+        bearing: 0,
+      }),
+    ).toBeNull();
+    expect(
+      viewSessionMapCamera({
+        kind: "map",
+        center: [1, 2],
+        zoom: Number.POSITIVE_INFINITY,
+        bearing: 0,
+      }),
+    ).toBeNull();
+  });
+
+  it("jumps to each new revision once and never after the person pans", async () => {
+    const paneAt = (revision: number, viewport: ViewSessionMapViewport) => (
+      <ViewSessionPaneProvider value={pane(revision, viewport)}>
+        <GeoMapPreview descriptor={DESCRIPTOR} />
+      </ViewSessionPaneProvider>
+    );
+    await mount(
+      paneAt(1, { kind: "map", center: [10, 20], zoom: 5, bearing: 90 }),
+    );
+    await fireMapLoad();
+    expect(map.jumpTo).toHaveBeenCalledTimes(1);
+    expect(map.jumpTo).toHaveBeenCalledWith({
+      center: [10, 20],
+      zoom: 5,
+      bearing: 90,
+    });
+
+    // The same revision re-rendered — the person has panned since — must not
+    // pull the camera back.
+    await mount(
+      paneAt(1, { kind: "map", center: [-70, 0], zoom: 2, bearing: 0 }),
+    );
+    expect(map.jumpTo).toHaveBeenCalledTimes(1);
+
+    // A new revision is a new instruction, applied immediately and whole.
+    await mount(
+      paneAt(2, { kind: "map", center: [-70, 0], zoom: 2, bearing: 0 }),
+    );
+    expect(map.jumpTo).toHaveBeenCalledTimes(2);
+    expect(map.jumpTo).toHaveBeenLastCalledWith({
+      center: [-70, 0],
+      zoom: 2,
+      bearing: 0,
+    });
+  });
+
+  it("rings the session's selected features without moving the camera", async () => {
+    api.getArtifactGeoExactFeature.mockResolvedValue({
+      feature: {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [30.25, 54.75] },
+        properties: {},
+      },
+      feature_index: 2,
+      source_artifact_id: "points-artifact",
+    });
+    await mount(
+      <ViewSessionPaneProvider
+        value={pane(3, null, {
+          artifact_id: "points-artifact",
+          items: [{ kind: "feature", index: 2 }],
+        })}
+      >
+        <GeoMapPreview descriptor={SESSION_DESCRIPTOR} />
+      </ViewSessionPaneProvider>,
+    );
+    await fireMapLoad();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getArtifactGeoExactFeature).toHaveBeenCalledWith(
+      "workspace-1",
+      "points-artifact",
+      2,
+      expect.any(AbortSignal),
+    );
+    expect(map.addSource).toHaveBeenCalledWith(
+      "grafy-lineage-highlight",
+      expect.anything(),
+    );
+    // Ringing is read-only: no camera, and no other artifact's features.
+    expect(map.jumpTo).not.toHaveBeenCalled();
+    expect(map.easeTo).not.toHaveBeenCalled();
+    expect(map.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it("ignores a session selection that names a different artifact", async () => {
+    await mount(
+      <ViewSessionPaneProvider
+        value={pane(4, null, {
+          artifact_id: "elsewhere-artifact",
+          items: [{ kind: "feature", index: 2 }],
+        })}
+      >
+        <GeoMapPreview descriptor={SESSION_DESCRIPTOR} />
+      </ViewSessionPaneProvider>,
+    );
+    await fireMapLoad();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getArtifactGeoExactFeature).not.toHaveBeenCalled();
+    expect(map.addSource).not.toHaveBeenCalledWith(
+      "grafy-lineage-highlight",
+      expect.anything(),
+    );
   });
 });

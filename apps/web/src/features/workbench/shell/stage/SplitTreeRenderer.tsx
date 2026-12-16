@@ -14,6 +14,12 @@ import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import {
+  ViewSessionPaneProvider,
+  type ViewSessionPane,
+} from "../../artifacts/presentation/view-session-context";
+import { StageObservation } from "../presence/view-session-context";
+
+import {
   IDLE_PANE_DRAG,
   reducePaneDrag,
   resolveStageDropTarget,
@@ -803,6 +809,22 @@ export function SplitTreeRenderer({
     dropPreview?.target.kind === "root" && s.dropPreviewRoot,
   );
 
+  // While another participant's View session is followed, each pane carries its
+  // session data (selection, filters, candidates) to the viewers below.
+  const observation = React.useContext(StageObservation);
+  const sessionPanes = React.useMemo(() => {
+    if (!observation) return null;
+    const byPaneId = new Map<string, ViewSessionPane>();
+    for (const pane of observation.snapshot.panes) {
+      byPaneId.set(pane.pane_id, {
+        ...pane,
+        session_id: observation.snapshot.session_id,
+        revision: observation.snapshot.revision,
+      });
+    }
+    return byPaneId;
+  }, [observation]);
+
   const showBar = compact && maximized === null && paneCount >= 2;
   const canBoth = paneCount === 2;
   const switcherValue = canBoth && compactBoth ? BOTH : (activeId ?? BOTH);
@@ -1077,6 +1099,11 @@ export function SplitTreeRenderer({
                 flowHighlighted ? "true" : undefined
               }
               data-stage-pane-dragging={dragging ? "true" : undefined}
+              data-view-session-focus={
+                observation?.snapshot.active_pane_id === paneId
+                  ? "true"
+                  : undefined
+              }
               aria-hidden={box === null ? true : undefined}
               onPointerDownCapture={() => {
                 if (!isActive) onActivatePane(paneId);
@@ -1084,16 +1111,20 @@ export function SplitTreeRenderer({
               className={cell.className}
               style={{ ...cell.style, ...box }}
             >
-              {renderPane(pane, {
-                isActive,
-                isMaximized: paneId === maximized,
-                paneCount,
-                canSplit: paneCount < MAX_STAGE_PANES,
-                canClose: paneCount > 1,
-                onHeaderDragStart: paneDragEnabled
-                  ? (event) => beginPaneDrag(event, paneId)
-                  : undefined,
-              })}
+              <ViewSessionPaneProvider
+                value={sessionPanes?.get(paneId) ?? null}
+              >
+                {renderPane(pane, {
+                  isActive,
+                  isMaximized: paneId === maximized,
+                  paneCount,
+                  canSplit: paneCount < MAX_STAGE_PANES,
+                  canClose: paneCount > 1,
+                  onHeaderDragStart: paneDragEnabled
+                    ? (event) => beginPaneDrag(event, paneId)
+                    : undefined,
+                })}
+              </ViewSessionPaneProvider>
             </div>
           );
         })}

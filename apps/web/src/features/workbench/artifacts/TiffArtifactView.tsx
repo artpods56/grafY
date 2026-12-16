@@ -47,6 +47,12 @@ import { mapInteractionProps } from "./geo-map/map-interaction-props";
 import { PlateShine } from "./plate-shine";
 import type { PaneChromeSlots } from "./presentation/chrome-types";
 import { usePaneChrome } from "./presentation/pane-chrome-context";
+import { useViewSessionPane } from "./presentation/view-session-context";
+import {
+  normalizeSessionImageRegion,
+  normalizedRegionToPixels,
+  type NormalizedImageRegion,
+} from "./artifact-renderers/image-viewer-viewport";
 
 const CONTROL_HEIGHT = 20; // IconButton's 2xs size.
 const CONTROL_INSET = 4;
@@ -388,10 +394,45 @@ export function TiffArtifactView({
   const [pageState, setPageState] = useState(0);
   const page = selection?.window.page ?? overlay?.page ?? pageState;
   const [attempt, setAttempt] = useState(0);
-  const changePage = (next: number) => {
-    if (selection) selection.onChange({ ...selection.window, page: next });
-    else setPageState(next);
-  };
+  const changePage = useCallback(
+    (next: number) => {
+      if (selection) selection.onChange({ ...selection.window, page: next });
+      else setPageState(next);
+    },
+    [selection],
+  );
+
+  // An external View Session aims this pane at a page and a region of it.
+  // Each `(session_id, revision)` is applied once — the page turn here, the
+  // region by the page component once its viewer is open — so a person's own
+  // paging, panning, and zooming are never fought afterwards.
+  const session = useViewSessionPane();
+  const sessionViewport =
+    session?.viewport?.kind === "image" ? session.viewport : null;
+  const sessionKey =
+    session !== null && sessionViewport !== null
+      ? `${session.session_id}\u0002${session.revision}`
+      : "";
+  const sessionRegion = useMemo(
+    () =>
+      sessionViewport ? normalizeSessionImageRegion(sessionViewport) : null,
+    [sessionViewport],
+  );
+  const sessionPageKeyRef = useRef("");
+  const sessionRegionKeyRef = useRef("");
+  const changePageRef = useRef(changePage);
+  useEffect(() => {
+    changePageRef.current = changePage;
+  }, [changePage]);
+  useEffect(() => {
+    if (!sessionViewport || !sessionKey) return;
+    if (sessionPageKeyRef.current === sessionKey) return;
+    const wanted = sessionViewport.page;
+    if (wanted == null || wanted === page) return;
+    sessionPageKeyRef.current = sessionKey;
+    changePageRef.current(wanted);
+  }, [sessionKey, sessionViewport, page]);
+
   return (
     <TiffPage
       key={`${workspaceId}:${artifactId}:${page}:${attempt}`}
@@ -410,6 +451,9 @@ export function TiffArtifactView({
       onSize={onSize}
       onRetry={() => setAttempt(attempt + 1)}
       onRequestOpenInStage={onRequestOpenInStage}
+      sessionRegion={sessionRegion}
+      sessionRegionKey={sessionKey}
+      sessionRegionAppliedRef={sessionRegionKeyRef}
     />
   );
 }
@@ -430,6 +474,9 @@ function TiffPage({
   regionEditor,
   previewRegions,
   shortcutsActive,
+  sessionRegion,
+  sessionRegionKey,
+  sessionRegionAppliedRef,
 }: {
   artifactId: string;
   path: string;
@@ -446,6 +493,12 @@ function TiffPage({
   regionEditor?: TiffRegionEditorSession;
   previewRegions?: readonly EditableTextRegion[];
   shortcutsActive: boolean;
+  /** A View Session's region of this page, as image fractions. */
+  sessionRegion: NormalizedImageRegion | null;
+  /** `(session_id, revision)` this region belongs to; empty, none is pending. */
+  sessionRegionKey: string;
+  /** The last revision whose region was framed, shared across page remounts. */
+  sessionRegionAppliedRef: React.RefObject<string>;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<OpenSeadragon.Viewer | null>(null);
@@ -614,6 +667,42 @@ function TiffPage({
     );
     hasFramedResult.current = true;
   }, [opened, bounds, showMap]);
+
+  // The session's region, framed once per revision on the page it names, once
+  // the tile source describes that page. Applied after the result framing so
+  // the newest instruction wins, and it claims `hasFramedResult` so a result
+  // frame never pulls the camera back from the region just asked for.
+  useEffect(() => {
+    if (
+      !opened ||
+      !info ||
+      showMap ||
+      !sessionRegion ||
+      !sessionRegionKey ||
+      sessionRegionAppliedRef.current === sessionRegionKey
+    )
+      return;
+    const { viewer } = opened;
+    const image = viewer.world.getItemAt(0);
+    const { col, row, width, height } = normalizedRegionToPixels(
+      sessionRegion,
+      info.width,
+      info.height,
+    );
+    viewer.viewport.fitBounds(
+      image.imageToViewportRectangle(col, row, width, height),
+      true,
+    );
+    sessionRegionAppliedRef.current = sessionRegionKey;
+    hasFramedResult.current = true;
+  }, [
+    opened,
+    info,
+    showMap,
+    sessionRegion,
+    sessionRegionKey,
+    sessionRegionAppliedRef,
+  ]);
 
   const outdated = outdatedNotice !== undefined;
   useEffect(() => {

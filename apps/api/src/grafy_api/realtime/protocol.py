@@ -87,6 +87,13 @@ def _normalize_presence_ids(value: tuple[str, ...] | list[str]) -> tuple[str, ..
     return tuple(normalized)
 
 
+class ViewSessionFocus(RoomProtocolModel):
+    session_id: UUID
+    view_id: str
+    revision: int
+    pane_id: str | None
+
+
 class PresenceParticipant(RoomProtocolModel):
     """Ephemeral collaborator state keyed by graph-room session id.
 
@@ -100,6 +107,7 @@ class PresenceParticipant(RoomProtocolModel):
 
     project_room_session_id: UUID
     source: Literal["browser", "agent"] = "browser"
+    view_session: ViewSessionFocus | None = None
     expires_in_seconds: float | None = Field(default=None, ge=0)
     actor: ActorPresentation
     graph_id: str | None = Field(default=None, min_length=1, max_length=255)

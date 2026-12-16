@@ -24,6 +24,7 @@ import { Notice } from "@/components/ui/notice";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 
+import { useViewSessionPane } from "../presentation/view-session-context";
 import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
 import { triggerArtifactDownload } from "../artifact-download";
@@ -454,6 +455,34 @@ function TableArtifactRendererState({
         : column.title || column.id,
     [reviewMatchColumnId],
   );
+  const session = useViewSessionPane();
+  const sessionSelection = session?.selection;
+  // The session pane arrives from context with a fresh object identity on
+  // every shell render; memoize what this table reads so the page query and
+  // the follow signatures stay stable between revisions.
+  const sessionRows = React.useMemo(() => {
+    const selection = sessionSelection;
+    if (!selection) return [];
+    if (
+      selection.artifact_id &&
+      selection.artifact_id !== artifact.artifact_id
+    ) {
+      return [];
+    }
+    return selection.items.flatMap((item) =>
+      item.kind === "row" && item.index != null ? [item.index] : [],
+    );
+  }, [artifact.artifact_id, sessionSelection]);
+  const sessionTarget = sessionRows[0] ?? null;
+  const sessionFilters = React.useMemo(
+    () => session?.filters ?? [],
+    [session?.filters],
+  );
+  const selectionKey =
+    sessionTarget === null
+      ? ""
+      : JSON.stringify([session?.session_id, sessionRows]);
+  const [releasedSelection, releaseSelection] = React.useState("");
   const filterGroups =
     interaction?.incoming.flatMap((binding) =>
       binding.effects.includes("filter") && binding.rows.length
@@ -502,15 +531,21 @@ function TableArtifactRendererState({
   const filterSignature = JSON.stringify([
     filterGroups,
     effectiveFilterSignature,
+    sessionFilters,
+    selectionKey,
   ]);
-  const offset =
-    requestedPage.filterSignature === filterSignature
-      ? requestedPage.offset
-      : 0;
+  const manualPage = requestedPage.filterSignature === filterSignature;
+  const locateRow = sessionTarget !== null && !manualPage;
+  const hasPredicates = sessionFilters.length > 0 || filterGroups.length > 0;
+  const requestOffset = manualPage ? requestedPage.offset : 0;
   const interactionQuery: TableQueryInput | null =
     !emptyFilteredResult &&
-    (filterGroups.length || highlightGroups.length || effectiveFilterRowIndices)
+    (hasPredicates || highlightGroups.length || effectiveFilterRowIndices)
       ? {
+          ...(sessionFilters.length ? { value_filters: sessionFilters } : {}),
+          ...(locateRow && hasPredicates
+            ? { focus_row_index: sessionTarget }
+            : {}),
           filter_groups: filterGroups,
           highlight_groups: highlightGroups,
           ...(effectiveFilterRowIndices
@@ -521,7 +556,7 @@ function TableArtifactRendererState({
                   : {}),
               }
             : {}),
-          offset,
+          offset: requestOffset,
           limit: pageSize,
           ...(selectedColumnIds.length
             ? { column_ids: [...selectedColumnIds] }
@@ -530,6 +565,10 @@ function TableArtifactRendererState({
         }
       : null;
   const interactionQuerySignature = JSON.stringify({
+    ...(sessionFilters.length ? { value_filters: sessionFilters } : {}),
+    ...(interactionQuery?.focus_row_index !== undefined
+      ? { focus_row_index: interactionQuery.focus_row_index }
+      : {}),
     filter_groups: filterGroups,
     highlight_groups: highlightGroups,
     ...(effectiveFilterSignature !== null
@@ -540,7 +579,7 @@ function TableArtifactRendererState({
     interactionQuery ? "table-artifact-query" : "table-artifact-page",
     workspace.id,
     artifact.artifact_id,
-    offset,
+    requestOffset,
     pageSize,
     selectedColumnSignature,
     interactionQuerySignature,
@@ -563,8 +602,12 @@ function TableArtifactRendererState({
             selectedColumnIds,
             TABLE_CELL_PREVIEW_CHARACTERS,
           ),
-    { keepPreviousData: true },
+    { keepPreviousData: !session },
   );
+  const offset =
+    interactionQuery?.focus_row_index != null
+      ? (fetchedPage?.offset ?? 0)
+      : requestOffset;
   const page: TablePage | undefined = React.useMemo(() => {
     if (emptyFilteredResult && tableSchema) {
       const shownColumns = orderedTableColumns(
@@ -655,10 +698,14 @@ function TableArtifactRendererState({
       ? ""
       : `review\u0000${reviewActiveRowIndex}\u0000${filterSignature}`;
   const focusTargetIndex =
-    reviewActiveRowIndex !== null ? reviewActiveRowIndex : followFirstIndex;
+    sessionTarget ?? reviewActiveRowIndex ?? followFirstIndex;
   const focusSignature =
-    reviewActiveRowIndex !== null ? reviewFocusSignature : followSignature;
-  const manualFilterActive = filterGroups.length > 0;
+    sessionTarget !== null
+      ? filterSignature
+      : reviewActiveRowIndex !== null
+        ? reviewFocusSignature
+        : followSignature;
+  const manualFilterActive = hasPredicates;
   const [focusedFollowSignature, setFocusedFollowSignature] =
     React.useState("");
   if (focusedFollowSignature !== focusSignature) {
@@ -1559,9 +1606,12 @@ function TableArtifactRendererState({
                     page.row_indices?.[pageRowIndex] ??
                     page.offset + pageRowIndex;
                   const reviewRow = review?.rowBySourceIndex.get(rowIndex);
-                  const selected =
-                    selectedSourceIndices.has(rowIndex) ||
-                    review?.activeRowIndex === rowIndex;
+                  const sessionSelected =
+                    selectionKey !== "" && releasedSelection !== selectionKey;
+                  const selected = sessionSelected
+                    ? sessionRows.includes(rowIndex)
+                    : selectedSourceIndices.has(rowIndex) ||
+                      review?.activeRowIndex === rowIndex;
                   const inHand = selected || linkedSourceIndices.has(rowIndex);
                   const highlighted = highlightedSourceIndices.has(rowIndex);
                   const rowInteractive = Boolean(interaction || review);
@@ -1645,9 +1695,14 @@ function TableArtifactRendererState({
                     <tr
                       key={rowIndex}
                       data-row-index={rowIndex}
+                      data-session-selected={
+                        sessionSelected && selected ? true : undefined
+                      }
                       data-review-key={reviewRow?.key}
                       tabIndex={rowInteractive ? 0 : undefined}
-                      aria-selected={rowInteractive ? selected : undefined}
+                      aria-selected={
+                        rowInteractive || sessionSelected ? selected : undefined
+                      }
                       {...stylex.props(
                         s.tableRow,
                         inHand
@@ -1658,6 +1713,10 @@ function TableArtifactRendererState({
                         rowInteractive ? s.tableRowInteractive : null,
                       )}
                       onClick={(event) => {
+                        // A click is the person taking selection over: the
+                        // session's row gives up its mark even when no local
+                        // selection exists to replace it.
+                        if (sessionSelected) releaseSelection(selectionKey);
                         if (review) {
                           review.onSelectRow(rowIndex);
                         }
@@ -1674,6 +1733,7 @@ function TableArtifactRendererState({
                           (event.key === "Enter" || event.key === " ")
                         ) {
                           event.preventDefault();
+                          if (sessionSelected) releaseSelection(selectionKey);
                           if (review) review.onSelectRow(rowIndex);
                           if (interaction) void selectRow(rowIndex, row);
                         }

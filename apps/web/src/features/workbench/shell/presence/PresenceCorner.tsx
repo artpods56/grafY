@@ -34,9 +34,21 @@ export interface PresenceCornerProps {
   readonly openGraphId: string | null;
   readonly graphName: (graphId: string) => string | null;
   readonly nodeName: (nodeId: string) => string | null;
+  /** Titles of the open Graph's saved Views, for a view session's detail. */
+  readonly viewTitle?: (viewId: string) => string | null;
   /** Why another Graph cannot be opened now, or null. */
   readonly switchBlocked: string | null;
   readonly compact?: boolean;
+  /**
+   * Inline in the project bar (while the Stage covers the canvas's corner)
+   * instead of floating on the canvas: no frame, no canvas clearance.
+   */
+  readonly variant?: "corner" | "bar";
+  /**
+   * Takes over a followed View session. When set and the chip's person is the
+   * followed one, the chip carries a "Take over" button beside the stop.
+   */
+  readonly onTakeOver?: (() => void) | null;
 }
 
 const s = stylex.create({
@@ -184,6 +196,14 @@ const s = stylex.create({
     whiteSpace: "nowrap",
     maxWidth: "280px",
   },
+  // The bar variant: inline in the project bar, no canvas-relative placement.
+  bar: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: tokens.space2,
+    maxWidth: "40vw",
+  },
   /* The canvas's edge in their colour says whose view this is. */
   frame: {
     position: "absolute",
@@ -218,8 +238,19 @@ export function presenceDetail(
     openGraphId,
     graphName,
     nodeName,
-  }: Pick<PresenceCornerProps, "openGraphId" | "graphName" | "nodeName">,
+    viewTitle,
+  }: Pick<
+    PresenceCornerProps,
+    "openGraphId" | "graphName" | "nodeName" | "viewTitle"
+  >,
 ): string {
+  // A shared View session says what it is viewing, by the saved View's title.
+  if (person.viewSession != null) {
+    const title = viewTitle?.(person.viewSession.view_id) ?? null;
+    return title
+      ? t("project.presence.view", { title })
+      : t("project.presence.inspecting");
+  }
   if (person.graphId === null) return t("project.presence.where.elsewhere");
   if (person.graphId !== openGraphId) {
     const graph = graphName(person.graphId);
@@ -251,14 +282,17 @@ export function PresenceCorner({
   openGraphId,
   graphName,
   nodeName,
+  viewTitle,
   switchBlocked,
   compact = false,
+  variant = "corner",
+  onTakeOver = null,
 }: PresenceCornerProps) {
   const { people, following, jumpTo, follow, stop } = presence;
   const [open, setOpen] = React.useState(false);
   if (people.length === 0) return null;
 
-  const places = { openGraphId, graphName, nodeName };
+  const places = { openGraphId, graphName, nodeName, viewTitle };
   const shown = compact ? SHOWN_COMPACT : SHOWN;
   const extra = people.length - shown;
   const act = (action: (person: PresencePerson) => void) => {
@@ -267,10 +301,14 @@ export function PresenceCorner({
       action(person);
     };
   };
+  // The bar variant floats on no canvas, so it draws no coloured frame; the
+  // chip in it still carries the followed participant and the Take over.
+  const takeover =
+    variant === "bar" && onTakeOver && following ? onTakeOver : null;
 
   return (
     <>
-      {following ? (
+      {following && variant === "corner" ? (
         <div
           aria-hidden="true"
           {...stylex.props(s.frame)}
@@ -279,8 +317,8 @@ export function PresenceCorner({
       ) : null}
       <div
         {...{ [PRESENCE_CONTROLS_ATTR]: "" }}
-        {...fitClearanceProps}
-        {...stylex.props(s.corner)}
+        {...(variant === "corner" ? fitClearanceProps : {})}
+        {...stylex.props(variant === "bar" ? s.bar : s.corner)}
       >
         {following ? (
           <FollowingChip
@@ -289,6 +327,7 @@ export function PresenceCorner({
             switchBlocked={switchBlocked}
             onGoThere={() => jumpTo(following)}
             onStop={stop}
+            onTakeOver={takeover}
           />
         ) : null}
         <Popover.Root open={open} onOpenChange={setOpen}>
@@ -354,7 +393,7 @@ export function PresenceCorner({
 
 type Places = Pick<
   PresenceCornerProps,
-  "openGraphId" | "graphName" | "nodeName"
+  "openGraphId" | "graphName" | "nodeName" | "viewTitle"
 >;
 
 /** Another Graph that can be named is one that can be opened. */
@@ -388,7 +427,11 @@ function PersonRow({
   const name = presenceLabel(person);
   const here = person.graphId === places.openGraphId;
   const reachable = canReach(person, places, switchBlocked);
-  const hasPlace = person.focusNodeIds.length > 0 || person.hasCursor;
+  // A shared View session is a place to go even with no focus or cursor.
+  const hasPlace =
+    person.focusNodeIds.length > 0 ||
+    person.hasCursor ||
+    person.viewSession != null;
   const blocked =
     !here && person.graphId !== null ? (switchBlocked ?? undefined) : undefined;
   return (
@@ -441,12 +484,15 @@ function FollowingChip({
   switchBlocked,
   onGoThere,
   onStop,
+  onTakeOver = null,
 }: {
   person: PresencePerson;
   places: Places;
   switchBlocked: string | null;
   onGoThere: () => void;
   onStop: () => void;
+  /** Set while following a shared View session: the chip offers Take over. */
+  onTakeOver?: (() => void) | null;
 }) {
   const name = presenceLabel(person);
   const inlineName = presenceInlineLabel(person);
@@ -475,6 +521,17 @@ function FollowingChip({
           onClick={onGoThere}
         >
           {t("project.presence.following.goThere")}
+        </Button>
+      ) : null}
+      {onTakeOver ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="soft"
+          xstyle={s.touch}
+          onClick={onTakeOver}
+        >
+          {t("project.presence.takeover")}
         </Button>
       ) : null}
       <TooltipProvider>

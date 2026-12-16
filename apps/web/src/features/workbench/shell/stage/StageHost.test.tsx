@@ -12,6 +12,9 @@ import {
 } from "./PaneSourcePicker";
 import { StageHost, type StageHostProps } from "./StageHost";
 import type { PaneSource, StageView } from "./stage-types";
+import { StageObservation } from "../presence/view-session-context";
+import type { ViewSnapshot } from "../presence/view-follow";
+import { useViewSessionPane } from "../../artifacts/presentation/view-session-context";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -242,6 +245,120 @@ describe("StageHost", () => {
     ).toBe("true");
     expect(container.querySelector("[data-body='a']")).toBe(before);
     expect(mounts).toBe(2);
+  });
+});
+
+const sessionSnapshot: ViewSnapshot = {
+  session_id: "sess-1",
+  view_id: "view-1",
+  graph_id: "main",
+  revision: 7,
+  active_pane_id: "b",
+  view_title: "Historical sources",
+  expires_at: "2030-01-01T00:00:00Z",
+  panes: [
+    {
+      pane_id: "b",
+      selection: null,
+      filters: [],
+      viewport: null,
+      candidates: null,
+    },
+  ],
+};
+
+describe("StageHost view-session observation", () => {
+  it("frames the Stage in the followed participant's colour", () => {
+    const host = staticHost(
+      <StageObservation.Provider
+        value={{ snapshot: sessionSnapshot, following: true, color: "#teal" }}
+      >
+        <StageHost {...hostProps({ view: pair })} />
+      </StageObservation.Provider>,
+    );
+    const section = host.querySelector("section");
+    expect(section?.getAttribute("data-view-session-following")).toBe("true");
+    const frame = host.querySelector("[data-stage-follow-frame]");
+    expect(frame).not.toBeNull();
+  });
+
+  it("draws no frame when the snapshot is local (after takeover) or absent", () => {
+    const local = staticHost(
+      <StageObservation.Provider
+        value={{ snapshot: sessionSnapshot, following: false, color: "#teal" }}
+      >
+        <StageHost {...hostProps()} />
+      </StageObservation.Provider>,
+    );
+    expect(local.querySelector("[data-stage-follow-frame]")).toBeNull();
+    expect(
+      local
+        .querySelector("section")
+        ?.getAttribute("data-view-session-following"),
+    ).toBeNull();
+    const none = staticHost(<StageHost {...hostProps()} />);
+    expect(none.querySelector("[data-stage-follow-frame]")).toBeNull();
+  });
+
+  it("marks the session's active pane and hands each pane its session data", () => {
+    function Probe({ id }: { readonly id: string }) {
+      const sessionPane = useViewSessionPane();
+      return (
+        <p
+          data-body={id}
+          data-session={sessionPane ? sessionPane.session_id : ""}
+        >
+          {sessionPane
+            ? `${sessionPane.session_id}@${sessionPane.revision}`
+            : "none"}
+        </p>
+      );
+    }
+    const host = staticHost(
+      <StageObservation.Provider
+        value={{ snapshot: sessionSnapshot, following: true }}
+      >
+        <StageHost
+          {...hostProps({
+            view: pair,
+            renderPane: (pane) => <Probe id={pane.id} />,
+          })}
+        />
+      </StageObservation.Provider>,
+    );
+    expect(
+      host
+        .querySelector('[data-stage-pane-id="b"]')
+        ?.getAttribute("data-view-session-focus"),
+    ).toBe("true");
+    expect(
+      host
+        .querySelector('[data-stage-pane-id="a"]')
+        ?.getAttribute("data-view-session-focus"),
+    ).toBeNull();
+    expect(host.querySelector('[data-body="b"]')?.textContent).toBe("sess-1@7");
+    expect(host.querySelector('[data-body="a"]')?.textContent).toBe("none");
+  });
+
+  it("leaves Escape to the follow hook: a handled key does not close the Stage", () => {
+    const onCloseStage = vi.fn();
+    // The follow hook's window capture listener marks the key and stops it,
+    // exactly as useViewFollow does on Escape while following.
+    const onWindowCapture = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", onWindowCapture, true);
+    try {
+      mount(<StageHost {...hostProps({ onCloseStage })} />);
+      const event = pressEscape();
+      expect(event.defaultPrevented).toBe(true);
+      expect(onCloseStage).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", onWindowCapture, true);
+    }
   });
 });
 

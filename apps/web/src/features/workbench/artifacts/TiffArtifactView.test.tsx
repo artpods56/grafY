@@ -8,6 +8,10 @@ import type { GeoRenderDescriptor } from "@/lib/api";
 import { onUnauthorized } from "@/lib/api/client";
 import { TiffTextArtifact } from "./artifact-renderers/tiff-text-renderer";
 import type { EditableTextRegion } from "./editors/tiff-text-regions/types";
+import {
+  ViewSessionPaneProvider,
+  type ViewSessionPane,
+} from "./presentation/view-session-context";
 import { createTiffOverlay, TiffArtifactView } from "./TiffArtifactView";
 
 type OsdHandlerEvent = { tileRequest?: { status?: number } };
@@ -1151,4 +1155,202 @@ it("shares one edit session across the card and fullscreen and saves a derived a
   } finally {
     await act(() => root.unmount());
   }
+});
+
+describe("View Session follow", () => {
+  type ImageViewport = Omit<
+    import("@/lib/api/generated/grafy").components["schemas"]["ViewSessionImageViewport"],
+    "kind"
+  >;
+
+  function sessionPane(
+    revision: number,
+    viewport: Partial<ImageViewport> = {},
+  ): ViewSessionPane {
+    return {
+      session_id: "session-1",
+      revision,
+      pane_id: "pane-1",
+      selection: null,
+      filters: [],
+      candidates: null,
+      viewport: {
+        kind: "image",
+        x: 0.25,
+        y: 0.25,
+        width: 0.5,
+        height: 0.5,
+        page: 0,
+        ...viewport,
+      },
+    };
+  }
+
+  async function mountSessionView(pane: ViewSessionPane) {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const response = vi.fn(async () =>
+      Response.json({
+        width: 800,
+        height: 600,
+        page_count: 3,
+        tile_size: 256,
+        min_level: 8,
+        max_level: 10,
+        tile_format: "png",
+      }),
+    );
+    vi.stubGlobal("fetch", response);
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+    document.body.append(host);
+    const root = createRoot(host);
+    const render = async (next: ViewSessionPane) => {
+      await act(async () => {
+        root.render(
+          <ViewSessionPaneProvider value={next}>
+            <TiffArtifactView
+              workspaceId="test-space"
+              artifactId="resized-tiff"
+              name="Scan"
+            />
+          </ViewSessionPaneProvider>,
+        );
+      });
+    };
+    await render(pane);
+    await act(async () =>
+      host.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    await act(async () => {
+      open.handlers.get("open")?.();
+      open.handlers.get("tile-loaded")?.();
+    });
+    return { root, render };
+  }
+
+  it("frames each revision's region once and never after the person pans", async () => {
+    const { root, render } = await mountSessionView(sessionPane(1));
+    try {
+      // The image-rectangle double divides by the page's 800-pixel width.
+      expect(open.fitBounds).toHaveBeenCalledTimes(1);
+      expect(open.fitBounds).toHaveBeenCalledWith(
+        { x: 0.25, y: 0.1875, width: 0.5, height: 0.375 },
+        true,
+      );
+
+      // A re-render of the same revision — a fresh pane object naming another
+      // region — must not pull the camera back.
+      await render(sessionPane(1, { x: 0, y: 0, width: 0.25, height: 0.25 }));
+      expect(open.fitBounds).toHaveBeenCalledTimes(1);
+
+      // A new revision is a new instruction.
+      await render(sessionPane(2, { x: 0, y: 0, width: 0.5, height: 0.5 }));
+      expect(open.fitBounds).toHaveBeenCalledTimes(2);
+      expect(open.fitBounds).toHaveBeenLastCalledWith(
+        { x: 0, y: 0, width: 0.5, height: 0.375 },
+        true,
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("turns to the page a session revision names before framing its region", async () => {
+    const { root, render } = await mountSessionView(sessionPane(1));
+    try {
+      await act(() =>
+        render(
+          sessionPane(2, { page: 1, x: 0.1, y: 0.1, width: 0.2, height: 0.2 }),
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(
+          host.querySelector("[data-tiff-viewport]")?.getAttribute("data-page"),
+        ).toBe("1"),
+      );
+      await act(() =>
+        host.querySelector("img")?.dispatchEvent(new Event("load")),
+      );
+      await vi.waitFor(() => expect(open.viewerStart).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+      await act(async () => {
+        open.handlers.get("open")?.();
+        open.handlers.get("tile-loaded")?.();
+      });
+      // The revision's region lands on the page it names: 80/60 px at 160x120
+      // over the 800-wide double.
+      expect(open.fitBounds).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          x: expect.closeTo(0.1, 6),
+          y: expect.closeTo(0.075, 6),
+          width: expect.closeTo(0.2, 6),
+          height: expect.closeTo(0.15, 6),
+        }),
+        true,
+      );
+      // And not again while the same revision holds.
+      const framed = open.fitBounds.mock.calls.length;
+      await act(() =>
+        render(
+          sessionPane(2, { page: 1, x: 0.4, y: 0.4, width: 0.2, height: 0.2 }),
+        ),
+      );
+      expect(open.fitBounds).toHaveBeenCalledTimes(framed);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("leaves the viewer alone for a session viewport without a region", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const response = vi.fn(async () =>
+      Response.json({
+        width: 800,
+        height: 600,
+        page_count: 1,
+        tile_size: 256,
+        min_level: 8,
+        max_level: 10,
+        tile_format: "png",
+      }),
+    );
+    vi.stubGlobal("fetch", response);
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(
+          <ViewSessionPaneProvider
+            value={{
+              session_id: "session-1",
+              revision: 4,
+              pane_id: "pane-1",
+              selection: null,
+              filters: [],
+              candidates: null,
+              viewport: { kind: "map", center: [1, 2], zoom: 3, bearing: 0 },
+            }}
+          >
+            <TiffArtifactView
+              workspaceId="test-space"
+              artifactId="resized-tiff"
+              name="Scan"
+            />
+          </ViewSessionPaneProvider>,
+        );
+      });
+      await act(async () =>
+        host.querySelector("img")?.dispatchEvent(new Event("load")),
+      );
+      await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+      await act(async () => {
+        open.handlers.get("open")?.();
+        open.handlers.get("tile-loaded")?.();
+      });
+      expect(open.fitBounds).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
 });

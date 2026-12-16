@@ -22,6 +22,7 @@ export interface PresencePerson {
   readonly focusNodeIds: readonly string[];
   /** There is a pointer to go to when nothing is in focus. */
   readonly hasCursor: boolean;
+  readonly viewSession?: PresenceParticipant["view_session"];
 }
 
 export function isAgentParticipant(participant: PresenceParticipant): boolean {
@@ -70,6 +71,7 @@ export function presencePeople(
       activity: participant.activity,
       focusNodeIds: participantFocusNodeIds(participant),
       hasCursor: participant.cursor !== null,
+      viewSession: participant.view_session,
     });
   }
   const all = [...people.values()];
@@ -100,6 +102,10 @@ function samePerson(left: PresencePerson, right: PresencePerson): boolean {
     left.graphId === right.graphId &&
     left.activity === right.activity &&
     left.hasCursor === right.hasCursor &&
+    left.viewSession?.session_id === right.viewSession?.session_id &&
+    left.viewSession?.revision === right.viewSession?.revision &&
+    left.viewSession?.view_id === right.viewSession?.view_id &&
+    left.viewSession?.pane_id === right.viewSession?.pane_id &&
     left.focusNodeIds.length === right.focusNodeIds.length &&
     left.focusNodeIds.every((id, index) => id === right.focusNodeIds[index])
   );

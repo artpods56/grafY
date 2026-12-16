@@ -61,7 +61,7 @@ class Stage:
     def rpc(
         self,
         method: str,
-        params: dict[str, object],
+        params: dict[str, Any],
         *,
         token: str | None,
         cookies: dict[str, str] | None = None,
@@ -82,7 +82,7 @@ class Stage:
             self.client.cookies.clear()
 
     def tool(
-        self, name: str, arguments: dict[str, object], *, token: str
+        self, name: str, arguments: dict[str, Any], *, token: str
     ) -> dict[str, Any]:
         """Call one tool and return its JSON-RPC result (``isError`` included)."""
 
@@ -94,7 +94,7 @@ class Stage:
         assert "result" in body, body
         return cast(dict[str, Any], body["result"])
 
-    def ok(self, name: str, arguments: dict[str, object], *, token: str) -> Any:
+    def ok(self, name: str, arguments: dict[str, Any], *, token: str) -> Any:
         result = self.tool(name, arguments, token=token)
         assert not result.get("isError"), result
         structured = cast(dict[str, Any], result["structuredContent"])

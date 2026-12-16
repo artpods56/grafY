@@ -604,6 +604,8 @@ async def query_table_artifact_page(
     try:
         result = await service.load_table_query_page(
             artifact,
+            value_filters=query.value_filters,
+            focus_row_index=query.focus_row_index,
             filter_groups=query.filter_groups,
             highlight_groups=query.highlight_groups,
             filter_row_indices=query.filter_row_indices,

@@ -32,6 +32,7 @@ from grafy_api.mcp.tools import (
     projects,
     runs,
     secrets,
+    view_sessions,
     views,
 )
 
@@ -52,6 +53,9 @@ get_geo_render / read_artifact_text. Files: upload_file, list_library.
 Saved split layouts (Named views): list_views, describe_view, then save_view or
 revise_view to build one, delete_view to remove it; call_view_tool computes a view's
 bound live tool (a node or sibling Graph) on temporary arguments, with no Run.
+Inspect a saved View with open_view_session, get_view_session, update_view_session
+and close_view_session. Collaborators can follow your inspection. Include session_id
+and expected_revision in call_view_tool to share temporary candidates in that pane.
 See an image, scan or PDF page: get_source_info, view_source_image (whole page), then
 view_source_region (an exact pixel rectangle) for detail.
 Undo: checkpoint_project records a restore point; restore_checkpoint goes back.
@@ -70,6 +74,7 @@ TOOL_MODULES: Final = (
     secrets,
     agents,
     views,
+    view_sessions,
 )
 
 

@@ -17,6 +17,7 @@ under a write is retried against the new head, and the version is checked again.
 
 import hashlib
 import json
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Final, Literal, Self
@@ -24,7 +25,12 @@ from uuid import UUID, uuid4
 
 from fastmcp.exceptions import ToolError
 from grafy_client import (
+    CandidatePatch,
+    CandidateRow,
     GrafyClientError,
+    PaneCandidates,
+    TableCell,
+    TablePage,
     InlineToolArgument,
     NodeCatalog,
     ProjectHead,
@@ -55,6 +61,7 @@ from grafy_api.mcp.context import (
     EDIT,
     READ,
     ToolModel,
+    dump,
     grafy,
     graph_of,
     tool,
@@ -1092,6 +1099,40 @@ def _call_argument(
     )
 
 
+def _cell_text(cell: TableCell | None) -> str:
+    if cell is None or cell.display is None:
+        return ""
+    return str(cell.display).strip()
+
+
+def _coordinate(cell: TableCell | None, bound: int) -> float | None:
+    if cell is None or cell.truncated or isinstance(cell.display, bool):
+        return None
+    try:
+        value = float(_cell_text(cell))
+    except ValueError:
+        return None
+    return value if math.isfinite(value) and abs(value) <= bound else None
+
+
+def _session_rows(
+    page: TablePage, source: GraphPresentationViewPaneSourceLiveTool
+) -> tuple[CandidateRow, ...]:
+    """Only share bounded display fields, never arbitrary table columns or errors."""
+    rows: list[CandidateRow] = []
+    for index, row in enumerate(page.rows):
+        name = _cell_text(row.get(source.output_label_column or "label"))
+        key = _cell_text(row.get(source.output_id_column or "id"))
+        if not key or len(key) > 255:
+            key = f"row-{page.offset + index}"
+        lon = _coordinate(row.get(source.output_lon_column or "lon"), 180)
+        lat = _coordinate(row.get(source.output_lat_column or "lat"), 90)
+        if lon is None or lat is None:
+            lon = lat = None
+        rows.append(CandidateRow(id=key, label=(name or key)[:1024], lon=lon, lat=lat))
+    return tuple(rows)
+
+
 async def call_view_tool(
     project_id: UUID,
     graph_id: str,
@@ -1110,6 +1151,8 @@ async def call_view_tool(
     preview_rows: Annotated[
         int, Field(ge=0, le=100, description="Candidate rows to include; 0 for none")
     ] = 25,
+    session_id: UUID | None = None,
+    expected_revision: Annotated[int | None, Field(ge=1)] = None,
 ) -> dict[str, Any]:
     """Compute a view's live-tool pane on temporary arguments: the pane's local node,
     sibling Graph's node, or sibling Graph's public interface. Records no Run, edits
@@ -1119,8 +1162,25 @@ async def call_view_tool(
     A table output (a lookup's candidates) comes back as `candidates` rows, shaped by
     the pane's id, label and coordinate columns; read more rows of any output with
     read_table_page on its artifact id. A Graph, provider or operator may
-    contact a network service. Calling it here is an explicit request."""
+    contact a network service. Calling it here is an explicit request.
+
+    Pass session_id and expected_revision together to show temporary candidates in
+    that session. The response includes the updated session. A stale
+    expected_revision is rejected with HTTP 409, exactly as update_view_session
+    rejects one, and a late result cannot overwrite a newer selection."""
+    if (session_id is None) != (expected_revision is None):
+        raise ToolError("Pass session_id and expected_revision together")
     async with grafy() as (client, workspace_id):
+        if session_id is not None:
+            session = await client.view_sessions.get(
+                workspace_id, project_id, session_id
+            )
+            if (session.graph_id, session.view_id) != (graph_id, view_id):
+                raise ToolError("The session is inspecting a different Graph or View")
+            # The revision is not checked here: the PATCH below is the same gate
+            # update_view_session uses, so a stale expected_revision — passed stale
+            # or made stale by a concurrent update while this call ran — comes
+            # back as the route's own HTTP 409, never as attached candidates.
         head = await client.projects.head(workspace_id, project_id)
         graph = graph_of(head, graph_id)
         view = _view_or_raise(graph, view_id)
@@ -1174,6 +1234,7 @@ async def call_view_tool(
             },
             "selected_output": selected,
         }
+        session_rows: tuple[CandidateRow, ...] = ()
         chosen = None if selected is None else result.outputs.get(selected)
         if selected is not None and chosen is None:
             response["note"] = (
@@ -1197,6 +1258,8 @@ async def call_view_tool(
             except GrafyClientError as exc:
                 response["candidates_error"] = str(exc)
             else:
+                if session_id is not None:
+                    session_rows = _session_rows(page, source)
                 response["candidates"] = {
                     "output": selected,
                     "artifact_id": str(chosen.artifact_id),
@@ -1215,6 +1278,28 @@ async def call_view_tool(
                         for row in page.rows
                     ],
                 }
+        if session_id is not None and expected_revision is not None:
+            # Compare again on the server after the potentially slow call. Never
+            # retry this PATCH at a newer revision: its rows belong to the old one.
+            selected_hash = (result.output_fingerprints or {}).get(selected or "")
+            temporary = PaneCandidates(
+                status="ready",
+                rows=session_rows,
+                artifact_id=chosen.artifact_id
+                if isinstance(chosen, ArtifactRef)
+                else None,
+                output_port=selected,
+                fingerprint=selected_hash or result.fingerprint,
+            )
+            updated = await client.view_sessions.update(
+                workspace_id,
+                project_id,
+                session_id,
+                expected_revision=expected_revision,
+                active_pane_id=pane_id,
+                panes=[CandidatePatch(pane_id=pane_id, candidates=temporary)],
+            )
+            response["session"] = dump(updated)
     return response
 
 

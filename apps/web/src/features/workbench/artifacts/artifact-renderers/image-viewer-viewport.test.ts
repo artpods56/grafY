@@ -7,7 +7,10 @@ import {
   MIN_IMAGE_ZOOM,
   fittedImageSize,
   imageViewportReducer,
+  imageViewportStateForRegion,
   isImageViewportDefault,
+  normalizeSessionImageRegion,
+  normalizedRegionToPixels,
   stepImageZoom,
   wheelZoomFactor,
   type ImageViewportDimensions,
@@ -179,6 +182,14 @@ describe("imageViewportReducer", () => {
     expect(pinched.panY).toBeCloseTo(-17.5);
   });
 
+  it("applies a View Session camera state verbatim", () => {
+    const applied = imageViewportReducer(
+      { zoom: 3, panX: 40, panY: -20 },
+      { type: "session_apply", state: { zoom: 1.5, panX: -8, panY: 6 } },
+    );
+    expect(applied).toEqual({ zoom: 1.5, panX: -8, panY: 6 });
+  });
+
   it("clamps two-finger pinch pan even at maximum zoom or unit scale factor", () => {
     const atMax = imageViewportReducer(
       { zoom: MAX_IMAGE_ZOOM, panX: 0, panY: 0 },
@@ -210,5 +221,142 @@ describe("imageViewportReducer", () => {
     expect(unitScale.zoom).toBe(1);
     expect(unitScale.panX).toBeCloseTo(-662);
     expect(unitScale.panY).toBeCloseTo(552);
+  });
+});
+
+describe("normalizeSessionImageRegion", () => {
+  it("passes a region inside the image through unchanged", () => {
+    expect(
+      normalizeSessionImageRegion({
+        x: 0.25,
+        y: 0.25,
+        width: 0.5,
+        height: 0.5,
+      }),
+    ).toEqual({ x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+  });
+
+  it("clips a rectangle that reaches past the image's edges", () => {
+    const clipped = normalizeSessionImageRegion({
+      x: 0.8,
+      y: -0.2,
+      width: 0.5,
+      height: 2,
+    });
+    expect(clipped?.x).toBeCloseTo(0.8);
+    expect(clipped?.y).toBe(0);
+    expect(clipped?.width).toBeCloseTo(0.2);
+    expect(clipped?.height).toBe(1);
+  });
+
+  it("rejects empty, inverted, and non-finite rectangles", () => {
+    expect(
+      normalizeSessionImageRegion({ x: 0.5, y: 0.5, width: 0, height: 0.5 }),
+    ).toBeNull();
+    expect(
+      normalizeSessionImageRegion({ x: 1, y: 0, width: 0.5, height: 0.5 }),
+    ).toBeNull();
+    expect(
+      normalizeSessionImageRegion({
+        x: Number.NaN,
+        y: 0,
+        width: 0.5,
+        height: 0.5,
+      }),
+    ).toBeNull();
+    expect(
+      normalizeSessionImageRegion({
+        x: 0,
+        y: 0,
+        width: Number.POSITIVE_INFINITY,
+        height: 0.5,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("normalizedRegionToPixels", () => {
+  it("scales image fractions into the page's pixel rectangle", () => {
+    const region = normalizeSessionImageRegion({
+      x: 0.25,
+      y: 0.25,
+      width: 0.5,
+      height: 0.5,
+    });
+    if (!region) throw new Error("valid region");
+    expect(normalizedRegionToPixels(region, 800, 600)).toEqual({
+      col: 200,
+      row: 150,
+      width: 400,
+      height: 300,
+    });
+  });
+});
+
+describe("imageViewportStateForRegion", () => {
+  it("fills the viewport with the region's half at the fitting zoom", () => {
+    // Fitted 420x600 inside 1000x600: the top-left quadrant fits at
+    // zoom = min(1000/210, 600/300) = 2, its centre 105/150 px from the
+    // image centre before scaling, so the pan is (210, 300).
+    const state = imageViewportStateForRegion(
+      { x: 0, y: 0, width: 0.5, height: 0.5 },
+      PORTRAIT_IN_LANDSCAPE,
+    );
+    expect(state).not.toBeNull();
+    expect(state?.zoom).toBeCloseTo(2);
+    expect(state?.panX).toBeCloseTo(210);
+    expect(state?.panY).toBeCloseTo(300);
+  });
+
+  it("returns the default camera for the whole image", () => {
+    expect(
+      imageViewportStateForRegion(
+        { x: 0, y: 0, width: 1, height: 1 },
+        PORTRAIT_IN_LANDSCAPE,
+      ),
+    ).toEqual(INITIAL_IMAGE_VIEWPORT);
+  });
+
+  it("centres a centred region and keeps it centred", () => {
+    const state = imageViewportStateForRegion(
+      { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+      PORTRAIT_IN_LANDSCAPE,
+    );
+    expect(state?.zoom).toBeCloseTo(2);
+    expect(state?.panX).toBeCloseTo(0);
+    expect(state?.panY).toBeCloseTo(0);
+  });
+
+  it("caps a sliver of a region at the maximum zoom", () => {
+    const state = imageViewportStateForRegion(
+      { x: 0.5, y: 0.5, width: 0.0001, height: 0.0001 },
+      PORTRAIT_IN_LANDSCAPE,
+    );
+    expect(state?.zoom).toBe(MAX_IMAGE_ZOOM);
+  });
+
+  it("declines a frame that is not laid out yet", () => {
+    expect(
+      imageViewportStateForRegion(
+        { x: 0, y: 0, width: 0.5, height: 0.5 },
+        {
+          viewportWidth: 0,
+          viewportHeight: 0,
+          naturalWidth: 800,
+          naturalHeight: 600,
+        },
+      ),
+    ).toBeNull();
+  });
+
+  it("clamps the pan so the image stays partially reachable", () => {
+    // Bottom-right quadrant at zoom 2 wants pan (-210, -300); the clamp
+    // keeps it (max 662/552), while an out-of-range centre cannot escape.
+    const state = imageViewportStateForRegion(
+      { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
+      PORTRAIT_IN_LANDSCAPE,
+    );
+    expect(state?.panX).toBeCloseTo(-210);
+    expect(state?.panY).toBeCloseTo(-300);
   });
 });

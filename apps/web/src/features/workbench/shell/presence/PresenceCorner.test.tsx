@@ -11,7 +11,8 @@ import {
 } from "../../collaboration";
 import { cleanup, click, render } from "../dialogs/test-render";
 import { PresenceCorner } from "./PresenceCorner";
-import { usePresenceFollow } from "./usePresenceFollow";
+import { usePresenceFollow, type PresenceFollow } from "./usePresenceFollow";
+import type { PresencePerson } from "../../collaboration";
 
 const CARDS = [
   { id: "near", col: 0, row: 0, widthCells: 10, heightCells: 6 },
@@ -60,7 +61,13 @@ const camera = {
 };
 const openGraph = vi.fn();
 
-function Harness({ store }: { store: ProjectRoomPresenceStore }) {
+function Harness({
+  store,
+  viewTitle,
+}: {
+  store: ProjectRoomPresenceStore;
+  viewTitle?: (viewId: string) => string | null;
+}) {
   const canvasRef = React.useRef<HTMLDivElement>(null);
   const presence = usePresenceFollow({
     store,
@@ -78,6 +85,7 @@ function Harness({ store }: { store: ProjectRoomPresenceStore }) {
         openGraphId="main"
         graphName={(id) => (id === "report" ? "Report" : null)}
         nodeName={(id) => CARDS.find((card) => card.id === id)?.title ?? null}
+        viewTitle={viewTitle}
         switchBlocked={null}
       />
     </div>
@@ -246,5 +254,139 @@ describe("PresenceCorner", () => {
     await frames();
     expect(chip()).toBeUndefined();
     expect(document.querySelector("button")).toBeNull();
+  });
+});
+
+const VIEW_POINTER = {
+  session_id: "sess-1",
+  view_id: "view-1",
+  pane_id: "places",
+  revision: 2,
+} as const;
+
+function agentPerson(overrides: Partial<PresencePerson> = {}): PresencePerson {
+  return {
+    key: "agent:agent",
+    sessionId: "agent",
+    kind: "agent",
+    name: "Your agent",
+    color: "teal",
+    own: true,
+    graphId: "main",
+    activity: null,
+    focusNodeIds: [],
+    hasCursor: false,
+    ...overrides,
+  };
+}
+
+describe("PresenceCorner view sessions", () => {
+  it("names a shared View session by its saved view's title", async () => {
+    const store = new ProjectRoomPresenceStore();
+    store.replaceParticipants(
+      [me(), agent({ view_session: VIEW_POINTER })],
+      "me",
+    );
+    render(
+      <Harness
+        store={store}
+        viewTitle={(id) => (id === "view-1" ? "Historical sources" : null)}
+      />,
+    );
+    await frames();
+    await openList();
+    expect(button(/^Your agent/).textContent).toContain(
+      "Viewing Historical sources",
+    );
+  });
+
+  it("falls back to Inspecting a view when the view has no known title", async () => {
+    const store = new ProjectRoomPresenceStore();
+    store.replaceParticipants(
+      [me(), agent({ view_session: VIEW_POINTER })],
+      "me",
+    );
+    render(<Harness store={store} />);
+    await frames();
+    await openList();
+    expect(button(/^Your agent/).textContent).toContain("Inspecting a view");
+  });
+
+  it("treats a view session as a place to go, with no focus or cursor", async () => {
+    const store = new ProjectRoomPresenceStore();
+    store.replaceParticipants(
+      [
+        me(),
+        agent({
+          activity: null,
+          activity_target_ids: [],
+          cursor: null,
+          view_session: VIEW_POINTER,
+        }),
+      ],
+      "me",
+    );
+    render(<Harness store={store} />);
+    await frames();
+    await openList();
+    expect(button(/^Your agent/).disabled).toBe(false);
+  });
+
+  it("offers Take over on the bar chip while following a view session", () => {
+    const person = agentPerson({ viewSession: VIEW_POINTER });
+    const presence: PresenceFollow = {
+      people: [person],
+      following: person,
+      jumpTo: vi.fn(),
+      follow: vi.fn(),
+      stop: vi.fn(),
+    };
+    const onTakeOver = vi.fn();
+    render(
+      <PresenceCorner
+        variant="bar"
+        presence={presence}
+        openGraphId="main"
+        graphName={() => null}
+        nodeName={() => null}
+        viewTitle={() => "Historical sources"}
+        switchBlocked={null}
+        onTakeOver={onTakeOver}
+      />,
+    );
+    expect(chip()).toBe("Following your agent");
+    const takeover = button(/^Take over$/);
+    click(takeover);
+    expect(onTakeOver).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Take over off the canvas corner variant", () => {
+    const person = agentPerson({ viewSession: VIEW_POINTER });
+    const presence: PresenceFollow = {
+      people: [person],
+      following: person,
+      jumpTo: vi.fn(),
+      follow: vi.fn(),
+      stop: vi.fn(),
+    };
+    render(
+      <PresenceCorner
+        variant="corner"
+        presence={presence}
+        openGraphId="main"
+        graphName={() => null}
+        nodeName={() => null}
+        viewTitle={() => "Historical sources"}
+        switchBlocked={null}
+        onTakeOver={vi.fn()}
+      />,
+    );
+    expect(
+      [...document.querySelectorAll("button")].find(
+        (item) => item.textContent?.trim() === "Take over",
+      ),
+    ).toBeUndefined();
+    // The canvas corner still frames the followed participant's colour.
+    expect(document.querySelector("[aria-hidden='true']")).not.toBeNull();
   });
 });

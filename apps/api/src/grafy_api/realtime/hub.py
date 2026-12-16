@@ -14,6 +14,12 @@ from grafy_shared.config import RealtimeConfig
 from pydantic import BaseModel
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
+from grafy_api.realtime.view_sessions import (
+    SESSION_TTL_SECONDS,
+    SessionConflict,
+    SessionMissing,
+    ViewInspection,
+)
 from grafy_api.realtime.protocol import (
     ActorPresentation,
     InstanceKeyEntry,
@@ -227,6 +233,7 @@ class _AgentPresence:
     credential_reference: str
     focus_until: float
     expires_at: float
+    inspection: ViewInspection | None = None
     timer: asyncio.TimerHandle | None = None
 
     def timer_cancel(self) -> None:
@@ -454,10 +461,8 @@ class ProjectRoomHub:
         key = (session.workspace_id, session.project_id)
         async with self._lock:
             removed, cleared = self._expire_locked(key, now)
-            room = self._rooms.get(key)
-            member = (
-                room.get(session.project_room_session_id) if room is not None else None
-            )
+            room = self._rooms.get(key) or {}
+            member = room.get(session.project_room_session_id)
             # A delayed update must match the exact open registered session; it
             # must never recreate presence for an already-closed member.
             if member is None or member.session is not session or session.closed:
@@ -535,6 +540,7 @@ class ProjectRoomHub:
         user_id: UUID,
         credential_reference: str,
         activity: AgentActivity,
+        inspection: ViewInspection | None = None,
     ) -> PresenceParticipant:
         """Show a PAT client in the room where its accepted batch landed.
 
@@ -546,9 +552,23 @@ class ProjectRoomHub:
 
         now = time.monotonic()
         key = (workspace_id, project_id)
-        session_id = agent_session_id(project_id, credential_reference)
+        canvas_id = agent_session_id(project_id, credential_reference)
+        session_id = canvas_id
+        lifetime = self._agent_presence_seconds
         async with self._lock:
             self._sweep_agents(key, now)
+            if inspection is not None:
+                lifetime = SESSION_TTL_SECONDS
+                session_id = inspection.state.session_id
+                if inspection.state.revision > 1:
+                    # A call may have been running while the owner moved on or
+                    # revoked its token. Never resurrect an expired session.
+                    current = self._lookup_inspection(
+                        key, session_id, credential_reference
+                    )
+                    if current.state.revision + 1 != inspection.state.revision:
+                        raise SessionConflict("Session changed while updating")
+                self._remove_agent(key, canvas_id)
             agents = self._agents.setdefault(key, {})
             previous = agents.get(session_id)
             if previous is None:
@@ -558,7 +578,7 @@ class ProjectRoomHub:
                 joined = PresenceParticipant(
                     project_room_session_id=session_id,
                     source="agent",
-                    expires_in_seconds=self._agent_presence_seconds,
+                    expires_in_seconds=lifetime,
                     actor=actor,
                     presence_sequence=0,
                 )
@@ -570,9 +590,10 @@ class ProjectRoomHub:
             participant = PresenceParticipant(
                 project_room_session_id=session_id,
                 source="agent",
-                expires_in_seconds=self._agent_presence_seconds,
+                expires_in_seconds=lifetime,
                 actor=actor,
                 graph_id=activity.graph_id,
+                view_session=None if inspection is None else inspection.state.focus(),
                 presence_sequence=sequence,
                 selected_node_ids=activity.node_ids,
                 selected_edge_ids=activity.edge_ids,
@@ -584,12 +605,57 @@ class ProjectRoomHub:
                 user_id=user_id,
                 credential_reference=credential_reference,
                 focus_until=now + self._agent_focus_seconds,
-                expires_at=now + self._agent_presence_seconds,
+                expires_at=now + lifetime,
+                inspection=inspection,
             )
             agents[session_id] = entry
             self._arm_agent_timer(key, session_id, entry)
             self._offer_room(key, PresenceUpdateMessage(participant=participant))
         return participant
+
+    def _lookup_inspection(
+        self,
+        key: _RoomKey,
+        session_id: UUID,
+        credential_reference: str | None,
+    ) -> ViewInspection:
+        entry = self._agents.get(key, {}).get(session_id)
+        if entry is None or entry.inspection is None:
+            raise SessionMissing
+        if (
+            credential_reference is not None
+            and entry.credential_reference != credential_reference
+        ):
+            raise SessionMissing
+        return entry.inspection
+
+    async def view_inspection(
+        self,
+        workspace_id: UUID,
+        project_id: UUID,
+        session_id: UUID,
+        *,
+        credential_reference: str | None,
+    ) -> ViewInspection:
+        """A project browser may follow. A PAT can only read its own session."""
+        key = (workspace_id, project_id)
+        async with self._lock:
+            self._sweep_agents(key, time.monotonic())
+            return self._lookup_inspection(key, session_id, credential_reference)
+
+    async def close_view_inspection(
+        self,
+        workspace_id: UUID,
+        project_id: UUID,
+        session_id: UUID,
+        *,
+        credential_reference: str,
+    ) -> None:
+        key = (workspace_id, project_id)
+        async with self._lock:
+            self._sweep_agents(key, time.monotonic())
+            _ = self._lookup_inspection(key, session_id, credential_reference)
+            self._remove_agent(key, session_id)
 
     async def drop_agent_presence(
         self,

@@ -31,11 +31,16 @@ import { Notice } from "@/components/ui/notice";
 import { Surface } from "@/components/ui/surface";
 
 import type {
+  ArtifactLineageFeatureMatch,
   ArtifactViewerActivity,
   ArtifactViewerInteractionContext,
 } from "../artifact-interactions";
 import type { PaneChromeSlots } from "../presentation/chrome-types";
 import { usePaneChrome } from "../presentation/pane-chrome-context";
+import {
+  useViewSessionPane,
+  type ViewSessionPane,
+} from "../presentation/view-session-context";
 
 import {
   EDIT_OVERLAY_LAYER_IDS,
@@ -95,6 +100,40 @@ import {
 } from "./style-constants";
 
 maplibregl.workerUrl = "/maplibre-gl-csp-worker.js";
+
+/** The map half of a View Session pane's viewport. */
+export type ViewSessionMapViewport = Extract<
+  NonNullable<ViewSessionPane["viewport"]>,
+  { readonly kind: "map" }
+>;
+
+/** A MapLibre camera a View Session viewport asks for, in MapLibre's units. */
+export interface ViewSessionMapCamera {
+  readonly center: [number, number];
+  readonly zoom: number;
+  readonly bearing: number;
+}
+
+/**
+ * Converts a session map viewport into camera parameters: `bearing` defaults
+ * to 0, and a viewport carrying a non-finite number returns `null` so the map
+ * keeps its own camera instead of jumping at a number that cannot be drawn.
+ */
+export function viewSessionMapCamera(
+  viewport: ViewSessionMapViewport,
+): ViewSessionMapCamera | null {
+  const [lng, lat] = viewport.center;
+  const bearing = viewport.bearing ?? 0;
+  if (
+    !Number.isFinite(lng) ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(viewport.zoom) ||
+    !Number.isFinite(bearing)
+  ) {
+    return null;
+  }
+  return { center: [lng, lat], zoom: viewport.zoom, bearing };
+}
 
 type MapChromeState = {
   label: string;
@@ -821,7 +860,52 @@ export function GeoMapPreview({
   const resolvedLineage = lineage?.status === "resolved" ? lineage : null;
   const lineageSyncMode = resolvedLineage?.syncMode ?? null;
   const lineageSourcePaneId = resolvedLineage?.sourcePaneId ?? null;
-  const incomingFeatureMatches = resolvedLineage?.featureMatches;
+
+  // A View Session's selected features ring through the same overlay a
+  // lineage Follow uses, read-only: the session's word is shown, and nothing
+  // of the graph is written back.
+  const session = useViewSessionPane();
+  const sessionViewport =
+    session?.viewport?.kind === "map" ? session.viewport : null;
+  const sessionCameraKey =
+    session !== null && sessionViewport !== null
+      ? `${session.session_id}\u0002${session.revision}`
+      : "";
+  const sessionCameraRef = React.useRef<{
+    map: maplibregl.Map;
+    key: string;
+  } | null>(null);
+  const sessionFeatureMatches = React.useMemo<
+    readonly ArtifactLineageFeatureMatch[]
+  >(() => {
+    if (resolvedLineage) return [];
+    const selection = session?.selection;
+    if (!selection) return [];
+    // Feature indices count inside a leaf artifact — possibly a layer's
+    // source rather than this map document. `lineageMatches` below drops any
+    // match this map's layers cannot draw, so a stranger's selection rings
+    // nothing.
+    const artifactId = selection.artifact_id ?? descriptor.artifact_id;
+    return selection.items.flatMap((item) =>
+      item.kind === "feature" &&
+      item.index != null &&
+      Number.isInteger(item.index) &&
+      item.index >= 0
+        ? [
+            {
+              artifactId,
+              layerId: null,
+              featureIndex: item.index,
+              roles: [],
+            },
+          ]
+        : [],
+    );
+  }, [descriptor.artifact_id, resolvedLineage, session?.selection]);
+  const incomingFeatureMatches =
+    resolvedLineage?.featureMatches ?? sessionFeatureMatches;
+  const sessionHighlightActive =
+    resolvedLineage === null && sessionFeatureMatches.length > 0;
   const lineageMatches = React.useMemo(
     () =>
       (incomingFeatureMatches ?? []).filter(
@@ -839,7 +923,9 @@ export function GeoMapPreview({
     [descriptor.layers, lineageMatches, lineageSyncMode],
   );
   const lineageHighlightKey =
-    lineageSyncMode === "follow" || lineageSyncMode === "pinned"
+    lineageSyncMode === "follow" ||
+    lineageSyncMode === "pinned" ||
+    sessionHighlightActive
       ? lineageMatches
           .slice(0, MAX_LINEAGE_HIGHLIGHT_FEATURES)
           .map((match) => `${match.artifactId}\u0000${match.featureIndex}`)
@@ -1267,6 +1353,30 @@ export function GeoMapPreview({
     lineageSyncMode,
     mapReady,
   ]);
+
+  // A new View Session revision aims the camera once, immediately, at the
+  // centre, zoom, and bearing it names. `jumpTo` (with an instant `easeTo`
+  // only for doubles lacking it) keeps live follow and tests deterministic.
+  // The key is consumed whether or not the numbers were usable, so a revision
+  // is never re-applied after the person pans or zooms the map themselves.
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!sessionViewport || !sessionCameraKey) {
+      sessionCameraRef.current = null;
+      return;
+    }
+    const focused = sessionCameraRef.current;
+    if (focused?.map === map && focused.key === sessionCameraKey) return;
+    const camera = viewSessionMapCamera(sessionViewport);
+    sessionCameraRef.current = { map, key: sessionCameraKey };
+    if (!camera) return;
+    if (typeof map.jumpTo === "function") {
+      map.jumpTo(camera);
+    } else if (typeof map.easeTo === "function") {
+      map.easeTo({ ...camera, duration: 0 });
+    }
+  }, [sessionCameraKey, sessionViewport, mapReady]);
 
   React.useEffect(() => {
     if (!focusRows.length) {

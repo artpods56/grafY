@@ -204,6 +204,8 @@ import {
 import { CanvasZoomControls } from "./canvas-host/CanvasZoomControls";
 import { PresenceCorner } from "./presence/PresenceCorner";
 import { usePresenceFollow } from "./presence/usePresenceFollow";
+import { useViewFollow } from "./presence/useViewFollow";
+import { StageObservation } from "./presence/view-session-context";
 import {
   fitObstacles,
   revealShift,
@@ -1206,7 +1208,7 @@ function WorkbenchBody({
   } = canvas;
 
   const presenceCards = cellScene?.graph.cards ?? NO_CARDS;
-  const presence = usePresenceFollow({
+  const canvasPresence = usePresenceFollow({
     store: projectRoom.presenceStore,
     openGraphId,
     camera: cellCanvasHandle,
@@ -1215,6 +1217,23 @@ function WorkbenchBody({
     openGraph: graphMenu.switchTo,
     visible: !stageOpen,
   });
+  // A participant's `view_session` pointer is followed through the Stage:
+  // the saved View opens, panes track the session, and Take over keeps the
+  // last snapshot local when the follow ends.
+  const viewFollow = useViewFollow({
+    workspaceId,
+    projectId,
+    graphId: openGraphId,
+    graphReady: documentLoaded,
+    canvas: canvasPresence,
+    stage: stageSession,
+    views: savedViews,
+    switchGraph: graphMenu.switchTo,
+    guard: guardDecisions,
+    notify: showToast,
+    closeEmpty: () => setEmptyReviewOpen(false),
+  });
+  const presence = viewFollow.presence;
 
   rememberCanvasCards(
     cellScene
@@ -2333,6 +2352,9 @@ function WorkbenchBody({
           }
           nodeName={(nodeId) =>
             presenceCards.find((card) => card.id === nodeId)?.title ?? null
+          }
+          viewTitle={(viewId) =>
+            savedViews.find((view) => view.id === viewId)?.title ?? null
           }
           switchBlocked={graphMenu.blockedReason}
           compact={compact}
@@ -3602,6 +3624,28 @@ function WorkbenchBody({
       presenceStore={
         projectId !== null && stageOpen ? projectRoom.presenceStore : null
       }
+      // While the Stage is open, the bar carries the presence UI instead:
+      // the roster to follow or switch targets, and Take over when following
+      // a shared View session.
+      presenceBar={
+        projectId !== null && stageOpen
+          ? {
+              presence,
+              openGraphId,
+              graphName: (graphId) =>
+                graphMenu.graphs.find((graph) => graph.id === graphId)?.name ??
+                null,
+              nodeName: (nodeId) =>
+                presenceCards.find((card) => card.id === nodeId)?.title ?? null,
+              viewTitle: (viewId) =>
+                savedViews.find((view) => view.id === viewId)?.title ?? null,
+              switchBlocked: graphMenu.blockedReason,
+              onTakeOver: viewFollow.observation?.following
+                ? presence.stop
+                : null,
+            }
+          : null
+      }
       onNavigate={navigateAway}
       compact={compact}
       projectSheetOpen={projectSheetOpen}
@@ -3673,7 +3717,11 @@ function WorkbenchBody({
       canvas={canvasRegion}
       review={
         stageReview ? (
-          <StageBoundary onClose={closeReview}>{stageReview}</StageBoundary>
+          <StageBoundary onClose={closeReview}>
+            <StageObservation.Provider value={viewFollow.observation}>
+              {stageReview}
+            </StageObservation.Provider>
+          </StageBoundary>
         ) : null
       }
     >

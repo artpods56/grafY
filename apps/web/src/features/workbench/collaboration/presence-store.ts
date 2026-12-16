@@ -320,7 +320,21 @@ function sameVisualParticipant(
     sameTransientPositions(
       left.transient_node_positions,
       right.transient_node_positions,
-    )
+    ) &&
+    sameViewSession(left.view_session, right.view_session)
+  );
+}
+
+function sameViewSession(
+  left: PresenceParticipant["view_session"],
+  right: PresenceParticipant["view_session"],
+): boolean {
+  if (left == null || right == null) return left == null && right == null;
+  return (
+    left.session_id === right.session_id &&
+    left.view_id === right.view_id &&
+    left.pane_id === right.pane_id &&
+    left.revision === right.revision
   );
 }
 

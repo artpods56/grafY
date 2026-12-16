@@ -17,6 +17,7 @@ from grafy_api.services.errors import (
 )
 
 from grafy_api.artifacts.models import (
+    ArtifactValueFilter,
     TableExactMatchGroup,
     interaction_values_equal,
 )
@@ -44,6 +45,40 @@ def _table_row_matches_group(
         )
         for candidate in group.rows
     )
+
+
+def _matches_value(actual: TableValue, predicate: ArtifactValueFilter) -> bool:
+    expected = predicate.value
+    if isinstance(expected, list):
+        return any(_scalar_equal(actual, candidate) for candidate in expected)
+    if predicate.op == "eq":
+        return _scalar_equal(actual, expected)
+    if predicate.op == "ne":
+        return not _scalar_equal(actual, expected)
+    if predicate.op == "contains":
+        return (
+            isinstance(actual, str) and isinstance(expected, str) and expected in actual
+        )
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return False
+    if isinstance(actual, str) and isinstance(expected, str):
+        less = actual < expected
+    elif isinstance(actual, int | float) and isinstance(expected, int | float):
+        less = actual < expected
+    else:
+        return False
+    if predicate.op == "lt":
+        return less
+    if predicate.op == "lte":
+        return less or actual == expected
+    if predicate.op == "gt":
+        return not less and actual != expected
+    return not less
+
+
+def _scalar_equal(actual: TableValue, expected: str | int | float | bool) -> bool:
+    # JSON numbers compare across 3 and 3.0, but a checkbox never matches 1.
+    return isinstance(actual, bool) == isinstance(expected, bool) and actual == expected
 
 
 class ArtifactTableService:
@@ -185,6 +220,8 @@ class ArtifactTableService:
         *,
         filter_groups: list[TableExactMatchGroup],
         highlight_groups: list[TableExactMatchGroup],
+        value_filters: list[ArtifactValueFilter] | None = None,
+        focus_row_index: int | None = None,
         filter_row_indices: list[int] | None = None,
         highlight_row_indices: list[int] | None = None,
         offset: int,
@@ -226,6 +263,8 @@ class ArtifactTableService:
             for candidate in group.rows
             for field_name in candidate.values
         }
+        if value_filters:
+            requested_fields.update(item.column for item in value_filters)
         missing_fields = sorted(requested_fields - column_ids)
         if missing_fields:
             raise WorkbenchOperationError(
@@ -249,8 +288,16 @@ class ArtifactTableService:
                 _table_row_matches_group(row, group) for group in filter_groups
             ):
                 continue
+            if value_filters and not all(
+                _matches_value(row.get(item.column), item) for item in value_filters
+            ):
+                continue
+            if row_index == focus_row_index:
+                offset = len(matched) // limit * limit
             matched.append((row_index, row))
-            if (highlight_index_set is not None and row_index in highlight_index_set) or (
+            if (
+                highlight_index_set is not None and row_index in highlight_index_set
+            ) or (
                 highlight_groups
                 and any(
                     _table_row_matches_group(row, group) for group in highlight_groups

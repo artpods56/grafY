@@ -193,5 +193,32 @@ describe("ProjectRoomPresenceStore", () => {
       store.clear();
       expect(vi.getTimerCount()).toBe(0);
     });
+
+    it("publishes new people snapshots when an agent view_session revision advances", () => {
+      const store = new ProjectRoomPresenceStore();
+      const base = participant("agent", {
+        source: "agent",
+        view_session: {
+          session_id: "sess-1",
+          view_id: "view-1",
+          pane_id: "places",
+          revision: 2,
+        },
+      });
+      store.replaceParticipants([base], "local");
+      expect(store.getPeople("g1")[0]?.viewSession?.revision).toBe(2);
+
+      store.upsertParticipant({
+        ...base,
+        presence_sequence: 2,
+        view_session: {
+          session_id: "sess-1",
+          view_id: "view-1",
+          pane_id: "places",
+          revision: 3,
+        },
+      });
+      expect(store.getPeople("g1")[0]?.viewSession?.revision).toBe(3);
+    });
   });
 });

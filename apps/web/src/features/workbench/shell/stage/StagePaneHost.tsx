@@ -36,6 +36,7 @@ import type {
 import { defaultPresentationRegistry } from "../../artifacts/presentation/registry";
 import type { GeoMapEditOverlay } from "../../artifacts/geo-map/edit-overlay";
 import { PaneShell } from "../../artifacts/presentation/PaneShell";
+import { useViewSessionPane } from "../../artifacts/presentation/view-session-context";
 import {
   paneWindowControls,
   type PaneWindowControlActions,
@@ -55,6 +56,7 @@ import {
   LiveToolCandidatesPane,
   type LiveToolPaneModel,
 } from "./LiveToolCandidatesPane";
+import { sharedLiveToolModel } from "./shared-candidates-model";
 import type { PaneChromeSlots } from "../../artifacts/presentation/chrome-types";
 import {
   useInstanceOutputs,
@@ -1352,6 +1354,8 @@ function PaneBody({
   readonly liveTools?: PaneLiveToolHost;
   readonly liveToolPane?: LiveToolPaneModel | null;
 }) {
+  // A followed View session's pane data, when this pane is part of it.
+  const sessionPane = useViewSessionPane();
   const source = pane.source;
   switch (source.kind) {
     case "card":
@@ -1398,7 +1402,24 @@ function PaneBody({
       return (
         <PaneNotice>This pane follows the open decision queue.</PaneNotice>
       );
-    case "live-tool":
+    case "live-tool": {
+      // A followed session's shared candidates win, and are read-only: the
+      // live tool is never invoked from following.
+      const shared = sessionPane?.candidates
+        ? sharedLiveToolModel({
+            toolNodeId: source.nodeId ?? null,
+            targetKey: liveToolSourceKey(source),
+            toolTitle: title,
+            candidates: sessionPane.candidates,
+            labels: {
+              pending: t("project.presence.pending"),
+              failed: t("project.presence.failed"),
+              noResults: t("project.presence.noresults"),
+              candidates: t("project.presence.candidates"),
+            },
+          })
+        : null;
+      if (shared) return <LiveToolCandidatesPane model={shared} />;
       return liveToolPane &&
         (liveToolPane.targetKey
           ? liveToolPane.targetKey === liveToolSourceKey(source)
@@ -1410,6 +1431,7 @@ function PaneBody({
           {`${title} searches for the record in hand. Open Review decisions beside this pane to follow its records.`}
         </PaneNotice>
       );
+    }
     case "review-slot":
     case "flow":
     case "chooser":

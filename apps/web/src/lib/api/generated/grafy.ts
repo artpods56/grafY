@@ -2049,6 +2049,48 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/view-sessions": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Open View Session */
+        readonly post: operations["open_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/v1/workspaces/{workspace_id}/projects/{project_id}/view-sessions/{session_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Get View Session
+         * @description Read the session as its owner or as an authorized browser following it.
+         */
+        readonly get: operations["get_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__get"];
+        readonly put?: never;
+        readonly post?: never;
+        /**
+         * Close View Session
+         * @description Closing is still possible after someone edits or removes the saved View.
+         */
+        readonly delete: operations["close_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__delete"];
+        readonly options?: never;
+        readonly head?: never;
+        /** Update View Session */
+        readonly patch: operations["update_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__patch"];
+        readonly trace?: never;
+    };
     readonly "/v1/workspaces/{workspace_id}/projects/copies": {
         readonly parameters: {
             readonly query?: never;
@@ -2652,6 +2694,21 @@ export interface components {
             readonly preview_kind: components["schemas"]["ArtifactPreviewKind"];
             /** Title */
             readonly title: string;
+        };
+        /**
+         * ArtifactValueFilter
+         * @description One typed comparison on a stored column or feature property.
+         */
+        readonly ArtifactValueFilter: {
+            /** Column */
+            readonly column: string;
+            /**
+             * Op
+             * @enum {string}
+             */
+            readonly op: "eq" | "ne" | "contains" | "lt" | "lte" | "gt" | "gte" | "in";
+            /** Value */
+            readonly value: components["schemas"]["FilterScalar"] | readonly components["schemas"]["FilterScalar"][];
         };
         /** AssignProjectFolderRequest */
         readonly AssignProjectFolderRequest: {
@@ -3346,6 +3403,7 @@ export interface components {
             /** Title */
             readonly title: string;
         };
+        readonly FilterScalar: string | number | boolean;
         /**
          * ForkAgentConversationRequest
          * @description Continue the thread at one of its own events, in a new conversation.
@@ -4172,6 +4230,7 @@ export interface components {
             /** Detail */
             readonly detail?: readonly components["schemas"]["ValidationError"][];
         };
+        readonly Identifier: string;
         /** ImageInfoResponse */
         readonly ImageInfoResponse: {
             readonly bounds_wgs84?: components["schemas"]["GeoBounds"] | null;
@@ -4393,6 +4452,7 @@ export interface components {
             readonly state: components["schemas"]["InstanceState"];
         };
         readonly JsonValue: unknown;
+        readonly Label: string;
         /** LibraryFolderListResponse */
         readonly LibraryFolderListResponse: {
             /** Folders */
@@ -6067,6 +6127,11 @@ export interface components {
             readonly filter_groups?: readonly components["schemas"]["TableExactMatchGroup"][];
             /** Filter Row Indices */
             readonly filter_row_indices?: readonly number[] | null;
+            /**
+             * Focus Row Index
+             * @description Open the page containing this original row if it survives filtering.
+             */
+            readonly focus_row_index?: number | null;
             /** Highlight Groups */
             readonly highlight_groups?: readonly components["schemas"]["TableExactMatchGroup"][];
             /** Highlight Row Indices */
@@ -6086,6 +6151,8 @@ export interface components {
              * @default 0
              */
             readonly offset: number;
+            /** Value Filters */
+            readonly value_filters?: readonly components["schemas"]["ArtifactValueFilter"][];
         };
         /** TableRowTextArtifact */
         readonly TableRowTextArtifact: {
@@ -6379,6 +6446,184 @@ export interface components {
             readonly config?: {
                 readonly [key: string]: unknown;
             };
+        };
+        readonly Viewport: components["schemas"]["ViewSessionMapViewport"] | components["schemas"]["ViewSessionImageViewport"];
+        /** ViewSessionCandidate */
+        readonly ViewSessionCandidate: {
+            readonly id: components["schemas"]["Identifier"];
+            readonly label: components["schemas"]["Label"];
+            /** Lat */
+            readonly lat?: number | null;
+            /** Lon */
+            readonly lon?: number | null;
+            /** Score */
+            readonly score?: number | null;
+        };
+        /** ViewSessionCandidates */
+        readonly ViewSessionCandidates: {
+            /** Artifact Id */
+            readonly artifact_id?: string | null;
+            /** Error */
+            readonly error?: string | null;
+            readonly fingerprint?: components["schemas"]["Identifier"] | null;
+            readonly output_port?: components["schemas"]["Identifier"] | null;
+            /** Revision */
+            readonly revision: number;
+            /**
+             * Rows
+             * @default []
+             */
+            readonly rows: readonly components["schemas"]["ViewSessionCandidate"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "pending" | "ready" | "failed";
+        };
+        /** ViewSessionCreateRequest */
+        readonly ViewSessionCreateRequest: {
+            readonly active_pane_id?: components["schemas"]["Identifier"] | null;
+            readonly graph_id: components["schemas"]["Identifier"];
+            readonly view_id: components["schemas"]["Identifier"];
+        };
+        /**
+         * ViewSessionImageViewport
+         * @description Fraction of the image from its upper-left corner.
+         */
+        readonly ViewSessionImageViewport: {
+            /** Height */
+            readonly height: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "image";
+            /**
+             * Page
+             * @default 0
+             */
+            readonly page: number;
+            /** Width */
+            readonly width: number;
+            /** X */
+            readonly x: number;
+            /** Y */
+            readonly y: number;
+        };
+        /** ViewSessionItem */
+        readonly ViewSessionItem: {
+            readonly id?: components["schemas"]["Identifier"] | null;
+            /**
+             * Index
+             * @description Zero-based source index
+             */
+            readonly index?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "row" | "feature" | "region" | "page" | "item";
+            readonly label?: components["schemas"]["Label"] | null;
+        };
+        /** ViewSessionMapViewport */
+        readonly ViewSessionMapViewport: {
+            /**
+             * Bearing
+             * @default 0
+             */
+            readonly bearing: number;
+            /** Center */
+            readonly center: readonly [
+                number,
+                number
+            ];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            readonly kind: "map";
+            /** Zoom */
+            readonly zoom: number;
+        };
+        /** ViewSessionPane */
+        readonly ViewSessionPane: {
+            readonly candidates: components["schemas"]["ViewSessionCandidates"] | null;
+            /** Filters */
+            readonly filters: readonly components["schemas"]["ArtifactValueFilter"][];
+            readonly pane_id: components["schemas"]["Identifier"];
+            readonly selection: components["schemas"]["ViewSessionSelection"] | null;
+            readonly viewport: components["schemas"]["Viewport"] | null;
+        };
+        /** ViewSessionPanePatch */
+        readonly ViewSessionPanePatch: {
+            readonly candidates?: components["schemas"]["ViewSessionResult"] | null;
+            /** Filters */
+            readonly filters?: readonly components["schemas"]["ArtifactValueFilter"][] | null;
+            readonly pane_id: components["schemas"]["Identifier"];
+            readonly selection?: components["schemas"]["ViewSessionSelection"] | null;
+            readonly viewport?: components["schemas"]["Viewport"] | null;
+        };
+        /** ViewSessionPatchRequest */
+        readonly ViewSessionPatchRequest: {
+            readonly active_pane_id?: components["schemas"]["Identifier"] | null;
+            /** Expected Revision */
+            readonly expected_revision: number;
+            /**
+             * Panes
+             * @default []
+             */
+            readonly panes: readonly components["schemas"]["ViewSessionPanePatch"][];
+        };
+        /** ViewSessionResponse */
+        readonly ViewSessionResponse: {
+            /** Active Pane Id */
+            readonly active_pane_id: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            readonly expires_at: string;
+            /** Graph Id */
+            readonly graph_id: string;
+            /** Panes */
+            readonly panes: readonly components["schemas"]["ViewSessionPane"][];
+            /** Revision */
+            readonly revision: number;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            readonly session_id: string;
+            /** View Id */
+            readonly view_id: string;
+            /** View Title */
+            readonly view_title: string;
+        };
+        /** ViewSessionResult */
+        readonly ViewSessionResult: {
+            /** Artifact Id */
+            readonly artifact_id?: string | null;
+            /** Error */
+            readonly error?: string | null;
+            readonly fingerprint?: components["schemas"]["Identifier"] | null;
+            readonly output_port?: components["schemas"]["Identifier"] | null;
+            /**
+             * Rows
+             * @default []
+             */
+            readonly rows: readonly components["schemas"]["ViewSessionCandidate"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            readonly status: "pending" | "ready" | "failed";
+        };
+        /** ViewSessionSelection */
+        readonly ViewSessionSelection: {
+            /** Artifact Id */
+            readonly artifact_id?: string | null;
+            /** Items */
+            readonly items: readonly components["schemas"]["ViewSessionItem"][];
         };
         /** WorkbenchErrorResponse */
         readonly WorkbenchErrorResponse: {
@@ -11871,6 +12116,143 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["UserProjectStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly open_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ViewSessionCreateRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ViewSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly get_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly session_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ViewSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly close_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__delete: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly session_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readonly update_view_session_v1_workspaces__workspace_id__projects__project_id__view_sessions__session_id__patch: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly project_id: string;
+                readonly session_id: string;
+                readonly workspace_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["ViewSessionPatchRequest"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ViewSessionResponse"];
                 };
             };
             /** @description Validation Error */

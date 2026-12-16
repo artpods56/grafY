@@ -10,6 +10,10 @@ import { t } from "@/lib/i18n";
 
 import type { ProjectRoomPresenceStore } from "../../collaboration";
 import { RenameDialog } from "../dialogs/RenameDialog";
+import {
+  PresenceCorner,
+  type PresenceCornerProps,
+} from "../presence/PresenceCorner";
 
 import { GraphMenu } from "./GraphMenu";
 import { PresenceAvatars } from "./PresenceAvatars";
@@ -39,6 +43,15 @@ export interface ProjectBarProps {
   readonly graphMenu: GraphMenuModel | null;
   readonly sync: SyncStatusValue;
   readonly presenceStore: ProjectRoomPresenceStore | null;
+  /**
+   * The interactive presence control for while the Stage covers the canvas's
+   * own corner: the roster, Follow, and Take over when following a shared
+   * View session. Set only while the Stage is open.
+   */
+  readonly presenceBar?: Omit<
+    PresenceCornerProps,
+    "variant" | "compact"
+  > | null;
   /** Leaves the Project through the leave guard. */
   readonly onNavigate: (href: string) => void;
   /**
@@ -84,6 +97,7 @@ export function ProjectBar({
   graphMenu,
   sync,
   presenceStore,
+  presenceBar = null,
   onNavigate,
   compact = false,
   onOpenProjectSheet,
@@ -145,6 +159,9 @@ export function ProjectBar({
             <SyncStatus status={sync} />
           </span>
         </div>
+        {presenceBar ? (
+          <PresenceCorner variant="bar" compact {...presenceBar} />
+        ) : null}
         <span data-run-slot="" {...stylex.props(s.runSlot)}>
           {run}
         </span>
@@ -191,7 +208,11 @@ export function ProjectBar({
       </div>
       <span {...stylex.props(s.spacer)} />
       <SyncStatus status={sync} />
-      {presenceStore ? <PresenceAvatars store={presenceStore} /> : null}
+      {presenceBar ? (
+        <PresenceCorner variant="bar" compact={compact} {...presenceBar} />
+      ) : presenceStore ? (
+        <PresenceAvatars store={presenceStore} />
+      ) : null}
       {run ? (
         <span data-run-slot="" {...stylex.props(s.runSlot)}>
           {run}
