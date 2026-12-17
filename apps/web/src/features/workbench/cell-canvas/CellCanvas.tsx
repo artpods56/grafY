@@ -38,6 +38,7 @@ import {
   useSelectionLinksContext,
   type SelectionLinkLine,
 } from "../artifacts/selection-links/SelectionLinksContext";
+import { noteCanvasCameraMotion } from "../artifacts/geo-map/map-snapshot-store";
 import {
   computeSequenceSpreadLayout,
   findArtifactMergeSuggestions,
@@ -78,7 +79,7 @@ import {
   type StackTuckJoin,
 } from "./cell-canvas-interaction-reducer";
 import { isAnnotationCard } from "./section-containment";
-import { cardLivePreview } from "./cell-card-geometry";
+import { cardPreviewMode } from "./cell-card-geometry";
 import { planSectionFit, type CellLayoutChange } from "./section-fit";
 import { detectCellDockedJoins } from "./cell-docking";
 import {
@@ -698,19 +699,34 @@ export function CellCanvas({
     worldToScreen,
   } = useCellViewport(containerRef, { fitLeftClearance, getFitObstacles });
 
-  // The canvas's own size, for deciding which cards may mount a live
-  // viewer. Unknown until the first observation, and the live-preview rule
-  // culls nothing then.
+  // The canvas's own size, for deciding which cards are on screen. Measured
+  // before the first paint: until then no card counts as on screen, so no
+  // settled preview starts fetching for a card that turns out far away.
   const [viewSize, setViewSize] = React.useState({ width: 0, height: 0 });
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const element = containerRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      setViewSize({ width: element.clientWidth, height: element.clientHeight });
-    });
+    if (!element) return;
+    const measure = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setViewSize((current) =>
+        current.width === width && current.height === height
+          ? current
+          : { width, height },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  // Settled map cards' frames are drawn on a hidden map; none starts while the
+  // camera moves. Primitive deps: a re-render with the same camera is no motion.
+  React.useEffect(() => {
+    noteCanvasCameraMotion();
+  }, [viewport.x, viewport.y, viewport.zoom]);
 
   const [store] = React.useState(createCellInteractionStore);
   const selection = React.useSyncExternalStore(
@@ -2365,18 +2381,13 @@ export function CellCanvas({
         : undefined;
     }
     const isSelected = selection.cardIds.has(card.id);
-    // A heavy live preview (an interactive map, a tile-served scan) mounts
-    // only for a card the person can be reading or acting on: engaged cards
-    // stay live whatever their geometry says, and everything else must sit
-    // in or near the visible canvas viewport at a zoom that makes its plate
-    // legible. A zoomed-out canvas of many heavy cards draws none of them.
-    const livePreview = cardLivePreview(
+    const previewMode = cardPreviewMode(
       card,
       {
         focused,
-        selected: isSelected,
-        moving: isMoving,
-        remote: remotePosition !== undefined,
+        soleSelected: isSelected && selection.cardIds.size === 1,
+        editing: inlineEditingCardId === card.id,
+        linked: selectionLinks?.liveCardIds.has(card.id) ?? false,
       },
       viewport,
       viewSize,
@@ -2500,7 +2511,7 @@ export function CellCanvas({
             key={card.id}
             {...baseProps}
             surface={surface}
-            livePreview={livePreview}
+            previewMode={previewMode}
             stackStyle={look.stackStyle}
             mergeHover={!focused && mergeTarget?.cardId === card.id}
             merging={

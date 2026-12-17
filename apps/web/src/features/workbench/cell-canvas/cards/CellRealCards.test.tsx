@@ -1631,11 +1631,11 @@ describe("artifact card live preview gating", () => {
   });
 
   it("keeps a card the person can neither read nor act on on its static preview", () => {
-    const tiff = renderArtifact(liveTiff, { livePreview: false });
+    const tiff = renderArtifact(liveTiff, { previewMode: "settled" });
     expect(tiff).toContain('data-artifact-preview="tiff"');
     expect(tiff).not.toContain("data-tiff-viewport");
     expect(tiff).toContain('alt="scan.tif"');
-    const map = renderMapArtifact({ livePreview: false });
+    const map = renderMapArtifact({ previewMode: "settled" });
     expect(map).toContain('data-artifact-preview="map"');
     expect(map).not.toContain('data-cell-interactive-viewport="true"');
     for (const text of PREVIEW_TEXT.map) expect(map).toContain(text);
@@ -1648,7 +1648,7 @@ describe("artifact card live preview gating", () => {
     const live = renderArtifact(liveTiffText);
     expect(live).toContain("data-tiff-viewport");
 
-    const gated = renderArtifact(liveTiffText, { livePreview: false });
+    const gated = renderArtifact(liveTiffText, { previewMode: "settled" });
     expect(gated).toContain('data-artifact-preview="tiff-text"');
     expect(gated).not.toContain("data-tiff-viewport");
     // The static fallback is a cropped PNG of the linked scan's window
@@ -1656,7 +1656,7 @@ describe("artifact card live preview gating", () => {
     expect(gated).toContain('alt="regions.json"');
     expect(gated).toContain("artifacts/scan/source/region");
     expect(gated).toContain(
-      "width=400&amp;height=300&amp;page=0&amp;max_edge=512",
+      "width=400&amp;height=300&amp;page=0&amp;max_edge=1024",
     );
   });
 });

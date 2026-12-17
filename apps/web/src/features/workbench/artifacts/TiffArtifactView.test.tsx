@@ -150,6 +150,7 @@ vi.mock("openseadragon", () => ({
       const viewport = open.viewport();
       const viewer = {
         element: options.element,
+        canvas: options.element,
         addHandler: (
           name: string,
           handler: (event?: OsdHandlerEvent) => void,
@@ -159,6 +160,12 @@ vi.mock("openseadragon", () => ({
         world: {
           getItemAt: () => ({
             imageToViewportRectangle: open.imageRectangle,
+            viewportToImageRectangle: () => ({
+              x: 300,
+              y: 175,
+              width: 100,
+              height: 75,
+            }),
             viewerElementToImageCoordinates: (point: {
               x: number;
               y: number;
@@ -807,6 +814,98 @@ it("opens the source TIFF page and draws offset polygons in full-image pixels", 
   }
 });
 
+it("paints thousands of idle regions once and restores inspection without reopening the scan", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const ctx = {
+    resetTransform: vi.fn(),
+    clearRect: vi.fn(),
+    setTransform: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+  };
+  const getContext = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+  vi.stubGlobal(
+    "Path2D",
+    class {
+      moveTo() {}
+      lineTo() {}
+      closePath() {}
+    },
+  );
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(
+      url === "/dense"
+        ? {
+            source: { artifact_id: "dense-scan" },
+            window: { page: 0, col: 300, row: 175, width: 100, height: 75 },
+            regions: Array.from({ length: 2000 }, () => ({
+              polygon: [
+                [301, 186],
+                [320, 179],
+                [325, 190],
+              ],
+              reading: { text: "test" },
+            })),
+          }
+        : {
+            width: 800,
+            height: 600,
+            page_count: 1,
+            tile_size: 256,
+            min_level: 8,
+            max_level: 10,
+            tile_format: "png",
+          },
+    ),
+  );
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (overview: boolean) =>
+    root.render(
+      <TiffTextArtifact
+        workspaceId="test-space"
+        url="/dense"
+        overview={overview}
+        recognized
+        height={300}
+      />,
+    );
+  try {
+    await act(async () => render(true));
+    await vi.waitFor(() => expect(host.querySelector("img")).not.toBeNull());
+    await act(async () =>
+      host.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    await act(async () => {
+      open.handlers.get("open")?.();
+      open.handlers.get("tile-loaded")?.();
+    });
+    expect(
+      host.querySelector('canvas[aria-label="2000 recognized text regions"]'),
+    ).not.toBeNull();
+    expect(open.overlay).not.toHaveBeenCalled();
+    expect(ctx.setTransform).toHaveBeenCalledWith(2.4, 0, 0, 2.4, -720, -420);
+    const strokes = ctx.stroke.mock.calls.length;
+    await act(async () => render(true));
+    expect(ctx.stroke).toHaveBeenCalledTimes(strokes);
+    expect(strokes).toBeGreaterThan(0);
+    open.handlers.get("viewport-change")?.();
+    expect(ctx.stroke).toHaveBeenCalledTimes(strokes * 2);
+    await act(async () => render(false));
+    expect(host.querySelector("canvas")).toBeNull();
+    expect(document.querySelectorAll('polygon[role="button"]')).toHaveLength(
+      2000,
+    );
+    expect(open.viewerStart).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    getContext.mockRestore();
+  }
+});
+
 it("keeps the scan open and hides old regions until the next result arrives", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const triangle = [
@@ -882,6 +981,71 @@ it("keeps the scan open and hides old regions until the next result arrives", as
     expect(open.viewerDestroy).not.toHaveBeenCalled();
     // The view was framed once, so a person's zoom and pan are left alone.
     expect(open.fitBounds).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("says why the regions it draws are its producer's input", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(
+      url === "/input-regions"
+        ? {
+            source: { artifact_id: "input-tiff" },
+            window: { page: 0, col: 0, row: 0, width: 100, height: 50 },
+            regions: [
+              {
+                polygon: [
+                  [10, 10],
+                  [20, 10],
+                  [15, 20],
+                ],
+              },
+            ],
+          }
+        : {
+            width: 800,
+            height: 600,
+            page_count: 1,
+            tile_size: 256,
+            min_level: 8,
+            max_level: 10,
+            tile_format: "png",
+          },
+    ),
+  );
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <TiffTextArtifact
+          workspaceId="test-space"
+          url="/input-regions"
+          recognized
+          inputNotice="Showing input regions: the last run failed"
+          height={300}
+        />,
+      ),
+    );
+    await vi.waitFor(() => expect(host.querySelector("img")).not.toBeNull());
+    await act(async () =>
+      host.querySelector("img")?.dispatchEvent(new Event("load")),
+    );
+    await vi.waitFor(() => expect(open.handlers.has("open")).toBe(true));
+    await act(async () => {
+      open.handlers.get("open")?.();
+      open.handlers.get("tile-loaded")?.();
+    });
+    expect(host.textContent).toContain(
+      "Showing input regions: the last run failed",
+    );
+    expect(host.textContent).not.toContain("Waiting");
+    // Input regions are detections, not this card's recognized text.
+    expect(
+      document.querySelector('svg[aria-label="1 detected text regions"]'),
+    ).not.toBeNull();
   } finally {
     await act(async () => root.unmount());
   }

@@ -530,8 +530,18 @@ export interface ArtifactCardSurfaceData {
   tiffWindow?: { artifactId: string; selection: TiffWindowSelection };
   /** TIFF text overlay, and the scan window it is read against when one is wired. */
   tiffText?: {
+    /**
+     * While a recognition card has no result: the regions its producer reads,
+     * shown in its place.
+     */
+    inputRegionsUrl?: string;
     url: string | null;
     recognized: boolean;
+    /**
+     * Why a card with no result is waiting: its producer is queued or
+     * running, or its last run failed. Absent when it has not run.
+     */
+    producerState?: "working" | "failed";
     linkedWindow?: {
       artifactId: string;
       /** The wired scan's actual type — `image.virtual_raster@1` when a Preprocess image step feeds the node. */

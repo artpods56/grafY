@@ -553,6 +553,32 @@ export function suggestMapping(
   return { sourceField: pair.source.id, targetField: pair.target.id };
 }
 
+/**
+ * The cards whose live viewer a link needs right now, everything else on the
+ * canvas may stay a static picture. A link whose source has selected
+ * something needs both ends live: the target moves and highlights, and the
+ * source shows what is selected. An open editor needs its source and chosen
+ * target, whose viewers publish the fields it pairs.
+ */
+export function liveLinkCardIds(
+  state: Pick<SelectionLinksState, "selections" | "editor">,
+  bindings: readonly ArtifactViewerBinding[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const binding of bindings) {
+    const selection = state.selections[binding.sourceViewerId];
+    if (!selection || selection.items.length === 0) continue;
+    ids.add(binding.sourceViewerId);
+    ids.add(binding.targetViewerId);
+  }
+  if (state.editor.phase === "editing") {
+    const { sourceCardId, targetCardId } = state.editor.draft;
+    ids.add(sourceCardId);
+    if (targetCardId !== null) ids.add(targetCardId);
+  }
+  return ids;
+}
+
 /** What one card receives from every link that targets it. */
 export function incomingForCard(
   cardId: string,

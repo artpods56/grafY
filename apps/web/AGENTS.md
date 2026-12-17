@@ -17,6 +17,15 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `artifacts/artifact-viewer.ts` are those cards under their old name, so
   removing or renaming the field needs an explicit document migration.
 
+- A card mounts its live viewer (OpenSeadragon, MapLibre, the regions viewer)
+  only in the `live` preview mode from `cardPreviewMode`
+  (`cell-canvas/cell-card-geometry.ts`): sole selection, inline edit, the
+  Stage, or a Selection Link that needs it. Every other card near the viewport
+  is `settled`: a static picture with no `data-cell-interactive-viewport`, so
+  the wheel always zooms the canvas. A settled map shows a frame from
+  `artifacts/geo-map/map-snapshot-store.ts`, drawn one at a time on a hidden
+  map. Never mount MapLibre per visible card: a browser keeps about 16 WebGL
+  contexts and drops the oldest.
 - When changing an artifact card's default size, update its drop placement and
   multi-card spacing. Verify a mixed selection lands without overlapping bodies.
 - A gesture that places a node, card, or annotation hands the new thing the whole

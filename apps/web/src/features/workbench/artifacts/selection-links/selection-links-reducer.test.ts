@@ -11,6 +11,7 @@ import {
   MAX_SELECTION_LINK_MAPPINGS,
   NO_SELECTION_LINKS,
   incomingForCard,
+  liveLinkCardIds,
   outgoingFieldsForCard,
   reduceSelectionLinks,
   selectionLinkCapability,
@@ -991,5 +992,36 @@ describe("reading links out for a card", () => {
       ]),
     ).toEqual(["column_3", "column_1"]);
     expect(outgoingFieldsForCard("note", [LINK_TABLE_TO_MAP])).toEqual([]);
+  });
+});
+
+describe("liveLinkCardIds", () => {
+  it("keeps both ends of a link live while its source has a selection", () => {
+    const bindings = [LINK_TABLE_TO_MAP, LINK_TABLE_B_TO_MAP];
+    expect([
+      ...liveLinkCardIds(canvasOf([TABLE, TABLE_B, MAP]), bindings),
+    ]).toEqual([]);
+    const selected = canvasOf(
+      [TABLE, TABLE_B, MAP],
+      {},
+      {
+        table: selectionOf([{ column_3: "Volost A" }]),
+        "table-b": EMPTY_ARTIFACT_KEY_SELECTION,
+      },
+    );
+    expect([...liveLinkCardIds(selected, bindings)].sort()).toEqual([
+      "map",
+      "table",
+    ]);
+  });
+
+  it("keeps an open editor's source and chosen target live", () => {
+    const editing = openEditor();
+    expect([...liveLinkCardIds(editing, [])].sort()).toEqual(["map", "table"]);
+    const unchosen = run(canvasOf([TABLE, TABLE_B, MAP]), {
+      type: "new_link_started",
+      sourceCardId: "table",
+    }).state;
+    expect([...liveLinkCardIds(unchosen, [])]).toEqual(["table"]);
   });
 });
