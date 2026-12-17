@@ -1,4 +1,8 @@
-import { getInstanceResult, listGraphInstances } from "@/lib/api";
+import {
+  getInstanceResult,
+  getInstanceResults,
+  listGraphInstances,
+} from "@/lib/api";
 import type {
   ArtifactOutputValue,
   ArtifactRefSequence,
@@ -217,8 +221,8 @@ export function withInstanceResults(
 /** The overlay a node shows before any instance state has been read for it. */
 export const IDLE_OVERLAY = { status: "idle" } as const;
 
-/** How many instances are read at once. Results travel one per request. */
-const INSTANCE_RESULT_CONCURRENCY = 6;
+// Matches the API limit on InstanceResultsRequest.node_ids.
+const RESULT_BATCH_SIZE = 100;
 
 export interface InstanceSnapshot {
   /** Derived state for every root instance of the Graph, in document order. */
@@ -227,38 +231,7 @@ export interface InstanceSnapshot {
   readonly results: readonly RunNodeResult[];
 }
 
-async function mapWithLimit<Item, Result>(
-  items: readonly Item[],
-  limit: number,
-  work: (item: Item) => Promise<Result | null>,
-): Promise<Result[]> {
-  const results: Result[] = [];
-  let nextIndex = 0;
-  const runners = Array.from(
-    { length: Math.min(limit, items.length) },
-    async () => {
-      while (nextIndex < items.length) {
-        const item = items[nextIndex];
-        nextIndex += 1;
-        if (item === undefined) continue;
-        const result = await work(item);
-        if (result !== null) results.push(result);
-      }
-    },
-  );
-  await Promise.all(runners);
-  return results;
-}
-
-/**
- * Read one Graph's instances, and the results they point at.
- *
- * State is one request for the whole Graph because it is derived from the
- * document; a result is one request per instance because a result belongs to
- * the instance that produced it and no request can name all of them at once.
- * So a caller that only cares about a few nodes names them, and an instance
- * whose last result has not moved is not read again.
- */
+/** Batch only root results whose fingerprints have changed. */
 export async function loadInstanceSnapshot(
   workspaceId: string,
   projectId: string,
@@ -285,22 +258,29 @@ export async function loadInstanceSnapshot(
       options.loadedFingerprints?.get(instance.key.node_id) !==
         instance.last_result_fingerprint,
   );
-  const results = await mapWithLimit(
-    wanted,
-    INSTANCE_RESULT_CONCURRENCY,
-    async (instance) => {
-      const result = await getInstanceResult(
-        workspaceId,
-        projectId,
-        {
-          graph_id: instance.key.graph_id,
-          node_id: instance.key.node_id,
-          call_path: instance.key.call_path,
-        },
-        options.signal,
-      );
-      return runNodeResultFromInstance(result);
-    },
-  );
+  const results: RunNodeResult[] = [];
+  for (let i = 0; i < wanted.length; i += RESULT_BATCH_SIZE) {
+    const batch = wanted.slice(i, i + RESULT_BATCH_SIZE);
+    const single = batch.length === 1 ? batch[0] : undefined;
+    const stored = single
+      ? [
+          await getInstanceResult(
+            workspaceId,
+            projectId,
+            single.key,
+            options.signal,
+          ),
+        ]
+      : await getInstanceResults(
+          workspaceId,
+          projectId,
+          { graph_id: graphId, node_ids: batch.map(({ key }) => key.node_id) },
+          options.signal,
+        );
+    for (const item of stored) {
+      const result = runNodeResultFromInstance(item);
+      if (result !== null) results.push(result);
+    }
+  }
   return { instances: instances.instances, results };
 }

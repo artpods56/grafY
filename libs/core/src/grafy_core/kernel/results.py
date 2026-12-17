@@ -107,6 +107,12 @@ class InstancePointer:
 
 
 class ResultStore(Protocol):
+    async def snapshot_inputs(
+        self, project_id: UUID, fingerprints: set[str]
+    ) -> tuple[set[str], Mapping[InstanceKey, InstancePointer]]:
+        """Stored fingerprints and current project pointers, without output payloads."""
+        ...
+
     async def get_result(self, fingerprint: str) -> StoredResult | None: ...
 
     async def put_result(

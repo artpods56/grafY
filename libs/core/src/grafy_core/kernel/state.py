@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import Literal, Protocol, overload
 
 from grafy_core.kernel.instances import InstanceKey
-from grafy_core.kernel.results import ResultStore
+from grafy_core.kernel.results import InstancePointer, ResultStore
 
 
 class InstanceState(StrEnum):
@@ -58,7 +58,26 @@ async def derive_instance_state(
     failed condition, or nothing. A missing secret stays on the secret-status
     surface, not on this state.
     """
-    if await store.get_result(fingerprint) is not None:
+    fresh = await store.get_result(fingerprint) is not None
+    pointer = None if fresh else await store.get_pointer(instance)
+    return instance_state_from_inputs(
+        fingerprint=fingerprint,
+        fresh=fresh,
+        pointer=pointer,
+        in_flight=in_flight,
+        execution_local=execution_local,
+    )
+
+
+def instance_state_from_inputs(
+    *,
+    fingerprint: str,
+    fresh: bool,
+    pointer: InstancePointer | None,
+    in_flight: InFlightView,
+    execution_local: bool,
+) -> InstanceState | None:
+    if fresh:
         state = InstanceState.FRESH
     else:
         flight = in_flight.in_flight(fingerprint)
@@ -67,7 +86,6 @@ async def derive_instance_state(
         elif flight == "queued":
             state = InstanceState.QUEUED
         else:
-            pointer = await store.get_pointer(instance)
             if (
                 pointer is not None
                 and pointer.last_failure is not None

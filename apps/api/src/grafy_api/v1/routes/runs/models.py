@@ -157,6 +157,11 @@ class InstanceStateListResponse(RunApiModel):
     instances: list[InstanceStateResponse]
 
 
+class InstanceResultsRequest(RunApiModel):
+    graph_id: GraphIdentifier
+    node_ids: list[GraphIdentifier] = Field(min_length=1, max_length=100)
+
+
 class InstanceResultResponse(RunApiModel):
     instance: InstanceStateResponse
     result_fingerprint: str | None

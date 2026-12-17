@@ -167,6 +167,39 @@ describe("CellCanvas", () => {
     expect(renderCard).not.toHaveBeenCalled();
   });
 
+  it("keeps an unchanged artifact preview mounted without rendering it on pan", () => {
+    const readFilename = vi.fn(() => "note.txt");
+    const { container } = mountCanvas({
+      autoFitOnMount: false,
+      onOpenInStage: vi.fn(),
+      graph: {
+        cards: [{ ...TEST_GRAPH.cards[0]!, kind: "artifact", ports: [] }],
+        pipes: [],
+      },
+      surfaceById: {
+        source: {
+          kind: "artifact",
+          previewKind: "file",
+          artifactTypeId: "scalar.text",
+          typeLabel: "Text",
+          get filename() {
+            return readFilename();
+          },
+        },
+      },
+    });
+    const canvas = container.querySelector<HTMLElement>("[data-cell-canvas]")!;
+    const world = container.querySelector<HTMLElement>("[data-cell-viewport]")!;
+    const initialTransform = world.style.transform;
+    expect(readFilename).toHaveBeenCalled();
+    readFilename.mockClear();
+    React.act(() => {
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaX: 5 }));
+    });
+    expect(world.style.transform).not.toBe(initialTransform);
+    expect(readFilename).not.toHaveBeenCalled();
+  });
+
   it("zooms an embedded map with the wheel and leaves the graph still", () => {
     const { container } = mountCanvas({
       autoFitOnMount: false,

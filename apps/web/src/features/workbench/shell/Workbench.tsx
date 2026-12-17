@@ -330,7 +330,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   } = run;
   const cleanupWrapRef = React.useRef<HTMLDivElement | null>(null);
   const canvasSectionRef = React.useRef<HTMLElement>(null);
-  const [viewportZoom, setViewportZoom] = React.useState(1);
   const panel = useWorkbenchPanel();
 
   React.useEffect(() => {
@@ -670,7 +669,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     canvasSectionRef,
     cellCanvasHandle,
     setCellCanvasHandle,
-    setViewportZoom,
     screenToCanvasPoint,
     canvasReady,
     selectedNodeIds,
@@ -1303,7 +1301,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       cleanup={cleanup}
       selectedForegroundCount={selectedForegroundCount}
       canCleanUpCanvas={canCleanUpCanvas}
-      viewportZoom={viewportZoom}
       canvasReady={canvasReady}
       onZoomIn={() => cellCanvasHandle?.zoomIn()}
       onZoomOut={() => cellCanvasHandle?.zoomOut()}

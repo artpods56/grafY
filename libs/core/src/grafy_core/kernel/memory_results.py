@@ -9,7 +9,7 @@ import copy
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from grafy_core.artifacts import JsonObject
 
@@ -43,6 +43,16 @@ class InMemoryResultStore:
         self._items: dict[str, StoredItemResult] = {}
         # Newest first, at most INSTANCE_HISTORY_LIMIT per instance.
         self._history: dict[InstanceKey, list[InstanceHistoryEntry]] = {}
+
+    async def snapshot_inputs(
+        self, project_id: UUID, fingerprints: set[str]
+    ) -> tuple[set[str], Mapping[InstanceKey, InstancePointer]]:
+        pointers = {
+            key: value
+            for key, value in self._pointers.items()
+            if key.project_id == str(project_id)
+        }
+        return fingerprints.intersection(self._results), pointers
 
     async def get_result(self, fingerprint: str) -> StoredResult | None:
         return self._results.get(fingerprint)

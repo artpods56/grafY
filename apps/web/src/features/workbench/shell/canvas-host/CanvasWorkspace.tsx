@@ -166,7 +166,6 @@ export interface CanvasWorkspaceProps {
   readonly cleanup: CanvasCleanupController;
   readonly selectedForegroundCount: number;
   readonly canCleanUpCanvas: boolean;
-  readonly viewportZoom: number;
   readonly canvasReady: boolean;
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
@@ -216,7 +215,6 @@ export function CanvasWorkspace({
   cleanup,
   selectedForegroundCount,
   canCleanUpCanvas,
-  viewportZoom,
   canvasReady,
   onZoomIn,
   onZoomOut,
@@ -294,7 +292,6 @@ export function CanvasWorkspace({
           />
         )}
         <CanvasZoomControls
-          zoom={viewportZoom}
           disabled={!canvasReady}
           compact={compact}
           raised={compact && holding}

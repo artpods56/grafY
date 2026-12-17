@@ -6371,6 +6371,34 @@
         "title": "InstanceResultResponse",
         "type": "object"
       },
+      "InstanceResultsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "graph_id": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Graph Id",
+            "type": "string"
+          },
+          "node_ids": {
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Node Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "graph_id",
+          "node_ids"
+        ],
+        "title": "InstanceResultsRequest",
+        "type": "object"
+      },
       "InstanceState": {
         "enum": [
           "fresh",
@@ -22617,6 +22645,82 @@
           }
         ],
         "summary": "Get Instance Result",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/projects/{project_id}/instance-results": {
+      "post": {
+        "description": "Read root instance results in request order, including stale outputs.",
+        "operationId": "get_instance_results_v1_workspaces__workspace_id__projects__project_id__instance_results_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstanceResultsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InstanceResultResponse"
+                  },
+                  "title": "Response Get Instance Results V1 Workspaces  Workspace Id  Projects  Project Id  Instance Results Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Instance Results",
         "tags": [
           "runs"
         ]

@@ -12,6 +12,7 @@ import { t } from "@/lib/i18n";
 import { layers } from "@/lib/stylex/layers.stylex";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { useCellViewportApi } from "../../cell-canvas/CellCanvasContext";
 import {
   MAX_CELL_ZOOM,
   MIN_CELL_ZOOM,
@@ -20,7 +21,8 @@ import {
 const ZOOM_BOUND_EPSILON = 0.001;
 
 export interface CanvasZoomControlsProps {
-  zoom: number;
+  /** Standalone controls can supply a zoom outside the canvas provider. */
+  zoom?: number;
   minZoom?: number;
   maxZoom?: number;
   disabled?: boolean;
@@ -135,7 +137,7 @@ const s = stylex.create({
  * and "Zoom in" for the e2e pilot.
  */
 export function CanvasZoomControls({
-  zoom,
+  zoom: suppliedZoom,
   minZoom = MIN_CELL_ZOOM,
   maxZoom = MAX_CELL_ZOOM,
   disabled = false,
@@ -146,6 +148,8 @@ export function CanvasZoomControls({
   onResetZoom,
   onFitView,
 }: CanvasZoomControlsProps): React.ReactElement {
+  const viewportApi = useCellViewportApi();
+  const zoom = suppliedZoom ?? viewportApi?.viewport.zoom ?? 1;
   const safeZoom = Number.isFinite(zoom) ? zoom : 1;
   const percent = Math.round(safeZoom * 100);
   const atMinZoom = safeZoom <= minZoom + ZOOM_BOUND_EPSILON;

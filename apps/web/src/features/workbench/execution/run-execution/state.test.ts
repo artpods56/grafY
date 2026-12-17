@@ -24,10 +24,12 @@ import {
 } from "./state";
 
 const listGraphInstances = vi.fn();
+const getInstanceResults = vi.fn();
 const getInstanceResult = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   listGraphInstances: (...args: unknown[]) => listGraphInstances(...args),
+  getInstanceResults: (...args: unknown[]) => getInstanceResults(...args),
   getInstanceResult: (...args: unknown[]) => getInstanceResult(...args),
 }));
 
@@ -329,6 +331,7 @@ describe("publishing instances onto the canvas", () => {
 describe("reading a Graph's instances", () => {
   beforeEach(() => {
     listGraphInstances.mockReset();
+    getInstanceResults.mockReset();
     getInstanceResult.mockReset();
   });
 
@@ -336,13 +339,10 @@ describe("reading a Graph's instances", () => {
     listGraphInstances.mockResolvedValue({
       instances: [instance("a", "fresh"), instance("b", "stale")],
     });
-    getInstanceResult.mockImplementation(
-      async (
-        _workspaceId: string,
-        _projectId: string,
-        key: { node_id: string },
-      ) => instanceResult(key.node_id),
-    );
+    getInstanceResults.mockResolvedValue([
+      instanceResult("a"),
+      instanceResult("b"),
+    ]);
 
     const snapshot = await loadInstanceSnapshot(
       "workspace-1",
@@ -361,11 +361,30 @@ describe("reading a Graph's instances", () => {
       "a",
       "b",
     ]);
-    expect(getInstanceResult).toHaveBeenCalledWith(
+    expect(getInstanceResult).not.toHaveBeenCalled();
+    expect(getInstanceResults).toHaveBeenCalledWith(
       "workspace-1",
       "project-1",
-      { graph_id: "graph-1", node_id: expect.any(String), call_path: [] },
+      { graph_id: "graph-1", node_ids: ["a", "b"] },
       undefined,
+    );
+  });
+
+  it("bounds result batches and forwards cancellation to every request", async () => {
+    const ids = Array.from({ length: 102 }, (_, index) => String(index));
+    listGraphInstances.mockResolvedValue({
+      instances: ids.map((id) => instance(id, "fresh")),
+    });
+    getInstanceResults.mockResolvedValue([]);
+    const { signal } = new AbortController();
+    await loadInstanceSnapshot("workspace", "project", "graph-1", { signal });
+    expect(getInstanceResults.mock.calls).toEqual(
+      [ids.slice(0, 100), ids.slice(100)].map((node_ids) => [
+        "workspace",
+        "project",
+        { graph_id: "graph-1", node_ids },
+        signal,
+      ]),
     );
   });
 

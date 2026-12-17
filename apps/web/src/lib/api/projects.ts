@@ -10,6 +10,7 @@ import type {
   ImportProjectResponse,
   InstanceKey,
   InstanceResult,
+  InstanceResultsRequest,
   InstanceStateList,
   Project,
   ProjectCheckpoint,
@@ -467,6 +468,19 @@ export function getInstanceResult(
         call_path: instance.call_path,
       })}`,
     { signal },
+  );
+}
+
+export function getInstanceResults(
+  workspaceId: string,
+  projectId: string,
+  body: InstanceResultsRequest,
+  signal?: AbortSignal,
+) {
+  return request<readonly InstanceResult[]>(
+    "POST",
+    projectPath(workspaceId, projectId, "/instance-results"),
+    { body, signal },
   );
 }
 
