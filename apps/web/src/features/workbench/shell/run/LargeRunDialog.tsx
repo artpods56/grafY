@@ -5,12 +5,9 @@ import * as React from "react";
 import { t } from "@/lib/i18n";
 
 import { ConfirmDialog } from "../dialogs/ConfirmDialog";
+import type { LargeRun } from "./run-launch-types";
 
-export interface LargeRun {
-  /** Pages known from the document or the upstream output; null = unknown. */
-  readonly count: number | null;
-  readonly engine: string;
-}
+export type { LargeRun };
 
 /**
  * The large-run confirm (§7.1): "Read {count} pages with {engine}?" before a

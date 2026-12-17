@@ -220,10 +220,9 @@ import { MoreSheet } from "./compact/MoreSheet";
 import { ProjectSheet } from "./compact/ProjectSheet";
 import { SelectionActionBar } from "./compact/SelectionActionBar";
 import { compactStyles } from "./compact/compact.styles";
-import { AddKeyDialog, type AddKeyTarget } from "./dialogs/AddKeyDialog";
-import { BeforeYouRun } from "./run/BeforeYouRun";
-import { LargeRunDialog, type LargeRun } from "./run/LargeRunDialog";
 import { RunButton } from "./run/RunButton";
+import { RunLaunchDialogs } from "./run/RunLaunchDialogs";
+import { useRunLaunch } from "./run/useRunLaunch";
 import {
   isExpensiveStep,
   pruneSaved,
@@ -238,7 +237,6 @@ import { RunStrip } from "./run/RunStrip";
 import { itemsProgressFor } from "./run/item-progress";
 import { readFailureCopy } from "./run/read-failure";
 import { failureSettingsSection } from "./run/failure-copy";
-import type { PreflightBlock, PreflightFix } from "./run/run-preflight";
 import { useRunFlow } from "./run/use-run-flow";
 import { useStepsPanel } from "./panels/steps/use-steps-panel";
 import { useFilesPanel } from "./panels/files/use-files-panel";
@@ -1421,11 +1419,6 @@ function WorkbenchBody({
       ),
     [nodes],
   );
-  const [preflightOpen, setPreflightOpen] = React.useState(false);
-  const [largeRun, setLargeRun] = React.useState<LargeRun | null>(null);
-  const [addKeyTarget, setAddKeyTarget] = React.useState<AddKeyTarget | null>(
-    null,
-  );
   const showStep = React.useCallback(
     (nodeId: string) => {
       canvasSelection.selectOnly({ nodeIds: [nodeId] });
@@ -1436,25 +1429,6 @@ function WorkbenchBody({
   const showCard = (cardId: string) => {
     canvasSelection.selectOnly({ viewerIds: [cardId] });
     fitCanvasView({ nodes: [{ id: cardId }], padding: 0.3, maxZoom: 1.2 });
-  };
-  const openAddKey = (engineNodeId: string, secretName?: string) => {
-    const engineNode = nodes.find((node) => node.id === engineNodeId);
-    if (!engineNode) return;
-    const key = runFlow.keys[engineNodeId];
-    const name =
-      secretName ??
-      (key && key.kind !== "configured"
-        ? key.secretName
-        : engineNode.data.spec.secret_inputs?.[0]?.name);
-    if (!name) return;
-    openFromCompact(() =>
-      setAddKeyTarget({
-        engineNodeId,
-        engineTitle: engineNode.data.spec.title,
-        secretName: name,
-        spec: engineNode.data.spec,
-      }),
-    );
   };
   const pickEngineFor = (nodeId: string, portName?: string) => {
     let port = portName;
@@ -1470,35 +1444,20 @@ function WorkbenchBody({
     canvasSelection.selectOnly({ nodeIds: [nodeId] });
     cardProps?.onPickServiceEngine?.(nodeId, port);
   };
-  const fixBlocker = (block: PreflightBlock, fix: PreflightFix) => {
-    setPreflightOpen(false);
-    if (fix === "step.addKey" && block.engineNodeId) {
-      openAddKey(block.engineNodeId, block.secretName);
-      return;
-    }
-    if (fix === "step.pickEngine") {
-      pickEngineFor(block.nodeId, block.portName);
-      return;
-    }
-    showStep(block.nodeId);
-  };
-  /** The Run button's main action: Before you run, the large-run confirm, then Run. */
-  const startRunFlow = () => {
-    if (!runFlow.model.enabled || runFlow.model.kind !== "run") return;
-    if (runFlow.preflight.blocked.length > 0) {
-      openFromCompact(() => setPreflightOpen(true));
-      return;
-    }
-    if (runFlow.largeRun) {
-      openFromCompact(() => setLargeRun(runFlow.largeRun));
-      return;
-    }
-    runWorkflow("all");
-  };
-  const runReady = () => {
-    if (runFlow.preflight.ready.length === 0) return;
-    runWorkflow("selected", runFlow.preflight.ready);
-  };
+  const runLaunch = useRunLaunch({
+    nodes,
+    keys: runFlow.keys,
+    model: runFlow.model,
+    preflight: runFlow.preflight,
+    largeRun: runFlow.largeRun,
+    compact,
+    closeDiscovery: closeContextualDiscovery,
+    runAll: () => runWorkflow("all"),
+    runSelected: (nodeIds) => runWorkflow("selected", nodeIds),
+    focusStep: showStep,
+    pickEngine: pickEngineFor,
+  });
+  const { startRunFlow, openAddKey } = runLaunch;
   const stepsPanel = useStepsPanel({
     workspaceId,
     document: authoredDocument,
@@ -3764,60 +3723,30 @@ function WorkbenchBody({
         </DialogBoundary>
       ) : null}
 
-      <DialogBoundary
-        name="before you run dialog"
-        open={preflightOpen}
-        onClose={() => setPreflightOpen(false)}
-      >
-        <BeforeYouRun
-          open={preflightOpen}
-          onOpenChange={setPreflightOpen}
-          preflight={runFlow.preflight}
-          compact={compact}
-          onFix={fixBlocker}
-          onRunReady={runReady}
-        />
-      </DialogBoundary>
-      <DialogBoundary
-        name="large run dialog"
-        open={largeRun !== null}
-        onClose={() => setLargeRun(null)}
-      >
-        <LargeRunDialog
-          run={largeRun}
-          onConfirm={() => runWorkflow("all")}
-          onOpenChange={(open) => {
-            if (!open) setLargeRun(null);
-          }}
-        />
-      </DialogBoundary>
-      <DialogBoundary
-        name="add key dialog"
-        open={addKeyTarget !== null}
-        onClose={() => setAddKeyTarget(null)}
-      >
-        <AddKeyDialog
-          target={addKeyTarget}
-          workspaceId={workspaceId}
-          workspaceName={workspaceCrumbLabel(workspace)}
-          credentials={credentials}
-          canManage={canManageSecrets}
-          onSaved={async (target, saved) => {
-            await refreshCredentialRows();
-            await selectCredential(target.engineNodeId, target.secretName, {
-              mode: "credential",
-              credential_id: saved.id,
-            });
-            showToast({
-              title: t("key.saved", { engine: target.engineTitle }),
-              type: "success",
-            });
-          }}
-          onOpenChange={(open) => {
-            if (!open) setAddKeyTarget(null);
-          }}
-        />
-      </DialogBoundary>
+      <RunLaunchDialogs
+        state={runLaunch.state}
+        preflight={runFlow.preflight}
+        compact={compact}
+        workspaceId={workspaceId}
+        workspaceName={workspaceCrumbLabel(workspace)}
+        credentials={credentials}
+        canManageSecrets={canManageSecrets}
+        onDismiss={runLaunch.dismiss}
+        onFixBlocker={runLaunch.fixBlocker}
+        onRunReady={runLaunch.runReady}
+        onConfirmLargeRun={runLaunch.confirmLargeRun}
+        onKeySaved={async (target, saved) => {
+          await refreshCredentialRows();
+          await selectCredential(target.engineNodeId, target.secretName, {
+            mode: "credential",
+            credential_id: saved.id,
+          });
+          showToast({
+            title: t("key.saved", { engine: target.engineTitle }),
+            type: "success",
+          });
+        }}
+      />
 
       <DialogBoundary
         name="copy link dialog"
