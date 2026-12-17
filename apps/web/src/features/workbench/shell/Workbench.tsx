@@ -32,6 +32,7 @@ import {
   selectStageOpen,
 } from "./stage/stage-chrome-store";
 import {
+  useInitialStageOpen,
   useStageChromeSelector,
   useStageChromeStore,
 } from "./stage/useStageChromeStore";
@@ -136,7 +137,6 @@ import {
   useOptionalAuthSession,
 } from "@/features/auth/AuthSessionBoundary";
 import { CanvasZoomControls } from "./canvas-host/CanvasZoomControls";
-import { usePresenceFollow } from "./presence/usePresenceFollow";
 import {
   fitObstacles,
   revealShift,
@@ -212,7 +212,7 @@ export function Workbench(props: WorkbenchProps) {
   return (
     <React.Suspense fallback={<WorkbenchSkeleton />}>
       <CanvasLabProvider operator={operatorStatus?.is_operator === true}>
-        <WorkbenchBody
+        <WorkbenchStageSeed
           {...props}
           // Layout settings and the Canvas lab: Operators, and every dev build.
           devTools={
@@ -226,13 +226,31 @@ export function Workbench(props: WorkbenchProps) {
   );
 }
 
-function WorkbenchBody({
+/**
+ * Narrow routing boundary above `React.memo(WorkbenchBody)` that reads the
+ * initial Stage URL once on mount (`useInitialStageOpen`), so subsequent
+ * `?item=` / `?pane=` / `?review=` search-parameter churn during Stage
+ * navigation never re-renders `WorkbenchBody`.
+ */
+function WorkbenchStageSeed(
+  props: WorkbenchProps & { devTools: boolean; operator: boolean },
+) {
+  const initialStageOpen = useInitialStageOpen();
+  return <WorkbenchBody {...props} initialStageOpen={initialStageOpen} />;
+}
+
+const WorkbenchBody = React.memo(function WorkbenchBody({
   workspaceId,
   workspaceSlug,
   initialProjectId,
   devTools,
   operator,
-}: WorkbenchProps & { devTools: boolean; operator: boolean }) {
+  initialStageOpen,
+}: WorkbenchProps & {
+  devTools: boolean;
+  operator: boolean;
+  initialStageOpen: boolean;
+}) {
   // The address names a Project; the Graphs live inside it.
   const projectId = initialProjectId;
   const { mutate: mutateCache } = useSWRConfig();
@@ -734,7 +752,7 @@ function WorkbenchBody({
     [artifactViewers.nodes],
   );
   const savedViews = artifactViewers.views;
-  const stageChrome = useStageChromeStore();
+  const stageChrome = useStageChromeStore(initialStageOpen);
   const stageOpen = useStageChromeSelector(stageChrome, selectStageOpen);
   const reviewEditing = useStageChromeSelector(
     stageChrome,
@@ -863,15 +881,6 @@ function WorkbenchBody({
   } = canvas;
 
   const presenceCards = cellScene?.graph.cards ?? NO_CARDS;
-  const canvasPresence = usePresenceFollow({
-    store: projectRoom.presenceStore,
-    openGraphId,
-    camera: cellCanvasHandle,
-    canvasRef: canvasSectionRef,
-    cards: presenceCards,
-    openGraph: graphMenu.switchTo,
-    visible: !stageOpen,
-  });
 
   rememberCanvasCards(
     cellScene
@@ -2135,11 +2144,17 @@ function WorkbenchBody({
   const commandsRef = React.useRef(commands);
   const pickEngineForRef = React.useRef(pickEngineFor);
   const revealCrossGraphUseRef = React.useRef(filesPanel.revealCrossGraphUse);
+  const switchGraphFromPresenceRef = React.useRef(graphMenu.switchTo);
   React.useLayoutEffect(() => {
     commandsRef.current = commands;
     pickEngineForRef.current = pickEngineFor;
     revealCrossGraphUseRef.current = filesPanel.revealCrossGraphUse;
+    switchGraphFromPresenceRef.current = graphMenu.switchTo;
   });
+
+  const switchGraphFromPresence = React.useCallback((graphId: string) => {
+    switchGraphFromPresenceRef.current(graphId);
+  }, []);
 
   const selectCanvasNodes = React.useCallback(
     (nodeIds: readonly string[]) => canvasSelection.selectOnly({ nodeIds }),
@@ -2264,7 +2279,10 @@ function WorkbenchBody({
           recordSavedFreshness={savedFreshness.recordSaved}
           surfaces={cellScene?.surfaceById}
           selectionInteractionForCard={selectionLinks.context.interactionFor}
-          canvasPresence={canvasPresence}
+          camera={cellCanvasHandle}
+          canvasSectionRef={canvasSectionRef}
+          presenceCards={presenceCards}
+          switchGraphFromPresence={switchGraphFromPresence}
           selectCanvasNodes={selectCanvasNodes}
           clearCanvasSelection={clearCanvasSelection}
           newStepBeside={canvas.newStepBeside}
@@ -2589,7 +2607,7 @@ function WorkbenchBody({
       />
     </WorkbenchLayout>
   );
-}
+});
 
 /**
  * On a phone, picking a card brings it into the band above the selection

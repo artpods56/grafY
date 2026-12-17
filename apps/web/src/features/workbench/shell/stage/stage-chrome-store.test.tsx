@@ -3,7 +3,16 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { ArtifactViewerBinding } from "../../artifacts/artifact-interactions";
+import { useSelectionLinks } from "../../artifacts/selection-links/useSelectionLinks";
+import { useStageLineageLinks } from "../../artifacts/selection-links/useStageLineageLinks";
+import {
+  CanvasLabProvider,
+  useCanvasLab,
+} from "../../cell-canvas/CanvasLabProvider";
 import type { PresencePerson } from "../../collaboration/presence-people";
+import { ProjectRoomPresenceStore } from "../../collaboration/presence-store";
+import { usePresenceFollow } from "../presence/usePresenceFollow";
 import type { FreshnessPane } from "../run/run-freshness-model";
 import {
   createStageChromeStore,
@@ -18,21 +27,24 @@ import {
   type StageChromeStore,
 } from "./stage-chrome-store";
 import {
+  useInitialStageOpen,
   useStageChromeSelector,
   useStageChromeStore,
 } from "./useStageChromeStore";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-let mockSearchParams = new URLSearchParams();
+const SearchParamsContext = React.createContext<URLSearchParams>(
+  new URLSearchParams(),
+);
+
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => mockSearchParams,
+  useSearchParams: () => React.useContext(SearchParamsContext),
 }));
 
 const mountedRoots = new Map<Root, HTMLElement>();
 
 afterEach(async () => {
-  mockSearchParams = new URLSearchParams();
   for (const [root, container] of mountedRoots) {
     await React.act(async () => root.unmount());
     container.remove();
@@ -40,7 +52,10 @@ afterEach(async () => {
   mountedRoots.clear();
 });
 
-function mount(element: React.ReactElement): HTMLElement {
+function mount(element: React.ReactElement): {
+  container: HTMLElement;
+  rerender: (next: React.ReactElement) => Promise<void>;
+} {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -48,7 +63,14 @@ function mount(element: React.ReactElement): HTMLElement {
   void React.act(() => {
     root.render(element);
   });
-  return container;
+  return {
+    container,
+    rerender: async (next) => {
+      await React.act(async () => {
+        root.render(next);
+      });
+    },
+  };
 }
 
 function basePublishInput(
@@ -88,6 +110,35 @@ function makePerson(id: string, name: string): PresencePerson {
   };
 }
 
+function makeHandlers(
+  overrides: Partial<StageChromeActions> = {},
+): StageChromeActions {
+  return {
+    requestLeave: vi.fn(),
+    openStageDefault: vi.fn(),
+    openReviewAt: vi.fn(),
+    openDecisionQueue: vi.fn(),
+    openOutputInReview: () => true,
+    openOutputToEditInReview: () => true,
+    openInStage: vi.fn(),
+    leaveReview: vi.fn(),
+    closeReview: vi.fn(),
+    selectSavedView: vi.fn(),
+    saveNewView: vi.fn(),
+    updateActiveView: vi.fn(),
+    resetActiveView: vi.fn(),
+    renameView: vi.fn(),
+    duplicateView: vi.fn(),
+    deleteView: vi.fn(),
+    newBlankView: vi.fn(),
+    clearInspection: vi.fn(),
+    followPresence: vi.fn(),
+    jumpToPresence: vi.fn(),
+    stopPresence: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe("createStageChromeStore (pure)", () => {
   it("seeds stageOpen synchronously from initialStageOpen", () => {
     const closed = createStageChromeStore(false);
@@ -103,11 +154,9 @@ describe("createStageChromeStore (pure)", () => {
     const listener = vi.fn();
     store.subscribe(listener);
 
-    // Matching initial snapshot (fresh empty arrays for freshnessPanes & people)
     store.publish(basePublishInput());
     expect(listener).toHaveBeenCalledTimes(0);
 
-    // Publish non-empty panes, then republish a fresh array with identical entries
     const panesA: readonly FreshnessPane[] = [
       { nodeId: "n1", title: "Extract" },
       { nodeId: "n2", title: "Clean" },
@@ -146,7 +195,6 @@ describe("createStageChromeStore (pure)", () => {
     const initialPresence = selectStagePresence(store.getSnapshot());
     const initialProjectBar = selectProjectBarChrome(store.getSnapshot());
 
-    // Flipping reviewEditing must NOT replace projectBar or presence
     store.publish(
       basePublishInput({
         stageOpen: true,
@@ -159,7 +207,6 @@ describe("createStageChromeStore (pure)", () => {
     expect(selectProjectBarChrome(store.getSnapshot())).toBe(initialProjectBar);
     expect(selectStagePresence(store.getSnapshot())).toBe(initialPresence);
 
-    // Changing presencePeople replaces presence but keeps follow/jumpTo/stop stable
     const nextPeople = [alice, makePerson("s2", "Bob")];
     store.publish(
       basePublishInput({
@@ -176,45 +223,24 @@ describe("createStageChromeStore (pure)", () => {
     expect(updatedPresence.stop).toBe(initialPresence.stop);
   });
 
-  it("delegates stable actions proxy to the latest registered handlers", () => {
+  it("delegates stable actions proxy and restores no-op handlers via identity-checked disposer", () => {
     const store = createStageChromeStore(false);
     const actionsRef = store.actions;
 
-    // Before registration, actions safely no-op / return false
     expect(store.actions.openOutputInReview("n1", { port: "out" })).toBe(false);
     expect(store.actions.openOutputToEditInReview("n1", "out", 0)).toBe(false);
 
     const firstLeave = vi.fn();
     const firstFollow = vi.fn();
     const firstClear = vi.fn();
-    const makeHandlers = (
-      overrides: Partial<StageChromeActions>,
-    ): StageChromeActions => ({
-      requestLeave: vi.fn(),
-      openStageDefault: vi.fn(),
-      openReviewAt: vi.fn(),
-      openDecisionQueue: vi.fn(),
-      openOutputInReview: () => true,
-      openOutputToEditInReview: () => true,
-      openInStage: vi.fn(),
-      leaveReview: firstLeave,
-      closeReview: vi.fn(),
-      selectSavedView: vi.fn(),
-      saveNewView: vi.fn(),
-      updateActiveView: vi.fn(),
-      resetActiveView: vi.fn(),
-      renameView: vi.fn(),
-      duplicateView: vi.fn(),
-      deleteView: vi.fn(),
-      newBlankView: vi.fn(),
-      clearInspection: firstClear,
-      followPresence: firstFollow,
-      jumpToPresence: vi.fn(),
-      stopPresence: vi.fn(),
-      ...overrides,
-    });
+    const disposeFirst = store.registerActions(
+      makeHandlers({
+        leaveReview: firstLeave,
+        clearInspection: firstClear,
+        followPresence: firstFollow,
+      }),
+    );
 
-    store.registerActions(makeHandlers({}));
     expect(store.actions).toBe(actionsRef);
     store.actions.leaveReview();
     store.actions.clearInspection();
@@ -225,45 +251,382 @@ describe("createStageChromeStore (pure)", () => {
     expect(firstFollow).toHaveBeenCalledWith(alice);
     expect(store.actions.openOutputInReview("n1", { port: "out" })).toBe(true);
 
-    // Re-registering swaps targets without changing actions or presence callback identity
+    // Superseding registration: disposing the stale one must NOT clear the active one
     const secondLeave = vi.fn();
-    store.registerActions(makeHandlers({ leaveReview: secondLeave }));
-    expect(store.actions).toBe(actionsRef);
+    const disposeSecond = store.registerActions(
+      makeHandlers({ leaveReview: secondLeave }),
+    );
+    disposeFirst();
     store.actions.leaveReview();
-    expect(firstLeave).toHaveBeenCalledTimes(1);
     expect(secondLeave).toHaveBeenCalledTimes(1);
+
+    // Disposing the active registration restores safe no-op handlers
+    disposeSecond();
+    store.actions.leaveReview();
+    expect(secondLeave).toHaveBeenCalledTimes(1);
+    expect(store.actions.openOutputInReview("n1", { port: "out" })).toBe(false);
   });
 });
 
-describe("useStageChromeStore & render isolation", () => {
-  it("seeds stageOpen from deep-linked Stage URLs without flashing canvas", () => {
-    mockSearchParams = new URLSearchParams("review=1&output=step-1:out");
-    const observedFirstPaint: boolean[] = [];
+describe("useStageChromeStore & real render isolation", () => {
+  it("seeds stageOpen from ?review= and keeps valid ?view=view-a closed until saved views resolve", () => {
+    const observedReview: boolean[] = [];
+    const observedSavedView: boolean[] = [];
 
-    function Probe() {
-      const store = useStageChromeStore();
+    function Probe({ sink }: { sink: boolean[] }) {
+      const initialStageOpen = useInitialStageOpen();
+      const store = useStageChromeStore(initialStageOpen);
       const stageOpen = useStageChromeSelector(store, selectStageOpen);
-      observedFirstPaint.push(stageOpen);
+      sink.push(stageOpen);
       return <span data-open={String(stageOpen)} />;
     }
 
-    mount(<Probe />);
-    expect(observedFirstPaint).toEqual([true]);
+    mount(
+      <SearchParamsContext.Provider
+        value={new URLSearchParams("review=1&output=step-1:out")}
+      >
+        <Probe sink={observedReview} />
+      </SearchParamsContext.Provider>,
+    );
+    expect(observedReview).toEqual([true]);
+
+    mount(
+      <SearchParamsContext.Provider value={new URLSearchParams("view=view-a")}>
+        <Probe sink={observedSavedView} />
+      </SearchParamsContext.Provider>,
+    );
+    expect(observedSavedView).toEqual([false]);
   });
 
-  it("keeps ?view= closed on initial render until saved views resolve", () => {
-    mockSearchParams = new URLSearchParams("view=v-1");
-    const observedFirstPaint: boolean[] = [];
+  it("does not rerender React.memo WorkbenchBody when Next searchParams churn (?item=0 -> 1 -> 2) under CanvasLabProvider", async () => {
+    let bodyRenders = 0;
 
-    function Probe() {
-      const store = useStageChromeStore();
-      const stageOpen = useStageChromeSelector(store, selectStageOpen);
-      observedFirstPaint.push(stageOpen);
-      return <span data-open={String(stageOpen)} />;
+    const MemoBody = React.memo(function MemoBody({
+      initialStageOpen,
+    }: {
+      initialStageOpen: boolean;
+    }) {
+      bodyRenders += 1;
+      useCanvasLab();
+      const store = useStageChromeStore(initialStageOpen);
+      const open = useStageChromeSelector(store, selectStageOpen);
+      return <div data-open={String(open)} />;
+    });
+
+    function SeedBoundary() {
+      const initialStageOpen = useInitialStageOpen();
+      return <MemoBody initialStageOpen={initialStageOpen} />;
     }
 
-    mount(<Probe />);
-    expect(observedFirstPaint).toEqual([false]);
+    const renderWith = (query: string) => (
+      <SearchParamsContext.Provider value={new URLSearchParams(query)}>
+        <CanvasLabProvider operator={false}>
+          <SeedBoundary />
+        </CanvasLabProvider>
+      </SearchParamsContext.Provider>
+    );
+
+    const { rerender } = mount(renderWith("review=1&output=step-1:out&item=0"));
+    expect(bodyRenders).toBe(1);
+
+    await rerender(renderWith("review=1&output=step-1:out&item=1"));
+    await rerender(renderWith("review=1&output=step-1:out&item=2"));
+    expect(bodyRenders).toBe(1);
+  });
+
+  it("keeps unbound Stage table row brushing Stage-local without dispatching into parent useSelectionLinks", async () => {
+    let parentRenders = 0;
+    const bindings: readonly ArtifactViewerBinding[] = [
+      {
+        id: "b1",
+        sourceViewerId: "card-bound-src",
+        targetViewerId: "card-bound-dst",
+        mappings: [{ sourceField: "id", targetField: "id" }],
+        effects: ["highlight"],
+        emptySelection: "show_all",
+      },
+    ];
+    const cards = [
+      {
+        id: "card-unbound",
+        title: "Unbound table",
+        capability: { source: true, effects: ["highlight" as const] },
+      },
+      {
+        id: "card-bound-src",
+        title: "Bound source",
+        capability: { source: true, effects: ["highlight" as const] },
+      },
+      {
+        id: "card-bound-dst",
+        title: "Bound target",
+        capability: { source: true, effects: ["highlight" as const] },
+      },
+    ];
+
+    let selectUnboundRow!: (row: number) => void;
+    let selectBoundRow!: (row: number) => void;
+    let targetIncomingCount = 0;
+
+    function StageChild({
+      selectionInteractionForCard,
+      boundCardIds,
+    }: {
+      selectionInteractionForCard: ReturnType<
+        typeof useSelectionLinks
+      >["context"]["interactionFor"];
+      boundCardIds: ReadonlySet<string>;
+    }) {
+      const openPanes = React.useMemo(
+        () => [
+          { paneId: "p-unbound", artifactId: "art-unbound" },
+          { paneId: "p-bound", artifactId: "art-bound" },
+        ],
+        [],
+      );
+      const graphArtifactIds = React.useMemo(
+        () => ["art-unbound", "art-bound"],
+        [],
+      );
+      const lineage = useStageLineageLinks({
+        workspaceId: "w1",
+        openPanes,
+        graphArtifactIds,
+      });
+
+      const unboundInteraction = lineage.mergeInteraction(
+        "p-unbound",
+        "art-unbound",
+        boundCardIds.has("card-unbound")
+          ? selectionInteractionForCard("card-unbound")
+          : undefined,
+      );
+      const boundInteraction = lineage.mergeInteraction(
+        "p-bound",
+        "art-bound",
+        boundCardIds.has("card-bound-src")
+          ? selectionInteractionForCard("card-bound-src")
+          : undefined,
+      );
+
+      selectUnboundRow = (row) => {
+        unboundInteraction?.onSelectionChange({
+          kind: "key-selection",
+          items: [{ values: { id: row }, sourceIndex: row }],
+        });
+        unboundInteraction?.onLineageSelectionChange?.({
+          artifactId: "art-unbound",
+          items: [{ kind: "row", index: row }],
+        });
+      };
+      selectBoundRow = (row) => {
+        boundInteraction?.onSelectionChange({
+          kind: "key-selection",
+          items: [{ values: { id: row }, sourceIndex: row }],
+        });
+      };
+
+      return (
+        <span
+          data-active-source={lineage.activeSourcePaneId ?? ""}
+          data-selected={unboundInteraction?.selection.items.length ?? 0}
+        />
+      );
+    }
+
+    const boundCardIds = new Set(
+      bindings.flatMap((b) => [b.sourceViewerId, b.targetViewerId]),
+    );
+    const noop = () => {};
+
+    function Parent() {
+      parentRenders += 1;
+      const selectionLinks = useSelectionLinks({
+        cards,
+        bindings,
+        editable: true,
+        saveBinding: noop,
+        removeBinding: noop,
+        onActivityChange: noop,
+      });
+      targetIncomingCount =
+        selectionLinks.context.interactionFor("card-bound-dst")?.incoming
+          .length ?? 0;
+      return (
+        <StageChild
+          selectionInteractionForCard={selectionLinks.context.interactionFor}
+          boundCardIds={boundCardIds}
+        />
+      );
+    }
+
+    mount(<Parent />);
+    const baselineParentRenders = parentRenders;
+
+    // 3 successive row selections on the unbound card must NOT re-render Parent
+    await React.act(async () => selectUnboundRow(0));
+    await React.act(async () => selectUnboundRow(1));
+    await React.act(async () => selectUnboundRow(2));
+    expect(parentRenders).toBe(baselineParentRenders);
+
+    // Bound card row selection MUST still propagate manual links to Parent
+    await React.act(async () => selectBoundRow(0));
+    expect(parentRenders).toBeGreaterThan(baselineParentRenders);
+    expect(targetIncomingCount).toBe(1);
+  });
+
+  it("isolates WorkbenchBody from real ProjectRoomPresenceStore updates and renders chrome subscribers once (not twice)", async () => {
+    const presenceStore = new ProjectRoomPresenceStore();
+    const chromeStore = createStageChromeStore(false);
+    const canvasRef = React.createRef<HTMLElement>();
+    const openGraph = vi.fn();
+
+    let bodyRenders = 0;
+    let projectBarRenders = 0;
+    let presenceCornerRenders = 0;
+
+    function StagePresenceOwner() {
+      const canvasPresence = usePresenceFollow({
+        store: presenceStore,
+        openGraphId: "g1",
+        camera: null,
+        canvasRef,
+        cards: [],
+        openGraph,
+        visible: true,
+      });
+
+      React.useLayoutEffect(() => {
+        const dispose = chromeStore.registerActions(
+          makeHandlers({
+            followPresence: canvasPresence.follow,
+            jumpToPresence: canvasPresence.jumpTo,
+            stopPresence: canvasPresence.stop,
+          }),
+        );
+        chromeStore.publish(
+          basePublishInput({
+            presencePeople: canvasPresence.people,
+            presenceFollowing: canvasPresence.following,
+          }),
+        );
+        return dispose;
+      });
+
+      return null;
+    }
+
+    const BodySubscriber = React.memo(function BodySubscriber() {
+      bodyRenders += 1;
+      const open = useStageChromeSelector(chromeStore, selectStageOpen);
+      const editing = useStageChromeSelector(chromeStore, selectReviewEditing);
+      return (
+        <div data-open={String(open)} data-editing={String(editing)}>
+          <ProjectBarSubscriber />
+          <PresenceCornerSubscriber />
+          <StagePresenceOwner />
+        </div>
+      );
+    });
+
+    const ProjectBarSubscriber = React.memo(function ProjectBarSubscriber() {
+      projectBarRenders += 1;
+      const bar = useStageChromeSelector(chromeStore, selectProjectBarChrome);
+      return <div data-bar-people={bar.presence.people.length} />;
+    });
+
+    const PresenceCornerSubscriber = React.memo(
+      function PresenceCornerSubscriber() {
+        presenceCornerRenders += 1;
+        const presence = useStageChromeSelector(
+          chromeStore,
+          selectStagePresence,
+        );
+        return <div data-corner-people={presence.people.length} />;
+      },
+    );
+
+    mount(<BodySubscriber />);
+    const baseline = {
+      body: bodyRenders,
+      bar: projectBarRenders,
+      corner: presenceCornerRenders,
+    };
+
+    // Peer joins and changes activity / view_session revision
+    await React.act(async () => {
+      presenceStore.replaceParticipants(
+        [
+          {
+            project_room_session_id: "peer-1",
+            actor: {
+              actor_id: "user-2",
+              display_name: "Alice",
+              color: "#3b82f6",
+            },
+            source: "browser",
+            graph_id: "g1",
+            presence_sequence: 1,
+            cursor: null,
+            selected_node_ids: [],
+            selected_edge_ids: [],
+            activity: "editing_node",
+            activity_target_ids: ["n1"],
+            transient_node_positions: [],
+            view_session: {
+              session_id: "vs-1",
+              view_id: "view-a",
+              pane_id: "p0",
+              revision: 1,
+            },
+          },
+        ],
+        "self-session",
+      );
+    });
+
+    expect(bodyRenders).toBe(baseline.body);
+    expect(projectBarRenders).toBe(baseline.bar + 1);
+    expect(presenceCornerRenders).toBe(baseline.corner + 1);
+    expect(selectStagePresence(chromeStore.getSnapshot()).people).toHaveLength(
+      1,
+    );
+
+    // View session revision ticks -> still 0 body renders and +1 (not +2) per chrome subscriber
+    await React.act(async () => {
+      presenceStore.replaceParticipants(
+        [
+          {
+            project_room_session_id: "peer-1",
+            actor: {
+              actor_id: "user-2",
+              display_name: "Alice",
+              color: "#3b82f6",
+            },
+            source: "browser",
+            graph_id: "g1",
+            presence_sequence: 2,
+            cursor: null,
+            selected_node_ids: [],
+            selected_edge_ids: [],
+            activity: "editing_node",
+            activity_target_ids: ["n1"],
+            transient_node_positions: [],
+            view_session: {
+              session_id: "vs-1",
+              view_id: "view-a",
+              pane_id: "p0",
+              revision: 2,
+            },
+          },
+        ],
+        "self-session",
+      );
+    });
+
+    expect(bodyRenders).toBe(baseline.body);
+    expect(projectBarRenders).toBe(baseline.bar + 2);
+    expect(presenceCornerRenders).toBe(baseline.corner + 2);
   });
 
   it("isolates WorkbenchBody, ProjectBar, and PresenceCorner from Stage-internal churn", async () => {
@@ -386,7 +749,6 @@ describe("useStageChromeStore & render isolation", () => {
       presence: presenceRenders,
     };
 
-    // 1. Flow hover, Sequence Review paging, split resize: ONLY StageOwnerStub rerenders.
     await React.act(async () => {
       setStageInternal((s) => ({ ...s, hoveredFlowPaneId: "p1" }));
     });
@@ -401,7 +763,6 @@ describe("useStageChromeStore & render isolation", () => {
     expect(projectBarRenders).toBe(baseline.bar);
     expect(presenceRenders).toBe(baseline.presence);
 
-    // 2. Unsaved decision count & activeViewDirty: ONLY ProjectBar updates (0 body/presence rerenders).
     await React.act(async () => {
       setStageInternal((s) => ({
         ...s,
@@ -414,7 +775,6 @@ describe("useStageChromeStore & render isolation", () => {
     expect(projectBarRenders).toBe(baseline.bar + 1);
     expect(presenceRenders).toBe(baseline.presence);
 
-    // 3. Entering correction edit mode: ONLY WorkbenchBody updates (0 bar/presence rerenders).
     await React.act(async () => {
       setStageInternal((s) => ({ ...s, reviewEditing: true }));
     });
@@ -422,7 +782,6 @@ describe("useStageChromeStore & render isolation", () => {
     expect(projectBarRenders).toBe(baseline.bar + 1);
     expect(presenceRenders).toBe(baseline.presence);
 
-    // 4. Peer joins: PresenceCorner & ProjectBar update (0 WorkbenchBody rerenders).
     const alice = makePerson("s1", "Alice");
     await React.act(async () => {
       setStageInternal((s) => ({ ...s, presencePeople: [alice] }));
@@ -431,7 +790,6 @@ describe("useStageChromeStore & render isolation", () => {
     expect(projectBarRenders).toBe(baseline.bar + 2);
     expect(presenceRenders).toBe(baseline.presence + 1);
 
-    // 5. Closing Stage: WorkbenchBody & ProjectBar update (0 PresenceCorner rerenders).
     await React.act(async () => {
       setStageInternal((s) => ({ ...s, stageOpen: false }));
     });

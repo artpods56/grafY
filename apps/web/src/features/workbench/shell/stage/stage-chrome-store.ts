@@ -113,7 +113,11 @@ export interface StageChromeStore {
   getSnapshot(): StageChromeSnapshot;
   publish(next: StageChromePublishInput): void;
   subscribe(listener: () => void): () => void;
-  registerActions(handlers: StageChromeActions): void;
+  /**
+   * Registers the live owner handlers and returns an identity-checked disposer
+   * that restores no-op handlers if no newer registration superseded it.
+   */
+  registerActions(handlers: StageChromeActions): () => void;
   readonly actions: StageChromeActions;
 }
 
@@ -308,6 +312,11 @@ export function createStageChromeStore(
     },
     registerActions: (next) => {
       handlers = next;
+      return () => {
+        if (handlers === next) {
+          handlers = NOOP_ACTIONS;
+        }
+      };
     },
     actions,
   };

@@ -33,14 +33,16 @@ import { isProjectGraphCallSpec } from "../../authoring/project-graphs";
 import type { WorkflowEdge, WorkflowNode } from "../../authoring/types";
 import { createUuid } from "../../authoring/uuid";
 import type { AuthoringCommitResult } from "../../authoring/workbench-authoring-commands";
+import type { CellCanvasHandle } from "../../cell-canvas/CellCanvas";
 import type { CellCardSurfaceData } from "../../cell-canvas/cell-contracts";
+import type { CellCardModel } from "../../cell-canvas/cell-model";
 import type { RoomInstanceState } from "../../collaboration";
 import type { useWorkbenchSyncReducer } from "../../collaboration/useWorkbenchSyncReducer";
 import { DialogBoundary } from "../dialogs/DialogBoundary";
 import { layoutStyles } from "../layout/layout.styles";
 import { noticeTone } from "../notices/notice-model";
 import type { WorkbenchToastManager } from "../notices/NoticeHost";
-import type { PresenceFollow } from "../presence/usePresenceFollow";
+import { usePresenceFollow } from "../presence/usePresenceFollow";
 import { useViewFollow } from "../presence/useViewFollow";
 import { StageObservation } from "../presence/view-session-context";
 import type { LeaveIntent } from "../review/decision-leave-reducer";
@@ -152,7 +154,10 @@ export interface StageSessionOwnerProps {
   readonly selectionInteractionForCard: (
     cardId: string,
   ) => ArtifactViewerInteractionContext | undefined;
-  readonly canvasPresence: PresenceFollow;
+  readonly camera: CellCanvasHandle | null;
+  readonly canvasSectionRef: React.RefObject<HTMLElement | null>;
+  readonly presenceCards: readonly CellCardModel[];
+  readonly switchGraphFromPresence: (graphId: string) => void;
   readonly selectCanvasNodes: (nodeIds: readonly string[]) => void;
   readonly clearCanvasSelection: () => void;
   readonly newStepBeside: UseStartTableReviewInput["newStepBeside"];
@@ -253,7 +258,10 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     recordSavedFreshness,
     surfaces,
     selectionInteractionForCard,
-    canvasPresence,
+    camera,
+    canvasSectionRef,
+    presenceCards,
+    switchGraphFromPresence,
     selectCanvasNodes,
     clearCanvasSelection,
     newStepBeside,
@@ -605,6 +613,16 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     };
   }, [graphTitleName, projectName, reviewOutputTitle]);
 
+  const canvasPresence = usePresenceFollow({
+    store: projectRoom.presenceStore,
+    openGraphId,
+    camera,
+    canvasRef: canvasSectionRef,
+    cards: presenceCards,
+    openGraph: switchGraphFromPresence,
+    visible: !stageOpen,
+  });
+
   const viewFollow = useViewFollow({
     workspaceId,
     projectId,
@@ -827,18 +845,34 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     applySyncModesRef.current = applySyncModes;
   }, [applySyncModes]);
 
+  const boundCardIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const binding of artifactViewers.bindings) {
+      ids.add(binding.sourceViewerId);
+      ids.add(binding.targetViewerId);
+    }
+    return ids;
+  }, [artifactViewers.bindings]);
+
   const selectionInteractionFor = React.useCallback(
     (source: PaneSource, paneId?: string, artifactId?: string | null) => {
       let manual: ArtifactViewerInteractionContext | undefined;
       if (source.kind === "card") {
-        manual = selectionInteractionForCard(source.cardId);
+        // Only cards participating in a manual selection link bridge back into
+        // WorkbenchBody's `useSelectionLinks`; unbound cards stay Stage-local
+        // so row brushing never re-renders the canvas shell.
+        if (boundCardIds.has(source.cardId)) {
+          manual = selectionInteractionForCard(source.cardId);
+        }
       } else if (source.kind === "output") {
         const feed = artifactViewers.edges.find(
           (edge) =>
             edge.source === source.nodeId &&
             edge.data?.sourcePortName === source.port,
         );
-        if (feed) manual = selectionInteractionForCard(feed.target);
+        if (feed && boundCardIds.has(feed.target)) {
+          manual = selectionInteractionForCard(feed.target);
+        }
       }
       if (paneId === undefined) return manual;
       return stageLineage.mergeInteraction(
@@ -849,6 +883,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     },
     [
       artifactViewers.edges,
+      boundCardIds,
       selectionInteractionForCard,
       stageLineage,
       stagePaneGraph,
@@ -1034,6 +1069,12 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     openStageDecisionQueue,
     clearEmptyReview,
   });
+  const requestStartTableReview = React.useCallback(
+    (source: PaneSource, artifact: ArtifactRef) => {
+      decisionLeave.request({ kind: "startTableReview", source, artifact });
+    },
+    [decisionLeave],
+  );
 
   const { secretStatusesRevision, secretStatusesByGraph } =
     useLiveToolCredentials({
@@ -1106,7 +1147,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       decisionLeave.request({ kind: "showStep", nodeId });
     },
     onOpenDecisionQueue: openDecisionQueue,
-    onStartTableReview: startTableReview,
+    onStartTableReview: requestStartTableReview,
     selectionInteractionFor,
     paneSyncFor,
     onSplitBeside: splitBeside,
@@ -1345,6 +1386,9 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         case "openDecisionQueue":
           openDecisionQueueNow(intent.nodeId);
           return;
+        case "startTableReview":
+          startTableReview(intent.source, intent.artifact);
+          return;
         case "openSavedView": {
           const saved = savedViews.find((view) => view.id === intent.viewId);
           if (saved) {
@@ -1406,7 +1450,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
   );
 
   React.useLayoutEffect(() => {
-    store.registerActions({
+    const dispose = store.registerActions({
       requestLeave: decisionLeave.request,
       openStageDefault,
       openReviewAt,
@@ -1444,6 +1488,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       observationFollowing,
       observationLocal,
     });
+    return dispose;
   });
 
   const stageReview =

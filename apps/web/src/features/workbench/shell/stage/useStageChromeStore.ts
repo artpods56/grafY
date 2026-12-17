@@ -11,16 +11,34 @@ import {
 import { parseStageUrl } from "./stage-route";
 
 /**
- * Creates one `StageChromeStore` per Workbench mount, synchronously seeded from
- * the initial Stage URL parameters so deep-linked `?review=`/`?pane=`/`?focus=`
- * URLs render with `stageOpen === true` on the first paint without flashing the
- * canvas (while unresolved `?view=` links wait for `graphReady`, matching
- * `useStageSession`).
+ * Reads the initial Stage URL once on mount and locks the boolean in state so
+ * a narrow wrapper boundary above `React.memo(WorkbenchBody)` can seed the
+ * initial paint without subscribing `WorkbenchBody` to subsequent Next.js
+ * `?item=` / `?pane=` / `?review=` search-parameter churn.
  */
-export function useStageChromeStore(): StageChromeStore {
+export function useInitialStageOpen(): boolean {
   const searchParams = useSearchParams();
+  const [initialStageOpen] = React.useState(
+    () => parseStageUrl(searchParams) !== null,
+  );
+  return initialStageOpen;
+}
+
+/**
+ * Creates one `StageChromeStore` per Workbench mount, synchronously seeded from
+ * `initialStageOpen` so deep-linked `?review=`/`?pane=`/`?focus=` URLs render
+ * with `stageOpen === true` on the first paint without flashing the canvas
+ * (while unresolved `?view=` links wait for `graphReady`, matching
+ * `useStageSession`).
+ *
+ * Intentionally does NOT call `useSearchParams()` so the owner (`WorkbenchBody`)
+ * never subscribes to Next.js URL query updates during Stage navigation.
+ */
+export function useStageChromeStore(
+  initialStageOpen = false,
+): StageChromeStore {
   const [store] = React.useState(() =>
-    createStageChromeStore(parseStageUrl(searchParams) !== null),
+    createStageChromeStore(initialStageOpen),
   );
   return store;
 }

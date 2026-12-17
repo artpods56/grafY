@@ -57,6 +57,15 @@ const EVERY_INTENT: readonly LeaveIntent[] = [
   { kind: "openSources", sources: [{ kind: "flow" }] },
   { kind: "openReview", nodeId: "n2", port: "out" },
   { kind: "openDecisionQueue", nodeId: "n2" },
+  {
+    kind: "startTableReview",
+    source: { kind: "card", cardId: "c1" },
+    artifact: {
+      artifact_id: "art-1",
+      artifact_type: "table.data",
+      schema_version: 1,
+    },
+  },
   { kind: "openSavedView", viewId: "v1", keepsDecisionQueue: false },
   { kind: "resetSavedView", viewId: "v1", keepsDecisionQueue: false },
   { kind: "deleteSavedView", viewId: "v1", isActive: true },

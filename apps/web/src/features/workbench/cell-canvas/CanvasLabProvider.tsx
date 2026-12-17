@@ -110,19 +110,27 @@ export function CanvasLabProvider({
   const reset = React.useCallback(() => {
     if (enabled) replaceLabQuery((query) => query.set("lab", "1"));
   }, [enabled]);
+  // An unrelated query change (the Stage's ?view=, ?review=, ?item=) reruns
+  // this provider through `useSearchParams`; a fresh object then broadcasts
+  // to every consumer, the workbench body first. The value only changes when
+  // something the lab itself reports changes — `setPanelOpen` is a `useState`
+  // setter and stable — so the memo holds the context, and with it the
+  // consumers' renders, across those URL churns.
+  const value = React.useMemo(
+    () => ({
+      enabled,
+      settings,
+      routing,
+      showHelp,
+      change,
+      reset,
+      panelOpen,
+      setPanelOpen,
+    }),
+    [enabled, settings, routing, showHelp, change, reset, panelOpen],
+  );
   return (
-    <CanvasLabContext.Provider
-      value={{
-        enabled,
-        settings,
-        routing,
-        showHelp,
-        change,
-        reset,
-        panelOpen,
-        setPanelOpen,
-      }}
-    >
+    <CanvasLabContext.Provider value={value}>
       {children}
     </CanvasLabContext.Provider>
   );
