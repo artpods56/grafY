@@ -1,6 +1,7 @@
 import pytest
 from grafy_api.services.families import build_application_registry
 from grafy_core.config_ui import validate_config_ui_schema
+from grafy_core.schema_contracts import JSON_SCHEMA
 from grafy_core.table_contracts import TABLE_DATA
 from grafy_plugin_gis.eval_nodes import EvalGeoPointsConfig
 from grafy_plugin_gis.nodes import TableToGeoFeaturesConfig, VectorLayerConfig
@@ -28,6 +29,11 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                 port.name
                 for port in ports.values()
                 if TABLE_DATA.key in port.accepted_types
+            },
+            schema_input_ports={
+                port.name
+                for port in ports.values()
+                if JSON_SCHEMA.key in port.accepted_types
             },
         )
         failures.extend(f"{registration.key}: {error}" for error in errors)

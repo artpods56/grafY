@@ -155,6 +155,34 @@ def test_field_ui_rejects_bad_column_picker_arguments() -> None:
         field_ui(column_from_port="items", column_types=("string",))
 
 
+def test_field_ui_emits_a_schema_field_hint() -> None:
+    assert field_ui(
+        schema_field_from_port="json_schema", schema_field_kind="array"
+    ) == {"x-grafy-schema-field-from-port": {"port": "json_schema", "kind": "array"}}
+    assert field_ui(
+        schema_field_from_port="json_schema", schema_field_kind="repeatable"
+    ) == {
+        "x-grafy-schema-field-from-port": {
+            "port": "json_schema",
+            "kind": "repeatable",
+        }
+    }
+
+
+def test_field_ui_rejects_bad_schema_field_arguments() -> None:
+    with pytest.raises(ValueError, match="schema_field_kind requires"):
+        field_ui(schema_field_kind="array")
+    with pytest.raises(ValueError, match="port must be a non-empty string"):
+        field_ui(schema_field_from_port=" ", schema_field_kind="array")
+    with pytest.raises(ValueError, match="unknown kind None"):
+        field_ui(schema_field_from_port="json_schema")
+    with pytest.raises(ValueError, match="unknown kind 'object'"):
+        field_ui(
+            schema_field_from_port="json_schema",
+            schema_field_kind=cast(Literal["array", "repeatable"], "object"),
+        )
+
+
 @pytest.mark.parametrize(
     ("key", "value", "error"),
     [
@@ -269,6 +297,97 @@ def test_column_picker_port_must_accept_a_table() -> None:
         table_input_ports=("table",),
     ) == [
         "$.column: x-grafy-column-from-port: port 'file' does not accept table.data@1"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("hint", "error"),
+    [
+        (True, "expected an object with a port and a kind"),
+        ({}, "expected an object with a port and a kind"),
+        ({"port": "json_schema"}, "expected an object with a port and a kind"),
+        (
+            {"port": "json_schema", "kind": "array", "valueTypes": ["text"]},
+            "expected an object with a port and a kind",
+        ),
+        ({"port": " ", "kind": "array"}, "port must be a non-empty string"),
+        ({"port": "wrong", "kind": "array"}, "unknown input port 'wrong'"),
+        ({"port": "json_schema", "kind": "object"}, "unknown kind 'object'"),
+        ({"port": "json_schema", "kind": 1}, "unknown kind 1"),
+    ],
+)
+def test_schema_reports_bad_schema_field_hint(hint: JsonValue, error: str) -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "explode_field": {
+                "type": "string",
+                "x-grafy-schema-field-from-port": hint,
+            }
+        },
+    }
+    assert validate_config_ui_schema(schema, input_ports=("json_schema",)) == [
+        f"$.explode_field: x-grafy-schema-field-from-port: {error}"
+    ]
+
+
+def test_schema_field_port_must_accept_an_answer_format() -> None:
+    class Config(BaseModel):
+        explode_field: str = Field(
+            json_schema_extra=field_ui(
+                schema_field_from_port="table", schema_field_kind="array"
+            )
+        )
+        repeat_fields: list[str] = Field(
+            default_factory=list,
+            json_schema_extra=field_ui(
+                schema_field_from_port="json_schema", schema_field_kind="repeatable"
+            ),
+        )
+
+    schema = Config.model_json_schema()
+    assert validate_config_ui_schema(schema, input_ports=("table", "json_schema")) == []
+    assert validate_config_ui_schema(
+        schema,
+        input_ports=("table", "json_schema"),
+        schema_input_ports=("json_schema",),
+    ) == [
+        "$.explode_field: x-grafy-schema-field-from-port: "
+        "port 'table' does not accept json.schema@1"
+    ]
+
+
+def test_schema_field_kind_must_fit_the_field_type() -> None:
+    class NamesOnAString(BaseModel):
+        repeat_fields: str = Field(
+            json_schema_extra=field_ui(
+                schema_field_from_port="json_schema", schema_field_kind="repeatable"
+            )
+        )
+
+    class OneListOnAnArray(BaseModel):
+        explode_field: list[str] = Field(
+            default_factory=list,
+            json_schema_extra=field_ui(
+                schema_field_from_port="json_schema", schema_field_kind="array"
+            ),
+        )
+
+    assert validate_config_ui_schema(
+        NamesOnAString.model_json_schema(),
+        input_ports=("json_schema",),
+        schema_input_ports=("json_schema",),
+    ) == [
+        "$.repeat_fields: x-grafy-schema-field-from-port: "
+        "kind 'repeatable' requires an array of strings"
+    ]
+    assert validate_config_ui_schema(
+        OneListOnAnArray.model_json_schema(),
+        input_ports=("json_schema",),
+        schema_input_ports=("json_schema",),
+    ) == [
+        "$.explode_field: x-grafy-schema-field-from-port: "
+        "kind 'array' requires a string field"
     ]
 
 

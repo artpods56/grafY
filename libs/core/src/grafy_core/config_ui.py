@@ -18,6 +18,7 @@ WidgetKind = Literal[
     "one-based-integer",
     "schema-fields",
 ]
+SchemaFieldKind = Literal["array", "repeatable"]
 
 _FLAG_KEYS = (
     "x-grafy-advanced",
@@ -28,6 +29,8 @@ _FLAG_KEYS = (
 _WIDGETS: tuple[str, ...] = get_args(WidgetKind)
 _ARTIFACT_TYPE_KEY = re.compile(r"[^@\s]+@[1-9][0-9]*")
 _COLUMN_FROM_PORT = "x-grafy-column-from-port"
+_SCHEMA_FIELD_FROM_PORT = "x-grafy-schema-field-from-port"
+_SCHEMA_FIELD_KINDS: frozenset[str] = frozenset(get_args(SchemaFieldKind))
 _TABLE_VALUE_TYPES: frozenset[str] = frozenset(
     value_type.value for value_type in TableValueType
 )
@@ -103,6 +106,8 @@ def field_ui(
     visible_when: Mapping[str, JsonValue] | None = None,
     column_from_port: str | None = None,
     column_types: Sequence[str] | None = None,
+    schema_field_from_port: str | None = None,
+    schema_field_kind: SchemaFieldKind | None = None,
 ) -> dict[str, JsonValue]:
     """Build schema extensions for a Pydantic field."""
     extra: dict[str, JsonValue] = {}
@@ -137,6 +142,15 @@ def field_ui(
         extra[_COLUMN_FROM_PORT] = _column_from_port_hint(
             column_from_port, column_types
         )
+    if schema_field_kind is not None and schema_field_from_port is None:
+        raise ValueError(
+            f"{_SCHEMA_FIELD_FROM_PORT} schema_field_kind requires "
+            "schema_field_from_port"
+        )
+    if schema_field_from_port is not None:
+        extra[_SCHEMA_FIELD_FROM_PORT] = _schema_field_from_port_hint(
+            schema_field_from_port, schema_field_kind
+        )
     return extra
 
 
@@ -166,6 +180,16 @@ def _column_from_port_hint(
             value_types.append(name)
     hint["valueTypes"] = value_types
     return hint
+
+
+def _schema_field_from_port_hint(port: str, kind: object) -> dict[str, JsonValue]:
+    """Build the hint that names one list, or several non-list fields, on a format."""
+
+    if not _nonempty_string(port):
+        raise ValueError(f"{_SCHEMA_FIELD_FROM_PORT} port must be a non-empty string")
+    if not isinstance(kind, str) or kind not in _SCHEMA_FIELD_KINDS:
+        raise ValueError(f"{_SCHEMA_FIELD_FROM_PORT} unknown kind {kind!r}")
+    return {"port": port, "kind": kind}
 
 
 def _is_boolean(value: object) -> bool:
@@ -336,11 +360,13 @@ def validate_config_ui_schema(
     *,
     input_ports: Collection[str],
     table_input_ports: Collection[str] | None = None,
+    schema_input_ports: Collection[str] | None = None,
 ) -> list[str]:
     """Check UI hints and their field and port references in a Pydantic schema.
 
     ``table_input_ports`` narrows which of ``input_ports`` accept a table; when
-    given, a column picker must name one of them.
+    given, a column picker must name one of them. ``schema_input_ports`` does
+    the same for an answer format (`json.schema@1`).
     """
     definitions = _mapping(schema.get("$defs"))
     visited_definitions: set[str] = set()
@@ -398,6 +424,8 @@ def validate_config_ui_schema(
                         field=field,
                         input_ports=input_ports,
                         table_input_ports=table_input_ports,
+                        schema_input_ports=schema_input_ports,
+                        layers=layers,
                     )
                     if key == "x-grafy-enum-labels" and error is None:
                         unknown = _mapping(value).keys() - enum_keys(
@@ -464,6 +492,8 @@ def _extension_error(
     field: str | None,
     input_ports: Collection[str],
     table_input_ports: Collection[str] | None = None,
+    schema_input_ports: Collection[str] | None = None,
+    layers: Sequence[Mapping[str, object]] = (),
 ) -> str | None:
     if key in _FLAG_KEYS:
         return None if isinstance(value, bool) else "expected a boolean"
@@ -483,6 +513,13 @@ def _extension_error(
         case "x-grafy-column-from-port":
             return _column_from_port_error(
                 value, input_ports=input_ports, table_input_ports=table_input_ports
+            )
+        case "x-grafy-schema-field-from-port":
+            return _schema_field_from_port_error(
+                value,
+                input_ports=input_ports,
+                schema_input_ports=schema_input_ports,
+                layers=layers,
             )
         case _:
             return "unknown extension"
@@ -512,3 +549,47 @@ def _column_from_port_error(
     if not all(_is_table_value_type(item) for item in value_types):
         return "valueTypes must be table value types"
     return None
+
+
+def _schema_field_from_port_error(
+    value: object,
+    *,
+    input_ports: Collection[str],
+    schema_input_ports: Collection[str] | None,
+    layers: Sequence[Mapping[str, object]],
+) -> str | None:
+    hint = _mapping(value)
+    if "port" not in hint or "kind" not in hint or hint.keys() - {"port", "kind"}:
+        return "expected an object with a port and a kind"
+    port = hint["port"]
+    if not _nonempty_string(port):
+        return "port must be a non-empty string"
+    if port not in input_ports:
+        return f"unknown input port {port!r}"
+    if schema_input_ports is not None and port not in schema_input_ports:
+        return f"port {port!r} does not accept json.schema@1"
+    kind = hint["kind"]
+    if not isinstance(kind, str) or kind not in _SCHEMA_FIELD_KINDS:
+        return f"unknown kind {kind!r}"
+    return _schema_field_type_error(layers, kind)
+
+
+def _schema_field_type_error(
+    layers: Sequence[Mapping[str, object]], kind: str
+) -> str | None:
+    declared: list[str] = []
+    items_type: str | None = None
+    for layer in layers:
+        raw_type = layer.get("type")
+        if isinstance(raw_type, str) and raw_type not in declared:
+            declared.append(raw_type)
+        item_type = _mapping(layer.get("items")).get("type")
+        if isinstance(item_type, str):
+            items_type = item_type
+    if kind == "array":
+        if declared == ["string"]:
+            return None
+        return "kind 'array' requires a string field"
+    if declared == ["array"] and items_type == "string":
+        return None
+    return "kind 'repeatable' requires an array of strings"
