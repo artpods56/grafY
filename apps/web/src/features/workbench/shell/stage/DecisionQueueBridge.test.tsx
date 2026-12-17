@@ -633,19 +633,22 @@ describe("DecisionQueueBridge (unified TableArtifactRenderer)", () => {
     ).toBe("Save");
   });
 
-  it("reports unsaved decisions to the frame, and none once it closes", async () => {
+  it("reports unsaved decisions to the frame without cleanup-0 noise, and clears on unmount", async () => {
     mockArtifacts();
     const { container, onUnsavedCountChange, unmount } = mount();
     await settle(() => tableRows(container).length === 2);
-    expect(onUnsavedCountChange).toHaveBeenLastCalledWith(0);
+    expect(onUnsavedCountChange).toHaveBeenLastCalledWith(0, "live");
 
+    onUnsavedCountChange.mockClear();
     await press(window, { key: "x" });
     await settle(() => tableRows(container).length === 1);
-    expect(onUnsavedCountChange).toHaveBeenLastCalledWith(1);
+    expect(onUnsavedCountChange).toHaveBeenCalledWith(1, "live");
+    expect(onUnsavedCountChange).not.toHaveBeenCalledWith(0, "live");
+    expect(onUnsavedCountChange).not.toHaveBeenCalledWith(0, "cleanup");
 
     unmount();
     roots.splice(roots.length - 1, 1);
-    expect(onUnsavedCountChange).toHaveBeenLastCalledWith(0);
+    expect(onUnsavedCountChange).toHaveBeenLastCalledWith(0, "cleanup");
   });
 
   it("approves the row in hand with X and moves to the next", async () => {

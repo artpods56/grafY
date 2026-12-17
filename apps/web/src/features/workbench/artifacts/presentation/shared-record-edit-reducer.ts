@@ -160,6 +160,8 @@ export interface SharedEditState {
   readonly baseArtifactId: string | null;
   readonly committed: Readonly<Record<string, RecordDecision>>;
   readonly drafts: Readonly<Record<string, RecordDraft>>;
+  /** Keys deleted locally from `committed`, pending Save. */
+  readonly deletions?: Readonly<Record<string, true>>;
   readonly activeKey: string | null;
   readonly conflict: SharedEditConflict | null;
   readonly saving: boolean;
@@ -265,6 +267,7 @@ export const INITIAL_SHARED_EDIT_STATE: SharedEditState = {
   baseArtifactId: null,
   committed: {},
   drafts: {},
+  deletions: {},
   activeKey: null,
   conflict: null,
   saving: false,
@@ -489,15 +492,23 @@ export function effectiveDecisionForKey(
   state: SharedEditState,
   key: string,
 ): RecordDecision | null {
+  if (state.deletions?.[key]) return null;
   const draft = state.drafts[key];
   if (draft) return toDecision(draft, state.committed[key]);
   return state.committed[key] ?? null;
 }
 
 export function dirtyDecisionKeys(state: SharedEditState): string[] {
-  return Object.keys(state.drafts)
-    .filter((key) => state.drafts[key]?.dirty === true)
-    .sort(compareText);
+  const keys = new Set<string>();
+  for (const key of Object.keys(state.drafts)) {
+    if (state.drafts[key]?.dirty === true) keys.add(key);
+  }
+  if (state.deletions) {
+    for (const key of Object.keys(state.deletions)) {
+      if (state.deletions[key] && state.committed[key]) keys.add(key);
+    }
+  }
+  return [...keys].sort(compareText);
 }
 
 function copyOverrides(
@@ -519,7 +530,7 @@ function seedDraft(
       fieldOverrides: copyOverrides(draft.fieldOverrides),
       basedOnHash,
     };
-  const committed = state.committed[key];
+  const committed = state.deletions?.[key] ? undefined : state.committed[key];
   if (committed) {
     return {
       key,
@@ -562,13 +573,25 @@ function withDraft(
   draft: RecordDraft,
 ): SharedEditState {
   const current = state.drafts[draft.key];
+  const hadDeletion = Boolean(state.deletions?.[draft.key]);
+  const nextDeletions = hadDeletion
+    ? withoutKey(state.deletions!, draft.key)
+    : state.deletions;
   const next = { ...draft, dirty: true };
   if (sameReview(next, state.committed[draft.key])) {
-    if (!current) return state;
-    return { ...state, drafts: withoutKey(state.drafts, draft.key) };
+    if (!current && !hadDeletion) return state;
+    return {
+      ...state,
+      drafts: current ? withoutKey(state.drafts, draft.key) : state.drafts,
+      deletions: nextDeletions,
+    };
   }
-  if (current && sameDraft(current, next)) return state;
-  return { ...state, drafts: { ...state.drafts, [draft.key]: next } };
+  if (current && !hadDeletion && sameDraft(current, next)) return state;
+  return {
+    ...state,
+    drafts: { ...state.drafts, [draft.key]: next },
+    deletions: nextDeletions,
+  };
 }
 
 function withoutKey<T>(
@@ -602,6 +625,7 @@ function hydrateRemote(
   if (action.artifactId === state.baseArtifactId) return state;
 
   const drafts: Record<string, RecordDraft> = {};
+  const deletions: Record<string, true> = {};
   let conflict: SharedEditConflict | null = null;
   for (const key of Object.keys(state.drafts).sort(compareText)) {
     const draft = state.drafts[key];
@@ -618,12 +642,27 @@ function hydrateRemote(
       conflict = { key, theirs: incoming };
     }
   }
+  if (state.deletions) {
+    for (const key of Object.keys(state.deletions).sort(compareText)) {
+      if (!state.deletions[key]) continue;
+      const previous = state.committed[key];
+      const incoming = action.decisions[key];
+      if (!incoming) continue;
+      deletions[key] = true;
+      if (!sameDecision(previous, incoming)) {
+        if (key === state.activeKey || conflict === null) {
+          conflict = { key, theirs: incoming };
+        }
+      }
+    }
+  }
 
   return {
     ...state,
     baseArtifactId: action.artifactId,
     committed: { ...action.decisions },
     drafts,
+    deletions,
     conflict,
   };
 }
@@ -636,7 +675,9 @@ function persistedDecisions(
   const merged: Record<string, RecordDecision> = {};
   for (const key of Object.keys(state.committed).sort(compareText)) {
     const decision = state.committed[key];
-    if (decision) merged[key] = decision;
+    if (!decision) continue;
+    if (state.deletions?.[key] && (!selected || selected.has(key))) continue;
+    merged[key] = decision;
   }
   for (const key of Object.keys(state.drafts).sort(compareText)) {
     const draft = state.drafts[key];
@@ -946,6 +987,9 @@ function takeTheirs(state: SharedEditState): SharedEditState {
     ...state,
     conflict: null,
     drafts: withoutKey(state.drafts, conflict.key),
+    deletions: state.deletions
+      ? withoutKey(state.deletions, conflict.key)
+      : state.deletions,
   };
 }
 
@@ -1040,31 +1084,44 @@ export function reduceSharedEdit(
         dirty: true,
       });
     case "revert_decision": {
-      if (!state.drafts[action.key] && !state.committed[action.key])
-        return state;
+      const hasDraft = Boolean(state.drafts[action.key]);
+      const hasCommitted = Boolean(state.committed[action.key]);
+      const alreadyDeleted = Boolean(state.deletions?.[action.key]);
+      if (!hasDraft && (!hasCommitted || alreadyDeleted)) return state;
       return {
         ...state,
-        drafts: withoutKey(state.drafts, action.key),
-        committed: withoutKey(state.committed, action.key),
+        drafts: hasDraft ? withoutKey(state.drafts, action.key) : state.drafts,
+        deletions: hasCommitted
+          ? { ...state.deletions, [action.key]: true }
+          : state.deletions,
         conflict: clearConflict(state, action.key),
       };
     }
     case "discard_draft":
-      if (!state.drafts[action.key]) return state;
+      if (!state.drafts[action.key] && !state.deletions?.[action.key]) {
+        return state;
+      }
       return {
         ...state,
         drafts: withoutKey(state.drafts, action.key),
+        deletions: state.deletions
+          ? withoutKey(state.deletions, action.key)
+          : state.deletions,
         conflict: clearConflict(state, action.key),
       };
     case "prune_orphans": {
       const live = new Set(action.liveKeys);
       const drafts: Record<string, RecordDraft> = {};
-      const committed: Record<string, RecordDecision> = {};
+      const deletions: Record<string, true> = { ...state.deletions };
+      let addedDeletion = false;
       for (const [key, draft] of Object.entries(state.drafts)) {
         if (live.has(key)) drafts[key] = draft;
       }
-      for (const [key, decision] of Object.entries(state.committed)) {
-        if (live.has(key)) committed[key] = decision;
+      for (const key of Object.keys(state.committed)) {
+        if (!live.has(key) && !deletions[key]) {
+          deletions[key] = true;
+          addedDeletion = true;
+        }
       }
       const activeKey =
         state.activeKey !== null && live.has(state.activeKey)
@@ -1076,11 +1133,11 @@ export function reduceSharedEdit(
         activeKey === state.activeKey &&
         conflict === state.conflict &&
         Object.keys(drafts).length === Object.keys(state.drafts).length &&
-        Object.keys(committed).length === Object.keys(state.committed).length
+        !addedDeletion
       ) {
         return state;
       }
-      return { ...state, drafts, committed, activeKey, conflict };
+      return { ...state, drafts, deletions, activeKey, conflict };
     }
     case "accept_new_data_keep_decision": {
       const current = effectiveDecisionForKey(state, action.key);
@@ -1116,11 +1173,25 @@ export function reduceSharedEdit(
         if (saved && sameReview(draft, saved)) continue;
         drafts[key] = draft;
       }
+      const deletions: Record<string, true> = {};
+      if (state.deletions) {
+        for (const key of Object.keys(state.deletions)) {
+          if (state.deletions[key] && action.saved[key]) {
+            deletions[key] = true;
+          }
+        }
+      }
       let conflict = state.conflict;
       if (conflict) {
         const draft = drafts[conflict.key];
+        const deleting = Boolean(deletions[conflict.key]);
         const saved = action.saved[conflict.key];
-        if (!draft || !saved || sameReview(draft, saved)) conflict = null;
+        if (
+          (!draft && !deleting) ||
+          !saved ||
+          (draft && sameReview(draft, saved))
+        )
+          conflict = null;
         else conflict = { key: conflict.key, theirs: saved };
       }
       return {
@@ -1128,6 +1199,7 @@ export function reduceSharedEdit(
         baseArtifactId: action.artifactId,
         committed: { ...action.saved },
         drafts,
+        deletions,
         saving: false,
         saveError: null,
         conflict,

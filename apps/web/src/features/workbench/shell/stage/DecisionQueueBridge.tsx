@@ -205,6 +205,9 @@ const s = stylex.create({
   relatedToggleTitle: { fontWeight: 600 },
 });
 
+/** Why `onUnsavedCountChange` fired: a live edit/save, or unmount cleanup. */
+export type UnsavedCountChangeReason = "live" | "cleanup";
+
 export interface DecisionQueueBridgeProps {
   readonly stageView: StageView;
   /** The phone frame: controls collapse to compact touch targets. */
@@ -275,9 +278,13 @@ export interface DecisionQueueBridgeProps {
   /**
    * How many decisions are made but not saved; zero once the review closes.
    * They live only in this review, so the frame counts them and asks before
-   * anything takes the review off the Stage.
+   * anything takes the review off the Stage. `reason` distinguishes live edits
+   * from unmount cleanup so cleanup never dismisses an open leave prompt.
    */
-  readonly onUnsavedCountChange?: (count: number) => void;
+  readonly onUnsavedCountChange?: (
+    count: number,
+    reason?: UnsavedCountChangeReason,
+  ) => void;
   readonly onToggleMaximize: (paneId: string) => void;
   readonly onActivatePane: (paneId: string) => void;
   readonly onResizeSplit: (splitId: string, ratio: number) => void;
@@ -963,11 +970,21 @@ export function DecisionQueueBridge({
     [activeItem?.key, selectKey],
   );
 
+  const onUnsavedCountChangeRef = React.useRef(onUnsavedCountChange);
+  React.useLayoutEffect(() => {
+    onUnsavedCountChangeRef.current = onUnsavedCountChange;
+  });
+
   React.useEffect(() => {
-    if (!onUnsavedCountChange) return;
-    onUnsavedCountChange(dirtyCount);
-    return () => onUnsavedCountChange(0);
-  }, [dirtyCount, onUnsavedCountChange]);
+    onUnsavedCountChangeRef.current?.(dirtyCount, "live");
+  }, [dirtyCount]);
+
+  React.useEffect(
+    () => () => {
+      onUnsavedCountChangeRef.current?.(0, "cleanup");
+    },
+    [],
+  );
 
   const hasActiveItem = activeItem !== null;
   React.useEffect(() => {
