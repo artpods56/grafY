@@ -16,6 +16,8 @@ from grafy_api.runs.node_runner import NodeComputationRunnerFactory
 from grafy_core.artifact_contracts import (
     BOOLEAN_VALUE,
     INTEGER_VALUE,
+    MARKDOWN,
+    MarkdownValue,
     NUMBER_VALUE,
     TEXT_VALUE,
 )
@@ -67,6 +69,7 @@ SETTINGS.register_artifact_type_dependency(TEXT_VALUE)
 SETTINGS.register_artifact_type_dependency(INTEGER_VALUE)
 SETTINGS.register_artifact_type_dependency(NUMBER_VALUE)
 SETTINGS.register_artifact_type_dependency(BOOLEAN_VALUE)
+SETTINGS.register_artifact_type_dependency(MARKDOWN)
 
 
 class NoInput(NodeInput):
@@ -106,6 +109,31 @@ class GreetNode(Node[GreetConfig, NoInput, TextOutput]):
 
 class WordConfig(NodeConfig):
     word: StrictStr = "word"
+
+
+class MarkdownPinConfig(NodeConfig):
+    markdown: StrictStr = "# note"
+
+
+class MarkdownOutput(NodeOutput):
+    markdown: MarkdownValue
+
+
+@SETTINGS.node(operator_id="test.markdown_pin", version=1, title="Pinned markdown")
+@final
+class MarkdownPinNode(Node[MarkdownPinConfig, NoInput, MarkdownOutput]):
+    """Hold Markdown for a later step."""
+
+    @override
+    async def run(
+        self,
+        context: NodeExecutionContext,
+        config: MarkdownPinConfig,
+        inputs: NoInput,
+        /,
+    ) -> MarkdownOutput:
+        del context, inputs
+        return MarkdownOutput(markdown=MarkdownValue(markdown=config.markdown))
 
 
 @SETTINGS.node(operator_id="test.word", version=1, title="Word")
@@ -406,6 +434,50 @@ async def test_a_converted_origin_sets_a_text_setting(harness: Harness) -> None:
     outputs = await harness.compute(graph, "greet")
 
     assert await harness.text_of(outputs["text"]) == "42*1.0"
+
+
+async def test_a_markdown_origin_sets_a_text_setting_to_its_source(
+    harness: Harness,
+) -> None:
+    note = await harness.write(MARKDOWN.key, MarkdownValue(markdown=" héllo \n"))
+    graph = _expand(
+        _node("greet", "test.greet"),
+        origins=(
+            _origin(
+                "greet",
+                "config.greeting",
+                note,
+                conversions=("builtin.text.markdown_to_text",),
+            ),
+        ),
+    )
+
+    outputs = await harness.compute(graph, "greet")
+
+    assert await harness.text_of(outputs["text"]) == " héllo \n*1.0"
+
+
+async def test_a_markdown_wire_converted_to_text_sets_a_setting(
+    harness: Harness,
+) -> None:
+    graph = _expand(
+        _node("note", "test.markdown_pin", {"markdown": " héllo \n"}),
+        _node("greet", "test.greet"),
+        edges=(
+            _edge(
+                "note",
+                "markdown",
+                "greet",
+                "config.greeting",
+                conversions=("builtin.text.markdown_to_text",),
+            ),
+        ),
+    )
+    _ = await harness.compute_and_store(graph, "note")
+
+    outputs = await harness.compute(graph, "greet", upstream=("note",))
+
+    assert await harness.text_of(outputs["text"]) == " héllo \n*1.0"
 
 
 async def test_an_integer_origin_widens_into_a_number_setting(

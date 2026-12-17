@@ -540,6 +540,98 @@ describe("conversion route discovery", () => {
   });
 });
 
+describe("conversion routes that repeat a projection", () => {
+  const markdownField: FieldProjection = {
+    path: ["markdown"],
+    target_artifact_type: { id: "scalar.text", schema_version: 1 },
+    title: "Markdown",
+  };
+  const markdownToText = conversion(
+    "builtin.text.markdown_to_text",
+    "text.markdown",
+    "scalar.text",
+  );
+  const markdownTypes = [
+    artifactType("text.markdown", [markdownField]),
+    artifactType("scalar.text"),
+  ];
+
+  it("routes a markdown output to a text input through the projection alone", () => {
+    expect(
+      connectionRoutesForPorts(
+        sourcePort("text.markdown"),
+        targetPort("scalar.text"),
+        markdownTypes,
+        [markdownToText],
+      ),
+    ).toEqual([
+      { kind: "projection", projection: markdownField, conversionPath: [] },
+    ]);
+  });
+
+  it("gives a generic input one markdown-to-text choice, the projection", () => {
+    const genericTarget: PortMeta = {
+      portName: "value",
+      shape: "one",
+      direction: "input",
+      artifactTypeVariable: "T",
+    };
+
+    expect(
+      connectionRoutesForPorts(
+        sourcePort("text.markdown"),
+        genericTarget,
+        markdownTypes,
+        [markdownToText],
+      ).map((route) => route.kind),
+    ).toEqual(["exact", "projection"]);
+  });
+
+  it("keeps one chained route when a conversion follows the projected type", () => {
+    const textToNumber = conversion(
+      "text-to-number",
+      "scalar.text",
+      "scalar.number",
+    );
+
+    const routes = connectionRoutesForPorts(
+      sourcePort("text.markdown"),
+      targetPort("scalar.number"),
+      [...markdownTypes, artifactType("scalar.number")],
+      [markdownToText, textToNumber],
+    );
+
+    expect(routes.map((route) => route.kind)).toEqual([
+      "projection-conversion",
+    ]);
+    expect(routes[0]?.conversionPath.map((step) => step.key.id)).toEqual([
+      "text-to-number",
+    ]);
+  });
+
+  it("leaves a conversion whose target is not a projection target in place", () => {
+    const numberField: FieldProjection = {
+      path: ["count"],
+      target_artifact_type: { id: "scalar.integer", schema_version: 1 },
+      title: "Count",
+    };
+    const recordToText = conversion(
+      "record-to-text",
+      "record.with.number",
+      "scalar.text",
+    );
+
+    expect(
+      connectionRoutesForPorts(
+        sourcePort("record.with.number"),
+        targetPort("scalar.text"),
+        [artifactType("record.with.number", [numberField])],
+        [recordToText],
+      ),
+    ).toEqual([{ kind: "conversion", conversionPath: [recordToText] }]);
+  });
+});
+
 describe("multi-type input ports", () => {
   const multiTypeTarget: PortMeta = {
     portName: "file",

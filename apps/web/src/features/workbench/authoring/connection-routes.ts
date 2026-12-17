@@ -285,6 +285,68 @@ function connectionRoute(
     : { kind: "exact", conversionPath, ...binding };
 }
 
+/**
+ * Identity of the choice a route hands the person: the artifact type the
+ * route's first step delivers, the conversion steps after it, and the type
+ * binding it carries. Two routes with one identity deliver one value.
+ */
+function equivalentRouteKey(
+  firstStepTarget: ArtifactTypeKey,
+  remainingSteps: readonly ArtifactConversionSpec[],
+  route: ConnectionRoute,
+): string {
+  const steps = remainingSteps
+    .map((step) => `${step.key.id}@${step.key.version}`)
+    .join(",");
+  const binding = route.artifactTypeBinding;
+  const bindingKey = binding
+    ? `${binding.endpoint}:${binding.variable}:${artifactTypeKey(binding.artifactType)}`
+    : "";
+  return `${artifactTypeKey(firstStepTarget)}|${steps}|${bindingKey}`;
+}
+
+/**
+ * A whole-artifact conversion that delivers the artifact type a plain field
+ * projection of the same source delivers is the same choice twice, and the
+ * person must not pick between them. Saved graphs store the projection, so
+ * the projection route stays and the conversion route is left out. The only
+ * such pair today is `text.markdown@1`'s `markdown` field and
+ * `builtin.text.markdown_to_text`; the remaining conversion steps must match
+ * too, so a route delivering another type through that conversion survives.
+ */
+function withoutProjectedConversionRoutes(
+  routes: readonly ConnectionRoute[],
+): ConnectionRoute[] {
+  const projected = new Set<string>();
+  for (const route of routes) {
+    if (route.kind === "projection" || route.kind === "projection-conversion") {
+      projected.add(
+        equivalentRouteKey(
+          route.projection.target_artifact_type,
+          route.conversionPath,
+          route,
+        ),
+      );
+    }
+  }
+  return routes.filter((route) => {
+    if (route.kind !== "conversion" || route.conversionPath.length === 0) {
+      return true;
+    }
+    const [firstStep, ...remainingSteps] = route.conversionPath;
+    return (
+      !firstStep ||
+      !projected.has(
+        equivalentRouteKey(
+          firstStep.target_artifact_type,
+          remainingSteps,
+          route,
+        ),
+      )
+    );
+  });
+}
+
 function sortedConversionTargetTypes(
   conversions: readonly ArtifactConversionSpec[],
 ): ArtifactTypeKey[] {
@@ -411,7 +473,7 @@ export function connectionRoutesForPorts(
       }
       routes.push(...projectionRoutes);
     }
-    return routes;
+    return withoutProjectedConversionRoutes(routes);
   }
   if (!sourceArtifactType || !targetArtifactType) return [];
 
@@ -464,7 +526,7 @@ export function connectionRoutesForPorts(
     routes.push(...projectionRoutes);
   }
 
-  return routes;
+  return withoutProjectedConversionRoutes(routes);
 }
 
 /** Replay one exact persisted selection without replacing it with a shorter path. */
