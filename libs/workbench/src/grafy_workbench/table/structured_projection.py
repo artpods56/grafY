@@ -1,7 +1,7 @@
 """Column types, ids, and cell values shared by structured tables."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 from typing import Final, cast
 
@@ -197,17 +197,9 @@ def _is_mixed(value: object) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class ProjectedColumn:
+    """One table column and where its value sits in the object or the list item."""
+
     id: str
-    title: str
-    value_type: TableValueType
-    path: tuple[str, ...]
-    at_item: bool
-
-
-@dataclass(frozen=True, slots=True)
-class _Leaf:
-    preferred_id: str
-    title: str
     value_type: TableValueType
     path: tuple[str, ...]
     at_item: bool
@@ -229,7 +221,7 @@ def compile_projection(
             flatten_records=flatten_records,
         )
         _reject_shared_ids(leaves)
-        return tuple(_projected(leaf, leaf.preferred_id) for leaf in leaves)
+        return tuple(leaves)
     array_schema = properties.get(explode_field)
     if array_schema is None or not _is_array_schema(array_schema):
         raise UserFacingNodeError(
@@ -239,17 +231,13 @@ def compile_projection(
     items = _item_leaves(array_schema, explode_field, flatten_records)
     _reject_shared_ids(repeated)
     _reject_shared_ids(items)
-    taken: set[str] = set()
-    for leaf in items:
-        taken.add(leaf.preferred_id)
+    taken = {column.id for column in items}
     columns: list[ProjectedColumn] = []
-    for leaf in repeated:
-        column_id = fresh_id(leaf.preferred_id, taken)
+    for column in repeated:
+        column_id = fresh_id(column.id, taken)
         taken.add(column_id)
-        columns.append(_projected(leaf, column_id))
-    for leaf in items:
-        columns.append(_projected(leaf, leaf.preferred_id))
-    return tuple(columns)
+        columns.append(replace(column, id=column_id))
+    return (*columns, *items)
 
 
 def project_rows(
@@ -260,13 +248,13 @@ def project_rows(
     keep_empty_rows: bool,
 ) -> list[dict[str, TableValue]]:
     if explode_field == "":
-        return [_row(data, None, columns, fill_items=False)]
+        return [_row(data, None, columns)]
     items = _list_items(data, explode_field)
     if len(items) == 0:
         if not keep_empty_rows:
             return []
-        return [_row(data, None, columns, fill_items=False)]
-    return [_row(data, item, columns, fill_items=True) for item in items]
+        return [_row(data, None, columns)]
+    return [_row(data, item, columns) for item in items]
 
 
 def _declared_properties(schema_def: Mapping[str, object]) -> dict[str, object]:
@@ -296,8 +284,8 @@ def _object_leaves(
     *,
     at_item: bool,
     flatten_records: bool,
-) -> list[_Leaf]:
-    leaves: list[_Leaf] = []
+) -> list[ProjectedColumn]:
+    leaves: list[ProjectedColumn] = []
     for name, field_schema in properties.items():
         leaves.extend(
             _field_leaves(
@@ -318,7 +306,7 @@ def _field_leaves(
     *,
     at_item: bool,
     flatten_records: bool,
-) -> list[_Leaf]:
+) -> list[ProjectedColumn]:
     path = prefix + (name,)
     record = _record_properties(field_schema) if flatten_records else None
     if record is not None:
@@ -329,14 +317,11 @@ def _field_leaves(
             flatten_records=True,
         )
     _check_column_id(name, role="Column")
-    preferred_id = ".".join(path)
-    if preferred_id != name:
-        _check_column_id(preferred_id, role="Column")
-    title = name if len(path) == 1 else preferred_id
+    column_id = ".".join(path)
+    _check_column_id(column_id, role="Column")
     return [
-        _Leaf(
-            preferred_id=preferred_id,
-            title=title,
+        ProjectedColumn(
+            id=column_id,
             value_type=_table_type(field_schema),
             path=path,
             at_item=at_item,
@@ -348,7 +333,7 @@ def _repeated_leaves(
     properties: Mapping[str, object],
     repeat_fields: Sequence[str],
     flatten_records: bool,
-) -> list[_Leaf]:
+) -> list[ProjectedColumn]:
     seen: set[str] = set()
     for name in repeat_fields:
         if name in seen:
@@ -360,7 +345,7 @@ def _repeated_leaves(
             raise UserFacingNodeError(
                 f"{name!r} is a list, so it cannot be repeated on every row."
             )
-    leaves: list[_Leaf] = []
+    leaves: list[ProjectedColumn] = []
     for name, field_schema in properties.items():
         if name not in seen:
             continue
@@ -380,7 +365,7 @@ def _item_leaves(
     array_schema: object,
     explode_field: str,
     flatten_records: bool,
-) -> list[_Leaf]:
+) -> list[ProjectedColumn]:
     mapping = _as_dict(array_schema)
     items = None if mapping is None else mapping.get("items")
     record = _record_properties(items)
@@ -393,9 +378,8 @@ def _item_leaves(
         )
     _check_column_id(explode_field, role="Column")
     return [
-        _Leaf(
-            preferred_id=explode_field,
-            title=explode_field,
+        ProjectedColumn(
+            id=explode_field,
             value_type=_table_type(items),
             path=(),
             at_item=True,
@@ -403,33 +387,22 @@ def _item_leaves(
     ]
 
 
-def _reject_shared_ids(leaves: Sequence[_Leaf]) -> None:
-    seen: dict[str, _Leaf] = {}
-    for leaf in leaves:
-        previous = seen.get(leaf.preferred_id)
-        if previous is None:
-            seen[leaf.preferred_id] = leaf
-            continue
-        raise UserFacingNodeError(
-            f"{_quoted_path(previous.path)} and {_quoted_path(leaf.path)} "
-            f"would both be called {leaf.preferred_id!r}."
-        )
+def _reject_shared_ids(columns: Sequence[ProjectedColumn]) -> None:
+    seen: dict[str, ProjectedColumn] = {}
+    for column in columns:
+        previous = seen.get(column.id)
+        if previous is not None:
+            raise UserFacingNodeError(
+                f"{_quoted_path(previous.path)} and {_quoted_path(column.path)} "
+                f"would both be called {column.id!r}."
+            )
+        seen[column.id] = column
 
 
 def _quoted_path(path: tuple[str, ...]) -> str:
     if len(path) == 1:
         return repr(path[0])
     return " . ".join(repr(part) for part in path)
-
-
-def _projected(leaf: _Leaf, column_id: str) -> ProjectedColumn:
-    return ProjectedColumn(
-        id=column_id,
-        title=leaf.title,
-        value_type=leaf.value_type,
-        path=leaf.path,
-        at_item=leaf.at_item,
-    )
 
 
 def _list_items(data: Mapping[str, object], explode_field: str) -> list[object]:
@@ -459,18 +432,11 @@ def _row(
     root: Mapping[str, object],
     item: object,
     columns: Sequence[ProjectedColumn],
-    *,
-    fill_items: bool,
 ) -> dict[str, TableValue]:
     row: dict[str, TableValue] = {}
     for column in columns:
-        if column.at_item and not fill_items:
-            row[column.id] = None
-            continue
         source: object = item if column.at_item else root
         row[column.id] = cell(
-            _value_at(source, column.path),
-            column.title,
-            column.value_type,
+            _value_at(source, column.path), column.id, column.value_type
         )
     return row

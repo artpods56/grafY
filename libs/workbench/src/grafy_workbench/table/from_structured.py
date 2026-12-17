@@ -40,6 +40,7 @@ class MakeTableConfig(NodeConfig):
         default_factory=list,
         title="Repeat on every row",
         description="Names of fields from the object that are copied onto every row.",
+        json_schema_extra=field_ui(visible_when=when_field_truthy("explode_field")),
     )
     flatten_records: bool = Field(
         default=True,
@@ -135,9 +136,7 @@ class MakeTableNode(Node[MakeTableConfig, MakeTableInput, MakeTableOutput]):
         )
         table = Table(
             columns=[
-                TableColumn(
-                    id=column.id, title=column.title, value_type=column.value_type
-                )
+                TableColumn(id=column.id, title=column.id, value_type=column.value_type)
                 for column in columns
             ],
             rows=rows,

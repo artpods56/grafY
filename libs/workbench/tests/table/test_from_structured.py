@@ -136,10 +136,11 @@ def test_make_table_declares_its_ports_and_plain_settings() -> None:
     hints = MakeTableConfig.model_json_schema()["properties"]
     assert hints["flatten_records"]["x-grafy-widget"] == "switch"
     assert hints["keep_empty_rows"]["x-grafy-widget"] == "switch"
-    assert hints["keep_empty_rows"]["x-grafy-visible-when"] == {
-        "field": "explode_field",
-        "truthy": True,
-    }
+    for name in ("repeat_fields", "keep_empty_rows"):
+        assert hints[name]["x-grafy-visible-when"] == {
+            "field": "explode_field",
+            "truthy": True,
+        }
 
 
 async def test_two_lists_over_one_object() -> None:
@@ -283,7 +284,7 @@ async def test_an_item_column_keeps_a_shared_name() -> None:
     )
 
     assert _shape(table) == [
-        ("source_year", "year", TableValueType.INTEGER),
+        ("source_year", "source_year", TableValueType.INTEGER),
         ("year", "year", TableValueType.INTEGER),
         ("name", "name", TableValueType.TEXT),
     ]
