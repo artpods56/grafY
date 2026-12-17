@@ -14,11 +14,15 @@ import { describe, expect, it } from "vitest";
  *    the wire shape is named in exactly one place.
  * 4. `features/workbench` is a set of vertical slices with an explicit allowed-import
  *    matrix, so a card change cannot reach into the collaboration transport.
- * 5. An extracted `*-reducer.ts` state machine stays framework-free, so it is testable
+ * 5. Extracted `*-reducer.ts` state machines, `*-store.ts` external stores, and
+ *    `*-model.ts` pure derivation modules stay framework-free, so they are testable
  *    without a renderer and reusable from another host.
  * 6. The error-handling safety net is a leaf any surface can use: the boundary, the route
  *    error page and `reportClientError` import no feature and no route, and the routes keep
  *    their `error.tsx` files.
+ * 7. `Workbench.tsx` stays decoupled from isolated Stage, Review, Presence, Shell-UI,
+ *    URL-search, and authoring-invariant owners so Stage/review/presence/chrome ticks
+ *    cannot leak back into full-canvas rerenders.
  */
 
 const SRC_ROOT = path.resolve(__dirname);
@@ -430,5 +434,74 @@ describe("module architecture", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("keeps extracted stores and pure models free of the UI framework", () => {
+    const storesAndModels = allSourceFiles(SRC_ROOT)
+      .map((file) => relative(file))
+      .filter((name) => /-(store|model)\.ts$/.test(name))
+      .filter((name) => !name.endsWith(".test.ts"));
+    expect(storesAndModels).toContain(
+      `${WORKBENCH}/shell/stage/stage-chrome-store.ts`,
+    );
+    expect(storesAndModels).toContain(
+      `${WORKBENCH}/shell/session/shell-ui-store.ts`,
+    );
+    expect(storesAndModels).toContain(
+      `${WORKBENCH}/shell/stage/stage-entry-model.ts`,
+    );
+    expect(storesAndModels).toContain(
+      `${WORKBENCH}/shell/stage/start-table-review-model.ts`,
+    );
+    expect(storesAndModels).toContain(
+      `${WORKBENCH}/shell/notices/run-outcome-notice-model.ts`,
+    );
+    const offenders: string[] = [];
+    for (const name of storesAndModels) {
+      for (const specifier of importsUiFramework(path.join(SRC_ROOT, name))) {
+        offenders.push(`${name} -> ${specifier}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps Workbench.tsx decoupled from isolated Stage, Review, Presence, and Shell-UI owners", () => {
+    // Stage/Review/Presence live behind the persistent StageSessionOwner sibling,
+    // shell UI state lives behind ShellUiStore, URL search seeding lives in
+    // useInitialStageOpen above React.memo(WorkbenchBody), and the collection
+    // spare-plug invariant lives in authoring/useCollectionSparePlug. Importing any
+    // of these directly into Workbench.tsx would re-couple full-canvas renders to
+    // Stage, presence, search-param, or chrome ticks.
+    const workbench = `${WORKBENCH}/shell/Workbench.tsx`;
+    const imports = new Set(graph.get(workbench) ?? []);
+    expect(imports.size).toBeGreaterThan(0);
+
+    const forbiddenDirectImports = [
+      `${WORKBENCH}/shell/stage/useStageSession.ts`,
+      `${WORKBENCH}/shell/stage/useSavedViews.ts`,
+      `${WORKBENCH}/shell/stage/useStartTableReview.ts`,
+      `${WORKBENCH}/shell/stage/useStageLineageLinks.ts`,
+      `${WORKBENCH}/shell/stage/useViewFollow.ts`,
+      `${WORKBENCH}/shell/stage/use-stage-route.ts`,
+      `${WORKBENCH}/shell/review/useReviewSession.ts`,
+      `${WORKBENCH}/shell/review/useDecisionLeave.ts`,
+      `${WORKBENCH}/shell/review/useDecisionRefresh.ts`,
+      `${WORKBENCH}/shell/review/useDecisionQueueSession.ts`,
+      `${WORKBENCH}/shell/review/use-review-route.ts`,
+      `${WORKBENCH}/shell/presence/usePresenceFollow.ts`,
+      `${WORKBENCH}/shell/session/useShellUi.ts`,
+      `${WORKBENCH}/authoring/collection.ts`,
+    ];
+
+    const offenders = forbiddenDirectImports.filter((target) =>
+      imports.has(target),
+    );
+    expect(offenders).toEqual([]);
+
+    const workbenchSource = readFileSync(
+      path.join(SRC_ROOT, workbench),
+      "utf8",
+    );
+    expect(workbenchSource).not.toMatch(/\buseSearchParams\b/);
   });
 });
