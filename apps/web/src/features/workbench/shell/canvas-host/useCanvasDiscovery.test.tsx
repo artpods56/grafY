@@ -1,0 +1,355 @@
+// @vitest-environment jsdom
+
+import { describe, expect, it, vi } from "vitest";
+
+import type { NodeRegistry } from "@/lib/api";
+
+import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { AuthoredGraphDocument } from "../../authoring/graph-document";
+import type {
+  ContextualCandidate,
+  ContextualRouteChoice,
+} from "../../authoring/node-catalog";
+import { createWorkflowNodeData } from "../../authoring/types";
+import { placeOperatorAtPort } from "../../cell-canvas/cell-operator-adapter";
+import type {
+  ContextualDiscoverySession,
+  DiscoveryPlacement,
+} from "../../cell-canvas/ContextualNodeDiscovery";
+import type { DiscoveryValueOption } from "../../cell-canvas/discovery-values";
+import { artifactPortFixture, nodeSpecFixture } from "../../test-fixtures";
+import { renderHook } from "../../test/renderHook";
+import {
+  useCanvasDiscovery,
+  type UseCanvasDiscoveryInput,
+} from "./useCanvasDiscovery";
+
+const api = vi.hoisted(() => ({
+  createArtifact: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  createArtifact: api.createArtifact,
+}));
+
+const outputPort = artifactPortFixture({
+  name: "text",
+  direction: "output",
+  title: "Text",
+});
+const spec = nodeSpecFixture({
+  operator_id: "text.echo",
+  title: "Echo",
+  inputs: [
+    artifactPortFixture({ name: "text", direction: "input", title: "Text" }),
+  ],
+  outputs: [outputPort],
+});
+
+const registry: NodeRegistry = {
+  areas: [],
+  tasks: [],
+  packs: [],
+  plugins: [],
+  nodes: [spec],
+  artifact_types: [
+    {
+      key: { id: "scalar.text", schema_version: 1 },
+      title: "Text",
+      preview_kind: "text",
+      payload_schema: {},
+      field_projections: [],
+      bundle: { format: "inline-json", version: 1 },
+    },
+  ],
+  artifact_conversions: [],
+};
+
+const choice: ContextualRouteChoice = {
+  candidatePort: outputPort,
+  route: { kind: "exact", conversionPath: [] },
+  collectionMode: "direct",
+  usesInstancePlug: false,
+};
+const candidate: ContextualCandidate = { spec, choices: [choice] };
+
+const document: AuthoredGraphDocument = {
+  name: "Graph",
+  nodes: [],
+  edges: [],
+  origins: [],
+  agents: [],
+};
+
+const viewers: ArtifactViewerCanvasState = {
+  nodes: [],
+  edges: [],
+  bindings: [],
+  annotations: [],
+  views: [],
+};
+
+const textInput = {
+  kind: "port" as const,
+  portName: "text",
+  direction: "input" as const,
+  meta: {
+    portName: "text",
+    shape: "one" as const,
+    direction: "input" as const,
+    artifactTypeId: "scalar.text",
+    schemaVersion: 1,
+  },
+};
+
+function portSession(
+  patch: Partial<ContextualDiscoverySession> = {},
+): ContextualDiscoverySession {
+  return {
+    graphId: "graph-1",
+    sourceNodeId: "source-card",
+    sourceEndpoint: textInput,
+    sourcePortTitle: "Text",
+    direction: "upstream",
+    slot: { col: 1, row: 2, widthCells: 8, heightCells: 4 },
+    candidates: [],
+    ...patch,
+  };
+}
+
+function placement(): DiscoveryPlacement {
+  const placed = placeOperatorAtPort({
+    data: createWorkflowNodeData(spec),
+    registry,
+    portName: "text",
+    direction: "output",
+    drop: { x: 200, y: 100 },
+    punched: false,
+  });
+  if (!placed) throw new Error("operator did not place");
+  return placed;
+}
+
+function input(
+  overrides: Partial<UseCanvasDiscoveryInput> = {},
+): UseCanvasDiscoveryInput {
+  return {
+    workspaceId: "ws",
+    openGraphId: "graph-1",
+    registry,
+    canEditProject: true,
+    localAuthoringEnabled: true,
+    localAuthoringEnabledRef: { current: true },
+    running: false,
+    nodes: [],
+    nodesRef: { current: [] },
+    edgesRef: { current: [] },
+    authoredDocumentRef: { current: document },
+    activeArtifactViewers: viewers,
+    libraryItemsByArtifactId: new Map(),
+    canvasTargetRef: {
+      current: { kind: "draft", sessionId: "draft" },
+    },
+    contextualDiscovery: null,
+    openContextualDiscovery: vi.fn(),
+    closeContextualDiscovery: vi.fn(),
+    addArtifactCard: vi.fn(() => "card"),
+    applyAuthoringCommands: vi.fn(),
+    canvasSelection: { selectOnly: vi.fn() },
+    chooseProvider: vi.fn(),
+    connectFromWireDrop: vi.fn(),
+    setRunError: vi.fn(),
+    clearRunError: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("useCanvasDiscovery", () => {
+  it("hides discovery while a run is going, the project is read-only, or the session belongs to another graph", async () => {
+    const session = portSession();
+    const shown = input({ contextualDiscovery: session });
+    const { result, rerender } = await renderHook(
+      (props: UseCanvasDiscoveryInput) => useCanvasDiscovery(props),
+      input({ contextualDiscovery: session, running: true }),
+    );
+
+    expect(result.current.activeContextualDiscovery).toBeNull();
+
+    await rerender(
+      input({ contextualDiscovery: session, canEditProject: false }),
+    );
+    expect(result.current.activeContextualDiscovery).toBeNull();
+
+    await rerender(
+      input({ contextualDiscovery: session, openGraphId: "other-graph" }),
+    );
+    expect(result.current.activeContextualDiscovery).toBeNull();
+
+    await rerender(shown);
+    expect(result.current.activeContextualDiscovery).toBe(session);
+  });
+
+  it("exposes the prompted port and nothing else", async () => {
+    const prompted = portSession({
+      trigger: "port_prompt",
+      sourceNodeId: "card-9",
+      sourceEndpoint: { ...textInput, portName: "engine" },
+    });
+    const { result, rerender } = await renderHook(
+      (props: UseCanvasDiscoveryInput) => useCanvasDiscovery(props),
+      input({ contextualDiscovery: prompted }),
+    );
+
+    expect(result.current.activeServicePort).toEqual({
+      cardId: "card-9",
+      portId: "engine",
+    });
+
+    await rerender(
+      input({ contextualDiscovery: portSession({ trigger: "drag" }) }),
+    );
+    expect(result.current.activeServicePort).toBeNull();
+
+    await rerender(
+      input({
+        contextualDiscovery: portSession({
+          trigger: "port_prompt",
+          sourceEndpoint: { kind: "artifact-card" },
+        }),
+      }),
+    );
+    expect(result.current.activeServicePort).toBeNull();
+
+    await rerender(input({ contextualDiscovery: prompted, running: true }));
+    expect(result.current.activeServicePort).toBeNull();
+  });
+
+  it("sends a port prompt to the engine chooser and does not author a node", async () => {
+    const props = input({
+      contextualDiscovery: portSession({ trigger: "port_prompt" }),
+    });
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+    const placed = placement();
+
+    result.current.confirmContextualDiscovery(candidate, choice, placed);
+
+    expect(props.chooseProvider).toHaveBeenCalledTimes(1);
+    expect(props.chooseProvider).toHaveBeenCalledWith(
+      spec,
+      choice,
+      placed.position,
+    );
+    expect(props.applyAuthoringCommands).not.toHaveBeenCalled();
+  });
+
+  it("connects an upstream service input through the wire-drop path and closes discovery", async () => {
+    const props = input({
+      contextualDiscovery: portSession({
+        sourceNodeId: "consumer",
+        sourceEndpoint: {
+          kind: "port",
+          portName: "engine",
+          direction: "input",
+          meta: {
+            portName: "engine",
+            shape: "one",
+            direction: "input",
+            serviceContracts: [{ id: "ocr.document", version: 1 }],
+          },
+        },
+      }),
+    });
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+    const placed = placement();
+
+    result.current.confirmContextualDiscovery(candidate, choice, placed);
+
+    expect(props.connectFromWireDrop).toHaveBeenCalledTimes(1);
+    expect(props.connectFromWireDrop).toHaveBeenCalledWith({
+      consumerNodeId: "consumer",
+      servicePortName: "engine",
+      spec,
+      choice,
+      placedPosition: placed.position,
+    });
+    expect(props.closeContextualDiscovery).toHaveBeenCalledTimes(1);
+    expect(props.applyAuthoringCommands).not.toHaveBeenCalled();
+  });
+
+  it("ignores a discovery session opened on a node", async () => {
+    const props = input({
+      contextualDiscovery: portSession({
+        sourceEndpoint: { kind: "node" },
+        trigger: "port_prompt",
+      }),
+    });
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+
+    result.current.confirmContextualDiscovery(candidate, choice, placement());
+
+    expect(props.chooseProvider).not.toHaveBeenCalled();
+    expect(props.connectFromWireDrop).not.toHaveBeenCalled();
+    expect(props.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(props.closeContextualDiscovery).not.toHaveBeenCalled();
+  });
+
+  it("drops a newly created value when the canvas changed before creation finished", async () => {
+    const canvasTargetRef = {
+      current: { kind: "draft" as const, sessionId: "draft-a" },
+    };
+    const props = input({
+      canvasTargetRef,
+      contextualDiscovery: portSession(),
+    });
+    let resolveCreated: (value: {
+      artifact_id: string;
+      artifact_type: string;
+      schema_version: number;
+      content_hash: null;
+      created_at: string;
+      derived_from_artifact_id: null;
+    }) => void = () => {};
+    api.createArtifact.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCreated = resolve;
+      }),
+    );
+    const option: DiscoveryValueOption = {
+      kind: "new",
+      key: "value:new:scalar.text@1",
+      artifactType: { id: "scalar.text", schema_version: 1 },
+      label: "New Text value",
+      title: "Text",
+    };
+    const { result } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      props,
+    );
+
+    result.current.pickDiscoveryValue(option);
+    expect(api.createArtifact).toHaveBeenCalledTimes(1);
+    canvasTargetRef.current = { kind: "draft", sessionId: "draft-b" };
+    resolveCreated({
+      artifact_id: "created",
+      artifact_type: "scalar.text",
+      schema_version: 1,
+      content_hash: null,
+      created_at: "2026-01-01T00:00:00Z",
+      derived_from_artifact_id: null,
+    });
+    await Promise.resolve();
+
+    expect(props.addArtifactCard).not.toHaveBeenCalled();
+    expect(props.applyAuthoringCommands).not.toHaveBeenCalled();
+  });
+});
