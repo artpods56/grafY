@@ -351,6 +351,24 @@ const EMPTY_PORT_IDS: ReadonlySet<string> = new Set();
 const EMPTY_PIPES: readonly StagePipe[] = [];
 const EMPTY_WELLS: readonly StageWell[] = [];
 const EMPTY_REMOTE_PEERS: readonly CellRemotePeerState[] = [];
+
+/**
+ * The card a read-only canvas draws: the same model with its resize affordance
+ * off. Cards are `React.memo`'d, so this projection is cached by source
+ * identity in a `WeakMap` — an unrelated canvas rerender hands every card the
+ * exact same object and the memo holds — while a replaced card model still
+ * projects fresh.
+ */
+const readOnlyCardProjection = new WeakMap<CellCardModel, CellCardModel>();
+
+export function projectReadOnlyCard(card: CellCardModel): CellCardModel {
+  if (!card.resizable) return card;
+  const projected = readOnlyCardProjection.get(card);
+  if (projected) return projected;
+  const fresh: CellCardModel = { ...card, resizable: false };
+  readOnlyCardProjection.set(card, fresh);
+  return fresh;
+}
 /** Cells between a card and the node the port chooser adds beside it. */
 const CHOOSER_NODE_GAP_CELLS = 3;
 /** The landing outline of the card a wire dropped on empty canvas places. */
@@ -2384,7 +2402,7 @@ export function CellCanvas({
         ? hotPortKey
         : null;
     const surface = surfaceById[card.id];
-    const resolvedCard = editable ? card : { ...card, resizable: false };
+    const resolvedCard = editable ? card : projectReadOnlyCard(card);
 
     if (!surface) return null;
 
