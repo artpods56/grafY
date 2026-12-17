@@ -157,7 +157,7 @@ describe("InlineSchemaArtifact", () => {
     await mount();
     expect(preview().textContent).toContain("Invoice");
     expect(preview().textContent).toContain("code");
-    expect(preview().textContent).toContain("text or null");
+    expect(preview().textContent).toContain("text or empty");
     expect(editor()).toBeNull();
     await React.act(async () => preview().click());
     expect(

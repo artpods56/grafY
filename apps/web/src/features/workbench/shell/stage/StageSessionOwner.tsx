@@ -17,7 +17,12 @@ import type {
   PaneSyncMode,
 } from "../../artifacts/artifact-interactions";
 import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
-import type { PaneLiveToolGraph } from "../../artifacts/presentation/types";
+import type {
+  PaneLiveToolGraph,
+  ReplaceArtifactOptions,
+  ReplaceArtifactResult,
+} from "../../artifacts/presentation/types";
+import { clearSchemaDraftsForProject } from "../../artifacts/presentation/entries/schema-entry-reducer";
 import { useLiveToolCredentials } from "../../artifacts/presentation/useLiveToolCredentials";
 import type {
   AuthoredGraphDocument,
@@ -163,6 +168,11 @@ export interface StageSessionOwnerProps {
   readonly selectCanvasNodes: (nodeIds: readonly string[]) => void;
   readonly clearCanvasSelection: () => void;
   readonly newStepBeside: UseStartTableReviewInput["newStepBeside"];
+  readonly replaceArtifactCardRef: (
+    cardId: string,
+    ref: ArtifactRef,
+    options?: ReplaceArtifactOptions,
+  ) => ReplaceArtifactResult;
   readonly reviewOutputs: readonly ReviewableOutput[];
   readonly isReviewable: (nodeId: string, port: string) => boolean;
   readonly isDecisionStep: (nodeId: string) => boolean;
@@ -267,6 +277,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     selectCanvasNodes,
     clearCanvasSelection,
     newStepBeside,
+    replaceArtifactCardRef,
     reviewOutputs,
     isReviewable,
     isDecisionStep,
@@ -307,6 +318,11 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     (id: string): "card" | "node" => (knownNodeIds.has(id) ? "node" : "card"),
     [knownNodeIds],
   );
+  React.useEffect(() => {
+    return () => {
+      clearSchemaDraftsForProject(workspaceId, projectId);
+    };
+  }, [workspaceId, projectId]);
   const onMissingStageTarget = React.useCallback(() => {
     toastManager.add({ title: t("review.missing"), type: "info" });
   }, [toastManager]);
@@ -1162,6 +1178,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       onStartTableReview: requestStartTableReview,
       onSplitBeside: splitBeside,
       onAdoptPaneArtifact: adoptPaneArtifact,
+      onReplaceCardArtifact: replaceArtifactCardRef,
       onPickServiceEngine: pickEngineFor,
       onSetPaneColumns: stageSession.setPaneColumns,
     }),
@@ -1172,6 +1189,7 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       onShowStageNodeOnCanvas,
       openDecisionQueue,
       pickEngineFor,
+      replaceArtifactCardRef,
       requestStartTableReview,
       splitBeside,
       stageSession.patchLiveToolSource,

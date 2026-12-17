@@ -97,6 +97,7 @@ async function mount(options: {
   annotations?: readonly AnnotationNode[];
   edges?: ArtifactViewerCanvasState["edges"];
   origins?: readonly SavedGraphOrigin[];
+  canvasKey?: string;
   localAuthoringEnabled?: boolean;
   groupingDisabledReason?: string | null;
   resolveCardValue?: (
@@ -119,6 +120,7 @@ async function mount(options: {
         commands.push([...batch]);
       },
       artifactViewers: base,
+      canvasKey: options.canvasKey,
       authoredDocumentRef: { current: { origins: options.origins ?? [] } },
       // The real commit refuses while the canvas cannot author, and says so.
       commitArtifactViewers: (updater) => {
@@ -791,10 +793,16 @@ describe("replaceArtifactCardRef", () => {
       origins: [origin("wired", ["card-1"], single("art-old"))],
     });
 
+    let result: ReturnType<
+      ReturnType<typeof useArtifactCardCommands>["replaceArtifactCardRef"]
+    > | null = null;
     await act(async () => {
-      view.read().replaceArtifactCardRef("card-1", nextRef);
+      result = view.read().replaceArtifactCardRef("card-1", nextRef, {
+        expectedArtifactId: "art-old",
+      });
     });
 
+    expect(result).toEqual({ ok: true });
     expect(view.committed.at(-1)?.nodes[0]?.data.artifactRef).toEqual(nextRef);
     expect(view.commands).toHaveLength(1);
     const [command] = view.commands[0] ?? [];
@@ -829,17 +837,69 @@ describe("replaceArtifactCardRef", () => {
       origins: [origin("wired", ["follow"], single("f1"))],
     });
 
+    let result: ReturnType<
+      ReturnType<typeof useArtifactCardCommands>["replaceArtifactCardRef"]
+    > | null = null;
     await act(async () => {
-      view.read().replaceArtifactCardRef("follow", {
+      result = view.read().replaceArtifactCardRef("follow", {
         artifact_id: "art-next",
         artifact_type: "file.jpeg",
         schema_version: 1,
       });
     });
 
+    expect(result).toEqual({ ok: false, reason: "conflict" });
     expect(view.committed).toEqual([]);
     expect(view.commands).toEqual([]);
     view.unmount();
+  });
+
+  it("refuses replacement on baseline mismatch, canvas switch, read-only, missing card, or 1-item sequence", async () => {
+    const nextRef = single("art-next");
+
+    const mismatchView = await mount({
+      nodes: [placedCard("card-1", ["art-b"])],
+      canvasKey: "ws\0proj-1\0main",
+    });
+    expect(
+      mismatchView.read().replaceArtifactCardRef("card-1", nextRef, {
+        expectedArtifactId: "art-a",
+        expectedCanvasKey: "ws\0proj-1\0main",
+      }),
+    ).toEqual({ ok: false, reason: "conflict" });
+    expect(
+      mismatchView.read().replaceArtifactCardRef("card-1", nextRef, {
+        expectedArtifactId: "art-b",
+        expectedCanvasKey: "ws\0proj-2\0main",
+      }),
+    ).toEqual({ ok: false, reason: "conflict" });
+    expect(mismatchView.read().replaceArtifactCardRef("gone", nextRef)).toEqual(
+      { ok: false, reason: "missing" },
+    );
+    expect(mismatchView.committed).toEqual([]);
+    mismatchView.unmount();
+
+    const readOnlyView = await mount({
+      nodes: [placedCard("card-1", ["art-a"])],
+      localAuthoringEnabled: false,
+    });
+    expect(
+      readOnlyView.read().replaceArtifactCardRef("card-1", nextRef),
+    ).toEqual({ ok: false, reason: "forbidden" });
+    expect(readOnlyView.committed).toEqual([]);
+    readOnlyView.unmount();
+
+    const oneItemSeq: ArtifactViewerNode = {
+      ...placedCard("seq-1", ["art-a"]),
+      data: { layout: null, mode: null, artifactRef: cardValue(["art-a"]) },
+    };
+    const seqView = await mount({ nodes: [oneItemSeq] });
+    expect(seqView.read().replaceArtifactCardRef("seq-1", nextRef)).toEqual({
+      ok: false,
+      reason: "conflict",
+    });
+    expect(seqView.committed).toEqual([]);
+    seqView.unmount();
   });
 });
 

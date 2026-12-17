@@ -51,7 +51,12 @@ import type {
   PaneToolResultPreview,
 } from "../../artifacts/presentation/selection-tools";
 import { useLiveNodeTool } from "../../artifacts/presentation/useLiveNodeTool";
-import type { PaneLiveToolHost } from "../../artifacts/presentation/types";
+import type {
+  ArtifactPaneEditScope,
+  PaneLiveToolHost,
+  ReplaceArtifactOptions,
+  ReplaceArtifactResult,
+} from "../../artifacts/presentation/types";
 import {
   LiveToolCandidatesPane,
   type LiveToolPaneModel,
@@ -218,6 +223,12 @@ export interface StagePaneData extends Pick<
     ref: ArtifactRef,
     title?: string,
   ) => void;
+  /** Puts an artifact saved in a card's pane on the card. Its wires stay. */
+  readonly onReplaceCardArtifact?: (
+    cardId: string,
+    ref: ArtifactRef,
+    options?: ReplaceArtifactOptions,
+  ) => ReplaceArtifactResult;
   readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
   /**
    * When set, an output pane draws this artifact and skips the instance read.
@@ -286,6 +297,11 @@ export interface StagePaneActions {
     ref: ArtifactRef,
     title?: string,
   ) => void;
+  readonly onReplaceCardArtifact?: (
+    cardId: string,
+    ref: ArtifactRef,
+    options?: ReplaceArtifactOptions,
+  ) => ReplaceArtifactResult;
   readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
   readonly onSetPaneColumns?: (
     paneId: string,
@@ -381,6 +397,7 @@ const STAGE_PANE_ACTION_KEYS: readonly (keyof StagePaneActions)[] = [
   "onStartTableReview",
   "onSplitBeside",
   "onAdoptPaneArtifact",
+  "onReplaceCardArtifact",
   "onPickServiceEngine",
   "onSetPaneColumns",
 ];
@@ -692,6 +709,8 @@ function Presented({
   editing = false,
   onEditingChange,
   onSaveArtifact,
+  editScope,
+  onReplaceArtifact,
   visibleColumns,
   onVisibleColumnsChange,
 }: {
@@ -708,6 +727,11 @@ function Presented({
   readonly editing?: boolean;
   readonly onEditingChange?: (editing: boolean) => void;
   readonly onSaveArtifact?: (nextRef: ArtifactRef) => void;
+  readonly editScope?: ArtifactPaneEditScope;
+  readonly onReplaceArtifact?: (
+    nextRef: ArtifactRef,
+    expectedArtifactId: string,
+  ) => ReplaceArtifactResult;
   readonly visibleColumns?: readonly string[] | null;
   readonly onVisibleColumnsChange?: (columns: readonly string[] | null) => void;
 }) {
@@ -731,6 +755,8 @@ function Presented({
         liveTools={liveTools}
         onEditingChange={onEditingChange}
         onSaveArtifact={onSaveArtifact}
+        editScope={editScope}
+        onReplaceArtifact={onReplaceArtifact}
         visibleColumns={visibleColumns}
         onVisibleColumnsChange={onVisibleColumnsChange}
       />
@@ -912,7 +938,7 @@ function CardBody({
   readonly visibleColumns?: readonly string[] | null;
 }) {
   const data = useStagePaneData();
-  const { onSetPaneColumns } = data;
+  const { onSetPaneColumns, onReplaceCardArtifact } = data;
   const onVisibleColumnsChange = React.useMemo(
     () =>
       onSetPaneColumns
@@ -920,6 +946,27 @@ function CardBody({
             onSetPaneColumns(paneId, columns)
         : undefined,
     [onSetPaneColumns, paneId],
+  );
+  const canvasKey = `${data.workspaceId}\0${data.projectId ?? ""}\0${data.graphId ?? ""}`;
+  const editScope = React.useMemo<ArtifactPaneEditScope>(
+    () => ({
+      workspaceId: data.workspaceId,
+      projectId: data.projectId,
+      graphId: data.graphId,
+      cardId,
+    }),
+    [cardId, data.graphId, data.projectId, data.workspaceId],
+  );
+  const onReplaceArtifact = React.useMemo(
+    () =>
+      onReplaceCardArtifact
+        ? (ref: ArtifactRef, expectedArtifactId: string) =>
+            onReplaceCardArtifact(cardId, ref, {
+              expectedArtifactId,
+              expectedCanvasKey: canvasKey,
+            })
+        : undefined,
+    [canvasKey, cardId, onReplaceCardArtifact],
   );
   const viewer = data.viewers.find((item) => item.id === cardId);
   const source = React.useMemo<PaneSource>(
@@ -935,7 +982,8 @@ function CardBody({
     data.viewerEdges,
     data.nodes,
   );
-  const artifact = cardArtifactRefs(value)[0] ?? null;
+  const refs = cardArtifactRefs(value);
+  const artifact = refs[0] ?? null;
   if (!artifact) return <PaneNotice>This card is empty.</PaneNotice>;
   const previewKind = previewKindOfType(
     { id: artifact.artifact_type, schema_version: artifact.schema_version },
@@ -957,6 +1005,11 @@ function CardBody({
   const producer = producerId
     ? data.nodes.find((node) => node.id === producerId)
     : undefined;
+  const ownsArtifact =
+    producerId === undefined &&
+    value !== null &&
+    value !== undefined &&
+    !("item_refs" in value);
   return (
     <>
       {producer ? <NodeRunChrome nodeId={producer.id} name={title} /> : null}
@@ -974,6 +1027,10 @@ function CardBody({
         active={active}
         mapEditOverlay={mapEditOverlay}
         liveTools={liveTools}
+        editScope={editScope}
+        onReplaceArtifact={
+          data.canEdit && ownsArtifact ? onReplaceArtifact : undefined
+        }
         visibleColumns={visibleColumns}
         onVisibleColumnsChange={onVisibleColumnsChange}
       />

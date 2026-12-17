@@ -797,6 +797,7 @@ export function useCanvasController({
     addCatalogNode,
     addTaskAssembly,
     newStepBeside,
+    replaceArtifactCardRef,
     addAnnotation,
     uploadFilesOntoCanvas,
     duplicateSelectedNodes,

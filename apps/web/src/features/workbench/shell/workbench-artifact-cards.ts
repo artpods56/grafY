@@ -33,6 +33,10 @@ import {
   type ArtifactViewerEdge,
   type ArtifactViewerNode,
 } from "../artifacts/artifact-viewer";
+import type {
+  ReplaceArtifactOptions,
+  ReplaceArtifactResult,
+} from "../artifacts/presentation/types";
 import type { WorkflowEdge, WorkflowNode } from "../authoring/types";
 import type {
   AuthoredGraphOrigin,
@@ -75,6 +79,10 @@ export type CollectionCommandDeps = {
 
 export type ArtifactCardCommandDeps = {
   artifactViewers: ArtifactViewerCanvasState;
+  /** Optional live ref for synchronous reads during async completion commits. */
+  artifactViewersRef?: React.RefObject<ArtifactViewerCanvasState>;
+  /** Identifies the open workspace/project/graph canvas so stale commits refuse. */
+  canvasKey?: string;
   applyAuthoringCommands: (commands: readonly GraphCommand[]) => void;
   /** Only `origins` is read: a card and the origin that fed it move together. */
   authoredDocumentRef: React.RefObject<{
@@ -107,6 +115,8 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
   const {
     applyAuthoringCommands,
     artifactViewers,
+    artifactViewersRef: externalArtifactViewersRef,
+    canvasKey,
     authoredDocumentRef,
     commitArtifactViewers,
     collection,
@@ -115,6 +125,15 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
     resolveCardValue,
     selection,
   } = deps;
+
+  const localViewersRef = React.useRef(artifactViewers);
+  const localAuthoringEnabledRef = React.useRef(localAuthoringEnabled);
+  const canvasKeyRef = React.useRef(canvasKey);
+  React.useLayoutEffect(() => {
+    localViewersRef.current = artifactViewers;
+    localAuthoringEnabledRef.current = localAuthoringEnabled;
+    canvasKeyRef.current = canvasKey;
+  }, [artifactViewers, canvasKey, localAuthoringEnabled]);
 
   const addArtifactCards = React.useCallback(
     (
@@ -648,16 +667,70 @@ export function useArtifactCardCommands(deps: ArtifactCardCommandDeps) {
   );
 
   /**
-   * A standalone card now holds `nextRef`. Origins that were sourced from this
-   * card are rewritten in the same authoring batch, so downstream nodes switch
-   * to the new artifact and go stale.
+   * A standalone scalar card now holds `nextRef`. Re-checks live permissions,
+   * canvas identity, card ownership, and expected baseline artifact before
+   * committing so an in-flight save cannot overwrite newer work.
    */
   const replaceArtifactCardRef = React.useCallback(
-    (cardId: string, nextRef: ArtifactRef) => {
-      if (!standaloneCard(cardId)) return;
-      updateArtifactCardRefs(cardId, nextRef);
+    (
+      cardId: string,
+      nextRef: ArtifactRef,
+      options?: ReplaceArtifactOptions,
+    ): ReplaceArtifactResult => {
+      if (!localAuthoringEnabledRef.current) {
+        return { ok: false, reason: "forbidden" };
+      }
+      if (
+        options?.expectedCanvasKey !== undefined &&
+        canvasKeyRef.current !== undefined &&
+        options.expectedCanvasKey !== canvasKeyRef.current
+      ) {
+        return { ok: false, reason: "conflict" };
+      }
+      const liveViewers =
+        externalArtifactViewersRef?.current ?? localViewersRef.current;
+      const card = liveViewers.nodes.find((node) => node.id === cardId);
+      if (!card) return { ok: false, reason: "missing" };
+      if (liveViewers.edges.some((edge) => edge.target === cardId)) {
+        return { ok: false, reason: "conflict" };
+      }
+      const currentValue = card.data.artifactRef;
+      if (!currentValue || "item_refs" in currentValue) {
+        return { ok: false, reason: "conflict" };
+      }
+      if (
+        options?.expectedArtifactId !== undefined &&
+        currentValue.artifact_id !== options.expectedArtifactId
+      ) {
+        return { ok: false, reason: "conflict" };
+      }
+      const carried = authoredDocumentRef.current.origins.filter((origin) =>
+        originBelongsToCard(origin, card.id, currentValue),
+      );
+      const committed = commitArtifactViewers((current) => ({
+        ...current,
+        nodes: current.nodes.map((node) =>
+          node.id === cardId
+            ? { ...node, data: { ...node.data, artifactRef: nextRef } }
+            : node,
+        ),
+      }));
+      if (!committed) return { ok: false, reason: "conflict" };
+      if (carried.length) {
+        applyAuthoringCommands(
+          carried.flatMap((origin) =>
+            changeOriginCardReferences(origin, new Set([cardId]), nextRef),
+          ),
+        );
+      }
+      return { ok: true };
     },
-    [standaloneCard, updateArtifactCardRefs],
+    [
+      applyAuthoringCommands,
+      authoredDocumentRef,
+      commitArtifactViewers,
+      externalArtifactViewersRef,
+    ],
   );
 
   /**

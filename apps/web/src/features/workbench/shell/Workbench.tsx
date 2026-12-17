@@ -437,6 +437,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const cardCommands = useArtifactCardCommands({
     applyAuthoringCommands,
     artifactViewers,
+    artifactViewersRef,
+    canvasKey: `${workspaceId}\0${projectId ?? ""}\0${openGraphId ?? ""}`,
     authoredDocumentRef,
     commitArtifactViewers,
     collection: {
@@ -1540,6 +1542,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
           selectCanvasNodes={selectCanvasNodes}
           clearCanvasSelection={clearCanvasSelection}
           newStepBeside={canvas.newStepBeside}
+          replaceArtifactCardRef={canvas.replaceArtifactCardRef}
           reviewOutputs={reviewOutputs}
           isReviewable={isReviewable}
           isDecisionStep={isDecisionStep}

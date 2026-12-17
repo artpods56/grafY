@@ -166,7 +166,7 @@ function makeInput(overrides: Record<string, unknown> = {}) {
       mergeArtifactCards: vi.fn(),
       removeArtifactCardItem: vi.fn(),
       reorderArtifactCardItem: vi.fn(),
-      replaceArtifactCardRef: vi.fn(),
+      replaceArtifactCardRef: vi.fn(() => ({ ok: true as const })),
       ungroupArtifacts: vi.fn(),
     },
     nodeCommands: { addNodeInputPlug: vi.fn(), removeNodeInputPlug: vi.fn() },
