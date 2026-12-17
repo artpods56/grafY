@@ -315,6 +315,107 @@ describe("useStageSession", () => {
     expect(new URLSearchParams(window.location.search).get("graph")).toBe("g1");
   });
 
+  it("pages and compares an open sequence review, syncing the URL once per entry", () => {
+    const push = vi.spyOn(window.history, "pushState");
+    render({ knownNodeIds: new Set(["step"]) });
+    React.act(() => {
+      session.openSequenceReview({
+        nodeId: "step",
+        port: "text",
+        itemIndex: 0,
+        history: "h1",
+      });
+    });
+    let params = new URLSearchParams(window.location.search);
+    expect(params.get("review")).toBe("step");
+    expect(params.get("item")).toBe("1");
+    expect(params.get("history")).toBe("h1");
+
+    // Sequential dispatches in one event: the last index wins.
+    React.act(() => {
+      session.setReviewIndex(4);
+      session.setReviewIndex(2);
+    });
+    expect(session.view?.coordinator).toMatchObject({
+      kind: "sequence-review",
+      itemIndex: 2,
+    });
+    params = new URLSearchParams(window.location.search);
+    expect(params.get("item")).toBe("3");
+
+    React.act(() => {
+      session.setReviewCompare("previous");
+    });
+    expect(session.view?.coordinator).toMatchObject({
+      compare: "previous",
+      history: null,
+    });
+    params = new URLSearchParams(window.location.search);
+    expect(params.get("compare")).toBe("previous");
+    expect(params.get("history")).toBeNull();
+
+    // A negative index clamps to zero; compare clears back to null.
+    React.act(() => {
+      session.setReviewIndex(-3);
+      session.setReviewCompare(null);
+    });
+    expect(session.view?.coordinator).toMatchObject({
+      itemIndex: 0,
+      compare: null,
+      history: null,
+    });
+    params = new URLSearchParams(window.location.search);
+    expect(params.get("item")).toBe("1");
+    expect(params.get("compare")).toBeNull();
+    // The review opened with one push; every later sync replaced that entry.
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores review actions when no sequence review is open", () => {
+    render({ knownCardIds: new Set(["a"]) });
+    React.act(() => {
+      session.openSingle(card("a"));
+    });
+    const before = session.view;
+    React.act(() => {
+      session.setReviewIndex(3);
+      session.setReviewCompare("previous");
+    });
+    expect(session.view).toBe(before);
+    expect(session.view?.coordinator).toBeNull();
+  });
+
+  it("dismissStage dismisses a review URL and leaves nothing to reopen", () => {
+    render({ knownNodeIds: new Set(["step"]) });
+    React.act(() => {
+      session.openSequenceReview({
+        nodeId: "step",
+        port: "text",
+        itemIndex: 1,
+      });
+    });
+    expect(new URLSearchParams(window.location.search).get("review")).toBe(
+      "step",
+    );
+
+    React.act(() => {
+      session.dismissStage();
+    });
+    expect(session.view).toBeNull();
+    expect(session.lastView).toBeNull();
+    let reopened = true;
+    React.act(() => {
+      reopened = session.reopenLast();
+    });
+    expect(reopened).toBe(false);
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("review")).toBeNull();
+    expect(params.get("output")).toBeNull();
+    expect(params.get("item")).toBeNull();
+    expect(params.get("pane")).toBeNull();
+    expect(params.get("graph")).toBe("g1");
+  });
+
   it("adopts a loaded URL without writing it, and Back closes the stage", async () => {
     window.history.replaceState(null, "", START);
     window.history.pushState(null, "", `${START}&pane=card:keep`);

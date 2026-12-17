@@ -112,6 +112,10 @@ export interface StageSession {
   closeStage(): void;
   /** True when `lastView` existed and reopened. False tells Workbench to open a default view. */
   reopenLast(): boolean;
+  /** Moves the open sequence review to a 0-based item (clamped at zero). */
+  setReviewIndex(index: number): void;
+  /** Sets the compare entry of the open sequence review, clearing history. */
+  setReviewCompare(compare: string | null): void;
   /** Closes Stage and drops `lastView`. A Graph switch uses this. */
   dismissStage(): void;
 }
@@ -352,12 +356,16 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     stateRef.current = next;
     if (next !== prev) setState(next);
     for (const effect of effects) {
-      if (effect.kind !== "sync_url") {
-        const exhaustive: never = effect.kind;
+      if (effect.kind === "sync_url") {
+        syncedKeyRef.current = stageUrlKey(effect.view);
+        syncRef.current(effect.view);
+      } else if (effect.kind === "dismiss_url") {
+        syncedKeyRef.current = stageUrlKey(null);
+        dismissRef.current();
+      } else {
+        const exhaustive: never = effect;
         return exhaustive;
       }
-      syncedKeyRef.current = stageUrlKey(effect.view);
-      syncRef.current(effect.view);
     }
   }, []);
 
@@ -623,13 +631,18 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     dispatch({ kind: "reopen_last" });
     return true;
   }, [dispatch]);
+  const setReviewIndex = React.useCallback(
+    (index: number) => dispatch({ kind: "set_review_index", index }),
+    [dispatch],
+  );
+  const setReviewCompare = React.useCallback(
+    (compare: string | null) =>
+      dispatch({ kind: "set_review_compare", compare }),
+    [dispatch],
+  );
   const dismissStage = React.useCallback(() => {
-    const cleared: StageState = { view: null, lastView: null };
-    stateRef.current = cleared;
-    syncedKeyRef.current = stageUrlKey(null);
-    setState(cleared);
-    dismissRef.current();
-  }, []);
+    dispatch({ kind: "dismiss_stage" });
+  }, [dispatch]);
 
   return {
     view: state.view,
@@ -656,6 +669,8 @@ export function useStageSession(options: UseStageSessionOptions): StageSession {
     setCoordinator,
     closeStage,
     reopenLast,
+    setReviewIndex,
+    setReviewCompare,
     dismissStage,
   };
 }
