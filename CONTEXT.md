@@ -560,6 +560,11 @@ envelopes containing schema-governed JSON objects.
 `json.data@1` is one JSON object stored directly as the artifact's inline payload.
 There is no `value` wrapper. The type declares no export format of its own; the
 artifact HTTP adapter already offers `json` for every inline payload.
+Make table (`table.from_structured`) reads that object together with the answer
+format that names its fields, and writes a table. A chosen list becomes one row
+per item, with other fields copied onto every row, and several Make table nodes
+can read the same object. The object has no addressable record identity, so the
+table carries artifact provenance only.
 
 ### Structured extractor
 

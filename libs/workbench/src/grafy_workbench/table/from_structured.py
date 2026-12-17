@@ -1,0 +1,146 @@
+"""Turn one extracted object into a table."""
+
+from typing import Annotated, final, override
+
+from pydantic import Field, StrictStr
+
+from grafy_core.artifacts import NodeConfig, NodeInput, NodeOutput
+from grafy_core.config_ui import field_ui, when_field_truthy
+from grafy_core.node_context import UserFacingNodeError
+from grafy_core.nodes import Node, NodeExecutionContext
+from grafy_core.plugins import NodeCachePolicy
+from grafy_core.schema_contracts import (
+    JsonData,
+    parse_json_schema,
+    validate_json_schema_value,
+)
+from grafy_core.table_contracts import Table, TableColumn
+
+import grafy_workbench.schema.nodes as _schema_nodes
+from grafy_workbench.schema.values import JsonSchemaText
+from grafy_workbench.table.declaration import TABLES
+from grafy_workbench.table.structured_projection import (
+    compile_projection,
+    project_rows,
+)
+
+_ = _schema_nodes.__name__
+
+
+class MakeTableConfig(NodeConfig):
+    explode_field: StrictStr = Field(
+        default="",
+        title="One row for each",
+        description=(
+            "Name a list in the object to make one row for each of its items, "
+            "or leave this empty for a single row."
+        ),
+    )
+    repeat_fields: list[StrictStr] = Field(
+        default_factory=list,
+        title="Repeat on every row",
+        description="Names of fields from the object that are copied onto every row.",
+    )
+    flatten_records: bool = Field(
+        default=True,
+        title="Split records into columns",
+        description="Give each part of a record its own column.",
+        json_schema_extra=field_ui(widget="switch"),
+    )
+    keep_empty_rows: bool = Field(
+        default=False,
+        title="Keep a row when the list is empty",
+        description=(
+            "Keep one row of the repeated fields when the chosen list has nothing in it."
+        ),
+        json_schema_extra=field_ui(
+            widget="switch",
+            visible_when=when_field_truthy("explode_field"),
+        ),
+    )
+
+
+class MakeTableInput(NodeInput):
+    data: Annotated[
+        JsonData,
+        Field(
+            title="Data",
+            description="The extracted object.",
+        ),
+    ]
+    json_schema: Annotated[
+        JsonSchemaText,
+        Field(
+            title="Answer format",
+            description=(
+                "The answer format that names each field and what kind of value it holds."
+            ),
+        ),
+    ]
+
+
+class MakeTableOutput(NodeOutput):
+    table: Annotated[
+        Table,
+        Field(
+            title="Table",
+            description="Rows built from the extracted object.",
+        ),
+    ]
+
+
+@TABLES.node(
+    operator_id="table.from_structured",
+    version=1,
+    title="Make table",
+    cache_policy=NodeCachePolicy.EXACT,
+)
+@final
+class MakeTableNode(Node[MakeTableConfig, MakeTableInput, MakeTableOutput]):
+    """Turns extracted data into a table, one row for each item in a list you pick."""
+
+    @override
+    async def run(
+        self,
+        _context: NodeExecutionContext,
+        config: MakeTableConfig,
+        inputs: MakeTableInput,
+        /,
+    ) -> MakeTableOutput:
+        try:
+            schema_def = parse_json_schema(
+                inputs.json_schema.value,
+                context="answer format",
+            )
+        except ValueError as exc:
+            raise UserFacingNodeError(str(exc)) from exc
+        try:
+            validate_json_schema_value(inputs.json_schema.value, inputs.data.value)
+        except ValueError as exc:
+            raise UserFacingNodeError(
+                "The data does not match the answer format."
+            ) from exc
+        explode_field = config.explode_field.strip()
+        columns = compile_projection(
+            schema_def,
+            explode_field=explode_field,
+            repeat_fields=tuple(name.strip() for name in config.repeat_fields),
+            flatten_records=config.flatten_records,
+        )
+        rows = project_rows(
+            inputs.data.value,
+            columns,
+            explode_field=explode_field,
+            keep_empty_rows=config.keep_empty_rows,
+        )
+        table = Table(
+            columns=[
+                TableColumn(
+                    id=column.id, title=column.title, value_type=column.value_type
+                )
+                for column in columns
+            ],
+            rows=rows,
+        )
+        # json.data@1 has no addressable record identity (ADR 0031).
+        return MakeTableOutput(table=table)

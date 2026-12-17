@@ -1,6 +1,7 @@
 """Column types, ids, and cell values shared by structured tables."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from math import isfinite
 from typing import Final, cast
 
@@ -192,3 +193,284 @@ def _is_mixed(value: object) -> bool:
     if isinstance(value, list | dict):
         return True
     return _is_number(value)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectedColumn:
+    id: str
+    title: str
+    value_type: TableValueType
+    path: tuple[str, ...]
+    at_item: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Leaf:
+    preferred_id: str
+    title: str
+    value_type: TableValueType
+    path: tuple[str, ...]
+    at_item: bool
+
+
+def compile_projection(
+    schema_def: Mapping[str, object],
+    *,
+    explode_field: str,
+    repeat_fields: Sequence[str],
+    flatten_records: bool,
+) -> tuple[ProjectedColumn, ...]:
+    properties = _declared_properties(schema_def)
+    if explode_field == "":
+        leaves = _object_leaves(
+            properties,
+            (),
+            at_item=False,
+            flatten_records=flatten_records,
+        )
+        _reject_shared_ids(leaves)
+        return tuple(_projected(leaf, leaf.preferred_id) for leaf in leaves)
+    array_schema = properties.get(explode_field)
+    if array_schema is None or not _is_array_schema(array_schema):
+        raise UserFacingNodeError(
+            f"{explode_field!r} is not a list in the answer format."
+        )
+    repeated = _repeated_leaves(properties, repeat_fields, flatten_records)
+    items = _item_leaves(array_schema, explode_field, flatten_records)
+    _reject_shared_ids(repeated)
+    _reject_shared_ids(items)
+    taken: set[str] = set()
+    for leaf in items:
+        taken.add(leaf.preferred_id)
+    columns: list[ProjectedColumn] = []
+    for leaf in repeated:
+        column_id = fresh_id(leaf.preferred_id, taken)
+        taken.add(column_id)
+        columns.append(_projected(leaf, column_id))
+    for leaf in items:
+        columns.append(_projected(leaf, leaf.preferred_id))
+    return tuple(columns)
+
+
+def project_rows(
+    data: Mapping[str, object],
+    columns: Sequence[ProjectedColumn],
+    *,
+    explode_field: str,
+    keep_empty_rows: bool,
+) -> list[dict[str, TableValue]]:
+    if explode_field == "":
+        return [_row(data, None, columns, fill_items=False)]
+    items = _list_items(data, explode_field)
+    if len(items) == 0:
+        if not keep_empty_rows:
+            return []
+        return [_row(data, None, columns, fill_items=False)]
+    return [_row(data, item, columns, fill_items=True) for item in items]
+
+
+def _declared_properties(schema_def: Mapping[str, object]) -> dict[str, object]:
+    raw_properties = schema_def.get("properties", {})
+    if isinstance(raw_properties, dict):
+        return cast(dict[str, object], raw_properties)
+    return {}
+
+
+def _record_properties(schema: object) -> dict[str, object] | None:
+    mapping = _as_dict(schema)
+    if mapping is None:
+        return None
+    if "$ref" in mapping or "anyOf" in mapping:
+        return None
+    if _json_type_name(mapping) != "object":
+        return None
+    properties = _as_dict(mapping.get("properties"))
+    if properties is None or len(properties) == 0:
+        return None
+    return properties
+
+
+def _object_leaves(
+    properties: Mapping[str, object],
+    prefix: tuple[str, ...],
+    *,
+    at_item: bool,
+    flatten_records: bool,
+) -> list[_Leaf]:
+    leaves: list[_Leaf] = []
+    for name, field_schema in properties.items():
+        leaves.extend(
+            _field_leaves(
+                name,
+                field_schema,
+                prefix,
+                at_item=at_item,
+                flatten_records=flatten_records,
+            )
+        )
+    return leaves
+
+
+def _field_leaves(
+    name: str,
+    field_schema: object,
+    prefix: tuple[str, ...],
+    *,
+    at_item: bool,
+    flatten_records: bool,
+) -> list[_Leaf]:
+    path = prefix + (name,)
+    record = _record_properties(field_schema) if flatten_records else None
+    if record is not None:
+        return _object_leaves(
+            record,
+            path,
+            at_item=at_item,
+            flatten_records=True,
+        )
+    _check_column_id(name, role="Column")
+    preferred_id = ".".join(path)
+    if preferred_id != name:
+        _check_column_id(preferred_id, role="Column")
+    title = name if len(path) == 1 else preferred_id
+    return [
+        _Leaf(
+            preferred_id=preferred_id,
+            title=title,
+            value_type=_table_type(field_schema),
+            path=path,
+            at_item=at_item,
+        )
+    ]
+
+
+def _repeated_leaves(
+    properties: Mapping[str, object],
+    repeat_fields: Sequence[str],
+    flatten_records: bool,
+) -> list[_Leaf]:
+    seen: set[str] = set()
+    for name in repeat_fields:
+        if name in seen:
+            raise UserFacingNodeError(f"{name!r} is listed more than once.")
+        seen.add(name)
+        if name not in properties:
+            raise UserFacingNodeError(f"{name!r} is not a field in the answer format.")
+        if _is_array_schema(properties[name]):
+            raise UserFacingNodeError(
+                f"{name!r} is a list, so it cannot be repeated on every row."
+            )
+    leaves: list[_Leaf] = []
+    for name, field_schema in properties.items():
+        if name not in seen:
+            continue
+        leaves.extend(
+            _field_leaves(
+                name,
+                field_schema,
+                (),
+                at_item=False,
+                flatten_records=flatten_records,
+            )
+        )
+    return leaves
+
+
+def _item_leaves(
+    array_schema: object,
+    explode_field: str,
+    flatten_records: bool,
+) -> list[_Leaf]:
+    mapping = _as_dict(array_schema)
+    items = None if mapping is None else mapping.get("items")
+    record = _record_properties(items)
+    if record is not None:
+        return _object_leaves(
+            record,
+            (),
+            at_item=True,
+            flatten_records=flatten_records,
+        )
+    _check_column_id(explode_field, role="Column")
+    return [
+        _Leaf(
+            preferred_id=explode_field,
+            title=explode_field,
+            value_type=_table_type(items),
+            path=(),
+            at_item=True,
+        )
+    ]
+
+
+def _reject_shared_ids(leaves: Sequence[_Leaf]) -> None:
+    seen: dict[str, _Leaf] = {}
+    for leaf in leaves:
+        previous = seen.get(leaf.preferred_id)
+        if previous is None:
+            seen[leaf.preferred_id] = leaf
+            continue
+        raise UserFacingNodeError(
+            f"{_quoted_path(previous.path)} and {_quoted_path(leaf.path)} "
+            f"would both be called {leaf.preferred_id!r}."
+        )
+
+
+def _quoted_path(path: tuple[str, ...]) -> str:
+    if len(path) == 1:
+        return repr(path[0])
+    return " . ".join(repr(part) for part in path)
+
+
+def _projected(leaf: _Leaf, column_id: str) -> ProjectedColumn:
+    return ProjectedColumn(
+        id=column_id,
+        title=leaf.title,
+        value_type=leaf.value_type,
+        path=leaf.path,
+        at_item=leaf.at_item,
+    )
+
+
+def _list_items(data: Mapping[str, object], explode_field: str) -> list[object]:
+    if explode_field not in data or data[explode_field] is None:
+        return []
+    raw = data[explode_field]
+    if isinstance(raw, list):
+        return cast(list[object], raw)
+    raise UserFacingNodeError(f"{explode_field!r} is not a list.")
+
+
+def _value_at(source: object, path: tuple[str, ...]) -> object:
+    current: object = source
+    for name in path:
+        if not isinstance(current, dict):
+            return None
+        mapping = cast(dict[str, object], current)
+        if name not in mapping:
+            return None
+        current = mapping[name]
+        if current is None:
+            return None
+    return current
+
+
+def _row(
+    root: Mapping[str, object],
+    item: object,
+    columns: Sequence[ProjectedColumn],
+    *,
+    fill_items: bool,
+) -> dict[str, TableValue]:
+    row: dict[str, TableValue] = {}
+    for column in columns:
+        if column.at_item and not fill_items:
+            row[column.id] = None
+            continue
+        source: object = item if column.at_item else root
+        row[column.id] = cell(
+            _value_at(source, column.path),
+            column.title,
+            column.value_type,
+        )
+    return row
