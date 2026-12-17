@@ -67,6 +67,12 @@ export interface FilesPanelInput {
   readonly showStep: (nodeId: string) => void;
   /** Switch the canvas to another Graph of this Project (`?graph=`). */
   readonly openGraph: (graphId: string) => void;
+  /**
+   * Optional leave-guarded entry for jumping to a use on another Graph. When
+   * supplied, `pending` is not recorded until the caller invokes
+   * `revealCrossGraphUse` after the guard permits the switch.
+   */
+  readonly requestCrossGraphUse?: (use: FileUse) => void;
   readonly addFiles: () => void;
   /** Pick a folder to add, where the browser can (`webkitdirectory`). */
   readonly addFolder: (() => void) | null;
@@ -157,7 +163,14 @@ function cardsOf(
  * names, and each Graph's instance states (the room's for the open Graph, one
  * instance list per other Graph); plus the row actions bound to the shell.
  */
-export function useFilesPanel(input: FilesPanelInput): FilesPanelContext {
+export type FilesPanelController = FilesPanelContext & {
+  /** Records a cross-graph reveal target and switches to its Graph. */
+  readonly revealCrossGraphUse: (
+    use: Pick<FileUse, "graphId" | "cardId" | "nodeId">,
+  ) => void;
+};
+
+export function useFilesPanel(input: FilesPanelInput): FilesPanelController {
   const {
     workspaceId,
     projectId,
@@ -338,8 +351,11 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelContext {
 
   // Show where it's used on another Graph: switch, then reveal once the
   // canvas holds that Graph's cards.
-  const pending = React.useRef<FileUse | null>(null);
-  const { showCard, showStep } = input;
+  const pending = React.useRef<Pick<
+    FileUse,
+    "graphId" | "cardId" | "nodeId"
+  > | null>(null);
+  const { showCard, showStep, openGraph, requestCrossGraphUse } = input;
   React.useEffect(() => {
     const use = pending.current;
     if (!use || use.graphId !== openGraphId) return;
@@ -352,10 +368,21 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelContext {
     else if (use.nodeId) showStep(use.nodeId);
   }, [openCards, openGraphId, openNodes, showCard, showStep]);
 
+  const revealCrossGraphUse = React.useCallback(
+    (use: Pick<FileUse, "graphId" | "cardId" | "nodeId">) => {
+      pending.current = use;
+      openGraph(use.graphId);
+    },
+    [openGraph],
+  );
+
   const showUse = (use: FileUse) => {
     if (use.graphId !== openGraphId) {
-      pending.current = use;
-      input.openGraph(use.graphId);
+      if (requestCrossGraphUse) {
+        requestCrossGraphUse(use);
+        return;
+      }
+      revealCrossGraphUse(use);
       return;
     }
     if (use.cardId) showCard(use.cardId);
@@ -371,6 +398,7 @@ export function useFilesPanel(input: FilesPanelInput): FilesPanelContext {
     uploading: input.uploading,
     offline: input.offline,
     onShowUse: showUse,
+    revealCrossGraphUse,
     onShowUses: (artifactId) => {
       const [first] = model.uses.get(artifactId) ?? [];
       if (first) showUse(first);
