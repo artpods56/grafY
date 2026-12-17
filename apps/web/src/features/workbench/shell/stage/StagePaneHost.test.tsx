@@ -36,10 +36,20 @@ import {
   StagePaneHost,
   StagePaneProvider,
   stageOutputKey,
+  useStagePaneActions,
+  useStagePaneState,
+  type StagePaneActions,
   type StagePaneData,
+  type StagePaneState,
 } from "./StagePaneHost";
+import type { StageFlowPaneContext } from "./StageFlowPane";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
-import type { PaneSource, SplitAxis, StagePane } from "./stage-types";
+import type {
+  PaneSource,
+  SplitAxis,
+  StagePane,
+  StageView,
+} from "./stage-types";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -1700,5 +1710,214 @@ describe("StagePaneHost shared view-session candidates", () => {
     ).not.toBeNull();
     expect(container.querySelectorAll("[data-candidate-row]")).toHaveLength(0);
     expect(api.callNodeTool).not.toHaveBeenCalled();
+  });
+});
+
+describe("StagePaneProvider context split", () => {
+  const flowView: StageView = {
+    id: "stage",
+    root: {
+      kind: "split",
+      id: "s0",
+      axis: "row",
+      ratio: 0.5,
+      first: { kind: "leaf", paneId: "pane-a" },
+      second: { kind: "leaf", paneId: "pane-flow" },
+    },
+    panes: {
+      "pane-a": { id: "pane-a", source: { kind: "card", cardId: "card-1" } },
+      "pane-flow": { id: "pane-flow", source: { kind: "flow" } },
+    },
+    activePaneId: "pane-a",
+    maximizedPaneId: null,
+    coordinator: null,
+  };
+
+  function flowContext(
+    overrides: Partial<StageFlowPaneContext> = {},
+  ): StageFlowPaneContext {
+    return {
+      view: flowView,
+      activeSourcePaneId: null,
+      activeSelection: null,
+      resolvedByArtifactId: {},
+      paneTitle: (paneId) => (paneId === "pane-a" ? "Parish register" : paneId),
+      onActivatePane: vi.fn(),
+      onClearSelection: vi.fn(),
+      onOpenCanvas: vi.fn(),
+      onHoverPane: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  const idleFlow = flowContext();
+  const brushingFlow = flowContext({
+    activeSourcePaneId: "pane-a",
+    activeSelection: {
+      artifactId: "art-1",
+      items: [{ kind: "row", index: 0 }],
+    },
+  });
+
+  const splitState: StagePaneState = {
+    workspaceId: "workspace",
+    projectId: null,
+    graphId: null,
+    refreshToken: 0,
+    artifactTypes: [],
+    registry: null,
+    viewers: [viewer],
+    viewerEdges: [],
+    nodes: [step],
+    edges: [],
+    origins: [],
+    instanceStates: {},
+    surfaces: {},
+    canEdit: true,
+    canStartRun: true,
+  };
+  const splitActions: StagePaneActions = {
+    onConfigChange: vi.fn(),
+    onRunNode: vi.fn(),
+    onCancelRun: vi.fn(),
+    onShowOnCanvas: vi.fn(),
+    onSplitBeside: vi.fn(),
+  };
+
+  const cardPane = hostPane({ kind: "card", cardId: "card-1" });
+  const flowPane: StagePane = { id: "pane-flow", source: { kind: "flow" } };
+  const hostProps = {
+    meta: meta(),
+    options: [cardOption] as readonly PaneSourceOption[],
+    openSources: [] as readonly PaneSource[],
+    onSplit: vi.fn(),
+    onClosePane: vi.fn(),
+    onToggleMaximize: vi.fn(),
+    onSetSource: vi.fn(),
+  };
+
+  function mountRoot(element: React.ReactElement) {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    React.act(() => root.render(element));
+    return { container, root };
+  }
+
+  function flowStatusOf(container: HTMLElement): string | null {
+    return (
+      container
+        .querySelector("[data-stage-flow-status]")
+        ?.getAttribute("data-stage-flow-status") ?? null
+    );
+  }
+
+  it("rerenders only the flow tile when flowContext changes and state/actions are stable", () => {
+    let stateRenders = 0;
+    let actionsRenders = 0;
+    // Child spies subscribing exactly like the host shell (state only) and the
+    // pane bodies (state + actions) do.
+    function StateSpy() {
+      useStagePaneState();
+      stateRenders += 1;
+      return null;
+    }
+    function ActionsSpy() {
+      useStagePaneActions();
+      actionsRenders += 1;
+      return null;
+    }
+    // One element tree, reused verbatim on the second render: only the
+    // provider's flowContext prop changes between the two renders.
+    const children = (
+      <>
+        <StateSpy />
+        <ActionsSpy />
+        <StagePaneHost pane={cardPane} {...hostProps} />
+        <StagePaneHost pane={flowPane} {...hostProps} />
+      </>
+    );
+    const { container, root } = mountRoot(
+      <StagePaneProvider
+        state={splitState}
+        actions={splitActions}
+        flowContext={idleFlow}
+      >
+        {children}
+      </StagePaneProvider>,
+    );
+    expect(flowStatusOf(container)).toBe("idle");
+    expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
+    expect(container.textContent).toContain("Parish register");
+    const stateRendersAfterMount = stateRenders;
+    const actionsRendersAfterMount = actionsRenders;
+
+    React.act(() => {
+      root.render(
+        <StagePaneProvider
+          state={splitState}
+          actions={splitActions}
+          flowContext={brushingFlow}
+        >
+          {children}
+        </StagePaneProvider>,
+      );
+    });
+
+    // The flow pane took the new context…
+    expect(flowStatusOf(container)).toBe("brushing");
+    // …and nothing that reads state or actions rendered again.
+    expect(stateRenders).toBe(stateRendersAfterMount);
+    expect(actionsRenders).toBe(actionsRendersAfterMount);
+    expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
+    expect(container.textContent).toContain("Parish register");
+  });
+
+  it("keeps the legacy value form working and isolates flow churn through the split", () => {
+    let stateRenders = 0;
+    let actionsRenders = 0;
+    function StateSpy() {
+      useStagePaneState();
+      stateRenders += 1;
+      return null;
+    }
+    function ActionsSpy() {
+      useStagePaneActions();
+      actionsRenders += 1;
+      return null;
+    }
+    const children = (
+      <>
+        <StateSpy />
+        <ActionsSpy />
+        <StagePaneHost pane={cardPane} {...hostProps} />
+        <StagePaneHost pane={flowPane} {...hostProps} />
+      </>
+    );
+    const legacyA = data({ flowContext: idleFlow });
+    const { container, root } = mountRoot(
+      <StagePaneProvider value={legacyA}>{children}</StagePaneProvider>,
+    );
+    expect(flowStatusOf(container)).toBe("idle");
+    expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
+    expect(container.textContent).toContain("Parish register");
+    const stateRendersAfterMount = stateRenders;
+    const actionsRendersAfterMount = actionsRenders;
+
+    // A rebuilt StagePaneData whose fields all match except flowContext: the
+    // split keeps the state/actions identity, so only the flow tile moves.
+    const legacyB = { ...legacyA, flowContext: brushingFlow };
+    React.act(() => {
+      root.render(
+        <StagePaneProvider value={legacyB}>{children}</StagePaneProvider>,
+      );
+    });
+
+    expect(flowStatusOf(container)).toBe("brushing");
+    expect(stateRenders).toBe(stateRendersAfterMount);
+    expect(actionsRenders).toBe(actionsRendersAfterMount);
+    expect(container.querySelector("[data-stage-pane='card']")).not.toBeNull();
+    expect(container.textContent).toContain("Parish register");
   });
 });

@@ -91,6 +91,7 @@ import {
   type SplitChooserFlowGraph,
 } from "./SplitChooserPane";
 import { StageFlowPane, type StageFlowPaneContext } from "./StageFlowPane";
+import type { StageFlowGraphData } from "./stage-flow-model";
 import type { SplitPaneRenderMeta } from "./SplitTreeRenderer";
 import {
   DECISION_DECISIONS_PORT,
@@ -256,28 +257,243 @@ export interface PaneSync {
   readonly onInspectFlow?: () => void;
 }
 
-const StagePaneDataContext = React.createContext<StagePaneData | null>(null);
+/** The Stage pane's callbacks, split from its data so each half rerenders on its own. */
+export interface StagePaneActions {
+  readonly onUpdateLiveToolSource?: (
+    paneId: string,
+    patch: LiveToolPatch,
+  ) => void;
+  readonly onConfigChange: (
+    nodeId: string,
+    field: string,
+    value: unknown,
+  ) => void;
+  readonly onConfigPatch?: (
+    nodeId: string,
+    patch: Record<string, unknown>,
+  ) => void;
+  readonly onRunNode: (nodeId: string) => void;
+  readonly onCancelRun: (nodeId: string) => void;
+  readonly onShowOnCanvas: (nodeId: string) => void;
+  readonly onOpenDecisionQueue?: (nodeId: string) => void;
+  readonly onStartTableReview?: (
+    source: PaneSource,
+    artifact: ArtifactRef,
+  ) => void;
+  readonly onSplitBeside: (paneId: string, source: PaneSource) => void;
+  readonly onAdoptPaneArtifact?: (
+    paneId: string,
+    ref: ArtifactRef,
+    title?: string,
+  ) => void;
+  readonly onPickServiceEngine?: (nodeId: string, portName: string) => void;
+  readonly onSetPaneColumns?: (
+    paneId: string,
+    visibleColumns: readonly string[] | null,
+  ) => void;
+}
 
-export function StagePaneProvider({
+/**
+ * The non-action, non-flow Stage/Graph data: everything `StagePaneData` holds
+ * except the `StagePaneActions` callbacks and `flowContext`.
+ */
+export type StagePaneState = Omit<
+  StagePaneData,
+  keyof StagePaneActions | "flowContext"
+>;
+
+// Compile-time guard: the split re-composes `StagePaneData` exactly, so the
+// legacy `value` form and the isolated `state`/`actions`/`flowContext` form
+// stay interchangeable for every existing caller.
+type Extends<A, B> = A extends B ? true : false;
+type AssertTrue<T extends true> = T;
+type _StagePaneDataSplitCheck = AssertTrue<
+  Extends<
+    StagePaneData,
+    StagePaneState &
+      StagePaneActions & { readonly flowContext?: StageFlowPaneContext }
+  > extends true
+    ? Extends<
+        StagePaneState &
+          StagePaneActions & { readonly flowContext?: StageFlowPaneContext },
+        StagePaneData
+      >
+    : false
+>;
+
+const StagePaneStateContext = React.createContext<StagePaneState | null>(null);
+const StagePaneActionsContext = React.createContext<StagePaneActions | null>(
+  null,
+);
+/**
+ * Live `Data flow` context. Only the flow tile's slot reads it, so hover and
+ * selection churn there rerenders no other pane.
+ */
+const StageFlowContext = React.createContext<StageFlowPaneContext | undefined>(
+  undefined,
+);
+
+type StagePaneProviderProps =
+  | {
+      /** Legacy form: one `StagePaneData`, split into the three contexts. */
+      readonly value: StagePaneData;
+      readonly children: React.ReactNode;
+    }
+  | {
+      /**
+       * Isolated form: each half goes straight into its own context, with no
+       * wrapper object allocated around them.
+       */
+      readonly state: StagePaneState;
+      readonly actions: StagePaneActions;
+      readonly flowContext?: StageFlowPaneContext;
+      readonly children: React.ReactNode;
+    };
+
+export function StagePaneProvider(props: StagePaneProviderProps) {
+  if ("value" in props) {
+    return (
+      <LegacyStagePaneProvider value={props.value}>
+        {props.children}
+      </LegacyStagePaneProvider>
+    );
+  }
+  const { state, actions, flowContext, children } = props;
+  return (
+    <StagePaneStateContext.Provider value={state}>
+      <StagePaneActionsContext.Provider value={actions}>
+        <StageFlowContext.Provider value={flowContext}>
+          {children}
+        </StageFlowContext.Provider>
+      </StagePaneActionsContext.Provider>
+    </StagePaneStateContext.Provider>
+  );
+}
+
+const STAGE_PANE_ACTION_KEYS: readonly (keyof StagePaneActions)[] = [
+  "onUpdateLiveToolSource",
+  "onConfigChange",
+  "onConfigPatch",
+  "onRunNode",
+  "onCancelRun",
+  "onShowOnCanvas",
+  "onOpenDecisionQueue",
+  "onStartTableReview",
+  "onSplitBeside",
+  "onAdoptPaneArtifact",
+  "onPickServiceEngine",
+  "onSetPaneColumns",
+];
+
+interface SplitStagePaneData {
+  readonly state: StagePaneState;
+  readonly actions: StagePaneActions;
+  readonly flowContext: StageFlowPaneContext | undefined;
+}
+
+function splitStagePaneData(value: StagePaneData): SplitStagePaneData {
+  const state: Record<string, unknown> = {};
+  const actions: Record<string, unknown> = {};
+  for (const key of Object.keys(value) as (keyof StagePaneData)[]) {
+    if (key === "flowContext") continue;
+    if ((STAGE_PANE_ACTION_KEYS as readonly string[]).includes(key)) {
+      actions[key] = value[key];
+    } else {
+      state[key] = value[key];
+    }
+  }
+  return {
+    state: state as unknown as StagePaneState,
+    actions: actions as unknown as StagePaneActions,
+    flowContext: value.flowContext,
+  };
+}
+
+function sameRecordFields(a: object, b: object): boolean {
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  const aRecord = a as Record<string, unknown>;
+  const bRecord = b as Record<string, unknown>;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (aRecord[key] !== bRecord[key]) return false;
+  }
+  return true;
+}
+
+/**
+ * The legacy `value` form, split into the three contexts. While every field of
+ * a new `value` still matches the previous one, the previous `state`/`actions`
+ * objects keep their identity, so a new `flowContext` (hover, selection) moves
+ * only the flow context.
+ */
+function LegacyStagePaneProvider({
   value,
   children,
 }: {
   readonly value: StagePaneData;
   readonly children: React.ReactNode;
 }) {
+  const [cached, setCached] = React.useState<SplitStagePaneData>(() =>
+    splitStagePaneData(value),
+  );
+  const next = splitStagePaneData(value);
+  // Keep the previous state/actions object while every field still matches,
+  // so a new flowContext (hover, selection) moves only the flow context.
+  const state = sameRecordFields(cached.state, next.state)
+    ? cached.state
+    : next.state;
+  const actions = sameRecordFields(cached.actions, next.actions)
+    ? cached.actions
+    : next.actions;
+  const split: SplitStagePaneData = {
+    state,
+    actions,
+    flowContext: next.flowContext,
+  };
+  if (cached.state !== state || cached.actions !== actions) {
+    // Adjusting state during render from the new `value`, so the next pass
+    // compares against this split and converges.
+    setCached(split);
+  }
   return (
-    <StagePaneDataContext.Provider value={value}>
-      {children}
-    </StagePaneDataContext.Provider>
+    <StagePaneStateContext.Provider value={state}>
+      <StagePaneActionsContext.Provider value={actions}>
+        <StageFlowContext.Provider value={next.flowContext}>
+          {children}
+        </StageFlowContext.Provider>
+      </StagePaneActionsContext.Provider>
+    </StagePaneStateContext.Provider>
   );
 }
 
-function useStagePaneData(): StagePaneData {
-  const value = React.useContext(StagePaneDataContext);
-  if (!value) {
+export function useStagePaneState(): StagePaneState {
+  const state = React.useContext(StagePaneStateContext);
+  if (!state) {
     throw new Error("StagePaneHost must render inside StagePaneProvider");
   }
-  return value;
+  return state;
+}
+
+export function useStagePaneActions(): StagePaneActions {
+  const actions = React.useContext(StagePaneActionsContext);
+  if (!actions) {
+    throw new Error("StagePaneHost must render inside StagePaneProvider");
+  }
+  return actions;
+}
+
+/**
+ * State and actions together: every pane body needs both, and neither is the
+ * flow context, so a pane still skips rerenders when only flow hover changes.
+ */
+function useStagePaneData(): StagePaneData {
+  const state = useStagePaneState();
+  const actions = useStagePaneActions();
+  return React.useMemo<StagePaneData>(
+    () => ({ ...state, ...actions }),
+    [state, actions],
+  );
 }
 
 export interface StagePaneHostProps {
@@ -1448,7 +1664,7 @@ function PaneBody({
  * controls, and the card, output, artifact, step, review slot or decision
  * queue that source names.
  */
-export function StagePaneHost({
+export const StagePaneHost = React.memo(function StagePaneHost({
   pane,
   meta,
   options,
@@ -1463,15 +1679,16 @@ export function StagePaneHost({
   renderDecisionQueueSlot,
 }: StagePaneHostProps) {
   // Read without the throwing hook: Review's and the queue's panes are drawn
-  // before the provider is needed, and stand alone in a test.
-  const data = React.useContext(StagePaneDataContext);
+  // before the provider is needed, and stand alone in a test. State only — the
+  // flow context is read by the flow tile's slot alone.
+  const state = React.useContext(StagePaneStateContext);
   // A split asks what to open beside this pane rather than guessing.
   const split = (axis: SplitAxis) =>
     onSplit(pane.id, axis, {
       kind: "chooser",
       originPaneId: pane.id,
-      originArtifactId: data
-        ? resolveStagePaneArtifactId(pane.source, data)
+      originArtifactId: state
+        ? resolveStagePaneArtifactId(pane.source, state)
         : null,
     });
   // A chooser is already the question a split asks; splitting it again would
@@ -1518,38 +1735,12 @@ export function StagePaneHost({
     return <>{renderDecisionQueueSlot(pane, meta, windowControls)}</>;
   }
   if (pane.source.kind === "flow") {
-    if (!data?.flowContext) {
-      return (
-        <PaneShell
-          ariaLabel="Data flow"
-          paneId={pane.id}
-          markers={{ "stage-pane": "flow" }}
-          active={meta.isActive && meta.paneCount > 1}
-          onHeaderDragStart={meta.onHeaderDragStart}
-          headerLeading={<span {...stylex.props(s.title)}>Data flow</span>}
-          {...windowControls}
-        >
-          <PaneNotice>Open a graph to see its data flow.</PaneNotice>
-        </PaneShell>
-      );
-    }
     return (
-      <StageFlowPane
+      <StageFlowPaneSlot
         pane={pane}
         meta={meta}
         options={options}
-        graph={{
-          nodes: data.nodes,
-          edges: data.edges,
-          origins: data.origins,
-          viewers: data.viewers,
-          viewerEdges: data.viewerEdges,
-          instanceStates: data.instanceStates,
-          artifactTypes: data.artifactTypes,
-        }}
-        flow={data.flowContext}
         windowControls={windowControls}
-        onSplitBeside={data.onSplitBeside}
         onSetSource={onSetSource}
       />
     );
@@ -1576,6 +1767,70 @@ export function StagePaneHost({
       mapEditOverlay={mapEditOverlay}
       liveToolPane={liveToolPane}
       windowControls={windowControls}
+      onSetSource={onSetSource}
+    />
+  );
+});
+
+/**
+ * The `Data flow` tile's slot: the only reader of the flow context, so hover
+ * and selection churn in the flow pane rerenders no other pane.
+ */
+function StageFlowPaneSlot({
+  pane,
+  meta,
+  options,
+  windowControls,
+  onSetSource,
+}: {
+  readonly pane: StagePane;
+  readonly meta: SplitPaneRenderMeta;
+  readonly options: readonly PaneSourceOption[];
+  readonly windowControls: PaneWindowControlActions;
+  readonly onSetSource: (paneId: string, source: PaneSource) => void;
+}) {
+  const state = React.useContext(StagePaneStateContext);
+  const actions = React.useContext(StagePaneActionsContext);
+  const flow = React.useContext(StageFlowContext);
+  const graph = React.useMemo<StageFlowGraphData | null>(
+    () =>
+      state
+        ? {
+            nodes: state.nodes,
+            edges: state.edges,
+            origins: state.origins,
+            viewers: state.viewers,
+            viewerEdges: state.viewerEdges,
+            instanceStates: state.instanceStates,
+            artifactTypes: state.artifactTypes,
+          }
+        : null,
+    [state],
+  );
+  if (!flow || !graph || !actions) {
+    return (
+      <PaneShell
+        ariaLabel="Data flow"
+        paneId={pane.id}
+        markers={{ "stage-pane": "flow" }}
+        active={meta.isActive && meta.paneCount > 1}
+        onHeaderDragStart={meta.onHeaderDragStart}
+        headerLeading={<span {...stylex.props(s.title)}>Data flow</span>}
+        {...windowControls}
+      >
+        <PaneNotice>Open a graph to see its data flow.</PaneNotice>
+      </PaneShell>
+    );
+  }
+  return (
+    <StageFlowPane
+      pane={pane}
+      meta={meta}
+      options={options}
+      graph={graph}
+      flow={flow}
+      windowControls={windowControls}
+      onSplitBeside={actions.onSplitBeside}
       onSetSource={onSetSource}
     />
   );
