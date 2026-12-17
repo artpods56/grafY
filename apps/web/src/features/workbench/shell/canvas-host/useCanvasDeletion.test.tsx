@@ -1,0 +1,334 @@
+// @vitest-environment jsdom
+
+import * as React from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
+import type { AuthoredGraphDocument } from "../../authoring/graph-document";
+import { renderHook } from "../../test/renderHook";
+import {
+  useCanvasDeletion,
+  type UseCanvasDeletionInput,
+} from "./useCanvasDeletion";
+
+/**
+ * The removal split and the delete-undo algebra are pure and own their tests
+ * (`workbench-cell-canvas.test.ts`, `delete-undo.test.ts` live beside them).
+ * Here they are fakes: what this file checks is the hook — the microtask
+ * batching, the notice's life, and which call reaches which command.
+ */
+const deleteUndo = vi.hoisted(() => ({
+  snapshot: { tag: "delete-snapshot" },
+  batch: {
+    commands: [{ kind: "add_edge" as const, edge: { id: "pipe-1" } }],
+    presentation: null as unknown,
+    restored: {
+      nodeIds: [] as string[],
+      agentIds: [] as string[],
+      viewerIds: [] as string[],
+      annotationIds: [] as string[],
+    },
+  },
+  headAfterDelete: vi.fn((before: unknown) => before),
+  snapshotDelete: vi.fn(() => ({ tag: "delete-snapshot" })),
+  deleteNoticeFor: vi.fn(() => ({
+    kind: "notice.deleted" as const,
+    count: 1,
+  })),
+  undoBatch: vi.fn(),
+}));
+vi.mock("../commands/delete-undo", () => deleteUndo);
+
+const removals = vi.hoisted(() => ({
+  partitionCellRemovals: vi.fn((..._args: unknown[]) => ({
+    graphCommands: [],
+    removedWorkflowNodeIds: [],
+    removedViewerIds: [],
+    removedAnnotationIds: [],
+    removedViewerEdgeIds: [],
+    frozenViewers: [],
+    removedEmptyPreviewViewerIds: [],
+  })),
+}));
+vi.mock("../workbench-cell-canvas", () => ({
+  partitionCellRemovals: removals.partitionCellRemovals,
+}));
+
+function emptyDocument(): AuthoredGraphDocument {
+  return { name: "graph", nodes: [], edges: [], origins: [], agents: [] };
+}
+
+function emptyViewers(): ArtifactViewerCanvasState {
+  return { nodes: [], edges: [], bindings: [], annotations: [], views: [] };
+}
+
+function makeInput(
+  overrides: Partial<UseCanvasDeletionInput> = {},
+): UseCanvasDeletionInput {
+  const document = emptyDocument();
+  const viewers = emptyViewers();
+  return {
+    authoredDocument: document,
+    authoredDocumentRef: { current: document },
+    nodes: [],
+    nodesRef: { current: [] },
+    artifactViewers: viewers,
+    artifactViewersRef: { current: viewers },
+    artifactOriginCanvasEdges: [],
+    canvasSelection: {
+      clearWorkflowSelection: vi.fn(),
+      selectOnly: vi.fn(),
+    },
+    applyAuthoringCommands: vi.fn(),
+    commitArtifactViewers: vi.fn(() => true),
+    removeArtifactViewer: vi.fn(),
+    removeAnnotation: vi.fn(),
+    pruneInspectedPipes: vi.fn(),
+    localAuthoringEnabled: true,
+    localAuthoringEnabledRef: { current: true },
+    canvasReady: true,
+    selectedNodeIds: [],
+    selectedEdgeIdSet: new Set<string>(),
+    running: false,
+    setPendingConnectionRoute: vi.fn(),
+    setRunError: vi.fn(),
+    toastManager: {
+      add: vi.fn(),
+    } as unknown as UseCanvasDeletionInput["toastManager"],
+    ...overrides,
+  };
+}
+
+/** Let the queued microtask flush run, inside act so the notice renders. */
+async function flushMicrotasks() {
+  await React.act(async () => {
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  deleteUndo.batch.presentation = null;
+  deleteUndo.batch.restored = {
+    nodeIds: [],
+    agentIds: [],
+    viewerIds: [],
+    annotationIds: [],
+  };
+  deleteUndo.headAfterDelete.mockImplementation((before: unknown) => before);
+  deleteUndo.snapshotDelete.mockImplementation(() => deleteUndo.snapshot);
+  deleteUndo.deleteNoticeFor.mockImplementation(() => ({
+    kind: "notice.deleted",
+    count: 1,
+  }));
+  deleteUndo.undoBatch.mockImplementation(() => deleteUndo.batch);
+  removals.partitionCellRemovals.mockImplementation(() => ({
+    graphCommands: [],
+    removedWorkflowNodeIds: [],
+    removedViewerIds: [],
+    removedAnnotationIds: [],
+    removedViewerEdgeIds: [],
+    frozenViewers: [],
+    removedEmptyPreviewViewerIds: [],
+  }));
+});
+
+describe("useCanvasDeletion.removeWithUndo", () => {
+  it("coalesces a card call and a pipe call into one batch with one notice", async () => {
+    const input = makeInput();
+    const { result } = await renderHook(useCanvasDeletion, input);
+
+    // The canvas's ⌫ reports its two layers in two synchronous calls.
+    result.current.removeWithUndo(["card-1"], []);
+    result.current.removeWithUndo([], ["pipe-1"]);
+    expect(removals.partitionCellRemovals).not.toHaveBeenCalled();
+
+    await flushMicrotasks();
+
+    expect(deleteUndo.snapshotDelete).toHaveBeenCalledTimes(1);
+    expect(deleteUndo.headAfterDelete).toHaveBeenCalledTimes(1);
+    expect(removals.partitionCellRemovals).toHaveBeenCalledTimes(1);
+    const flushCall = removals.partitionCellRemovals.mock.calls[0];
+    expect(flushCall?.[0]).toEqual(["card-1"]);
+    expect(flushCall?.[1]).toEqual(["pipe-1"]);
+    expect(input.pruneInspectedPipes).toHaveBeenCalledWith(["pipe-1"]);
+    expect(deleteUndo.deleteNoticeFor).toHaveBeenCalledWith(
+      deleteUndo.snapshot,
+      ["card-1"],
+    );
+    const notice = result.current.deleteUndo.notice;
+    expect(notice).not.toBeNull();
+    expect(typeof notice?.key).toBe("string");
+    expect(typeof notice?.lead).toBe("string");
+  });
+
+  it("ignores an empty request entirely", async () => {
+    const input = makeInput();
+    const { result } = await renderHook(useCanvasDeletion, input);
+    result.current.removeWithUndo([], []);
+    await flushMicrotasks();
+    expect(deleteUndo.snapshotDelete).not.toHaveBeenCalled();
+    expect(result.current.deleteUndo.notice).toBeNull();
+  });
+});
+
+describe("useCanvasDeletion.deleteUndo", () => {
+  /** Delete one card and let the batch flush, so a notice stands ready. */
+  async function deletedWithNotice(input: UseCanvasDeletionInput) {
+    const rendered = await renderHook(useCanvasDeletion, input);
+    rendered.result.current.removeWithUndo(["card-1"], []);
+    await flushMicrotasks();
+    expect(rendered.result.current.deleteUndo.notice).not.toBeNull();
+    // The flush itself applies the (empty) removal batch; the undo starts clean.
+    vi.mocked(input.applyAuthoringCommands).mockClear();
+    return rendered;
+  }
+
+  it("undo applies the batch's commands, presentation and selection", async () => {
+    const input = makeInput();
+    const restoredPresentation = emptyViewers();
+    deleteUndo.batch.presentation = restoredPresentation;
+    const restoredSelection = {
+      nodeIds: ["card-1"],
+      agentIds: [],
+      viewerIds: [],
+      annotationIds: [],
+    };
+    deleteUndo.batch.restored = restoredSelection;
+
+    const { result } = await deletedWithNotice(input);
+    vi.mocked(input.commitArtifactViewers).mockClear();
+
+    await React.act(async () => {
+      result.current.deleteUndo.undo();
+    });
+
+    expect(deleteUndo.undoBatch).toHaveBeenCalledWith(
+      deleteUndo.snapshot,
+      expect.objectContaining({
+        document: input.authoredDocumentRef.current,
+        presentation: input.artifactViewersRef.current,
+      }),
+    );
+    expect(input.applyAuthoringCommands).toHaveBeenCalledWith(
+      deleteUndo.batch.commands,
+    );
+    expect(input.commitArtifactViewers).toHaveBeenCalledTimes(1);
+    const updater = vi.mocked(input.commitArtifactViewers).mock.calls[0]?.[0];
+    expect(updater?.(input.artifactViewersRef.current)).toBe(
+      restoredPresentation,
+    );
+    expect(input.canvasSelection.selectOnly).toHaveBeenCalledWith(
+      restoredSelection,
+    );
+    expect(result.current.deleteUndo.notice).toBeNull();
+  });
+
+  it("toasts and keeps nothing when the batch cannot be replayed", async () => {
+    const input = makeInput();
+    const { result } = await deletedWithNotice(input);
+    deleteUndo.undoBatch.mockImplementation(() => null);
+
+    await React.act(async () => {
+      result.current.deleteUndo.undo();
+    });
+
+    expect(input.toastManager.add).toHaveBeenCalledWith({
+      title: expect.any(String),
+      type: "error",
+    });
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(input.canvasSelection.selectOnly).not.toHaveBeenCalled();
+    expect(result.current.deleteUndo.notice).toBeNull();
+  });
+
+  it("toasts when authoring no longer allows the undo", async () => {
+    const input = makeInput();
+    const { result } = await deletedWithNotice(input);
+    input.localAuthoringEnabledRef.current = false;
+
+    await React.act(async () => {
+      result.current.deleteUndo.undo();
+    });
+
+    expect(input.toastManager.add).toHaveBeenCalledWith({
+      title: expect.any(String),
+      type: "error",
+    });
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
+  });
+
+  it("dismiss clears the notice without touching the document", async () => {
+    const input = makeInput();
+    const { result } = await deletedWithNotice(input);
+
+    await React.act(async () => {
+      result.current.deleteUndo.dismiss();
+    });
+
+    expect(result.current.deleteUndo.notice).toBeNull();
+    expect(input.applyAuthoringCommands).not.toHaveBeenCalled();
+    expect(deleteUndo.undoBatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("useCanvasDeletion.deleteSelectedNodes and deleteSelection", () => {
+  it("deleteSelectedNodes queues the selected steps on a ready, idle canvas", async () => {
+    const input = makeInput({ selectedNodeIds: ["n1", "n2"] });
+    const { result } = await renderHook(useCanvasDeletion, input);
+    result.current.deleteSelectedNodes();
+    await flushMicrotasks();
+    expect(removals.partitionCellRemovals.mock.calls[0]?.[0]).toEqual([
+      "n1",
+      "n2",
+    ]);
+    expect(input.setPendingConnectionRoute).toHaveBeenCalledWith(null);
+    expect(input.setRunError).toHaveBeenCalledWith(null);
+  });
+
+  it("deleteSelectedNodes no-ops before the canvas is ready or while running", async () => {
+    for (const overrides of [
+      { canvasReady: false, selectedNodeIds: ["n1"] },
+      { running: true, selectedNodeIds: ["n1"] },
+    ] satisfies Partial<UseCanvasDeletionInput>[]) {
+      const input = makeInput(overrides);
+      const { result, unmount } = await renderHook(useCanvasDeletion, input);
+      result.current.deleteSelectedNodes();
+      await flushMicrotasks();
+      expect(removals.partitionCellRemovals).not.toHaveBeenCalled();
+      expect(input.setPendingConnectionRoute).not.toHaveBeenCalled();
+      await unmount();
+      vi.clearAllMocks();
+    }
+  });
+
+  it("deleteSelection takes the pipes with the cards", async () => {
+    const input = makeInput({
+      selectedNodeIds: ["n1"],
+      selectedEdgeIdSet: new Set(["pipe-1", "pipe-2"]),
+    });
+    const { result } = await renderHook(useCanvasDeletion, input);
+    result.current.deleteSelection();
+    await flushMicrotasks();
+    const selectionCall = removals.partitionCellRemovals.mock.calls[0];
+    expect(selectionCall?.[0]).toEqual(["n1"]);
+    expect(selectionCall?.[1]).toEqual(["pipe-1", "pipe-2"]);
+  });
+
+  it("deleteSelection no-ops before the canvas is ready, while running, and on an empty selection", async () => {
+    for (const overrides of [
+      { canvasReady: false, selectedNodeIds: ["n1"] },
+      { running: true, selectedNodeIds: ["n1"] },
+      { selectedNodeIds: [], selectedEdgeIdSet: new Set<string>() },
+    ] satisfies Partial<UseCanvasDeletionInput>[]) {
+      const input = makeInput(overrides);
+      const { result, unmount } = await renderHook(useCanvasDeletion, input);
+      result.current.deleteSelection();
+      await flushMicrotasks();
+      expect(removals.partitionCellRemovals).not.toHaveBeenCalled();
+      expect(input.setPendingConnectionRoute).not.toHaveBeenCalled();
+      await unmount();
+      vi.clearAllMocks();
+    }
+  });
+});
