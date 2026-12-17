@@ -8,8 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactRef } from "@/lib/api";
 
 import { PaneShell } from "../PaneShell";
-import type { ArtifactPaneRendererProps } from "../types";
+import type {
+  ArtifactPaneEditScope,
+  ArtifactPaneRendererProps,
+  ReplaceArtifactResult,
+} from "../types";
 import { SCHEMA_ENTRY } from "./schema-entry";
+import { defaultSchemaDraftStore } from "./schema-entry-reducer";
 
 const api = vi.hoisted(() => ({
   createArtifact: vi.fn(),
@@ -50,7 +55,15 @@ function format(field: string): string {
   });
 }
 
-/** What each artifact stores. Every test uses its own ids: drafts outlive a pane. */
+function scope(
+  cardId = "card-1",
+  projectId = "proj-1",
+  graphId = "main",
+  workspaceId = "ws",
+): ArtifactPaneEditScope {
+  return { workspaceId, projectId, graphId, cardId };
+}
+
 let stored: Record<string, string>;
 let cache: Cache;
 
@@ -60,6 +73,7 @@ describe("an Answer format in a pane", () => {
 
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    defaultSchemaDraftStore.clearAll();
     stored = {};
     cache = new Map();
     api.createArtifact.mockReset();
@@ -73,6 +87,7 @@ describe("an Answer format in a pane", () => {
   });
   afterEach(async () => {
     await close();
+    defaultSchemaDraftStore.clearAll();
   });
 
   function open() {
@@ -101,6 +116,7 @@ describe("an Answer format in a pane", () => {
               title="Answer format"
               canEdit
               editing={false}
+              editScope={scope()}
               {...props}
             />
           </PaneShell>
@@ -109,15 +125,15 @@ describe("an Answer format in a pane", () => {
     });
   }
 
-  function nameField(): HTMLInputElement {
-    const input = host.querySelector<HTMLInputElement>(
+  function nameField(container: HTMLElement = host): HTMLInputElement {
+    const input = container.querySelector<HTMLInputElement>(
       'input[aria-label="Name for field 1"]',
     );
     if (!input) throw new Error("no field to name");
     return input;
   }
-  async function rename(value: string) {
-    const input = nameField();
+  async function rename(value: string, container: HTMLElement = host) {
+    const input = nameField(container);
     await React.act(async () => {
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
@@ -126,8 +142,11 @@ describe("an Answer format in a pane", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
-  function button(label: string): HTMLButtonElement {
-    const found = [...host.querySelectorAll("button")].find(
+  function button(
+    label: string,
+    container: HTMLElement = host,
+  ): HTMLButtonElement {
+    const found = [...container.querySelectorAll("button")].find(
       (element) => element.textContent === label,
     );
     if (!found) throw new Error(`no ${label} button`);
@@ -136,7 +155,9 @@ describe("an Answer format in a pane", () => {
 
   it("saves in place of the card's format and goes on editing", async () => {
     stored.first = format("entry");
-    const onReplaceArtifact = vi.fn();
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
     await render("first", { onReplaceArtifact });
     expect(nameField().value).toBe("entry");
     expect(button("Save").disabled).toBe(true);
@@ -154,6 +175,7 @@ describe("an Answer format in a pane", () => {
     expect(JSON.parse(request.payload.value).required).toEqual(["event"]);
     expect(onReplaceArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ artifact_id: "second" }),
+      "first",
     );
 
     const input = nameField();
@@ -166,7 +188,9 @@ describe("an Answer format in a pane", () => {
 
   it("keeps unsaved edits while the pane is closed", async () => {
     stored.kept = format("entry");
-    const onReplaceArtifact = vi.fn();
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
     await render("kept", { onReplaceArtifact });
     await rename("event");
     await close();
@@ -183,10 +207,108 @@ describe("an Answer format in a pane", () => {
     expect(nameField().value).toBe("entry");
   });
 
-  it("does not save over a format put on the card meanwhile", async () => {
+  it("does not leak unsaved edits between independent cards sharing one artifact", async () => {
+    stored.shared = format("entry");
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
+    await render("shared", { editScope: scope("card-a"), onReplaceArtifact });
+    await rename("event");
+    await close();
+
+    open();
+    await render("shared", { editScope: scope("card-b"), onReplaceArtifact });
+    expect(nameField().value).toBe("entry");
+    expect(host.textContent).not.toContain("Unsaved changes");
+  });
+
+  it("synchronizes edits and discard across two mounted panes on the same card", async () => {
+    stored.shared = format("entry");
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
+    const Pane = SCHEMA_ENTRY.PaneRenderer;
+    const sharedScope = scope("card-same");
+    await React.act(async () => {
+      root.render(
+        <SWRConfig value={{ provider: () => cache }}>
+          <div data-pane-a="true">
+            <PaneShell ariaLabel="Pane A" headerLeading={null}>
+              <Pane
+                workspaceId="ws"
+                artifact={formatRef("shared")}
+                previewKind="text"
+                title="Answer format"
+                canEdit
+                editing={false}
+                editScope={sharedScope}
+                onReplaceArtifact={onReplaceArtifact}
+              />
+            </PaneShell>
+          </div>
+          <div data-pane-b="true">
+            <PaneShell ariaLabel="Pane B" headerLeading={null}>
+              <Pane
+                workspaceId="ws"
+                artifact={formatRef("shared")}
+                previewKind="text"
+                title="Answer format"
+                canEdit
+                editing={false}
+                editScope={sharedScope}
+                onReplaceArtifact={onReplaceArtifact}
+              />
+            </PaneShell>
+          </div>
+        </SWRConfig>,
+      );
+    });
+    const paneA = host.querySelector<HTMLElement>('[data-pane-a="true"]')!;
+    const paneB = host.querySelector<HTMLElement>('[data-pane-b="true"]')!;
+
+    await rename("event", paneA);
+    expect(nameField(paneB).value).toBe("event");
+    expect(paneB.textContent).toContain("Unsaved changes");
+
+    await React.act(async () => button("Discard changes", paneB).click());
+    expect(nameField(paneA).value).toBe("entry");
+    expect(nameField(paneB).value).toBe("entry");
+  });
+
+  it("evicts unsaved drafts when switching to another project", async () => {
+    stored.projArt = format("entry");
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
+    await render("projArt", {
+      editScope: scope("card-1", "proj-1"),
+      onReplaceArtifact,
+    });
+    await rename("event");
+    await close();
+
+    // Opening a pane in another project prunes proj-1 drafts.
+    open();
+    await render("projArt", {
+      editScope: scope("card-1", "proj-2"),
+      onReplaceArtifact,
+    });
+    await close();
+
+    open();
+    await render("projArt", {
+      editScope: scope("card-1", "proj-1"),
+      onReplaceArtifact,
+    });
+    expect(nameField().value).toBe("entry");
+  });
+
+  it("does not save over a format put on the card before Save", async () => {
     stored.mine = format("entry");
     stored.theirs = format("person");
-    const onReplaceArtifact = vi.fn();
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
     await render("mine", { onReplaceArtifact });
     await rename("event");
     await render("theirs", { onReplaceArtifact });
@@ -200,10 +322,77 @@ describe("an Answer format in a pane", () => {
     expect(nameField().value).toBe("person");
   });
 
+  it("refuses to overwrite a collaborator's replacement arriving during an in-flight Save", async () => {
+    stored.mine = format("entry");
+    stored.theirs = format("person");
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
+    let resolveCreate: (value: unknown) => void = () => {};
+    api.createArtifact.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+
+    await render("mine", { onReplaceArtifact });
+    await rename("event");
+    await React.act(async () => button("Save").click());
+    expect(host.textContent).toContain("Saving…");
+
+    // Collaborator replaces mine -> theirs while createArtifact is still pending.
+    await render("theirs", { onReplaceArtifact });
+    await React.act(async () => {
+      resolveCreate({
+        ...formatRef("mine-saved"),
+        media_type: "application/json",
+      });
+      await Promise.resolve();
+    });
+
+    expect(onReplaceArtifact).not.toHaveBeenCalled();
+    expect(nameField().value).toBe("event");
+    expect(host.textContent).toContain(
+      "This card now shows a different format.",
+    );
+    expect(button("Save").disabled).toBe(true);
+
+    await React.act(async () => button("Discard changes").click());
+    expect(nameField().value).toBe("person");
+  });
+
+  it("keeps edits dirty and shows conflict when the card commit refuses", async () => {
+    stored.mine = format("entry");
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: false,
+      reason: "conflict",
+    }));
+    api.createArtifact.mockResolvedValue({
+      ...formatRef("mine-saved"),
+      media_type: "application/json",
+    });
+
+    await render("mine", { onReplaceArtifact });
+    await rename("event");
+    await React.act(async () => button("Save").click());
+
+    expect(onReplaceArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ artifact_id: "mine-saved" }),
+      "mine",
+    );
+    expect(nameField().value).toBe("event");
+    expect(host.textContent).toContain(
+      "This card now shows a different format.",
+    );
+    expect(button("Save").disabled).toBe(true);
+  });
+
   it("follows the card when nothing was edited", async () => {
     stored.before = format("entry");
     stored.after = format("person");
-    const onReplaceArtifact = vi.fn();
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
     await render("before", { onReplaceArtifact });
     await render("after", { onReplaceArtifact });
     expect(nameField().value).toBe("person");
@@ -211,7 +400,9 @@ describe("an Answer format in a pane", () => {
 
   it("keeps the edits and says why when a save fails", async () => {
     stored.failing = format("entry");
-    const onReplaceArtifact = vi.fn();
+    const onReplaceArtifact = vi.fn((): ReplaceArtifactResult => ({
+      ok: true,
+    }));
     api.createArtifact.mockRejectedValue(new Error("No connection"));
     await render("failing", { onReplaceArtifact });
     await rename("event");

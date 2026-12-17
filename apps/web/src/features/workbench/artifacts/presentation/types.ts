@@ -36,6 +36,25 @@ export type {
   ViewportZoomModel,
 } from "./chrome-types";
 
+export type ReplaceArtifactResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: "conflict" | "forbidden" | "missing";
+    };
+
+export interface ReplaceArtifactOptions {
+  readonly expectedArtifactId?: string;
+  readonly expectedCanvasKey?: string;
+}
+
+export interface ArtifactPaneEditScope {
+  readonly workspaceId: string;
+  readonly projectId: string | null;
+  readonly graphId: string | null;
+  readonly cardId: string;
+}
+
 /**
  * What a pane asks a presentation to draw. Review's reading, compare, and
  * failure states stay in the panes; these fields are the ones a viewer needs
@@ -53,10 +72,19 @@ export interface ArtifactPaneRendererProps {
   readonly onEditingChange?: (editing: boolean) => void;
   readonly onSaveArtifact?: (nextRef: ArtifactRef) => void;
   /**
-   * Set when the pane shows a card's own artifact and the card can be edited.
-   * What the presentation saves takes its place there, and the wires stay.
+   * Scope identifying which canvas card this pane edits, used to isolate
+   * unsaved drafts across cards and clean them up across project switches.
    */
-  readonly onReplaceArtifact?: (nextRef: ArtifactRef) => void;
+  readonly editScope?: ArtifactPaneEditScope;
+  /**
+   * Set when the pane shows a card's own scalar artifact and the card can be
+   * edited. What the presentation saves takes its place there, and the wires
+   * stay, unless the card, permissions, or canvas changed meanwhile.
+   */
+  readonly onReplaceArtifact?: (
+    nextRef: ArtifactRef,
+    expectedArtifactId: string,
+  ) => ReplaceArtifactResult;
   readonly onDraftChange?: (
     payload: Record<string, unknown>,
     dirty: boolean,

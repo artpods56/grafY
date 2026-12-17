@@ -437,6 +437,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const cardCommands = useArtifactCardCommands({
     applyAuthoringCommands,
     artifactViewers,
+    artifactViewersRef,
+    canvasKey: `${workspaceId}\0${projectId ?? ""}\0${openGraphId ?? ""}`,
     authoredDocumentRef,
     commitArtifactViewers,
     collection: {

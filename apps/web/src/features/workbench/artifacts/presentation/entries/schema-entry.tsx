@@ -13,30 +13,40 @@ import {
 import { t } from "@/lib/i18n";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
+import { createUuid } from "../../../authoring/uuid";
 import {
   cardTextKey,
   cardTextLimit,
   fetchCardText,
 } from "../../artifact-renderers/card-text";
 import {
-  initialSchemaEditorState,
-  isSchemaEditorDirty,
-  reduceSchemaEditor,
-  schemaEditorValue,
   storedSchemaText,
-  validateSchemaDraft,
   type SchemaEditorAction,
-  type SchemaEditorState,
 } from "../../editors/schema-editor-reducer";
 import { SchemaFieldEditor } from "../../editors/SchemaFieldEditor";
 import { SchemaReading } from "../../editors/SchemaReading";
 import type { PaneChromeSlots } from "../chrome-types";
 import { usePaneChrome } from "../pane-chrome-context";
 import type {
+  ArtifactPaneEditScope,
   ArtifactPaneRendererProps,
   ArtifactPresentationEntry,
+  ReplaceArtifactResult,
 } from "../types";
 import { presentationMetadata } from "./metadata-by-id";
+import {
+  cardScopeKey,
+  defaultSchemaDraftStore,
+  initialSchemaEntrySession,
+  reduceSchemaEntrySession,
+  schemaEntryCanSave,
+  schemaEntryDirty,
+  schemaEntryEditor,
+  schemaEntryStatus,
+  type SchemaEntrySessionAction,
+  type SchemaEntrySessionEffect,
+  type SchemaEntrySessionState,
+} from "./schema-entry-reducer";
 import { TextPaneRenderer } from "./text-entry";
 
 const s = stylex.create({
@@ -60,135 +70,213 @@ const s = stylex.create({
   },
 });
 
-interface SchemaPaneSession {
-  /** The artifact the edits started from. */
-  readonly artifactId: string;
-  readonly editor: SchemaEditorState;
-  /** The artifact the last save made, until the card shows it. */
-  readonly savedAs: string | null;
-}
-
-/**
- * Edits not saved yet, by the artifact they started from. Closing, splitting or
- * maximizing a pane unmounts it, and its edits are there when it comes back.
- */
-const unsavedSessions = new Map<string, SchemaPaneSession>();
-
-function statusOf(editor: SchemaEditorState): string {
-  const wrong =
-    editor.mode === "fields" ? validateSchemaDraft(editor.draft).size : 0;
-  if (wrong > 0)
-    return `${wrong} ${wrong === 1 ? "field needs" : "fields need"} attention`;
-  return isSchemaEditorDirty(editor) ? "Unsaved changes" : "";
-}
-
 function SchemaPaneEditor({
   workspaceId,
   artifact,
   text,
+  editScope,
   onReplaceArtifact,
 }: {
   workspaceId: string;
   artifact: ArtifactRef;
   /** The stored format, or null while it is being read. */
   text: string | null;
-  onReplaceArtifact: (nextRef: ArtifactRef) => void;
+  editScope?: ArtifactPaneEditScope;
+  onReplaceArtifact: (
+    nextRef: ArtifactRef,
+    expectedArtifactId: string,
+  ) => ReplaceArtifactResult;
 }) {
   const { mutate } = useSWRConfig();
   const artifactId = artifact.artifact_id;
-  const [session, setSession] = React.useState<SchemaPaneSession | null>(
-    () => unsavedSessions.get(artifactId) ?? null,
-  );
-  const [saving, setSaving] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
-  const dirty = session !== null && isSchemaEditorDirty(session.editor);
-  const elsewhere = session !== null && session.artifactId !== artifactId;
-  if (elsewhere && session.savedAs === artifactId) {
-    setSession({ ...session, artifactId, savedAs: null });
-  } else if (text !== null && (session === null || (elsewhere && !dirty))) {
-    setSession({
+  const [state, setState] = React.useState<SchemaEntrySessionState>(() =>
+    initialSchemaEntrySession(
       artifactId,
-      editor: initialSchemaEditorState(text),
-      savedAs: null,
-    });
-  }
+      text,
+      editScope ? defaultSchemaDraftStore.get(editScope, artifactId) : null,
+    ),
+  );
+  const stateRef = React.useRef(state);
+  const mountedRef = React.useRef(true);
+  const artifactRef = React.useRef(artifact);
+  const onReplaceRef = React.useRef(onReplaceArtifact);
+  const editScopeRef = React.useRef(editScope);
+
+  React.useLayoutEffect(() => {
+    stateRef.current = state;
+    artifactRef.current = artifact;
+    onReplaceRef.current = onReplaceArtifact;
+    editScopeRef.current = editScope;
+  });
 
   React.useEffect(() => {
-    if (!session) return;
-    if (dirty) unsavedSessions.set(session.artifactId, session);
-    else unsavedSessions.delete(session.artifactId);
-  }, [dirty, session]);
-
-  const value = session ? schemaEditorValue(session.editor) : null;
-  const replaced = dirty && elsewhere && session.savedAs !== artifactId;
-  const canSave = dirty && value !== null && !saving && !replaced;
-
-  const save = React.useCallback(async () => {
-    if (!canSave || value === null) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const payload = { value };
-      const ref = createdArtifactToRef(
-        await createArtifact(workspaceId, {
-          artifact_type: artifact.artifact_type,
-          schema_version: artifact.schema_version,
-          payload,
-          derived_from_artifact_id: artifactId,
-        }),
-      );
-      // The pane and the card show what was saved without reading it back.
-      await mutate(
-        cardTextKey(workspaceId, ref.artifact_id, cardTextLimit(ref)),
-        { text: JSON.stringify(payload), truncated: false },
-        { revalidate: false },
-      );
-      unsavedSessions.delete(artifactId);
-      setSession((current) =>
-        current
-          ? {
-              ...current,
-              editor: reduceSchemaEditor(current.editor, { type: "saved" }),
-              savedAs: ref.artifact_id,
-            }
-          : current,
-      );
-      onReplaceArtifact(ref);
-    } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not save this format.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  }, [
-    artifact,
-    artifactId,
-    canSave,
-    mutate,
-    onReplaceArtifact,
-    value,
-    workspaceId,
-  ]);
-
-  const discard = React.useCallback(() => {
-    setError(null);
-    setSession((current) => {
-      if (!current) return current;
-      unsavedSessions.delete(current.artifactId);
-      return {
-        ...current,
-        editor: initialSchemaEditorState(current.editor.baselineText),
-      };
-    });
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
-  const status = replaced
-    ? "This card now shows a different format."
-    : (error ?? (saving ? "Saving…" : session ? statusOf(session.editor) : ""));
+  React.useEffect(() => {
+    if (!editScope) return;
+    defaultSchemaDraftStore.pruneOtherProjects(
+      editScope.workspaceId,
+      editScope.projectId,
+    );
+  }, [editScope]);
+
+  const dispatchRef = React.useRef<(action: SchemaEntrySessionAction) => void>(
+    () => {},
+  );
+
+  const runEffect = React.useCallback(
+    (effect: SchemaEntrySessionEffect) => {
+      const scope = editScopeRef.current;
+      switch (effect.type) {
+        case "sync-draft": {
+          if (!scope) return;
+          if (effect.editor) {
+            defaultSchemaDraftStore.set(
+              scope,
+              effect.baselineArtifactId,
+              effect.editor,
+            );
+          } else {
+            defaultSchemaDraftStore.delete(scope, effect.baselineArtifactId);
+          }
+          return;
+        }
+        case "create-artifact": {
+          const currentArtifact = artifactRef.current;
+          void createArtifact(workspaceId, {
+            artifact_type: currentArtifact.artifact_type,
+            schema_version: currentArtifact.schema_version,
+            payload: { value: effect.text },
+            derived_from_artifact_id: effect.baselineArtifactId,
+          }).then(
+            (created) => {
+              if (!mountedRef.current) return;
+              dispatchRef.current({
+                type: "save-created",
+                requestId: effect.requestId,
+                createdRef: createdArtifactToRef(created),
+              });
+            },
+            (failure: unknown) => {
+              if (!mountedRef.current) return;
+              dispatchRef.current({
+                type: "save-failed",
+                requestId: effect.requestId,
+                message:
+                  failure instanceof Error
+                    ? failure.message
+                    : "Could not save this format.",
+              });
+            },
+          );
+          return;
+        }
+        case "commit-replace": {
+          const payload = { value: effect.savedText };
+          void mutate(
+            cardTextKey(
+              workspaceId,
+              effect.createdRef.artifact_id,
+              cardTextLimit(effect.createdRef),
+            ),
+            { text: JSON.stringify(payload), truncated: false },
+            { revalidate: false },
+          ).then(() => {
+            if (!mountedRef.current) return;
+            const live = stateRef.current;
+            if (
+              live.phase !== "saving" ||
+              live.requestId !== effect.requestId ||
+              live.cardArtifactId !== effect.baselineArtifactId
+            ) {
+              dispatchRef.current({
+                type: "save-committed",
+                requestId: effect.requestId,
+                createdRef: effect.createdRef,
+                result: { ok: false, reason: "conflict" },
+              });
+              return;
+            }
+            const result = onReplaceRef.current(
+              effect.createdRef,
+              effect.baselineArtifactId,
+            );
+            dispatchRef.current({
+              type: "save-committed",
+              requestId: effect.requestId,
+              createdRef: effect.createdRef,
+              result,
+            });
+          });
+          return;
+        }
+      }
+    },
+    [mutate, workspaceId],
+  );
+
+  const dispatch = React.useCallback(
+    (action: SchemaEntrySessionAction) => {
+      const effects: SchemaEntrySessionEffect[] = [];
+      const next = reduceSchemaEntrySession(
+        stateRef.current,
+        action,
+        (effect) => {
+          effects.push(effect);
+        },
+      );
+      if (next !== stateRef.current) {
+        stateRef.current = next;
+        setState(next);
+      }
+      for (const effect of effects) {
+        runEffect(effect);
+      }
+    },
+    [runEffect],
+  );
+
+  React.useLayoutEffect(() => {
+    dispatchRef.current = dispatch;
+  }, [dispatch]);
+
+  React.useEffect(() => {
+    const restoredDraft = editScope
+      ? defaultSchemaDraftStore.get(editScope, artifactId)
+      : null;
+    dispatch({ type: "card-sync", artifactId, text, restoredDraft });
+  }, [artifactId, dispatch, editScope, text]);
+
+  React.useEffect(() => {
+    if (!editScope) return;
+    return defaultSchemaDraftStore.subscribe(editScope, (change) => {
+      dispatch({
+        type: "peer-draft-synced",
+        baselineArtifactId: change.baselineArtifactId,
+        editor: change.editor,
+      });
+    });
+  }, [dispatch, editScope]);
+
+  const dirty = schemaEntryDirty(state);
+  const saving = state.phase === "saving";
+  const canSave = schemaEntryCanSave(state);
+  const status = schemaEntryStatus(state);
+  const editor = schemaEntryEditor(state);
+
+  const save = React.useCallback(() => {
+    dispatch({ type: "save-requested", requestId: createUuid() });
+  }, [dispatch]);
+
+  const discard = React.useCallback(() => {
+    dispatch({ type: "discard" });
+  }, [dispatch]);
+
   const slots = React.useMemo<PaneChromeSlots>(
     () => ({
       viewportBar: {
@@ -207,7 +295,7 @@ function SchemaPaneEditor({
               size="xs"
               variant="primary"
               disabled={!canSave}
-              onClick={() => void save()}
+              onClick={save}
             >
               Save
             </Button>
@@ -219,7 +307,7 @@ function SchemaPaneEditor({
   );
   usePaneChrome(slots);
 
-  if (!session) return <PaneQuiet>{t("review.loading")}</PaneQuiet>;
+  if (!editor) return <PaneQuiet>{t("review.loading")}</PaneQuiet>;
   return (
     <div
       data-schema-pane="edit"
@@ -228,24 +316,17 @@ function SchemaPaneEditor({
         if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
-          void save();
+          save();
         }
       }}
     >
       <div {...stylex.props(s.page)}>
         <SchemaFieldEditor
           density="page"
-          state={session.editor}
+          state={editor}
           disabled={saving}
           dispatch={(action: SchemaEditorAction) =>
-            setSession((current) =>
-              current
-                ? {
-                    ...current,
-                    editor: reduceSchemaEditor(current.editor, action),
-                  }
-                : current,
-            )
+            dispatch({ type: "edit", action })
           }
         />
       </div>
@@ -266,7 +347,8 @@ function PaneQuiet({ children }: { children: React.ReactNode }) {
  * card's own format, its lines as text when a step made it or nobody may edit.
  */
 function SchemaPaneRenderer(props: ArtifactPaneRendererProps) {
-  const { workspaceId, artifact, canEdit, onReplaceArtifact } = props;
+  const { workspaceId, artifact, canEdit, editScope, onReplaceArtifact } =
+    props;
   const { data: head, error } = useSWR(
     cardTextKey(workspaceId, artifact.artifact_id, cardTextLimit(artifact)),
     fetchCardText,
@@ -279,9 +361,11 @@ function SchemaPaneRenderer(props: ArtifactPaneRendererProps) {
   if (canEdit && onReplaceArtifact) {
     return (
       <SchemaPaneEditor
+        key={editScope ? cardScopeKey(editScope) : undefined}
         workspaceId={workspaceId}
         artifact={artifact}
         text={text}
+        editScope={editScope}
         onReplaceArtifact={onReplaceArtifact}
       />
     );

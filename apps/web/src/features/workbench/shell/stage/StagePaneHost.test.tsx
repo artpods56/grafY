@@ -424,7 +424,8 @@ async function click(root: ParentNode, name: string): Promise<void> {
 
 describe("StagePaneHost", () => {
   it("lets a pane replace only an artifact that is the card's own", () => {
-    let replace: ((ref: ArtifactRef) => void) | undefined;
+    let replace:
+      ((ref: ArtifactRef, expectedArtifactId: string) => unknown) | undefined;
     const entry: ArtifactPresentationEntry = {
       ...defaultPresentationRegistry.resolve({}),
       PaneRenderer: ({ onReplaceArtifact }) => {
@@ -433,7 +434,7 @@ describe("StagePaneHost", () => {
       },
     };
     vi.spyOn(defaultPresentationRegistry, "resolve").mockReturnValue(entry);
-    const onReplaceCardArtifact = vi.fn();
+    const onReplaceCardArtifact = vi.fn(() => ({ ok: true as const }));
     const source: PaneSource = { kind: "card", cardId: "card-1" };
     const show = (overrides: Partial<StagePaneData> = {}) => {
       replace = undefined;
@@ -444,24 +445,33 @@ describe("StagePaneHost", () => {
 
     show();
     const saved: ArtifactRef = { ...fileRef, artifact_id: "art-2" };
-    replace?.(saved);
-    expect(onReplaceCardArtifact).toHaveBeenCalledWith("card-1", saved);
+    replace?.(saved, fileRef.artifact_id);
+    expect(onReplaceCardArtifact).toHaveBeenCalledWith("card-1", saved, {
+      expectedArtifactId: fileRef.artifact_id,
+      expectedCanvasKey: "workspace\0\0",
+    });
 
     show({ canEdit: false });
     expect(replace).toBeUndefined();
 
-    show({
-      viewers: [
-        {
-          ...viewer,
-          data: {
-            ...viewer.data,
-            artifactRef: artifactCardValue([fileRef, saved]),
+    // Both a multi-item sequence and a 1-item sequence stay non-replaceable as a scalar.
+    for (const seq of [
+      artifactCardValue([fileRef, saved]),
+      artifactCardValue([fileRef], null, { asSequence: true }),
+    ]) {
+      show({
+        viewers: [
+          {
+            ...viewer,
+            data: {
+              ...viewer.data,
+              artifactRef: seq,
+            },
           },
-        },
-      ],
-    });
-    expect(replace).toBeUndefined();
+        ],
+      });
+      expect(replace).toBeUndefined();
+    }
 
     // A card that follows a step shows the step's result.
     const run: RunNodeResult = {
