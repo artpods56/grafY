@@ -917,20 +917,30 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       let { target } = request;
       if (target.kind === "edge") {
         // The menu lists the commands for what is held: hold this pipe.
-        canvasSelection.selectOnly(
-          partitionCellSelection(
-            { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
-            authoredDocumentRef.current,
-            artifactViewers,
-          ),
-        );
+        const alreadyHeld =
+          selectedNodeIdsRef.current.length === 0 &&
+          selectedEdgeIdSet.size === 1 &&
+          selectedEdgeIdSet.has(target.edgeId);
+        if (!alreadyHeld) {
+          canvasSelection.selectOnly(
+            partitionCellSelection(
+              { cardIds: new Set(), pipeIds: new Set([target.edgeId]) },
+              authoredDocumentRef.current,
+              artifactViewers,
+            ),
+          );
+        }
       }
       if (target.kind === "node") {
         const nodeId = target.nodeId;
         const selection = selectedNodeIdsRef.current;
         if (selection.length > 1 && selection.includes(nodeId)) {
           target = { kind: "selection" };
-        } else {
+        } else if (
+          selection.length !== 1 ||
+          selection[0] !== nodeId ||
+          selectedEdgeIdSet.size > 0
+        ) {
           canvasSelection.selectOnly(
             partitionCellSelection(
               { cardIds: new Set([nodeId]), pipeIds: new Set() },
@@ -957,6 +967,7 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       closeContextualDiscovery,
       closeGridPanel,
       openContextMenu,
+      selectedEdgeIdSet,
       selectedNodeIdsRef,
     ],
   );

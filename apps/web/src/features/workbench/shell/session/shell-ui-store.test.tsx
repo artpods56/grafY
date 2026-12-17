@@ -329,4 +329,52 @@ describe("useShellUiStore / useShellUiSelector", () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
   });
+
+  it("evaluates reentrant functional setPendingConnectionRoute updaters at dequeue time", () => {
+    const store = createShellUiStore<Discovery, Menu>();
+    const route = {
+      connection: {
+        source: "n1",
+        target: "n2",
+        sourcePort: "out",
+        targetPort: "in",
+      },
+      candidates: [],
+    } as unknown as Parameters<
+      typeof store.actions.setPendingConnectionRoute
+    >[0];
+    const observed: Array<string | null> = [];
+    let triggered = false;
+
+    store.subscribe(() => {
+      const current = store.getState().pendingConnectionRoute;
+      observed.push(
+        current
+          ? ((current as { refineEdgeId?: string }).refineEdgeId ?? "initial")
+          : null,
+      );
+      if (!triggered) {
+        triggered = true;
+        store.actions.setPendingConnectionRoute(route);
+        store.actions.setPendingConnectionRoute((prev) =>
+          prev
+            ? ({
+                ...prev,
+                refineEdgeId: "edge-x",
+              } as typeof prev)
+            : null,
+        );
+      }
+    });
+
+    store.actions.setCanvasUpload("kickoff");
+    expect(observed).toEqual([null, "initial", "edge-x"]);
+    expect(
+      (
+        store.getState().pendingConnectionRoute as {
+          refineEdgeId?: string;
+        } | null
+      )?.refineEdgeId,
+    ).toBe("edge-x");
+  });
 });

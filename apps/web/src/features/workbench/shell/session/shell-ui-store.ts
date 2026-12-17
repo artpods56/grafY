@@ -85,7 +85,12 @@ export function createShellUiStore<
   let state = initialShellUiState<TDiscovery, TContextMenu>();
   let closeGridPanel: () => void = deps?.onCloseGridPanel ?? noop;
   const listeners = new Set<() => void>();
-  const queue: ShellUiAction<TDiscovery, TContextMenu>[] = [];
+  type QueuedEntry =
+    | ShellUiAction<TDiscovery, TContextMenu>
+    | ((
+        current: ShellUiState<TDiscovery, TContextMenu>,
+      ) => ShellUiAction<TDiscovery, TContextMenu>);
+  const queue: QueuedEntry[] = [];
   let flushing = false;
 
   const runEffect = (effect: ShellUiEffect): void => {
@@ -102,15 +107,16 @@ export function createShellUiStore<
     }
   };
 
-  const dispatch = (action: ShellUiAction<TDiscovery, TContextMenu>): void => {
-    queue.push(action);
+  const enqueue = (entry: QueuedEntry): void => {
+    queue.push(entry);
     if (flushing) return;
     flushing = true;
     try {
       while (queue.length > 0) {
-        const next = queue.shift();
-        if (next === undefined) break;
+        const item = queue.shift();
+        if (item === undefined) break;
         const previous = state;
+        const next = typeof item === "function" ? item(previous) : item;
         const effects: ShellUiEffect[] = [];
         const nextState = shellUiReducer<TDiscovery, TContextMenu>(
           previous,
@@ -127,6 +133,10 @@ export function createShellUiStore<
       queue.length = 0;
       flushing = false;
     }
+  };
+
+  const dispatch = (action: ShellUiAction<TDiscovery, TContextMenu>): void => {
+    enqueue(action);
   };
 
   const actions: ShellUiActions<TDiscovery, TContextMenu> = {
@@ -176,13 +186,14 @@ export function createShellUiStore<
       dispatch({ kind: "closeAllPopovers", closeExternal });
     },
     setPendingConnectionRoute(update) {
-      dispatch({
-        kind: "setPendingConnectionRoute",
-        route:
-          typeof update === "function"
-            ? update(state.pendingConnectionRoute)
-            : update,
-      });
+      if (typeof update === "function") {
+        enqueue((current) => ({
+          kind: "setPendingConnectionRoute",
+          route: update(current.pendingConnectionRoute),
+        }));
+        return;
+      }
+      enqueue({ kind: "setPendingConnectionRoute", route: update });
     },
     setPendingFolderDrop(drop) {
       dispatch({ kind: "setPendingFolderDrop", drop });

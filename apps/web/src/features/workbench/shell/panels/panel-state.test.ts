@@ -51,16 +51,41 @@ async function mountPanel(): Promise<() => WorkbenchPanelState> {
 }
 
 /** Moves the jsdom viewport and fires the event a real window resize fires. */
+const mediaListeners = new Map<
+  string,
+  Set<(event: MediaQueryListEvent) => void>
+>();
+
 async function resizeTo(width: number): Promise<void> {
+  const previousMatches = new Map<string, boolean>();
+  for (const query of mediaListeners.keys()) {
+    previousMatches.set(query, matchesQuery(query, viewportWidth));
+  }
   viewportWidth = width;
   vi.stubGlobal("innerWidth", width);
   await React.act(async () => {
+    for (const [query, listeners] of mediaListeners) {
+      const next = matchesQuery(query, viewportWidth);
+      if (next !== previousMatches.get(query)) {
+        const event = { matches: next, media: query } as MediaQueryListEvent;
+        for (const listener of [...listeners]) listener(event);
+      }
+    }
     window.dispatchEvent(new Event("resize"));
   });
 }
 
+function matchesQuery(query: string, width: number): boolean {
+  const minWidth = /min-width:\s*(\d+)px/.exec(query)?.[1];
+  const maxWidth = /max-width:\s*(\d+)px/.exec(query)?.[1];
+  if (minWidth) return width >= Number(minWidth);
+  if (maxWidth) return width <= Number(maxWidth);
+  return false;
+}
+
 beforeEach(() => {
   store = new Map();
+  mediaListeners.clear();
   viewportWidth = 1_600;
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => store.get(key) ?? null,
@@ -79,16 +104,22 @@ beforeEach(() => {
       (query: string): MediaQueryList =>
         ({
           get matches() {
-            const minWidth = /min-width:\s*(\d+)px/.exec(query)?.[1];
-            const maxWidth = /max-width:\s*(\d+)px/.exec(query)?.[1];
-            if (minWidth) return viewportWidth >= Number(minWidth);
-            if (maxWidth) return viewportWidth <= Number(maxWidth);
-            return false;
+            return matchesQuery(query, viewportWidth);
           },
           media: query,
           onchange: null,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
+          addEventListener: vi.fn((_type: string, listener: EventListener) => {
+            const set = mediaListeners.get(query) ?? new Set();
+            set.add(listener as (event: MediaQueryListEvent) => void);
+            mediaListeners.set(query, set);
+          }),
+          removeEventListener: vi.fn(
+            (_type: string, listener: EventListener) => {
+              mediaListeners
+                .get(query)
+                ?.delete(listener as (event: MediaQueryListEvent) => void);
+            },
+          ),
           addListener: vi.fn(),
           removeListener: vi.fn(),
           dispatchEvent: vi.fn(),
@@ -287,5 +318,27 @@ describe("useWorkbenchPanel", () => {
     expect(store.get("grafy-side-panel-width")).toBe("300");
     expect(current().width).toBe(300);
     expect(renderCount()).toBe(before + 1);
+  });
+
+  it("switches cleanly across docked <-> undocked media-query transitions and preserves stored width", async () => {
+    store.set("grafy-side-panel-width", "310");
+    const { current, renderCount } = await mountPanelTracked();
+    expect(current().docked).toBe(true);
+    expect(current().width).toBe(310);
+
+    // Cross into overlay (< 900px wide breakpoint): switches to PANEL_OVERLAY_WIDTH
+    await resizeTo(820);
+    expect(current().docked).toBe(false);
+    expect(current().width).toBe(PANEL_OVERLAY_WIDTH);
+    const rendersAtOverlay = renderCount();
+
+    // Further resizes inside overlay cause 0 rerenders
+    await resizeTo(780);
+    expect(renderCount()).toBe(rendersAtOverlay);
+
+    // Cross back to docked (>= 900px): restores stored 310 width
+    await resizeTo(1_400);
+    expect(current().docked).toBe(true);
+    expect(current().width).toBe(310);
   });
 });

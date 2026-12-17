@@ -3,31 +3,45 @@ import * as React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { ArtifactViewerCanvasState } from "../../artifacts/artifact-viewer";
 import type { SelectionLinksContextValue } from "../../artifacts/selection-links/SelectionLinksContext";
+import { useWorkbenchAuthoringReducer } from "../../authoring/useWorkbenchAuthoringReducer";
+import { useCanvasSelection } from "../../authoring/workbench-canvas-selection";
 import type { ContextualDiscoverySession } from "../../cell-canvas/ContextualNodeDiscovery";
 import type { CanvasMenuRequest } from "../canvas-menu/canvas-menu-target";
 import type { WorkbenchCommands } from "../commands/useWorkbenchCommands";
+import type { PanelContext } from "../panels/panel-module";
+import type { WorkbenchPanelState } from "../panels/panel-state";
 import type { GraphMenuModel } from "../project-bar/use-graph-menu";
 import {
   createShellUiStore,
-  selectCanvasMenu,
-  selectCanvasUpload,
-  selectLibraryOpen,
-  selectPendingConnectionRoute,
   type ShellUiStore,
 } from "../session/shell-ui-store";
 import { useCanvasShellUi } from "../session/useCanvasShellUi";
-import { useShellUiSelector } from "../session/useShellUiStore";
 import { createStageChromeStore } from "../stage/stage-chrome-store";
+import {
+  WorkbenchActivityBar,
+  WorkbenchCanvasMenus,
+  WorkbenchDialogHost,
+  WorkbenchPanelHost,
+} from "../WorkbenchChrome";
+import { useArtifactViewerState } from "../workbench-artifact-viewers";
 import { CanvasWorkspace } from "./CanvasWorkspace";
 import type { useCanvasController } from "./useCanvasController";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+let canvasHostRenders = 0;
+let activityBarRenders = 0;
+let panelHostRenders = 0;
+let dialogHostRenders = 0;
+let contextMenuRenders = 0;
+
 vi.mock("./CanvasHost", () => ({
-  CanvasHost: ({ children }: { children?: React.ReactNode }) => (
-    <div data-testid="canvas-host">{children}</div>
-  ),
+  CanvasHost: ({ children }: { children?: React.ReactNode }) => {
+    canvasHostRenders += 1;
+    return <div data-testid="canvas-host">{children}</div>;
+  },
 }));
 
 vi.mock("../toolbar/CanvasDock", () => ({
@@ -50,9 +64,78 @@ vi.mock("../EmptyCanvasStarter", () => ({
   ),
 }));
 
+vi.mock("../activity-bar/ActivityBar", () => ({
+  ActivityBar: ({ badgeState }: { badgeState: { uploading: boolean } }) => {
+    activityBarRenders += 1;
+    return (
+      <div
+        data-testid="activity-bar"
+        data-uploading={String(badgeState.uploading)}
+      />
+    );
+  },
+}));
+
+vi.mock("../panels/PanelHost", () => ({
+  PanelHost: ({ context }: { context: PanelContext }) => {
+    panelHostRenders += 1;
+    return (
+      <div
+        data-testid="panel-host"
+        data-files-uploading={context.files?.uploading ?? ""}
+      />
+    );
+  },
+}));
+
+vi.mock("../canvas-menu/CanvasContextMenu", () => ({
+  CanvasContextMenu: ({ request }: { request: unknown }) => {
+    contextMenuRenders += 1;
+    return (
+      <div
+        data-testid="canvas-context-menu"
+        data-open={String(request !== null)}
+      />
+    );
+  },
+}));
+
+vi.mock("../canvas-menu/CanvasActionSheet", () => ({
+  CanvasActionSheet: ({ request }: { request: unknown }) => (
+    <div
+      data-testid="canvas-action-sheet"
+      data-open={String(request !== null)}
+    />
+  ),
+}));
+
+vi.mock("../dialogs/DialogHost", () => ({
+  DialogHost: ({
+    libraryOpen,
+    pendingConnectionRoute,
+  }: {
+    libraryOpen: boolean;
+    pendingConnectionRoute: unknown;
+  }) => {
+    dialogHostRenders += 1;
+    return (
+      <div
+        data-testid="dialog-host"
+        data-library-open={String(libraryOpen)}
+        data-route-open={String(pendingConnectionRoute !== null)}
+      />
+    );
+  },
+}));
+
 const mountedRoots = new Map<Root, HTMLElement>();
 
 afterEach(async () => {
+  canvasHostRenders = 0;
+  activityBarRenders = 0;
+  panelHostRenders = 0;
+  dialogHostRenders = 0;
+  contextMenuRenders = 0;
   for (const [root, container] of mountedRoots) {
     await React.act(async () => root.unmount());
     container.remove();
@@ -156,7 +239,7 @@ function baseProps(
   };
 }
 
-describe("CanvasWorkspace & shell-ui-store render isolation", () => {
+describe("CanvasWorkspace & production chrome render isolation", () => {
   it("keeps the canvas mounted and toggles inert without unmounting when stageOpen flips", async () => {
     const store = createShellUiStore<
       ContextualDiscoverySession,
@@ -186,143 +269,249 @@ describe("CanvasWorkspace & shell-ui-store render isolation", () => {
     expect(section?.hasAttribute("inert")).toBe(false);
   });
 
-  it("isolates useCanvasShellUi owner from context menu, library toggle, upload ticks, and connection route dialogs", async () => {
+  it("isolates WorkbenchBody and CanvasHost across real chrome wrappers and right-clicking an already-selected card", async () => {
     const store = createShellUiStore<
       ContextualDiscoverySession,
       CanvasMenuRequest
     >();
     let ownerRenders = 0;
-    let menuRenders = 0;
-    let dialogRenders = 0;
-    let uploadBadgeRenders = 0;
-
-    const MenuSubscriber = React.memo(function MenuSubscriber() {
-      menuRenders += 1;
-      const menu = useShellUiSelector(store, selectCanvasMenu);
-      return <div data-menu-open={String(menu !== null)} />;
-    });
-
-    const DialogSubscriber = React.memo(function DialogSubscriber() {
-      dialogRenders += 1;
-      const libraryOpen = useShellUiSelector(store, selectLibraryOpen);
-      const route = useShellUiSelector(store, selectPendingConnectionRoute);
-      return (
-        <div
-          data-library-open={String(libraryOpen)}
-          data-route-open={String(route !== null)}
-        />
-      );
-    });
-
-    const selectUploadingBool = (state: ReturnType<typeof store.getState>) =>
-      state.canvasUpload !== null;
-    const UploadBadgeSubscriber = React.memo(function UploadBadgeSubscriber() {
-      uploadBadgeRenders += 1;
-      const uploading = useShellUiSelector(store, selectUploadingBool);
-      return <div data-uploading={String(uploading)} />;
-    });
+    let rightClickSelectedCard!: () => void;
+    let selectCard!: (id: string) => void;
+    let setPanelState!: React.Dispatch<
+      React.SetStateAction<WorkbenchPanelState>
+    >;
 
     const wsProps = baseProps(store);
+    const screenToCanvasPoint = (p: { x: number; y: number }) => p;
+    const noop = () => {};
+    const panelContext = {
+      files: { uploading: null },
+    } as unknown as PanelContext;
+    const dialogSelectionLinks = {} as unknown as React.ComponentProps<
+      typeof WorkbenchDialogHost
+    >["selectionLinks"];
 
     function OwnerHarness() {
       ownerRenders += 1;
-      // Same subscription footprint as WorkbenchBody
       useCanvasShellUi(store);
+
+      const localAuthoringEnabledRef = React.useRef(true);
+      const localAuthoringBlockedMessageRef = React.useRef("");
+      const roomCommandSyncRef = React.useRef({
+        submitLocal: () => undefined,
+      });
+      const [, setArtifactViewers] = useArtifactViewerState({
+        nodes: [
+          {
+            id: "viewer-1",
+            position: { x: 0, y: 0 },
+            data: {} as ArtifactViewerCanvasState["nodes"][number]["data"],
+          },
+        ],
+        edges: [],
+        bindings: [],
+        annotations: [],
+        views: [],
+      });
+      const authoring = useWorkbenchAuthoringReducer({
+        localAuthoringEnabledRef,
+        localAuthoringBlockedMessageRef,
+        nodeRegistry: null,
+        roomCommandSyncRef,
+        setArtifactViewers,
+        setRunError: noop,
+        onBatchApplied: store.actions.onAuthoringBatchApplied,
+      });
+      const canvasSelection = useCanvasSelection({
+        setSelectedAgentIds: authoring.setSelectedAgentIds,
+        setArtifactViewers,
+        setSelectedEdgeIdSet: authoring.setSelectedEdgeIdSet,
+        setSelectedNodeIdSet: authoring.setSelectedNodeIdSet,
+      });
+      const [panel, setPanel] = React.useState<WorkbenchPanelState>(
+        () =>
+          ({
+            open: false,
+            view: "steps",
+            docked: true,
+            width: 360,
+            tier: "wide",
+          }) as unknown as WorkbenchPanelState,
+      );
+      setPanelState = setPanel;
+
+      selectCard = (id: string) => {
+        canvasSelection.selectOnly({ nodeIds: [id] });
+      };
+      rightClickSelectedCard = () => {
+        // Mirrors Workbench.tsx openCanvasMenu on a right-clicked single node
+        canvasSelection.selectOnly({ nodeIds: ["n1"] });
+        store.actions.openContextMenu({
+          point: { x: 120, y: 240 },
+          target: { kind: "node", nodeId: "n1" },
+          touch: false,
+          returnFocus: null,
+        });
+      };
+
       return (
         <>
+          <WorkbenchActivityBar
+            shellUiStore={store}
+            open={panel.open}
+            view={panel.view}
+            onToggleView={noop}
+            running={false}
+            attention={0}
+            onShortcuts={noop}
+            onOpenReports={undefined}
+            helpExtraItems={[]}
+            onOpenSettings={noop}
+            invitationCount={0}
+            account={{
+              name: "Dev",
+              email: null,
+              initials: "DE",
+              onLogout: noop,
+            }}
+          />
+          <WorkbenchPanelHost
+            shellUiStore={store}
+            panel={panel}
+            context={panelContext}
+          />
           <CanvasWorkspace {...wsProps} />
-          <MenuSubscriber />
-          <DialogSubscriber />
-          <UploadBadgeSubscriber />
+          <WorkbenchCanvasMenus
+            shellUiStore={store}
+            commands={stubCommands}
+            registry={null}
+            activeGraphId="g1"
+            screenToCanvasPoint={screenToCanvasPoint}
+            onAddNode={noop}
+          />
+          <WorkbenchDialogHost
+            shellUiStore={store}
+            workspaceId="w1"
+            projectId="p1"
+            graphId="g1"
+            registry={null}
+            canInsert={true}
+            insertDisabledReason={undefined}
+            onManagePacks={undefined}
+            onAddCatalogNode={noop}
+            artifactEditor={null}
+            onArtifactEditorSaved={noop}
+            onCloseArtifactEditor={noop}
+            selectionLinks={dialogSelectionLinks}
+            livePreviewTarget={null}
+            onCloseLivePreview={noop}
+            onPlaceFolderDropGroups={noop}
+            onUpdateEdge={noop}
+            onAddWorkflowEdge={noop}
+          />
         </>
       );
     }
 
     const { container } = mount(<OwnerHarness />);
+
+    // Select n1 first (legitimate selection change -> renders owner once)
+    await React.act(async () => selectCard("n1"));
+
     const base = {
       owner: ownerRenders,
-      menu: menuRenders,
-      dialog: dialogRenders,
-      badge: uploadBadgeRenders,
+      canvasHost: canvasHostRenders,
+      activity: activityBarRenders,
+      panel: panelHostRenders,
+      dialog: dialogHostRenders,
+      menu: contextMenuRenders,
     };
 
-    // 1. Open and close context menu -> 0 owner renders, 0 dialog renders
-    await React.act(async () => {
-      store.actions.openContextMenu({
-        point: { x: 120, y: 240 },
-        target: { kind: "pane" },
-        touch: false,
-        returnFocus: null,
-      });
-    });
-    await React.act(async () => {
-      store.actions.closeContextMenu();
-    });
+    // 1. Right-click ALREADY-SELECTED node n1, dismiss, repeat -> 0 owner & 0 CanvasHost renders!
+    await React.act(async () => rightClickSelectedCard());
+    expect(
+      container
+        .querySelector('[data-testid="canvas-context-menu"]')
+        ?.getAttribute("data-open"),
+    ).toBe("true");
+    await React.act(async () => store.actions.closeContextMenu());
+    await React.act(async () => rightClickSelectedCard());
+    await React.act(async () => store.actions.closeContextMenu());
     expect(ownerRenders).toBe(base.owner);
-    expect(dialogRenders).toBe(base.dialog);
-    expect(menuRenders).toBe(base.menu + 2);
+    expect(canvasHostRenders).toBe(base.canvasHost);
+    expect(dialogHostRenders).toBe(base.dialog);
+    expect(contextMenuRenders).toBe(base.menu + 4);
 
-    // 2. Toggle node library with insertAt=null -> 0 owner renders, CanvasDockSlot & DialogSubscriber update
-    await React.act(async () => {
-      store.actions.setLibraryOpen(true, null);
-    });
+    // 2. Toggle node library with insertAt=null -> 0 owner & 0 CanvasHost renders
+    await React.act(async () => store.actions.setLibraryOpen(true, null));
     expect(
       container
         .querySelector('[data-testid="canvas-dock"]')
         ?.getAttribute("data-picker-open"),
     ).toBe("true");
-    await React.act(async () => {
-      store.actions.setLibraryOpen(false);
-    });
-    expect(ownerRenders).toBe(base.owner);
-    expect(dialogRenders).toBe(base.dialog + 2);
     expect(
       container
-        .querySelector('[data-testid="canvas-dock"]')
-        ?.getAttribute("data-picker-open"),
-    ).toBe("false");
+        .querySelector('[data-testid="dialog-host"]')
+        ?.getAttribute("data-library-open"),
+    ).toBe("true");
+    await React.act(async () => store.actions.setLibraryOpen(false));
+    expect(ownerRenders).toBe(base.owner);
+    expect(canvasHostRenders).toBe(base.canvasHost);
+    expect(dialogHostRenders).toBe(base.dialog + 2);
 
-    // 3. Upload progress ticks ("1/3" -> "2/3" -> "3/3" -> null) -> 0 owner renders,
-    //    CanvasUploadSlot updates live text, boolean upload badge updates only twice (false->true->false)
-    await React.act(async () => {
-      store.actions.setCanvasUpload("Uploading 1/3...");
-    });
-    await React.act(async () => {
-      store.actions.setCanvasUpload("Uploading 2/3...");
-    });
-    await React.act(async () => {
-      store.actions.setCanvasUpload("Uploading 3/3...");
-    });
+    // 3. Upload ticks while Files panel is closed:
+    //    0 owner, 0 CanvasHost, 0 PanelHost, only 2 ActivityBar renders (false->true->false)
+    await React.act(async () =>
+      store.actions.setCanvasUpload("Uploading 1/3..."),
+    );
+    await React.act(async () =>
+      store.actions.setCanvasUpload("Uploading 2/3..."),
+    );
     expect(
       container
         .querySelector('[data-testid="empty-starter"]')
         ?.getAttribute("data-status"),
-    ).toBe("Uploading 3/3...");
-    expect(selectCanvasUpload(store.getState())).toBe("Uploading 3/3...");
-    await React.act(async () => {
-      store.actions.setCanvasUpload(null);
-    });
-    expect(ownerRenders).toBe(base.owner);
-    expect(uploadBadgeRenders).toBe(base.badge + 2);
+    ).toBe("Uploading 2/3...");
+    expect(panelHostRenders).toBe(base.panel);
+    expect(activityBarRenders).toBe(base.activity + 1);
 
-    // 4. Connection route ambiguity prompt -> 0 owner renders
+    // Opening Files panel mid-upload picks up the live progress string immediately
+    await React.act(async () => {
+      setPanelState((prev) => ({ ...prev, open: true, view: "files" }));
+    });
+    expect(
+      container
+        .querySelector('[data-testid="panel-host"]')
+        ?.getAttribute("data-files-uploading"),
+    ).toBe("Uploading 2/3...");
+
+    const ownerAfterOpenFiles = ownerRenders;
+    const hostAfterOpenFiles = canvasHostRenders;
+    await React.act(async () => store.actions.setCanvasUpload(null));
+    expect(ownerRenders).toBe(ownerAfterOpenFiles);
+    expect(canvasHostRenders).toBe(hostAfterOpenFiles);
+    expect(
+      container
+        .querySelector('[data-testid="activity-bar"]')
+        ?.getAttribute("data-uploading"),
+    ).toBe("false");
+
+    // 4. Pending connection route open/close -> 0 owner & 0 CanvasHost renders
     await React.act(async () => {
       store.actions.setPendingConnectionRoute({
         connection: {
           source: "n1",
           target: "n2",
-          sourceHandle: "out",
-          targetHandle: "in",
+          sourcePort: "out",
+          targetPort: "in",
         },
         candidates: [],
       } as unknown as Parameters<
         typeof store.actions.setPendingConnectionRoute
       >[0]);
     });
-    await React.act(async () => {
-      store.actions.setPendingConnectionRoute(null);
-    });
-    expect(ownerRenders).toBe(base.owner);
-    expect(dialogRenders).toBe(base.dialog + 4);
+    await React.act(async () => store.actions.setPendingConnectionRoute(null));
+    expect(ownerRenders).toBe(ownerAfterOpenFiles);
+    expect(canvasHostRenders).toBe(hostAfterOpenFiles);
   });
 });

@@ -55,6 +55,7 @@ export function useArtifactViewerState(
   >((action) => {
     const next =
       typeof action === "function" ? action(stateRef.current) : action;
+    if (Object.is(next, stateRef.current)) return;
     stateRef.current = next;
     setState(next);
   }, []);

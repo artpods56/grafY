@@ -126,7 +126,7 @@ export function workbenchAuthoringReducer(
       return { ...state, nodeOverlays: action.update };
     case "applyNodesSnapshot":
       if (
-        action.selectedNodeIds === state.selectedNodeIds &&
+        sameStringSet(action.selectedNodeIds, state.selectedNodeIds) &&
         action.positionOverrides === state.positionOverrides &&
         action.nodeOverlays === state.nodeOverlays
       ) {
@@ -134,18 +134,23 @@ export function workbenchAuthoringReducer(
       }
       return {
         ...state,
-        selectedNodeIds: action.selectedNodeIds,
+        selectedNodeIds: sameStringSet(
+          action.selectedNodeIds,
+          state.selectedNodeIds,
+        )
+          ? state.selectedNodeIds
+          : action.selectedNodeIds,
         positionOverrides: action.positionOverrides,
         nodeOverlays: action.nodeOverlays,
       };
     case "setSelectedNodeIds":
-      if (action.ids === state.selectedNodeIds) return state;
+      if (sameStringSet(action.ids, state.selectedNodeIds)) return state;
       return { ...state, selectedNodeIds: action.ids };
     case "setSelectedEdgeIds":
-      if (action.ids === state.selectedEdgeIds) return state;
+      if (sameStringSet(action.ids, state.selectedEdgeIds)) return state;
       return { ...state, selectedEdgeIds: action.ids };
     case "setSelectedAgentIds":
-      if (action.ids === state.selectedAgentIds) return state;
+      if (sameStringSet(action.ids, state.selectedAgentIds)) return state;
       return { ...state, selectedAgentIds: action.ids };
     case "setPositionOverrides":
       if (action.overrides === state.positionOverrides) return state;
@@ -163,6 +168,18 @@ export function workbenchAuthoringReducer(
       return unreachable;
     }
   }
+}
+
+function sameStringSet(
+  left: ReadonlySet<string>,
+  right: ReadonlySet<string>,
+): boolean {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  for (const id of left) {
+    if (!right.has(id)) return false;
+  }
+  return true;
 }
 
 function applyCommands(

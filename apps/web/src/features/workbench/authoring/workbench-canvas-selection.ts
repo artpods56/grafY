@@ -43,7 +43,7 @@ function deselect<T extends { id: string; selected?: boolean }>(
   let changed = false;
   const next = nodes.map((node) => {
     const selected = held.has(node.id);
-    if (node.selected === selected) return node;
+    if (Boolean(node.selected) === selected) return node;
     changed = true;
     return { ...node, selected };
   });
