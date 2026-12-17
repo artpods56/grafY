@@ -16,6 +16,7 @@ from grafy_shared.config import (
     ExecutionConfig,
     FeedbackConfig,
     KeysConfig,
+    ObservabilityConfig,
     ProviderCacheConfig,
     ProviderSecretsConfig,
     RealtimeConfig,
@@ -46,6 +47,7 @@ CONFIG_SECTIONS: tuple[type, ...] = (
     UploadConfig,
     EgressConfig,
     FeedbackConfig,
+    ObservabilityConfig,
 )
 
 

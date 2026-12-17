@@ -7,6 +7,9 @@
   Issue #202 adds a ninth section, `AgentsConfig`, for the deployment default Agent
   model; the split below is unchanged by it. ADR 0023 raises the
   `GRAFY_STAGED_UPLOAD_MAX_BYTES` ceiling to 2 GiB and keeps its 64 MiB default.
+  ADR 0031 adds `ObservabilityConfig`, whose standard variables (`OTEL_*`,
+  `LOGFIRE_TOKEN`) are bound by alias and so keep their names instead of taking
+  the `GRAFY_` prefix; its one `GRAFY_` variable follows the rule below.
 
 `grafy_shared.config` holds every operator-facing `GRAFY_*` variable as one of thirteen
 responsibility-owned `BaseSettings` sections. They are `AgentsConfig`, `AppConfig`,

@@ -29,6 +29,7 @@ from grafy_core.ports.storage import (
 from grafy_core.ports.uploads import UploadUnitOfWorkPort
 from grafy_storage.adapters.local import LocalFileObjectStore
 
+from grafy_api import tracing
 from grafy_api.services.errors import WorkbenchOperationError
 from grafy_shared.config import (
     STAGED_UPLOAD_DEFAULT_MAX_BYTES,
@@ -324,12 +325,20 @@ class UploadService:
             content_type=record.content_type or "application/octet-stream",
             metadata={"original_filename": record.original_filename},
         )
-        try:
-            _ = await self._storage.save(command)
-        except UploadTooLargeError:
-            # Local create-only writes clean their own temps. Do not delete the
-            # destination: another writer may have published successfully.
-            raise
+        with tracing.span(
+            "upload.receive",
+            scope=__name__,
+            attributes={
+                "grafy.workspace_id": str(workspace_id),
+                "grafy.upload_id": str(upload_id),
+            },
+        ):
+            try:
+                _ = await self._storage.save(command)
+            except UploadTooLargeError:
+                # Local create-only writes clean their own temps. Do not delete the
+                # destination: another writer may have published successfully.
+                raise
 
     async def store_reserved_bytes(
         self,
@@ -365,6 +374,19 @@ class UploadService:
         *,
         workspace_id: UUID,
         upload_id: UUID,
+    ) -> UploadResult:
+        with tracing.span(
+            "upload.complete",
+            scope=__name__,
+            attributes={
+                "grafy.workspace_id": str(workspace_id),
+                "grafy.upload_id": str(upload_id),
+            },
+        ):
+            return await self._complete_upload(workspace_id, upload_id)
+
+    async def _complete_upload(
+        self, workspace_id: UUID, upload_id: UUID
     ) -> UploadResult:
         record = await self._load_upload(workspace_id, upload_id)
         if record.status is UploadStatus.READY:

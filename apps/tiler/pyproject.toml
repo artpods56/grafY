@@ -10,6 +10,9 @@ dependencies = [
     "pydantic-settings>=2.10",
     "uvicorn>=0.38.0",
     "rasterio>=1.5.2",
+    "opentelemetry-sdk>=1.45",
+    "opentelemetry-exporter-otlp-proto-http>=1.45",
+    "opentelemetry-instrumentation-fastapi>=0.66b2",
 ]
 
 # This project has its own lock on purpose: it targets Python 3.13 while the

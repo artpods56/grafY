@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from dataclasses import asdict, dataclass
 
 import structlog
+from opentelemetry import trace
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -546,6 +547,7 @@ async def _request_logging_middleware(
 ) -> Response:
     request_id = uuid4()
     request.state.request_id = request_id
+    trace.get_current_span().set_attribute("grafy.request_id", str(request_id))
     started_at = time.perf_counter()
 
     structlog.contextvars.clear_contextvars()

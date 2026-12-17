@@ -15,6 +15,11 @@ from typing import cast, final, override
 from uuid import UUID
 
 import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
+from grafy_api import tracing
 from grafy_api.runs.contract import BoundNode
 from grafy_api.runs.errors import NodeComputationError
 from grafy_api.runs.node_execution import MapItemStore, NodeExecutionService
@@ -809,3 +814,32 @@ async def test_a_store_that_cannot_keep_an_item_still_lets_the_step_succeed(
     outputs = await harness.run(harness.service(), sequence, item_store=FailingWrites())
 
     assert await _texts(harness, outputs) == ["P0", "P1", "P2", "P3", "P4"]
+
+
+async def test_a_failed_mapped_step_is_one_span_that_never_quotes_the_failure(
+    harness: Harness,
+) -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    sequence = await harness.sequence(TEXT_VALUE.key, PAGES)
+    script().failures["p1"] = ("step_reported", "Page p1 is blank")
+    tracing.install_tracer_provider(provider)
+    try:
+        with pytest.raises(NodeComputationError):
+            await harness.run(harness.service(concurrency=2), sequence)
+    finally:
+        tracing.install_tracer_provider(None)
+
+    spans = [s for s in exporter.get_finished_spans() if s.name == "node.execute"]
+    assert len(spans) == 1
+    span = spans[0]
+    assert span.attributes is not None
+    assert span.attributes["grafy.node.mode"] == "map"
+    assert span.attributes["grafy.node.id"] == "read"
+    assert span.attributes["error.type"] == "NodeComputationError"
+    assert span.status.status_code is StatusCode.ERROR
+    # The message names a page of the document; only its type reaches the span.
+    assert span.status.description == "NodeComputationError"
+    assert span.events == ()
+    assert "blank" not in " ".join(str(v) for v in span.attributes.values())
