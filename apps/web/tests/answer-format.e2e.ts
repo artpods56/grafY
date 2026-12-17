@@ -1,9 +1,11 @@
 import { expect, test } from "./support/stack";
 import {
   addStep,
+  currentProject,
   expectDraftSaved,
   expectRoomCurrent,
   openNewProject,
+  projectRunButton,
   syncStatus,
 } from "./support/workbench";
 
@@ -77,11 +79,130 @@ test("pull a new Answer format out of the step that needs one", async ({
   await expect(port).toHaveAttribute("data-port-connected", "true");
   await expect(syncStatus(screen)).toHaveText(/Saved/);
 
-  // The saved card is still selected; deleting it gives the empty input back.
+  // Confirm the persisted graph origin points at the saved artifact containing `city`.
+  const { workspaceId, projectId } = await currentProject(browser);
+  const savedHead = await api.get<{
+    document: {
+      graphs: readonly {
+        id: string;
+        document: {
+          origins: readonly {
+            to_port: string;
+            value: { artifact_id: string; artifact_type: string };
+          }[];
+        };
+      }[];
+    };
+  }>(`/v1/workspaces/${workspaceId}/projects/${projectId}/head`);
+  expect(savedHead.status).toBe(200);
+  const schemaOrigin = savedHead.body.document.graphs[0]?.document.origins.find(
+    (origin) => origin.to_port === "json_schema",
+  );
+  expect(schemaOrigin?.value.artifact_type).toBe("json.schema");
+  const savedContent = await api.get<{ value: string }>(
+    `/v1/workspaces/${workspaceId}/artifacts/${schemaOrigin?.value.artifact_id}/content`,
+  );
+  expect(savedContent.status).toBe(200);
+  expect(JSON.parse(savedContent.body.value)).toMatchObject({
+    type: "object",
+    properties: { city: { type: "string" } },
+  });
+
+  // Deleting the saved card disconnects the input, and Undo brings both back.
   const card = browser
     .locator('[data-cell-card="true"]')
     .filter({ hasText: "city" });
   await browser.keyboard.press("Delete");
   await expect(card).toHaveCount(0);
   await expect(port).toHaveAttribute("data-port-connected", "false");
+
+  await screen.getByRole("button", { name: "Undo" }).click();
+  await expect(card).toHaveCount(1);
+  await expect(port).toHaveAttribute("data-port-connected", "true");
+  await expect(screen.getByRole("button", { name: "Undo" })).toHaveCount(0);
+
+  // Deleting again gives the empty input back and reopens New Answer format.
+  await browser.keyboard.press("Delete");
+  await expect(card).toHaveCount(0);
+  await expect(port).toHaveAttribute("data-port-connected", "false");
+  await port.click();
+  await expect(
+    screen
+      .getByRole("listbox", { name: "Compatible nodes" })
+      .getByRole("option")
+      .first(),
+  ).toHaveText("New Answer format");
+});
+
+test("loads and runs a saved graph containing Schema Builder", async ({
+  app,
+  browser,
+  screen,
+  signIn,
+  apiAs,
+  person,
+}) => {
+  const slug = await signIn();
+  const api = await apiAs(person);
+  const workspaces =
+    await api.get<readonly { id: string; slug: string }[]>("/v1/workspaces");
+  const workspace = workspaces.body.find(
+    (candidate) => candidate.slug === slug,
+  );
+  const created = await api.send<{ id: string }>(
+    "POST",
+    `/v1/workspaces/${workspace?.id}/projects`,
+    {
+      name: "Saved Schema Builder",
+      graph_id: "main",
+      graph_name: "Main",
+      graph_document: {
+        schema_version: 7,
+        nodes: [
+          {
+            id: "builder-1",
+            kind: "builtin",
+            operator_id: "schema.builder",
+            operator_version: 1,
+            position: { x: 120, y: 120 },
+            config: {
+              title: "Saved schema",
+              fields: [
+                {
+                  id: "city",
+                  name: "city",
+                  kind: "string",
+                  required: true,
+                  description: "",
+                  item_kind: null,
+                },
+              ],
+            },
+            input_plugs: [],
+            artifact_type_bindings: [],
+          },
+        ],
+        edges: [],
+        origins: [],
+        agents: [],
+      },
+    },
+  );
+  expect(created.status).toBe(201);
+
+  await app.open(`/workspaces/${slug}/projects/${created.body.id}`);
+  await expectRoomCurrent({ screen, browser });
+  const builder = browser
+    .locator('[data-cell-card="true"]')
+    .filter({ hasText: "Schema Builder" });
+  await expect(builder).toHaveCount(1);
+
+  await expect(projectRunButton(screen)).toBeEnabled();
+  await projectRunButton(screen).click();
+  await expect(
+    screen.getByRole("button", { name: "Up to date" }),
+  ).toBeVisible();
+  await expect(
+    builder.getByRole("button", { name: "Answer format 1" }),
+  ).toBeVisible();
 });

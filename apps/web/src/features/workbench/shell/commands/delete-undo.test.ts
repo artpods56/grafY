@@ -545,4 +545,89 @@ describe("undoing an unlink", () => {
     expect(snapshot.changedViewers).toEqual([]);
     expect(after.presentation.edges).toEqual([]);
   });
+
+  it("refuses to restore a removed origin onto an input that was refilled", () => {
+    const originA = {
+      id: "origin-a",
+      to_node: "c",
+      to_port: "in",
+      to_plug: null,
+      value: {
+        artifact_id: "art-a",
+        artifact_type: "json.schema",
+        schema_version: 1,
+        content_hash: null,
+      },
+      collection_mode: "direct" as const,
+      conversion_path: [],
+      source_card_ids: ["card-a"],
+    };
+    const beforeHead: CanvasHead = {
+      document: {
+        ...head.document,
+        edges: [],
+        origins: [originA],
+      },
+      presentation: {
+        ...head.presentation,
+        nodes: [
+          {
+            id: "card-a",
+            type: ARTIFACT_VIEWER_NODE_TYPE,
+            position: { x: 0, y: 0 },
+            data: {
+              title: "Format A",
+              artifactRef: originA.value,
+              layout: null,
+              mode: "artifact",
+            },
+          },
+        ],
+      },
+    };
+    const afterDelete: CanvasHead = {
+      document: { ...beforeHead.document, origins: [] },
+      presentation: { ...beforeHead.presentation, nodes: [] },
+    };
+    const snapshot = snapshotDelete(beforeHead, afterDelete)!;
+
+    // Undoing into the still-empty input restores the card and its origin.
+    const restored = undoBatch(snapshot, afterDelete);
+    expect(restored).not.toBeNull();
+    expect(applyAll(afterDelete.document, restored!.commands).origins).toEqual([
+      originA,
+    ]);
+
+    // Filling the input with another origin blocks Undo.
+    const refilledWithOrigin: CanvasHead = {
+      ...afterDelete,
+      document: {
+        ...afterDelete.document,
+        origins: [{ ...originA, id: "origin-b", source_card_ids: ["card-b"] }],
+      },
+    };
+    expect(undoBatch(snapshot, refilledWithOrigin)).toBeNull();
+
+    // Filling the input with an enabled edge also blocks Undo.
+    const refilledWithEdge: CanvasHead = {
+      ...afterDelete,
+      document: {
+        ...afterDelete.document,
+        edges: [
+          {
+            id: "edge-peer",
+            from_node: "a",
+            from_port: "out",
+            to_node: "c",
+            to_port: "in",
+            to_plug: null,
+            enabled: true,
+            collection_mode: "direct",
+            conversion_path: [],
+          },
+        ],
+      },
+    };
+    expect(undoBatch(snapshot, refilledWithEdge)).toBeNull();
+  });
 });

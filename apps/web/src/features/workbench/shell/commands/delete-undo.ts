@@ -345,15 +345,62 @@ function neighbourChanged(snapshot: DeleteSnapshot, head: CanvasHead): boolean {
   return false;
 }
 
+function inputSlotKey(
+  toNode: string,
+  toPort: string,
+  toPlug?: string | null,
+): string {
+  return JSON.stringify([toNode, toPort, toPlug ?? null]);
+}
+
+/** True when a slot a removed origin or enabled edge wants to refill is already taken. */
+function slotOccupied(snapshot: DeleteSnapshot, head: CanvasHead): boolean {
+  const replacedOriginIds = new Set(
+    snapshot.changedOrigins.map(({ after }) => after.id),
+  );
+  const occupied = new Set<string>();
+  for (const edge of head.document.edges) {
+    if (edge.enabled === false) continue;
+    occupied.add(inputSlotKey(edge.to_node, edge.to_port, edge.to_plug));
+  }
+  for (const origin of head.document.origins) {
+    if (replacedOriginIds.has(origin.id)) continue;
+    occupied.add(inputSlotKey(origin.to_node, origin.to_port, origin.to_plug));
+  }
+  for (const origin of [
+    ...snapshot.origins,
+    ...snapshot.changedOrigins.map(({ before }) => before),
+  ]) {
+    if (
+      occupied.has(inputSlotKey(origin.to_node, origin.to_port, origin.to_plug))
+    ) {
+      return true;
+    }
+  }
+  for (const edge of snapshot.edges) {
+    if (edge.enabled === false) continue;
+    if (occupied.has(inputSlotKey(edge.to_node, edge.to_port, edge.to_plug))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * The batch that puts a delete back, or null when it cannot: an id was re-used
- * or a neighbour changed since the delete.
+ * The batch that puts a delete back, or null when it cannot: an id was re-used,
+ * a neighbour changed, or a restored input slot is already occupied.
  */
 export function undoBatch(
   snapshot: DeleteSnapshot,
   head: CanvasHead,
 ): UndoBatch | null {
-  if (idReused(snapshot, head) || neighbourChanged(snapshot, head)) return null;
+  if (
+    idReused(snapshot, head) ||
+    neighbourChanged(snapshot, head) ||
+    slotOccupied(snapshot, head)
+  ) {
+    return null;
+  }
 
   const commands: GraphCommand[] = [
     ...snapshot.agents.map((agent): GraphCommand => ({

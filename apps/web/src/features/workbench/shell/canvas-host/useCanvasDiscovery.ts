@@ -150,6 +150,74 @@ export interface CanvasDiscovery {
   } | null;
 }
 
+type TargetSlotOccupancy = {
+  readonly nodePresent: boolean;
+  readonly plugPresent: boolean;
+  readonly edgeIds: readonly string[];
+  readonly originIds: readonly string[];
+};
+
+function targetSlotOccupancy(
+  target: {
+    readonly nodeId: string;
+    readonly portName: string;
+    readonly plugId: string | null;
+  },
+  nodes: readonly WorkflowNode[],
+  edges: readonly WorkflowEdge[],
+  origins: readonly AuthoredGraphDocument["origins"][number][],
+): TargetSlotOccupancy {
+  const node = nodes.find((candidate) => candidate.id === target.nodeId);
+  const plugPresent =
+    target.plugId === null
+      ? true
+      : Boolean(
+          node?.data.inputPlugs.some(
+            (plug) =>
+              plug.id === target.plugId && plug.portName === target.portName,
+          ),
+        );
+  const edgeIds = edges
+    .filter(
+      (edge) =>
+        edge.data?.enabled !== false &&
+        edge.target === target.nodeId &&
+        edge.targetPort === target.portName &&
+        (edge.targetPlug ?? null) === target.plugId,
+    )
+    .map((edge) => edge.id)
+    .sort();
+  const originIds = origins
+    .filter(
+      (origin) =>
+        origin.to_node === target.nodeId &&
+        origin.to_port === target.portName &&
+        (origin.to_plug ?? null) === target.plugId,
+    )
+    .map((origin) => origin.id)
+    .sort();
+  return {
+    nodePresent: Boolean(node),
+    plugPresent,
+    edgeIds,
+    originIds,
+  };
+}
+
+function sameSlotOccupancy(
+  before: TargetSlotOccupancy,
+  after: TargetSlotOccupancy,
+): boolean {
+  return (
+    before.nodePresent === after.nodePresent &&
+    before.plugPresent === after.plugPresent &&
+    before.edgeIds.length === after.edgeIds.length &&
+    before.edgeIds.every((id, index) => id === after.edgeIds[index]) &&
+    before.originIds.length === after.originIds.length &&
+    before.originIds.every((id, index) => id === after.originIds[index])
+  );
+}
+
 export function useCanvasDiscovery({
   workspaceId,
   openGraphId,
@@ -320,6 +388,12 @@ export function useCanvasDiscovery({
         return;
       }
       const initiating = canvasTargetRef.current;
+      const initiatingSlot = targetSlotOccupancy(
+        target,
+        nodesRef.current,
+        edgesRef.current,
+        authoredDocumentRef.current.origins,
+      );
       const { id, schema_version } = option.artifactType;
       void createArtifact(workspaceId, {
         artifact_type: id,
@@ -335,6 +409,19 @@ export function useCanvasDiscovery({
             })
           )
             return;
+          const currentSlot = targetSlotOccupancy(
+            target,
+            nodesRef.current,
+            edgesRef.current,
+            authoredDocumentRef.current.origins,
+          );
+          if (
+            !currentSlot.nodePresent ||
+            !currentSlot.plugPresent ||
+            !sameSlotOccupancy(initiatingSlot, currentSlot)
+          ) {
+            return;
+          }
           // A new value is empty: what it needs next is to be written. A card
           // opened while this one was being created keeps its editor.
           const cardId = place(createdArtifactToRef(created));
