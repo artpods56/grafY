@@ -134,6 +134,15 @@ def test_make_table_declares_its_ports_and_plain_settings() -> None:
             for word in _BANNED:
                 assert word not in text, f"{model.__name__}.{name} says {word!r}"
     hints = MakeTableConfig.model_json_schema()["properties"]
+    assert hints["explode_field"]["x-grafy-schema-field-from-port"] == {
+        "port": "json_schema",
+        "kind": "array",
+        "noneLabel": "Document",
+    }
+    assert hints["repeat_fields"]["x-grafy-schema-field-from-port"] == {
+        "port": "json_schema",
+        "kind": "repeatable",
+    }
     assert hints["flatten_records"]["x-grafy-widget"] == "switch"
     assert hints["keep_empty_rows"]["x-grafy-widget"] == "switch"
     for name in ("repeat_fields", "keep_empty_rows"):

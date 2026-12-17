@@ -35,10 +35,15 @@ import { ColumnPickerField } from "../../config-ui/ColumnPickerField";
 import { CommitOnBlur } from "../../config-ui/CommitOnBlur";
 import { SchemaBuilderFields } from "../../config-ui/SchemaBuilderFields";
 import {
+  SchemaArrayPickerField,
+  SchemaRepeatablePickerField,
+} from "../../config-ui/SchemaFieldPicker";
+import {
   suggestDecisionColumnPatch,
   type PortTableSource,
   type TableColumnFetchScope,
 } from "../../config-ui/table-columns";
+import { usePortSchemaFields } from "../../config-ui/usePortSchemaFields";
 import { usePortTableColumns } from "../../config-ui/usePortTableColumns";
 import { configShelfPlacements, fieldDenseRows } from "../cell-card-geometry";
 import {
@@ -742,6 +747,88 @@ function PortColumnScalarControl({
   );
 }
 
+/**
+ * The list of a connected answer format, chosen on the card's 25px lattice.
+ * Reading the stored format is the hook's; drawing the row, the picker's.
+ */
+function PortSchemaArrayControl({
+  field,
+  value,
+  onChange,
+  readOnly,
+  issue,
+  labelAction,
+  context,
+}: {
+  field: ScalarSchemaField;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  readOnly: boolean;
+  issue?: string;
+  labelAction?: React.ReactNode;
+  context: FieldContext;
+}) {
+  const spec = field.schemaFieldFromPort!;
+  const source = context.tableColumnSources?.[spec.port];
+  const state = usePortSchemaFields(source, context.tableColumnScope ?? null);
+  return (
+    <SchemaArrayPickerField
+      size="dense"
+      title={fieldDisplayTitle(field)}
+      label={<FieldLabel field={field} issue={issue} />}
+      labelAside={
+        labelAction ? (
+          <span {...stylex.props(s.labelAside)}>{labelAction}</span>
+        ) : undefined
+      }
+      value={value}
+      noneLabel={spec.noneLabel}
+      issue={issue}
+      readOnly={readOnly}
+      state={state}
+      xstyle={s.labelled}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
+ * The fields beside a list in a connected answer format, chosen as many at a
+ * time on the card's 25px lattice.
+ */
+function PortSchemaRepeatableControl({
+  field,
+  value,
+  onChange,
+  readOnly,
+  issue,
+  context,
+}: {
+  field: StringListSchemaField;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  readOnly: boolean;
+  issue?: string;
+  context: FieldContext;
+}) {
+  const spec = field.schemaFieldFromPort!;
+  const source = context.tableColumnSources?.[spec.port];
+  const state = usePortSchemaFields(source, context.tableColumnScope ?? null);
+  return (
+    <SchemaRepeatablePickerField
+      size="dense"
+      title={fieldDisplayTitle(field)}
+      label={<FieldLabel field={field} issue={issue} />}
+      value={value}
+      issue={issue}
+      readOnly={readOnly}
+      state={state}
+      xstyle={s.labelled}
+      onChange={(next) => onChange(next)}
+    />
+  );
+}
+
 function ScalarControl({
   field,
   value,
@@ -783,6 +870,24 @@ function ScalarControl({
   ) {
     return (
       <PortColumnScalarControl
+        field={field}
+        value={effective}
+        onChange={onChange}
+        readOnly={readOnly}
+        issue={issue}
+        labelAction={labelAction}
+        context={context}
+      />
+    );
+  }
+
+  if (
+    field.type === "string" &&
+    field.schemaFieldFromPort?.kind === "array" &&
+    !field.enumValues?.length
+  ) {
+    return (
+      <PortSchemaArrayControl
         field={field}
         value={effective}
         onChange={onChange}
@@ -1912,6 +2017,21 @@ function SchemaFieldControl({
     case "number-tuple":
       return <NumberTupleControl field={field} {...shared} />;
     case "string-list":
+      if (
+        field.schemaFieldFromPort !== undefined &&
+        field.schemaFieldFromPort.kind === "repeatable"
+      ) {
+        return (
+          <PortSchemaRepeatableControl
+            field={field}
+            value={value}
+            onChange={onChange}
+            readOnly={context.readOnly}
+            issue={issue}
+            context={context}
+          />
+        );
+      }
       return <StringListControl field={field} {...shared} />;
     case "primitive-list":
       return <PrimitiveListControl field={field} {...shared} />;

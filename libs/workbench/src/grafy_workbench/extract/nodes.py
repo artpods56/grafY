@@ -1,12 +1,13 @@
 """Structured extraction operators.
 
 Kept source columns keep their title and value type. When a kept column id
-collides with an extracted property or with a reserved output column that this
-run actually emits (`_source_row_index`, `_item_index`, `_extract_status`,
-`_extract_error`), the kept id is renamed to `source_{id}`, then
-`source_2_{id}`, `source_3_{id}`, and so on. Extracted property names win: a
-reserved column that collides with one is renamed the same way. Titles stay
-with the original column.
+collides with an item field, a repeated field, or a reserved output column
+that this run actually emits (`_source_row_index`, `_item_index`,
+`_extract_status`, `_extract_error`), the kept id is renamed to `source_{id}`,
+then `source_2_{id}`, `source_3_{id}`, and so on. Item fields win over
+repeated fields, and both win over a reserved column, which is renamed the
+same way. A kept column keeps its title. A renamed repeated field takes its
+new id as its title.
 """
 
 import asyncio
@@ -15,7 +16,7 @@ import json
 import re
 import string
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Final, Literal, cast, final, override
 
 from pydantic import Field, JsonValue, StrictStr, TypeAdapter
@@ -57,9 +58,11 @@ import grafy_workbench.text.nodes as _text_nodes
 from grafy_workbench.extract.declaration import EXTRACT
 from grafy_workbench.schema.values import JsonSchemaText, canonical_schema_text
 from grafy_workbench.table.structured_projection import (
-    cell as _cell,
+    ProjectedColumn,
+    compile_projection,
     extracted_fields as _extracted_fields,
     fresh_id as _fresh_id,
+    project_rows,
 )
 
 _ = (_schema_nodes.__name__, _table_plugin.__name__, _text_nodes.__name__)
@@ -221,18 +224,42 @@ class ExtractFromTableConfig(NodeConfig):
     )
     explode_field: StrictStr = Field(
         default="",
-        title="Explode array field",
+        title="One row for each",
         description=(
-            "Optional top-level array property in the schema to flatten into "
-            "1->N output rows."
+            "Name a list in the answer format to make one row for each of its "
+            "items, or leave this empty for one row per source row."
         ),
+        json_schema_extra=field_ui(
+            schema_field_from_port="json_schema",
+            schema_field_kind="array",
+            schema_field_none_label="Source row",
+        ),
+    )
+    repeat_fields: list[StrictStr] = Field(
+        default_factory=list,
+        title="Repeat on every row",
+        description=(
+            "Names of top-level fields in the answer format that are not lists. "
+            "Each one is copied onto every row made from the chosen list."
+        ),
+        json_schema_extra=field_ui(
+            schema_field_from_port="json_schema",
+            schema_field_kind="repeatable",
+            visible_when=when_field_truthy("explode_field"),
+        ),
+    )
+    flatten_records: bool = Field(
+        default=False,
+        title="Split records into columns",
+        description="Give each part of a record its own column.",
+        json_schema_extra=field_ui(widget="switch"),
     )
     keep_empty_rows: bool = Field(
         default=True,
         title="Keep empty rows",
         description=(
-            "When exploding an array field, keep one provenance row with "
-            "status 'empty' if the array is empty."
+            "When a list is chosen, keep one provenance row with status 'empty' "
+            "if that list has nothing in it."
         ),
         json_schema_extra=field_ui(
             widget="switch",
@@ -311,8 +338,7 @@ class ExtractFromTableOutput(NodeOutput):
 class _OutputPlan:
     columns: tuple[TableColumn, ...]
     kept: tuple[tuple[str, str], ...]
-    extracted: tuple[tuple[str, str, TableValueType], ...]
-    primitive_explode: bool
+    projected: tuple[ProjectedColumn, ...]
     explode_field: str
     source_index_id: str | None
     item_index_id: str | None
@@ -333,7 +359,7 @@ class _OutputPlan:
 class ExtractFromTableNode(
     Node[ExtractFromTableConfig, ExtractFromTableInput, ExtractFromTableOutput]
 ):
-    """Extract one JSON object per source row and flatten optional array fields."""
+    """Extract one JSON object per source row, and one row for each item of a chosen list."""
 
     def __init__(
         self,
@@ -363,11 +389,13 @@ class ExtractFromTableNode(
             raise UserFacingNodeError(str(exc)) from exc
         kept = _kept_source_columns(inputs.table.columns, config.keep_columns)
         template = _compile_template(config.prompt_template, inputs.table.columns)
-        explode_field = config.explode_field.strip()
+        explode_field = config.explode_field
         plan = _output_plan(
             kept,
             schema_def,
             explode_field=explode_field,
+            repeat_fields=config.repeat_fields,
+            flatten_records=config.flatten_records,
             keep_empty_rows=config.keep_empty_rows,
             on_error=config.on_error,
         )
@@ -409,6 +437,7 @@ class ExtractFromTableNode(
                 async with bind_active_node(context):
                     hit = False
                     failed = False
+                    data: Mapping[str, object] | None = None
                     try:
                         prompt_text = _render_template(
                             template,
@@ -444,6 +473,7 @@ class ExtractFromTableNode(
                                 plan,
                                 row_index,
                                 exc,
+                                data,
                             )
                         ]
                         failed = True
@@ -633,24 +663,99 @@ def _render_template(
     return "".join(parts)
 
 
+def _schema_projection(
+    schema_def: Mapping[str, object],
+    *,
+    explode_field: str,
+    repeat_fields: Sequence[str],
+    flatten_records: bool,
+) -> tuple[ProjectedColumn, ...]:
+    """Columns read from the answer format.
+
+    With both new settings off, names and types stay on the historical
+    projection. Splitting records, or copying fields onto every row, uses
+    the shared one. An empty list choice ignores ``repeat_fields``.
+    """
+
+    names = tuple(repeat_fields)
+    if explode_field == "":
+        names = ()
+    if not flatten_records:
+        fields, primitive = _extracted_fields(schema_def, explode_field)
+        at_item = explode_field != ""
+        historical = tuple(
+            ProjectedColumn(
+                id=name,
+                value_type=value_type,
+                path=() if primitive else (name,),
+                at_item=at_item,
+            )
+            for name, value_type in fields
+        )
+        if not names:
+            return historical
+        shared = compile_projection(
+            schema_def,
+            explode_field=explode_field,
+            repeat_fields=names,
+            flatten_records=False,
+        )
+        repeated = tuple(column for column in shared if not column.at_item)
+        return (*repeated, *historical)
+    return compile_projection(
+        schema_def,
+        explode_field=explode_field,
+        repeat_fields=names,
+        flatten_records=True,
+    )
+
+
 def _output_plan(
     kept: Sequence[TableColumn],
     schema_def: Mapping[str, object],
     *,
     explode_field: str,
+    repeat_fields: Sequence[str],
+    flatten_records: bool,
     keep_empty_rows: bool,
     on_error: Literal["record", "fail"],
 ) -> _OutputPlan:
-    extracted_fields, primitive_explode = _extracted_fields(schema_def, explode_field)
+    """Plan the output columns.
+
+    Kept source columns come first, then repeated fields, then item fields.
+    Index, status, and error columns stay exactly where they are today:
+    the index columns follow the kept source columns, and the status and
+    error columns stay at the end.
+    """
+
+    projected = _schema_projection(
+        schema_def,
+        explode_field=explode_field,
+        repeat_fields=repeat_fields,
+        flatten_records=flatten_records,
+    )
+    if explode_field == "":
+        repeated: tuple[ProjectedColumn, ...] = ()
+        items = projected
+    else:
+        repeated = tuple(column for column in projected if not column.at_item)
+        items = tuple(column for column in projected if column.at_item)
     taken: set[str] = set()
-    extracted: list[tuple[str, str, TableValueType]] = []
-    for name, value_type in extracted_fields:
-        if name in taken:
+    for column in items:
+        if column.id in taken:
             raise UserFacingNodeError(
-                f"Schema property {name!r} is listed more than once."
+                f"Schema property {column.id!r} is listed more than once."
             )
-        taken.add(name)
-        extracted.append((name, name, value_type))
+        taken.add(column.id)
+    claimed_repeated: list[ProjectedColumn] = []
+    for column in repeated:
+        column_id = _fresh_id(column.id, taken)
+        taken.add(column_id)
+        if column_id == column.id:
+            claimed_repeated.append(column)
+        else:
+            claimed_repeated.append(replace(column, id=column_id))
+    projected = (*tuple(claimed_repeated), *items)
     reserved: list[TableColumn] = []
     source_index_id: str | None = None
     item_index_id: str | None = None
@@ -711,21 +816,20 @@ def _output_plan(
                 value_type=column.value_type,
             )
         )
-    extracted_columns = [
-        TableColumn(id=output_id, title=name, value_type=value_type)
-        for name, output_id, value_type in extracted
+    schema_columns = [
+        TableColumn(id=column.id, title=column.id, value_type=column.value_type)
+        for column in projected
     ]
     columns = (
         *kept_columns,
         *reserved,
-        *extracted_columns,
+        *schema_columns,
         *status_columns,
     )
     return _OutputPlan(
         columns=columns,
         kept=tuple(kept_pairs),
-        extracted=tuple(extracted),
-        primitive_explode=primitive_explode,
+        projected=projected,
         explode_field=explode_field,
         source_index_id=source_index_id,
         item_index_id=item_index_id,
@@ -820,15 +924,6 @@ def _mark(
         row[plan.error_id] = error
 
 
-def _assign_extracted(
-    row: dict[str, TableValue],
-    source: Mapping[str, object],
-    plan: _OutputPlan,
-) -> None:
-    for name, output_id, value_type in plan.extracted:
-        row[output_id] = _cell(source.get(name), name, value_type)
-
-
 def _rows_for_success(
     source_row: Mapping[str, TableValue],
     data: Mapping[str, object],
@@ -838,8 +933,14 @@ def _rows_for_success(
     keep_empty_rows: bool,
 ) -> list[dict[str, TableValue]]:
     if plan.explode_field == "":
+        projected_rows = project_rows(
+            data,
+            plan.projected,
+            explode_field="",
+            keep_empty_rows=False,
+        )
         row = _base_row(source_row, plan, None)
-        _assign_extracted(row, data, plan)
+        row.update(projected_rows[0])
         _mark(row, plan, "ok", None)
         return [row]
     raw = data.get(plan.explode_field)
@@ -851,26 +952,34 @@ def _rows_for_success(
         raise UserFacingNodeError(
             f"Exploded field {plan.explode_field!r} is not an array."
         )
-    if not items:
-        if not keep_empty_rows:
-            return []
-        row = _base_row(source_row, plan, row_index)
-        _mark(row, plan, "empty", None)
-        return [row]
-    rows: list[dict[str, TableValue]] = []
-    for item_index, item in enumerate(items):
-        row = _base_row(source_row, plan, row_index)
-        if plan.item_index_id is not None:
-            row[plan.item_index_id] = item_index
-        if plan.primitive_explode:
-            name, output_id, value_type = plan.extracted[0]
-            row[output_id] = _cell(item, name, value_type)
-        else:
-            if not isinstance(item, dict):
+    for column in plan.projected:
+        if not column.at_item or not column.path:
+            continue
+        for item in items:
+            if item is not None and not isinstance(item, dict):
                 raise UserFacingNodeError(
                     f"Exploded item in {plan.explode_field!r} is not an object."
                 )
-            _assign_extracted(row, cast(dict[str, object], item), plan)
+        break
+    projected_rows = project_rows(
+        data,
+        plan.projected,
+        explode_field=plan.explode_field,
+        keep_empty_rows=keep_empty_rows,
+    )
+    if not items:
+        if not projected_rows:
+            return []
+        row = _base_row(source_row, plan, row_index)
+        row.update(projected_rows[0])
+        _mark(row, plan, "empty", None)
+        return [row]
+    rows: list[dict[str, TableValue]] = []
+    for item_index, projected in enumerate(projected_rows):
+        row = _base_row(source_row, plan, row_index)
+        if plan.item_index_id is not None:
+            row[plan.item_index_id] = item_index
+        row.update(projected)
         _mark(row, plan, "ok", None)
         rows.append(row)
     return rows
@@ -881,12 +990,27 @@ def _error_row(
     plan: _OutputPlan,
     row_index: int,
     exc: BaseException,
+    data: Mapping[str, object] | None,
 ) -> dict[str, TableValue]:
     row = _base_row(
         source_row,
         plan,
         row_index if plan.explode_field != "" else None,
     )
+    if data is not None and plan.explode_field != "":
+        try:
+            projected = project_rows(
+                data,
+                plan.projected,
+                explode_field="",
+                keep_empty_rows=False,
+            )[0]
+        except UserFacingNodeError:
+            projected = None
+        if projected is not None:
+            for column in plan.projected:
+                if not column.at_item:
+                    row[column.id] = projected[column.id]
     message = str(exc).strip() or "Row extraction failed."
     _mark(row, plan, "error", message)
     return row

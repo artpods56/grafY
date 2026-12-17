@@ -4,6 +4,7 @@ import {
   buildDefaultForField,
   evaluateVisibleWhen,
   parseColumnFromPort,
+  parseSchemaFieldFromPort,
   schemaFields,
   validateConfig,
   visibleSchemaFields,
@@ -1033,5 +1034,105 @@ describe("column picker hints", () => {
         columnFromPort: { port: "input" },
       }),
     ]);
+  });
+});
+
+describe("schema field picker hints", () => {
+  it("carries the port, kind, and none label a format field reads", () => {
+    const fields = schemaFields({
+      properties: {
+        explode_field: {
+          type: "string",
+          title: "One row for each",
+          "x-grafy-schema-field-from-port": {
+            port: "json_schema",
+            kind: "array",
+            noneLabel: "Document",
+          },
+        },
+        repeat_fields: {
+          type: "array",
+          items: { type: "string" },
+          "x-grafy-schema-field-from-port": {
+            port: "json_schema",
+            kind: "repeatable",
+          },
+        },
+      },
+    });
+    expect(fieldByName(fields, "explode_field").schemaFieldFromPort).toEqual({
+      port: "json_schema",
+      kind: "array",
+      noneLabel: "Document",
+    });
+    expect(fieldByName(fields, "repeat_fields").schemaFieldFromPort).toEqual({
+      port: "json_schema",
+      kind: "repeatable",
+    });
+  });
+
+  it("ignores every shape the schema builder does not emit", () => {
+    const malformed: readonly unknown[] = [
+      undefined,
+      null,
+      "json_schema",
+      ["json_schema"],
+      3,
+      {},
+      { port: "json_schema" },
+      { kind: "array" },
+      { port: "", kind: "array" },
+      { port: "   ", kind: "array" },
+      { port: "json_schema", kind: "object" },
+      { port: "json_schema", kind: 1 },
+      { port: "json_schema", kind: "array", valueTypes: ["text"] },
+      { port: "json_schema", kind: "array", noneLabel: "" },
+      { port: "json_schema", kind: "array", noneLabel: "  " },
+      { port: "json_schema", kind: "array", noneLabel: 5 },
+      { port: "json_schema", kind: "repeatable", noneLabel: "Document" },
+    ];
+    for (const hint of malformed) {
+      expect(
+        parseSchemaFieldFromPort(hint),
+        JSON.stringify(hint),
+      ).toBeUndefined();
+    }
+  });
+
+  it("parses a hint with and without the none label", () => {
+    expect(
+      parseSchemaFieldFromPort({ port: "json_schema", kind: "array" }),
+    ).toEqual({ port: "json_schema", kind: "array" });
+    expect(
+      parseSchemaFieldFromPort({
+        port: "json_schema",
+        kind: "array",
+        noneLabel: "Source row",
+      }),
+    ).toEqual({
+      port: "json_schema",
+      kind: "array",
+      noneLabel: "Source row",
+    });
+  });
+
+  it("drops a malformed hint instead of guessing a port", () => {
+    const fields = schemaFields({
+      properties: {
+        explode_field: {
+          type: "string",
+          "x-grafy-schema-field-from-port": {
+            port: "json_schema",
+            kind: "lists",
+          },
+        },
+      },
+    });
+    expect(
+      Object.hasOwn(
+        fieldByName(fields, "explode_field"),
+        "schemaFieldFromPort",
+      ),
+    ).toBe(false);
   });
 });

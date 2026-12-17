@@ -32,6 +32,7 @@ import type {
 } from "../../artifacts/artifact-viewer";
 import { getDefaultPayloadForType } from "../../artifacts/editors/registry";
 import { findInputPort } from "../../authoring/config-input-ports";
+import { siblingAnswerFormatCommands } from "./siblingAnswerFormatCommands";
 import {
   connectionRouteSelection,
   isServicePortMeta,
@@ -704,7 +705,28 @@ export function useCanvasDiscovery({
         edgeId,
       );
 
-      applyAuthoringCommands([nodeCommand, edgeCommand]);
+      applyAuthoringCommands([
+        nodeCommand,
+        edgeCommand,
+        // Make table under an extraction also reads the format the extraction
+        // reads: copied in this same command, rewirable on its own afterwards.
+        ...siblingAnswerFormatCommands({
+          operatorId: candidate.spec.operator_id,
+          spec: candidate.spec,
+          choice,
+          upstream,
+          sourceNodeId: contextualDiscovery.sourceNodeId,
+          sourceOperatorId: nodesRef.current.find(
+            (node) => node.id === contextualDiscovery.sourceNodeId,
+          )?.data.spec.operator_id,
+          sourcePortName:
+            contextualDiscovery.sourceEndpoint.kind === "port"
+              ? contextualDiscovery.sourceEndpoint.portName
+              : undefined,
+          newNodeId: id,
+          document: authoredDocumentRef.current,
+        }),
+      ]);
       canvasSelection.selectOnly({ nodeIds: [id] });
       closeContextualDiscovery();
       clearRunError();

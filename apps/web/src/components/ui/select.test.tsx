@@ -140,29 +140,28 @@ describe("Select", () => {
     expect(options()).toHaveLength(0);
   });
 
-  it("stops Delete and Backspace inside the open popup from reaching window", async () => {
-    mount({ value: "number" });
-    await act(async () => {
-      trigger().dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
-    const firstOption = options()[0];
-    if (!firstOption) throw new Error("no option");
-
-    const seen: string[] = [];
-    const onWindowKeyDown = (event: KeyboardEvent) => seen.push(event.key);
-    window.addEventListener("keydown", onWindowKeyDown);
+  it("stops Delete and Backspace inside an open popup from reaching window", async () => {
+    const reachedWindow = vi.fn();
+    window.addEventListener("keydown", reachedWindow);
     try {
+      mount({ value: "number" });
       await act(async () => {
-        firstOption.dispatchEvent(
+        trigger().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      const first = options()[0];
+      expect(first).toBeDefined();
+      await act(async () => {
+        first!.focus();
+        first!.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
         );
-        firstOption.dispatchEvent(
+        first!.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }),
         );
       });
+      expect(reachedWindow).not.toHaveBeenCalled();
     } finally {
-      window.removeEventListener("keydown", onWindowKeyDown);
+      window.removeEventListener("keydown", reachedWindow);
     }
-    expect(seen).toEqual([]);
   });
 });

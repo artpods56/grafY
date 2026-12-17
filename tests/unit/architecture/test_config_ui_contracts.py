@@ -1,6 +1,7 @@
 import pytest
 from grafy_api.services.families import build_application_registry
 from grafy_core.config_ui import validate_config_ui_schema
+from grafy_core.schema_contracts import JSON_SCHEMA
 from grafy_core.table_contracts import TABLE_DATA
 from grafy_plugin_gis.eval_nodes import EvalGeoPointsConfig
 from grafy_plugin_gis.nodes import TableToGeoFeaturesConfig, VectorLayerConfig
@@ -11,6 +12,7 @@ from grafy_plugin_map_toponyms.label_studio import ExportLabelStudioConfig
 from grafy_plugin_map_toponyms.text_regions import DetectTextConfig, TiffTextRegions
 from grafy_plugin_map_toponyms.transliteration import TransliterateConfig
 from grafy_workbench.table.decisions import ApplyTableDecisionsConfig
+from grafy_workbench.table.from_structured import MakeTableConfig
 from grafy_workbench.table.concat import ConcatTablesConfig
 from grafy_plugin_map_toponyms.place_matching import MatchPlacesConfig
 from pydantic import BaseModel, JsonValue
@@ -28,6 +30,11 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                 port.name
                 for port in ports.values()
                 if TABLE_DATA.key in port.accepted_types
+            },
+            schema_input_ports={
+                port.name
+                for port in ports.values()
+                if JSON_SCHEMA.key in port.accepted_types
             },
         )
         failures.extend(f"{registration.key}: {error}" for error in errors)
@@ -107,11 +114,59 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
             },
         ),
         (
+            MakeTableConfig,
+            {
+                "explode_field": {
+                    "x-grafy-schema-field-from-port": {
+                        "port": "json_schema",
+                        "kind": "array",
+                        "noneLabel": "Document",
+                    }
+                },
+                "repeat_fields": {
+                    "x-grafy-schema-field-from-port": {
+                        "port": "json_schema",
+                        "kind": "repeatable",
+                    },
+                    "x-grafy-visible-when": {
+                        "field": "explode_field",
+                        "truthy": True,
+                    },
+                },
+                "flatten_records": {"x-grafy-widget": "switch"},
+                "keep_empty_rows": {
+                    "x-grafy-widget": "switch",
+                    "x-grafy-visible-when": {
+                        "field": "explode_field",
+                        "truthy": True,
+                    },
+                },
+            },
+        ),
+        (
             ExtractFromTableConfig,
             {
                 # keep_columns names several source columns at once, so it stays a
                 # list control rather than a single-column picker.
                 "keep_columns": {},
+                "explode_field": {
+                    "x-grafy-schema-field-from-port": {
+                        "port": "json_schema",
+                        "kind": "array",
+                        "noneLabel": "Source row",
+                    }
+                },
+                "repeat_fields": {
+                    "x-grafy-schema-field-from-port": {
+                        "port": "json_schema",
+                        "kind": "repeatable",
+                    },
+                    "x-grafy-visible-when": {
+                        "field": "explode_field",
+                        "truthy": True,
+                    },
+                },
+                "flatten_records": {"x-grafy-widget": "switch"},
                 "keep_empty_rows": {
                     "x-grafy-widget": "switch",
                     "x-grafy-visible-when": {

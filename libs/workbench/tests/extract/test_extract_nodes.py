@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import ClassVar
 from uuid import UUID
 
@@ -16,6 +16,7 @@ from grafy_core.contracts.extract import (
     StructuredExtractorFeature,
 )
 from grafy_core.documents import PdfFile, RasterImage
+from grafy_core.lineage import PortExplicitLineage
 from grafy_core.nodes import NodeExecutionContext, UserFacingNodeError
 from grafy_core.provider_cache import InMemoryCacheStore, ProviderCache
 from grafy_core.service_contracts import ServiceCacheIdentity
@@ -39,7 +40,7 @@ def _context() -> NodeExecutionContext:
 
 
 def _schema(
-    properties: dict[str, object],
+    properties: Mapping[str, object],
     *,
     required: list[str] | None = None,
     title: str | None = None,
@@ -737,3 +738,459 @@ async def test_unknown_placeholder_and_duplicate_keep_fail_before_extraction() -
             ),
         )
     assert calls == 0
+
+
+def test_list_settings_name_fields_in_the_answer_format() -> None:
+    fields = ExtractFromTableConfig.model_fields
+    assert fields["explode_field"].title == "One row for each"
+    assert fields["explode_field"].description == (
+        "Name a list in the answer format to make one row for each of its "
+        "items, or leave this empty for one row per source row."
+    )
+    assert fields["repeat_fields"].title == "Repeat on every row"
+    assert fields["flatten_records"].title == "Split records into columns"
+    assert fields["flatten_records"].default is False
+    description = fields["keep_empty_rows"].description or ""
+    assert "array" not in description
+    assert "explod" not in description
+    hints = ExtractFromTableConfig.model_json_schema()["properties"]
+    assert hints["explode_field"]["x-grafy-schema-field-from-port"] == {
+        "port": "json_schema",
+        "kind": "array",
+        "noneLabel": "Source row",
+    }
+    assert hints["repeat_fields"]["x-grafy-schema-field-from-port"] == {
+        "port": "json_schema",
+        "kind": "repeatable",
+    }
+    assert hints["repeat_fields"]["x-grafy-visible-when"] == {
+        "field": "explode_field",
+        "truthy": True,
+    }
+    assert hints["flatten_records"]["x-grafy-widget"] == "switch"
+
+
+_PLACE_SCHEMA = {
+    "place": {
+        "type": "object",
+        "properties": {"city": {"type": "string"}},
+    },
+    "names": {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+        },
+    },
+}
+
+
+async def test_repeat_and_split_stay_out_of_the_row_cache() -> None:
+    calls = 0
+
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        nonlocal calls
+        calls += 1
+        return {"place": {"city": "Krakow"}, "names": [{"name": "Jan"}]}
+
+    store = InMemoryCacheStore()
+    node = ExtractFromTableNode(cache=ProviderCache(store), cache_ttl_seconds=60)
+    table = _table([{"label": "Ada"}])
+    schema = _schema(_PLACE_SCHEMA)
+    extractor = _extractor(handler)
+
+    async def run(
+        *,
+        repeat_fields: list[str] | None = None,
+        flatten_records: bool = False,
+    ) -> Table:
+        result = await node.run(
+            _context(),
+            ExtractFromTableConfig(
+                explode_field="names",
+                prompt_template="{label}",
+                repeat_fields=list(repeat_fields or []),
+                flatten_records=flatten_records,
+            ),
+            ExtractFromTableInput(table=table, json_schema=schema, extractor=extractor),
+        )
+        return result.table
+
+    first = await run()
+    assert calls == 1
+    assert "place" not in {column.id for column in first.columns}
+    assert first.rows[0]["name"] == "Jan"
+
+    repeated = await run(repeat_fields=["place"])
+    assert calls == 1
+    assert repeated.rows[0]["place"] == {"city": "Krakow"}
+    assert repeated.rows[0]["name"] == "Jan"
+
+    split = await run(repeat_fields=["place"], flatten_records=True)
+    assert calls == 1
+    assert split.rows[0]["place.city"] == "Krakow"
+    assert split.rows[0]["name"] == "Jan"
+    assert "place" not in {column.id for column in split.columns}
+
+
+async def test_default_explode_keeps_row_lineage() -> None:
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        return {"names": [{"name": "Jan"}, {"name": "Anna"}]}
+
+    context = _context()
+    result = await ExtractFromTableNode().run(
+        context,
+        ExtractFromTableConfig(explode_field="names"),
+        ExtractFromTableInput(
+            table=_table([{"label": "Ada"}]),
+            json_schema=_schema(_PLACE_SCHEMA),
+            extractor=_extractor(handler),
+        ),
+    )
+    assert [column.id for column in result.table.columns] == [
+        "_source_row_index",
+        "_item_index",
+        "name",
+        "_extract_status",
+        "_extract_error",
+    ]
+    assert [row["name"] for row in result.table.rows] == ["Jan", "Anna"]
+    mapping = context.output_lineage["table"].mappings[0]
+    assert isinstance(mapping, PortExplicitLineage)
+    assert mapping.input_port == "table"
+    assert mapping.item_kind == "row"
+    assert mapping.pairs == ((0, 0), (1, 0))
+
+
+async def test_error_and_empty_rows_carry_repeated_fields() -> None:
+    async def handler(request: ExtractionRequest) -> JsonObject:
+        text = request.text or ""
+        if text.startswith("boom"):
+            raise RuntimeError("temporary")
+        if text.startswith("empty"):
+            return {"place": "Krakow", "names": []}
+        return {"place": "Gdansk", "names": [{"name": "Jan"}]}
+
+    schema = _schema(
+        {
+            "place": {"type": "string"},
+            "names": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                },
+            },
+        }
+    )
+    result = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(
+            prompt_template="{label}",
+            explode_field="names",
+            repeat_fields=["place"],
+            keep_empty_rows=True,
+            on_error="record",
+        ),
+        ExtractFromTableInput(
+            table=_table(
+                [
+                    {"label": "boom"},
+                    {"label": "empty"},
+                    {"label": "ok"},
+                ]
+            ),
+            json_schema=schema,
+            extractor=_extractor(handler),
+        ),
+    )
+    rows = result.table.rows
+    assert [row["_extract_status"] for row in rows] == ["error", "empty", "ok"]
+    assert rows[0]["place"] is None
+    assert rows[0]["name"] is None
+    assert "temporary" in str(rows[0]["_extract_error"])
+    assert rows[1]["place"] == "Krakow"
+    assert rows[1]["name"] is None
+    assert rows[1]["_item_index"] is None
+    assert rows[1]["_extract_error"] is None
+    assert rows[2]["place"] == "Gdansk"
+    assert rows[2]["name"] == "Jan"
+    assert rows[2]["_item_index"] == 0
+
+
+async def test_item_columns_keep_a_shared_name() -> None:
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        return {"year": 1810, "entries": [{"year": 1821, "name": "Sale"}]}
+
+    schema = _schema(
+        {
+            "year": {"type": "integer"},
+            "entries": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "year": {"type": "integer"},
+                        "name": {"type": "string"},
+                    },
+                },
+            },
+        }
+    )
+    result = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(
+            explode_field="entries",
+            repeat_fields=["year"],
+            keep_columns=["label", "year"],
+            prompt_template="{label}",
+        ),
+        ExtractFromTableInput(
+            table=_table(
+                [{"label": "row", "year": 1800}],
+                [
+                    ("label", "Label", TableValueType.TEXT),
+                    ("year", "Year", TableValueType.INTEGER),
+                ],
+            ),
+            json_schema=schema,
+            extractor=_extractor(handler),
+        ),
+    )
+    assert [(column.id, column.title) for column in result.table.columns] == [
+        ("label", "Label"),
+        ("source_2_year", "Year"),
+        ("_source_row_index", "Source row"),
+        ("_item_index", "Item index"),
+        ("source_year", "source_year"),
+        ("year", "year"),
+        ("name", "name"),
+        ("_extract_status", "Extract status"),
+        ("_extract_error", "Extract error"),
+    ]
+    row = result.table.rows[0]
+    assert row["label"] == "row"
+    assert row["source_2_year"] == 1800
+    assert row["source_year"] == 1810
+    assert row["year"] == 1821
+    assert row["name"] == "Sale"
+
+
+async def test_split_records_names_each_part() -> None:
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        return {
+            "metadata": {"signature": "A-17"},
+            "entities": [{"name": "Jan", "address": {"city": "Krakow"}}],
+        }
+
+    schema = _schema(
+        {
+            "metadata": {
+                "type": "object",
+                "properties": {"signature": {"type": "string"}},
+            },
+            "entities": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "address": {
+                            "type": "object",
+                            "properties": {"city": {"type": "string"}},
+                        },
+                    },
+                },
+            },
+        }
+    )
+    payload = ExtractFromTableInput(
+        table=_table([{"label": "Ada"}]),
+        json_schema=schema,
+        extractor=_extractor(handler),
+    )
+    whole = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(flatten_records=True),
+        payload,
+    )
+    assert [column.id for column in whole.table.columns[:2]] == [
+        "metadata.signature",
+        "entities",
+    ]
+    assert whole.table.rows[0]["metadata.signature"] == "A-17"
+
+    split = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(
+            explode_field="entities",
+            repeat_fields=["metadata"],
+            flatten_records=True,
+        ),
+        payload,
+    )
+    assert [column.id for column in split.table.columns[:5]] == [
+        "_source_row_index",
+        "_item_index",
+        "metadata.signature",
+        "name",
+        "address.city",
+    ]
+    assert split.table.rows[0]["metadata.signature"] == "A-17"
+    assert split.table.rows[0]["name"] == "Jan"
+    assert split.table.rows[0]["address.city"] == "Krakow"
+
+    whole_record = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(
+            explode_field="entities",
+            repeat_fields=["metadata"],
+            flatten_records=False,
+        ),
+        payload,
+    )
+    assert whole_record.table.rows[0]["metadata"] == {"signature": "A-17"}
+    assert whole_record.table.rows[0]["address"] == {"city": "Krakow"}
+
+
+async def test_bad_repeat_names_fail_before_extraction() -> None:
+    calls = 0
+
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        nonlocal calls
+        calls += 1
+        return {"place": "Krakow", "names": [{"name": "Jan"}]}
+
+    schema = _schema(
+        {
+            "place": {"type": "string"},
+            "names": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string"}},
+                },
+            },
+        }
+    )
+    table = _table([{"label": "Ada"}])
+    extractor = _extractor(handler)
+
+    async def run(**overrides: object) -> None:
+        config = {
+            "explode_field": "names",
+            "prompt_template": "{label}",
+            **overrides,
+        }
+        await ExtractFromTableNode().run(
+            _context(),
+            ExtractFromTableConfig.model_validate(config),
+            ExtractFromTableInput(table=table, json_schema=schema, extractor=extractor),
+        )
+
+    with pytest.raises(UserFacingNodeError, match="'nope' is not a field"):
+        await run(repeat_fields=["nope"])
+    with pytest.raises(UserFacingNodeError, match="'names' is a list"):
+        await run(repeat_fields=["names"])
+    with pytest.raises(UserFacingNodeError, match="'place' is listed more than once"):
+        await run(repeat_fields=["place", "place"])
+    await run(explode_field="", repeat_fields=["nope"])
+    assert calls == 1
+
+
+async def test_exact_property_names_with_surrounding_spaces_are_preserved() -> None:
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        return {
+            "label": "plain",
+            " label ": "padded",
+            "rows": [{"value": "unpadded"}],
+            " rows ": [{"value": "padded-item"}],
+        }
+
+    schema = _schema(
+        {
+            "label": {"type": "string"},
+            " label ": {"type": "string"},
+            "rows": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"value": {"type": "string"}},
+                },
+            },
+            " rows ": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"value": {"type": "string"}},
+                },
+            },
+        }
+    )
+    table = _table([{"text": "hi"}])
+    result = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(
+            explode_field=" rows ",
+            prompt_template="{text}",
+        ),
+        ExtractFromTableInput(
+            table=table,
+            json_schema=schema,
+            extractor=_extractor(handler),
+        ),
+    )
+    assert len(result.table.rows) == 1
+    assert result.table.rows[0]["_extract_status"] == "ok"
+    assert result.table.rows[0]["value"] == "padded-item"
+
+    # A padded repeated field is never normalized to the unpadded sibling;
+    # table column ids forbid surrounding spaces, so it fails explicitly.
+    with pytest.raises(UserFacingNodeError, match="not a valid table column id"):
+        await ExtractFromTableNode().run(
+            _context(),
+            ExtractFromTableConfig(
+                explode_field=" rows ",
+                repeat_fields=[" label "],
+                prompt_template="{text}",
+            ),
+            ExtractFromTableInput(
+                table=table,
+                json_schema=schema,
+                extractor=_extractor(handler),
+            ),
+        )
+
+
+async def test_flattening_allows_nullable_record_items() -> None:
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        return {"items": [{"v": "valid"}, None]}
+
+    schema = _schema(
+        {
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": ["object", "null"],
+                    "properties": {"v": {"type": "string"}},
+                },
+            }
+        }
+    )
+    table = _table([{"text": "hi"}])
+    result = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(
+            explode_field="items",
+            flatten_records=True,
+            prompt_template="{text}",
+        ),
+        ExtractFromTableInput(
+            table=table,
+            json_schema=schema,
+            extractor=_extractor(handler),
+        ),
+    )
+    assert len(result.table.rows) == 2
+    assert [row["_extract_status"] for row in result.table.rows] == ["ok", "ok"]
+    assert [row["v"] for row in result.table.rows] == ["valid", None]

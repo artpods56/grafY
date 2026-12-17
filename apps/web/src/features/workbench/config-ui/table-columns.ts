@@ -81,6 +81,7 @@ export interface PortTableSourcesInput {
 
 function addFieldPorts(field: SchemaField, ports: Set<string>): void {
   if (field.columnFromPort) ports.add(field.columnFromPort.port);
+  if (field.schemaFieldFromPort) ports.add(field.schemaFieldFromPort.port);
   if (field.type === "object") {
     for (const child of field.fields) addFieldPorts(child, ports);
   } else if (field.type === "object-list") {
@@ -93,11 +94,12 @@ function addFieldPorts(field: SchemaField, ports: Set<string>): void {
 }
 
 /**
- * The input ports the node's config fields name columns of, in the order the
- * schema first mentions them. Ports no field points at are not listed: a
- * column picker is the only reason to read a stored table's shape.
+ * The input ports the node's config fields name something of — a table's
+ * column, an answer format's field — in the order the schema first mentions
+ * them. Ports no field points at are not listed: a picker is the only reason
+ * to read what is stored there.
  */
-export function columnPortsReferencedBySchema(rawSchema: unknown): string[] {
+export function portsReferencedBySchema(rawSchema: unknown): string[] {
   const ports = new Set<string>();
   for (const field of schemaFields(rawSchema)) addFieldPorts(field, ports);
   return [...ports];
@@ -161,7 +163,7 @@ export function resolvePortTableSources(
   input: PortTableSourcesInput,
 ): Record<string, PortTableSource> {
   const sources: Record<string, PortTableSource> = {};
-  for (const port of columnPortsReferencedBySchema(input.spec.config_schema)) {
+  for (const port of portsReferencedBySchema(input.spec.config_schema)) {
     const edge = input.edges.find(
       (candidate) =>
         candidate.target === input.nodeId &&
