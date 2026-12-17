@@ -17,6 +17,7 @@ import type { ArtifactRef, Credential, NodeSpec } from "@/lib/api";
 import { tokens } from "@/lib/stylex/tokens.stylex";
 
 import type { GraphCommand } from "../../authoring/graph-document";
+import type { AuthoringCommitResult } from "../../authoring/workbench-authoring-commands";
 import {
   DEPLOYMENT_DEFAULT_ACCOUNT,
   resolveGeoNamesCredentials,
@@ -209,6 +210,8 @@ export interface DecisionQueueBridgeProps {
   /** The phone frame: controls collapse to compact touch targets. */
   readonly compact: boolean;
   readonly workspaceId: string;
+  readonly projectId?: string | null;
+  readonly graphId?: string | null;
   /** The `table.apply_decisions` step under review. */
   readonly nodeId: string;
   /** Its title, for the pane header and accessible name. */
@@ -223,7 +226,9 @@ export interface DecisionQueueBridgeProps {
   readonly canEdit: boolean;
   /** Who signs the decisions this person saves. */
   readonly actorName: string | null;
-  readonly commitCommands: (commands: GraphCommand[]) => Promise<void>;
+  readonly commitCommands: (
+    commands: GraphCommand[],
+  ) => Promise<AuthoringCommitResult | void>;
   readonly options: readonly PaneSourceOption[];
   readonly onBack: () => void;
   readonly onShowOnCanvas?: () => void;
@@ -234,7 +239,10 @@ export interface DecisionQueueBridgeProps {
   /** True when saving will automatically refresh cheap downstream steps. */
   readonly canAutoUpdateDownstream?: boolean;
   /** Called right after a decisions artifact is committed to the Graph. */
-  readonly onSaved?: (artifactRef: ArtifactRef) => void;
+  readonly onSaved?: (
+    artifactRef: ArtifactRef,
+    commit?: AuthoringCommitResult,
+  ) => void;
   /** Companion map source in this Graph, offered when no map pane is open. */
   readonly companionMapSource?: PaneSource | null;
   /** True when the Stage already displays a map pane beside the queue. */
@@ -871,6 +879,8 @@ export function DecisionQueueBridge({
   stageView,
   compact,
   workspaceId,
+  projectId = null,
+  graphId = null,
   nodeId,
   nodeTitle,
   nodeConfig,
@@ -919,6 +929,8 @@ export function DecisionQueueBridge({
 }: DecisionQueueBridgeProps) {
   const session = useDecisionQueueSession({
     workspaceId,
+    projectId,
+    graphId,
     nodeId,
     nodeConfig,
     itemsArtifactRef,

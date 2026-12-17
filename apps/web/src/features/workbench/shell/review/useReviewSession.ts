@@ -148,8 +148,10 @@ export interface ReviewCorrectionsHost {
   /** `edit_project` with a confirmed head (C-3). */
   readonly canEdit: boolean;
   readonly offline: boolean;
-  /** One batch (C-4). */
-  readonly apply: (commands: readonly GraphCommand[]) => void;
+  /** One batch (C-4). May return a tracked commit promise. */
+  readonly apply: (
+    commands: readonly GraphCommand[],
+  ) => void | Promise<unknown>;
   /** A new step one cell right of the producer, bound to `T`. */
   readonly newStepBeside: (
     spec: NodeSpec,
@@ -842,7 +844,13 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
 
   const applyCorrections = (commands: readonly GraphCommand[]) => {
     if (!host?.canEdit || host.offline || commands.length === 0) return;
-    host.apply(commands);
+    void Promise.resolve(host.apply(commands)).catch((error: unknown) => {
+      host.onError(
+        error instanceof Error && error.message
+          ? error.message
+          : t("review.saveFailed"),
+      );
+    });
   };
   const newOriginId = () => `origin-${createUuid()}`;
 
@@ -864,6 +872,23 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       fail();
       return;
     }
+    const startedTarget = {
+      workspaceId,
+      projectId,
+      graphId,
+      nodeId,
+      port,
+    };
+    const isTargetCurrent = () => {
+      const current = live.current;
+      return (
+        current.workspaceId === startedTarget.workspaceId &&
+        current.projectId === startedTarget.projectId &&
+        current.graphId === startedTarget.graphId &&
+        current.target?.nodeId === startedTarget.nodeId &&
+        current.target?.port === startedTarget.port
+      );
+    };
     try {
       const current = corrections[item] ?? null;
       const created = await createArtifact(workspaceId, {
@@ -887,33 +912,61 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
           },
         ),
       });
+      if (!isTargetCurrent()) return;
       const ref = createdArtifactToRef(created);
-      if (!saveCorrection(item, ref, addStep)) {
-        fail();
+      if (!(await saveCorrection(item, ref, addStep, isTargetCurrent))) {
+        if (isTargetCurrent()) fail();
         return;
       }
+      if (!isTargetCurrent()) return;
       draftRef.current = null;
       dispatch({ type: "saved" });
     } catch (error) {
-      fail(error instanceof Error ? error.message : undefined);
+      if (isTargetCurrent()) {
+        fail(error instanceof Error ? error.message : undefined);
+      }
     }
   };
 
   /**
    * Keeps `ref` as item `item`'s correction in one batch (§8.3): into the
-   * Corrections step, or a new one when `addStep`. False when it could not.
+   * Corrections step, or a new one when `addStep`. Awaits tracked persistence
+   * before marking the page checked or notifying `onSaved`.
    */
-  const saveCorrection = (
+  const saveCorrection = async (
     item: number,
     ref: ArtifactRef,
     addStep: boolean,
-  ): boolean => {
+    isTargetCurrent?: () => boolean,
+  ): Promise<boolean> => {
+    const startedTarget = {
+      workspaceId,
+      projectId,
+      graphId,
+      nodeId,
+      port,
+    };
+    const stillCurrent =
+      isTargetCurrent ??
+      (() => {
+        const current = live.current;
+        return (
+          current.workspaceId === startedTarget.workspaceId &&
+          current.projectId === startedTarget.projectId &&
+          current.graphId === startedTarget.graphId &&
+          current.target?.nodeId === startedTarget.nodeId &&
+          current.target?.port === startedTarget.port
+        );
+      });
     const identity = identities[item];
     const reading = pairing?.items[item];
-    if (!host || !host.canEdit || host.offline || !identity) return false;
+    const liveHost = live.current.corrections;
+    if (!liveHost || !liveHost.canEdit || liveHost.offline || !identity) {
+      return false;
+    }
     if (!reading || !hasNode || !pairing) return false;
     {
-      const liveDoc = live.current.corrections?.document ?? host.document;
+      const liveDoc = liveHost.document;
       const liveStep = findCorrectionsStep(liveDoc, nodeId, port);
       let commands: GraphCommand[];
       let added: string | null = null;
@@ -934,7 +987,7 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
           (candidate) => candidate.operator_id === operator,
         );
         const stepNode = spec
-          ? host.newStepBeside(spec, nodeId, {
+          ? liveHost.newStepBeside(spec, nodeId, {
               T: {
                 id: reading.artifact_type,
                 schema_version: reading.schema_version,
@@ -957,7 +1010,8 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       } else {
         return false;
       }
-      host.apply(commands);
+      await liveHost.apply(commands);
+      if (!stillCurrent()) return false;
       // Saving a correction marks the page, on the reading it corrected (§8.4).
       writeChecks([checkWrite(identity, identity.readingId)]);
       // The step itself (new or not) and everything after it go out of date;
@@ -965,8 +1019,8 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
       const outOfDate = liveStep
         ? stepsFrom(liveStep.nodeId, liveDoc.edges)
         : stepsFrom(nodeId, liveDoc.edges).filter((id) => id !== nodeId);
-      host.onSaved(outOfDate);
-      if (added) host.onStepAdded(added);
+      liveHost.onSaved(outOfDate);
+      if (added) liveHost.onStepAdded(added);
       return true;
     }
   };
@@ -1312,8 +1366,19 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
               : earlierItem(itemIndexAt(state, index)),
           useEarlier: canUseEarlier
             ? () => {
-                if (step) saveCorrection(currentItem, earlierHere, false);
-                else setConfirmEarlier(currentItem);
+                if (step) {
+                  void saveCorrection(currentItem, earlierHere, false).catch(
+                    (error: unknown) => {
+                      host?.onError(
+                        error instanceof Error && error.message
+                          ? error.message
+                          : t("review.saveFailed"),
+                      );
+                    },
+                  );
+                } else {
+                  setConfirmEarlier(currentItem);
+                }
               }
             : undefined,
           confirm: {
@@ -1323,9 +1388,21 @@ export function useReviewSession(input: ReviewSessionInput): ReviewView {
               setConfirmEarlier(null);
               if (item === null) return;
               const ref = earlierItem(item);
-              if (!ref || !saveCorrection(item, ref, true)) {
+              if (!ref) {
                 host?.onError(t("review.saveFailed"));
+                return;
               }
+              void saveCorrection(item, ref, true)
+                .then((saved) => {
+                  if (!saved) host?.onError(t("review.saveFailed"));
+                })
+                .catch((error: unknown) => {
+                  host?.onError(
+                    error instanceof Error && error.message
+                      ? error.message
+                      : t("review.saveFailed"),
+                  );
+                });
             },
             onCancel: () => setConfirmEarlier(null),
           },

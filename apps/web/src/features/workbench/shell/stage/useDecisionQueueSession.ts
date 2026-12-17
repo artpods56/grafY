@@ -19,6 +19,7 @@ import {
 } from "@/lib/api";
 
 import type { GraphCommand } from "../../authoring/graph-document";
+import type { AuthoringCommitResult } from "../../authoring/workbench-authoring-commands";
 import type {
   GeoMapEditOverlay,
   GeoMapToolMode,
@@ -95,6 +96,8 @@ export interface DecisionOriginInput {
 
 export interface UseDecisionQueueSessionInput {
   readonly workspaceId: string;
+  readonly projectId?: string | null;
+  readonly graphId?: string | null;
   readonly nodeId: string;
   readonly nodeConfig: Readonly<Record<string, unknown>>;
   readonly itemsArtifactRef: ArtifactRef | null;
@@ -103,8 +106,13 @@ export interface UseDecisionQueueSessionInput {
   readonly decisionsOrigin: DecisionOriginInput | null;
   readonly canEdit: boolean;
   readonly actorName: string | null;
-  readonly commitCommands: (commands: GraphCommand[]) => Promise<void>;
-  readonly onSaved?: (artifactRef: ArtifactRef) => void;
+  readonly commitCommands: (
+    commands: GraphCommand[],
+  ) => Promise<AuthoringCommitResult | void>;
+  readonly onSaved?: (
+    artifactRef: ArtifactRef,
+    commit?: AuthoringCommitResult,
+  ) => void;
 }
 
 /** The related-candidates table as the queue reads it. */
@@ -236,8 +244,13 @@ interface SessionHost {
   readonly workspaceId: string;
   readonly nodeId: string;
   readonly actorName: string | null;
-  readonly commitCommands: (commands: GraphCommand[]) => Promise<void>;
-  readonly onSaved?: (artifactRef: ArtifactRef) => void;
+  readonly commitCommands: (
+    commands: GraphCommand[],
+  ) => Promise<AuthoringCommitResult | void>;
+  readonly onSaved?: (
+    artifactRef: ArtifactRef,
+    commit?: AuthoringCommitResult,
+  ) => void;
   readonly decisionsOrigin: DecisionOriginInput | null;
 }
 
@@ -382,6 +395,8 @@ export function useDecisionQueueSession(
 ): UseDecisionQueueSessionResult {
   const {
     workspaceId,
+    projectId = null,
+    graphId = null,
     nodeId,
     nodeConfig,
     itemsArtifactRef,
@@ -392,7 +407,7 @@ export function useDecisionQueueSession(
     commitCommands,
     onSaved,
   } = input;
-  const scope = `${workspaceId}\n${nodeId}`;
+  const scope = `${workspaceId}\n${projectId ?? ""}\n${graphId ?? ""}\n${nodeId}`;
   const config = React.useMemo(
     () => parseDecisionQueueConfig(nodeConfig),
     [nodeConfig],
@@ -561,8 +576,12 @@ export function useDecisionQueueSession(
       sessionRef.current = next;
       setSession(next);
       if (effects.length === 0) return Promise.resolve();
-      return persistEffects(effects, dirty, host, (followUp) =>
-        dispatchRef.current(followUp),
+      return persistEffects(
+        effects,
+        dirty,
+        host,
+        () => hostRef.current.scope === host.scope,
+        (followUp) => dispatchRef.current(followUp),
       );
     },
     [],
@@ -992,11 +1011,12 @@ async function persistEffects(
   effects: readonly SharedEditEffect[],
   dirtyKeys: ReadonlySet<string>,
   host: SessionHost,
+  isScopeCurrent: () => boolean,
   followUp: (action: SharedEditAction) => Promise<void>,
 ): Promise<void> {
   for (const effect of effects) {
     if (effect.kind !== "persist_decisions_table") continue;
-    await persistDecisions(effect, dirtyKeys, host, followUp);
+    await persistDecisions(effect, dirtyKeys, host, isScopeCurrent, followUp);
   }
 }
 
@@ -1004,6 +1024,7 @@ async function persistDecisions(
   effect: SharedEditEffect & { kind: "persist_decisions_table" },
   dirtyKeys: ReadonlySet<string>,
   host: SessionHost,
+  isScopeCurrent: () => boolean,
   followUp: (action: SharedEditAction) => Promise<void>,
 ): Promise<void> {
   try {
@@ -1019,20 +1040,23 @@ async function persistDecisions(
       payload: payloadRecord(stamped),
       derived_from_artifact_id: effect.derivedFromArtifactId,
     });
+    if (!isScopeCurrent()) return;
     const artifactRef = createdArtifactToRef(created);
     const commands = buildDecisionOriginCommands(
       host.nodeId,
       host.decisionsOrigin,
       artifactRef,
     );
-    await host.commitCommands(commands);
-    host.onSaved?.(artifactRef);
+    const commitResult = await host.commitCommands(commands);
+    if (!isScopeCurrent()) return;
+    host.onSaved?.(artifactRef, commitResult ?? undefined);
     await followUp({
       type: "commit_succeeded",
       artifactId: created.artifact_id,
       saved: stamped,
     });
   } catch (error) {
+    if (!isScopeCurrent()) return;
     const message =
       error instanceof Error && error.message
         ? error.message
