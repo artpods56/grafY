@@ -64,7 +64,6 @@ import {
 } from "./stage/stage-flow-model";
 import type { PaneSync, StagePaneData } from "./stage/StagePaneHost";
 import {
-  DECISION_ITEMS_PORT,
   findCompanionMapSourceForDecisionNode,
   isMapPaneSource,
   resolveStagePaneArtifactId,
@@ -72,12 +71,9 @@ import {
   stageSourceOptions,
   TABLE_APPLY_DECISIONS_OPERATOR_ID,
 } from "./stage/stage-sources";
-import {
-  buildInlineDecisionInsertCommands,
-  cheapDownstreamTargets,
-  findSafeKeyColumn,
-  suggestDecisionColumns,
-} from "./stage/decision-queue-model";
+import { cheapDownstreamTargets } from "./stage/decision-queue-model";
+import { useStartTableReview } from "./stage/useStartTableReview";
+import { useSavedViews } from "./stage/useSavedViews";
 import { useDecisionQueueInputs } from "./stage/useDecisionQueueInputs";
 import { listLeafPaneIds } from "./stage/stage-layout-reducer";
 import {
@@ -93,16 +89,7 @@ import {
   type UseStageSessionOptions,
 } from "./stage/useStageSession";
 import {
-  MAX_SAVED_VIEWS,
-  SAVED_VIEW_ID_PREFIX,
-  SAVED_VIEW_TITLE_MAX_LENGTH,
   canSaveStageView,
-  defaultSavedViewTitle,
-  isSavedViewId,
-  presentationToStageView,
-  savedViewHasUnsavedChanges,
-  stageViewToPresentation,
-  uniqueSavedViewTitle,
   type SavedPresentationView,
 } from "./stage/stage-views-adapter";
 import type { PanelView } from "./panels/panel-views";
@@ -163,8 +150,6 @@ import { syncStatus } from "./project-bar/sync-status-model";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
 import {
-  getArtifactTablePage,
-  getArtifactTableSchema,
   libraryFoldersApi,
   markProjectOpened,
   type ArtifactRef,
@@ -2946,182 +2931,27 @@ function WorkbenchBody({
     },
     [decisionLeave, decisionQueueNodeId, stageView],
   );
-  const startingTableReviewRef = React.useRef(false);
-  const startTableReview = React.useCallback(
-    (source: PaneSource, artifact: ArtifactRef) => {
-      if (
-        startingTableReviewRef.current ||
-        !canEditProject ||
-        !localAuthoringEnabled
-      ) {
-        return;
-      }
-      const decisionSpec = registry?.nodes.find(
-        (spec) => spec.operator_id === TABLE_APPLY_DECISIONS_OPERATOR_ID,
-      );
-      if (!decisionSpec) return;
-      const anchorId =
-        source.kind === "output"
-          ? source.nodeId
-          : source.kind === "card"
-            ? (artifactViewers.edges.find(
-                (edge) => edge.target === source.cardId,
-              )?.source ?? source.cardId)
-            : null;
-      if (!anchorId) return;
-      startingTableReviewRef.current = true;
-      void (async () => {
-        try {
-          let suggestedConfig: Record<string, unknown> = {};
-          try {
-            const schema = await getArtifactTableSchema(
-              workspaceId,
-              artifact.artifact_id,
-            );
-            const samplePage = await getArtifactTablePage(
-              workspaceId,
-              artifact.artifact_id,
-              0,
-              200,
-              schema.columns.map((column) => column.id),
-              128,
-            ).catch(() => null);
-            const sampleRows = samplePage
-              ? samplePage.rows.map((row) =>
-                  Object.fromEntries(
-                    Object.entries(row).map(([colId, cell]) => [
-                      colId,
-                      cell.display,
-                    ]),
-                  ),
-                )
-              : undefined;
-            const suggested = suggestDecisionColumns(schema.columns);
-            const safeKey = findSafeKeyColumn(schema.columns, sampleRows);
-            suggestedConfig = { ...suggested };
-            if (safeKey) {
-              suggestedConfig.key_column = safeKey;
-            } else {
-              delete suggestedConfig.key_column;
-            }
-          } catch {
-            // Schema lookup is best-effort; the inline key prompt lets the user pick a column.
-          }
-          const created = canvas.newStepBeside(decisionSpec, anchorId, {});
-          if (!created) return;
-          const nodeWithConfig = {
-            ...created,
-            config: { ...created.config, ...suggestedConfig },
-          };
-          let itemsSourceNodeId: string | null = null;
-          let itemsSourcePort: string | null = null;
-          let sourceCardId: string | null = null;
-          if (source.kind === "output") {
-            itemsSourceNodeId = source.nodeId;
-            itemsSourcePort = source.port;
-          } else if (source.kind === "card") {
-            sourceCardId = source.cardId;
-            const feed = artifactViewers.edges.find(
-              (edge) => edge.target === source.cardId,
-            );
-            if (feed?.data?.sourcePortName) {
-              itemsSourceNodeId = feed.source;
-              itemsSourcePort = feed.data.sourcePortName;
-            }
-          }
-          const operatorIdByNodeId = new Map(
-            nodes.map((node) => [node.id, node.data.spec.operator_id]),
-          );
-          // Older materialized matches lack a durable join key and a ranking.
-          const producer = nodes.find((node) => node.id === itemsSourceNodeId)
-            ?.data.spec;
-          const includeRanking =
-            producer?.operator_id === "table.match_places" &&
-            itemsSourcePort === "matched" &&
-            suggestedConfig.key_column === "reference_id" &&
-            producer.outputs.some((port) => port.name === "alternatives");
-          const commands = buildInlineDecisionInsertCommands({
-            candidatesPort: includeRanking ? "alternatives" : undefined,
-            newNode: nodeWithConfig,
-            sourceNodeId: itemsSourceNodeId,
-            sourcePort: itemsSourcePort,
-            sourceCardId,
-            sourceArtifactRef: artifact,
-            existingEdges: edges.map((edge) => ({
-              id: edge.id,
-              source: edge.source,
-              sourcePort: edge.sourcePort,
-              target: edge.target,
-              targetPort: edge.targetPort,
-              targetPlug: edge.targetPlug ?? null,
-              enabled: edge.data?.enabled,
-              collectionMode: edge.data?.collectionMode,
-              projection: edge.data?.projection ?? null,
-              conversionPath: edge.data?.conversionPath,
-              routeOffset: edge.data?.routeOffset ?? null,
-              targetOperatorId: operatorIdByNodeId.get(edge.target) ?? null,
-            })),
-            createId: createUuid,
-          });
-          applyAuthoringCommands(commands);
-          toastManager.add({
-            title: "Review decisions added",
-            description:
-              "Edits update downstream steps while the original output stays untouched.",
-            type: "info",
-          });
-          const companion =
-            openMapPaneInStage ??
-            findCompanionMapSourceForDecisionNode({
-              nodeId: nodeWithConfig.id,
-              nodes,
-              edges:
-                itemsSourceNodeId && itemsSourcePort
-                  ? [
-                      ...edges,
-                      {
-                        id: "pending-items-edge",
-                        source: itemsSourceNodeId,
-                        sourcePort: itemsSourcePort,
-                        target: nodeWithConfig.id,
-                        targetPort: DECISION_ITEMS_PORT,
-                        data: {
-                          enabled: true,
-                          collectionMode: "direct",
-                          conversionPath: [],
-                        },
-                      },
-                    ]
-                  : edges,
-              viewers: artifactViewers.nodes,
-              viewerEdges: artifactViewers.edges,
-              registry: registry
-                ? { artifact_types: registry.artifact_types }
-                : null,
-            });
-          setEmptyReviewGraph(null);
-          openStageDecisionQueue(nodeWithConfig.id, companion);
-        } finally {
-          startingTableReviewRef.current = false;
-        }
-      })();
-    },
-    [
-      applyAuthoringCommands,
-      artifactViewers.edges,
-      artifactViewers.nodes,
-      canEditProject,
-      canvas,
-      edges,
-      localAuthoringEnabled,
-      nodes,
-      openMapPaneInStage,
-      openStageDecisionQueue,
-      registry,
-      toastManager,
-      workspaceId,
-    ],
+  const clearEmptyReview = React.useCallback(
+    () => setEmptyReviewGraph(null),
+    [],
   );
+  const { startTableReview } = useStartTableReview({
+    workspaceId,
+    projectId,
+    openGraphId,
+    canEditProject,
+    localAuthoringEnabled,
+    nodes,
+    edges,
+    artifactViewers,
+    registry: registry ?? null,
+    openMapPaneInStage,
+    newStepBeside: canvas.newStepBeside,
+    applyAuthoringCommands,
+    toastManager,
+    openStageDecisionQueue,
+    clearEmptyReview,
+  });
   const { secretStatusesRevision, secretStatusesByGraph } =
     useLiveToolCredentials({
       workspaceId,
@@ -3500,129 +3330,36 @@ function WorkbenchBody({
 
   // Saved Named Views (`presentation.views`): shared through the presentation,
   // so every write is one `commitArtifactViewers` the room hears.
-  const activeSavedView =
-    stageView && isSavedViewId(stageView.id)
-      ? (savedViews.find((view) => view.id === stageView.id) ?? null)
-      : null;
-  const activeViewDirty =
-    activeSavedView !== null &&
-    stageView !== null &&
-    savedViewHasUnsavedChanges(activeSavedView, stageView, paneModes);
-  const canEditViews = canEditProject && localAuthoringEnabled;
-  const savedViewTitles = savedViews.map((view) => view.title);
-  const suggestedSaveTitle = stageView
-    ? defaultSavedViewTitle(stageView, stageOptions, savedViewTitles)
-    : "";
-  const { openSavedView, dismissStage: dismissSavedStage } = stageSession;
-  const viewKeepsActiveDecisions = (saved: SavedPresentationView): boolean =>
-    decisionQueueNodeId !== null &&
-    decisionQueueNodeIdOf(presentationToStageView(saved).view) ===
-      decisionQueueNodeId;
-  const selectSavedView = (viewId: string) => {
-    const saved = savedViews.find((view) => view.id === viewId);
-    if (!saved) return;
-    // The open view's own tab keeps the person's tweaks; Reset drops them.
-    if (activeSavedView?.id === viewId) {
-      setEmptyReviewGraph(null);
-      return;
-    }
-    decisionLeave.request({
-      kind: "openSavedView",
-      viewId,
-      keepsDecisionQueue: viewKeepsActiveDecisions(saved),
-    });
-  };
-  const saveNewView = (title: string) => {
-    if (!stageView || savedViews.length >= MAX_SAVED_VIEWS) return;
-    const saved = stageViewToPresentation(stageView, title, {
-      id: `${SAVED_VIEW_ID_PREFIX}${createUuid()}`,
-      syncModes: paneModes,
-    });
-    if (!saved) return;
-    const committed = commitArtifactViewers((current) => ({
-      ...current,
-      views: [...current.views, saved],
-    }));
-    if (committed) openSavedView(saved);
-  };
-  const updateActiveView = () => {
-    if (!activeSavedView || !stageView) return;
-    const next = stageViewToPresentation(stageView, activeSavedView.title, {
-      id: activeSavedView.id,
-      syncModes: paneModes,
-    });
-    if (!next) return;
-    commitArtifactViewers((current) => ({
-      ...current,
-      views: current.views.map((view) => (view.id === next.id ? next : view)),
-    }));
-  };
-  const resetActiveView = () => {
-    if (!activeSavedView) return;
-    decisionLeave.request({
-      kind: "resetSavedView",
-      viewId: activeSavedView.id,
-      keepsDecisionQueue: viewKeepsActiveDecisions(activeSavedView),
-    });
-  };
-  const renameView = (viewId: string, title: string) => {
-    const trimmed = title.trim().slice(0, SAVED_VIEW_TITLE_MAX_LENGTH).trim();
-    if (!trimmed) return;
-    commitArtifactViewers((current) => ({
-      ...current,
-      views: current.views.map((view) =>
-        view.id === viewId ? { ...view, title: trimmed } : view,
-      ),
-    }));
-  };
-  const duplicateViewNow = (viewId: string) => {
-    const source = savedViews.find((view) => view.id === viewId);
-    if (!source || savedViews.length >= MAX_SAVED_VIEWS) return;
-    const copy: SavedPresentationView = {
-      ...source,
-      id: `${SAVED_VIEW_ID_PREFIX}${createUuid()}`,
-      title: uniqueSavedViewTitle(
-        t("mode.views.copyTitle", { title: source.title }),
-        savedViewTitles,
-      ),
-    };
-    const committed = commitArtifactViewers((current) => ({
-      ...current,
-      views: [...current.views, copy],
-    }));
-    if (committed) {
-      setEmptyReviewGraph(null);
-      openSavedView(copy);
-    }
-  };
-  const duplicateView = (viewId: string) => {
-    const source = savedViews.find((view) => view.id === viewId);
-    if (!source || savedViews.length >= MAX_SAVED_VIEWS) return;
-    decisionLeave.request({
-      kind: "duplicateSavedView",
-      viewId,
-      keepsDecisionQueue: viewKeepsActiveDecisions(source),
-    });
-  };
-  const deleteViewNow = (viewId: string) => {
-    const committed = commitArtifactViewers((current) => ({
-      ...current,
-      views: current.views.filter((view) => view.id !== viewId),
-    }));
-    // Closing forgets the view too: a Stage reopened on a deleted view would
-    // keep a `?view=` that no longer opens anything.
-    if (committed && activeSavedView?.id === viewId) dismissSavedStage();
-  };
-  const deleteView = (viewId: string) => {
-    decisionLeave.request({
-      kind: "deleteSavedView",
-      viewId,
-      isActive: activeSavedView?.id === viewId,
-    });
-  };
-  const newBlankView = () => {
-    decisionLeave.request({ kind: "openBlankView" });
-  };
+  const { openSavedView } = stageSession;
+  const {
+    activeSavedView,
+    activeViewDirty,
+    canEditViews,
+    savedViewTitles,
+    suggestedSaveTitle,
+    selectSavedView,
+    saveNewView,
+    updateActiveView,
+    resetActiveView,
+    renameView,
+    duplicateView,
+    duplicateViewNow,
+    deleteView,
+    deleteViewNow,
+    newBlankView,
+  } = useSavedViews({
+    stageView,
+    savedViews,
+    paneModes,
+    stageOptions,
+    canEditProject,
+    localAuthoringEnabled,
+    decisionQueueNodeId,
+    commitArtifactViewers,
+    session: stageSession,
+    clearEmptyReview,
+    requestLeave: decisionLeave.request,
+  });
 
   React.useLayoutEffect(() => {
     executeLeaveIntentRef.current = (intent: LeaveIntent) => {

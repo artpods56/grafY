@@ -413,4 +413,84 @@ describe("useSavedViews", () => {
     expect(harness.clearEmptyReview).toHaveBeenCalledTimes(1);
     expect(harness.openSingle).toHaveBeenCalledWith({ kind: "chooser" });
   });
+
+  it("emits typed leave intents through requestLeave and checks effective decision queue", async () => {
+    const requestLeave = vi.fn();
+    const multiQueueView: SavedPresentationView = {
+      id: "view-multi",
+      title: "Two queues",
+      root: {
+        kind: "split",
+        id: "split-1",
+        axis: "row",
+        ratio: 0.5,
+        first: { kind: "leaf", pane_id: "p1" },
+        second: { kind: "leaf", pane_id: "p2" },
+      },
+      panes: [
+        {
+          id: "p1",
+          source: { kind: "decision-queue", node_id: "dq-other" },
+          sync_mode: "off",
+        },
+        {
+          id: "p2",
+          source: { kind: "decision-queue", node_id: "dq-active" },
+          sync_mode: "off",
+        },
+      ],
+      coordinator_kind: "decision-queue",
+      coordinator_node_id: "dq-other",
+    };
+    const active: SavedPresentationView = {
+      id: "view-active",
+      title: "Active",
+      root: { kind: "leaf", pane_id: "p1" },
+      panes: [
+        {
+          id: "p1",
+          source: { kind: "decision-queue", node_id: "dq-active" },
+          sync_mode: "off",
+        },
+      ],
+      coordinator_kind: "decision-queue",
+      coordinator_node_id: "dq-active",
+    };
+    const view = outputView("view-active");
+    const harness = makeHarness([active, multiQueueView], view);
+    const rendered = await renderViews(harness, {
+      stageView: view,
+      decisionQueueNodeId: "dq-active",
+      requestLeave,
+    });
+
+    await React.act(async () => {
+      rendered.result.current.selectSavedView("view-multi");
+      rendered.result.current.resetActiveView();
+      rendered.result.current.duplicateView("view-multi");
+      rendered.result.current.deleteView("view-active");
+      rendered.result.current.newBlankView();
+    });
+
+    // Multi-queue view coordinates dq-other, so it does NOT keep dq-active.
+    expect(requestLeave.mock.calls.map((call) => call[0])).toEqual([
+      {
+        kind: "openSavedView",
+        viewId: "view-multi",
+        keepsDecisionQueue: false,
+      },
+      {
+        kind: "resetSavedView",
+        viewId: "view-active",
+        keepsDecisionQueue: true,
+      },
+      {
+        kind: "duplicateSavedView",
+        viewId: "view-multi",
+        keepsDecisionQueue: false,
+      },
+      { kind: "deleteSavedView", viewId: "view-active", isActive: true },
+      { kind: "openBlankView" },
+    ]);
+  });
 });
