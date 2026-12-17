@@ -389,7 +389,7 @@ class ExtractFromTableNode(
             raise UserFacingNodeError(str(exc)) from exc
         kept = _kept_source_columns(inputs.table.columns, config.keep_columns)
         template = _compile_template(config.prompt_template, inputs.table.columns)
-        explode_field = config.explode_field.strip()
+        explode_field = config.explode_field
         plan = _output_plan(
             kept,
             schema_def,
@@ -677,7 +677,7 @@ def _schema_projection(
     the shared one. An empty list choice ignores ``repeat_fields``.
     """
 
-    names = tuple(name.strip() for name in repeat_fields)
+    names = tuple(repeat_fields)
     if explode_field == "":
         names = ()
     if not flatten_records:
@@ -956,7 +956,7 @@ def _rows_for_success(
         if not column.at_item or not column.path:
             continue
         for item in items:
-            if not isinstance(item, dict):
+            if item is not None and not isinstance(item, dict):
                 raise UserFacingNodeError(
                     f"Exploded item in {plan.explode_field!r} is not an object."
                 )

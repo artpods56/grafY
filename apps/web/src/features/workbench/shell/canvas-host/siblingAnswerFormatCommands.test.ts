@@ -72,6 +72,8 @@ function run(input: {
   spec?: Pick<NodeSpec, "inputs">;
   candidatePort?: ContextualRouteChoice["candidatePort"];
   upstream?: boolean;
+  sourceOperatorId?: string;
+  sourcePortName?: string;
   document?: AuthoredGraphDocument;
 }): GraphCommand[] {
   return siblingAnswerFormatCommands({
@@ -80,6 +82,8 @@ function run(input: {
     choice: { candidatePort: input.candidatePort ?? DATA_PORT },
     upstream: input.upstream ?? false,
     sourceNodeId: "node-extract",
+    sourceOperatorId: input.sourceOperatorId ?? "extract.structured",
+    sourcePortName: input.sourcePortName ?? "data",
     newNodeId: "node-new",
     document: input.document ?? EMPTY_DOCUMENT,
   });
@@ -151,11 +155,16 @@ describe("siblingAnswerFormatCommands", () => {
     expect(run({})).toEqual([]);
   });
 
-  it("answers only a downstream Make table data drop", () => {
+  it("answers only a downstream Make table data drop from Extract structured data", () => {
     const document = documentWith({ edges: [EXTRACTION_EDGE] });
     expect(run({ document, upstream: true })).toEqual([]);
     expect(run({ document, operatorId: "extract.from_table" })).toEqual([]);
     expect(run({ document, candidatePort: OTHER_PORT })).toEqual([]);
+    // An unrelated producer with its own json_schema input or another output never copies it.
+    expect(run({ document, sourceOperatorId: "plugin.custom_json" })).toEqual(
+      [],
+    );
+    expect(run({ document, sourcePortName: "summary" })).toEqual([]);
     // An operator without a json_schema input never gets a stray wire.
     expect(run({ document, spec: EXTRACTION_SPEC })).toEqual([]);
   });

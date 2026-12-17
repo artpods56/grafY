@@ -16,6 +16,7 @@ import type { NodeSpec } from "@/lib/api";
 
 /** The operator that pairs its `data` drop with the format beside it. */
 const MAKE_TABLE_OPERATOR_ID = "table.from_structured";
+const EXTRACT_STRUCTURED_OPERATOR_ID = "extract.structured";
 
 /** The output the extraction hands over, and the port the format rides in on. */
 const DATA_PORT_NAME = "data";
@@ -27,6 +28,8 @@ export function siblingAnswerFormatCommands({
   choice,
   upstream,
   sourceNodeId,
+  sourceOperatorId,
+  sourcePortName,
   newNodeId,
   document,
 }: {
@@ -35,14 +38,21 @@ export function siblingAnswerFormatCommands({
   readonly choice: Pick<ContextualRouteChoice, "candidatePort">;
   readonly upstream: boolean;
   readonly sourceNodeId: string;
+  readonly sourceOperatorId?: string;
+  readonly sourcePortName?: string;
   readonly newNodeId: string;
   readonly document: AuthoredGraphDocument;
 }): GraphCommand[] {
-  // Only Make table, only its data output flowing downstream, only when the
-  // drop already goes to `data`: a format is copied nowhere else.
+  // Only Make table, only downstream from Extract structured data's `data`
+  // output into Make table's `data` input: a format is copied nowhere else.
   if (upstream) return [];
   if (operatorId !== MAKE_TABLE_OPERATOR_ID) return [];
   if (choice.candidatePort.name !== DATA_PORT_NAME) return [];
+  if (sourcePortName !== DATA_PORT_NAME) return [];
+  const resolvedSourceOperatorId =
+    sourceOperatorId ??
+    document.nodes.find((node) => node.id === sourceNodeId)?.operator_id;
+  if (resolvedSourceOperatorId !== EXTRACT_STRUCTURED_OPERATOR_ID) return [];
   if (!spec.inputs.some((port) => port.name === FORMAT_PORT_NAME)) return [];
 
   const edge = document.edges.find(

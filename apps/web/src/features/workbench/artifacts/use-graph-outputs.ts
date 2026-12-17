@@ -195,13 +195,19 @@ export function useInstanceOutputs({
   const refresh = React.useCallback(() => void mutate(), [mutate]);
   useRefreshOn(refreshToken, refresh);
   const stored = key !== null;
+  const matchesTarget =
+    stored &&
+    data !== undefined &&
+    (data.instance?.key === undefined ||
+      (data.instance.key.graph_id === graphId &&
+        data.instance.key.node_id === nodeId));
   const outputs = React.useMemo(
-    () => (data && stored ? storedOutputs(data) : []),
-    [data, stored],
+    () => (matchesTarget ? storedOutputs(data) : []),
+    [data, matchesTarget],
   );
   return {
     outputs,
-    createdAt: (stored && data?.created_at) || null,
+    createdAt: (matchesTarget && data.created_at) || null,
     loading: isLoading,
     error: error ?? null,
   };

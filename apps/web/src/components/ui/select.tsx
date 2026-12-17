@@ -279,24 +279,15 @@ const SelectFrame = React.forwardRef<
         >
           <BaseSelect.Popup
             // A list over the canvas must not start a drag, a pan or a zoom,
-            // nor leak Delete/Backspace to canvas card deletion.
+            // and keys pressed on a portalled option must not reach canvas shortcuts.
             className={joinClassNames(
               "nodrag nopan nowheel",
               panelStyled.className,
             )}
             style={panelStyled.style}
             onKeyDown={(event) => {
-              if (
-                event.key === "Delete" ||
-                event.key === "Backspace" ||
-                ((event.key === "f" || event.key === "F") &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.altKey)
-              ) {
-                event.stopPropagation();
-                event.nativeEvent.stopPropagation();
-              }
+              event.stopPropagation();
+              event.nativeEvent.stopPropagation();
             }}
           >
             {children}

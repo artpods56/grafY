@@ -122,6 +122,16 @@ export function usePortSchemaFields(
   if (source.kind === "origin" && !scope) {
     return { status: "not_run", sourceLabel };
   }
+  if (readingStep && instances.error) {
+    return {
+      status: "error",
+      message: instances.error.message,
+      sourceLabel,
+    };
+  }
+  if (readingStep && instances.loading) {
+    return { status: "loading", sourceLabel };
+  }
   if (error) {
     return {
       status: "error",
@@ -142,17 +152,7 @@ export function usePortSchemaFields(
     return { status: "ready", fields, sourceLabel };
   }
   if (!artifactId) {
-    if (instances.error) {
-      return {
-        status: "error",
-        message: instances.error.message,
-        sourceLabel,
-      };
-    }
-    return {
-      status: readingStep && instances.loading ? "loading" : "not_run",
-      sourceLabel,
-    };
+    return { status: "not_run", sourceLabel };
   }
   return { status: "loading", sourceLabel };
 }

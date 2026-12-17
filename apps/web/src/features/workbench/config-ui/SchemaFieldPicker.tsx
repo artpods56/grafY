@@ -99,8 +99,12 @@ export function SchemaArrayPickerField({
     ? `${noneLabel} (or type a list name)`
     : "Type a list name";
 
+  // Keep a focused fallback text input mounted until blur/Enter finishes so
+  // loading completion cannot drop an in-progress typed edit inside CommitOnBlur.
+  const [editingText, setEditingText] = React.useState(false);
+
   let control: React.ReactElement;
-  if (state.status === "ready") {
+  if (state.status === "ready" && !editingText) {
     const options = [
       { value: "", label: noneLabel ?? "None" },
       ...state.fields.arrays.map((name) => ({ value: name, label: name })),
@@ -136,6 +140,8 @@ export function SchemaArrayPickerField({
         aria-label={title}
         aria-invalid={Boolean(issue)}
         title={notice ?? undefined}
+        onFocus={() => setEditingText(true)}
+        onBlur={() => setEditingText(false)}
         onChange={(event) => onChange(event.currentTarget.value)}
       />
     );
@@ -183,13 +189,82 @@ function savedNames(value: unknown): string[] {
     : [];
 }
 
-/** `a, b` → `["a", "b"]`; empty parts and repeats drop out. */
-function parseNamesDraft(draft: string): string[] {
+function needsQuoting(name: string): boolean {
+  return (
+    name === "" ||
+    name !== name.trim() ||
+    name.includes(",") ||
+    name.startsWith('"')
+  );
+}
+
+/**
+ * Reversible single-row format for repeatable names: ordinary names read as
+ * `title, author`, while names containing commas, surrounding spaces, or a
+ * leading quote are JSON-quoted so round-tripping never loses them.
+ */
+export function formatNamesDraft(names: readonly string[]): string {
+  return names
+    .map((name) => (needsQuoting(name) ? JSON.stringify(name) : name))
+    .join(", ");
+}
+
+/** Parses `formatNamesDraft` back into field names without corrupting quoted entries. */
+export function parseNamesDraft(draft: string): string[] {
   const names: string[] = [];
-  for (const part of draft.split(",")) {
-    const name = part.trim();
+  let index = 0;
+  const length = draft.length;
+
+  const pushUnique = (name: string) => {
     if (name !== "" && !names.includes(name)) names.push(name);
+  };
+
+  while (index < length) {
+    while (
+      index < length &&
+      (draft[index] === "," || draft[index] === " " || draft[index] === "\t")
+    ) {
+      index += 1;
+    }
+    if (index >= length) break;
+
+    if (draft[index] === '"') {
+      let end = index + 1;
+      let escaped = false;
+      let closed = false;
+      while (end < length) {
+        const ch = draft[end];
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          closed = true;
+          end += 1;
+          break;
+        }
+        end += 1;
+      }
+      if (closed) {
+        const token = draft.slice(index, end);
+        try {
+          const parsed: unknown = JSON.parse(token);
+          if (typeof parsed === "string") pushUnique(parsed);
+        } catch {
+          pushUnique(token.slice(1, -1));
+        }
+        index = end;
+        while (index < length && draft[index] !== ",") index += 1;
+        continue;
+      }
+    }
+
+    let end = index;
+    while (end < length && draft[end] !== ",") end += 1;
+    pushUnique(draft.slice(index, end).trim());
+    index = end + 1;
   }
+
   return names;
 }
 
@@ -197,7 +272,7 @@ function parseNamesDraft(draft: string): string[] {
  * The non-list fields of the connected answer format, chosen as many at a
  * time. A saved name the format no longer lists stays offered, marked, and
  * stays chosen until it is unchecked. With no listing the control is one
- * comma-separated row — the same names, typed, committed on blur or Enter.
+ * reversible comma-separated row — committed on blur or Enter only when edited.
  */
 export function SchemaRepeatablePickerField({
   size,
@@ -213,18 +288,16 @@ export function SchemaRepeatablePickerField({
   onChange,
 }: SchemaRepeatablePickerFieldProps) {
   const saved = savedNames(value);
+  const formattedSaved = formatNamesDraft(saved);
   const notice = unavailableNotice(state);
 
-  const [draft, setDraft] = React.useState(saved.join(", "));
-  const [synced, setSynced] = React.useState(saved);
-  if (synced.join("\u0000") !== saved.join("\u0000")) {
-    // A collaborator, an undo or the picker changed it: the row follows.
-    setSynced(saved);
-    setDraft(saved.join(", "));
-  }
+  const [editSession, setEditSession] = React.useState<{
+    readonly draft: string;
+    readonly dirty: boolean;
+  } | null>(null);
 
   let control: React.ReactElement;
-  if (state.status === "ready") {
+  if (state.status === "ready" && editSession === null) {
     const options = state.fields.repeatables.map((name) => ({
       value: name,
       label: name,
@@ -248,15 +321,22 @@ export function SchemaRepeatablePickerField({
       />
     );
   } else {
-    const commit = () => {
-      const names = parseNamesDraft(draft);
-      if (names.join("\u0000") !== saved.join("\u0000")) onChange(names);
+    const currentDraft = editSession ? editSession.draft : formattedSaved;
+    const commit = (closeSession: boolean) => {
+      if (editSession?.dirty) {
+        const names = parseNamesDraft(editSession.draft);
+        if (names.join("\u0000") !== saved.join("\u0000")) onChange(names);
+      }
+      if (closeSession) setEditSession(null);
+      else if (editSession?.dirty) {
+        setEditSession({ draft: editSession.draft, dirty: false });
+      }
     };
     control = (
       <TextInput
         size={size}
         type="text"
-        value={draft}
+        value={currentDraft}
         placeholder="Type field names, separated by commas"
         disabled={readOnly}
         spellCheck={false}
@@ -264,12 +344,19 @@ export function SchemaRepeatablePickerField({
         aria-label={title}
         aria-invalid={Boolean(issue)}
         title={notice ?? undefined}
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        onBlur={commit}
+        onFocus={() =>
+          setEditSession(
+            (current) => current ?? { draft: formattedSaved, dirty: false },
+          )
+        }
+        onChange={(event) =>
+          setEditSession({ draft: event.currentTarget.value, dirty: true })
+        }
+        onBlur={() => commit(true)}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            commit();
+            commit(state.status === "ready");
           }
         }}
       />

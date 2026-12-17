@@ -62,6 +62,7 @@ export function parseAnswerFormatPayload(
   const arrays: string[] = [];
   const repeatables: string[] = [];
   for (const [name, property] of Object.entries(properties)) {
+    if (name === "") continue;
     (declaresArray(property) ? arrays : repeatables).push(name);
   }
   return { arrays, repeatables };

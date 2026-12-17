@@ -4,9 +4,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CommitOnBlur } from "./CommitOnBlur";
 import {
   SchemaArrayPickerField,
   SchemaRepeatablePickerField,
+  formatNamesDraft,
+  parseNamesDraft,
 } from "./SchemaFieldPicker";
 import type { PortSchemaFieldState } from "./schema-fields";
 
@@ -271,5 +274,119 @@ describe("SchemaRepeatablePickerField", () => {
       );
     });
     expect(onChange).toHaveBeenLastCalledWith(["signature", "title"]);
+  });
+
+  it("preserves comma-containing and padded names on untouched blur and edits reversibly", () => {
+    const onChange = vi.fn();
+    mountRepeatable({
+      value: ["last, first", " rows "],
+      state: { status: "unconnected", portLabel: "Answer format" },
+      onChange,
+    });
+    const input = trigger("Repeat on every row") as HTMLInputElement;
+    expect(input.value).toBe(formatNamesDraft(["last, first", " rows "]));
+    expect(parseNamesDraft(input.value)).toEqual(["last, first", " rows "]);
+
+    // Focusing and blurring without typing must never rewrite the saved value.
+    act(() => {
+      input.focus();
+      input.blur();
+    });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Appending a new name keeps the quoted names lossless.
+    act(() => {
+      input.focus();
+    });
+    typeInto(input, `${input.value}, year`);
+    act(() => {
+      input.blur();
+    });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([
+      "last, first",
+      " rows ",
+      "year",
+    ]);
+  });
+
+  it("keeps the typed fallback mounted across loading -> ready until the edit finishes", () => {
+    const onArrayCommit = vi.fn();
+    const onRepeatCommit = vi.fn();
+
+    function RenderBoth({ state }: { state: PortSchemaFieldState }) {
+      return (
+        <>
+          <CommitOnBlur value="" onChange={onArrayCommit}>
+            {(value, change) => (
+              <SchemaArrayPickerField
+                size="md"
+                title="Rows from"
+                label="Rows from"
+                value={value}
+                noneLabel="Document"
+                state={state}
+                onChange={change}
+              />
+            )}
+          </CommitOnBlur>
+          <SchemaRepeatablePickerField
+            size="md"
+            title="Repeat on every row"
+            label="Repeat on every row"
+            value={[]}
+            state={state}
+            onChange={onRepeatCommit}
+          />
+        </>
+      );
+    }
+
+    const loading: PortSchemaFieldState = {
+      status: "loading",
+      sourceLabel: "Extract structured",
+    };
+    act(() => {
+      root.render(<RenderBoth state={loading} />);
+    });
+
+    const arrayInput = trigger("Rows from") as HTMLInputElement;
+    act(() => {
+      arrayInput.focus();
+    });
+    typeInto(arrayInput, "entities");
+
+    // Loading completes while the array text box is still focused.
+    act(() => {
+      root.render(<RenderBoth state={READY} />);
+    });
+    expect((trigger("Rows from") as HTMLInputElement).tagName).toBe("INPUT");
+    expect(onArrayCommit).not.toHaveBeenCalled();
+
+    act(() => {
+      arrayInput.blur();
+    });
+    expect(onArrayCommit).toHaveBeenCalledExactlyOnceWith("entities");
+    expect(trigger("Rows from").tagName).toBe("BUTTON");
+
+    // Same for repeatable fallback: typing during loading survives transition to ready.
+    act(() => {
+      root.render(<RenderBoth state={loading} />);
+    });
+    const repeatAgain = trigger("Repeat on every row") as HTMLInputElement;
+    act(() => {
+      repeatAgain.focus();
+    });
+    typeInto(repeatAgain, "title, place");
+    act(() => {
+      root.render(<RenderBoth state={READY} />);
+    });
+    expect((trigger("Repeat on every row") as HTMLInputElement).tagName).toBe(
+      "INPUT",
+    );
+    act(() => {
+      repeatAgain.blur();
+    });
+    expect(onRepeatCommit).toHaveBeenCalledExactlyOnceWith(["title", "place"]);
+    expect(trigger("Repeat on every row").tagName).toBe("BUTTON");
   });
 });

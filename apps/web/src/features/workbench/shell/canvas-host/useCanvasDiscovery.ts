@@ -716,6 +716,13 @@ export function useCanvasDiscovery({
           choice,
           upstream,
           sourceNodeId: contextualDiscovery.sourceNodeId,
+          sourceOperatorId: nodesRef.current.find(
+            (node) => node.id === contextualDiscovery.sourceNodeId,
+          )?.data.spec.operator_id,
+          sourcePortName:
+            contextualDiscovery.sourceEndpoint.kind === "port"
+              ? contextualDiscovery.sourceEndpoint.portName
+              : undefined,
           newNodeId: id,
           document: authoredDocumentRef.current,
         }),

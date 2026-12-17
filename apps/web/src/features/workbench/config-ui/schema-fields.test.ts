@@ -73,6 +73,24 @@ describe("parseAnswerFormatPayload", () => {
     ).toEqual({ arrays: [], repeatables: [] });
   });
 
+  it("ignores empty-string property names so they do not collide with the none option", () => {
+    expect(
+      parseAnswerFormatPayload(
+        payloadOf({
+          type: "object",
+          properties: {
+            "": { type: "array", items: { type: "string" } },
+            entities: { type: "array", items: { type: "object" } },
+            title: { type: "string" },
+          },
+        }),
+      ),
+    ).toEqual({
+      arrays: ["entities"],
+      repeatables: ["title"],
+    });
+  });
+
   it("returns null for anything that is not a readable answer format", () => {
     expect(parseAnswerFormatPayload(null)).toBeNull();
     expect(parseAnswerFormatPayload(undefined)).toBeNull();

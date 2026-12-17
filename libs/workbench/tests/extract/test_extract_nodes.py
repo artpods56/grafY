@@ -1096,3 +1096,101 @@ async def test_bad_repeat_names_fail_before_extraction() -> None:
         await run(repeat_fields=["place", "place"])
     await run(explode_field="", repeat_fields=["nope"])
     assert calls == 1
+
+
+async def test_exact_property_names_with_surrounding_spaces_are_preserved() -> None:
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        return {
+            "label": "plain",
+            " label ": "padded",
+            "rows": [{"value": "unpadded"}],
+            " rows ": [{"value": "padded-item"}],
+        }
+
+    schema = _schema(
+        {
+            "label": {"type": "string"},
+            " label ": {"type": "string"},
+            "rows": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"value": {"type": "string"}},
+                },
+            },
+            " rows ": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"value": {"type": "string"}},
+                },
+            },
+        }
+    )
+    table = _table([{"text": "hi"}])
+    result = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(
+            explode_field=" rows ",
+            prompt_template="{text}",
+        ),
+        ExtractFromTableInput(
+            table=table,
+            json_schema=schema,
+            extractor=_extractor(handler),
+        ),
+    )
+    assert len(result.table.rows) == 1
+    assert result.table.rows[0]["_extract_status"] == "ok"
+    assert result.table.rows[0]["value"] == "padded-item"
+
+    # A padded repeated field is never normalized to the unpadded sibling;
+    # table column ids forbid surrounding spaces, so it fails explicitly.
+    with pytest.raises(UserFacingNodeError, match="not a valid table column id"):
+        await ExtractFromTableNode().run(
+            _context(),
+            ExtractFromTableConfig(
+                explode_field=" rows ",
+                repeat_fields=[" label "],
+                prompt_template="{text}",
+            ),
+            ExtractFromTableInput(
+                table=table,
+                json_schema=schema,
+                extractor=_extractor(handler),
+            ),
+        )
+
+
+async def test_flattening_allows_nullable_record_items() -> None:
+    async def handler(_request: ExtractionRequest) -> JsonObject:
+        return {"items": [{"v": "valid"}, None]}
+
+    schema = _schema(
+        {
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": ["object", "null"],
+                    "properties": {"v": {"type": "string"}},
+                },
+            }
+        }
+    )
+    table = _table([{"text": "hi"}])
+    result = await ExtractFromTableNode().run(
+        _context(),
+        ExtractFromTableConfig(
+            explode_field="items",
+            flatten_records=True,
+            prompt_template="{text}",
+        ),
+        ExtractFromTableInput(
+            table=table,
+            json_schema=schema,
+            extractor=_extractor(handler),
+        ),
+    )
+    assert len(result.table.rows) == 2
+    assert [row["_extract_status"] for row in result.table.rows] == ["ok", "ok"]
+    assert [row["v"] for row in result.table.rows] == ["valid", None]
