@@ -85,7 +85,8 @@ import {
   StagePaneProvider,
   stagePaneTitle,
   type PaneSync,
-  type StagePaneData,
+  type StagePaneActions,
+  type StagePaneState,
 } from "./StagePaneHost";
 import {
   findCompanionMapSourceForDecisionNode,
@@ -114,6 +115,7 @@ type SyncState = ReturnType<typeof useWorkbenchSyncReducer>;
 
 const NO_GRAPHS: readonly GraphDefinition[] = [];
 const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
+const NO_ARTIFACT_TYPES: NonNullable<NodeRegistry["artifact_types"]> = [];
 
 export interface StageSessionOwnerProps {
   readonly store: StageChromeStore;
@@ -1115,54 +1117,122 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
     onBindingFailed: setRunError,
   });
 
-  const stagePaneData: StagePaneData = {
-    projectGraphs,
-    secretStatusesRevision,
-    secretStatusesByGraph,
-    onUpdateLiveToolSource: stageSession.patchLiveToolSource,
-    workspaceId,
-    projectId,
-    graphId: openGraphId,
-    refreshToken: projectRoom.instancesRevision,
-    artifactTypes: registry?.artifact_types ?? [],
-    registry: registry ?? null,
-    viewers: artifactViewers.nodes,
-    viewerEdges: artifactViewers.edges,
-    nodes,
-    edges,
-    origins: authoredDocument.origins,
-    instanceStates: nodeInstanceStates,
-    surfaces: surfaces ?? NO_SURFACES,
-    canEdit: canEditProject && localAuthoringEnabled,
-    canStartRun: canStartRun && !running,
-    onConfigChange: updateConfig,
-    onConfigPatch: updateConfigPatch,
-    onRunNode: (nodeId) => {
+  const artifactTypes = registry?.artifact_types ?? NO_ARTIFACT_TYPES;
+  const resolvedSurfaces = surfaces ?? NO_SURFACES;
+  const canEditStage = canEditProject && localAuthoringEnabled;
+  const canStartStageRun = canStartRun && !running;
+
+  const onRunStageNode = React.useCallback(
+    (nodeId: string) => {
       void runWorkflow("selected", [nodeId]);
     },
-    onCancelRun: () => {
-      void cancelCurrentRun();
-    },
-    onShowOnCanvas: (nodeId) => {
+    [runWorkflow],
+  );
+  const onCancelStageRun = React.useCallback(() => {
+    void cancelCurrentRun();
+  }, [cancelCurrentRun]);
+  const onShowStageNodeOnCanvas = React.useCallback(
+    (nodeId: string) => {
       decisionLeave.request({ kind: "showStep", nodeId });
     },
-    onOpenDecisionQueue: openDecisionQueue,
-    onStartTableReview: requestStartTableReview,
-    selectionInteractionFor,
-    paneSyncFor,
-    onSplitBeside: splitBeside,
-    onAdoptPaneArtifact: adoptPaneArtifact,
-    onPickServiceEngine: pickEngineFor,
-    progressFor: (nodeId) => {
+    [decisionLeave],
+  );
+  const progressFor = React.useCallback(
+    (nodeId: string) => {
       const items = itemsOf(nodeId);
       return items ? { current: items.done, total: items.total } : null;
     },
-    stagePanes: stageView?.panes,
-    flowContext,
-    onSetPaneColumns: stageSession.setPaneColumns,
-    staleReasonFor: (nodeId) =>
+    [itemsOf],
+  );
+  const staleReasonFor = React.useCallback(
+    (nodeId: string) =>
       staleReasonText(staleReason(runStates[nodeId], savedStale.get(nodeId))),
-  };
+    [runStates, savedStale],
+  );
+
+  const stagePaneActions = React.useMemo<StagePaneActions>(
+    () => ({
+      onUpdateLiveToolSource: stageSession.patchLiveToolSource,
+      onConfigChange: updateConfig,
+      onConfigPatch: updateConfigPatch,
+      onRunNode: onRunStageNode,
+      onCancelRun: onCancelStageRun,
+      onShowOnCanvas: onShowStageNodeOnCanvas,
+      onOpenDecisionQueue: openDecisionQueue,
+      onStartTableReview: requestStartTableReview,
+      onSplitBeside: splitBeside,
+      onAdoptPaneArtifact: adoptPaneArtifact,
+      onPickServiceEngine: pickEngineFor,
+      onSetPaneColumns: stageSession.setPaneColumns,
+    }),
+    [
+      adoptPaneArtifact,
+      onCancelStageRun,
+      onRunStageNode,
+      onShowStageNodeOnCanvas,
+      openDecisionQueue,
+      pickEngineFor,
+      requestStartTableReview,
+      splitBeside,
+      stageSession.patchLiveToolSource,
+      stageSession.setPaneColumns,
+      updateConfig,
+      updateConfigPatch,
+    ],
+  );
+
+  const stagePaneState = React.useMemo<StagePaneState>(
+    () => ({
+      projectGraphs,
+      secretStatusesRevision,
+      secretStatusesByGraph,
+      workspaceId,
+      projectId,
+      graphId: openGraphId,
+      refreshToken: projectRoom.instancesRevision,
+      artifactTypes,
+      registry: registry ?? null,
+      viewers: artifactViewers.nodes,
+      viewerEdges: artifactViewers.edges,
+      nodes,
+      edges,
+      origins: authoredDocument.origins,
+      instanceStates: nodeInstanceStates,
+      surfaces: resolvedSurfaces,
+      canEdit: canEditStage,
+      canStartRun: canStartStageRun,
+      selectionInteractionFor,
+      paneSyncFor,
+      progressFor,
+      stagePanes: stageView?.panes,
+      staleReasonFor,
+    }),
+    [
+      artifactTypes,
+      artifactViewers.edges,
+      artifactViewers.nodes,
+      authoredDocument.origins,
+      canEditStage,
+      canStartStageRun,
+      edges,
+      nodeInstanceStates,
+      nodes,
+      openGraphId,
+      paneSyncFor,
+      progressFor,
+      projectGraphs,
+      projectId,
+      projectRoom.instancesRevision,
+      registry,
+      resolvedSurfaces,
+      secretStatusesByGraph,
+      secretStatusesRevision,
+      selectionInteractionFor,
+      stageView?.panes,
+      staleReasonFor,
+      workspaceId,
+    ],
+  );
 
   const liveToolGraph: PaneLiveToolGraph = React.useMemo(
     () => ({
@@ -1189,9 +1259,13 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
       secretStatusesRevision,
     ],
   );
-  const openSources = stageView
-    ? Object.values(stageView.panes).map((pane) => pane.source)
-    : [];
+  const openSources = React.useMemo(
+    () =>
+      stageView
+        ? Object.values(stageView.panes).map((pane) => pane.source)
+        : [],
+    [stageView],
+  );
 
   const decisionQueueNode = decisionQueueNodeId
     ? nodes.find((node) => node.id === decisionQueueNodeId)
@@ -1493,7 +1567,11 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
 
   const stageReview =
     stageView && decisionQueueNodeId && decisionQueueNode ? (
-      <StagePaneProvider value={stagePaneData}>
+      <StagePaneProvider
+        state={stagePaneState}
+        actions={stagePaneActions}
+        flowContext={flowContext}
+      >
         <DecisionQueueBridge
           stageView={stageView}
           compact={compact}
@@ -1591,7 +1669,11 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         />
       </StagePaneProvider>
     ) : reviewCoordinator && stageView ? (
-      <StagePaneProvider value={stagePaneData}>
+      <StagePaneProvider
+        state={stagePaneState}
+        actions={stagePaneActions}
+        flowContext={flowContext}
+      >
         <SequenceReviewBridge
           reviewView={reviewView}
           stageView={stageView}
@@ -1609,7 +1691,11 @@ export const StageSessionOwner = React.memo(function StageSessionOwner(
         />
       </StagePaneProvider>
     ) : stageView ? (
-      <StagePaneProvider value={stagePaneData}>
+      <StagePaneProvider
+        state={stagePaneState}
+        actions={stagePaneActions}
+        flowContext={flowContext}
+      >
         <StageHost
           view={stageView}
           compact={compact}
