@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from grafy_core.artifact_contracts import ImageRegionSet, MarkdownValue
+from grafy_core.artifacts import ArtifactRef
 from grafy_core.documents import PdfFile, RasterImage
 from grafy_core.service_contracts import (
     FrozenJson as FrozenJson,
@@ -113,6 +114,7 @@ class TiffPage:
     affine: PixelAffine | None = None
     crs: str | None = None
     read_thumbnail: TiffThumbnailReader | None = None
+    source_ref: ArtifactRef | None = None
 
     def __post_init__(self) -> None:
         if _SHA256.fullmatch(self.source_sha256) is None:

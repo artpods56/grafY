@@ -10,7 +10,6 @@ import pytest
 from grafy_api.catalog_packs import PACKS, CatalogPolicy
 from grafy_api.node_secrets import NodeSecretService
 from grafy_api.services.families import build_application_registry
-from grafy_core.artifacts import NoConfig
 from grafy_core.contracts.ocr import TextReading, TextRegion, TiffPage
 from grafy_core.documents import TiffFile
 from grafy_core.domain.plugin_capabilities import PluginRuntimeCapability
@@ -52,6 +51,7 @@ from grafy_plugin_llm.reasoning import ReasoningEffortChoice, ReasoningEffortLev
 from grafy_plugin_map_toponyms.text_regions import TiffPixelWindow, TiffTextRegions
 from grafy_plugin_map_toponyms.tiff_recognition import (
     ReadTiffTextNode,
+    RecognizeConfig,
     RecognizeInput,
 )
 from grafy_shared.config.catalog import CatalogOverrides
@@ -1007,7 +1007,7 @@ async def test_read_tiff_text_node_caches_and_busts_on_prompt_change(
     )
     first = await node.run(
         NodeExecutionContext(workspace_id=workspace_id),
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(regions=input_regions, recognizer=reader_v1),
     )
     # All 10 regions went in one wave and packed onto 1 contact sheet.
@@ -1020,7 +1020,7 @@ async def test_read_tiff_text_node_caches_and_busts_on_prompt_change(
     second_ctx = NodeExecutionContext(workspace_id=workspace_id)
     await node.run(
         second_ctx,
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(regions=input_regions, recognizer=reader_v1),
     )
     assert call_count == 1
@@ -1039,7 +1039,7 @@ async def test_read_tiff_text_node_caches_and_busts_on_prompt_change(
     )
     third = await node.run(
         NodeExecutionContext(workspace_id=workspace_id),
-        NoConfig(),
+        RecognizeConfig(),
         RecognizeInput(regions=input_regions, recognizer=reader_v2),
     )
     assert call_count == 2

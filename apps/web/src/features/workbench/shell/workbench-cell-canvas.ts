@@ -352,7 +352,12 @@ function catalogPreviewKind(
 function isTiffRef(ref: ArtifactRef, registry: NodeRegistry): boolean {
   const kind = catalogPreviewKind(ref, registry);
   if (kind !== null) return kind === "tiff";
-  return ref.artifact_type === "file.tiff";
+  // The unit-test fallback: both scan types, the original file and the
+  // preprocessed virtual raster, draw as a TIFF pane.
+  return (
+    ref.artifact_type === "file.tiff" ||
+    ref.artifact_type === "image.virtual_raster"
+  );
 }
 
 function isPdfRef(ref: ArtifactRef, registry: NodeRegistry): boolean {
@@ -549,6 +554,44 @@ function singleTiffConsumer(
   return [...targets][0] ?? null;
 }
 
+/**
+ * The scan a node's `tiff` input is fed by: the card origin first, then — when
+ * an upstream node (e.g. `Preprocess image`) feeds the port directly — the
+ * artifact that node's output produced in its last run. Either may be a
+ * `file.tiff@1` or an `image.virtual_raster@1`.
+ */
+function fedTiffRef(
+  producerId: string,
+  nodesById: ReadonlyMap<string, WorkflowNode>,
+  document: AuthoredGraphDocument,
+  registry: NodeRegistry,
+): ArtifactRef | null {
+  const origin = document.origins.find(
+    (item) => item.to_node === producerId && item.to_port === "tiff",
+  );
+  if (origin) {
+    const fed = cardArtifactRefs(origin.value);
+    const lead = fed.length === 1 ? fed[0] : undefined;
+    return lead && isTiffRef(lead, registry) ? lead : null;
+  }
+  const edge = document.edges.find(
+    (item) =>
+      item.to_node === producerId &&
+      item.to_port === "tiff" &&
+      item.enabled !== false,
+  );
+  if (!edge) return null;
+  const upstream = nodesById.get(edge.from_node);
+  const run = upstream?.data.run;
+  const output =
+    run?.status === "succeeded"
+      ? run.outputs.find((candidate) => candidate.port === edge.from_port)
+      : undefined;
+  const fed = output ? cardArtifactRefs(output.value) : [];
+  const lead = fed.length === 1 ? fed[0] : undefined;
+  return lead && isTiffRef(lead, registry) ? lead : null;
+}
+
 function linkedTiffWindow(
   cardId: string,
   edges: readonly ArtifactViewerEdge[],
@@ -556,7 +599,14 @@ function linkedTiffWindow(
   document: AuthoredGraphDocument,
   registry: NodeRegistry,
   onOperatorConfigChange: ConfigPatch,
-): { artifactId: string; selection: TiffWindowSelection } | undefined {
+):
+  | {
+      artifactId: string;
+      artifactType?: string;
+      schemaVersion?: number;
+      selection: TiffWindowSelection;
+    }
+  | undefined {
   const producers = new Set(
     edges.filter((edge) => edge.target === cardId).map((edge) => edge.source),
   );
@@ -567,13 +617,14 @@ function linkedTiffWindow(
   if (!producer) return undefined;
   const selection = tiffSelectionFor(producer, onOperatorConfigChange);
   if (!selection) return undefined;
-  const origin = document.origins.find(
-    (item) => item.to_node === producerId && item.to_port === "tiff",
-  );
-  const fed = origin ? cardArtifactRefs(origin.value) : [];
-  const lead = fed.length === 1 ? fed[0] : undefined;
-  if (!lead || !isTiffRef(lead, registry)) return undefined;
-  return { artifactId: lead.artifact_id, selection };
+  const lead = fedTiffRef(producerId, nodesById, document, registry);
+  if (!lead) return undefined;
+  return {
+    artifactId: lead.artifact_id,
+    artifactType: lead.artifact_type,
+    schemaVersion: lead.schema_version,
+    selection,
+  };
 }
 
 const APPENDIX_MIN_CELLS = 4;

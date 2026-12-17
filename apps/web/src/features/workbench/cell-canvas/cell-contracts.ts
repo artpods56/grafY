@@ -532,7 +532,13 @@ export interface ArtifactCardSurfaceData {
   tiffText?: {
     url: string | null;
     recognized: boolean;
-    linkedWindow?: { artifactId: string; selection: TiffWindowSelection };
+    linkedWindow?: {
+      artifactId: string;
+      /** The wired scan's actual type — `image.virtual_raster@1` when a Preprocess image step feeds the node. */
+      artifactType?: string;
+      schemaVersion?: number;
+      selection: TiffWindowSelection;
+    };
   };
 }
 

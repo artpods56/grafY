@@ -202,6 +202,8 @@ describe("artifact card value", () => {
   it("paints an artifact by its declared type when no content type is known", () => {
     expect(isImageArtifact(ref("aaaa", "file.jpeg"))).toBe(true);
     expect(isImageArtifact(ref("aaaa", "file.tiff"))).toBe(true);
+    // A preprocessed virtual raster paints a picture through the scan routes.
+    expect(isImageArtifact(ref("aaaa", "image.virtual_raster"))).toBe(true);
     expect(isImageArtifact(ref("aaaa", "file.csv"))).toBe(false);
     expect(isImageArtifact(ref("aaaa", "file.csv"), "image/png")).toBe(true);
     expect(isImageArtifact(ref("aaaa", "geo.map_document"))).toBe(false);

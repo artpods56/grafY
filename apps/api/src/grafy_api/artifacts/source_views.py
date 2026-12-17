@@ -38,6 +38,7 @@ from grafy_core.artifacts import ArtifactObject
 from grafy_core.domain.identity import WorkspaceAccess, WorkspaceCapability
 from grafy_core.ports.artifacts import UnitOfWorkPort
 from grafy_core.ports.storage import FileStoragePort
+from grafy_core.raster_transforms import is_virtual_raster_artifact
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from grafy_api.artifacts.images import (
@@ -158,7 +159,9 @@ class ArtifactSourceViewService:
         """The whole page, shrunk to fit ``max_edge`` pixels on its longer side."""
         check_output_edge(max_edge)
         artifact = await self._artifact(access, artifact_id)
-        if _media_type(artifact) != "image/tiff":
+        if _media_type(artifact) != "image/tiff" and not is_virtual_raster_artifact(
+            artifact
+        ):
             return await self._decoded_view(artifact, page, None, max_edge)
         described = await self._describe(access, artifact, page=page)
         whole = _whole(described)
@@ -189,7 +192,9 @@ class ArtifactSourceViewService:
         check_output_edge(max_edge)
         check_region_size(region)
         artifact = await self._artifact(access, artifact_id)
-        if _media_type(artifact) != "image/tiff":
+        if _media_type(artifact) != "image/tiff" and not is_virtual_raster_artifact(
+            artifact
+        ):
             return await self._decoded_view(artifact, page, region, max_edge)
         described = await self._describe(access, artifact, page=page)
         check_region_bounds(region, described)
@@ -223,14 +228,14 @@ class ArtifactSourceViewService:
         self, access: WorkspaceAccess, artifact: ArtifactObject, *, page: int
     ) -> _Page:
         media_type = _media_type(artifact)
-        if media_type == "image/tiff":
+        if media_type == "image/tiff" or is_virtual_raster_artifact(artifact):
             read = await self._images.info(
                 access.workspace_id, artifact.id, page=page, if_none_match=None
             )
             info = ImageInfoResponse.model_validate_json(read.body)
             return _Page(
                 "tiff",
-                media_type,
+                "image/tiff",
                 page,
                 info.page_count,
                 info.width,

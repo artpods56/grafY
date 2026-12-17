@@ -139,9 +139,8 @@ TASKS = (
         "Detect where the labels are on large TIFF map sheets.",
         "maps",
         operators=(
+            "image.preprocess",
             "ocr.split_tiff_windows",
-            "ocr.window_preprocessor",
-            "ocr.preview_tiff_window",
             "ocr.detect_tiff_text",
             "ocr.detect_tiff_text_in_windows",
             "ocr.prepare_tiff_labels",
@@ -209,7 +208,7 @@ TASKS = (
         "Crop and mark images",
         "Cut regions out of an image, or draw them on it.",
         "images",
-        operators=("image.crop_regions", "image.draw_regions"),
+        operators=("image.preprocess", "image.crop_regions", "image.draw_regions"),
     ),
     TaskDefinition(
         "score_results",

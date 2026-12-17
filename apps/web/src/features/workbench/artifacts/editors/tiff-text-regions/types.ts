@@ -7,6 +7,9 @@
  * (`ocr.tiff_recognized_text@1`, `tiff_recognition.py`) is a `TextRegion` plus a
  * nullable `reading` of `{text, confidence, model}`, which is why a transcription
  * lives in one of two places and this module remembers which one it found.
+ * Both models also carry an optional `raster` ref — the `image.virtual_raster@1`
+ * a `Preprocess image` step produced — alongside `source`; it is parsed and
+ * written back like `source`, and stays absent for artifacts stored before it.
  *
  * Nothing here is allowed to lose data it does not understand. An editor writes a
  * new version over a durable, digest-addressed artifact, so a field the editor has
@@ -49,7 +52,7 @@ export type TiffPixelWindow = {
   readonly height: number;
 };
 
-/** `Ref[TiffFile]`: the scan these regions are drawn on. Only its identity is modelled. */
+/** `Ref[TiffFile]` or `Ref[VirtualRaster]`: a scan reference. Only its identity is modelled. */
 export type TiffSourceReference = {
   readonly artifact_id: string;
   readonly artifact_type: string;
@@ -59,6 +62,15 @@ export type TiffSourceReference = {
 export type TiffTextRegionsPayload = {
   readonly source: TiffSourceReference;
   readonly sourceExtra: Readonly<Record<string, unknown>>;
+  /**
+   * The preprocessed raster (`image.virtual_raster@1`) the regions were
+   * detected on, when the producer ran on one. `undefined` when the stored
+   * payload has no `raster` key at all (artifacts written before it existed),
+   * `null` when it carries an explicit null.
+   */
+  readonly raster: TiffSourceReference | null | undefined;
+  /** Region keys of `raster` outside the editor's reach, verbatim. */
+  readonly rasterExtra: Readonly<Record<string, unknown>>;
   readonly window: TiffPixelWindow;
   readonly windowExtra: Readonly<Record<string, unknown>>;
   readonly regions: readonly EditableTextRegion[];
@@ -88,6 +100,41 @@ const SOURCE_MODELLED_KEYS = new Set([
 ]);
 const WINDOW_MODELLED_KEYS = new Set(["page", "col", "row", "width", "height"]);
 const PAYLOAD_MODELLED_KEYS = new Set(["source", "window", "regions"]);
+
+/** The default identity of a `raster` ref whose wire value omits its own. */
+const VIRTUAL_RASTER_TYPE = "image.virtual_raster";
+
+/**
+ * Read the optional `raster` ref. `undefined` means the key is absent (or not
+ * a ref), so it is left in `extra` verbatim and a save writes it back untouched;
+ * a readable ref is modelled with its extra keys in `rasterExtra`.
+ */
+function parseRasterRef(value: unknown): {
+  raster: TiffSourceReference | null | undefined;
+  rasterExtra: Record<string, unknown>;
+  modelled: boolean;
+} {
+  if (value === undefined)
+    return { raster: undefined, rasterExtra: {}, modelled: false };
+  if (value === null) return { raster: null, rasterExtra: {}, modelled: true };
+  const ref = record(value);
+  if (!ref || typeof ref.artifact_id !== "string" || !ref.artifact_id) {
+    return { raster: undefined, rasterExtra: {}, modelled: false };
+  }
+  return {
+    raster: {
+      artifact_id: ref.artifact_id,
+      artifact_type:
+        typeof ref.artifact_type === "string"
+          ? ref.artifact_type
+          : VIRTUAL_RASTER_TYPE,
+      schema_version:
+        typeof ref.schema_version === "number" ? ref.schema_version : 1,
+    },
+    rasterExtra: restKeys(ref, SOURCE_MODELLED_KEYS),
+    modelled: true,
+  };
+}
 
 function record(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -249,6 +296,11 @@ export function parseTiffTextRegionsPayload(
       ? source.artifact_type
       : "file.tiff";
 
+  const parsedRaster = parseRasterRef(payload.raster);
+  const modelledKeys = parsedRaster.modelled
+    ? new Set([...PAYLOAD_MODELLED_KEYS, "raster"])
+    : PAYLOAD_MODELLED_KEYS;
+
   return {
     ok: true,
     payload: {
@@ -258,10 +310,12 @@ export function parseTiffTextRegionsPayload(
         schema_version: schemaVersion,
       },
       sourceExtra: restKeys(source, SOURCE_MODELLED_KEYS),
+      raster: parsedRaster.raster,
+      rasterExtra: parsedRaster.rasterExtra,
       window: { page, col, row, width, height },
       windowExtra: restKeys(window, WINDOW_MODELLED_KEYS),
       regions,
-      extra: restKeys(payload, PAYLOAD_MODELLED_KEYS),
+      extra: restKeys(payload, modelledKeys),
     },
   };
 }
@@ -343,8 +397,8 @@ function payloadFrom(
  * Write the editor's model back to the artifact payload.
  *
  * Accepts the payload or a whole editor state so a call site cannot pick the wrong
- * one by hand. `source` and `window` are written from what parse kept, so a save
- * moves only the regions.
+ * one by hand. `source`, `raster` and `window` are written from what parse kept,
+ * so a save moves only the regions — an absent `raster` key stays absent.
  */
 export function serializeTiffTextRegionsPayload(
   state: SerializableTiffTextRegions,
@@ -357,6 +411,17 @@ export function serializeTiffTextRegionsPayload(
     artifact_type: payload.source.artifact_type,
     schema_version: payload.source.schema_version,
   };
+  if (payload.raster !== undefined) {
+    serialized.raster =
+      payload.raster === null
+        ? null
+        : {
+            ...payload.rasterExtra,
+            artifact_id: payload.raster.artifact_id,
+            artifact_type: payload.raster.artifact_type,
+            schema_version: payload.raster.schema_version,
+          };
+  }
   serialized.window = {
     ...payload.windowExtra,
     page: payload.window.page,

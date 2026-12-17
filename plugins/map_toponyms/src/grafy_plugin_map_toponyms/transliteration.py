@@ -288,6 +288,7 @@ class TransliterateCyrillicTextNode(
                 text=MarkdownValue(markdown=" ".join(spans)),
                 recognized=TiffRecognizedText(
                     source=recognized.source,
+                    raster=recognized.raster,
                     window=recognized.window,
                     regions=regions,
                 ),

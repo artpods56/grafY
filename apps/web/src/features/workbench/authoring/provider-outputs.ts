@@ -34,6 +34,8 @@ const IMAGE_FILE_TYPES = new Set([
   "file.webp",
   "file.tiff",
   "file.bmp",
+  // A `Preprocess image` step answers with one of these; it is image modality.
+  "image.virtual_raster",
 ]);
 
 /** The slice of a node this check reads. A workflow node satisfies it. */

@@ -101,6 +101,7 @@ class PrepareMapLabelsNode(
         return PrepareLabelsOutput(
             regions=TiffTextRegions(
                 source=detected.source,
+                raster=detected.raster,
                 window=detected.window,
                 regions=prepare_labels(
                     detected.regions,
@@ -180,6 +181,7 @@ class FilterReadingsNode(
         return FilterReadingsOutput(
             text=TiffRecognizedText(
                 source=recognized.source,
+                raster=recognized.raster,
                 window=recognized.window,
                 regions=regions,
             )
@@ -280,7 +282,5 @@ class CollectMapPlacesNode(Node[NoConfig, CollectMapPlacesInput, PlacesTableOutp
         for artifact_id, sheet in sheets:
             source_id = str(artifact_id)
             rows.extend({**row, "source_artifact_id": source_id} for row in sheet.rows)
-        context.record_lineage(
-            "places", output_kind="row", mappings=lineage_mappings
-        )
+        context.record_lineage("places", output_kind="row", mappings=lineage_mappings)
         return PlacesTableOutput(places=Table(columns=columns, rows=rows))

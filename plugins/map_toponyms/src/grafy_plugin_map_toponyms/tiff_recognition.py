@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 from collections.abc import Sequence
 from itertools import batched
-from typing import Protocol, cast, final, override, runtime_checkable
+from typing import Literal, Protocol, cast, final, override, runtime_checkable
 
 from grafy_core.artifacts import (
     ArtifactPreviewKind,
@@ -12,10 +12,11 @@ from grafy_core.artifacts import (
     ArtifactTypeKey,
     ArtifactTypeSpec,
     JsonObject,
-    NoConfig,
+    NodeConfig,
     NodeInput,
     NodeOutput,
 )
+from grafy_core.config_ui import field_ui, validate_config_ui_schema
 from grafy_core.contracts.ocr import (
     CropTextReader,
     TextReading,
@@ -29,6 +30,7 @@ from grafy_core.node_context import UserFacingNodeError
 from grafy_core.node_ports import Ref
 from grafy_core.nodes import Node, NodeExecutionContext
 from grafy_core.provider_cache import CacheSpec, ProviderCache
+from grafy_core.raster_transforms import VIRTUAL_RASTER, VirtualRaster
 from grafy_core.runtime.artifact_values import inline_model_artifact
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
@@ -46,6 +48,7 @@ class TiffRecognizedText(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source: Ref[TiffFile]
+    raster: Ref[VirtualRaster] | None = None
     window: TiffPixelWindow
     regions: list[TiffRecognizedRegion]
 
@@ -100,6 +103,9 @@ MAP_TOPONYMS.register(
                 ArtifactReferenceContract(
                     path=("source",), target=TIFF_FILE.key, shape="one"
                 ),
+                ArtifactReferenceContract(
+                    path=("raster",), target=VIRTUAL_RASTER.key, shape="one"
+                ),
             ),
             preview_kind=ArtifactPreviewKind.TIFF_TEXT,
         ),
@@ -148,6 +154,28 @@ def _checked(readings: Sequence[TextReading], asked: int) -> list[TextReading]:
     return list(readings)
 
 
+class RecognizeConfig(NodeConfig):
+    crop_source: Literal["Original TIFF", "Preprocessed raster"] = Field(
+        default="Original TIFF",
+        title="Crop source",
+        description=(
+            "Which pixels the recognizer reads when detection ran on a preprocessed "
+            "raster. Original TIFF keeps the raw scan; Preprocessed raster reads "
+            "the same transformed view the detector saw."
+        ),
+        json_schema_extra=field_ui(widget="segmented"),
+    )
+
+
+_RECOGNIZE_UI_ERRORS = validate_config_ui_schema(
+    RecognizeConfig.model_json_schema(),
+    input_ports={"regions", "recognizer"},
+)
+if _RECOGNIZE_UI_ERRORS:
+    _rendered = "; ".join(_RECOGNIZE_UI_ERRORS)
+    raise RuntimeError(f"RecognizeConfig UI schema is invalid: {_rendered}")
+
+
 class RecognizeInput(NodeInput):
     regions: TiffTextRegions = Field(title="Text regions")
     recognizer: CropTextReader = Field(title="Recognizer")
@@ -168,7 +196,7 @@ class RecognizeOutput(NodeOutput):
     ),
 )
 @final
-class ReadTiffTextNode(Node[NoConfig, RecognizeInput, RecognizeOutput]):
+class ReadTiffTextNode(Node[RecognizeConfig, RecognizeInput, RecognizeOutput]):
     """Read text from detected TIFF regions."""
 
     def __init__(
@@ -227,7 +255,7 @@ class ReadTiffTextNode(Node[NoConfig, RecognizeInput, RecognizeOutput]):
     async def run(
         self,
         context: NodeExecutionContext,
-        _config: NoConfig,
+        config: RecognizeConfig,
         inputs: RecognizeInput,
         /,
     ) -> RecognizeOutput:
@@ -238,9 +266,15 @@ class ReadTiffTextNode(Node[NoConfig, RecognizeInput, RecognizeOutput]):
             if self._open_page is None:
                 raise UserFacingNodeError("TIFF window reading is unavailable")
             await context.progress("Reading labels", current=0, total=total)
+            target_ref = (
+                detected.raster
+                if config.crop_source == "Preprocessed raster"
+                and detected.raster is not None
+                else detected.source
+            )
             page = await self._open_page(
                 context.workspace_id,
-                detected.source.artifact_id,
+                target_ref.artifact_id,
                 page=detected.window.page,
             )
             hits: list[bool] = []
@@ -285,6 +319,9 @@ class ReadTiffTextNode(Node[NoConfig, RecognizeInput, RecognizeOutput]):
             context.output_metadata["tiff_cache_hits"] = sum(hits)
         return RecognizeOutput(
             text=TiffRecognizedText(
-                source=detected.source, window=detected.window, regions=regions
+                source=detected.source,
+                raster=detected.raster,
+                window=detected.window,
+                regions=regions,
             )
         )

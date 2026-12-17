@@ -492,11 +492,13 @@ class PostprocessTiffRegionsNode(
         return PostprocessRegionsOutput(
             regions=TiffTextRegions(
                 source=detected.source,
+                raster=detected.raster,
                 window=detected.window,
                 regions=result.regions,
             ),
             dropped=TiffTextRegions(
                 source=detected.source,
+                raster=detected.raster,
                 window=detected.window,
                 regions=result.dropped,
             ),

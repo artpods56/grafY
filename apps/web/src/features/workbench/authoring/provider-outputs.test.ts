@@ -444,6 +444,36 @@ describe("unsupportedServiceInputForPort", () => {
     });
   });
 
+  it("warns when a preprocessed virtual raster is wired to a text-only extractor", () => {
+    const ports = extractPorts();
+    const provider = providerNode("provider", "Text Extractor", ["text"]);
+    const consumer = consumerNode("extract", ports);
+    const raster = sourceNode("raster", "tiff", "image.virtual_raster");
+    const edges = [
+      edge(
+        "e1",
+        provider.id,
+        provider.data.spec.outputs[0]!,
+        consumer.id,
+        ports.extractorIn,
+      ),
+      edge("e2", raster.id, raster.out, consumer.id, ports.documentIn),
+    ];
+
+    expect(
+      unsupportedServiceInputForPort(
+        ports.documentIn,
+        consumer,
+        [provider, consumer, raster],
+        edges,
+      ),
+    ).toEqual({
+      portName: "document",
+      providerTitle: "Text Extractor",
+      reason: "Images not supported by Text Extractor",
+    });
+  });
+
   it("warns when text and document are both wired without multimodal", () => {
     const ports = extractPorts();
     const provider = providerNode("provider", "Split Extractor", [

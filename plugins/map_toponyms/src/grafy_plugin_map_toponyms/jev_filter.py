@@ -502,7 +502,10 @@ class FilterTiffJevNode(
                 kept.append(region)
         return FilterTiffJevOutput(
             regions=TiffTextRegions(
-                source=detected.source, window=detected.window, regions=kept
+                source=detected.source,
+                raster=detected.raster,
+                window=detected.window,
+                regions=kept,
             ),
             scores=Table(
                 columns=[

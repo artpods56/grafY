@@ -516,6 +516,30 @@ secrets, arbitrary proxy targets, redirects, and browser-forwarded credentials
 are outside this contract. Attribution remains attached to the source and is
 carried into the renderer.
 
+### Virtual raster
+
+`image.virtual_raster@1` is an inline, geometry-preserving lazy view over one
+`file.tiff@1` artifact: a declared reference to the root `file.tiff@1` (`source`)
+plus an ordered list of up to 32 transform steps (`transform_id`, `version`,
+`config`). Chaining preprocessing steps flattens onto the original `file.tiff@1`
+reference so virtual rasters never nest, and no derived multi-gigabyte raster is
+written to object storage.
+
+Transform implementations (`RasterTransform`) are registered by Plugins on
+`PluginRegistry` with globally unique `(transform_id, version)` keys (Inversion
+of Control); `apps/tiler` and `libs/crypto` stay unaware of transforms. Shift-invariant
+transforms with finite `halo_px` match full-frame rendering across display tiles
+and native windows, whereas histogram-based `image.autocontrast@1` is global on
+eager `image.raster@1` images and tile/window-local on virtual rasters. The API
+image, thumbnail, source-view, and native-window services resolve
+`image.virtual_raster@1` on demand, key HTTP ETags and `TiffPage.source_sha256`
+by `derived_raster_digest`, and preserve the root TIFF's dimensions, page count,
+and georeferencing. Downstream OCR artifacts (`ocr.tiff_text_regions@1` and
+`ocr.tiff_recognized_text@1`) keep `source` pointing at the canonical
+`file.tiff@1` and optionally carry `raster` pointing at the virtual raster so
+recognition can read either original or preprocessed pixels and viewers can
+toggle between them without moving coordinates.
+
 ### JSON Schema
 
 A provider-neutral Draft 2020-12 object schema stored as serialized JSON text in
@@ -676,7 +700,10 @@ and run cleanly. An operator id absent from the deployment registry is a
 compile error.
 
 Grafy's builtin families contain broadly reusable, dependency-light, vendor-neutral operations: Image, Sequence, Value, Text, Schema, Extract, Table, File, and OCR. A builtin artifact type must have precise, producer-neutral meaning and be independently reusable. A builtin node must be broadly reusable, deterministic, dependency-light, and must not duplicate projection, conversion, mapping, or other edge/runtime behavior.
-Image owns the producer-neutral `image.raster@1` artifact, its storage writer, and the deterministic decode that turns a `file.png@1` or `file.tiff@1` artifact into a raster. Table owns
+Image owns the producer-neutral `image.raster@1` and `image.virtual_raster@1`
+artifacts, the raster storage writer, and the deterministic decode that turns a
+`file.png@1` or `file.tiff@1` artifact into a raster. Pixel transforms and the
+polymorphic `image.preprocess@1` node live in the `external.image` Plugin. Table owns
 the producer-neutral `table.data@1` artifact: stable ordered columns with
 duplicate-friendly display titles, declared value types, and rectangular rows
 keyed by column id, plus generic Markdown table extraction (`table.extract_from_markdown`), concatenation, and `table.apply_decisions@1`.

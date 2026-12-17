@@ -4,6 +4,7 @@ import {
   imagePath,
   imageThumbnailUrl,
   imageTileUrl,
+  sourceRegionUrl,
 } from "./images";
 
 describe("TIFF API", () => {
@@ -15,6 +16,28 @@ describe("TIFF API", () => {
     );
     expect(imageTileUrl(path, 2, { z: 12, x: 3, y: 4, extension: "png" })).toBe(
       `/api${path}/tiles/12/3/4.png?page=2`,
+    );
+  });
+
+  it("builds a source/region crop URL for a scan, defaulting page and max_edge", () => {
+    expect(
+      sourceRegionUrl("ws", "scan/1", {
+        x: 10,
+        y: 20,
+        width: 780,
+        height: 682,
+        page: 2,
+        maxEdge: 512,
+      }),
+    ).toBe(
+      "/api/v1/workspaces/ws/artifacts/scan%2F1/source/region" +
+        "?x=10&y=20&width=780&height=682&page=2&max_edge=512",
+    );
+    expect(
+      sourceRegionUrl("ws", "raster-1", { x: 0, y: 0, width: 100, height: 50 }),
+    ).toBe(
+      "/api/v1/workspaces/ws/artifacts/raster-1/source/region" +
+        "?x=0&y=0&width=100&height=50&page=0&max_edge=512",
     );
   });
 

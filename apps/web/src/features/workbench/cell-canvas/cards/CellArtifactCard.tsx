@@ -31,6 +31,7 @@ import {
   artifactInlineContentUrl,
   createArtifact,
   createdArtifactToRef,
+  fetchArtifactJsonPayload,
   type ArtifactRef,
 } from "@/lib/api";
 import {
@@ -70,6 +71,10 @@ import {
   type FocusedImagePage,
 } from "../../artifacts/artifact-renderers/image-card-preview";
 import { TiffTextArtifact } from "../../artifacts/artifact-renderers/tiff-text-renderer";
+import {
+  readTiffTextCardPayload,
+  tiffTextCardImageUrl,
+} from "./tiff-text-card-preview";
 import type { ArtifactViewerInteractionContext } from "../../artifacts/artifact-interactions";
 import { resolvePresentationMetadataByKind } from "../../artifacts/presentation/metadata";
 import {
@@ -1480,6 +1485,64 @@ function FileTile({
   );
 }
 
+/**
+ * The static `tiff-text` plate: a cropped PNG of the window the regions were
+ * detected in — on the preprocessed raster when the payload carries one —
+ * or the scan's thumbnail for a whole-page detection. The payload is the only
+ * place a standalone card learns its `raster`, so it is read here, falling
+ * back to the wired scan while it loads.
+ */
+function StaticTiffTextPreview({
+  card,
+  surface,
+  alt,
+  onImageLoad,
+}: {
+  card: CellArtifactCardProps["card"];
+  surface: ArtifactCardSurfaceData;
+  alt: string;
+  onImageLoad?: (
+    imageUrl: string,
+    size: { width: number; height: number },
+  ) => void;
+}) {
+  const { workspaceId, tiffText, artifact } = surface;
+  const payloadSource =
+    workspaceId && artifact && tiffText?.url
+      ? { url: tiffText.url, workspaceId, artifactId: artifact.artifact_id }
+      : null;
+  const { data: rawPayload } = useSWR(
+    payloadSource
+      ? ([
+          payloadSource.url,
+          payloadSource.workspaceId,
+          payloadSource.artifactId,
+        ] as const)
+      : null,
+    ([, ws, artifactId]) => fetchArtifactJsonPayload(ws, artifactId),
+    { keepPreviousData: true },
+  );
+  const parsed = React.useMemo(
+    () => readTiffTextCardPayload(rawPayload),
+    [rawPayload],
+  );
+  const linked = tiffText?.linkedWindow;
+  const scanId =
+    parsed?.rasterId ?? parsed?.sourceId ?? linked?.artifactId ?? null;
+  const window = parsed?.window ?? linked?.selection.window ?? null;
+  if (!workspaceId || !scanId)
+    return <FileTile card={card} surface={surface} />;
+  return (
+    <ImageCardPreview
+      imageUrl={tiffTextCardImageUrl({ workspaceId, scanId, window })}
+      alt={alt}
+      dimensionsLabel={surface.dimensionsLabel}
+      showDimensions={(surface.itemCount ?? 1) <= 1}
+      onImageLoad={onImageLoad}
+    />
+  );
+}
+
 function LiveHtmlPage({
   workspaceId,
   artifactId,
@@ -2151,23 +2214,16 @@ function ArtifactPreview({
           />
         );
       }
-      // Static fallback: the linked scan's thumbnail says what the regions
-      // are read against, without mounting the tile-served viewer.
-      if (workspaceId && scanId) {
-        return (
-          <ImageCardPreview
-            imageUrl={imageThumbnailUrl(
-              imagePath(workspaceId, scanId),
-              tiffText?.linkedWindow?.selection.window.page ?? 0,
-            )}
-            alt={alt}
-            dimensionsLabel={surface.dimensionsLabel}
-            showDimensions={(surface.itemCount ?? 1) <= 1}
-            onImageLoad={onImageLoad}
-          />
-        );
-      }
-      return <FileTile card={card} surface={surface} />;
+      // Static fallback: a cropped PNG of the window the regions were read
+      // against, without mounting the tile-served viewer.
+      return (
+        <StaticTiffTextPreview
+          card={card}
+          surface={surface}
+          alt={alt}
+          onImageLoad={onImageLoad}
+        />
+      );
     }
     case "table": {
       const { workspaceId, artifact } = surface;
