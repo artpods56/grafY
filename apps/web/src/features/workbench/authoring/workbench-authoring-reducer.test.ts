@@ -26,6 +26,11 @@ import {
 import type { NodeOverlays } from "./graph-document-adapter";
 import { useWorkbenchAuthoringReducer } from "./useWorkbenchAuthoringReducer";
 import {
+  AuthoringCommitError,
+  type AuthoringCommitResult,
+  type WorkbenchRoomCommandSync,
+} from "./workbench-authoring-commands";
+import {
   initialWorkbenchAuthoringState,
   workbenchAuthoringReducer,
   type WorkbenchAuthoringAction,
@@ -806,15 +811,45 @@ function cardLink(
 describe("useWorkbenchAuthoringReducer", () => {
   const roots: Array<{ root: Root; container: HTMLElement }> = [];
 
-  function mount() {
+  function mount(options?: {
+    readonly submitLocalTracked?: WorkbenchRoomCommandSync["submitLocalTracked"];
+  }) {
     const submitted: Array<{
       commands: readonly GraphCommand[];
       beforeName: string;
     }> = [];
+    const trackedSubmitted: Array<{
+      commands: readonly GraphCommand[];
+      beforeName: string;
+    }> = [];
+    const events: string[] = [];
     const closes = { applied: 0, cleared: 0 };
     const enabledRef: { current: boolean } = { current: true };
     const blockedRef: { current: string } = { current: BLOCKED };
     const registryRef: { current: NodeRegistry | null } = { current: null };
+    const roomSyncRef: { current: WorkbenchRoomCommandSync } = {
+      current: {
+        submitLocal: (commands, before) => {
+          events.push("submitLocal");
+          submitted.push({
+            commands: [...commands],
+            beforeName: before.name,
+          });
+        },
+        ...(options?.submitLocalTracked
+          ? {
+              submitLocalTracked: (commands, before) => {
+                events.push("submitLocalTracked");
+                trackedSubmitted.push({
+                  commands: [...commands],
+                  beforeName: before.name,
+                });
+                return options.submitLocalTracked!(commands, before);
+              },
+            }
+          : {}),
+      },
+    };
     let latest: ReturnType<typeof useWorkbenchAuthoringReducer> | null = null;
     let viewers: ArtifactViewerCanvasState = {
       views: [],
@@ -833,26 +868,21 @@ describe("useWorkbenchAuthoringReducer", () => {
         localAuthoringEnabledRef: enabledRef,
         localAuthoringBlockedMessageRef: blockedRef,
         nodeRegistryRef: registryRef,
-        roomCommandSyncRef: {
-          current: {
-            submitLocal: (commands, before) => {
-              submitted.push({
-                commands: [...commands],
-                beforeName: before.name,
-              });
-            },
-          },
-        },
+        roomCommandSyncRef: roomSyncRef,
         setArtifactViewers: (update) => {
+          events.push("pruneViewers");
           viewers = typeof update === "function" ? update(viewers) : update;
         },
         setRunError: (update) => {
+          events.push("setRunError");
           runError = typeof update === "function" ? update(runError) : update;
         },
         onClearRunError: () => {
+          events.push("clearRunError");
           closes.cleared += 1;
         },
         onBatchApplied: () => {
+          events.push("batchApplied");
           closes.applied += 1;
         },
       });
@@ -872,11 +902,14 @@ describe("useWorkbenchAuthoringReducer", () => {
       enabledRef,
       blockedRef,
       registryRef,
+      roomSyncRef,
       api: () => {
         if (!latest) throw new Error("harness did not render");
         return latest;
       },
       submitted: () => submitted,
+      trackedSubmitted: () => trackedSubmitted,
+      events: () => events,
       closes: () => closes,
       viewers: () => viewers,
       runError: () => runError,
@@ -1027,5 +1060,206 @@ describe("useWorkbenchAuthoringReducer", () => {
       view.api().clearAuthoringError();
     });
     expect(view.api().authoringError).toBeNull();
+  });
+
+  it("commitAuthoringCommands submits once through submitLocalTracked without calling submitLocal", async () => {
+    let resolveCommit: ((result: AuthoringCommitResult) => void) | null = null;
+    const view = mount({
+      submitLocalTracked: () =>
+        new Promise<AuthoringCommitResult>((resolve) => {
+          resolveCommit = resolve;
+        }),
+    });
+
+    act(() => {
+      view.api().replaceDocument(
+        documentWith({
+          nodes: [savedNode("alpha"), savedNode("beta")],
+        }),
+      );
+    });
+    view.events().length = 0;
+
+    let settled: AuthoringCommitResult | null = null;
+    let commitPromise!: Promise<AuthoringCommitResult>;
+    act(() => {
+      commitPromise = view
+        .api()
+        .commitAuthoringCommands([
+          { kind: "remove_nodes", node_ids: ["alpha"] },
+        ]);
+      void commitPromise.then((result) => {
+        settled = result;
+      });
+    });
+
+    // Local effects and tracked submission happen synchronously in order,
+    // without ever touching the fire-and-forget submitLocal path.
+    expect(view.submitted()).toEqual([]);
+    expect(view.trackedSubmitted()).toHaveLength(1);
+    expect(view.trackedSubmitted()[0]?.commands).toEqual([
+      { kind: "remove_nodes", node_ids: ["alpha"] },
+    ]);
+    expect(view.events()).toEqual([
+      "pruneViewers",
+      "setRunError",
+      "clearRunError",
+      "submitLocalTracked",
+      "batchApplied",
+    ]);
+    expect(settled).toBeNull();
+
+    const confirmed: AuthoringCommitResult = {
+      kind: "confirmed",
+      graphId: "graph-1",
+      commandId: "cmd-1",
+      roomEpoch: "epoch-1",
+      sequence: 7,
+      headSequence: 7,
+    };
+    resolveCommit!(confirmed);
+    await expect(commitPromise).resolves.toEqual(confirmed);
+  });
+
+  it("commitAuthoringCommands returns noop for empty commands and local for syncRoom: false", async () => {
+    const view = mount({
+      submitLocalTracked: async () => {
+        throw new Error("should not submit");
+      },
+    });
+
+    await expect(view.api().commitAuthoringCommands([])).resolves.toEqual({
+      kind: "noop",
+    });
+
+    let localResult!: Promise<AuthoringCommitResult>;
+    act(() => {
+      localResult = view
+        .api()
+        .commitAuthoringCommands([{ kind: "rename_graph", name: "Local" }], {
+          syncRoom: false,
+        });
+    });
+    await expect(localResult).resolves.toEqual({
+      kind: "local",
+      graphId: null,
+    });
+    expect(view.api().authoredDocument.name).toBe("Local");
+    expect(view.submitted()).toEqual([]);
+    expect(view.trackedSubmitted()).toEqual([]);
+  });
+
+  it("commitAuthoringCommands rejects when blocked, locally invalid, or missing tracked sync", async () => {
+    const view = mount();
+
+    // Missing submitLocalTracked must reject rather than silently falling back to submitLocal.
+    let noTrackedPromise!: Promise<AuthoringCommitResult>;
+    act(() => {
+      noTrackedPromise = view
+        .api()
+        .commitAuthoringCommands([{ kind: "rename_graph", name: "Untracked" }]);
+    });
+    await expect(noTrackedPromise).rejects.toMatchObject({
+      name: "AuthoringCommitError",
+      code: "not_connected",
+    });
+    expect(view.submitted()).toEqual([]);
+
+    // Blocked authoring rejects before mutating the document.
+    view.enabledRef.current = false;
+    view.blockedRef.current = "Wait for the run.";
+    let blockedPromise!: Promise<AuthoringCommitResult>;
+    act(() => {
+      blockedPromise = view
+        .api()
+        .commitAuthoringCommands([{ kind: "rename_graph", name: "Blocked" }]);
+    });
+    await expect(blockedPromise).rejects.toMatchObject({
+      name: "AuthoringCommitError",
+      code: "blocked",
+      message: "Wait for the run.",
+    });
+    expect(view.api().authoredDocument.name).toBe("Untracked");
+    expect(view.runError()).toBe("Wait for the run.");
+
+    // Locally refused command rejects with invalid_command.
+    view.enabledRef.current = true;
+    let invalidPromise!: Promise<AuthoringCommitResult>;
+    act(() => {
+      invalidPromise = view.api().commitAuthoringCommands([
+        {
+          kind: "update_node_configuration",
+          node_id: "missing",
+          field: "title",
+          value: "nope",
+        },
+      ]);
+    });
+    await expect(invalidPromise).rejects.toBeInstanceOf(AuthoringCommitError);
+    await expect(invalidPromise).rejects.toMatchObject({
+      code: "invalid_command",
+      message: "Graph command targets missing node missing",
+    });
+  });
+
+  it("commitAuthoringCommands forwards folded repairs and isolates concurrent commits", async () => {
+    const pending: Array<{
+      commands: readonly GraphCommand[];
+      resolve: (result: AuthoringCommitResult) => void;
+      reject: (error: Error) => void;
+    }> = [];
+    const view = mount({
+      submitLocalTracked: (commands) =>
+        new Promise<AuthoringCommitResult>((resolve, reject) => {
+          pending.push({ commands, resolve, reject });
+        }),
+    });
+
+    act(() => {
+      view.api().replaceDocument(mappedStepDocument());
+    });
+    view.registryRef.current = mappedStepRegistry();
+
+    let first!: Promise<AuthoringCommitResult>;
+    let second!: Promise<AuthoringCommitResult>;
+    act(() => {
+      first = view
+        .api()
+        .commitAuthoringCommands([
+          { kind: "remove_edges", edge_ids: ["feed"] },
+        ]);
+      second = view
+        .api()
+        .commitAuthoringCommands([{ kind: "rename_graph", name: "After" }]);
+    });
+
+    expect(pending).toHaveLength(2);
+    expect(pending[0]?.commands).toEqual([
+      { kind: "remove_edges", edge_ids: ["feed"] },
+      {
+        kind: "update_edge",
+        edge_id: "reading",
+        update: { collection_mode: "direct" },
+      },
+    ]);
+    expect(view.trackedSubmitted()[1]?.beforeName).toBe("Readings");
+
+    const firstError = new Error("conflict");
+    pending[0]!.reject(firstError);
+    pending[1]!.resolve({
+      kind: "confirmed",
+      graphId: "graph-1",
+      commandId: "cmd-2",
+      roomEpoch: "epoch-1",
+      sequence: 9,
+      headSequence: 9,
+    });
+
+    await expect(first).rejects.toBe(firstError);
+    await expect(second).resolves.toMatchObject({
+      kind: "confirmed",
+      commandId: "cmd-2",
+      sequence: 9,
+    });
   });
 });

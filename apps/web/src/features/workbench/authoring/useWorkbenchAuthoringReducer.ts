@@ -10,7 +10,11 @@ import type { AuthoringCommandOptions } from "./authoring-command-guard";
 import type { AuthoredGraphDocument, GraphCommand } from "./graph-document";
 import type { NodeOverlays } from "./graph-document-adapter";
 import type { XYPosition } from "./types";
-import type { WorkbenchRoomCommandSync } from "./workbench-authoring-commands";
+import {
+  AuthoringCommitError,
+  type AuthoringCommitResult,
+  type WorkbenchRoomCommandSync,
+} from "./workbench-authoring-commands";
 import {
   initialWorkbenchAuthoringState,
   workbenchAuthoringReducer,
@@ -60,6 +64,16 @@ export interface WorkbenchAuthoringReducerApi {
     commands: readonly GraphCommand[],
     options?: AuthoringCommandOptions,
   ) => void;
+  /**
+   * Apply a batch of authoring commands and settle only when the Project room
+   * has confirmed its receipt and the local head covers it (or immediately for
+   * a local draft / `syncRoom: false`). Rejects when blocked, locally invalid,
+   * unmapped, disconnected, or rejected by the server.
+   */
+  readonly commitAuthoringCommands: (
+    commands: readonly GraphCommand[],
+    options?: AuthoringCommandOptions,
+  ) => Promise<AuthoringCommitResult>;
   readonly replaceDocument: (
     document: AuthoredGraphDocument,
     nodeOverlays?: NodeOverlays,
@@ -196,19 +210,33 @@ export function useWorkbenchAuthoringReducer(
 
   const [state, dispatch] = useEffectReducer(reducer, initialState, runEffect);
 
+  const syncLiveDeps = React.useCallback(() => {
+    liveDepsRef.current = {
+      localAuthoringEnabledRef,
+      localAuthoringBlockedMessageRef,
+      nodeRegistryRef,
+      nodeRegistry,
+      roomCommandSyncRef,
+      setArtifactViewers,
+      setRunError,
+      onClearRunError,
+      onBatchApplied,
+    };
+  }, [
+    localAuthoringBlockedMessageRef,
+    localAuthoringEnabledRef,
+    nodeRegistry,
+    nodeRegistryRef,
+    onBatchApplied,
+    onClearRunError,
+    roomCommandSyncRef,
+    setArtifactViewers,
+    setRunError,
+  ]);
+
   const dispatchAction = React.useCallback(
     (action: WorkbenchAuthoringAction) => {
-      liveDepsRef.current = {
-        localAuthoringEnabledRef,
-        localAuthoringBlockedMessageRef,
-        nodeRegistryRef,
-        nodeRegistry,
-        roomCommandSyncRef,
-        setArtifactViewers,
-        setRunError,
-        onClearRunError,
-        onBatchApplied,
-      };
+      syncLiveDeps();
       let commandEffects: WorkbenchAuthoringEffect[] = [];
       let dispatched = false;
       try {
@@ -227,18 +255,7 @@ export function useWorkbenchAuthoringReducer(
         }
       }
     },
-    [
-      dispatch,
-      localAuthoringBlockedMessageRef,
-      localAuthoringEnabledRef,
-      nodeRegistry,
-      nodeRegistryRef,
-      onBatchApplied,
-      onClearRunError,
-      roomCommandSyncRef,
-      setArtifactViewers,
-      setRunError,
-    ],
+    [dispatch, syncLiveDeps],
   );
 
   const applyAuthoringCommands = React.useCallback(
@@ -259,6 +276,106 @@ export function useWorkbenchAuthoringReducer(
       localAuthoringEnabledRef,
       nodeRegistry,
       nodeRegistryRef,
+    ],
+  );
+
+  const commitAuthoringCommands = React.useCallback(
+    (
+      commands: readonly GraphCommand[],
+      options?: AuthoringCommandOptions,
+    ): Promise<AuthoringCommitResult> => {
+      if (commands.length === 0) {
+        return Promise.resolve({ kind: "noop" });
+      }
+      syncLiveDeps();
+      const registry = nodeRegistryRef ? nodeRegistryRef.current : nodeRegistry;
+      const action: WorkbenchAuthoringAction = {
+        kind: "applyCommands",
+        commands,
+        options,
+        localAuthoringEnabled: localAuthoringEnabledRef.current,
+        blockedMessage: localAuthoringBlockedMessageRef.current,
+        nodeRegistry: registry,
+      };
+      let commandEffects: WorkbenchAuthoringEffect[] = [];
+      let dispatched = false;
+      try {
+        dispatch(action);
+        dispatched = true;
+      } finally {
+        commandEffects = commandEffectsRef.current.splice(0);
+      }
+      if (!dispatched) {
+        return Promise.reject(
+          new AuthoringCommitError(
+            "invalid_command",
+            "The change could not be applied.",
+          ),
+        );
+      }
+
+      let blockedMessage: string | null = null;
+      let batchApplied = false;
+      let trackedCommit: Promise<AuthoringCommitResult> | null = null;
+
+      for (const effect of commandEffects) {
+        if (effect.kind === "reportBlockedError") {
+          blockedMessage = effect.message;
+          runAuthoringEffect(effect, liveDepsRef.current);
+          continue;
+        }
+        if (effect.kind === "syncRoomCommands") {
+          const submitTracked =
+            liveDepsRef.current.roomCommandSyncRef.current.submitLocalTracked;
+          if (!submitTracked) {
+            trackedCommit = Promise.reject(
+              new AuthoringCommitError(
+                "not_connected",
+                "Tracked room sync is not available.",
+              ),
+            );
+          } else {
+            try {
+              trackedCommit = Promise.resolve(
+                submitTracked(effect.commands, effect.before),
+              );
+            } catch (error: unknown) {
+              trackedCommit = Promise.reject(error);
+            }
+          }
+          continue;
+        }
+        if (effect.kind === "batchApplied") {
+          batchApplied = true;
+        }
+        runAuthoringEffect(effect, liveDepsRef.current);
+      }
+
+      if (blockedMessage !== null) {
+        return Promise.reject(
+          new AuthoringCommitError("blocked", blockedMessage),
+        );
+      }
+      if (!batchApplied) {
+        return Promise.reject(
+          new AuthoringCommitError(
+            "invalid_command",
+            stateRef.current.error ?? "The change could not be applied.",
+          ),
+        );
+      }
+      if (trackedCommit !== null) {
+        return trackedCommit;
+      }
+      return Promise.resolve({ kind: "local", graphId: null });
+    },
+    [
+      dispatch,
+      localAuthoringBlockedMessageRef,
+      localAuthoringEnabledRef,
+      nodeRegistry,
+      nodeRegistryRef,
+      syncLiveDeps,
     ],
   );
 
@@ -357,6 +474,7 @@ export function useWorkbenchAuthoringReducer(
     authoredDocumentRef,
     nodeOverlaysRef,
     applyAuthoringCommands,
+    commitAuthoringCommands,
     replaceDocument,
     applyNodesSnapshot,
     selectedNodeIdSet: state.selectedNodeIds,

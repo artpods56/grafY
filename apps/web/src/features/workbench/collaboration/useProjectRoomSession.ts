@@ -438,7 +438,9 @@ export function useProjectRoomSession({
       if (!nextHead) {
         throw new Error("Project room head is unavailable after submit.");
       }
-      setHead(nextHead);
+      if (sessionRef.current === session) {
+        setHead(nextHead);
+      }
       return { ...result, head: nextHead };
     },
     [projectId],

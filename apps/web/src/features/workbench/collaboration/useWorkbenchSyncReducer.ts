@@ -27,7 +27,11 @@ import {
   nextDuplicateGraphName,
 } from "../authoring/project-graphs";
 import { createUuid } from "../authoring/uuid";
-import type { WorkbenchRoomCommandSync } from "../authoring/workbench-authoring-commands";
+import {
+  AuthoringCommitError,
+  type AuthoringCommitResult,
+  type WorkbenchRoomCommandSync,
+} from "../authoring/workbench-authoring-commands";
 import type { WorkflowNode } from "../execution/execution-plan";
 import {
   PRESENCE_CLIENT_MIN_INTERVAL_MS,
@@ -412,6 +416,7 @@ export function useWorkbenchSyncReducer({
     (head: CollaborativeHead, graphId: string) => void
   >(() => undefined);
   const openGraphIdRef = React.useRef<string | null>(null);
+  const projectIdRef = React.useRef<string | null>(projectId);
   const selectedNodeIdsRef = React.useRef(selectedNodeIds);
   const applyAuthoringCommandsRef = React.useRef(applyAuthoringCommands);
   const presenceCursorRef = React.useRef<{ x: number; y: number } | null>(null);
@@ -657,6 +662,7 @@ export function useWorkbenchSyncReducer({
     purgeLocalGraphStateRef.current = lifecycle.purgeLocalGraphState;
     openGraphInProjectRef.current = lifecycle.openGraphInProject;
     openGraphIdRef.current = openGraphId;
+    projectIdRef.current = projectId;
     selectedNodeIdsRef.current = selectedNodeIds;
     applyAuthoringCommandsRef.current = applyAuthoringCommands;
   }, [
@@ -665,6 +671,7 @@ export function useWorkbenchSyncReducer({
     lifecycle.purgeLocalGraphState,
     lifecycle.syncFromCollaborativeHead,
     openGraphId,
+    projectId,
     projectRoom.replaceHead,
     selectedNodeIds,
   ]);
@@ -825,7 +832,7 @@ export function useWorkbenchSyncReducer({
     });
   }, [dispatch, isDirty, isExecutionRunning, projectRoom.head]);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     roomCommandSyncRef.current = {
       submitLocal: (commands, before) => {
         const graphId = openGraphIdRef.current;
@@ -840,8 +847,62 @@ export function useWorkbenchSyncReducer({
         if (batch.length === 0) return;
         submitRoomCommands(batch, "Collaborative sync failed.");
       },
+      submitLocalTracked: async (
+        commands,
+        before,
+      ): Promise<AuthoringCommitResult> => {
+        if (projectId === null) {
+          return { kind: "local", graphId: openGraphIdRef.current };
+        }
+        const graphId = openGraphIdRef.current;
+        if (graphId === null) {
+          throw new AuthoringCommitError(
+            "not_connected",
+            "No open graph is ready to persist this change.",
+          );
+        }
+        const batch: RoomProjectCommand[] = [];
+        let current = before;
+        for (const command of commands) {
+          const mapped = toRoomGraphCommand(command, current, graphId);
+          if (mapped === null) {
+            const message = `The ${command.kind} change could not be encoded for collaborative sync.`;
+            if (batch.length > 0 && projectIdRef.current === projectId) {
+              dispatch({ kind: "requestHeadRefresh", errorMessage: message });
+            }
+            throw new AuthoringCommitError("unmapped_command", message);
+          }
+          batch.push(mapped);
+          current = applyGraphCommandNormalized(current, command);
+        }
+        if (batch.length === 0) {
+          return { kind: "noop" };
+        }
+        try {
+          const { receipt, head } = await submitRoomBatch(batch);
+          return {
+            kind: "confirmed",
+            graphId,
+            commandId: receipt.command_id,
+            roomEpoch: receipt.accepted_room_epoch,
+            sequence: receipt.accepted_sequence,
+            headSequence: head.collaboration_sequence,
+          };
+        } catch (error: unknown) {
+          if (projectIdRef.current === projectId) {
+            dispatch(submitFailureAction(error, "Collaborative sync failed."));
+          }
+          throw error;
+        }
+      },
     };
-  }, [roomCommandSyncRef, submitRoomCommands]);
+  }, [
+    dispatch,
+    projectId,
+    roomCommandSyncRef,
+    submitRoomBatch,
+    submitRoomCommands,
+  ]);
   React.useEffect(() => {
     presentationRoomSyncRef.current = {
       submitReplace: (viewers) => {
