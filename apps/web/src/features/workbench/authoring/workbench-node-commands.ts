@@ -2,8 +2,11 @@ import * as React from "react";
 
 import type { ArtifactTypeKey } from "@/lib/api";
 
-import { appendInputPlug } from "./input-plugs";
-import type { SchemaBuilderField } from "./schema-builder";
+import { appendInputPlug, reconcileSchemaFieldInputPlugs } from "./input-plugs";
+import {
+  editSchemaBuilderFields,
+  type SchemaBuilderEdit,
+} from "./schema-builder";
 import type { WorkflowNodeConfig, WorkflowInputPlug } from "./types";
 import type { GraphCommand } from "./graph-document";
 import type { PendingConnectionRoute } from "./ConnectionRouteDialog";
@@ -48,6 +51,14 @@ export function useNodeCommands(deps: NodeCommandDeps) {
     setPendingConnectionRoute,
     setRunError,
   } = deps;
+
+  // Two edits can land in the same tick, before React commits the new nodes, so
+  // a command that rewrites a node reads the latest nodes from here: the ref
+  // follows the prop on commit and is advanced by every command this hook sends.
+  const nodesRef = React.useRef(nodes);
+  React.useLayoutEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
 
   const hasIncidentEdges = React.useCallback(
     (nodeId: string) =>
@@ -145,12 +156,31 @@ export function useNodeCommands(deps: NodeCommandDeps) {
     [applyAuthoringCommands],
   );
 
-  const updateSchemaBuilderFields = React.useCallback(
-    (
-      nodeId: string,
-      fields: readonly SchemaBuilderField[],
-      inputPlugs: readonly WorkflowInputPlug[],
-    ) => {
+  const editSchemaBuilder = React.useCallback(
+    (nodeId: string, edit: SchemaBuilderEdit) => {
+      const node = nodesRef.current.find(
+        (candidate) => candidate.id === nodeId,
+      );
+      if (!node) return;
+      const fields = editSchemaBuilderFields(node.data.config.fields, edit);
+      const inputPlugs = reconcileSchemaFieldInputPlugs(
+        node.data.inputPlugs,
+        fields,
+      );
+      // Record what this command writes, so a second edit in the same tick
+      // builds on this one instead of the stale prop.
+      nodesRef.current = nodesRef.current.map((candidate) =>
+        candidate.id === nodeId
+          ? {
+              ...candidate,
+              data: {
+                ...candidate.data,
+                config: { ...candidate.data.config, fields },
+                inputPlugs,
+              },
+            }
+          : candidate,
+      );
       updateConfigurationAndInputPlugs(nodeId, inputPlugs, (config) => ({
         ...config,
         fields,
@@ -207,10 +237,10 @@ export function useNodeCommands(deps: NodeCommandDeps) {
   return {
     addNodeInputPlug,
     bindNodeArtifactTypeBinding,
+    editSchemaBuilder,
     removeNode,
     removeNodeInputPlug,
     reorderNodeInputPlug,
     resetNodeArtifactTypeBinding,
-    updateSchemaBuilderFields,
   };
 }

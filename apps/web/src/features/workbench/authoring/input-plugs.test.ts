@@ -10,9 +10,13 @@ import {
   type WorkflowInputPlug,
 } from "./input-plugs";
 import {
-  createSchemaBuilderField,
-  withSchemaFieldKind,
+  withSchemaBuilderTypeChoice,
+  type SchemaBuilderField,
 } from "./schema-builder";
+
+function field(id: string): SchemaBuilderField {
+  return { id, name: id, kind: "string", required: false, description: "" };
+}
 
 describe("ordered input plugs", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -66,15 +70,15 @@ describe("ordered input plugs", () => {
   });
 
   it("aligns nested-schema plugs to stable field ids and order", () => {
-    const stringField = createSchemaBuilderField(0, "title");
-    const objectField = withSchemaFieldKind(
-      createSchemaBuilderField(1, "customer"),
+    const stringField = field("title");
+    const objectField = withSchemaBuilderTypeChoice(
+      field("customer"),
       "schema",
     );
-    const linesField = {
-      ...withSchemaFieldKind(createSchemaBuilderField(2, "lines"), "sequence"),
-      item_kind: "schema" as const,
-    };
+    const linesField = withSchemaBuilderTypeChoice(
+      field("lines"),
+      "list:schema",
+    );
     const existing: WorkflowInputPlug[] = [
       { id: "other-a", portName: "other" },
       { id: "stale", portName: "schemas" },

@@ -38,6 +38,10 @@ import {
   COLLECTION_PORT,
   isCollectionSpec,
 } from "../authoring/collection-spec";
+import {
+  SCHEMA_BUILDER_OPERATOR_ID,
+  schemaBuilderFieldNamesByPlugId,
+} from "../authoring/schema-builder";
 import { addNodeCommand } from "../authoring/graph-document-adapter";
 import type {
   AuthoredGraphDocument,
@@ -298,8 +302,10 @@ function servicePortContractLabel(
  * Ports of a node, {@link PORT_ROW_PITCH} rows apart. An operator's fixed
  * ports pair up by row from {@link FIRST_PORT_ROW} and its instance plugs
  * follow in their own band, each group closing with its "Add" row and an
- * empty row. A collection's plugs are its member rows, so they start level
- * with its output at {@link STRIP_FIRST_PORT_ROW}.
+ * empty row — except a schema builder's groups, whose plugs are the fields'
+ * own plugs: they close with the empty row only and offer no "Add" row. A
+ * collection's plugs are its member rows, so they start level with its
+ * output at {@link STRIP_FIRST_PORT_ROW}.
  */
 function nodePorts(
   node: AuthoredGraphNode,
@@ -368,16 +374,31 @@ function nodePorts(
         ? firstRow + fixedPortRows * PORT_ROW_PITCH
         : firstRow + (fixedPortRows - 1) * PORT_ROW_PITCH + 2;
 
+  // A schema builder's plugs are its fields' own plugs: each is labelled with the
+  // field's name, and no plug can be added or reordered from the card — a port
+  // appears only by giving a field the Connected format type.
+  const isSchemaBuilder = node.operator_id === SCHEMA_BUILDER_OPERATOR_ID;
+  const fieldNameByPlugId = isSchemaBuilder
+    ? schemaBuilderFieldNamesByPlugId(node.config?.fields)
+    : null;
+
   for (const port of inputs) {
     if (!port.instance_plugs) continue;
     const title = port.title || port.name;
     const artifactTypeId = portTypeId(node, port);
     const startRowOffset = nextRow;
+    const canAdd = !isSchemaBuilder;
     const plugs = node.input_plugs
       .filter((plug) => plug.port === port.name)
       .map((plug, index) => {
         const id = targetPortId(port.name, plug.id);
-        const label = `${title} #${index + 1}`;
+        const fieldName = fieldNameByPlugId?.get(plug.id);
+        const label =
+          fieldName === undefined
+            ? `${title} #${index + 1}`
+            : fieldName.trim() === ""
+              ? "Unnamed field"
+              : fieldName;
         ports.push({
           id,
           name: label,
@@ -394,17 +415,20 @@ function nodePorts(
           connected: connections?.has(id) ?? false,
         };
       });
-    groups.push({
-      portName: port.name,
-      title,
-      artifactTypeId,
-      shape: port.shape,
-      startRowOffset,
-      plugs,
-      canAdd: true,
-    });
-    // The "Add" row (1 cell) and the empty row under it (1 cell).
-    nextRow += 2;
+    if (canAdd || plugs.length > 0) {
+      groups.push({
+        portName: port.name,
+        title,
+        artifactTypeId,
+        shape: port.shape,
+        startRowOffset,
+        plugs,
+        canAdd,
+      });
+      // The "Add" row (1 cell) and the empty row under it (1 cell); without an
+      // add row only the separator row remains.
+      nextRow += canAdd ? 2 : 1;
+    }
   }
   return { ports, groups, nextRow };
 }

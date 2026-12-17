@@ -9,7 +9,13 @@ import {
   projectSavedGraphAgent,
   type AuthoredGraphAgent,
   type AuthoredGraphDocument,
+  type GraphCommand,
 } from "./graph-document";
+import { reconcileSchemaFieldInputPlugs } from "./input-plugs";
+import {
+  editSchemaBuilderFields,
+  type SchemaBuilderEdit,
+} from "./schema-builder";
 
 const node = (id: string) => ({
   id,
@@ -1143,5 +1149,215 @@ describe("agent commands", () => {
     };
 
     expect(authoredGraphDocument(saved).agents).toEqual([scribe]);
+  });
+});
+
+describe("schema builder field edits through the document reducer", () => {
+  const fields = [
+    {
+      id: "title",
+      name: "title",
+      kind: "string",
+      required: false,
+      description: "",
+    },
+    {
+      id: "customer",
+      name: "customer",
+      kind: "schema",
+      required: true,
+      description: "",
+    },
+    {
+      id: "lines",
+      name: "lines",
+      kind: "sequence",
+      item_kind: "schema",
+      required: false,
+      description: "",
+    },
+  ];
+
+  const builderNode = () => ({
+    ...node("builder"),
+    operator_id: "schema.builder",
+    config: { title: "Answer", fields },
+    input_plugs: [
+      { id: "customer", port: "schemas" },
+      { id: "lines", port: "schemas" },
+    ],
+  });
+
+  const childEdge = {
+    ...edge,
+    id: "edge-child",
+    from_node: "child",
+    from_port: "schema",
+    to_node: "builder",
+    to_port: "schemas",
+    to_plug: "customer",
+  };
+
+  const libraryOrigin = {
+    id: "origin-lines",
+    to_node: "builder",
+    to_port: "schemas",
+    to_plug: "lines",
+    value: {
+      artifact_id: "00000000-0000-4000-8000-000000000002",
+      artifact_type: "json.schema",
+      schema_version: 1,
+    },
+    collection_mode: "direct" as const,
+    conversion_path: [],
+  };
+
+  function builderDocument(): AuthoredGraphDocument {
+    return authoredGraphDocument(
+      createSavedGraphRequest({
+        name: "Builder",
+        nodes: [
+          builderNode(),
+          { ...node("child"), operator_id: "json.schema_source" },
+        ],
+        edges: [childEdge],
+        origins: [libraryOrigin],
+        agents: [],
+      }),
+    );
+  }
+
+  /** The command the workbench sends for one field edit. */
+  function editCommand(
+    document: AuthoredGraphDocument,
+    edit: SchemaBuilderEdit,
+  ): GraphCommand {
+    const builder = document.nodes.find(
+      (candidate) => candidate.id === "builder",
+    );
+    if (!builder) throw new Error("builder node missing");
+    const fields = editSchemaBuilderFields(builder.config?.fields, edit);
+    const inputPlugs = builder.input_plugs.map((plug) => ({
+      id: plug.id,
+      portName: plug.port,
+    }));
+    return {
+      kind: "update_node_configuration_and_input_plugs",
+      node_id: "builder",
+      config: { ...builder.config, fields },
+      input_plugs: reconcileSchemaFieldInputPlugs(inputPlugs, fields).map(
+        (plug) => ({ id: plug.id, port: plug.portName }),
+      ),
+    };
+  }
+
+  const builderOf = (document: AuthoredGraphDocument) =>
+    document.nodes.find((candidate) => candidate.id === "builder");
+  const plugIds = (document: AuthoredGraphDocument) =>
+    builderOf(document)?.input_plugs.map((plug) => plug.id);
+  const edgeTo = (document: AuthoredGraphDocument, plugId: string) =>
+    document.edges.find(
+      (candidate) =>
+        candidate.to_node === "builder" && candidate.to_plug === plugId,
+    );
+  const originTo = (document: AuthoredGraphDocument, plugId: string) =>
+    document.origins.find(
+      (candidate) =>
+        candidate.to_node === "builder" && candidate.to_plug === plugId,
+    );
+
+  it("keeps the wires and plug order when a field is added or removed", () => {
+    const added = applyGraphCommand(
+      builderDocument(),
+      editCommand(builderDocument(), { type: "add", id: "extra" }),
+    );
+    expect(plugIds(added)).toEqual(["customer", "lines"]);
+    expect(edgeTo(added, "customer")).toBeDefined();
+    expect(originTo(added, "lines")).toBeDefined();
+
+    const removed = applyGraphCommand(
+      added,
+      editCommand(added, { type: "remove", id: "title" }),
+    );
+    expect(plugIds(removed)).toEqual(["customer", "lines"]);
+    expect(edgeTo(removed, "customer")).toBeDefined();
+    expect(originTo(removed, "lines")).toBeDefined();
+    const removedFields = builderOf(removed)?.config?.fields as
+      { id: string }[] | undefined;
+    expect(removedFields?.map((item) => item.id)).toEqual([
+      "customer",
+      "lines",
+      "extra",
+    ]);
+  });
+
+  it("keeps the wire when a field is renamed", () => {
+    const renamed = applyGraphCommand(
+      builderDocument(),
+      editCommand(builderDocument(), {
+        type: "rename",
+        id: "customer",
+        name: "client",
+      }),
+    );
+    expect(edgeTo(renamed, "customer")).toBeDefined();
+    expect(originTo(renamed, "lines")).toBeDefined();
+    expect(plugIds(renamed)).toEqual(["customer", "lines"]);
+  });
+
+  it("keeps each wire on its own field when a connected field moves above another", () => {
+    const moved = applyGraphCommand(
+      builderDocument(),
+      editCommand(builderDocument(), {
+        type: "move",
+        id: "lines",
+        direction: -1,
+      }),
+    );
+    expect(plugIds(moved)).toEqual(["lines", "customer"]);
+    // The backend pairs plugs by position, so the order is the contract: each
+    // wire still names its own plug id.
+    expect(edgeTo(moved, "customer")?.to_plug).toBe("customer");
+    expect(originTo(moved, "lines")?.to_plug).toBe("lines");
+    expect(edgeTo(moved, "lines")).toBeUndefined();
+    expect(originTo(moved, "customer")).toBeUndefined();
+  });
+
+  it("keeps the wire when Connected format becomes List of connected formats", () => {
+    const retyped = applyGraphCommand(
+      builderDocument(),
+      editCommand(builderDocument(), {
+        type: "type",
+        id: "customer",
+        choice: "list:schema",
+      }),
+    );
+    expect(plugIds(retyped)).toEqual(["customer", "lines"]);
+    expect(edgeTo(retyped, "customer")).toBeDefined();
+    expect(originTo(retyped, "lines")).toBeDefined();
+  });
+
+  it("drops the wire when Connected format becomes Text", () => {
+    const retyped = applyGraphCommand(
+      builderDocument(),
+      editCommand(builderDocument(), {
+        type: "type",
+        id: "customer",
+        choice: "string",
+      }),
+    );
+    expect(plugIds(retyped)).toEqual(["lines"]);
+    expect(edgeTo(retyped, "customer")).toBeUndefined();
+    expect(originTo(retyped, "lines")).toBeDefined();
+  });
+
+  it("drops the wire when its field is removed", () => {
+    const removed = applyGraphCommand(
+      builderDocument(),
+      editCommand(builderDocument(), { type: "remove", id: "customer" }),
+    );
+    expect(plugIds(removed)).toEqual(["lines"]);
+    expect(edgeTo(removed, "customer")).toBeUndefined();
+    expect(originTo(removed, "lines")).toBeDefined();
   });
 });
