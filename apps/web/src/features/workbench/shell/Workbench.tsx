@@ -19,7 +19,7 @@ import { useRevealHeldCard } from "./layout/use-reveal-held-card";
 import {
   graphReviewableOutputs,
   reviewableSteps,
-} from "./review/useReviewSession";
+} from "./review/reviewable-graph-model";
 import { TABLE_APPLY_DECISIONS_OPERATOR_ID } from "./stage/stage-sources";
 import {
   selectReviewEditing,
