@@ -120,6 +120,7 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                     "x-grafy-schema-field-from-port": {
                         "port": "json_schema",
                         "kind": "array",
+                        "noneLabel": "Document",
                     }
                 },
                 "repeat_fields": {
@@ -152,6 +153,7 @@ def test_registered_nodes_have_valid_config_ui_schemas() -> None:
                     "x-grafy-schema-field-from-port": {
                         "port": "json_schema",
                         "kind": "array",
+                        "noneLabel": "Source row",
                     }
                 },
                 "repeat_fields": {
