@@ -83,7 +83,7 @@ const s = stylex.create({
   rowDense: {
     gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr) 40px 20px 20px",
     columnGap: "3px",
-    minHeight: "28px",
+    minHeight: "25px",
   },
   header: { minHeight: "22px" },
   headerDense: { minHeight: "16px" },

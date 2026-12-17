@@ -1,4 +1,5 @@
 import {
+  isChoiceEnum,
   isSchemaRecord,
   isSchemaScalar,
   parseObjectSchema,
@@ -25,6 +26,38 @@ export type SchemaBuilderConversion = {
     droppedFieldTitles: string[];
   };
 };
+
+function blockNestedChoices(
+  schema: SchemaObject,
+  path: string,
+  block: (path: string, keyword: string) => void,
+): void {
+  if (!isSchemaRecord(schema.properties)) return;
+  for (const [name, definition] of Object.entries(schema.properties)) {
+    const fieldPath = schemaPath(`${path}/properties`, name);
+    if (!isSchemaRecord(definition)) continue;
+    const { base, nullable } = schemaTypeParts(definition.type);
+    if (!nullable && base === "string" && isChoiceEnum(definition.enum)) {
+      block(fieldPath, "enum");
+    } else if (base === "object" && !nullable) {
+      blockNestedChoices(definition, fieldPath, block);
+    } else if (base === "array" && isSchemaRecord(definition.items)) {
+      const itemPath = `${fieldPath}/items`;
+      const { base: itemBase, nullable: itemNullable } = schemaTypeParts(
+        definition.items.type,
+      );
+      if (
+        !itemNullable &&
+        itemBase === "string" &&
+        isChoiceEnum(definition.items.enum)
+      ) {
+        block(itemPath, "enum");
+      } else if (itemBase === "object" && !itemNullable) {
+        blockNestedChoices(definition.items, itemPath, block);
+      }
+    }
+  }
+}
 
 export function planSchemaBuilderConversion(
   schemaText: string,
@@ -129,6 +162,7 @@ export function planSchemaBuilderConversion(
     };
 
     if (base === "object" && !nullable) {
+      blockNestedChoices(field, path, block);
       plan.config.fields.push({ ...common, kind: "schema" });
       plan.children.push({
         fieldId: id,
@@ -153,6 +187,7 @@ export function planSchemaBuilderConversion(
       plan.config.fields.push({ ...common, kind: base });
     } else if (base === "array" && isSchemaRecord(field.items)) {
       if (field.items.type === "object") {
+        blockNestedChoices(field.items, `${path}/items`, block);
         plan.config.fields.push({
           ...common,
           kind: "sequence",

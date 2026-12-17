@@ -831,4 +831,61 @@ describe("schema disclosure", () => {
     });
     expect(isSchemaEditorDirty(state)).toBe(true);
   });
+
+  it("preserves scalar nullability when switching through Choice and back", () => {
+    const source = JSON.stringify({
+      type: "object",
+      properties: {
+        label: { type: ["string", "null"] },
+      },
+      required: ["label"],
+    });
+    const initial = initialSchemaEditorState(source);
+    const asChoice = reduceSchemaEditor(initial, {
+      type: "field-type",
+      id: "/properties/label",
+      choice: "choice",
+    });
+    const withChoices = reduceSchemaEditor(asChoice, {
+      type: "field-choices",
+      id: "/properties/label",
+      choices: ["a", "b"],
+    });
+    expect(JSON.parse(withChoices.json).properties.label).toEqual({
+      type: "string",
+      enum: ["a", "b"],
+    });
+    const backToText = reduceSchemaEditor(withChoices, {
+      type: "field-type",
+      id: "/properties/label",
+      choice: "string",
+    });
+    expect(JSON.parse(backToText.json).properties.label).toEqual({
+      type: ["string", "null"],
+    });
+    expect(isSchemaEditorDirty(backToText)).toBe(false);
+  });
+
+  it("keeps advanced JSON text verbatim for mixed enums with integers past MAX_SAFE_INTEGER", () => {
+    const raw =
+      '{"type":"object","properties":{"code":{"enum":[9007199254740993,"foo"]}}}';
+    const initial = initialSchemaEditorState(raw);
+    expect(initial.mode).toBe("json");
+    expect(initial.json).toBe(raw);
+    expect(isSchemaEditorDirty(initial)).toBe(false);
+    expect(schemaEditorValue(initial)).toBe(raw);
+
+    const editedOther = reduceSchemaEditor(initial, {
+      type: "json-change",
+      text: '{"type":"object","properties":{"code":{"enum":[9007199254740993,"bar"]}}}',
+    });
+    expect(isSchemaEditorDirty(editedOther)).toBe(true);
+    expect(schemaEditorValue(editedOther)).toContain("9007199254740993");
+
+    const rounded = reduceSchemaEditor(initial, {
+      type: "json-change",
+      text: '{"type":"object","properties":{"code":{"enum":[9007199254740992,"foo"]}}}',
+    });
+    expect(isSchemaEditorDirty(rounded)).toBe(true);
+  });
 });

@@ -90,7 +90,7 @@ export function isSchemaScalar(value: unknown): value is SchemaScalarType {
 
 // A choice is a non-empty list of unique, already-trimmed, non-empty strings
 // without line breaks. Anything else stays in JSON mode.
-function isChoiceEnum(value: unknown): value is readonly string[] {
+export function isChoiceEnum(value: unknown): value is readonly string[] {
   if (!Array.isArray(value) || value.length === 0) return false;
   const seen = new Set<string>();
   for (const item of value) {
@@ -330,7 +330,7 @@ function fieldSchema(field: SchemaFieldDraft): SchemaObject {
   const choice = field.type === "choice" || field.type === "list:choice";
   const base = list ? "array" : choice ? "string" : field.type;
   const schema: SchemaObject = {
-    type: field.nullable ? [base, "null"] : base,
+    type: field.nullable && isSchemaScalar(field.type) ? [base, "null"] : base,
     ...(field.description ? { description: field.description } : {}),
     ...field.annotations,
   };
@@ -505,11 +505,14 @@ export function initialSchemaEditorState(
         ...base,
         mode: "json",
         classification,
-        json:
-          classification.kind === "advanced"
-            ? JSON.stringify(classification.schema, null, 2)
-            : text,
+        json: text,
       };
+}
+
+function hasUnsafeIntegerLiteral(text: string): boolean {
+  const matches = text.match(/-?\d{16,}/g);
+  if (!matches) return false;
+  return matches.some((token) => !Number.isSafeInteger(Number(token)));
 }
 
 export function schemaEditorValue(state: SchemaEditorState): string | null {
@@ -523,7 +526,14 @@ export function isSchemaEditorDirty(state: SchemaEditorState): boolean {
   if (state.invalidFieldEdits) return true;
   if (state.json === state.baselineText) return false;
   const parsed = parseObjectSchema(state.json);
-  return "error" in parsed || !sameSchema(parsed.schema, state.baseline);
+  if ("error" in parsed) return true;
+  if (
+    hasUnsafeIntegerLiteral(state.json) ||
+    hasUnsafeIntegerLiteral(state.baselineText)
+  ) {
+    return true;
+  }
+  return !sameSchema(parsed.schema, state.baseline);
 }
 
 export function hasSchemaChildren(type: SchemaFieldTypeChoice): boolean {
@@ -755,7 +765,7 @@ function editDraft(
             siblings[index] = {
               ...field,
               type: action.choice,
-              nullable: field.nullable && isSchemaScalar(action.choice),
+              nullable: field.nullable,
               childrenOpen: nextHasChildren ? true : field.childrenOpen,
               children: nextHasChildren ? children.children : [],
               additionalProperties: nextHasChildren

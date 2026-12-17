@@ -252,6 +252,11 @@ export function useCanvasDiscovery({
   setRunError,
   clearRunError,
 }: UseCanvasDiscoveryInput): CanvasDiscovery {
+  const cardsRef = React.useRef(cards);
+  React.useLayoutEffect(() => {
+    cardsRef.current = cards;
+  }, [cards]);
+
   const handleConnectionDrop = React.useCallback(
     ({
       fromNode,
@@ -380,7 +385,7 @@ export function useCanvasDiscovery({
             widthCells,
             heightCells: footprint.height / CELL_SIZE,
           },
-          cards ?? [],
+          cardsRef.current ?? [],
         );
         const cardId = addArtifactCard(
           value,
@@ -467,7 +472,6 @@ export function useCanvasDiscovery({
       applyAuthoringCommands,
       authoredDocumentRef,
       canvasTargetRef,
-      cards,
       clearRunError,
       closeContextualDiscovery,
       contextualDiscovery,

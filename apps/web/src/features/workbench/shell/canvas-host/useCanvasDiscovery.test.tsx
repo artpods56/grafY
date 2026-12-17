@@ -617,4 +617,92 @@ describe("useCanvasDiscovery", () => {
     };
     expect(skeletonFitsOnCanvas(landed, [neighbour])).toBe(true);
   });
+
+  it("reads the latest obstacle cards when a delayed creation finishes", async () => {
+    const formatSpec = nodeSpecFixture({
+      operator_id: "extract.structured",
+      inputs: [
+        artifactPortFixture({
+          name: "json_schema",
+          direction: "input",
+          artifact_type: { id: "json.schema", schema_version: 1 },
+        }),
+      ],
+      outputs: [],
+    });
+    const slot = { col: 20, row: 2, widthCells: 12, heightCells: 6 };
+    let resolveCreated: (value: {
+      artifact_id: string;
+      artifact_type: string;
+      schema_version: number;
+      content_hash: null;
+      created_at: string;
+      derived_from_artifact_id: null;
+    }) => void = () => {};
+    api.createArtifact.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCreated = resolve;
+      }),
+    );
+    const baseProps = input({
+      nodesRef: {
+        current: [
+          {
+            id: "source-card",
+            position: { x: 900, y: 0 },
+            data: createWorkflowNodeData(formatSpec),
+          },
+        ],
+      },
+      cards: [],
+      contextualDiscovery: portSession({
+        slot,
+        sourceEndpoint: {
+          ...textInput,
+          portName: "json_schema",
+          meta: {
+            ...textInput.meta,
+            portName: "json_schema",
+            artifactTypeId: "json.schema",
+          },
+        },
+      }),
+    });
+    const { result, rerender } = await renderHook(
+      (next: UseCanvasDiscoveryInput) => useCanvasDiscovery(next),
+      baseProps,
+    );
+
+    result.current.pickDiscoveryValue({
+      kind: "starter",
+      key: "value:starter:named-entities",
+      artifactType: { id: "json.schema", schema_version: 1 },
+      label: "Named entities",
+      title: "Named entities",
+      payload: { value: '{"type":"object","title":"Named entities"}' },
+    });
+
+    // While creation is pending, another card moves right onto the intended slot.
+    const blocker = { col: 18, row: 2, widthCells: 14, heightCells: 10 };
+    await rerender({ ...baseProps, cards: [blocker] });
+
+    resolveCreated({
+      artifact_id: "created",
+      artifact_type: "json.schema",
+      schema_version: 1,
+      content_hash: null,
+      created_at: "2026-01-01T00:00:00Z",
+      derived_from_artifact_id: null,
+    });
+    await Promise.resolve();
+
+    const [, position] = vi.mocked(baseProps.addArtifactCard).mock.calls[0]!;
+    const landed = {
+      col: position.x / 25,
+      row: position.y / 25,
+      widthCells: 14,
+      heightCells: 10,
+    };
+    expect(skeletonFitsOnCanvas(landed, [blocker])).toBe(true);
+  });
 });

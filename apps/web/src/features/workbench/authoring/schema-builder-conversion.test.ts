@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { SCHEMA_STARTERS } from "../artifacts/editors/schema-starters";
 import { planSchemaBuilderConversion } from "./schema-builder-conversion";
 
 const plan = (value: object) =>
@@ -61,7 +62,7 @@ describe("planSchemaBuilderConversion", () => {
       type: "object",
       title: "Child",
       additionalProperties: false,
-      properties: { status: { type: "string", enum: ["ok", "fail"] } },
+      properties: { status: { type: "string", minLength: 1 } },
       required: ["status"],
     };
     const result = plan({
@@ -125,6 +126,37 @@ describe("planSchemaBuilderConversion", () => {
     expect(result.blockers).toEqual([
       { path: "/properties/kind", keyword: "enum" },
       { path: "/properties/tags/items", keyword: "enum" },
+    ]);
+  });
+
+  it("blocks nested choices including the Named entities starter at their actual paths", () => {
+    const nested = plan({
+      type: "object",
+      properties: {
+        entry: {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["a", "b"] },
+            tags: { type: "array", items: { type: "string", enum: ["x"] } },
+          },
+        },
+      },
+    });
+    expect(nested.blockers).toEqual([
+      { path: "/properties/entry/properties/kind", keyword: "enum" },
+      { path: "/properties/entry/properties/tags/items", keyword: "enum" },
+    ]);
+
+    const namedEntities = SCHEMA_STARTERS.find(
+      (starter) => starter.id === "named-entities",
+    );
+    expect(namedEntities).toBeDefined();
+    const starterPlan = planSchemaBuilderConversion(
+      namedEntities!.schemaText,
+      (path) => path,
+    );
+    expect(starterPlan.blockers).toEqual([
+      { path: "/properties/entities/items/properties/kind", keyword: "enum" },
     ]);
   });
 });
