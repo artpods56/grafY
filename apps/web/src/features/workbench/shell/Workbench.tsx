@@ -4,24 +4,12 @@ import * as React from "react";
 import useSWR, { useSWRConfig } from "swr";
 import * as stylex from "@stylexjs/stylex";
 
-import { useLiveToolCredentials } from "../artifacts/presentation/useLiveToolCredentials";
 import { useServiceEnginePrompt } from "./use-service-engine-prompt";
-import { usePlaceLookupProvisioning } from "./use-place-lookup-provisioning";
-import {
-  geoNamesDeploymentDefaults,
-  isGeoNamesLookupSpec,
-  isSgkpLookupSpec,
-} from "../authoring/place-lookup-graph";
 import {
   selectionLinkCapability,
   type SelectionLinkCard,
 } from "../artifacts/selection-links/selection-links-reducer";
 import { useSelectionLinks } from "../artifacts/selection-links/useSelectionLinks";
-import { useStageLineageLinks } from "../artifacts/selection-links/useStageLineageLinks";
-import type {
-  ArtifactViewerInteractionContext,
-  PaneSyncMode,
-} from "../artifacts/artifact-interactions";
 import { CanvasLabPanel } from "../cell-canvas/CanvasLabPanel";
 import { EmptyCanvasStarter } from "./EmptyCanvasStarter";
 import { workbenchStyles as s } from "./Workbench.styles";
@@ -31,67 +19,25 @@ import { layoutStyles } from "./layout/layout.styles";
 import { PanelHost } from "./panels/PanelHost";
 import { useWorkbenchPanel } from "./panels/panel-state";
 import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
-import { ViewBar } from "./project-bar/ViewBar";
-import type { ReviewFilter } from "./review/review-reducer";
-import type { ReviewTarget } from "./review/use-review-route";
 import { COMPARE_PREVIOUS, canCompare } from "./review/compare-model";
 import { useOutputHistory } from "./review/use-output-history";
-import type { LeaveIntent } from "./review/decision-leave-reducer";
-import { useDecisionLeave } from "./review/useDecisionLeave";
-import { useDecisionRefresh } from "./review/useDecisionRefresh";
 import {
   graphReviewableOutputs,
   reviewableSteps,
-  useReviewSession,
 } from "./review/useReviewSession";
+import { TABLE_APPLY_DECISIONS_OPERATOR_ID } from "./stage/stage-sources";
+import { resolveSelectionReviewTarget } from "./stage/stage-entry-model";
 import {
-  SequenceReviewBridge,
-  ReviewStageEmpty,
-} from "./stage/SequenceReviewBridge";
-import { samePaneSource } from "./stage/PaneSourcePicker";
-import { StageBoundary } from "./stage/StageBoundary";
-import { StageHost } from "./stage/StageHost";
-import { DecisionQueueBridge } from "./stage/DecisionQueueBridge";
+  selectReviewEditing,
+  selectStageOpen,
+} from "./stage/stage-chrome-store";
 import {
-  StagePaneHost,
-  StagePaneProvider,
-  stagePaneTitle,
-} from "./stage/StagePaneHost";
-import type { StageFlowPaneContext } from "./stage/StageFlowPane";
-import {
-  incomingLineageBadge,
-  selectionLineageBadge,
-} from "./stage/stage-flow-model";
-import type { PaneSync, StagePaneData } from "./stage/StagePaneHost";
-import {
-  findCompanionMapSourceForDecisionNode,
-  isMapPaneSource,
-  resolveStagePaneArtifactId,
-  stageGraphArtifactIds,
-  stageSourceOptions,
-  TABLE_APPLY_DECISIONS_OPERATOR_ID,
-} from "./stage/stage-sources";
-import { cheapDownstreamTargets } from "./stage/decision-queue-model";
-import { useStartTableReview } from "./stage/useStartTableReview";
-import { useSavedViews } from "./stage/useSavedViews";
-import { useDecisionQueueInputs } from "./stage/useDecisionQueueInputs";
-import { listLeafPaneIds } from "./stage/stage-layout-reducer";
-import {
-  decisionQueueNodeIdOf,
-  openFlowPaneIdOf,
-  resolveDefaultStageEntry,
-  resolveSelectionReviewTarget,
-  stageFreshnessPanes,
-} from "./stage/stage-entry-model";
-import { MAX_STAGE_PANES, type PaneSource } from "./stage/stage-types";
-import {
-  useStageSession,
-  type UseStageSessionOptions,
-} from "./stage/useStageSession";
-import {
-  canSaveStageView,
-  type SavedPresentationView,
-} from "./stage/stage-views-adapter";
+  useInitialStageOpen,
+  useStageChromeSelector,
+  useStageChromeStore,
+} from "./stage/useStageChromeStore";
+import { StageSessionOwner } from "./stage/StageSessionOwner";
+import { CanvasPresenceCorner, WorkbenchProjectBar } from "./WorkbenchChrome";
 import type { PanelView } from "./panels/panel-views";
 import { CanvasHost } from "./canvas-host/CanvasHost";
 import { useCanvasController } from "./canvas-host/useCanvasController";
@@ -118,7 +64,6 @@ import {
   runOutcomeInView,
   undoNotice,
   type Notice,
-  noticeTone,
 } from "./notices/notice-model";
 import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
 import { CanvasDock } from "./toolbar/CanvasDock";
@@ -144,19 +89,15 @@ import { t } from "@/lib/i18n";
 import { ConfirmDialog } from "./dialogs/ConfirmDialog";
 import { DialogBoundary } from "./dialogs/DialogBoundary";
 import { CopyLinkDialog } from "./dialogs/CopyLinkDialog";
-import { ProjectBar } from "./project-bar/ProjectBar";
 import { VersionHistoryDialog } from "./project-bar/VersionHistoryDialog";
-import { syncStatus } from "./project-bar/sync-status-model";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
 import {
   libraryFoldersApi,
   markProjectOpened,
-  type ArtifactRef,
   type GraphDefinition,
   type LibraryFolder,
 } from "@/lib/api";
-import type { PaneLiveToolGraph } from "../artifacts/presentation/types";
 import {
   CanvasLabProvider,
   useCanvasLab,
@@ -196,10 +137,6 @@ import {
   useOptionalAuthSession,
 } from "@/features/auth/AuthSessionBoundary";
 import { CanvasZoomControls } from "./canvas-host/CanvasZoomControls";
-import { PresenceCorner } from "./presence/PresenceCorner";
-import { usePresenceFollow } from "./presence/usePresenceFollow";
-import { useViewFollow } from "./presence/useViewFollow";
-import { StageObservation } from "./presence/view-session-context";
 import {
   fitObstacles,
   revealShift,
@@ -212,17 +149,10 @@ import { MoreSheet } from "./compact/MoreSheet";
 import { ProjectSheet } from "./compact/ProjectSheet";
 import { SelectionActionBar } from "./compact/SelectionActionBar";
 import { compactStyles } from "./compact/compact.styles";
-import { RunButton } from "./run/RunButton";
 import { RunLaunchDialogs } from "./run/RunLaunchDialogs";
 import { useRunLaunch } from "./run/useRunLaunch";
-import {
-  isExpensiveStep,
-  runFreshness,
-  staleReason,
-  staleReasonText,
-} from "./run/run-freshness-model";
+import { isExpensiveStep } from "./run/run-freshness-model";
 import { useSavedFreshness } from "./run/useSavedFreshness";
-import { RunProgressLine } from "./run/RunProgressLine";
 import { RunStrip } from "./run/RunStrip";
 import { itemsProgressFor } from "./run/item-progress";
 import { readFailureCopy } from "./run/read-failure";
@@ -282,7 +212,7 @@ export function Workbench(props: WorkbenchProps) {
   return (
     <React.Suspense fallback={<WorkbenchSkeleton />}>
       <CanvasLabProvider operator={operatorStatus?.is_operator === true}>
-        <WorkbenchBody
+        <WorkbenchStageSeed
           {...props}
           // Layout settings and the Canvas lab: Operators, and every dev build.
           devTools={
@@ -296,13 +226,31 @@ export function Workbench(props: WorkbenchProps) {
   );
 }
 
-function WorkbenchBody({
+/**
+ * Narrow routing boundary above `React.memo(WorkbenchBody)` that reads the
+ * initial Stage URL once on mount (`useInitialStageOpen`), so subsequent
+ * `?item=` / `?pane=` / `?review=` search-parameter churn during Stage
+ * navigation never re-renders `WorkbenchBody`.
+ */
+function WorkbenchStageSeed(
+  props: WorkbenchProps & { devTools: boolean; operator: boolean },
+) {
+  const initialStageOpen = useInitialStageOpen();
+  return <WorkbenchBody {...props} initialStageOpen={initialStageOpen} />;
+}
+
+const WorkbenchBody = React.memo(function WorkbenchBody({
   workspaceId,
   workspaceSlug,
   initialProjectId,
   devTools,
   operator,
-}: WorkbenchProps & { devTools: boolean; operator: boolean }) {
+  initialStageOpen,
+}: WorkbenchProps & {
+  devTools: boolean;
+  operator: boolean;
+  initialStageOpen: boolean;
+}) {
   // The address names a Project; the Graphs live inside it.
   const projectId = initialProjectId;
   const { mutate: mutateCache } = useSWRConfig();
@@ -803,172 +751,14 @@ function WorkbenchBody({
     () => new Set(artifactViewers.nodes.map((card) => card.id)),
     [artifactViewers.nodes],
   );
-  const resolveLegacyFocusKind = React.useCallback(
-    (id: string): "card" | "node" => (knownNodeIds.has(id) ? "node" : "card"),
-    [knownNodeIds],
-  );
-  const onMissingStageTarget = React.useCallback(() => {
-    toastManager.add({ title: t("review.missing"), type: "info" });
-  }, [toastManager]);
   const savedViews = artifactViewers.views;
-  // The lineage links are set up further down, beside the panes they link; a
-  // saved view opened from the URL reaches them through this ref.
-  const applySyncModesRef = React.useRef<
-    (modes: Readonly<Record<string, PaneSyncMode>>) => void
-  >(() => {});
-  const onSavedViewOpened = React.useCallback(
-    (
-      _saved: SavedPresentationView,
-      syncModes: Readonly<Record<string, PaneSyncMode>>,
-    ) => applySyncModesRef.current(syncModes),
-    [],
+  const stageChrome = useStageChromeStore(initialStageOpen);
+  const stageOpen = useStageChromeSelector(stageChrome, selectStageOpen);
+  const reviewEditing = useStageChromeSelector(
+    stageChrome,
+    selectReviewEditing,
   );
-  const projectGraphs = projectRoom.head?.document.graphs;
-  const guardStageUrlChangeRef = React.useRef<
-    NonNullable<UseStageSessionOptions["guardUrlChange"]>
-  >(() => false);
-  const guardStageUrlChange = React.useCallback<
-    NonNullable<UseStageSessionOptions["guardUrlChange"]>
-  >((transition) => guardStageUrlChangeRef.current(transition), []);
-  const stageSession = useStageSession({
-    projectGraphs,
-    knownNodeIds,
-    knownCardIds,
-    graphReady: documentLoaded,
-    resolveLegacyFocusKind,
-    onMissingTarget: onMissingStageTarget,
-    savedViews,
-    onSavedViewOpened,
-    guardUrlChange: guardStageUrlChange,
-  });
-  const stageView = stageSession.view;
-  const reviewCoordinator =
-    stageView?.coordinator?.kind === "sequence-review"
-      ? stageView.coordinator
-      : null;
-  const reviewTarget = React.useMemo<ReviewTarget | null>(() => {
-    if (!reviewCoordinator) return null;
-    return {
-      nodeId: reviewCoordinator.nodeId,
-      port: reviewCoordinator.port,
-      index: reviewCoordinator.itemIndex,
-      compare: reviewCoordinator.compare,
-      history: reviewCoordinator.history,
-    };
-  }, [reviewCoordinator]);
-  // The empty Review is held for the Graph it opened in, so switching Graph
-  // closes it without an effect.
-  const [emptyReviewGraph, setEmptyReviewGraph] = React.useState<string | null>(
-    null,
-  );
-  const emptyReviewOpen =
-    emptyReviewGraph !== null && emptyReviewGraph === openGraphId;
-  const setEmptyReviewOpen = (open: boolean) =>
-    setEmptyReviewGraph(open ? openGraphId : null);
-  const [reviewFilter, setReviewFilter] = React.useState<ReviewFilter>("all");
-  // Duplicate & Edit on an output card opens Review in the editor (§8.1).
-  const [reviewEdit, setReviewEdit] = React.useState(false);
-  const stageOpen = stageSession.isOpen || emptyReviewOpen;
-  // The last output reviewed in each Graph: where the mode switch returns.
-  const lastReviewedRef = React.useRef(
-    new Map<string, { nodeId: string; port: string }>(),
-  );
-  React.useEffect(() => {
-    if (!reviewTarget || !openGraphId) return;
-    lastReviewedRef.current.set(openGraphId, {
-      nodeId: reviewTarget.nodeId,
-      port: reviewTarget.port,
-    });
-  }, [openGraphId, reviewTarget]);
-  // Switching Graph closes the Stage and drops the view it would reopen.
-  const reviewGraphRef = React.useRef(openGraphId);
-  const dismissStage = stageSession.dismissStage;
-  React.useEffect(() => {
-    if (reviewGraphRef.current === openGraphId) return;
-    const previous = reviewGraphRef.current;
-    reviewGraphRef.current = openGraphId;
-    // The open Graph arriving on load is not a switch: a reloaded view stays.
-    if (previous !== null) dismissStage();
-  }, [dismissStage, openGraphId]);
-  const setReviewIndex = stageSession.setReviewIndex;
-  const setReviewCompare = stageSession.setReviewCompare;
-  const openSequenceReview = stageSession.openSequenceReview;
-  const closeStage = stageSession.closeStage;
-  const openCardsOrNodes = stageSession.openCardsOrNodes;
-  // A queue opens as a coordinator, and a pane switched to "Review decisions"
-  // names the same thing without one. Either way the bridge draws it; a view
-  // that holds no queue pane draws none, so the header never floats over nothing.
-  const decisionQueueNodeId = React.useMemo(
-    () => decisionQueueNodeIdOf(stageView),
-    [stageView],
-  );
-  const decisionQueueInputs = useDecisionQueueInputs({
-    workspaceId,
-    projectId,
-    graphId: openGraphId,
-    refreshToken: projectRoom.instancesRevision,
-    nodeId: decisionQueueNodeId,
-    edges,
-    origins: authoredDocument.origins,
-    instanceStates: nodeInstanceStates,
-  });
-
-  // Review decisions live only in the open review until Save. Every exit or
-  // pane change that would take an unsaved queue off the Stage routes through
-  // `useDecisionLeave` as a typed `LeaveIntent` (kept separate from
-  // `useSavedGraphLifecycle.leaveRequest`, which guards local draft unload).
-  const executeLeaveIntentRef = React.useRef<(intent: LeaveIntent) => void>(
-    () => {},
-  );
-  const decisionScope = React.useMemo(
-    () => ({
-      projectId,
-      graphId: openGraphId,
-      nodeId: decisionQueueNodeId,
-    }),
-    [decisionQueueNodeId, openGraphId, projectId],
-  );
-  const decisionLeave = useDecisionLeave({
-    scope: decisionScope,
-    onExecute: (intent) => executeLeaveIntentRef.current(intent),
-  });
-  const pendingViewFollowRef = React.useRef<Map<string, () => void>>(new Map());
-  const pendingUrlAdoptRef = React.useRef<Map<string, () => void>>(new Map());
-  React.useEffect(() => {
-    if (decisionLeave.state.kind === "idle") {
-      pendingViewFollowRef.current.clear();
-      pendingUrlAdoptRef.current.clear();
-    }
-  }, [decisionLeave.state.kind]);
-  const decisionLeaveStateRef = React.useRef(decisionLeave.state.kind);
-  React.useLayoutEffect(() => {
-    decisionLeaveStateRef.current = decisionLeave.state.kind;
-    guardStageUrlChangeRef.current = ({ nextView, proceed }) => {
-      if (decisionQueueNodeId === null || decisionLeave.unsavedCount <= 0) {
-        return false;
-      }
-      const targetQueueNodeId = decisionQueueNodeIdOf(nextView);
-      if (targetQueueNodeId === decisionQueueNodeId) return false;
-      if (decisionLeave.state.kind !== "idle") return true;
-      const key = createUuid();
-      pendingUrlAdoptRef.current.set(key, proceed);
-      decisionLeave.request({
-        kind: "adoptStageUrl",
-        requestId: key,
-        targetQueueNodeId,
-      });
-      return true;
-    };
-  }, [decisionLeave, decisionQueueNodeId]);
-  const guardViewFollow = React.useCallback(
-    (proceed: () => void) => {
-      if (decisionLeaveStateRef.current !== "idle") return;
-      const key = createUuid();
-      pendingViewFollowRef.current.set(key, proceed);
-      decisionLeave.request({ kind: "followView", sessionId: key });
-    },
-    [decisionLeave],
-  );
+  const stageActions = stageChrome.actions;
 
   // The project bar (§4 F1–F3).
   const canSwitchGraph = !running && !isDirty;
@@ -992,89 +782,27 @@ function WorkbenchBody({
     canSwitch: canSwitchGraph,
     selectedCall,
     callTrail,
-    addGraph: () => decisionLeave.request({ kind: "addGraph" }),
+    addGraph: () => stageActions.requestLeave({ kind: "addGraph" }),
     renameGraph: renameProjectGraph,
     duplicateGraph: (graphId) =>
-      decisionLeave.request({ kind: "duplicateGraph", graphId }),
+      stageActions.requestLeave({ kind: "duplicateGraph", graphId }),
     removeGraph: (graphId) => {
       if (graphId === openGraphId) {
-        decisionLeave.request({ kind: "deleteGraph", graphId });
+        stageActions.requestLeave({ kind: "deleteGraph", graphId });
         return;
       }
       removeProjectGraph(graphId);
     },
     // Another Graph takes the review off the Stage.
     openGraph: (graphId) =>
-      decisionLeave.request({ kind: "openGraph", graphId }),
+      stageActions.requestLeave({ kind: "openGraph", graphId }),
     openCall: (nodeId, calleeGraphId) =>
-      decisionLeave.request({ kind: "openCall", nodeId, calleeGraphId }),
-    backFromCall: () => decisionLeave.request({ kind: "backFromCall" }),
-  });
-  const projectSyncStatus = syncStatus({
-    draft: projectId === null,
-    saving,
-    viewer: projectId !== null && !canEditProject,
-    roomStatus: projectRoom.status,
-    pendingCount: projectRoom.pendingCommandCount,
-    hasPending: projectRoom.hasPendingCommands,
-    unsavedDecisions: decisionLeave.unsavedCount,
+      stageActions.requestLeave({ kind: "openCall", nodeId, calleeGraphId }),
+    backFromCall: () => stageActions.requestLeave({ kind: "backFromCall" }),
   });
   const navigateAway = React.useCallback(
-    (href: string) => decisionLeave.request({ kind: "navigate", href }),
-    [decisionLeave],
-  );
-
-  const openReviewNow = React.useCallback(
-    (
-      nodeId: string,
-      port: string,
-      options: {
-        filter?: ReviewFilter;
-        edit?: boolean;
-        index?: number;
-        /** `previous` or a history entry: open in Compare (§7.6). */
-        compare?: string;
-        /** A history entry, shown read-only (Runs' Open output). */
-        history?: string;
-      } = {},
-    ) => {
-      setReviewFilter(options.filter ?? "all");
-      setReviewEdit(options.edit ?? false);
-      setEmptyReviewGraph(null);
-      openSequenceReview({
-        nodeId,
-        port,
-        itemIndex: options.index ?? 0,
-        compare: options.history ? null : (options.compare ?? null),
-        history: options.history ?? null,
-      });
-    },
-    [openSequenceReview],
-  );
-  const openReviewAt = React.useCallback(
-    (
-      nodeId: string,
-      port: string,
-      options: {
-        filter?: ReviewFilter;
-        edit?: boolean;
-        index?: number;
-        compare?: string;
-        history?: string;
-      } = {},
-    ) => {
-      decisionLeave.request({
-        kind: "openReview",
-        nodeId,
-        port,
-        filter: options.filter,
-        edit: options.edit,
-        index: options.index,
-        compare: options.compare,
-        history: options.history,
-      });
-    },
-    [decisionLeave],
+    (href: string) => stageActions.requestLeave({ kind: "navigate", href }),
+    [stageActions],
   );
   const isDecisionStep = React.useCallback(
     (nodeId: string) =>
@@ -1085,112 +813,7 @@ function WorkbenchBody({
       ),
     [nodes],
   );
-  const openStageDecisionQueue = stageSession.openDecisionQueue;
-  const openDecisionQueueNow = React.useCallback(
-    (nodeId: string) => {
-      setEmptyReviewGraph(null);
-      openStageDecisionQueue(
-        nodeId,
-        findCompanionMapSourceForDecisionNode({
-          nodeId,
-          nodes,
-          edges,
-          viewers: artifactViewers.nodes,
-          viewerEdges: artifactViewers.edges,
-          registry: registry
-            ? { artifact_types: registry.artifact_types }
-            : null,
-        }),
-      );
-    },
-    [
-      artifactViewers.edges,
-      artifactViewers.nodes,
-      edges,
-      nodes,
-      openStageDecisionQueue,
-      registry,
-    ],
-  );
-  const openDecisionQueue = React.useCallback(
-    (nodeId: string) => {
-      decisionLeave.request({ kind: "openDecisionQueue", nodeId });
-    },
-    [decisionLeave],
-  );
-  const openReviewFromCard = React.useCallback(
-    (stepId: string, output: { readonly port: string }) => {
-      if (isDecisionStep(stepId)) {
-        openDecisionQueue(stepId);
-        return true;
-      }
-      if (!isReviewable(stepId, output.port)) return false;
-      openReviewAt(stepId, output.port);
-      return true;
-    },
-    [isDecisionStep, isReviewable, openDecisionQueue, openReviewAt],
-  );
-  const openReviewToEdit = React.useCallback(
-    (stepId: string, port: string, index: number) => {
-      if (!isReviewable(stepId, port)) return false;
-      openReviewAt(stepId, port, { edit: true, index });
-      return true;
-    },
-    [isReviewable, openReviewAt],
-  );
-
-  const closeReview = React.useCallback(() => {
-    setEmptyReviewGraph(null);
-    closeStage();
-  }, [closeStage]);
-  /** Closes the Stage, asking first while review decisions are unsaved. */
-  const leaveReview = React.useCallback(() => {
-    decisionLeave.request({ kind: "closeStage" });
-  }, [decisionLeave]);
-  const openInStage = React.useCallback(
-    (ids: readonly string[]) => {
-      const sources: PaneSource[] = ids.map((id) =>
-        knownNodeIds.has(id)
-          ? { kind: "node", nodeId: id }
-          : { kind: "card", cardId: id },
-      );
-      decisionLeave.request({ kind: "openSources", sources });
-    },
-    [decisionLeave, knownNodeIds],
-  );
-  const reviewOutputTitle = reviewTarget
-    ? (nodes
-        .find((node) => node.id === reviewTarget.nodeId)
-        ?.data.spec.outputs.find((port) => port.name === reviewTarget.port)
-        ?.title ?? reviewTarget.port)
-    : null;
   const graphTitleName = graphMenu.openGraph?.name ?? t("graph.main");
-  React.useEffect(() => {
-    const previous = document.title;
-    // In Review: "Review · {output} · {Project} — Grafy" (§2.3).
-    const title = reviewOutputTitle
-      ? t("review.title", { output: reviewOutputTitle, project: projectName })
-      : t("app.title.project", {
-          project: projectName,
-          graph: graphTitleName,
-        });
-    const apply = () => {
-      if (document.title !== title) document.title = title;
-    };
-    apply();
-    // The router writes the route's metadata title on every navigation,
-    // including the `?graph=` replace after a save; keep ours on top.
-    const observer = new MutationObserver(apply);
-    observer.observe(document.head, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-    });
-    return () => {
-      observer.disconnect();
-      document.title = previous;
-    };
-  }, [graphTitleName, projectName, reviewOutputTitle]);
 
   const canvas = useCanvasController({
     workspaceId,
@@ -1244,9 +867,9 @@ function WorkbenchBody({
     look: cellLook,
     routing: cellRouting,
     updateConfig,
-    openReview: openReviewFromCard,
-    openReviewToEdit: openReviewToEdit,
-    onOpenInStage: openInStage,
+    openReview: stageActions.openOutputInReview,
+    openReviewToEdit: stageActions.openOutputToEditInReview,
+    onOpenInStage: stageActions.openInStage,
   });
   const {
     addAnnotation,
@@ -1258,32 +881,6 @@ function WorkbenchBody({
   } = canvas;
 
   const presenceCards = cellScene?.graph.cards ?? NO_CARDS;
-  const canvasPresence = usePresenceFollow({
-    store: projectRoom.presenceStore,
-    openGraphId,
-    camera: cellCanvasHandle,
-    canvasRef: canvasSectionRef,
-    cards: presenceCards,
-    openGraph: graphMenu.switchTo,
-    visible: !stageOpen,
-  });
-  // A participant's `view_session` pointer is followed through the Stage:
-  // the saved View opens, panes track the session, and Take over keeps the
-  // last snapshot local when the follow ends.
-  const viewFollow = useViewFollow({
-    workspaceId,
-    projectId,
-    graphId: openGraphId,
-    graphReady: documentLoaded,
-    canvas: canvasPresence,
-    stage: stageSession,
-    views: savedViews,
-    switchGraph: openGraphDirect,
-    guard: guardViewFollow,
-    notify: showToast,
-    closeEmpty: () => setEmptyReviewOpen(false),
-  });
-  const presence = viewFollow.presence;
 
   rememberCanvasCards(
     cellScene
@@ -1565,10 +1162,10 @@ function WorkbenchBody({
     openAddKey,
     pickEngineFor,
     runSteps: (ids) => runWorkflow("selected", ids),
-    openLarge: (nodeId) => openInStage([nodeId]),
+    openLarge: (nodeId) => stageActions.openInStage([nodeId]),
     showRuns: () => panel.openView("runs"),
     openCall: (nodeId, calleeGraphId) =>
-      decisionLeave.request({ kind: "openCall", nodeId, calleeGraphId }),
+      stageActions.requestLeave({ kind: "openCall", nodeId, calleeGraphId }),
     placeOutput: (nodeId, port) =>
       cardProps?.onOutputPortClick?.(nodeId, {
         port,
@@ -1580,17 +1177,17 @@ function WorkbenchBody({
       }),
     canReview: isReviewable,
     canReviewDecisions: isDecisionStep,
-    reviewDecisions: openDecisionQueue,
+    reviewDecisions: stageActions.openDecisionQueue,
     reviewOutput: (nodeId, port, options) => {
       if (isDecisionStep(nodeId)) {
-        openDecisionQueue(nodeId);
+        stageActions.openDecisionQueue(nodeId);
         return;
       }
       const output = port
         ? { nodeId, port }
         : reviewOutputs.find((candidate) => candidate.nodeId === nodeId);
       if (!output || !isReviewable(output.nodeId, output.port)) return;
-      openReviewAt(output.nodeId, output.port, {
+      stageActions.openReviewAt(output.nodeId, output.port, {
         filter: options?.failed ? "failed" : "all",
       });
     },
@@ -1623,7 +1220,7 @@ function WorkbenchBody({
     showStep,
     openGraph: openGraphDirect,
     requestCrossGraphUse: (use) =>
-      decisionLeave.request({
+      stageActions.requestLeave({
         kind: "showFileUse",
         graphId: use.graphId,
         cardId: use.cardId ?? null,
@@ -1656,34 +1253,6 @@ function WorkbenchBody({
     );
   })();
 
-  // The View switch: the last stage, else a reviewable output, else a card
-  // or a step, else the empty review.
-  const openStageDefault = () => {
-    if (stageSession.reopenLast()) {
-      setEmptyReviewGraph(null);
-      return;
-    }
-    const entry = resolveDefaultStageEntry({
-      reviewOutputs,
-      lastReviewed: openGraphId
-        ? (lastReviewedRef.current.get(openGraphId) ?? null)
-        : null,
-      hasStoredResult: (id) =>
-        Boolean(nodeInstanceStates[id]?.last_result_fingerprint),
-      viewers: artifactViewers.nodes,
-      nodes,
-    });
-    if (entry.kind === "sequence-review") {
-      openReviewAt(entry.nodeId, entry.port);
-      return;
-    }
-    if (entry.kind === "single") {
-      setEmptyReviewGraph(null);
-      stageSession.openSingle(entry.source);
-      return;
-    }
-    setEmptyReviewOpen(true);
-  };
   const selectionReviewTarget = resolveSelectionReviewTarget({
     selectedNodeIds,
     isDecisionStep,
@@ -1693,14 +1262,18 @@ function WorkbenchBody({
   });
 
   const commandHandlers: CommandHandlers = {
-    "mode.review": () => (stageOpen ? leaveReview() : openStageDefault()),
+    "mode.review": () =>
+      stageOpen ? stageActions.leaveReview() : stageActions.openStageDefault(),
     "canvas.review": () => {
       if (!selectionReviewTarget) return;
       if (selectionReviewTarget.kind === "decision-queue") {
-        openDecisionQueue(selectionReviewTarget.nodeId);
+        stageActions.openDecisionQueue(selectionReviewTarget.nodeId);
         return;
       }
-      openReviewAt(selectionReviewTarget.nodeId, selectionReviewTarget.port);
+      stageActions.openReviewAt(
+        selectionReviewTarget.nodeId,
+        selectionReviewTarget.port,
+      );
     },
     "canvas.addStep": ({ at }) => {
       setLabPanelOpen(false);
@@ -1785,7 +1358,8 @@ function WorkbenchBody({
     "step.addKey": () => {
       if (heldEngineMissingKey) openAddKey(heldEngineMissingKey);
     },
-    "canvas.openLarge": () => openInStage(selectedNodeIds.slice(0, 2)),
+    "canvas.openLarge": () =>
+      stageActions.openInStage(selectedNodeIds.slice(0, 2)),
     "canvas.connect": () => {
       if (onlySelectedCardId)
         cellCanvasHandle?.openPortChooser(onlySelectedCardId);
@@ -1826,14 +1400,14 @@ function WorkbenchBody({
     "canvas.clearSelection": () => canvasSelection.selectOnly({}),
     "graph.openCall": () => {
       if (selectedCall) {
-        decisionLeave.request({
+        stageActions.requestLeave({
           kind: "openCall",
           nodeId: selectedCall.nodeId,
           calleeGraphId: selectedCall.calleeGraphId,
         });
       }
     },
-    "graph.back": () => decisionLeave.request({ kind: "backFromCall" }),
+    "graph.back": () => stageActions.requestLeave({ kind: "backFromCall" }),
     "graph.switch": () => graphMenu.setOpen(true),
     "app.help.shortcuts": () => setShortcutsOpen(true),
     "app.settings": () => settingsRoute.toggle(),
@@ -1846,97 +1420,6 @@ function WorkbenchBody({
     [nodes],
   );
   const { session: authSession, logout } = useAuthSession();
-  const reviewView = useReviewSession({
-    workspaceId,
-    projectId,
-    graphId: openGraphId,
-    target: reviewTarget,
-    setIndex: setReviewIndex,
-    setCompare: setReviewCompare,
-    currentUserId: authSession.user_id ?? null,
-    close: closeReview,
-    openOutput: (output) => openReviewAt(output.nodeId, output.port),
-    nodes,
-    edges,
-    origins: authoredDocument.origins,
-    instanceStates: nodeInstanceStates,
-    statesLoaded:
-      projectRoom.status === "ready" ||
-      Object.keys(nodeInstanceStates).length > 0,
-    registry: registry ?? null,
-    refreshToken: projectRoom.instancesRevision,
-    initialFilter: reviewFilter,
-    runStep:
-      canStartRun && !running
-        ? (nodeId) => runWorkflow("selected", [nodeId])
-        : undefined,
-    runAll:
-      canStartRun && !running ? () => commands.run("run.outOfDate") : undefined,
-    showStep: (nodeId) => {
-      closeReview();
-      showStep(nodeId);
-    },
-    initialEdit: reviewEdit,
-    onInitialEditDone: () => setReviewEdit(false),
-    canCheck: canEditProject,
-    corrections: {
-      document: authoredDocument,
-      canEdit: canEditProject && localAuthoringEnabled,
-      offline:
-        projectRoom.status === "reconnecting" ||
-        projectRoom.status === "stopped",
-      apply: (commands) => commitAuthoringCommands([...commands]),
-      newStepBeside: canvas.newStepBeside,
-      onStepAdded: (nodeId) => {
-        reviewStepAddedRef.current = nodeId;
-      },
-      // The Run status names what the correction put out of date, so the
-      // notice only confirms the save; off the Stage it keeps its Run.
-      onSaved: (outOfDate) => {
-        savedFreshness.recordSaved(openGraphId, "corrections", outOfDate);
-        toastManager.add({
-          title: t("review.saved"),
-          type: "success",
-          data: {
-            channel: null,
-            kind: "success",
-            tone: noticeTone("success"),
-            actions:
-              canStartRun && !running && !stageOpen && outOfDate.length > 0
-                ? [
-                    {
-                      label: t("review.run"),
-                      onClick: () => commands.run("run.outOfDate"),
-                    },
-                  ]
-                : [],
-          },
-        });
-      },
-      onError: (message) =>
-        toastManager.add({ title: message, type: "error", priority: "high" }),
-    },
-  });
-  // Review never leaves a held card behind on the hidden canvas (§8.2); a
-  // Corrections step it added is held once the canvas shows again (S1).
-  const reviewStepAddedRef = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (stageOpen) {
-      canvasSelection.selectOnly({});
-      return;
-    }
-    const added = reviewStepAddedRef.current;
-    if (added) {
-      reviewStepAddedRef.current = null;
-      canvasSelection.selectOnly({ nodeIds: [added] });
-    }
-  }, [canvasSelection, stageOpen]);
-  const reviewEditing =
-    stageOpen &&
-    (reviewView.state.phase.kind === "editing" ||
-      reviewView.state.phase.kind === "saving" ||
-      reviewView.state.phase.kind === "confirmStep" ||
-      reviewView.state.phase.kind === "conflict");
 
   const commands = useWorkbenchCommands({
     context: {
@@ -2231,9 +1714,9 @@ function WorkbenchBody({
           historySteps,
           onShowStep: showStep,
           onOpenOutput: (nodeId, port, entryId) =>
-            openReviewAt(nodeId, port, { history: entryId }),
+            stageActions.openReviewAt(nodeId, port, { history: entryId }),
           onCompareWithNow: (nodeId, port, entryId) =>
-            openReviewAt(nodeId, port, { compare: entryId }),
+            stageActions.openReviewAt(nodeId, port, { compare: entryId }),
         },
       }}
     />
@@ -2333,19 +1816,12 @@ function WorkbenchBody({
           onResetZoom={() => cellCanvasHandle?.resetZoom()}
           onFitView={() => fitCanvasView(WORKBENCH_FIT_VIEW)}
         />
-        <PresenceCorner
-          presence={presence}
+        <CanvasPresenceCorner
+          stageChrome={stageChrome}
           openGraphId={openGraphId}
-          graphName={(graphId) =>
-            graphMenu.graphs.find((graph) => graph.id === graphId)?.name ?? null
-          }
-          nodeName={(nodeId) =>
-            presenceCards.find((card) => card.id === nodeId)?.title ?? null
-          }
-          viewTitle={(viewId) =>
-            savedViews.find((view) => view.id === viewId)?.title ?? null
-          }
-          switchBlocked={graphMenu.blockedReason}
+          graphMenu={graphMenu}
+          presenceCards={presenceCards}
+          savedViews={savedViews}
           compact={compact}
         />
       </CanvasHost>
@@ -2385,7 +1861,7 @@ function WorkbenchBody({
             : undefined
         }
         addOpen={addSheetOpen}
-        onReview={openStageDefault}
+        onReview={stageActions.openStageDefault}
         badgeState={{
           running,
           attention: stepsPanel.model.attention.length,
@@ -2464,7 +1940,7 @@ function WorkbenchBody({
                 label: t("steps.action.reviewDecisions"),
                 onClick: () => {
                   clearRunOutcome();
-                  openDecisionQueue(runDecisionTarget);
+                  stageActions.openDecisionQueue(runDecisionTarget);
                 },
               },
             ]
@@ -2474,7 +1950,10 @@ function WorkbenchBody({
                   label: t("notice.run.review"),
                   onClick: () => {
                     clearRunOutcome();
-                    openReviewAt(runReviewTarget.nodeId, runReviewTarget.port);
+                    stageActions.openReviewAt(
+                      runReviewTarget.nodeId,
+                      runReviewTarget.port,
+                    );
                   },
                 },
                 ...(runCanCompare
@@ -2483,7 +1962,7 @@ function WorkbenchBody({
                         label: t("notice.run.compare"),
                         onClick: () => {
                           clearRunOutcome();
-                          openReviewAt(
+                          stageActions.openReviewAt(
                             runReviewTarget.nodeId,
                             runReviewTarget.port,
                             { compare: COMPARE_PREVIOUS },
@@ -2662,835 +2141,62 @@ function WorkbenchBody({
       : []),
   ];
 
-  const stageOptions = React.useMemo(
-    () =>
-      stageSourceOptions({
-        graphId: openGraphId,
-        projectGraphs,
-        registry,
-        nodes,
-        edges,
-        viewers: artifactViewers.nodes,
-        origins: authoredDocument.origins,
-      }),
-    [
-      openGraphId,
-      projectGraphs,
-      registry,
-      nodes,
-      edges,
-      artifactViewers.nodes,
-      authoredDocument.origins,
-    ],
-  );
-  // Stable identities, because a pane remembers its live tool calls by them: a
-  // new function every render would re-match every Graph node on every room tick.
-  const { splitPane, setPaneSource } = stageSession;
-  const splitBeside = React.useCallback(
-    (paneId: string, source: PaneSource) => {
-      splitPane(paneId, "row", source);
-    },
-    [splitPane],
-  );
-  const adoptPaneArtifact = React.useCallback(
-    (paneId: string, ref: ArtifactRef, title?: string) => {
-      setPaneSource(paneId, { kind: "artifact", ref, title });
-    },
-    [setPaneSource],
-  );
-  // Brushing and linking across Stage panes through record lineage (ADR 0031).
-  // Sync modes live here, in the session, never in the graph document.
-  const stagePaneGraph = React.useMemo(
-    () => ({
-      nodes,
-      viewers: artifactViewers.nodes,
-      viewerEdges: artifactViewers.edges,
-    }),
-    [artifactViewers.edges, artifactViewers.nodes, nodes],
-  );
-  const stagePaneArtifactIdFor = React.useCallback(
-    (pane: { readonly source: PaneSource }): string | null =>
-      pane.source.kind === "decision-queue" &&
-      pane.source.nodeId === decisionQueueNodeId
-        ? (decisionQueueInputs.itemsArtifactRef?.artifact_id ?? null)
-        : resolveStagePaneArtifactId(pane.source, stagePaneGraph),
-    [
-      decisionQueueInputs.itemsArtifactRef?.artifact_id,
-      decisionQueueNodeId,
-      stagePaneGraph,
-    ],
-  );
-  const stageLineagePanes = React.useMemo(
-    () =>
-      stageView
-        ? Object.values(stageView.panes).map((pane) => ({
-            paneId: pane.id,
-            artifactId: stagePaneArtifactIdFor(pane),
-          }))
-        : [],
-    [stagePaneArtifactIdFor, stageView],
-  );
-  const stageGraphIds = React.useMemo(() => {
-    const ids = stageGraphArtifactIds(stagePaneGraph);
-    const itemsId = decisionQueueInputs.itemsArtifactRef?.artifact_id;
-    return itemsId && !ids.includes(itemsId) ? [...ids, itemsId] : ids;
-  }, [decisionQueueInputs.itemsArtifactRef?.artifact_id, stagePaneGraph]);
-  const stageLineage = useStageLineageLinks({
-    workspaceId,
-    openPanes: stageLineagePanes,
-    graphArtifactIds: stageGraphIds,
-  });
-  const { applySyncModes, paneModes } = stageLineage;
+  const commandsRef = React.useRef(commands);
+  const pickEngineForRef = React.useRef(pickEngineFor);
+  const revealCrossGraphUseRef = React.useRef(filesPanel.revealCrossGraphUse);
+  const switchGraphFromPresenceRef = React.useRef(graphMenu.switchTo);
   React.useLayoutEffect(() => {
-    applySyncModesRef.current = applySyncModes;
-  }, [applySyncModes]);
-  const selectionInteractionFor = React.useCallback(
-    (source: PaneSource, paneId?: string, artifactId?: string | null) => {
-      let manual: ArtifactViewerInteractionContext | undefined;
-      if (source.kind === "card") {
-        manual = selectionLinks.context.interactionFor(source.cardId);
-      } else if (source.kind === "output") {
-        const feed = artifactViewers.edges.find(
-          (edge) =>
-            edge.source === source.nodeId &&
-            edge.data?.sourcePortName === source.port,
-        );
-        if (feed) manual = selectionLinks.context.interactionFor(feed.target);
-      }
-      if (paneId === undefined) return manual;
-      return stageLineage.mergeInteraction(
-        paneId,
-        artifactId ?? resolveStagePaneArtifactId(source, stagePaneGraph),
-        manual,
-      );
+    commandsRef.current = commands;
+    pickEngineForRef.current = pickEngineFor;
+    revealCrossGraphUseRef.current = filesPanel.revealCrossGraphUse;
+    switchGraphFromPresenceRef.current = graphMenu.switchTo;
+  });
+
+  const switchGraphFromPresence = React.useCallback((graphId: string) => {
+    switchGraphFromPresenceRef.current(graphId);
+  }, []);
+
+  const selectCanvasNodes = React.useCallback(
+    (nodeIds: readonly string[]) => canvasSelection.selectOnly({ nodeIds }),
+    [canvasSelection],
+  );
+  const clearCanvasSelection = React.useCallback(
+    () => canvasSelection.selectOnly({}),
+    [canvasSelection],
+  );
+  const navigateGuarded = React.useCallback(
+    (href: string) => guardLeave(() => router.push(href)),
+    [guardLeave, router],
+  );
+  const runOutOfDate = React.useCallback(() => {
+    commandsRef.current.run("run.outOfDate");
+  }, []);
+  const pickEngineForStage = React.useCallback(
+    (nodeId: string, portName?: string) => {
+      pickEngineForRef.current(nodeId, portName);
     },
-    [
-      artifactViewers.edges,
-      selectionLinks.context,
-      stageLineage,
-      stagePaneGraph,
-    ],
-  );
-  // A Data flow tile highlights the open Stage pane under the pointer.
-  const [hoveredFlowPaneId, setHoveredFlowPaneId] = React.useState<
-    string | null
-  >(null);
-  const openFlowPaneId = React.useMemo(
-    () => openFlowPaneIdOf(stageView),
-    [stageView],
-  );
-  const openOrFocusFlowTile = React.useCallback(() => {
-    if (!stageView) return;
-    if (openFlowPaneId) {
-      stageSession.activatePane(openFlowPaneId);
-      return;
-    }
-    if (listLeafPaneIds(stageView.root).length < MAX_STAGE_PANES) {
-      stageSession.splitRoot("bottom", { kind: "flow" }, 0.68);
-      return;
-    }
-    stageSession.setPaneSource(stageView.activePaneId, { kind: "flow" });
-  }, [openFlowPaneId, stageSession, stageView]);
-  const stagePaneTitleById = React.useCallback(
-    (paneId: string): string => {
-      const pane = stageView?.panes[paneId];
-      return pane ? stagePaneTitle(pane, stagePaneGraph) : "another pane";
-    },
-    [stagePaneGraph, stageView],
-  );
-  const paneSyncFor = React.useCallback(
-    (paneId: string, source: PaneSource): PaneSync | null => {
-      if (
-        source.kind !== "card" &&
-        source.kind !== "output" &&
-        source.kind !== "artifact"
-      ) {
-        return null;
-      }
-      const incoming = stageLineage.incomingFor(
-        paneId,
-        resolveStagePaneArtifactId(source, stagePaneGraph),
-      );
-      const mode = stageLineage.syncModeFor(paneId);
-      const selection = stageLineage.activeSelection;
-      let provenanceSummary: string | null = null;
-      const driving = Boolean(
-        selection && paneId === stageLineage.activeSourcePaneId,
-      );
-      if (selection && driving) {
-        provenanceSummary = `Drives linked panes: ${selectionLineageBadge(selection)} selected`;
-      } else if (incoming?.status === "resolved") {
-        const verb = mode === "filter" ? "Filtered by" : "Follows";
-        const details = [incomingLineageBadge(incoming)];
-        if (typeof incoming.hops === "number") {
-          details.push(
-            `${incoming.hops} ${incoming.hops === 1 ? "hop" : "hops"}`,
-          );
-        }
-        provenanceSummary = `${verb} ${stagePaneTitleById(incoming.sourcePaneId)}: ${details.join(", ")}`;
-      } else if (incoming?.status === "artifact_only") {
-        provenanceSummary = `No record lineage from ${stagePaneTitleById(incoming.sourcePaneId)}`;
-      }
-      return {
-        mode,
-        onModeChange: (next) => stageLineage.setSyncMode(paneId, next),
-        receiving: incoming?.status === "resolved",
-        driving,
-        provenanceSummary,
-        onInspectFlow: openOrFocusFlowTile,
-      };
-    },
-    [openOrFocusFlowTile, stageLineage, stagePaneGraph, stagePaneTitleById],
-  );
-  const flowContext = React.useMemo<StageFlowPaneContext | undefined>(
-    () =>
-      stageView
-        ? {
-            view: stageView,
-            activeSourcePaneId: stageLineage.activeSourcePaneId,
-            activeSelection: stageLineage.activeSelection,
-            resolvedByArtifactId: stageLineage.resolvedByArtifactId,
-            paneTitle: stagePaneTitleById,
-            paneArtifactId: stagePaneArtifactIdFor,
-            onActivatePane: stageSession.activatePane,
-            onClearSelection: stageLineage.clearSelection,
-            onOpenCanvas: () => leaveReview(),
-            onHoverPane: setHoveredFlowPaneId,
-          }
-        : undefined,
-    [
-      leaveReview,
-      stageLineage.activeSelection,
-      stageLineage.activeSourcePaneId,
-      stageLineage.clearSelection,
-      stageLineage.resolvedByArtifactId,
-      stagePaneArtifactIdFor,
-      stagePaneTitleById,
-      stageSession.activatePane,
-      stageView,
-    ],
-  );
-  const openMapPanes = React.useMemo(() => {
-    if (!stageView) return [];
-    const artifactTypes = registry?.artifact_types ?? [];
-    return Object.values(stageView.panes).filter((pane) =>
-      isMapPaneSource(pane.source, {
-        nodes,
-        viewers: artifactViewers.nodes,
-        viewerEdges: artifactViewers.edges,
-        artifactTypes,
-      }),
-    );
-  }, [
-    artifactViewers.edges,
-    artifactViewers.nodes,
-    nodes,
-    registry?.artifact_types,
-    stageView,
-  ]);
-  const openMapPaneInStage = openMapPanes[0]?.source ?? null;
-  const setStagePaneSourceNow = React.useCallback(
-    (paneId: string, source: PaneSource) => {
-      if (
-        source.kind === "decision-queue" &&
-        stageView &&
-        Object.keys(stageView.panes).length === 1 &&
-        !openMapPaneInStage
-      ) {
-        openDecisionQueueNow(source.nodeId);
-        return;
-      }
-      setPaneSource(paneId, source);
-    },
-    [openDecisionQueueNow, openMapPaneInStage, setPaneSource, stageView],
-  );
-  const setStagePaneSource = React.useCallback(
-    (paneId: string, source: PaneSource) => {
-      const simulatedView =
-        stageView && stageView.panes[paneId]
-          ? {
-              ...stageView,
-              panes: {
-                ...stageView.panes,
-                [paneId]: { ...stageView.panes[paneId], source },
-              },
-            }
-          : null;
-      const keepsDecisionQueue =
-        decisionQueueNodeId !== null &&
-        decisionQueueNodeIdOf(simulatedView) === decisionQueueNodeId;
-      decisionLeave.request({
-        kind: "replacePane",
-        paneId,
-        source,
-        isDecisionPane:
-          decisionQueueNodeId !== null &&
-          stageView?.panes[paneId]?.source.kind === "decision-queue",
-        keepsDecisionQueue,
-      });
-    },
-    [decisionLeave, decisionQueueNodeId, stageView],
-  );
-  const clearEmptyReview = React.useCallback(
-    () => setEmptyReviewGraph(null),
     [],
   );
-  const { startTableReview } = useStartTableReview({
-    workspaceId,
-    projectId,
-    openGraphId,
-    canEditProject,
-    localAuthoringEnabled,
-    nodes,
-    edges,
-    artifactViewers,
-    registry: registry ?? null,
-    openMapPaneInStage,
-    newStepBeside: canvas.newStepBeside,
-    applyAuthoringCommands,
-    toastManager,
-    openStageDecisionQueue,
-    clearEmptyReview,
-  });
-  const { secretStatusesRevision, secretStatusesByGraph } =
-    useLiveToolCredentials({
-      workspaceId,
-      projectId,
-      graphId: openGraphId,
-      projectGraphs,
-      registry: registry ?? null,
-      credentials,
-      nodeSecretStatuses,
-      active: !!decisionQueueNodeId,
-      sequence: projectRoom.head?.collaboration_sequence,
-    });
-  // Review's Look up places: the GeoNames and SGKP catalog entries, the
-  // accounts a new GeoNames Graph can bind, and the Graph it adds beside the
-  // one under review.
-  const geonamesSpec = React.useMemo(
-    () => registry?.nodes.find(isGeoNamesLookupSpec) ?? null,
-    [registry],
-  );
-  const sgkpSpec = React.useMemo(
-    () => registry?.nodes.find(isSgkpLookupSpec) ?? null,
-    [registry],
-  );
-  const placeLookupDefaults = React.useMemo(
-    () =>
-      geoNamesDeploymentDefaults(
-        projectGraphs ?? NO_GRAPHS,
-        secretStatusesByGraph,
-      ),
-    [projectGraphs, secretStatusesByGraph],
-  );
-  const provisionPlaceLookupGraph = usePlaceLookupProvisioning({
-    workspaceId,
-    projectId,
-    graphs: projectGraphs ?? NO_GRAPHS,
-    geonamesSpec,
-    sgkpSpec,
-    submitRoomBatch,
-    refreshSavedGraphs,
-    onBindingFailed: setRunError,
-  });
-  const stagePaneData: StagePaneData = {
-    projectGraphs,
-    secretStatusesRevision,
-    secretStatusesByGraph,
-    onUpdateLiveToolSource: stageSession.patchLiveToolSource,
-    workspaceId,
-    projectId,
-    graphId: openGraphId,
-    refreshToken: projectRoom.instancesRevision,
-    artifactTypes: registry?.artifact_types ?? [],
-    registry: registry ?? null,
-    viewers: artifactViewers.nodes,
-    viewerEdges: artifactViewers.edges,
-    nodes,
-    edges,
-    origins: authoredDocument.origins,
-    instanceStates: nodeInstanceStates,
-    surfaces: cellScene?.surfaceById ?? NO_SURFACES,
-    canEdit: canEditProject && localAuthoringEnabled,
-    canStartRun: canStartRun && !running,
-    onConfigChange: updateConfig,
-    onConfigPatch: updateConfigPatch,
-    onRunNode: (nodeId) => {
-      void runWorkflow("selected", [nodeId]);
+  const revealCrossGraphFileUse = React.useCallback(
+    (use: {
+      readonly graphId: string;
+      readonly cardId: string | null;
+      readonly nodeId: string | null;
+    }) => {
+      revealCrossGraphUseRef.current(use);
     },
-    onCancelRun: () => {
-      void cancelCurrentRun();
-    },
-    onShowOnCanvas: (nodeId) => {
-      decisionLeave.request({ kind: "showStep", nodeId });
-    },
-    onOpenDecisionQueue: openDecisionQueue,
-    onStartTableReview: startTableReview,
-    selectionInteractionFor,
-    paneSyncFor,
-    onSplitBeside: splitBeside,
-    onAdoptPaneArtifact: adoptPaneArtifact,
-    onPickServiceEngine: pickEngineFor,
-    progressFor: (nodeId) => {
-      const items = itemsOf(nodeId);
-      return items ? { current: items.done, total: items.total } : null;
-    },
-    stagePanes: stageView?.panes,
-    flowContext,
-    onSetPaneColumns: stageSession.setPaneColumns,
-    staleReasonFor: (nodeId) =>
-      staleReasonText(staleReason(runStates[nodeId], savedStale.get(nodeId))),
-  };
-  // The queue runs a place-name lookup of its own, and picks the pane to open
-  // the answer in itself, so it takes the Graph without a pane callback.
-  const liveToolGraph: PaneLiveToolGraph = React.useMemo(
-    () => ({
-      projectGraphs,
-      secretStatusesRevision,
-      secretStatusesByGraph,
-      projectId,
-      graphId: openGraphId,
-      nodes,
-      edges,
-      registry: registry ?? null,
-      canStartRun: canStartRun && !running,
-    }),
-    [
-      canStartRun,
-      edges,
-      nodes,
-      openGraphId,
-      projectId,
-      registry,
-      running,
-      projectGraphs,
-      secretStatusesRevision,
-      secretStatusesByGraph,
-    ],
+    [],
   );
-  const openSources = stageView
-    ? Object.values(stageView.panes).map((pane) => pane.source)
-    : [];
-  // The queue is its own coordinator, so it takes the same slot Review holds
-  // and keeps the Stage's split, maximize and close under it.
-  const decisionQueueNode = decisionQueueNodeId
-    ? nodes.find((node) => node.id === decisionQueueNodeId)
-    : undefined;
-  const decisionQueueCompanionMap = React.useMemo(() => {
-    if (!decisionQueueNodeId) return null;
-    return findCompanionMapSourceForDecisionNode({
-      nodeId: decisionQueueNodeId,
-      nodes,
-      edges,
-      viewers: artifactViewers.nodes,
-      viewerEdges: artifactViewers.edges,
-      registry: registry ? { artifact_types: registry.artifact_types } : null,
-    });
-  }, [
-    artifactViewers.edges,
-    artifactViewers.nodes,
-    decisionQueueNodeId,
-    edges,
-    nodes,
-    registry,
-  ]);
-  const decisionDownstream = React.useMemo(() => {
-    if (!decisionQueueNodeId) return null;
-    return cheapDownstreamTargets(
-      decisionQueueNodeId,
-      nodes.map((node) => ({
-        id: node.id,
-        hasRequiredServiceInput: isExpensiveStep(node.data.spec.inputs),
-        hasHttpEgress: node.data.spec.has_http_egress !== false,
-        callsGraph: isProjectGraphCallSpec(node.data.spec),
-      })),
-      edges.map((edge) => ({
-        source: edge.source,
-        target: edge.target,
-        enabled: edge.data?.enabled,
-      })),
-    );
-  }, [decisionQueueNodeId, edges, nodes]);
-  const decisionDownstreamTargets = React.useMemo(
-    () => decisionDownstream?.leafTargetIds ?? [],
-    [decisionDownstream],
+  const openCredentialSettings = React.useCallback(
+    () => settingsRoute.open("keys"),
+    [settingsRoute],
   );
-  const openGraphIdRef = React.useRef(openGraphId);
-  React.useLayoutEffect(() => {
-    openGraphIdRef.current = openGraphId;
-  });
-  const commitDecisionCommands = React.useCallback(
-    (commands: Parameters<typeof commitAuthoringCommands>[0]) => {
-      if (openGraphIdRef.current !== openGraphId) {
-        return Promise.reject(
-          new Error("Graph changed before decisions could be saved."),
-        );
-      }
-      return commitAuthoringCommands(commands);
-    },
-    [commitAuthoringCommands, openGraphId],
-  );
-  const decisionRefresh = useDecisionRefresh({
-    projectId,
-    graphId: openGraphId,
-    activeQueueNodeId: decisionQueueNodeId,
-    head: projectRoom.head,
-    localDecisionsArtifactId:
-      decisionQueueInputs.decisionsOrigin?.artifactRef?.artifact_id ?? null,
-    hasPendingCommands: projectRoom.hasPendingCommands,
-    canRunSavedGraph,
-    running,
-    downstreamAllCheap: Boolean(decisionDownstream?.allCheap),
-    downstreamTargets: decisionDownstreamTargets,
-    runSelected: (nodeIds) => runWorkflow("selected", [...nodeIds]),
-  });
-  const decisionQueuePaneId = React.useMemo(() => {
-    if (!stageView || !decisionQueueNodeId) return null;
-    return (
-      Object.values(stageView.panes).find(
-        (pane) =>
-          pane.source.kind === "decision-queue" &&
-          pane.source.nodeId === decisionQueueNodeId,
-      )?.id ?? null
-    );
-  }, [decisionQueueNodeId, stageView]);
-  const decisionIncomingLineage =
-    decisionQueuePaneId && decisionQueueInputs.itemsArtifactRef
-      ? stageLineage.incomingFor(
-          decisionQueuePaneId,
-          decisionQueueInputs.itemsArtifactRef.artifact_id,
-        )
-      : null;
-  const decisionIncomingRowIndex =
-    decisionIncomingLineage?.status === "resolved"
-      ? (decisionIncomingLineage.rowIndices[0] ?? null)
-      : null;
-  const decisionIncomingKey =
-    decisionIncomingLineage?.status === "resolved" &&
-    decisionIncomingRowIndex !== null
-      ? `${decisionIncomingLineage.sourcePaneId}\u0000${decisionIncomingLineage.rowIndices.join(",")}`
-      : null;
-  const highlightedFlowPaneId = openFlowPaneId ? hoveredFlowPaneId : null;
-  const stageReview =
-    stageView && decisionQueueNodeId && decisionQueueNode ? (
-      <StagePaneProvider value={stagePaneData}>
-        <DecisionQueueBridge
-          stageView={stageView}
-          compact={compact}
-          workspaceId={workspaceId}
-          projectId={projectId}
-          graphId={openGraphId}
-          nodeId={decisionQueueNodeId}
-          nodeTitle={decisionQueueNode.data.spec.title}
-          nodeConfig={decisionQueueNode.data.config}
-          itemsArtifactRef={decisionQueueInputs.itemsArtifactRef}
-          candidatesArtifactRef={decisionQueueInputs.candidatesArtifactRef}
-          decisionsOrigin={decisionQueueInputs.decisionsOrigin}
-          canEdit={canEditProject && localAuthoringEnabled}
-          actorName={sessionDisplayName(authSession)}
-          commitCommands={commitDecisionCommands}
-          options={stageOptions}
-          onBack={leaveReview}
-          onShowOnCanvas={() =>
-            decisionLeave.request({
-              kind: "showStep",
-              nodeId: decisionQueueNodeId,
-            })
-          }
-          onOpenNodeSettings={() => openInStage([decisionQueueNodeId])}
-          onPickKeyColumn={(columnId) =>
-            updateConfigPatch(decisionQueueNodeId, { key_column: columnId })
-          }
-          canAutoUpdateDownstream={Boolean(
-            canStartRun && !running && decisionDownstream?.allCheap,
-          )}
-          onSaved={(artifactRef, commit) => {
-            const savedGraphId =
-              commit?.kind === "confirmed"
-                ? commit.graphId
-                : commit?.kind === "local"
-                  ? (commit.graphId ?? openGraphId)
-                  : openGraphId;
-            savedFreshness.recordSaved(
-              savedGraphId,
-              "decisions",
-              decisionDownstream?.closureIds ?? [decisionQueueNodeId],
-            );
-            if (decisionDownstream?.allCheap && canStartRun) {
-              decisionRefresh.onCommitConfirmed({
-                projectId,
-                nodeId: decisionQueueNodeId,
-                artifactId: artifactRef.artifact_id,
-                targets: decisionDownstream.leafTargetIds,
-                commit,
-              });
-            }
-          }}
-          companionMapSource={decisionQueueCompanionMap}
-          hasOpenMapPane={openMapPaneInStage !== null}
-          liveGraph={liveToolGraph}
-          mapPaneIds={openMapPanes.map((pane) => pane.id)}
-          onUpdateLiveToolSource={stageSession.patchLiveToolSource}
-          onPublishLineageSelection={stageLineage.publishSelection}
-          incomingLineageRowIndex={decisionIncomingRowIndex}
-          incomingLineageKey={decisionIncomingKey}
-          onReopenInspection={viewFollow.restoreContext}
-          onUnsavedCountChange={decisionLeave.reportUnsavedCount}
-          onToggleMaximize={stageSession.toggleMaximize}
-          onActivatePane={stageSession.activatePane}
-          onResizeSplit={stageSession.setSplitRatio}
-          onSplitPane={stageSession.splitPane}
-          onSplitRoot={stageSession.splitRoot}
-          onSetPaneColumns={stageSession.setPaneColumns}
-          onClosePane={(paneId) =>
-            decisionLeave.request({
-              kind: "closePane",
-              paneId,
-              isDecisionPane: paneId === decisionQueuePaneId,
-            })
-          }
-          onSetSource={setStagePaneSource}
-          highlightedPaneId={highlightedFlowPaneId}
-          onMovePane={stageSession.movePane}
-          workspaceCredentials={credentials}
-          deploymentDefaults={placeLookupDefaults}
-          canEditProject={canEditProject && canSubmitRoomCommands}
-          openMapPaneOptions={openMapPanes.map((pane) => ({
-            id: pane.id,
-            title: stagePaneTitleById(pane.id),
-          }))}
-          geonamesSpec={geonamesSpec}
-          sgkpSpec={sgkpSpec}
-          onProvisionPlaceLookupGraph={
-            projectId ? provisionPlaceLookupGraph : undefined
-          }
-          onOpenGraphInCanvas={(graphId) =>
-            decisionLeave.request({ kind: "openGraphInCanvas", graphId })
-          }
-          onOpenCredentialSettings={() => settingsRoute.open("keys")}
-        />
-      </StagePaneProvider>
-    ) : reviewCoordinator && stageView ? (
-      <StagePaneProvider value={stagePaneData}>
-        <SequenceReviewBridge
-          reviewView={reviewView}
-          stageView={stageView}
-          compact={compact}
-          options={stageOptions}
-          onBack={closeReview}
-          onToggleMaximize={stageSession.toggleMaximize}
-          onActivatePane={stageSession.activatePane}
-          onResizeSplit={stageSession.setSplitRatio}
-          onSplitPane={stageSession.splitPane}
-          onClosePane={stageSession.closePane}
-          onSetSource={setStagePaneSource}
-          highlightedPaneId={highlightedFlowPaneId}
-          onMovePane={stageSession.movePane}
-        />
-      </StagePaneProvider>
-    ) : stageView ? (
-      <StagePaneProvider value={stagePaneData}>
-        <StageHost
-          view={stageView}
-          compact={compact}
-          highlightedPaneId={highlightedFlowPaneId}
-          onMovePane={stageSession.movePane}
-          onCloseStage={closeReview}
-          onToggleMaximize={stageSession.toggleMaximize}
-          onActivatePane={stageSession.activatePane}
-          onResizeSplit={stageSession.setSplitRatio}
-          paneLabel={(pane, index) =>
-            pane.source.kind === "chooser"
-              ? "Open in pane"
-              : (stageOptions.find((option) =>
-                  samePaneSource(option.source, pane.source),
-                )?.label ?? `Pane ${index + 1}`)
-          }
-          renderPane={(pane, meta) => (
-            <StagePaneHost
-              pane={pane}
-              meta={meta}
-              options={stageOptions}
-              openSources={openSources}
-              onSplit={stageSession.splitPane}
-              onClosePane={stageSession.closePane}
-              onToggleMaximize={stageSession.toggleMaximize}
-              onSetSource={setStagePaneSource}
-            />
-          )}
-        />
-      </StagePaneProvider>
-    ) : emptyReviewOpen ? (
-      <ReviewStageEmpty
-        view={reviewView}
-        compact={compact}
-        onBack={closeReview}
-      />
-    ) : null;
-
-  // Saved Named Views (`presentation.views`): shared through the presentation,
-  // so every write is one `commitArtifactViewers` the room hears.
-  const { openSavedView } = stageSession;
-  const {
-    activeSavedView,
-    activeViewDirty,
-    canEditViews,
-    savedViewTitles,
-    suggestedSaveTitle,
-    selectSavedView,
-    saveNewView,
-    updateActiveView,
-    resetActiveView,
-    renameView,
-    duplicateView,
-    duplicateViewNow,
-    deleteView,
-    deleteViewNow,
-    newBlankView,
-  } = useSavedViews({
-    stageView,
-    savedViews,
-    paneModes,
-    stageOptions,
-    canEditProject,
-    localAuthoringEnabled,
-    decisionQueueNodeId,
-    commitArtifactViewers,
-    session: stageSession,
-    clearEmptyReview,
-    requestLeave: decisionLeave.request,
-  });
-
-  React.useLayoutEffect(() => {
-    executeLeaveIntentRef.current = (intent: LeaveIntent) => {
-      switch (intent.kind) {
-        case "closeStage":
-          closeReview();
-          return;
-        case "openGraph":
-          openProjectGraph(intent.graphId);
-          return;
-        case "openGraphInCanvas":
-          closeReview();
-          openProjectGraph(intent.graphId);
-          return;
-        case "addGraph":
-          dismissStage();
-          addProjectGraph();
-          return;
-        case "duplicateGraph":
-          dismissStage();
-          duplicateProjectGraph(intent.graphId);
-          return;
-        case "deleteGraph":
-          dismissStage();
-          removeProjectGraph(intent.graphId);
-          return;
-        case "openCall":
-          openCall(intent.nodeId, intent.calleeGraphId);
-          return;
-        case "backFromCall":
-          backFromCall();
-          return;
-        case "navigate":
-          guardLeave(() => router.push(intent.href));
-          return;
-        case "showStep":
-          closeReview();
-          showStep(intent.nodeId);
-          return;
-        case "showFileUse":
-          filesPanel.revealCrossGraphUse({
-            graphId: intent.graphId,
-            cardId: intent.cardId ?? null,
-            nodeId: intent.nodeId ?? null,
-          });
-          return;
-        case "openSources":
-          setEmptyReviewGraph(null);
-          openCardsOrNodes(intent.sources);
-          return;
-        case "openReview":
-          openReviewNow(intent.nodeId, intent.port, {
-            filter: intent.filter,
-            edit: intent.edit,
-            index: intent.index,
-            compare: intent.compare,
-            history: intent.history,
-          });
-          return;
-        case "openDecisionQueue":
-          openDecisionQueueNow(intent.nodeId);
-          return;
-        case "openSavedView": {
-          const saved = savedViews.find((view) => view.id === intent.viewId);
-          if (saved) {
-            setEmptyReviewGraph(null);
-            openSavedView(saved);
-          }
-          return;
-        }
-        case "resetSavedView": {
-          const saved = savedViews.find((view) => view.id === intent.viewId);
-          if (saved) openSavedView(saved);
-          return;
-        }
-        case "deleteSavedView":
-          deleteViewNow(intent.viewId);
-          return;
-        case "duplicateSavedView":
-          duplicateViewNow(intent.viewId);
-          return;
-        case "openBlankView":
-          setEmptyReviewGraph(null);
-          stageSession.openSingle({ kind: "chooser" });
-          return;
-        case "closePane":
-          stageSession.closePane(intent.paneId);
-          return;
-        case "replacePane":
-          setStagePaneSourceNow(intent.paneId, intent.source);
-          return;
-        case "followView": {
-          const proceed = pendingViewFollowRef.current.get(intent.sessionId);
-          pendingViewFollowRef.current.delete(intent.sessionId);
-          proceed?.();
-          return;
-        }
-        case "adoptStageUrl": {
-          const proceed = pendingUrlAdoptRef.current.get(intent.requestId);
-          pendingUrlAdoptRef.current.delete(intent.requestId);
-          proceed?.();
-          return;
-        }
-        default: {
-          const unreachable: never = intent;
-          return unreachable;
-        }
-      }
-    };
-  });
-
-  // In a View, Run reads as what is out of date (#454), naming the open panes
-  // whose result it is first.
-  const freshnessPanes = stageFreshnessPanes(
-    stageView,
-    artifactViewers.edges,
-    stageOptions,
-  );
-  const freshness = stageOpen
-    ? runFreshness({
-        run: runFlow.model,
-        steps: runFlow.steps,
-        states: runStates,
-        expensive: expensiveSteps,
-        panes: freshnessPanes,
-        saved: savedStale,
-      })
-    : null;
 
   const projectBar = (
-    <ProjectBar
+    <WorkbenchProjectBar
+      stageChrome={stageChrome}
+      projectId={projectId}
+      openGraphId={openGraphId}
       homeHref={workspaceProjectsPath(workspaceSlug)}
       crumb={projectCrumb}
       projectName={projectName}
@@ -3500,85 +2206,28 @@ function WorkbenchBody({
       onExport={exportProject}
       projectActions={projectActions}
       graphMenu={graphMenu}
-      sync={projectSyncStatus}
-      // On the canvas its own corner shows who is here; Review covers that.
-      presenceStore={
-        projectId !== null && stageOpen ? projectRoom.presenceStore : null
-      }
-      // While the Stage is open, the bar carries the presence UI instead:
-      // the roster to follow or switch targets, and Take over when following
-      // a shared View session.
-      presenceBar={
-        projectId !== null && stageOpen
-          ? {
-              presence,
-              openGraphId,
-              graphName: (graphId) =>
-                graphMenu.graphs.find((graph) => graph.id === graphId)?.name ??
-                null,
-              nodeName: (nodeId) =>
-                presenceCards.find((card) => card.id === nodeId)?.title ?? null,
-              viewTitle: (viewId) =>
-                savedViews.find((view) => view.id === viewId)?.title ?? null,
-              switchBlocked: graphMenu.blockedReason,
-              onClearInspection:
-                viewFollow.observation && !viewFollow.observation.following
-                  ? viewFollow.clearInspection
-                  : null,
-              onTakeOver: viewFollow.observation?.following
-                ? presence.stop
-                : null,
-            }
-          : null
-      }
+      saving={saving}
+      canEditProject={canEditProject}
+      roomStatus={projectRoom.status}
+      pendingCommandCount={projectRoom.pendingCommandCount}
+      hasPendingCommands={projectRoom.hasPendingCommands}
+      presenceStore={projectRoom.presenceStore}
+      presenceCards={presenceCards}
+      savedViews={savedViews}
       onNavigate={navigateAway}
       compact={compact}
       projectSheetOpen={projectSheetOpen}
       onOpenProjectSheet={() =>
         openFromCompact(() => setProjectSheetOpen(true))
       }
-      modeSwitch={
-        compact ? null : (
-          <ViewBar
-            savedViews={savedViews}
-            activeSavedViewId={activeSavedView?.id ?? null}
-            stageOpen={stageOpen}
-            activeViewDirty={activeViewDirty}
-            canEdit={canEditViews}
-            canSaveCurrent={canSaveStageView(stageView)}
-            suggestedSaveTitle={suggestedSaveTitle}
-            onSelectCanvas={() => {
-              if (stageOpen) leaveReview();
-            }}
-            onSelectAdHocView={() => {
-              if (!stageOpen) openStageDefault();
-            }}
-            onSelectSavedView={selectSavedView}
-            onSaveNewView={saveNewView}
-            onUpdateActiveView={updateActiveView}
-            onResetActiveView={resetActiveView}
-            onRenameView={renameView}
-            onDuplicateView={duplicateView}
-            onDeleteView={deleteView}
-            onNewBlankView={newBlankView}
-          />
-        )
-      }
-      run={
-        <RunButton
-          model={runFlow.model}
-          freshness={freshness}
-          compact={compact}
-          commands={commands}
-          onRun={() => commands.run("run.outOfDate")}
-          onStop={() => commands.run("run.stop")}
-          onShowStep={showStep}
-          onShowRuns={() => togglePanelView("runs")}
-        />
-      }
-      progress={
-        compact ? null : <RunProgressLine progress={runFlow.model.progress} />
-      }
+      runModel={runFlow.model}
+      runSteps={runFlow.steps}
+      runStates={runStates}
+      expensiveSteps={expensiveSteps}
+      savedStale={savedStale}
+      commands={commands}
+      onShowStep={showStep}
+      onShowRuns={() => togglePanelView("runs")}
     />
   );
 
@@ -3600,14 +2249,78 @@ function WorkbenchBody({
       bottomBar={bottomBar}
       panel={panelHost}
       canvas={canvasRegion}
-      review={
-        stageReview ? (
-          <StageBoundary onClose={closeReview}>
-            <StageObservation.Provider value={viewFollow.observation}>
-              {stageReview}
-            </StageObservation.Provider>
-          </StageBoundary>
-        ) : null
+      stageHost={
+        <StageSessionOwner
+          store={stageChrome}
+          workspaceId={workspaceId}
+          projectId={projectId}
+          projectName={projectName}
+          graphTitleName={graphTitleName}
+          openGraphId={openGraphId}
+          documentLoaded={documentLoaded}
+          compact={compact}
+          projectRoom={projectRoom}
+          submitRoomBatch={submitRoomBatch}
+          refreshSavedGraphs={refreshSavedGraphs}
+          knownNodeIds={knownNodeIds}
+          knownCardIds={knownCardIds}
+          savedViews={savedViews}
+          nodes={nodes}
+          edges={edges}
+          authoredDocument={authoredDocument}
+          artifactViewers={artifactViewers}
+          commitArtifactViewers={commitArtifactViewers}
+          applyAuthoringCommands={applyAuthoringCommands}
+          commitAuthoringCommands={commitAuthoringCommands}
+          registry={registry}
+          nodeInstanceStates={nodeInstanceStates}
+          runStates={runStates}
+          savedStale={savedStale}
+          recordSavedFreshness={savedFreshness.recordSaved}
+          surfaces={cellScene?.surfaceById}
+          selectionInteractionForCard={selectionLinks.context.interactionFor}
+          camera={cellCanvasHandle}
+          canvasSectionRef={canvasSectionRef}
+          presenceCards={presenceCards}
+          switchGraphFromPresence={switchGraphFromPresence}
+          selectCanvasNodes={selectCanvasNodes}
+          clearCanvasSelection={clearCanvasSelection}
+          newStepBeside={canvas.newStepBeside}
+          reviewOutputs={reviewOutputs}
+          isReviewable={isReviewable}
+          isDecisionStep={isDecisionStep}
+          canEditProject={canEditProject}
+          canSubmitRoomCommands={canSubmitRoomCommands}
+          localAuthoringEnabled={localAuthoringEnabled}
+          canStartRun={canStartRun}
+          canRunSavedGraph={canRunSavedGraph}
+          running={running}
+          currentUserId={authSession.user_id ?? null}
+          actorName={sessionDisplayName(authSession)}
+          credentials={credentials}
+          nodeSecretStatuses={nodeSecretStatuses}
+          itemsOf={itemsOf}
+          updateConfig={updateConfig}
+          updateConfigPatch={updateConfigPatch}
+          pickEngineFor={pickEngineForStage}
+          runWorkflow={runWorkflow}
+          runOutOfDate={runOutOfDate}
+          cancelCurrentRun={cancelCurrentRun}
+          setRunError={setRunError}
+          showStep={showStep}
+          showToast={showToast}
+          toastManager={toastManager}
+          openGraphDirect={openGraphDirect}
+          openProjectGraph={openProjectGraph}
+          addProjectGraph={addProjectGraph}
+          duplicateProjectGraph={duplicateProjectGraph}
+          removeProjectGraph={removeProjectGraph}
+          openCall={openCall}
+          backFromCall={backFromCall}
+          navigateGuarded={navigateGuarded}
+          revealCrossGraphFileUse={revealCrossGraphFileUse}
+          openCredentialSettings={openCredentialSettings}
+        />
       }
     >
       <span
@@ -3758,29 +2471,6 @@ function WorkbenchBody({
           onClose={() => setManualCopyHref(null)}
         />
       </DialogBoundary>
-      <DialogBoundary
-        name="unsaved decisions confirmation"
-        open={decisionLeave.state.kind === "confirming"}
-        onClose={decisionLeave.cancel}
-      >
-        <ConfirmDialog
-          open={decisionLeave.state.kind === "confirming"}
-          title={t("project.leaveDecisions.title")}
-          message={t("project.leaveDecisions.message", {
-            count:
-              decisionLeave.state.kind === "confirming"
-                ? decisionLeave.state.count
-                : 0,
-          })}
-          confirmLabel={t("project.leaveDecisions.leave")}
-          cancelLabel={t("project.leave.stay")}
-          danger
-          onConfirm={decisionLeave.confirm}
-          onOpenChange={(open) => {
-            if (!open) decisionLeave.cancel();
-          }}
-        />
-      </DialogBoundary>
       {/* Separate from `useDecisionLeave`: guards unsaved local draft unload. */}
       <DialogBoundary
         name="leave confirmation"
@@ -3917,7 +2607,7 @@ function WorkbenchBody({
       />
     </WorkbenchLayout>
   );
-}
+});
 
 /**
  * On a phone, picking a card brings it into the band above the selection

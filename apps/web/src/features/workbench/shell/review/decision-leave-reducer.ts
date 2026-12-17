@@ -1,3 +1,4 @@
+import type { ArtifactRef } from "@/lib/api";
 import type { ExecEffect } from "@/lib/state/effect-reducer";
 
 import type { PaneSource } from "../stage/stage-types";
@@ -56,6 +57,11 @@ export type LeaveIntent =
       readonly history?: string;
     }
   | { readonly kind: "openDecisionQueue"; readonly nodeId: string }
+  | {
+      readonly kind: "startTableReview";
+      readonly source: PaneSource;
+      readonly artifact: ArtifactRef;
+    }
   | {
       readonly kind: "openSavedView";
       readonly viewId: string;
