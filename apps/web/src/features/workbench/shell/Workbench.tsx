@@ -15,12 +15,12 @@ import { workbenchStyles as s } from "./Workbench.styles";
 import { WorkbenchLayout, WorkbenchSkeleton } from "./layout/WorkbenchLayout";
 import { useWorkbenchPanel } from "./panels/panel-state";
 import { useKeepCanvasCentre } from "./layout/use-keep-canvas-centre";
+import { useRevealHeldCard } from "./layout/use-reveal-held-card";
 import {
   graphReviewableOutputs,
   reviewableSteps,
 } from "./review/useReviewSession";
 import { TABLE_APPLY_DECISIONS_OPERATOR_ID } from "./stage/stage-sources";
-import { resolveSelectionReviewTarget } from "./stage/stage-entry-model";
 import {
   selectReviewEditing,
   selectStageOpen,
@@ -35,7 +35,6 @@ import {
   WorkbenchActivityBar,
   WorkbenchBottomBar,
   WorkbenchCanvasMenus,
-  WorkbenchDialogHost,
   WorkbenchPanelHost,
   WorkbenchProjectBar,
 } from "./WorkbenchChrome";
@@ -43,98 +42,44 @@ import type { PanelView } from "./panels/panel-views";
 import { CanvasWorkspace } from "./canvas-host/CanvasWorkspace";
 import { useCanvasController } from "./canvas-host/useCanvasController";
 import { useCanvasScene } from "./canvas-host/useCanvasScene";
-import { AddFilesDialog } from "./dialogs/AddFilesDialog";
-import { canPickFolders, entriesFromFileList } from "./dialogs/dropped-files";
-import { UseInStepDialog } from "./dialogs/UseInStepDialog";
+import { canPickFolders } from "./dialogs/dropped-files";
 import { libraryItemRef, useFilesDialogs } from "./dialogs/use-files-dialogs";
-import { collectMenuEntry } from "./session/selection-model";
+import { WorkbenchDialogs } from "./dialogs/WorkbenchDialogs";
 import { useCanvasShellUi } from "./session/useCanvasShellUi";
 import { useSelectionModel } from "./session/useSelectionModel";
-import {
-  useWorkbenchSession,
-  type ActiveArtifactViewerActivity,
-} from "./session/useWorkbenchSession";
+import { useWorkbenchSession } from "./session/useWorkbenchSession";
 import { createNoticeManager, NoticeHost } from "./notices/NoticeHost";
-import { noticeKey, noticeToast } from "./notices/notice-model";
 import { useWorkbenchNotices } from "./notices/useWorkbenchNotices";
 import { RoomBanner, roomBannerShown } from "./notices/RoomBanner";
-import { ShortcutsDialog } from "./commands/ShortcutsDialog";
-import {
-  useWorkbenchCommands,
-  type CommandHandlers,
-} from "./commands/useWorkbenchCommands";
+import { useWorkbenchCommandHandlers } from "./commands/useWorkbenchCommandHandlers";
 import type { CanvasMenuRequest } from "./canvas-menu/canvas-menu-target";
 import { useCanvasMenuTrigger } from "./canvas-menu/useCanvasMenuTrigger";
-import { createUuid } from "@/features/workbench/authoring/uuid";
 import { useSharedViewLink } from "./useSharedViewLink";
 import { useRouter } from "next/navigation";
 import {
   sessionDisplayName,
   sessionInitials,
-  useWorkspaceContext,
 } from "@/features/workspaces/WorkspaceLayout";
-import { FeedbackControl } from "@/features/workspaces/FeedbackControl";
 import { FlaskConical, SlidersHorizontal } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { ConfirmDialog } from "./dialogs/ConfirmDialog";
-import { DialogBoundary } from "./dialogs/DialogBoundary";
-import { CopyLinkDialog } from "./dialogs/CopyLinkDialog";
-import { VersionHistoryDialog } from "./project-bar/VersionHistoryDialog";
 import { useGraphMenu } from "./project-bar/use-graph-menu";
+import { useWorkbenchProjectMeta } from "./project-bar/useWorkbenchProjectMeta";
 import { workspaceCrumbLabel } from "./project-bar/WorkspaceCrumbMenu";
-import {
-  libraryFoldersApi,
-  markProjectOpened,
-  type GraphDefinition,
-  type LibraryFolder,
-} from "@/lib/api";
+import { libraryFoldersApi, type GraphDefinition } from "@/lib/api";
 import {
   CanvasLabProvider,
   useCanvasLab,
 } from "../cell-canvas/CanvasLabProvider";
-import { toRoomRenameProjectCommand } from "../collaboration";
-import { cardArtifactRefs } from "../artifacts/artifact-card";
 import { artifactCardConnectionValue } from "../artifacts/artifact-connections";
-import {
-  COLLECTION_PORT,
-  collectionsWithoutSpare,
-} from "../authoring/collection";
 import { isProjectGraphCallSpec } from "../authoring/project-graphs";
-import {
-  isServiceProviderNode,
-  type CanvasFitViewOptions,
-} from "../authoring/types";
-import {
-  workbenchProjectPath,
-  workspaceFeedbackReportsPath,
-  workspaceProjectsPath,
-} from "../routes";
+import type { CanvasFitViewOptions } from "../authoring/types";
+import { workspaceFeedbackReportsPath, workspaceProjectsPath } from "../routes";
 import { useSettingsRouteActions } from "@/features/workspaces/settings-overlay/use-settings-route";
-import {
-  useMyProjects,
-  useMyWorkspaceInvitations,
-  useOperatorStatus,
-  useProjectSummaryRefresh,
-  useWorkspaceProjects,
-} from "@/hooks/use-api";
-import { useProjectActions } from "@/features/workspaces/project-action-dialogs";
-import {
-  downloadProjectFile,
-  projectActionPermissions,
-} from "@/features/workspaces/project-actions";
+import { useMyWorkspaceInvitations, useOperatorStatus } from "@/hooks/use-api";
 import {
   useAuthSession,
   useOptionalAuthSession,
 } from "@/features/auth/AuthSessionBoundary";
-import {
-  fitObstacles,
-  revealShift,
-  visibleBand,
-} from "./canvas-host/fit-obstacles";
-import { AddSheet } from "./compact/AddSheet";
-import { MoreSheet } from "./compact/MoreSheet";
-import { ProjectSheet } from "./compact/ProjectSheet";
-import { RunLaunchDialogs } from "./run/RunLaunchDialogs";
 import { useRunLaunch } from "./run/useRunLaunch";
 import { isExpensiveStep } from "./run/run-freshness-model";
 import { useSavedFreshness } from "./run/useSavedFreshness";
@@ -143,7 +88,6 @@ import { useRunFlow } from "./run/use-run-flow";
 import { useStepsPanel } from "./panels/steps/use-steps-panel";
 import { useFilesPanel } from "./panels/files/use-files-panel";
 import type { CommandId } from "./commands/registry";
-import type { CellCanvasHandle } from "../cell-canvas/CellCanvas";
 import { cardWorldRect, type CellCardModel } from "../cell-canvas/cell-model";
 import type { CellCardSurfaceData } from "../cell-canvas/cell-contracts";
 import {
@@ -155,7 +99,6 @@ import { useArtifactCardCommands } from "./workbench-artifact-cards";
 const NO_CARDS: readonly CellCardModel[] = [];
 const NO_SURFACES: Readonly<Record<string, CellCardSurfaceData>> = {};
 const NO_GRAPHS: readonly GraphDefinition[] = [];
-const NO_FOLDERS: readonly LibraryFolder[] = [];
 
 const WORKBENCH_FIT_VIEW: CanvasFitViewOptions = {
   padding: 0.25,
@@ -274,8 +217,8 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     selectedNodeIds,
     selectedNodeIdsRef,
     nodeTitles,
-    artifactViewerActivities,
-    setArtifactViewerActivities,
+    viewerActivity,
+    dismissLinkedView,
     viewerCommands,
     nodeCommands,
     updateConfig,
@@ -400,13 +343,58 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   }, [canvasReady, fitCanvasView, fitRevision]);
 
   const showToast = React.useCallback(
-    (toast: { title: string; description?: string; type: string }) =>
-      toastManager.add(toast),
+    (toast: {
+      title: string;
+      description?: string;
+      type: string;
+      data?: object;
+    }) => toastManager.add(toast),
     [toastManager],
   );
   const router = useRouter();
   const settingsRoute = useSettingsRouteActions();
-  const { workspace, workspaces } = useWorkspaceContext();
+  const stageChrome = useStageChromeStore(initialStageOpen);
+  const stageOpen = useStageChromeSelector(stageChrome, selectStageOpen);
+  const reviewEditing = useStageChromeSelector(
+    stageChrome,
+    selectReviewEditing,
+  );
+  const stageActions = stageChrome.actions;
+  const navigateAway = React.useCallback(
+    (href: string) => stageActions.requestLeave({ kind: "navigate", href }),
+    [stageActions],
+  );
+
+  const projectMeta = useWorkbenchProjectMeta({
+    workspaceId,
+    workspaceSlug,
+    projectId,
+    graphName,
+    savedProjectName,
+    setGraphName,
+    localAuthoringEnabled,
+    canEditProject,
+    canSubmitRoomCommands,
+    submitRoomBatch,
+    refreshSavedGraphs,
+    setRunError,
+    showToast,
+    navigateAway,
+    openSettingsSection: settingsRoute.open,
+  });
+  const {
+    workspace,
+    projectName,
+    canRenameProject,
+    renameProject,
+    projectCrumb,
+    exportProject,
+    projectActions,
+    projectActionDialogs,
+    versionHistoryOpen,
+    setVersionHistoryOpen,
+  } = projectMeta;
+
   const [manualCopyHref, setManualCopyHref] = React.useState<string | null>(
     null,
   );
@@ -440,66 +428,13 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const {
     selectedCall,
     selectedForegroundCount,
-    selectedArtifactCards,
-    collectedArtifactRefs,
-    collectsIntoSequence,
     groupingDisabledReason,
     collectSpec,
     selectedCollectionSources,
     collectionDisabledReason,
     canCleanUpCanvas,
-    canTidySelection,
   } = selection;
 
-  // A saved Project's name lives on the room head; the draft's is the canvas
-  // document's, which the first save gives the new Project.
-  const projectName =
-    projectId === null ? graphName : savedProjectName || graphName;
-  const canRenameProject =
-    projectId === null
-      ? localAuthoringEnabled
-      : canEditProject && canSubmitRoomCommands;
-  const renameProject = (name: string) => {
-    if (projectId === null) {
-      setGraphName(name);
-      return;
-    }
-    if (!canSubmitRoomCommands) return;
-    // F1: the room's own command, so every open tab sees the new name.
-    void submitRoomBatch([
-      toRoomRenameProjectCommand(name, savedProjectName),
-    ]).then(
-      () => refreshSavedGraphs(),
-      (error: unknown) =>
-        setRunError(
-          error instanceof Error
-            ? error.message
-            : "The project could not be renamed.",
-        ),
-    );
-  };
-  const { data: workspaceProjects } = useWorkspaceProjects(workspace.id);
-  const recentProjects = React.useMemo(
-    () =>
-      [...(workspaceProjects?.projects ?? [])]
-        .filter((project) => project.id !== projectId)
-        .sort(
-          (left, right) =>
-            Date.parse(right.updated_at) - Date.parse(left.updated_at),
-        )
-        .slice(0, 8)
-        .map((project) => ({
-          id: project.id,
-          name: project.name,
-          href: workbenchProjectPath(workspaceSlug, project.id),
-        })),
-    [projectId, workspaceProjects, workspaceSlug],
-  );
-  // Projects sorts by when each was last opened.
-  React.useEffect(() => {
-    if (projectId === null) return;
-    markProjectOpened(workspaceId, projectId).catch(() => undefined);
-  }, [projectId, workspaceId]);
   const cardCommands = useArtifactCardCommands({
     applyAuthoringCommands,
     artifactViewers,
@@ -522,31 +457,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     selection: canvasSelection,
   });
   const { collectSelectedArtifacts } = cardCommands;
-
-  // A collection always keeps one spare plug, the one its next member lands
-  // on. Filling it (a wire, a card, a Library drop) is followed by a new spare.
-  React.useEffect(() => {
-    if (!localAuthoringEnabled) return;
-    const missing = collectionsWithoutSpare(
-      nodes,
-      edges,
-      authoredDocument.origins,
-    );
-    if (!missing.length) return;
-    applyAuthoringCommands(
-      missing.map((nodeId) => ({
-        kind: "add_input_plug" as const,
-        node_id: nodeId,
-        plug: { id: createUuid(), port: COLLECTION_PORT },
-      })),
-    );
-  }, [
-    applyAuthoringCommands,
-    authoredDocument.origins,
-    edges,
-    localAuthoringEnabled,
-    nodes,
-  ]);
 
   const engine = useServiceEnginePrompt({
     workspaceId,
@@ -575,55 +485,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     onRejected: setRunError,
     clearError: clearRunError,
   });
-
-  const latestArtifactViewerActivity = React.useMemo(() => {
-    let latest: {
-      nodeId: string;
-      value: ActiveArtifactViewerActivity;
-    } | null = null;
-    for (const [nodeId, value] of Object.entries(artifactViewerActivities)) {
-      if (!latest || value.revision > latest.value.revision) {
-        latest = { nodeId, value };
-      }
-    }
-    return latest;
-  }, [artifactViewerActivities]);
-
-  const dismissArtifactViewerActivity = React.useCallback(
-    (nodeId: string, revision: number) => {
-      setArtifactViewerActivities((current) => {
-        if (current[nodeId]?.revision !== revision) return current;
-        const next = { ...current };
-        delete next[nodeId];
-        return next;
-      });
-    },
-    [setArtifactViewerActivities],
-  );
-
-  React.useEffect(() => {
-    if (
-      !latestArtifactViewerActivity ||
-      latestArtifactViewerActivity.value.activity.state !== "success"
-    ) {
-      return;
-    }
-    const { nodeId, value } = latestArtifactViewerActivity;
-    const timeout = window.setTimeout(
-      () => dismissArtifactViewerActivity(nodeId, value.revision),
-      4000,
-    );
-    return () => window.clearTimeout(timeout);
-  }, [dismissArtifactViewerActivity, latestArtifactViewerActivity]);
-
-  const viewerActivity = latestArtifactViewerActivity?.value.activity ?? null;
-  const dismissLinkedView = React.useCallback(() => {
-    if (!latestArtifactViewerActivity) return;
-    dismissArtifactViewerActivity(
-      latestArtifactViewerActivity.nodeId,
-      latestArtifactViewerActivity.value.revision,
-    );
-  }, [dismissArtifactViewerActivity, latestArtifactViewerActivity]);
 
   const {
     notice: engineConnectNotice,
@@ -723,13 +584,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     [artifactViewers.nodes],
   );
   const savedViews = artifactViewers.views;
-  const stageChrome = useStageChromeStore(initialStageOpen);
-  const stageOpen = useStageChromeSelector(stageChrome, selectStageOpen);
-  const reviewEditing = useStageChromeSelector(
-    stageChrome,
-    selectReviewEditing,
-  );
-  const stageActions = stageChrome.actions;
 
   // The project bar (§4 F1–F3).
   const canSwitchGraph = !running && !isDirty;
@@ -771,10 +625,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       stageActions.requestLeave({ kind: "openCall", nodeId, calleeGraphId }),
     backFromCall: () => stageActions.requestLeave({ kind: "backFromCall" }),
   });
-  const navigateAway = React.useCallback(
-    (href: string) => stageActions.requestLeave({ kind: "navigate", href }),
-    [stageActions],
-  );
   const isDecisionStep = React.useCallback(
     (nodeId: string) =>
       nodes.some(
@@ -843,7 +693,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
     onOpenInStage: stageActions.openInStage,
   });
   const {
-    addAnnotation,
     addCatalogNode,
     addTaskAssembly,
     cleanup,
@@ -969,8 +818,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const fileDropAtRef = React.useRef<{ x: number; y: number } | null>(null);
   const folderInputRef = React.useRef<HTMLInputElement | null>(null);
-  const [onlySelectedCardId] = selectedNodeIds;
-  const [onlySelectedPipeId] = selectedEdgeIdSet;
   const cardProps = canvas.canvasProps;
   const closeFloating = () => {
     setLibraryOpen(false);
@@ -1218,246 +1065,61 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         sourceCardId: sourceCardId ?? null,
       }),
   });
-  const heldOnly =
-    selectedNodeIds.length === 1 ? onlySelectedCardId : undefined;
-  const heldEngineMissingKey = (() => {
-    if (!heldOnly) return null;
-    const own = runFlow.keys[heldOnly];
-    if (own && own.kind === "missing") return heldOnly;
-    return (
-      runFlow
-        .enginesOf(heldOnly)
-        .find((engine) => runFlow.keys[engine.id]?.kind === "missing")?.id ??
-      null
-    );
-  })();
-
-  const selectionReviewTarget = resolveSelectionReviewTarget({
-    selectedNodeIds,
-    isDecisionStep,
-    reviewOutputs,
-    viewerEdges: artifactViewers.edges,
-    isReviewable,
-  });
-
-  const commandHandlers: CommandHandlers = {
-    "mode.review": () =>
-      stageOpen ? stageActions.leaveReview() : stageActions.openStageDefault(),
-    "canvas.review": () => {
-      if (!selectionReviewTarget) return;
-      if (selectionReviewTarget.kind === "decision-queue") {
-        stageActions.openDecisionQueue(selectionReviewTarget.nodeId);
-        return;
-      }
-      stageActions.openReviewAt(
-        selectionReviewTarget.nodeId,
-        selectionReviewTarget.port,
-      );
-    },
-    "canvas.addStep": ({ at }) => {
-      setLabPanelOpen(false);
-      setLibraryOpen(true, at ?? null);
-    },
-    "canvas.addNextStep": () => {
-      // With one card held the picker's step lands one cell to its right.
-      setLabPanelOpen(false);
-      setLibraryOpen(true, null);
-    },
-    "canvas.addFiles": ({ at }) => {
-      closeFloating();
-      fileDropAtRef.current = at ?? null;
-      fileInputRef.current?.click();
-    },
-    "files.useInStep": () => {
-      const card = artifactViewers.nodes.find(
-        (candidate) => candidate.id === onlySelectedCardId,
-      );
-      if (!card) return;
-      fileDialogs.openUseInStep({
-        refs: cardArtifactRefs(card.data.artifactRef),
-        sourceCardId: card.id,
-      });
-    },
-    "canvas.addNote": ({ at }) => addAnnotation("text", at),
-    "canvas.addSection": ({ at }) => addAnnotation("section", at),
-    "canvas.writeValue": ({ at }) => {
-      closeFloating();
-      canvas.artifactEditor.openCreate(at);
-    },
-    "canvas.tidyUp": () =>
-      cleanup.run(selectedForegroundCount > 1 ? "selected" : "all"),
-    "canvas.selectAll": () => {
-      if (!cellScene) return;
-      canvasSelection.selectOnly(
-        partitionCellSelection(
-          {
-            cardIds: new Set(cellScene.graph.cards.map(({ id }) => id)),
-            pipeIds: selectedEdgeIdSet,
-          },
-          authoredDocumentRef.current,
-          artifactViewers,
-        ),
-      );
-    },
-    "canvas.selectTool": () => setHandTool(false),
-    "canvas.handTool": () => setHandTool(true),
-    "canvas.fit": () => fitCanvasView(WORKBENCH_FIT_VIEW),
-    "canvas.zoomIn": () => cellCanvasHandle?.zoomIn(),
-    "canvas.zoomOut": () => cellCanvasHandle?.zoomOut(),
-    "canvas.zoomReset": () => cellCanvasHandle?.resetZoom(),
-    "canvas.show": () =>
-      fitCanvasView({
-        nodes: selectedNodeIds.map((id) => ({ id })),
-        padding: 0.3,
-        maxZoom: 1.2,
-      }),
-    "project.copyLink": () => copyViewLink?.(),
-    "panel.files": () => togglePanelView("files"),
-    "panel.nodes": () => togglePanelView("nodes"),
-    "panel.steps": () => togglePanelView("steps"),
-    "panel.runs": () => togglePanelView("runs"),
-    "panel.toggle": () => {
-      closeFloating();
-      panel.toggle();
-    },
-    "dev.layoutSettings": () => {
-      closeFloating();
-      closeCanvasPopovers(false);
-      setCleanupPanelOpen(true);
-    },
-    "dev.canvasLab": () => setLabPanelOpen(true),
-    "run.selected": () => void runWorkflow("selected"),
-    "run.outOfDate": startRunFlow,
-    "run.stop": () => void cancelCurrentRun(),
-    "run.retryFailed": () => {
-      if (runFlow.model.retryFailed.length > 0) {
-        runWorkflow("selected", runFlow.model.retryFailed);
-      }
-    },
-    "step.addKey": () => {
-      if (heldEngineMissingKey) openAddKey(heldEngineMissingKey);
-    },
-    "canvas.openLarge": () =>
-      stageActions.openInStage(selectedNodeIds.slice(0, 2)),
-    "canvas.connect": () => {
-      if (onlySelectedCardId)
-        cellCanvasHandle?.openPortChooser(onlySelectedCardId);
-    },
-    "step.pickEngine": () => {
-      if (onlySelectedCardId) pickEngineFor(onlySelectedCardId);
-    },
-    "step.copySettings": selection.copySettings,
-    "step.pasteSettings": selection.pasteSettings,
-    "canvas.group": collectSelectedArtifacts,
-    "canvas.ungroup": () => {
-      if (onlySelectedCardId)
-        cardProps?.onUngroupArtifactCard?.(onlySelectedCardId);
-    },
-    "output.download": () => {
-      if (!onlySelectedCardId) return;
-      const surface = cellScene?.surfaceById[onlySelectedCardId];
-      const [format] =
-        surface?.kind === "artifact" ? (surface.downloadFormats ?? []) : [];
-      cardProps?.onArtifactDownload?.(
-        onlySelectedCardId,
-        format?.format ?? null,
-      );
-    },
-    "output.saveToLibrary": () => {
-      if (onlySelectedCardId)
-        cardProps?.onArtifactSaveToLibrary?.(onlySelectedCardId);
-    },
-    "canvas.duplicate": canvas.duplicateSelectedNodes,
-    "canvas.editConnection": () => {
-      if (onlySelectedPipeId)
-        cardProps?.onSelectEdgeAttachment?.(onlySelectedPipeId);
-    },
-    "canvas.removeConnection": () => {
-      if (onlySelectedPipeId) canvas.removeWithUndo([], [onlySelectedPipeId]);
-    },
-    "canvas.delete": canvas.deleteSelection,
-    "canvas.clearSelection": () => canvasSelection.selectOnly({}),
-    "graph.openCall": () => {
-      if (selectedCall) {
-        stageActions.requestLeave({
-          kind: "openCall",
-          nodeId: selectedCall.nodeId,
-          calleeGraphId: selectedCall.calleeGraphId,
-        });
-      }
-    },
-    "graph.back": () => stageActions.requestLeave({ kind: "backFromCall" }),
-    "graph.switch": () => graphMenu.setOpen(true),
-    "app.help.shortcuts": () => setShortcutsOpen(true),
-    "app.settings": () => settingsRoute.toggle(),
-  };
-  const isEngine = React.useCallback(
-    (cardId: string) => {
-      const node = nodes.find((candidate) => candidate.id === cardId);
-      return node ? isServiceProviderNode(node.data.spec) : false;
-    },
-    [nodes],
-  );
   const { session: authSession, logout } = useAuthSession();
-
-  const commands = useWorkbenchCommands({
-    context: {
-      cardCount: cellScene?.graph.cards.length ?? 0,
-      authoring: localAuthoringEnabled,
-      registryReady: Boolean(registry),
+  const { commands, holding, onlyHeldCardId, heldCardName } =
+    useWorkbenchCommandHandlers({
+      projectId,
+      registry,
+      nodes,
+      authoredDocumentRef,
+      artifactViewers,
+      selectedNodeIds,
+      selectedEdgeIdSet,
+      cellScene,
+      cellCanvasHandle,
       canvasReady,
-      running,
-      runSelectedDisabled: selection.runSelectedDisabled,
-      run: {
-        canStart: canStartRun,
-        outOfDate: runFlow.model.kind === "run" && runFlow.model.enabled,
-        ownRunActive: running,
-        reasonKey: runFlow.model.reasonKey,
-        selectedNeedsKey: heldEngineMissingKey !== null,
-        retryFailed: runFlow.model.retryFailed.length > 0,
-      },
-      group: collectMenuEntry({
-        collectSpec,
-        collectionSourceCount: selectedCollectionSources.length,
-        collectionDisabledReason,
-        collectsIntoSequence,
-        sequenceValuesKnown: Boolean(collectedArtifactRefs),
-        sequenceArtifactCount: selectedArtifactCards.length,
-        groupingDisabledReason,
-        localAuthoringEnabled,
-      }),
-      canTidySelection,
-      canCleanUpCanvas,
-      settings: selection.settingsMenu,
+      canvasSelection,
+      canvas,
+      selection,
+      runFlow,
+      callTrail,
+      stageOpen,
+      reviewEditing,
+      stageActions,
+      reviewOutputs,
+      isDecisionStep,
+      isReviewable,
       canEditProject,
-      selectedIsCall: selectedCall !== null,
-      callerName: callTrail.at(-1)?.name ?? null,
+      localAuthoringEnabled,
+      canStartRun,
+      running,
       canSwitchGraph,
       devTools,
-      canvasLab: canvasLabEnabled,
-      projectSaved: projectId !== null,
-      canCopyLink: Boolean(copyViewLink),
-      review: {
-        open: stageOpen,
-        selection: selectionReviewTarget !== null,
-        editing: reviewEditing,
-      },
-    },
-    selectedCardIds: selectedNodeIds,
-    selectedPipeCount: selectedEdgeIdSet.size,
-    cards: cellScene?.graph.cards ?? NO_CARDS,
-    surfaceById: cellScene?.surfaceById ?? NO_SURFACES,
-    isEngine,
-    handlers: commandHandlers,
-  });
-  const holding =
-    commands.layout.primary.length > 0 || commands.layout.more.length > 0;
-  const onlyHeldCardId =
-    selectedNodeIds.length === 1 ? (onlySelectedCardId ?? null) : null;
-  const heldCardName = onlyHeldCardId
-    ? (cellScene?.graph.cards.find((card) => card.id === onlyHeldCardId)
-        ?.title ?? null)
-    : null;
+      canvasLabEnabled,
+      copyViewLink,
+      fitViewOptions: WORKBENCH_FIT_VIEW,
+      fitCanvasView,
+      fileDialogs,
+      fileInputRef,
+      fileDropAtRef,
+      collectSelectedArtifacts,
+      pickEngineFor,
+      startRunFlow,
+      openAddKey,
+      runWorkflow,
+      cancelCurrentRun,
+      setLabPanelOpen,
+      setLibraryOpen,
+      closeCanvasPopovers,
+      setCleanupPanelOpen,
+      setHandTool,
+      closeFloating,
+      togglePanelView,
+      togglePanel: panel.toggle,
+      openGraphMenu: () => graphMenu.setOpen(true),
+      openShortcuts: () => setShortcutsOpen(true),
+      toggleSettings: () => settingsRoute.toggle(),
+    });
   // On a phone the selection action bar covers the canvas bottom: lift the
   // card the person just picked above it (§4 F11).
   useRevealHeldCard(
@@ -1501,100 +1163,6 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
       : []),
   ];
 
-  const projectCrumb = {
-    workspace,
-    workspaces,
-    recent: recentProjects,
-    projectsHref: workspaceProjectsPath,
-    onOpenTeams: () => settingsRoute.open("teams"),
-  };
-  const exportProject =
-    projectId === null
-      ? null
-      : () => {
-          void downloadProjectFile(workspaceId, projectId, projectName).catch(
-            (error: unknown) =>
-              setRunError(
-                error instanceof Error
-                  ? error.message
-                  : "The project could not be exported.",
-              ),
-          );
-        };
-  // The rest of the Project menu (F2): the same actions and dialogs as a
-  // Projects row. Deleting the open Project replaces this page with the list
-  // (R7), so Back does not land on a Project that is gone.
-  const [versionHistoryOpen, setVersionHistoryOpen] = React.useState(false);
-  const { data: myProjects } = useMyProjects(projectId !== null);
-  const refreshProjectLists = useProjectSummaryRefresh();
-  const openProjectEntry =
-    projectId === null
-      ? null
-      : (myProjects?.projects.find((entry) => entry.id === projectId) ?? null);
-  const { act: actOnProject, dialogs: projectActionDialogs } =
-    useProjectActions({
-      workspace,
-      workspaces,
-      onChanged: () => refreshProjectLists(workspace.id),
-      notify: (notice) =>
-        showToast({
-          title: notice.message,
-          type: notice.tone === "error" ? "error" : "success",
-          ...(notice.action
-            ? {
-                data: {
-                  channel: null,
-                  kind: "success",
-                  tone: "success",
-                  actions: [
-                    {
-                      label: notice.action.label,
-                      onClick: notice.action.onSelect,
-                    },
-                  ],
-                },
-              }
-            : {}),
-        }),
-      onOpen: (slug, id) => navigateAway(workbenchProjectPath(slug, id)),
-      openProjectId: projectId,
-      onDeleted: () => router.replace(workspaceProjectsPath(workspaceSlug)),
-      onRename: renameProject,
-    });
-  const projectActions =
-    projectId === null
-      ? null
-      : {
-          act: (action: Parameters<typeof actOnProject>[0]) =>
-            actOnProject(action, {
-              id: projectId,
-              name: projectName,
-              starred: openProjectEntry?.starred ?? false,
-              archived: openProjectEntry?.archived ?? false,
-              folderId: openProjectEntry?.folder?.id ?? null,
-            }),
-          actOn: (action: Parameters<typeof actOnProject>[0], id: string) => {
-            const entry = myProjects?.projects.find(
-              (candidate) => candidate.id === id,
-            );
-            const summary = workspaceProjects?.projects.find(
-              (candidate) => candidate.id === id,
-            );
-            actOnProject(action, {
-              id,
-              name: entry?.name ?? summary?.name ?? "",
-              starred: entry?.starred ?? false,
-              archived: entry?.archived ?? false,
-              folderId: entry?.folder?.id ?? null,
-            });
-          },
-          archivedOf: (id: string) =>
-            myProjects?.projects.find((candidate) => candidate.id === id)
-              ?.archived ?? false,
-          permissions: projectActionPermissions(workspace.capabilities),
-          archived: openProjectEntry?.archived ?? false,
-          onVersionHistory: () => setVersionHistoryOpen(true),
-        };
   // Settings opens over the mounted canvas (`?settings=`), never by leaving
   // the Project, so the viewport, selection, panel and room survive it.
   const openSettings = () => settingsRoute.open();
@@ -2043,282 +1611,88 @@ const WorkbenchBody = React.memo(function WorkbenchBody({
         onAddNode={addCatalogNode}
       />
 
-      {compact ? (
-        <>
-          <AddSheet
-            open={addSheetOpen}
-            onOpenChange={setAddSheetOpen}
-            commands={commands}
-            onChooseFromLibrary={() => panel.openView("files")}
-          />
-          <MoreSheet
-            ids={holding ? moreSheetIds : null}
-            onClose={() => setMoreSheetIds(null)}
-            commands={commands}
-          />
-          <ProjectSheet
-            open={projectSheetOpen}
-            onOpenChange={setProjectSheetOpen}
-            projectName={projectName}
-            canRename={canRenameProject}
-            onRename={renameProject}
-            graphMenu={graphMenu}
-            onCopyLink={copyViewLink}
-            onExport={exportProject}
-            projectActions={projectActions}
-            crumb={projectCrumb}
-            onNavigate={navigateAway}
-            presenceStore={
-              projectId === null ? null : projectRoom.presenceStore
-            }
-            onOpenSettings={openSettings}
-            onShortcuts={() => setShortcutsOpen(true)}
-            onOpenReports={openReports}
-            helpExtraItems={helpExtraItems}
-            account={{
-              name: sessionDisplayName(authSession),
-              email: authSession.email ?? null,
-              onLogout: () => void logout(),
-            }}
-          />
-        </>
-      ) : null}
-
-      <DialogBoundary
-        name="shortcuts dialog"
-        open={shortcutsOpen}
-        onClose={() => setShortcutsOpen(false)}
-      >
-        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
-      </DialogBoundary>
-      {projectActionDialogs}
-      {projectId !== null ? (
-        <DialogBoundary
-          name="version history dialog"
-          open={versionHistoryOpen}
-          onClose={() => setVersionHistoryOpen(false)}
-        >
-          <VersionHistoryDialog
-            open={versionHistoryOpen}
-            onOpenChange={setVersionHistoryOpen}
-            workspaceId={workspaceId}
-            projectId={projectId}
-            projectName={projectName}
-            head={projectRoom.head}
-            canRestore={
-              canEditProject &&
-              workspace.capabilities.includes("checkpoint_project")
-            }
-            runActive={running || (projectRoom.activeRuns?.length ?? 0) > 0}
-            onRestored={(message) =>
-              showToast({ title: message, type: "success" })
-            }
-          />
-        </DialogBoundary>
-      ) : null}
-
-      <RunLaunchDialogs
-        state={runLaunch.state}
-        preflight={runFlow.preflight}
-        compact={compact}
+      <WorkbenchDialogs
         workspaceId={workspaceId}
         workspaceName={workspaceCrumbLabel(workspace)}
-        credentials={credentials}
-        canManageSecrets={canManageSecrets}
-        onDismiss={runLaunch.dismiss}
-        onFixBlocker={runLaunch.fixBlocker}
-        onRunReady={runLaunch.runReady}
-        onConfirmLargeRun={runLaunch.confirmLargeRun}
-        onKeySaved={async (target, saved) => {
-          await refreshCredentialRows();
-          await selectCredential(target.engineNodeId, target.secretName, {
-            mode: "credential",
-            credential_id: saved.id,
-          });
-          showToast({
-            title: t("key.saved", { engine: target.engineTitle }),
-            type: "success",
-          });
-        }}
-      />
-
-      <DialogBoundary
-        name="copy link dialog"
-        open={manualCopyHref !== null}
-        onClose={() => setManualCopyHref(null)}
-      >
-        <CopyLinkDialog
-          href={manualCopyHref}
-          workspaceName={workspaceCrumbLabel(workspace)}
-          onClose={() => setManualCopyHref(null)}
-        />
-      </DialogBoundary>
-      {/* Separate from `useDecisionLeave`: guards unsaved local draft unload. */}
-      <DialogBoundary
-        name="leave confirmation"
-        open={leaveRequest !== null}
-        onClose={() => resolveLeave(false)}
-      >
-        <ConfirmDialog
-          open={leaveRequest !== null}
-          title={t("project.leave.leave")}
-          message={t("project.leave.confirm")}
-          confirmLabel={t("project.leave.leave")}
-          cancelLabel={t("project.leave.stay")}
-          onConfirm={() => resolveLeave(true)}
-          onOpenChange={(open) => {
-            if (!open) resolveLeave(false);
-          }}
-        />
-      </DialogBoundary>
-
-      <FeedbackControl workspaceId={workspaceId} />
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        hidden
-        tabIndex={-1}
-        onChange={(event) => {
-          const files = Array.from(event.currentTarget.files ?? []);
-          event.currentTarget.value = "";
-          if (files.length === 0) return;
-          addFilesFrom(entriesFromFileList(files), fileDropAtRef.current);
-        }}
-      />
-      <input
-        ref={folderInputRef}
-        type="file"
-        multiple
-        hidden
-        tabIndex={-1}
-        {...{ webkitdirectory: "" }}
-        onChange={(event) => {
-          const files = Array.from(event.currentTarget.files ?? []);
-          event.currentTarget.value = "";
-          if (files.length === 0) return;
-          addFilesFrom(entriesFromFileList(files));
-        }}
-      />
-
-      <DialogBoundary
-        name="add files dialog"
-        open={fileDialogs.addFiles !== null}
-        onClose={fileDialogs.closeAddFiles}
-      >
-        <AddFilesDialog
-          request={fileDialogs.addFiles}
-          projectName={projectName}
-          folders={libraryTree.data?.folders ?? NO_FOLDERS}
-          onClose={fileDialogs.closeAddFiles}
-          onAdd={(choice) => {
-            void uploadFilesOntoCanvas(
-              choice.files,
-              fileDialogs.addFiles?.point ?? null,
-              { layout: choice.layout, folder: choice.folder },
-            );
-          }}
-        />
-      </DialogBoundary>
-      <DialogBoundary
-        name="use in step dialog"
-        open={fileDialogs.useInStep !== null}
-        onClose={fileDialogs.closeUseInStep}
-      >
-        <UseInStepDialog
-          request={fileDialogs.useInStep}
-          context={fileDialogs.useInStepContext}
-          onClose={fileDialogs.closeUseInStep}
-          onUse={(choice) => {
-            const stepId = canvas.putFilesInStep(choice);
-            if (!stepId) return;
-            toastManager.add(
-              noticeToast({
-                key: noticeKey("authoring", "useInStep", stepId),
-                channel: "authoring",
-                kind: "info",
-                title: t("useIn.done", {
-                  step: choice.target.stepTitle,
-                  count: choice.added,
-                }),
-                actions: [
-                  {
-                    label: t("run.button.plain"),
-                    onClick: () => runWorkflow("selected", [stepId]),
-                  },
-                ],
-              }),
-            );
-          }}
-        />
-      </DialogBoundary>
-
-      <WorkbenchDialogHost
-        shellUiStore={shellUiStore}
-        workspaceId={workspaceId}
+        workspaceCapabilities={workspace.capabilities}
         projectId={projectId}
-        graphId={openGraphId}
-        registry={registry ?? null}
-        canInsert={localAuthoringEnabled}
-        insertDisabledReason={localAuthoringBlockedMessage}
-        onManagePacks={
-          canManagePacks
-            ? () => {
-                setLibraryOpen(false);
-                settingsRoute.open("packs");
-              }
-            : undefined
-        }
-        onAddCatalogNode={(spec) => addCatalogNode(spec)}
-        artifactEditor={canvas.artifactEditor.session}
-        onArtifactEditorSaved={canvas.artifactEditor.onSaved}
-        onCloseArtifactEditor={canvas.artifactEditor.close}
+        openGraphId={openGraphId}
+        projectName={projectName}
+        canRenameProject={canRenameProject}
+        onRenameProject={renameProject}
+        registry={registry}
+        projectHead={projectRoom.head}
+        presenceStore={projectRoom.presenceStore}
+        activeRunCount={projectRoom.activeRuns?.length ?? 0}
+        running={running}
+        canEditProject={canEditProject}
+        canManageSecrets={canManageSecrets}
+        canManagePacks={canManagePacks}
+        localAuthoringEnabled={localAuthoringEnabled}
+        localAuthoringBlockedMessage={localAuthoringBlockedMessage}
+        compact={compact}
+        holding={holding}
+        commands={commands}
+        graphMenu={graphMenu}
+        copyViewLink={copyViewLink}
+        exportProject={exportProject}
+        projectActions={projectActions}
+        projectActionDialogs={projectActionDialogs}
+        projectCrumb={projectCrumb}
+        onNavigateAway={navigateAway}
+        onOpenSettings={openSettings}
+        onOpenPacksSettings={() => {
+          setLibraryOpen(false);
+          settingsRoute.open("packs");
+        }}
+        onOpenReports={openReports}
+        onOpenFilesPanel={() => panel.openView("files")}
+        helpExtraItems={helpExtraItems}
+        account={{
+          name: sessionDisplayName(authSession),
+          email: authSession.email ?? null,
+          onLogout: () => void logout(),
+        }}
+        addSheetOpen={addSheetOpen}
+        onAddSheetOpenChange={setAddSheetOpen}
+        moreSheetIds={moreSheetIds}
+        onCloseMoreSheet={() => setMoreSheetIds(null)}
+        projectSheetOpen={projectSheetOpen}
+        onProjectSheetOpenChange={setProjectSheetOpen}
+        shortcutsOpen={shortcutsOpen}
+        onShortcutsOpenChange={setShortcutsOpen}
+        versionHistoryOpen={versionHistoryOpen}
+        onVersionHistoryOpenChange={setVersionHistoryOpen}
+        manualCopyHref={manualCopyHref}
+        onCloseManualCopy={() => setManualCopyHref(null)}
+        leaveRequest={leaveRequest}
+        onResolveLeave={resolveLeave}
+        runLaunch={runLaunch}
+        preflight={runFlow.preflight}
+        credentials={credentials}
+        refreshCredentialRows={refreshCredentialRows}
+        selectCredential={selectCredential}
+        fileInputRef={fileInputRef}
+        fileDropAtRef={fileDropAtRef}
+        folderInputRef={folderInputRef}
+        fileDialogs={fileDialogs}
+        libraryFolders={libraryTree.data?.folders}
+        addFilesFrom={addFilesFrom}
+        uploadFilesOntoCanvas={uploadFilesOntoCanvas}
+        putFilesInStep={canvas.putFilesInStep}
+        addCatalogNode={(spec) => addCatalogNode(spec)}
+        runWorkflow={runWorkflow}
+        showToast={showToast}
+        toastManager={toastManager}
+        shellUiStore={shellUiStore}
+        artifactEditor={canvas.artifactEditor}
         schemaBuilderConversion={canvas.schemaBuilderConversion}
         selectionLinks={selectionLinks}
-        livePreviewTarget={canvas.livePreview.target}
-        onCloseLivePreview={canvas.livePreview.close}
-        onPlaceFolderDropGroups={canvas.placeFolderDropGroups}
-        onUpdateEdge={canvas.updateEdge}
-        onAddWorkflowEdge={canvas.addWorkflowEdge}
+        livePreview={canvas.livePreview}
+        placeFolderDropGroups={canvas.placeFolderDropGroups}
+        updateEdge={canvas.updateEdge}
+        addWorkflowEdge={canvas.addWorkflowEdge}
       />
     </WorkbenchLayout>
   );
 });
-
-/**
- * On a phone, picking a card brings it into the band above the selection
- * action bar and any open sheet (§4 F11, tour P1): once the bar has drawn,
- * the view moves by exactly as much as the card is hidden, at the same zoom.
- */
-function useRevealHeldCard(
-  sectionRef: React.RefObject<HTMLElement | null>,
-  handle: CellCanvasHandle | null,
-  cardId: string | null,
-): void {
-  React.useEffect(() => {
-    if (!cardId || !handle) return;
-    const frame = window.requestAnimationFrame(() => {
-      const section = sectionRef.current;
-      const card = section?.querySelector(
-        `[data-card-id="${CSS.escape(cardId)}"]`,
-      );
-      if (!section || !card) return;
-      const box = section.getBoundingClientRect();
-      const band = visibleBand(
-        {
-          left: box.left,
-          top: box.top,
-          right: box.right,
-          bottom: box.bottom,
-        },
-        fitObstacles(),
-      );
-      const shift = revealShift(card.getBoundingClientRect(), band);
-      if (shift === 0) return;
-      const centre = handle.viewCenter();
-      handle.viewAt(centre.x, centre.y + shift / centre.zoom, centre.zoom);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [cardId, handle, sectionRef]);
-}
