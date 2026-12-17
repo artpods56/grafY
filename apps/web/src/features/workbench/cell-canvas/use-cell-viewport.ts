@@ -90,7 +90,7 @@ const FALLBACK_WIDTH = 1400;
 const FALLBACK_HEIGHT = 860;
 const RIGHT_MARGIN = 32;
 const WIDE_CANVAS = 800;
-/** Zoom change per wheel pixel when pinching or holding Ctrl/Cmd. */
+/** Zoom change per wheel pixel, for a plain scroll as for a pinch. */
 const WHEEL_ZOOM_RATE = 0.01;
 /** Caps one wheel notch so a mouse zooms in steps, not jumps. */
 const WHEEL_ZOOM_MAX_DELTA = 60;
@@ -141,15 +141,15 @@ function containerBox(element: HTMLElement | null): ContainerBox | null {
   };
 }
 
-/** Wheel deltas in pixels, whatever unit the device reported. */
-function wheelPixels(event: WheelEvent, pageHeight: number): WorldPoint {
+/** Vertical wheel delta in pixels, whatever unit the device reported. */
+function wheelPixels(event: WheelEvent, pageHeight: number): number {
   const scale =
     event.deltaMode === WheelEvent.DOM_DELTA_LINE
       ? LINE_HEIGHT_PX
       : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
         ? pageHeight
         : 1;
-  return { x: event.deltaX * scale, y: event.deltaY * scale };
+  return event.deltaY * scale;
 }
 
 /** The viewport that keeps the screen point `(sx, sy)` over the same world point. */
@@ -287,28 +287,26 @@ export function useCellViewport(
       }
       event.preventDefault();
       const rect = element.getBoundingClientRect();
-      const delta = wheelPixels(event, rect.height || FALLBACK_HEIGHT);
+      const deltaY = wheelPixels(event, rect.height || FALLBACK_HEIGHT);
       const current = viewportRef.current;
-      if (event.ctrlKey || event.metaKey) {
-        const step = Math.min(
-          Math.max(delta.y, -WHEEL_ZOOM_MAX_DELTA),
-          WHEEL_ZOOM_MAX_DELTA,
-        );
-        const zoom = clampZoom(
-          current.zoom * Math.exp(-step * WHEEL_ZOOM_RATE),
-        );
-        if (zoom === current.zoom) return;
-        apply(
-          zoomAround(
-            current,
-            zoom,
-            event.clientX - rect.left,
-            event.clientY - rect.top,
-          ),
-        );
-        return;
-      }
-      apply({ ...current, x: current.x - delta.x, y: current.y - delta.y });
+      // The wheel zooms around the pointer, with or without Ctrl/Cmd: a
+      // trackpad pinch reports itself as Ctrl-wheel, and a plain mouse
+      // scroll zooms too. Panning stays on the drags: right, middle,
+      // Space+drag, and the Hand tool.
+      const step = Math.min(
+        Math.max(deltaY, -WHEEL_ZOOM_MAX_DELTA),
+        WHEEL_ZOOM_MAX_DELTA,
+      );
+      const zoom = clampZoom(current.zoom * Math.exp(-step * WHEEL_ZOOM_RATE));
+      if (zoom === current.zoom) return;
+      apply(
+        zoomAround(
+          current,
+          zoom,
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+        ),
+      );
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
